@@ -298,7 +298,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
     case {checked(object, settings), before, settings.unsure} do
       {{:ok, picked}, _first, _unsure} ->
-        {:done, picked["label"], picked, answers, card(answers, picked)}
+        {:done, picked["label"], picked, answers, answer_card(answers, picked)}
 
       {{:error, sentences}, [], _unsure} ->
         said = Enum.join([gettext("Your answer did not fit, answer again:") | sentences], " ")
@@ -310,7 +310,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
       {{:error, sentences}, _again, true} ->
         picked = %{"label" => "unsure", "why" => Enum.join(sentences, "; "), "confidence" => 0}
-        {:done, "unsure", picked, answers, card(answers, picked)}
+        {:done, "unsure", picked, answers, answer_card(answers, picked)}
 
       {{:error, sentences}, _again, false} ->
         {:error,
@@ -322,7 +322,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
   defp sorted(other, _request, _settings, _kept, _before), do: other
 
-  defp card(answers, picked) do
+  defp answer_card(answers, picked) do
     sure = gettext("{$n}% sure", n: picked["confidence"])
     tone = if picked["confidence"] >= 60, do: "ok", else: "warn"
 

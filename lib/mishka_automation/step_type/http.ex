@@ -90,6 +90,7 @@ defmodule MishkaAutomation.StepType.Http do
   alias MishkaAutomation.Connection.{Calls, Skips}
   alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomation.StepType.{Helpers, Net}
+  alias MishkaAutomation.Tools.Handed
 
   defmodule Settings do
     @moduledoc """
@@ -321,6 +322,39 @@ defmodule MishkaAutomation.StepType.Http do
     }
     |> put_connection(settings.connection)
     |> Lines.received()
+  end
+
+  @doc """
+  The request as the card a person lets the step run on says it (#310): its method, address,
+  connection, headers and body, filled from the run, a secret hidden. The step's own key is not
+  among them.
+  """
+  @impl MishkaAutomation.StepType
+  @spec card(struct(), map()) :: map()
+  def card(settings, context) do
+    data = context[:data] || %{}
+    place = gettext("What it sends")
+    request = said(settings, Lines.received(data))
+
+    %{
+      body: request |> Handed.lines(place) |> Enum.join("\n"),
+      look: Handed.listed(request, place),
+      handed: Handed.seal(said(settings, data) |> Enum.map(&Tuple.to_list/1))
+    }
+  end
+
+  defp said(settings, data) do
+    request = filled(settings, data, %{})
+
+    for {name, value} <- [
+          {gettext("Method"), settings.method || "GET"},
+          {gettext("Address"), request.url},
+          {gettext("Connection"), settings.connection},
+          {gettext("Headers"), request.headers},
+          {gettext("Body"), request.body}
+        ],
+        value not in [nil, "", %{}],
+        do: {name, value}
   end
 
   # The request with its placeholders filled from the run's data; the step's key is added after,

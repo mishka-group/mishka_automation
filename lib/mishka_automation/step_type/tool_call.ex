@@ -24,11 +24,15 @@ defmodule MishkaAutomation.StepType.ToolCall do
     * "Without asking" calls it at once.
 
   Its card says what a yes lets through (#308): the tool's readable name, the values the step will
-  hand it in words, and the whole behind the button "What it hands the tool"
+  hand it in words, as the tool will save them (`MishkaAutomation.Tools.Run.saved/3`: the slug
+  `my-post`, not "My post"), and the whole behind the button "What it hands the tool"
   (`MishkaAutomation.Tools.Handed`), a secret hidden in both while the tool gets the real one. The
-  card also keeps a mark of those values. After the yes the step fills them again, and when they are
-  no longer the ones the card showed (a plugin before the step set it otherwise, say) it runs
-  nothing: it opens a new card that says so, with the values as they are now.
+  card also keeps a mark of what the step hands on. After the yes the step fills the values again, and
+  when they are no longer the ones the card showed (a plugin before the step set it otherwise, say) it
+  runs nothing: it opens a new card that says so, with the values as they are now.
+
+  When the workflow's level asks a person before the step, or its Guard does, that card is this one
+  (`card/2`, #310): one yes is for both, and "Ask first" opens no second card.
 
   A tool of an outside server (`outside:<prefix>:<tool>`, #183), or one only the MCP hub's plugins
   declare (`"hub:tools"`, such as `knowledge.save`), runs through the hub's door
@@ -156,6 +160,24 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   @impl MishkaAutomation.StepType
   @doc """
+  The step's own card, when the workflow's level or the step's Guard asks before it (#310): what it
+  would ask when its tool asks first, for the people `answered_by` names. nil for a tool no
+  installed extension has.
+  """
+  def card(settings, context) do
+    case Tools.of(settings.tool, context[:site_id]) do
+      %{missing?: true} ->
+        nil
+
+      tool ->
+        tool
+        |> said(settings, context[:data] || %{}, context)
+        |> Map.put(:answered_by, settings.answered_by)
+    end
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc """
   An output like a real one, for the steps after it in a sandbox run: no records for a read
   (the sandbox writes every call down, a read too, since a tool's risk is not its effect).
   """
@@ -187,7 +209,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
             )
           )
 
-        {%{cap: :alone}, nil} ->
+        {%{cap: cap}, nil} when cap == :alone or is_map_key(context, :let) ->
           call(tool, settings, data, context)
 
         {_asks_or_answered, resume} ->
@@ -211,7 +233,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   defp asks_again(decision) do
     changed =
-      gettext("What this step hands the tool changed since its card. It asks again.")
+      gettext("What this step does changed since its card. It asks again.")
 
     {:ok,
      %{
@@ -245,10 +267,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
     Human.decision(
       "approval",
       %{
-        prompt:
-          plain("default", gettext_noop("May this workflow use the tool {$name}?"),
-            name: tool.name
-          ),
+        prompt: "",
         answered_by: answerers(settings.answered_by, context[:actor]),
         form: nil,
         timeout_hours: nil
@@ -256,30 +275,36 @@ defmodule MishkaAutomation.StepType.ToolCall do
       data,
       context
     )
-    |> Map.merge(%{
-      title: title(tool),
-      body: body(tool, settings, data),
-      look: Handed.look(shown(settings, data), place()),
-      handed: seal(tool, settings, data)
-    })
+    |> Map.merge(said(tool, settings, data, context))
   end
 
-  defp title(tool) do
+  # What its card says of the step, whoever asks: the step itself, or the level gate before it.
+  defp said(tool, settings, data, context) do
     name = tool.name |> Tools.readable(tool.resource) |> Handed.clean() |> String.slice(0, 80)
-    plain("default", gettext_noop("Let this workflow use \"{$tool}\"?"), tool: name)
-  end
+    shown = shown(tool, settings, data, context)
 
-  defp body(tool, settings, data) do
-    settings
-    |> shown(data)
-    |> Handed.lines(place())
-    |> Kernel.++(bounds_said(tool, settings, data))
-    |> Enum.join("\n")
+    %{
+      title: plain("default", gettext_noop("Let this workflow use \"{$tool}\"?"), tool: name),
+      prompt: name,
+      body:
+        shown
+        |> Handed.lines(place())
+        |> Kernel.++(bounds_said(tool, settings, data))
+        |> Enum.join("\n"),
+      look: Handed.listed(shown, place()),
+      handed: seal(tool, settings, data)
+    }
   end
 
   # Filled from data whose secrets are hidden, so one stays hidden under any name it is handed by.
-  defp shown(settings, data),
-    do: settings.args |> Helpers.filled(Lines.received(data)) |> Shapes.to_data()
+  defp shown(tool, settings, data, context) do
+    args = settings.args |> Helpers.filled(Lines.received(data)) |> Shapes.to_data()
+
+    case by_door?(tool.name) do
+      true -> args
+      false -> Run.saved(tool, args, tenant: context[:site_id], actor: context[:actor])
+    end
+  end
 
   defp bounds_said(%{risk: :read, name: name}, settings, data) do
     case by_door?(name) do

@@ -1338,6 +1338,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-look">
       <Draft.draft :if={@look["text"]} text={@look["text"]} />
+      <Components.drawer_section
+        :for={row <- @look["rows"] || []}
+        title={row["name"]}
+        testid="drawer-look-row"
+      >
+        <p
+          class="m-0 whitespace-pre-wrap text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]"
+          phx-no-format
+        >{row["value"]}</p>
+      </Components.drawer_section>
       <div
         :if={@look["code"]}
         class={[Components.dark_block_class(), "rounded-xl px-[13px] py-[11px]"]}

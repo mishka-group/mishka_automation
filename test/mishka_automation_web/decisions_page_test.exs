@@ -1175,7 +1175,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         whole = "[data-testid=drawer-look]"
 
         assert has_element?(view, whole, "<script>alert(1)</script><b>One</b>")
-        assert view |> element(whole) |> render() =~ String.duplicate("A litre. ", 200)
+
+        assert view |> element(whole) |> render() =~
+                 String.trim(String.duplicate("A litre. ", 200))
+
         refute has_element?(view, "#{whole} b")
         refute has_element?(view, "#{whole} script")
         refute render(view) =~ "s3cr3t"

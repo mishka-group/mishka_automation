@@ -828,7 +828,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
           for(%{"state" => state} = entry <- entries, state != "answered", do: left_out(entry))
       })
 
-    {:done, outcome, output, answers, card(answers, output)}
+    {:done, outcome, output, answers, answer_card(answers, output)}
     |> Step.finish(%{})
     |> logged(lines)
   end
@@ -908,7 +908,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
   defp fell_back(_none), do: nil
 
-  defp card(answers, %{"winner" => %{} = winner} = output) do
+  defp answer_card(answers, %{"winner" => %{} = winner} = output) do
     Step.card(
       answers,
       [winner["name"]],
@@ -920,7 +920,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     )
   end
 
-  defp card(answers, output),
+  defp answer_card(answers, output),
     do:
       Step.card(
         answers,

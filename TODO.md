@@ -76,7 +76,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
-- [ ] **The level gate's card before a tool step** ("Let … run?") names the step and not what the tool will be handed; the step's own card says it (#308). Issue: [#310](https://github.com/mishka-group/mishka_automation/issues/310). `engine/walk.ex` `ask_person/3`
 
 ## Autonomy levels
 

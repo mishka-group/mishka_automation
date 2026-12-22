@@ -34,6 +34,8 @@ defmodule MishkaAutomation.Engine.Piece do
       the lines the step asked to write in its log (`[]` when none).
     * `{:wait, wait}`: the step asks to wait (`%{until: …}`, `%{decision: …}`, or `%{budget: hold}`
       for room in a budget: its `:id`, the `:amount` its call may cost and what it `:said`).
+    * `{:wait, %{asks_again: card}}`: a person let the step run on a card, and it would now do
+      something else (`MishkaAutomation.Engine.Step`): it did nothing, and `card` is what it would do.
     * `{:failed, message}`: the step failed; the host retries it or follows `error`.
     * `{:final, message}`: the step failed and said another try would fail the same way
       (`Jido.Error.retryable?/1` is false: a step type's `{:error, %{message: …, retryable: false}}`,
@@ -127,6 +129,7 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:timeout_ms) => pos_integer(),
           optional(:sandbox) => boolean(),
           optional(:stand_in) => map() | nil,
+          optional(:let) => String.t() | nil,
           optional(:input) => map(),
           optional(:origin) => MishkaAutomation.Engine.Origin.t() | nil,
           optional(:log) => list(),
@@ -249,7 +252,9 @@ defmodule MishkaAutomation.Engine.Piece do
   defp signal(piece, id),
     do: Jido.Signal.new!("mishka.automation.piece", params(piece), source: @source, id: id)
 
-  defp params(%{run_id: run_id, step: step, visit: visit, data: data} = piece) do
+  @doc "What the piece hands `MishkaAutomation.Engine.Step`: its type, settings, data and context."
+  @spec params(piece()) :: map()
+  def params(%{run_id: run_id, step: step, visit: visit, data: data} = piece) do
     step_id = step["id"]
 
     %{
@@ -271,6 +276,7 @@ defmodule MishkaAutomation.Engine.Piece do
         level: Map.get(piece, :level),
         piece_id: durable_id(piece),
         resume: Map.get(piece, :resume),
+        let: Map.get(piece, :let),
         checkpoint: Map.get(piece, :checkpoint),
         sandbox: sandbox(piece),
         stand_in: Map.get(piece, :stand_in)

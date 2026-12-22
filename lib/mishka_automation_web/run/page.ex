@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Spend.{Gate, ProviderCap}
+  alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Library
 
   # The runs its "Run another workflow" steps started that the page names, oldest first; the rest
@@ -142,7 +143,7 @@ defmodule MishkaAutomationWeb.Run.Page do
     ordered = in_order(run, &reached_at(&1, attempts, gates))
     ends = ends(run)
 
-    for {step, index} <- Enum.with_index(ordered, 1) do
+    for {step, {position, number}} <- numbered(ordered) do
       tries = Map.get(attempts, step["id"], [])
       last = List.last(tries) || Map.get(gates, step["group"])
       state = state(run, step, last)
@@ -156,7 +157,8 @@ defmodule MishkaAutomationWeb.Run.Page do
         group: step["group"],
         kind: kind,
         icon: MishkaAutomationWeb.Design.step_kind(kind).icon,
-        number: index,
+        position: position,
+        number: number,
         state: state,
         step_run: last,
         attempts: tries,
@@ -169,6 +171,22 @@ defmodule MishkaAutomationWeb.Run.Page do
             ended_there(state, step, ends) || meta(state, last, run)
       }
     end
+  end
+
+  # Each step with its place in the lane and its number among the steps a person made; a join or a
+  # check a pipe compiled to has a place and no number, so the numbers go as far as `steps_total`.
+  defp numbered(steps) do
+    {numbered, _last} =
+      steps
+      |> Enum.with_index()
+      |> Enum.map_reduce(0, fn {step, at}, last ->
+        case Draft.made?(step) do
+          true -> {{step, {at, nil}}, last}
+          false -> {{step, {at, last + 1}}, last + 1}
+        end
+      end)
+
+    numbered
   end
 
   # What a step of a group says of the branches that ended on an outcome nothing follows: its own
@@ -550,10 +568,10 @@ defmodule MishkaAutomationWeb.Run.Page do
   def panel(%{sandbox: true}), do: :sandbox
   def panel(_run), do: :finished
 
-  @doc "The share of the run's steps done, from 0 to 100."
+  @doc "The share of a going run's steps done, from 0 to under 100: the step it is at is not done."
   @spec percent(Run.t()) :: non_neg_integer()
   def percent(%{steps_total: total, steps_done: done}) when total > 0,
-    do: min(round(done / total * 100), 100)
+    do: round(min(done, total - 1) / total * 100)
 
   def percent(_run), do: 0
 
@@ -930,7 +948,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc "How many steps of the lane ran before `step`: the ones a run started again from it keeps."
   @spec done_before([map()], map()) :: non_neg_integer()
   def done_before(lane, step),
-    do: Enum.count(lane, &(&1.number < step.number and &1.state in [:done, :kept]))
+    do: Enum.count(lane, &(&1.position < step.position and &1.state in [:done, :kept]))
 
   @doc ~s(How long ago `at` was, in a few words: "just now", "5 min ago", "2 h ago".)
   @spec ago(DateTime.t() | nil) :: String.t()

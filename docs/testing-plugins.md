@@ -186,6 +186,34 @@ mail service) helps its users try it there with these, each optional (the "In th
 | `sandbox_warnings/2` | the Builder says what to set up before a try ("No test chat is set."), once, with the names of the steps it is about |
 | `sandbox_runs: true` | its author may pick "Run it for real", and its `run/2` sees `sandbox: true` to go to its test place |
 
+### On the card before it
+
+At level 1 a person lets each step run, and at level 2 one that sends something out or cannot be
+undone (`MishkaAutomation.Trust.Gate`). A step type that gives `card/2` says on that card what its
+step will do, with its values, so the person's yes is for what they saw:
+
+```elixir
+@impl MishkaAutomation.StepType
+def card(settings, context) do
+  data = context[:data] || %{}
+  shown = [{"Chat", settings.chat}, {"Text", Helpers.written(settings.text, Lines.received(data))}]
+
+  %{
+    body: shown |> Handed.lines("What it sends") |> Enum.join("\n"),
+    look: Handed.listed(shown, "What it sends"),
+    handed: Handed.seal([settings.chat, Helpers.written(settings.text, data)])
+  }
+end
+```
+
+`Lines.received/1` hides the run's secrets, and `Handed` hides a value under a secret's name.
+`handed` is the mark of the real values: after the yes the engine asks `card/2` again, and a step
+whose mark changed (a plugin before the step set it otherwise) does nothing and asks on a new card. A
+card with no `handed` is held to its words. `run/2` then sees the mark as `context.let`, so a type
+that asks by itself asks no second time. With no `card/2`, or a nil from it, the card names the step
+only. `test/mishka_automation/trust/level_gate_card_test.exs` has a small type and each order of
+events.
+
 What a step hands on is `output/0`, and what its settings add to it `outputs_of/1` (the fields an
 Extract step names): "+ Value from a step" offers both, and the Audit warns about a path neither
 names, so a type names every value, or answers `:unknown`.

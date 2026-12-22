@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def segments(%{latest_run: %{steps_total: total, steps_done: done} = run} = workflow)
       when is_integer(total) and total > 0 do
     current = current(workflow.shown_state, run.state)
-    done = min(done, total)
+    done = min(done, (current == :todo && total) || total - 1)
 
     for index <- 0..(total - 1) do
       cond do

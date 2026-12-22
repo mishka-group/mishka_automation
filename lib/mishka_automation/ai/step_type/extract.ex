@@ -630,7 +630,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
     case {judged.(object), before} do
       {{:ok, object}, _before} ->
-        {:done, "ok", object, answers, card(answers, object)}
+        {:done, "ok", object, answers, answer_card(answers, object)}
 
       {{:same, object, _note}, [_first]} ->
         unchanged(object, answers)
@@ -670,14 +670,14 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   defp unchanged(object, answers),
     do:
       {:done, "ok", object, answers,
-       card(answers, object, [gettext("The model changed nothing after your note.")])}
+       answer_card(answers, object, [gettext("The model changed nothing after your note.")])}
 
   defp invalid(sentences, object, answers),
     do:
       {:done, "invalid", %{"errors" => sentences, "answer" => object}, answers,
-       card(answers, object)}
+       answer_card(answers, object)}
 
-  defp card(answers, object, chips \\ []),
+  defp answer_card(answers, object, chips \\ []),
     do:
       Step.card(answers, chips, [], %{
         "label" => gettext("What it read"),

@@ -1416,8 +1416,9 @@ told no and goes on (`on_reject: "told"`).
 _Avoid_: tool approval, permission prompt
 
 **What it hands the tool**:
-The values a "Use a CMS tool" step gives its tool, filled from the run; the card of its question
-says them, and a yes is for these values only (`MishkaAutomation.Tools.Handed`).
+The values a "Use a CMS tool" step gives its tool, filled from the run, as the tool will save them;
+the card of its question says them, also when the workflow's level asked, and a yes is for these
+values only (`MishkaAutomation.Tools.Handed`). A message or a web request says **What it sends**.
 _Avoid_: payload, parameters
 
 **Cap** (of an agent step):

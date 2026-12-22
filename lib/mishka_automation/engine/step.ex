@@ -21,6 +21,11 @@ defmodule MishkaAutomation.Engine.Step do
   When the run names a person and no job lent them (they are gone), the step fails with a
   sentence that says so, and is not tried again: it never acts as nobody instead.
 
+  A step a person let run on a card that said what it does (`:let`, the card's mark, #310) runs only
+  while it still does that: its step type's `card/2` is asked again here, inside the piece, with the
+  settings the plugins before the step left. When the marks differ the step type is not called, and
+  the piece answers what it would do now (`asks_again`), for a new card.
+
   An item of a chunk a step plugin stopped (`:stop` in the context, the plugin's sentence) fails
   with that sentence and the step type is not called (`MishkaAutomation.Engine.Chunks`).
 
@@ -34,7 +39,7 @@ defmodule MishkaAutomation.Engine.Step do
   """
 
   use Jido.Action, name: "automation_step", schema: Jido.Joi.map()
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, StepType}
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
@@ -60,11 +65,52 @@ defmodule MishkaAutomation.Engine.Step do
   defp run_as(module, params, context) do
     case actor(context) do
       {:ok, actor} ->
-        module.run(params, given(context, actor))
+        as_let(module, params, given(context, actor))
 
       :error ->
         {:error,
          %{message: gettext("The person who started this run is gone."), retryable: false}}
+    end
+  end
+
+  defp as_let(module, %{settings: settings, input: input} = params, %{let: mark} = context) do
+    case StepType.card(module, settings, Map.put(context, :data, input)) do
+      %{handed: ^mark} -> module.run(params, context)
+      other -> asks_again(other || %{})
+    end
+  end
+
+  defp as_let(module, params, context), do: module.run(params, context)
+
+  defp asks_again(card) do
+    changed =
+      plain(
+        "default",
+        gettext_noop("What this step does changed since its card. It asks again."),
+        []
+      )
+
+    body = [changed, card[:body]] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join("\n\n")
+
+    {:ok,
+     %{
+       wait: %{asks_again: Map.put(card, :body, body)},
+       log: [%{level: "warn", message: changed}]
+     }}
+  end
+
+  @doc """
+  What the step of `params` (`MishkaAutomation.Engine.Piece.params/1`) says on the card a person
+  lets it run on, acting as `actor` (`MishkaAutomation.StepType.card/3`), or nil when its type says
+  nothing, is not installed, or its settings do not build.
+  """
+  @spec card(map(), struct() | nil) :: map() | nil
+  def card(%{type: type, settings: stored, data: data} = params, actor) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         {:ok, settings} <- settings(Plugins.values(module).settings, stored) do
+      StepType.card(module, settings, params |> context() |> given(actor) |> Map.put(:data, data))
+    else
+      _nothing_to_say -> nil
     end
   end
 
@@ -113,6 +159,7 @@ defmodule MishkaAutomation.Engine.Step do
               :attempt,
               :key,
               :resume,
+              :let,
               :checkpoint,
               :now,
               :sandbox,
@@ -141,6 +188,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("piece_id"), do: :piece_id
 
   defp context_key("checkpoint"), do: :checkpoint
+  defp context_key("let"), do: :let
   defp context_key("run_id"), do: :run_id
   defp context_key("step_id"), do: :step_id
   defp context_key("scope"), do: :scope

@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Decisions.Card do
   (`MishkaAutomation.Resources.Changes.PutCard`) unless the step type said it itself:
 
     * `subject`, `body`, `chips` and `look`: what it wants to do, from the step type, else the
-      prompt;
+      prompt; the whole behind the card's button (`look`) is a `text`, `code`, or `rows`, a list of
+      names and values;
     * `proof`: the evidence the card shows beside it, each a check's `text`, its `value` and its
       `tone` (`ok`, `warn` or `bad`);
     * `next`: what happens after an approval, each step (its `id`, its group and name) with the word of its
@@ -36,7 +37,9 @@ defmodule MishkaAutomation.Decisions.Card do
       of the group's join rule when the card is inside one. A card the level gate opened is
       refused when it ends, as when rejected;
     * `level_gate`: true on a card the level gate opened before a step (`MishkaAutomation.Engine.Walk`):
-      it covers that step only, so `next` is the step itself and its kind is read from it;
+      it covers that step only, so `next` is the step itself and its kind is read from it. With
+      `handed` it is the step's own card too (#310): a no takes the step's `rejected` pipe, when it
+      has one, else the run stops;
     * `review`: on a look's card (`purpose: :review`, a step's Guard "When a person looks at this
       step"), `before`, `result` or `error`. A refusal of `before` or `result` stops the run (or
       only its branch, and the group decides); one of `error` lets the failure go on (`on_reject`
@@ -47,7 +50,8 @@ defmodule MishkaAutomation.Decisions.Card do
       `rounds_text/1` says it where the button was;
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
-      workflow still reads where it comes from;
+      workflow still reads where it comes from. The steps are the ones a person made on the run's
+      line (`MishkaAutomation.Workflow.Draft.own_steps/2`), as the run counts them;
     * `handed`: the mark of the values the step showed on the card, which it gets back with the
       answer (`MishkaAutomation.Resources.Changes.EmitWaitEnded`), so it runs only what was shown;
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
@@ -81,6 +85,7 @@ defmodule MishkaAutomation.Decisions.Card do
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.Workflow.Draft
 
   @max_next 12
   @opens ["fan_out", "for_each"]
@@ -107,6 +112,11 @@ defmodule MishkaAutomation.Decisions.Card do
       field :title, String.t(), derives: "validate(optional=[string, max_len=160])"
       field :text, String.t(), derives: "validate(optional=[string, max_len=20000])"
       field :code, String.t(), derives: "validate(optional=[string, max_len=20000])"
+
+      sub_field :rows, list(struct()), structs: true do
+        field :name, String.t(), enforce: true, derives: "validate(string, max_len=60)"
+        field :value, String.t(), default: "", derives: "validate(string, max_len=20000)"
+      end
     end
 
     field :handed, String.t(),
@@ -211,7 +221,9 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.put("then", then_words(finish, after_steps))
       |> Map.put("subject", given["prompt"])
       |> Map.put("why", why(gate?, class, run.level_at_start || 2))
-      |> Map.merge(ends(definition, step, step_id, {gate?, given["review"]}))
+      |> Map.merge(
+        ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
+      )
       |> Map.merge(input)
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
       |> Map.merge(%{
@@ -298,6 +310,7 @@ defmodule MishkaAutomation.Decisions.Card do
     done = Map.keys(get_in(run.data || %{}, ["steps"]) || %{})
     project = run.workflow.project
     may_send_back? = match?({:ok, _round}, Walk.sent_back(run, run.data || %{}))
+    own = Draft.own_steps(definition, run.start_key)
 
     %{
       "next" => Enum.map(after_steps, &next_item(&1, run.site_id)),
@@ -305,8 +318,8 @@ defmodule MishkaAutomation.Decisions.Card do
       "may_send_back" => may_send_back?,
       "rounds_used" => if(may_send_back?, do: nil, else: get_in(run.data || %{}, ["sent_back"])),
       "step_name" => step && step.name,
-      "step_number" => step_number(definition, step_id),
-      "steps_total" => length(definition.steps),
+      "step_number" => step_number(own, step_id),
+      "steps_total" => length(own),
       "workflow_id" => run.workflow_id,
       "workflow_name" => run.workflow.name,
       "project_name" => project && project.name,
@@ -434,8 +447,8 @@ defmodule MishkaAutomation.Decisions.Card do
     ancestors(edges, queue ++ sources, Enum.into(sources, seen), found ++ sources)
   end
 
-  defp step_number(definition, step_id) do
-    case Enum.find_index(definition.steps, &(&1.id == step_id)) do
+  defp step_number(own, step_id) do
+    case Enum.find_index(own, &(&1 == step_id)) do
       nil -> nil
       index -> index + 1
     end
@@ -464,10 +477,11 @@ defmodule MishkaAutomation.Decisions.Card do
   # What a rejection and an expiry lead to, read with one walk to the step's join.
   # A look's card (`review`) never takes the step's own pipes for an answer: a refusal stops the
   # run, or lets the failure go on; an ended look is refused.
-  defp ends(definition, step, step_id, {gate?, review}) do
+  # A card before a step that says what the step will do is the step's own: a no is its answer.
+  defp ends(definition, step, step_id, {gate?, review, own?}) do
     by_id = Map.new(definition.steps, &{&1.id, &1})
     rule = definition.edges |> join_of(by_id, [step_id], MapSet.new([step_id])) |> rule_of()
-    gate? = gate? or review != nil
+    gate? = (gate? or review != nil) and not own?
 
     rejection =
       case review do
@@ -481,7 +495,8 @@ defmodule MishkaAutomation.Decisions.Card do
           rejection(definition.edges, by_id, step_id, gate?, rule)
       end
 
-    expiry = expiry(gate?, timeout_outcome(step), {definition.edges, by_id, step_id}, rule)
+    ended = if(own?, do: "rejected", else: timeout_outcome(step))
+    expiry = expiry(gate?, ended, {definition.edges, by_id, step_id}, rule)
 
     rejection
     |> Map.merge(expiry || expired_as(rejection))

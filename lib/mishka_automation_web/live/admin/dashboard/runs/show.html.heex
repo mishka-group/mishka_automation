@@ -136,7 +136,7 @@
       <Components.card :if={@step} testid="run-record">
         <Parts.record_head
           step={@step}
-          total={length(@lane)}
+          total={Enum.count(@lane, & &1.number)}
           picked={@picked}
           builder={@may.edit && builder(@run, @step)}
         />

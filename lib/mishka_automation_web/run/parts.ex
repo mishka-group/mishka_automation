@@ -76,7 +76,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <.panel_box :if={@kind == :running} tone={:info} icon="play">
         <:title>
           {gettext("Step {$n} of {$total}: {$step}",
-            n: min(@run.steps_done + 1, max(@run.steps_total, 1)),
+            n: (@at && @at.number) || min(@run.steps_done + 1, max(@run.steps_total, 1)),
             total: @run.steps_total,
             step: @at_name
           )}
@@ -520,7 +520,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <Components.kind_tile kind={@kind} size={38} />
       <div class="min-w-0 flex-[1_1_240px]">
         <div class="text-[11px] font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("Step {$n} of {$total}", n: @step.number, total: @total)}
+          <span :if={@step.number}>
+            {gettext("Step {$n} of {$total}", n: @step.number, total: @total)}
+          </span>
           <span :if={!@picked}>· {gettext("follows the run")}</span>
           <span :if={@picked}>· {gettext("you picked this step")}</span>
         </div>

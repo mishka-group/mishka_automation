@@ -122,7 +122,7 @@ defmodule MishkaAutomation.Engine.StartsTest do
     main_run = MishkaAutomation.get_run!(main.run_id, opts(ctx))
 
     assert {main_run.state, main_run.start_key, main_run.steps_total} ==
-             {:succeeded, "trigger", 4}
+             {:succeeded, "trigger", 3}
 
     assert Enum.sort(ran(main_run, ctx)) == ["box", "take"]
 
@@ -130,7 +130,7 @@ defmodule MishkaAutomation.Engine.StartsTest do
     refund_run = MishkaAutomation.get_run!(refund.run_id, opts(ctx))
 
     assert {refund_run.state, refund_run.start_key, refund_run.steps_total} ==
-             {:succeeded, "refund", 4}
+             {:succeeded, "refund", 3}
 
     assert Enum.sort(ran(refund_run, ctx)) == ["back", "send"]
   end

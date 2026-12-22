@@ -167,7 +167,10 @@ defmodule MishkaAutomation.StepType do
     * `:origin`, where a write of the step comes from (`MishkaAutomation.Engine.Origin`): a step
       that writes through Ash passes `Origin.opts(context, tenant: ..., actor: ...)`, so the CMS
       event its write fires does not start its own workflow again;
-    * `:resume` after a wait, and `:sandbox` in a sandbox run.
+    * `:resume` after a wait, and `:sandbox` in a sandbox run;
+    * `:let`, when a person let the step run on a card that said what it does (`c:card/2`): the
+      engine has checked that it still does that, so a step that would ask first asks no second
+      time.
 
   It returns:
 
@@ -204,6 +207,7 @@ defmodule MishkaAutomation.StepType do
   use Gettext, backend: MishkaCmsCore.Gettext
   require Ash.Query
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Tools.Handed
 
   @typedoc "The design's step kinds."
   @type kind :: :auto | :ai | :tool | :check | :human | :agent | :branch
@@ -361,6 +365,20 @@ defmodule MishkaAutomation.StepType do
       What a step would send, as a sandbox run writes it down instead of running the step
       (`MishkaAutomation.Engine.Sandbox`): a map with string keys, with no secret. Without it the
       sandbox writes the step's settings, every value under a secret's name hidden.
+      """
+
+    callback :card, [settings :: struct() | nil, context :: map()], map() | nil,
+      optional: true,
+      doc: """
+      What a step would do, for the card the level gate (or the step's Guard, "Before") opens before
+      it (`MishkaAutomation.Engine.Walk`, #310), so a person says yes to values they saw: `body` (the
+      values in words, a line each) and `look` (the whole, behind the card's button), and, when they
+      say it better than the engine's words, `title`, `prompt` and `answered_by` (who may answer; the
+      site's publishers when it names nobody). `handed` is the mark of all the step hands on, secrets
+      included (`MishkaAutomation.Tools.Handed.seal/1`): after the yes the step runs only while its
+      card still has the same mark, else a new card says so. `context` is the one of `run/2`, with the
+      run's data as `:data`. No secret in the words. nil when there is nothing to say: the card then
+      names the step only.
       """
 
     callback :sample, [settings :: struct() | nil, context :: map()], map(),
@@ -628,6 +646,20 @@ defmodule MishkaAutomation.StepType do
       :error -> :unsafe
     end
   end
+
+  @doc """
+  What the step type `module` says on the card a person lets its step run on (`c:card/2`), or nil
+  for a type that says nothing. A card with no mark of its own is held to its words.
+  """
+  @spec card(module(), struct() | nil, map()) :: map() | nil
+  def card(module, settings, context) do
+    if function_exported?(module, :card, 2),
+      do: module.card(settings, context) |> marked()
+  end
+
+  defp marked(nil), do: nil
+  defp marked(%{handed: mark} = card) when is_binary(mark), do: card
+  defp marked(card), do: Map.put(card, :handed, Handed.seal(card))
 
   @doc """
   The effect of `step` (built, with its `type` and `settings`) on `site_id` as what it calls says it:

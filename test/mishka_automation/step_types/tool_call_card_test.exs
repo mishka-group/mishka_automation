@@ -23,7 +23,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
   @save "knowledge.save"
   @place "What it hands the tool"
-  @changed "What this step hands the tool changed since its card. It asks again."
+  @changed "What this step does changed since its card. It asks again."
 
   defmodule Rewrites do
     @moduledoc false
@@ -102,7 +102,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
   end
 
   defp lines(card), do: card.decision["body"] |> unmarked() |> String.split("\n")
-  defp whole(card), do: JSON.decode!(card.decision["look"]["code"])
+  defp whole(card), do: Map.new(card.decision["look"]["rows"], &{&1["name"], &1["value"]})
 
   defp notes(ctx) do
     KnowledgeNote
@@ -120,17 +120,17 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
     card = open_card(ctx, run)
 
     assert unmarked(card.title) == ~s(Let this workflow use "Knowledge: save"?)
-    assert unmarked(card.decision["subject"]) == "May this workflow use the tool knowledge.save?"
+    assert unmarked(card.decision["subject"]) == "Knowledge: save"
     assert lines(card) == ["Title: About orders", "Text: Orders ship on Monday."]
     assert card.decision["look"]["label"] == @place
     shown = whole(card)
-    assert shown == %{"title" => "About orders", "text" => "Orders ship on Monday."}
+    assert shown == %{"Title" => "About orders", "Text" => "Orders ship on Monday."}
     assert notes(ctx) == []
 
     answer!(ctx, card, "approved")
 
     assert read!(ctx, run).state == :succeeded
-    assert notes(ctx) == [{shown["title"], shown["text"]}]
+    assert notes(ctx) == [{shown["Title"], shown["Text"]}]
     assert cards(ctx, run) == 1
   end
 
@@ -168,7 +168,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
     assert rest =~ ~r/… \(cut here, [\d,]+ more letters in "What it hands the tool"\)$/
     assert String.length(rest) < 400
-    assert whole(card)["text"] == post
+    assert whole(card)["Text"] == String.trim(post)
     refute card.decision["look"]["text"]
   end
 
@@ -237,7 +237,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       card = open_card(ctx, run)
 
       assert lines(card) == ["Issue number: 7", "Note: Signed [hidden]", "Token: [hidden]"]
-      assert %{"issue_number" => 7, "token" => "[hidden]"} = whole(card)
+      assert %{"Issue number" => "7", "Token" => "[hidden]"} = whole(card)
       refute inspect(card.decision) =~ "s3cr3t-value"
 
       answer!(ctx, card, "approved")
@@ -307,7 +307,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       second = open_card(ctx, run)
       assert second.id != first.id
       assert lines(second) == [@changed, "", "Title: Second", "Text: b"]
-      assert whole(second)["title"] == "Second"
+      assert whole(second)["Title"] == "Second"
 
       answer!(ctx, second, "approved")
 

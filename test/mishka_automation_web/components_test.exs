@@ -261,6 +261,10 @@ defmodule MishkaAutomationWeb.ComponentsTest do
     assert C.run_segments(%{steps_total: 4, steps_done: 1, shown_state: :wait}) ==
              [:done, :wait, :todo, :todo]
 
+    # A group's own steps are done too, and the step it is at is never drawn as done.
+    assert C.run_segments(%{steps_total: 3, steps_done: 4, shown_state: :wait}) ==
+             [:done, :done, :wait]
+
     assert C.run_segments(%{steps_total: 3, steps_done: 1, shown_state: :run}) ==
              [:done, :run, :todo]
 

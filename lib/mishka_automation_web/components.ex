@@ -1636,8 +1636,7 @@ defmodule MishkaAutomationWeb.Components do
     case at_step(run[:shown_state]) do
       :ended -> List.duplicate(:done, total)
       nil -> List.duplicate(:done, done) ++ List.duplicate(:todo, total - done)
-      state when done < total -> segments(done, state, total)
-      _state -> List.duplicate(:done, total)
+      state -> segments(min(done, total - 1), state, total)
     end
   end
 

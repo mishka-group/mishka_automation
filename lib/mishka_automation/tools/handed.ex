@@ -4,18 +4,22 @@
 
 defmodule MishkaAutomation.Tools.Handed do
   @moduledoc """
-  What a call hands its tool, as a decision card says it (#308): the card of a "Use a CMS tool"
-  step (`MishkaAutomation.StepType.ToolCall`) and the one of an agent's tools both read it here.
+  What a step hands on, as a decision card says it (#308, #310): the card of a "Use a CMS tool"
+  step (`MishkaAutomation.StepType.ToolCall`), of a message and of a call to a web address, and the
+  one of an agent's tools all read it here. The values are a map, or a list of `{name, value}` in the
+  order they are said.
 
     * `lines/3`: the values in words, one line each: "Title: Autumn news". A person says yes or no
       on them, so each value stands on one line (none can pass for another line of the card), with
       no letter nobody sees, and whatever does not fit says so and names `place`, the card's button
       that opens the whole.
-    * `look/2`: the whole, behind that button, as JSON a card shows as text and never runs.
+    * `listed/2`: the whole, behind that button, as a list of names and values, a long text with its
+      line breaks. A card shows it as text and never runs it.
+    * `look/2`: the whole as JSON, for an agent's calls, which are data and no list of values.
     * `seal/1`: a mark of the whole, secrets included, so a step can tell after the yes whether it
       still hands on what the card showed.
 
-  A value under a name that reads like a secret is hidden in the words and in the JSON, by the one
+  A value under a name that reads like a secret is hidden in the words and in the whole, by the one
   rule of every place that shows a run's data (`MishkaAutomation.Engine.Lines.received/1`, and
   `received_text/1` inside a text). The mark cannot be read back, nor guessed without the server's
   own key.
@@ -33,6 +37,8 @@ defmodule MishkaAutomation.Tools.Handed do
   @most_value 300
   @first ["title", "name", "label", "subject", "to", "slug", "id", "text", "body"]
   @unseen ~r/[\p{Cc}\p{Zs}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]+/u
+  @line_end ~r/\r\n?|[\x{85}\x{2028}\x{2029}]/u
+  @unseen_in_line ~r/(?!\n)[\p{Cc}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]/u
   @salt "mishka automation handed "
 
   @doc """
@@ -65,8 +71,52 @@ defmodule MishkaAutomation.Tools.Handed do
   def clean(text), do: text |> to_string() |> String.replace(@unseen, " ") |> String.trim()
 
   @doc """
-  The card's `look` with the whole of `data`: its button says `place`. JSON longer than a card
-  keeps is cut, and says so.
+  The card's `look` with the whole of `arguments` as a list of names and values: its button says
+  `place`. A text keeps its line breaks, a value of several parts has a line for each, and what is
+  longer than a card keeps is cut, and says so.
+  """
+  @spec listed(term(), String.t()) :: map()
+  def listed(arguments, place) do
+    {rows, left} =
+      arguments
+      |> arguments()
+      |> Enum.map_reduce(@most_look, fn {name, value}, left ->
+        text = whole(value)
+
+        {%{"name" => said_name(name), "value" => String.slice(text, 0, max(left, 0))},
+         left - String.length(text)}
+      end)
+
+    %{"label" => place, "rows" => rows} |> cut_look(-left)
+  end
+
+  defp whole(value) when is_binary(value) and value != "" do
+    value
+    |> Lines.received_text()
+    |> String.replace(@line_end, "\n")
+    |> String.replace(@unseen_in_line, " ")
+    |> String.trim()
+  end
+
+  defp whole([_one | _more] = value), do: Enum.map_join(value, "\n", &("- " <> within(&1)))
+
+  defp whole(%{} = value) when value != %{},
+    do: Enum.map_join(value, "\n", fn {name, held} -> clean(name) <> ": " <> within(held) end)
+
+  defp whole(value), do: words(value)
+
+  # A value inside another one: its own lines stand under it, so none passes for a value beside it.
+  defp within(value) when is_binary(value) or value in [nil, [], %{}],
+    do: value |> whole() |> String.replace("\n", "\n  ")
+
+  defp within(value) when is_list(value) or is_map(value),
+    do: "\n  " <> (value |> whole() |> String.replace("\n", "\n  "))
+
+  defp within(value), do: whole(value)
+
+  @doc """
+  The card's `look` with the whole of `data` as JSON: its button says `place`. JSON longer than a
+  card keeps is cut, and says so.
   """
   @spec look(term(), String.t()) :: map()
   def look(data, place) do
@@ -118,6 +168,12 @@ defmodule MishkaAutomation.Tools.Handed do
     do: Map.new(value, fn {name, held} -> {name, numbers(held)} end)
 
   defp numbers(value), do: value
+
+  defp arguments([{_name, _value} | _more] = pairs) do
+    for {name, value} <- pairs,
+        {_name, kept} <- %{name => value} |> Lines.received() |> Enum.to_list(),
+        do: {name, kept}
+  end
 
   defp arguments(%{} = arguments) do
     {input, options} = arguments |> Lines.received() |> Map.pop("input", %{})

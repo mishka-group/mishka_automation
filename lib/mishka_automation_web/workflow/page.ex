@@ -783,7 +783,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
           total: total,
           step: run.current_step_name || gettext("starting")
         ),
-      percent: round(run.steps_done / total * 100),
+      percent: round((at - 1) / total * 100),
       run: run
     }
   end

@@ -333,6 +333,12 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   ## The stats
 
+  # A step a group or a pipe compiled to is done too, and is not one of the total.
+  defp steps(%{steps_done: done, steps_total: total}) when done > total,
+    do: "#{total} of #{total}"
+
+  defp steps(%{steps_done: done, steps_total: total}), do: "#{done} of #{total}"
+
   # The chips over the timeline, as the design has them: when it started, how long it took (while
   # it goes, "so far of about" the workflow's usual time over its last 20 runs), its steps and
   # calls, its tokens and cost (left out for a reader who may not read usage), its project and its
@@ -341,7 +347,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
     [
       stat(gettext("Started"), clock(run.inserted_at, zone)),
       stat(gettext("Took"), took(run, finish)),
-      stat(gettext("Steps"), "#{run.steps_done} of #{run.steps_total}"),
+      stat(gettext("Steps"), steps(run)),
       stat(gettext("Calls"), to_string(length(calls))),
       stat(gettext("Tokens"), spent && OverviewParts.number(spent.tokens)),
       stat(gettext("Cost"), spent && Words.cost(spent.cost, spent.unpriced_calls, 4)),
