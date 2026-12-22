@@ -286,6 +286,17 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert started.stand_ins == %{}
   end
 
+  test "Run again leaves out a value the run's record hides, and asks for it again", ctx do
+    run = run!(ctx, %{"topic" => "pricing", "api_token" => "s3cret-value"})
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    view |> element("[data-testid=run-again]") |> render_click()
+
+    form = "#run-again-form-1-form"
+    assert has_element?(view, ~s(#{form} input[value="pricing"]))
+    assert has_element?(view, ~s(#{form} input[placeholder="Hidden, type it again"]))
+    refute view |> element(form) |> render() =~ "s3cret-value"
+  end
+
   test "a run whose last step wrote a warning says it in its banner, not Finished well", ctx do
     workflow = fn level ->
       log = %{

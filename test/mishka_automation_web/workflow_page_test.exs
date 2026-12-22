@@ -382,6 +382,27 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
            )
   end
 
+  test "failing: Run it again opens with the failed run's input, but a hidden value", ctx do
+    workflow = live!(ctx)
+
+    run!(ctx, workflow, %{
+      state: "failed",
+      current_step_id: "fetch",
+      input: %{"url" => "https://a.example/x", "password" => "s3cret-value"}
+    })
+
+    view = open(ctx.conn, workflow)
+    view |> element("[data-testid=workflow-run-again]") |> render_click()
+
+    form = "#workflow-run-window form"
+    assert has_element?(view, ~s(#{form} input[value="https://a.example/x"]))
+    assert has_element?(view, ~s(#{form} input[placeholder="Hidden, type it again"]))
+    refute view |> element(form) |> render() =~ "s3cret-value"
+
+    view |> element("[data-testid=workflow-run-now]") |> render_click()
+    refute has_element?(view, ~s(#{form} input[value="https://a.example/x"]))
+  end
+
   test "failing: the banner names the connection the step was refused by, and opens it", ctx do
     workflow = live!(ctx)
     run = run!(ctx, workflow, %{state: "failed", current_step_id: "fetch"})

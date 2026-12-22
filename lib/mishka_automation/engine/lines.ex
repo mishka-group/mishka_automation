@@ -506,6 +506,20 @@ defmodule MishkaAutomation.Engine.Lines do
   def received(data) when is_list(data), do: Enum.map(data, &received/1)
   def received(data), do: data
 
+  @doc """
+  Whether `data` holds a value `received/1` hides, at any depth, or one it hid (`"[hidden]"`).
+  """
+  @spec hides?(term()) :: boolean()
+  def hides?(data) when is_map(data) and not is_struct(data) do
+    Enum.any?(data, fn
+      {name, value} = pair when is_binary(name) or is_atom(name) -> secret?(pair) or hides?(value)
+      {_name, value} -> hides?(value)
+    end)
+  end
+
+  def hides?(data) when is_list(data), do: Enum.any?(data, &hides?/1)
+  def hides?(data), do: data == "[hidden]"
+
   defp hide({name, _value}, true), do: {name, "[hidden]"}
   defp hide({name, value}, false), do: {name, received(value)}
 

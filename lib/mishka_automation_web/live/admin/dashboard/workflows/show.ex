@@ -91,6 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         params: %{},
         form_round: 0,
         run_sandbox: false,
+        run_input: %{},
         step: nil,
         step_numbers: nil,
         version: nil,
@@ -245,6 +246,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     do: {:noreply, ControlMemory.event(event, params, socket)}
 
   def handle_event("run_now", _params, socket), do: {:noreply, open_run(socket, false)}
+
+  def handle_event("run_again", _params, socket),
+    do: {:noreply, open_run(socket, false, last_input(socket.assigns.banner))}
 
   def handle_event("restore", _params, socket) do
     new_socket =
@@ -468,14 +472,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     end
   end
 
-  defp open_run(%{assigns: %{workflow: workflow}} = socket, sandbox?) when workflow != nil do
+  defp open_run(socket, sandbox?, input \\ %{})
+
+  defp open_run(%{assigns: %{workflow: workflow}} = socket, sandbox?, input)
+       when workflow != nil do
     socket
-    |> assign(:run_sandbox, sandbox?)
+    |> assign(run_sandbox: sandbox?, run_input: input)
     |> update(:form_round, &(&1 + 1))
     |> Windows.open(Parts.run_window_id())
   end
 
-  defp open_run(socket, _sandbox?), do: socket
+  defp open_run(socket, _sandbox?, _input), do: socket
+
+  # What the run the banner speaks of was started with, for its "Run it again".
+  defp last_input(%{run: %{input: %{} = input}}), do: input
+  defp last_input(_banner), do: %{}
 
   defp go_live(%{assigns: %{workflow: workflow}} = socket) do
     opts = Actions.opts(socket, workflow)
@@ -762,6 +773,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       <Parts.run_window
         workflow={@workflow}
         sandbox={@run_sandbox}
+        input={@run_input}
         form_id={"workflow-run-form-#{@form_round}"}
         user={@current_user}
       />

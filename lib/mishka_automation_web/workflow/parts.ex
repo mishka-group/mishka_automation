@@ -292,7 +292,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           <button
             :if={@may.run}
             type="button"
-            phx-click="run_now"
+            phx-click="run_again"
             class={[@b2, @rose]}
             data-testid="workflow-run-again"
           >
@@ -611,12 +611,14 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   @doc """
   The "Run now" window (#56): the run form of `MishkaAutomation.Run` (its input, the sandbox and
-  why), opened with the sandbox on for a draft and from "Try it", then with what to set up before a
+  why), opened with the sandbox on for a draft and from "Try it", with the values of the run shown
+  (`input`) from "Run it again", then with what to set up before a
   sandbox try over it (`MishkaAutomationWeb.Workflow.Actions.ready/2`), and the level's note under
   it.
   """
   attr(:workflow, :map, default: nil)
   attr(:sandbox, :boolean, default: false)
+  attr(:input, :map, default: %{}, doc: "an earlier run's input, to fill the boxes with")
   attr(:form_id, :string, required: true)
   attr(:user, :map, required: true)
 
@@ -645,7 +647,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           current_user={@user}
           submit={:external}
           notify_dirty
-          defaults={Actions.run_defaults(@workflow, @sandbox)}
+          defaults={Actions.run_defaults(@workflow, @sandbox, @input)}
         />
       </div>
       <:footer>

@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   require Ash.Query
 
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.MayDelete
@@ -276,13 +277,16 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   (`MishkaAutomation.Schema.input_rows/2`), and the
   sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox"). Given the
   `input` of an earlier run, its values fill the boxes (a value that is not text as JSON), and a
-  name the input shape lacks gets a row of its own, so the person can change any of them first.
+  name the input shape lacks gets a row of its own, so the person can change any of them first. A
+  value a run's record hides (`MishkaAutomation.Engine.Lines.hides?/1`: a password, a token) is
+  never filled: its box is empty and its placeholder asks for it again.
   `stand_ins` (an earlier run's step answers) fill "Stand-in outputs", which a sandbox run takes.
   """
   @spec run_defaults(Workflow.t(), boolean(), map(), map()) :: map()
   def run_defaults(workflow, sandbox? \\ false, input \\ %{}, stand_ins \\ %{}) do
     %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
     definition = definition || %{}
+    {hidden, shown} = Map.split_with(input, &Lines.hides?(Map.new([&1])))
     rows = input_rows(definition["inputs"], input, Definition.input_names(definition["steps"]))
     named = MapSet.new(rows, & &1.name)
     more = for {name, _value} <- input, name not in named, do: %{name: name, placeholder: "value"}
@@ -291,11 +295,16 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       workflow_id: workflow.id,
       site_id: workflow.site_id,
       sandbox: sandbox? or workflow.state == :draft,
-      input_rows: rows ++ Enum.sort_by(more, & &1.name),
-      input: Map.new(input, fn {name, value} -> {name, boxed(value)} end)
+      input_rows: Enum.map(rows ++ Enum.sort_by(more, & &1.name), &asked_again(&1, hidden)),
+      input: Map.new(shown, fn {name, value} -> {name, boxed(value)} end)
     }
     |> stand_ins(stand_ins)
   end
+
+  defp asked_again(%{name: name} = row, hidden) when is_map_key(hidden, name),
+    do: %{row | placeholder: gettext("Hidden, type it again")}
+
+  defp asked_again(row, _hidden), do: row
 
   defp stand_ins(defaults, stand_ins) when map_size(stand_ins) == 0, do: defaults
   defp stand_ins(defaults, stand_ins), do: Map.put(defaults, :stand_ins, stand_ins)
