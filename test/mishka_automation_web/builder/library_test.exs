@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
 
     assert [%{locked: sentence, pick: false} = later] = Enum.filter(ai, & &1[:locked])
     assert later.label == "Coding agent" and later.line == sentence
+    assert later.badge == "Later"
     assert Document.new_node(later, %{}, %{}) == {:error, sentence}
   end
 

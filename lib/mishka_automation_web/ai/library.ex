@@ -15,6 +15,10 @@ defmodule MishkaAutomationWeb.AI.Library do
   that reaches outside or cannot be undone asks a person first, as one picked in the step's own
   Tools chip does (`MishkaAutomationWeb.AI.Inspector.Picks`).
 
+  The Library has one search for its three tabs, kept by the builder: the box here sends its words
+  to the Steps' table (`search_target`) and gets them back as `query`, so they stay when the tab
+  changes.
+
   The entries are read once, when the tab opens, and not waited for
   (`MishkaAutomation.AI.Builder.Shelf.read/3`: one query for the skills, at most one for the tools),
   on the workflow's site, whoever looks; a search, a page and a press read nothing.
@@ -59,23 +63,30 @@ defmodule MishkaAutomationWeb.AI.Library do
       session={@session}
       viewer={@current_user}
       editable?={@editable?}
+      q={@query}
+      search_target={@search_target}
     />
     """
   end
 
   @impl Phoenix.LiveComponent
-  def mount(socket), do: {:ok, assign(socket, q: "", page: 1, shelf: :loading)}
+  def mount(socket), do: {:ok, assign(socket, page: 1, shelf: :loading)}
 
   @impl Phoenix.LiveComponent
   def update(assigns, socket) do
     new_socket =
       socket
+      |> searched(assigns.q)
       |> assign(assigns)
       |> assign(:step, chosen(assigns.session))
       |> read()
 
     {:ok, new_socket}
   end
+
+  # The first page again when the Library is searched by other words.
+  defp searched(%{assigns: %{q: q}} = socket, q), do: socket
+  defp searched(socket, _q), do: assign(socket, :page, 1)
 
   defp chosen(%{selection: {:node, id}, document: graph}) do
     case Graph.get(graph, id) do
@@ -110,9 +121,6 @@ defmodule MishkaAutomationWeb.AI.Library do
   @impl Phoenix.LiveComponent
   def handle_event("again", _params, socket),
     do: {:noreply, socket |> assign(:shelf, :loading) |> read()}
-
-  def handle_event("filter", %{"search" => text}, socket) when is_binary(text),
-    do: {:noreply, assign(socket, q: String.slice(text, 0, 100), page: 1)}
 
   def handle_event("page", %{"to" => to}, socket), do: {:noreply, Picks.turned(socket, to)}
 
@@ -269,7 +277,7 @@ defmodule MishkaAutomationWeb.AI.Library do
         function={:library_search}
         id={@id <> "-search"}
         query={@q}
-        target={@myself}
+        target={@search_target}
       />
       <div class="flex flex-col gap-3 px-3.5 py-3">
         <div :if={@shelf == :reading} data-testid="ai-library-loading" aria-busy="true">
@@ -305,7 +313,7 @@ defmodule MishkaAutomationWeb.AI.Library do
             type="button"
             phx-click="filter"
             phx-value-search=""
-            phx-target={@myself}
+            phx-target={@search_target}
             class="border-0 bg-transparent p-0 font-bold text-(--pb-focus)"
             data-testid="ai-library-clear"
           >

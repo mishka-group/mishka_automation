@@ -186,7 +186,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
       line: line,
       pick: false,
       locked: line,
-      drag_tip: line
+      drag_tip: line,
+      badge: gettext("Later")
     }
 
     at = Enum.find_index(entries, &(&1.type == later[:before])) || length(entries)

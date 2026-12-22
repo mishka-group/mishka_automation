@@ -722,7 +722,8 @@ another extension's step type may name one too):
   under the board's headings, searched and paged in memory, and give an entry to the step chosen on
   the canvas, one undo step. What the step has is marked; when nothing can be given (no AI step is
   chosen, a step that calls no tools, the most a step takes, a page that only shows the workflow)
-  the line over the list and a press say why. `AI.Hooks.Library` adds the tabs on
+  the line over the list and a press say why. The Library has one search for its three tabs, kept
+  by the builder. `AI.Hooks.Library` adds the tabs on
   `"builder:components"`; they show with mishka_cms_builder 0.0.6 (`Builder.Library.draws_tabs?/0`),
   and with an older one the step's own chips are the way.
 - The fields of `ai.extract` and the labels of `ai.classify` go up and down a place with

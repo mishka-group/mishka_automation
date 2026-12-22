@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest.Shelf do
     {:ok,
      socket
      |> assign(token: token, current_user: viewer, kind: kind)
-     |> assign(selection: nil, editable?: true, overlay: %{}, said: nil)
+     |> assign(selection: nil, editable?: true, overlay: %{}, said: nil, query: "")
      |> assign(:session, elem(DocumentSession.fetch(token), 1))}
   end
 
@@ -32,8 +32,15 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest.Shelf do
       session: %{assigns.session | selection: assigns.selection},
       current_user: assigns.current_user,
       overlay: assigns.overlay,
-      editable?: assigns.editable?
+      editable?: assigns.editable?,
+      query: assigns.query,
+      search_target: nil
     }
+
+  # The Library's table in the editor: it keeps the words and hands them back.
+  @impl true
+  def handle_event("filter", %{"search" => words}, socket),
+    do: {:noreply, assign(socket, :query, words)}
 
   @impl true
   def handle_info({:kind_flash, _kind, said, _undo}, socket), do: heard(socket, said)
@@ -312,6 +319,52 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
           render_async(view)
           assert has_element?(view, "[data-testid=ai-library-skills]")
         end
+      end
+
+      test "searches the three tabs by one text, which stays when the tab changes, for both",
+           ctx do
+        {_asks, alone} = two_tools(ctx)
+
+        for person <- ctx.people do
+          view = editor(person, workflow!(ctx))
+          view |> element("#pb-kind-library-search") |> render_change(%{"search" => alone})
+          refute has_element?(view, "[data-testid=kind-entry]")
+
+          view |> element("#pb-kind-library-tab-tools") |> render_click()
+          render_async(view)
+          assert has_element?(view, "#ai-library-tools-search input[value='#{alone}']")
+          assert has_element?(view, "[data-testid=ai-library-entry][data-name='#{alone}']")
+          search(view, "nothing is named so")
+          assert has_element?(view, "[data-testid=ai-library-empty]")
+
+          view |> element("#pb-kind-library-tab-skills") |> render_click()
+          render_async(view)
+
+          assert has_element?(
+                   view,
+                   "#ai-library-skills-search input[value='nothing is named so']"
+                 )
+
+          assert has_element?(view, "[data-testid=ai-library-empty]")
+          view |> element("[data-testid=ai-library-clear]") |> render_click()
+
+          view |> element("#pb-kind-library-tab-steps") |> render_click()
+          assert has_element?(view, "[data-testid=kind-entry]")
+          refute has_element?(view, "#pb-kind-library-search input[value='nothing is named so']")
+        end
+      end
+
+      test "Coding agent wears Later in its tile, and no other step does", ctx do
+        view = ctx.people |> hd() |> editor(workflow!(ctx))
+        badge = "[data-testid=kind-entry-badge]"
+
+        assert has_element?(
+                 view,
+                 "[data-graph-entry='steps:later.coding_agent'] #{badge}",
+                 "Later"
+               )
+
+        refute has_element?(view, "[data-graph-entry='steps:ai.agent'] #{badge}")
       end
     end
   else
