@@ -64,13 +64,14 @@ defmodule MishkaAutomation.Spend.RecordTest do
       assert lines["other"].calls == 1
     end
 
-    test "one write is two queries and no read: the row and its day line", ctx do
-      {%Usage{}, tables} = queries(fn -> usage!(ctx.site, cost: "0.01") end)
+    test "one write is two queries, the row and its day line; a cost adds the gate's one read of the budgets",
+         ctx do
+      written = ["mishka_automation_usages", "mishka_automation_usage_days"]
 
-      assert Enum.reject(tables, &is_nil/1) == [
-               "mishka_automation_usages",
-               "mishka_automation_usage_days"
-             ]
+      for {cost, read} <- [{"0", []}, {"0.01", ["mishka_automation_budgets"]}] do
+        {%Usage{}, tables} = queries(fn -> usage!(ctx.site, cost: cost) end)
+        assert Enum.reject(tables, &is_nil/1) == written ++ read
+      end
     end
 
     test "the day is the site's day, and a day of its own is kept", ctx do

@@ -19,7 +19,7 @@ defmodule MishkaAutomation.AI.BudgetGateNodesTest do
   alias MishkaAutomation.AI.Call.Request
   alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.{Budget, ModelProvider, Repo, Spend, SpendHold}
-  alias MishkaAutomation.Spend.InFlight
+  alias MishkaAutomation.Spend.{InFlight, Told}
 
   setup do
     site = Sandbox.unboxed_run(Repo, &create_site!/0)
@@ -99,7 +99,7 @@ defmodule MishkaAutomation.AI.BudgetGateNodesTest do
       workflow_budget!(ctx.site, second, 20)
     end)
 
-    ref = :telemetry_test.attach_event_handlers(self(), [BudgetGate.told_event(:held)])
+    ref = :telemetry_test.attach_event_handlers(self(), [Told.event(:held)])
     on_exit(fn -> :telemetry.detach(ref) end)
 
     decisions =

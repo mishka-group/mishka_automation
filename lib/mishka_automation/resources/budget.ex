@@ -63,12 +63,16 @@ defmodule MishkaAutomation.Budget do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
+    notifiers: [
+      Ash.Notifier.PubSub,
+      MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook,
+      MishkaAutomation.Resources.Notifiers.TellHeld
+    ],
     extensions: [MishkaGervaz.Resource]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes.{CloseCapCard, ReleaseBudgetHeld}
+  alias MishkaAutomation.Resources.Changes.{CloseCapCard, ReleaseBudgetHeld, TellAgain}
   alias MishkaAutomation.Resources.Checks.{BudgetRaised, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -268,8 +272,7 @@ defmodule MishkaAutomation.Budget do
       accept @fields
       validate {TenantContext, require_master: false}
       change relate_actor(:set_by, allow_nil?: true)
-      change set_attribute(:held_told_for, nil)
-      change set_attribute(:near_told_for, nil)
+      change TellAgain
       change {CloseCapCard, told: :held_told_for, key: "budget_id"}
       change ReleaseBudgetHeld
     end
@@ -282,8 +285,7 @@ defmodule MishkaAutomation.Budget do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change relate_actor(:set_by, allow_nil?: true)
-      change set_attribute(:held_told_for, nil)
-      change set_attribute(:near_told_for, nil)
+      change TellAgain
       change {CloseCapCard, told: :held_told_for, key: "budget_id"}
       change ReleaseBudgetHeld
     end

@@ -8,9 +8,8 @@ defmodule MishkaAutomation.Spend.Alert do
   workflow's budget the workflow's owner; with neither, everyone on the site who holds all of
   Automation and so may raise it.
 
-  The budget gate tells it once a period, whatever node stopped the call
-  (`MishkaAutomation.AI.Hooks.BudgetGate`), after its transaction. Each notice links the budget's
-  form, and has a switch on Settings and one of each person's own
+  `MishkaAutomation.Spend.Told` tells it once a period, whichever way the budget got there. Each
+  notice links the budget's form, and has a switch on Settings and one of each person's own
   (`MishkaAutomation.Hooks.NoticeSettings`): `automation:budget:held` and
   `automation:budget:near`.
 

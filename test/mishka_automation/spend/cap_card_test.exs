@@ -146,15 +146,13 @@ defmodule MishkaAutomation.Spend.CapCardTest do
       assert [%{state: :answered}] = cards(ctx)
     end
 
-    test "a cap changed on its form closes the card", ctx do
-      budget = held!(ctx)
+    test "a cap changed on its form closes the card, on a form opened before the card too", ctx do
+      opened = held!(ctx)
       ask(ctx)
-      {:ok, _raised} = Scope.update(budget, :change, %{cap: 20}, ctx.admin)
+      {:ok, _why} = Scope.update(opened, :change, %{why: "The writers"}, ctx.admin)
       assert [%{state: :open}] = cards(ctx)
 
-      {:ok, _raised} =
-        ctx |> budget(budget.id) |> Scope.update(:change, %{cap: 30}, ctx.admin)
-
+      {:ok, _raised} = Scope.update(opened, :change, %{cap: 30}, ctx.admin)
       assert [%{state: :cancelled}] = cards(ctx)
     end
 

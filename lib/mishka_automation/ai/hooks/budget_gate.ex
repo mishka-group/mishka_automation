@@ -65,8 +65,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     * `"automation:budget:held"` and `"automation:budget:near"` (`MishkaAutomation.Events`), with
       `%{budget:, site_id:, spent:, share:}`, the first time a budget stops a call or reaches its
       line in its period, once for all nodes: the same transaction marks the budget as told
-      (`MishkaAutomation.Budget :told`, one query then). A changed budget is told of again.
-      With each, the people of the budget hear it in the bell (`MishkaAutomation.Spend.Alert`).
+      (`MishkaAutomation.Spend.Told`, one query then).
 
   ## Telemetry
 
@@ -76,8 +75,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       the whole cap), `:per_run`, `:per_loop`, `:capped` and `:moved` at the provider's cap), and the tightest
       budget's `:budget_id`, `:scope`, `:period` and `:share` (nil when none applied).
     * `[:mishka_cms, :automation_budget, :held]` and `[:mishka_cms, :automation_budget, :near]`
-      with the events above, measurement `:share`, metadata `:site_id`, `:budget_id`, `:scope`,
-      `:period`.
+      with the events above (`MishkaAutomation.Spend.Told.event/1`).
     * `[:mishka_cms, :automation_provider, :capped]` (`capped_event/0`) the first time in a month a
       provider's cap stops a call, once for all nodes, metadata `:site_id`, `:provider_id` and
       `:at_cap`. The site's people hear it in the bell (`MishkaAutomation.Spend.Alert.capped/2`).
@@ -89,31 +87,20 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.AI.{Job, Models, WorstCase}
-  alias MishkaAutomation.{Budget, Events, ModelProvider, Plugins, Spend, SpendHold}
+  alias MishkaAutomation.{Budget, ModelProvider, Plugins, Spend, SpendHold}
   alias MishkaAutomation.Engine.Limits
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Spend.{Alert, Gate, InFlight, ProviderCap}
+  alias MishkaAutomation.Spend.{Alert, Gate, InFlight, ProviderCap, Told}
   alias MishkaAutomation.Spend.Page, as: Money
-  alias MishkaInstaller.Event.Hook, as: Installer
 
   @checked [:mishka_cms, :automation_budget, :checked]
-  @told %{
-    held: [:mishka_cms, :automation_budget, :held],
-    near: [:mishka_cms, :automation_budget, :near]
-  }
-
   @capped [:mishka_cms, :automation_provider, :capped]
   @stops [:stop, :too_big, :per_run, :per_loop, :capped]
   @moments %{stop: :held, near: :near, cheaper: :near}
-  @told_for %{held: :held_told_for, near: :near_told_for}
 
   @doc "The telemetry event of each call the gate checked, see the moduledoc."
   @spec checked_event() :: [atom()]
   def checked_event, do: @checked
-
-  @doc "The telemetry event of a budget held (`:held`) or at its line (`:near`)."
-  @spec told_event(:held | :near) :: [atom()]
-  def told_event(moment), do: @told[moment]
 
   @doc "The telemetry event of a provider's cap reached, once a month."
   @spec capped_event() :: [atom()]
@@ -271,28 +258,8 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   defp told(%{decision: decision, tightest: tightest} = decided),
     do: %{decided | told: first(@moments[decision], tightest)}
 
-  # The budget's row is locked, so of all the calls of its period, on any node, one is the first.
   defp first(nil, _tightest), do: nil
-
-  defp first(moment, %{budget: %{site_id: site_id} = budget}) do
-    period = Spend.days(site_id, {budget.period, Spend.today(site_id)}).first
-    field = @told_for[moment]
-
-    case Map.fetch!(budget, field) do
-      ^period ->
-        nil
-
-      _another_or_none ->
-        budget
-        |> Ash.Changeset.for_update(:told, %{field => period},
-          tenant: site_id,
-          context: %{private: %{ash_oban?: true}}
-        )
-        |> Ash.update!()
-
-        moment
-    end
-  end
+  defp first(moment, %{budget: budget}), do: if(Told.mark(moment, budget), do: moment)
 
   defp answered(:stop, %{tightest: %{budget: budget}, worst: worst}, data),
     do: held(data, budget.id, worst, Gate.said(budget))
@@ -422,42 +389,28 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
     Alert.capped(provider, request.workflow_id)
   end
 
-  defp tell(%{told: moment, tightest: %{budget: budget} = tightest}, %{site_id: site_id}) do
-    :telemetry.execute(@told[moment], %{share: tightest.share}, %{
-      site_id: site_id,
-      budget_id: budget.id,
-      scope: budget.scope,
-      period: budget.period
-    })
-
-    data = %{budget: budget, site_id: site_id, spent: tightest.spent, share: tightest.share}
-    Alert.tell(moment, data)
-    fire(moment, data)
-  end
-
-  defp fire(:held, data) do
-    Installer.call(Events.budget_held(), data)
-    :ok
-  end
-
-  defp fire(:near, data) do
-    Installer.call(Events.budget_near(), data)
-    :ok
-  end
+  defp tell(%{told: moment, tightest: tightest}, %{site_id: site_id}),
+    do:
+      Told.tell(
+        moment,
+        tightest |> Map.take([:budget, :spent, :share]) |> Map.put(:site_id, site_id)
+      )
 
   defmodule Release do
     @moduledoc """
-    Lets a call's hold on its budgets go (`MishkaAutomation.Spend.InFlight.release/0`) once its
-    usage row is kept: a plugin on `"automation:spend:recorded"`, which runs in the process that
-    made the call, right after the row's write, so its cost is counted by the day lines from then
-    on instead.
+    Once a call's usage row is kept, lets its hold on its budgets go
+    (`MishkaAutomation.Spend.InFlight.release/0`), since the day lines count its cost from then on,
+    and tells of the budgets its cost brought to their cap (`MishkaAutomation.Spend.Told.reached/1`,
+    one query): a plugin on `"automation:spend:recorded"`, which runs in the process that made the
+    call, right after the row's write.
     """
 
     use MishkaInstaller.Event.Hook, event: "automation:spend:recorded"
 
     @impl true
-    def call(data) do
+    def call(%{usage: usage} = data) do
       MishkaAutomation.Spend.InFlight.release()
+      MishkaAutomation.Spend.Told.reached(usage)
       {:reply, data}
     end
   end

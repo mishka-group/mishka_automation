@@ -11,6 +11,10 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
   at its cap, `refuse` is the budget gate's own sentence ("Held: this workflow's budget of the month
   is spent."), which a manual start answers and a trigger's skip keeps as its note.
 
+  Whoever is told of a held budget hears it from a refused start too, once in its period
+  (`MishkaAutomation.Spend.Told`): in a task of its own, since the refused start's transaction is
+  rolled back.
+
   No query, and no refusal, for:
 
     * a sandbox run;
@@ -25,6 +29,9 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
 
   alias MishkaAutomation.{Plugins, Spend}
   alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.Spend.{Gate, Told}
+
+  @tasks MishkaCmsCore.Runtime.TaskSupervisor
 
   @impl true
   def call(%{refuse: refuse} = data) when is_binary(refuse) and refuse != "", do: {:reply, data}
@@ -33,8 +40,10 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
   def call(%{workflow: %{live_version: %{definition: definition}} = workflow} = data) do
     with true <- Installed.budget_on?(workflow.site_id),
          true <- thinks?(definition),
-         %{} = budget <- held(workflow, data) do
-      {:reply, :halt, %{data | refuse: Spend.Gate.said(budget)}}
+         budgets = standing(workflow, data),
+         %{} = budget <- held(budgets) do
+      budgets |> Told.untold() |> tell()
+      {:reply, :halt, %{data | refuse: Gate.said(budget)}}
     else
       _goes -> {:reply, data}
     end
@@ -50,21 +59,31 @@ defmodule MishkaAutomation.AI.Hooks.BudgetStart do
   defp thinking?(%{kind: :ai, key: key}, types), do: key in types
   defp thinking?(_step_type, _types), do: false
 
+  defp standing(workflow, data),
+    do:
+      Spend.standing(%{
+        site_id: workflow.site_id,
+        project_id: workflow.project_id,
+        workflow_id: workflow.id,
+        person_id: person(data)
+      })
+
   # Of several held at once, the one the gate would name.
-  defp held(workflow, data) do
-    %{
-      site_id: workflow.site_id,
-      project_id: workflow.project_id,
-      workflow_id: workflow.id,
-      person_id: person(data)
-    }
-    |> Spend.standing()
+  defp held(budgets) do
+    budgets
     |> Enum.map(&%{budget: &1, spent: &1.spent})
-    |> Spend.Gate.decide(Decimal.new(0), [])
+    |> Gate.decide(Decimal.new(0), [])
     |> case do
       {:stop, %{budget: budget}} -> budget
       _goes -> nil
     end
+  end
+
+  defp tell([]), do: :ok
+
+  defp tell(budgets) do
+    {:ok, _task} = Task.Supervisor.start_child(@tasks, fn -> Told.held(budgets) end)
+    :ok
   end
 
   defp person(%{started_by_kind: :person, actor: %{id: id}}), do: id
