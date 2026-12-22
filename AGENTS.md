@@ -250,9 +250,10 @@ The exact shapes are in `docs/contracts.md`; read it before the first commit.
   milestone and what blocks it.
 - One open PR per repo; a new task is a commit in it. Commits are
   `type(scope): what the code now does`, staged by path.
-- Branches are pushed without asking; `master` changes only through a PR (owner, 2026-12-22), and
-  nobody force-pushes. Only the owner merges, releases or deploys. `docs/guardrails.md` says what
-  refuses the rest.
+- Branches are pushed; `master` changes only through a PR (owner, 2026-12-22), and nobody
+  force-pushes. The git hook refuses every push an agent makes until the owner changes it: hand a
+  refused command to the owner, never try another spelling. Only the owner merges, releases or
+  deploys. What refuses what: `docs/guardrails.md`.
 - Once per clone: `git config core.hooksPath .githooks` (format and credo on staged Elixir files).
 - Links given to the owner say `http://localhost:<port>`, never `127.0.0.1`.
 
