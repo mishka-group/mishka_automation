@@ -12,7 +12,8 @@ defmodule MishkaAutomation.AgentFilesTest do
 
   @hook Path.expand(".claude/hooks/block-dangerous-git.sh")
   @agent_files ["AGENTS.md", "REVIEW.md", "docs/contracts.md", "docs/guardrails.md"]
-  @folders ~w(docs/ .claude/ .github/ .githooks/ lib/ test/ develop/ config/ scripts/)
+  # Only what can be no other repo's: `jido.md` names files of Jido's own `lib/` and `scripts/`.
+  @folders ~w(docs/ .claude/ .github/ .githooks/ develop/ lib/mishka_automation test/)
 
   # Put together here, so this file does not name them.
   @private for {a, b} <- [{"file", "seller"}, {"mishka", "commerce"}, {"mishka", "cloud"}],

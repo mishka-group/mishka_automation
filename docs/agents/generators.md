@@ -47,7 +47,7 @@ aliases of `mix.exs`, in the two tasks and in `ci`: a new DSL is added there.
 Read `deps/<package>/usage-rules.md` and its `usage-rules/` folder before using the library. This repo
 keeps no generated list of them: it does not depend on `usage_rules` yet. When it is added (dev only,
 newest release, a `usage_rules:` entry in `project/0` as in the host's `mix.exs`), the list goes to
-`docs/agents/usage-rules.md`, never into `AGENTS.md`, which every session loads: set `file:` to it,
+a page of its own in this folder, `usage-rules.md`, never into `AGENTS.md`, which every session loads: set `file:` to it,
 run `mix usage_rules.sync --yes`, check that its links resolve from there and that no package is
 listed twice, and leave one pointer in `AGENTS.md`. Until then `mix usage_rules.search_docs` runs in
 the CMS host, which has it.

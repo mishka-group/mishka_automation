@@ -175,7 +175,7 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
     (<https://ash-hq.org/blog>), where new features land first. Use what the ecosystem offers before
     writing it, and write down in `docs/agents/ash.md` why when it does not fit (with the date and
     the version). This repo is always multi-tenant (`site_id`, attribute strategy), versioned and
-    event-based. A resource reacting to another resource's action is an Ash **signal**, not an
+    event-based, so the ecosystem's pieces for those come first. A resource reacting to another resource's action is an Ash **signal**, not an
     `after_action` hook that calls the other domain; "the state at a past time" and "a change that
     takes effect later" are **temporal resources** first. Both are in `docs/agents/ash.md`.
 24. **Ash's newest features are re-checked at every Ash bump**: when `mix.lock` moves Ash or an
@@ -190,8 +190,9 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
     commit or the handoff names what you checked (`deps/oban/lib/oban/...`).
 26. **One copy of each helper, in the closest folder of its callers**: a function written the same
     way in two modules moves to `_helpers.ex` of the closest folder that holds every caller
-    (`lib/mishka_automation/_helpers.ex` → `MishkaAutomation.Helpers` for the whole project), and to
-    `__helpers/<topic>.ex` once that file grows. Pure functions with `@doc`, `@spec` and a test; the
+    (`lib/mishka_automation/engine/_helpers.ex` → `MishkaAutomation.Engine.Helpers`), and to
+    `__helpers/<topic>.ex` once that file grows, as the whole project's have
+    (`lib/mishka_automation/__helpers/`). Pure functions with `@doc`, `@spec` and a test; the
     full rules are in the skill's `references/structure.md`.
 27. **Every MCP hub key is made in the admin** (owner, 2026-12-13): staff and site users, a store's
     buyers included, get their keys from an admin on the dashboard (New access key with It acts
@@ -245,7 +246,8 @@ suite's database, gitignored; `.claude/settings.json` refuses edits to them.
 The exact shapes are in `docs/contracts.md`; read it before the first commit.
 
 - Read the open issues before starting, and name them in commits and PRs (`Fixes #N`, `Part of #N`).
-  Research goes on the issue as a comment.
+  Research goes on the issue as a comment. Every issue and PR carries its labels, its version's
+  milestone and what blocks it.
 - One open PR per repo; a new task is a commit in it. Commits are
   `type(scope): what the code now does`, staged by path.
 - Branches are pushed without asking; `master` changes only through a PR (owner, 2026-12-22), and
