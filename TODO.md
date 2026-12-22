@@ -29,6 +29,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
   - [ ] **Skills:** linked to the Library's shelf until a Skill page exists. `workflow/sample.ex` `skills` (#65)
   - [ ] **The coding agent of a step** is a sample name until coding agent steps exist. `workflow/sample.ex` `models` (#71)
 - [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#27)
+- [ ] **Five small words that do not fit:** the pill "Healthy" beside a "stopped" banner, "of the last 20", "No reason was given." after a restore, a provider's page that reads an older test, and a note's link to a run its reader may not open. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
 
 ### Checks and evals tab
 
