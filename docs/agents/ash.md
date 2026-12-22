@@ -29,6 +29,9 @@ post <https://ash-hq.org/blog/introducing-signals/>.
 - Listeners run as the emitter's actor and tenant, so policies apply. Compile-time checks catch an
   unknown signal or field. `Ash.Signals.Test.assert_emits_signal/4` in tests.
 - Fire and forget: when the caller needs a result back, call the other resource directly.
+- A resource reacting to another resource's action is a signal, never an `after_action` hook that
+  calls the other domain. A notifier is only for at-most-once effects after commit (PubSub). Another
+  extension still extends us through mishka_installer events, never through our signals.
 
 **Where we use it** (`MishkaAutomation.Engine.Signals`, done 2026-11-30):
 
@@ -81,6 +84,9 @@ run twice (`deps/ash_oban/lib/transformers/define_schedulers.ex`, `AshOban.build
 - The blog's comparison: of paper trail, event-driven, event sourcing, AshEvents and temporal
   resources, only temporal resources answer "the state at a past time" in ordinary queries and
   take changes dated in the future, with the current state still in tables and ordinary app code.
+
+They are our first choice for "the state at a past time" and "a change that takes effect later",
+before AshPaperTrail, AshEvents or event sourcing.
 
 **Requirements and limits:** AshPostgres on **PostgreSQL 18+** (`PRIMARY KEY (id, valid_at
 WITHOUT OVERLAPS)`, `PERIOD` foreign keys with no `ON DELETE` / `ON UPDATE`), concurrent writes

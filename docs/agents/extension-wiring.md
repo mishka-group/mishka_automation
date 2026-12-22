@@ -1,7 +1,6 @@
 # Extension wiring: how Mishka Automation joins Mishka CMS
 
-Mishka Automation is a Mishka CMS extension like `mishka_document`, `mishka_blog` and
-`mishka_file_seller`. It has:
+Mishka Automation is a Mishka CMS extension like `mishka_document` and `mishka_blog`. It has:
 
 - a `_web` side with its own routes;
 - admin pages under `/admin/dashboard/automation`;
@@ -16,7 +15,7 @@ page, a route, a menu entry or a plugin.
 
 | Part | Copy from |
 |---|---|
-| Application and the `plugins/0` list | `mishka_document/lib/mishka_document/application.ex`; `mishka_file_seller/lib/mishka_file_seller/application.ex` (many events, grouped and commented) |
+| Application and the `plugins/0` list | `mishka_document/lib/mishka_document/application.ex`; ours, `lib/mishka_automation/application.ex` (many events, grouped and commented) |
 | Routes | `mishka_document/lib/mishka_document_web/routes.ex`; core's `MishkaCmsCore.ExtensionRouter` moduledoc |
 | Sidebar and page permissions | `mishka_document/lib/mishka_document_web/sidebar_menu.ex`; `MishkaCmsCore.Sidebar`, `MishkaCmsCore.Sidebar.Item` |
 | Install on a site | `mishka_document/lib/mishka_document/plugins/installer.ex` and `provision.ex`; `MishkaCmsCore.Runtime.ExtensionProvision`, `MishkaCmsCore.Install.Extensions` |
@@ -24,7 +23,7 @@ page, a route, a menu entry or a plugin.
 | A custom gervaz list | `mishka_blog/lib/mishka_blog_web/templates/post_card.ex`; `MishkaCmsCoreWeb.Templates.CardChrome` |
 | Domain and repo | `mishka_document/lib/mishka_document.ex`, `repo.ex` |
 | The test host | `mishka_document/test/support/` (`router.ex`, `endpoint.ex`, `conn_case.ex`, `data_case.ex`, `factory.ex`) |
-| Top bar, status, checks, activity | `mishka_file_seller/lib/mishka_file_seller/plugins/` (`topbar_needs.ex`, `sidebar_status.ex`, `doctor_checks.ex`), `activity.ex` |
+| Top bar, status, checks, activity | ours: `lib/mishka_automation/hooks/topbar_search.ex`, `lib/mishka_automation/activity.ex`; the core's: `mishka_cms_core/lib/mishka_cms_core/layouts/topbar_needs.ex` and `sidebar_status_failed_jobs.ex`, `install/doctor_checks.ex` |
 
 ## The modules
 
@@ -212,7 +211,7 @@ end
 - **In this repo's `mix.exs`:** `mishka_dep(:mishka_cms_core, …)`, `mishka_dep(:mishka_gervaz, …)`,
   `mishka_dep(:mishka_installer, …)`, with the same `mishka_dep/3` helper the other extensions use.
 
-## 7. Events Automation will likely use (all from file_seller)
+## 7. Events Automation will likely use (all in use by a shipped extension)
 
 | Event | For |
 |---|---|

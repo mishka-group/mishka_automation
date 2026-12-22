@@ -25,6 +25,10 @@ Then check out the commits `mix.lock` names, so what you read is what runs.
 
 ## What to read
 
+The AgentJido skills, copied from agentjido/skills 0.8.0, come first: `.claude/skills/jido` (Jido 3
+agents, Actions, Signals and Flows, with `scripts/doctor.exs`) and `.claude/skills/elixir` (writing,
+checking and reviewing Elixir).
+
 | Need | Read |
 |---|---|
 | How Jido 3 is put together | `jido/README.md`, `jido/components.md` (every component and its boundary), `jido/docs/architecture/` |
@@ -142,7 +146,7 @@ and the turns are our rows. What Jido 3's `Jido.AI.Reasoning.ReAct` did on the s
 
 Hard rule 21: use a Jido ecosystem package before writing our own. Refresh this table with
 `gh repo list agentjido --limit 100 --json name,description,pushedAt` and
-<https://jido.run/ecosystem>. "Fits" means it runs on Jido 3, keeps data in Ash rows or behind an
+<https://jido.run/ecosystem>. New repos appear every month, so sort them by last push. "Fits" means it runs on Jido 3, keeps data in Ash rows or behind an
 Ash boundary, and can isolate sites.
 
 | Package | What it is | Where it would serve us | Fits now? |
