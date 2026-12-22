@@ -28,8 +28,13 @@ defmodule MishkaAutomation.AI.Step do
         answers and the skill reads the provider already billed in the piece's saved Durable
         answer (`kept`), and the woken piece goes on from there: a turn that cost money is never
         asked for again;
-      * a call the budget gate held (`{:error, "Held: …"}`): the step's failure at once, with
-        no retry (`retryable: false`);
+      * a call a budget held (`{:held, hold}`, `t:MishkaAutomation.AI.Call.hold/0`, #287): the step
+        waits for room (`{:ok, %{wait: %{budget: hold}}}`,
+        `MishkaAutomation.Resources.Fragments.WaitBudget`) with the same things kept as over a
+        slow-down, and waits again when it is held again. In a sandbox run, which a person is
+        watching (`MishkaAutomation.ask/1` runs one too), it fails at once with the hold's sentence;
+      * a call stopped for good (`{:error, "Held: …"}`, such as a provider whose cap stops its
+        steps): the step's failure at once, with no retry (`retryable: false`);
       * anything else: the step's failure, tried again by its policy.
     * `sandbox/5`: in a sandbox run the step answers its sample with what it would have sent,
       unless its author picked "Run it for real" (`MishkaAutomation.Engine.Sandbox`): an AI step
@@ -39,8 +44,9 @@ defmodule MishkaAutomation.AI.Step do
   after the call and before the engine settles the step reads the step's saved answer and never
   calls the model a second time (`MishkaAutomation.Engine.Piece`). The same saved answer carries
   a step's billed answers over a slow-down's wait: the woken piece is a Durable execution of its
-  own (`:resume` after the id of the one that waited), which reads what the one before it kept
-  (`kept/1`) and asks only the turn that was asked to wait.
+  own (`MishkaAutomation.Engine.Piece.before/1`), which reads what the one before it kept
+  (`kept/1`) and asks only the turn that was asked to wait. Its calls keep usage rows of their own
+  too: a turn whose first model refused before its fallback was held asks both again.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -72,8 +78,8 @@ defmodule MishkaAutomation.AI.Step do
   @typedoc "What a slowed-down call leaves: the answers before it and its finished skill reads."
   @type kept :: %{answers: [Answer.t()], so_far: Skills.so_far() | nil}
 
-  @typedoc "A slow-down on a call of the step, with what the woken piece goes on from (`ask/4`)."
-  @type snoozed :: {:snooze, pos_integer(), kept()}
+  @typedoc "A slow-down, or a hold, on a call of the step, with what the woken piece goes on from (`ask/4`)."
+  @type snoozed :: {:snooze, pos_integer(), kept()} | {:held, Call.hold(), kept()}
 
   @doc """
   The call `MishkaAutomation.AI.Call` is asked for a step with `settings`, the run's `data`, the
@@ -99,7 +105,7 @@ defmodule MishkaAutomation.AI.Step do
       step_run_id: context[:step_run_id],
       workflow_id: workflow_id,
       project_id: project_id(context[:site_id], workflow_id),
-      scope: context[:scope],
+      scope: scope(context),
       visit: context[:visit] || 1,
       attempt: context[:attempt] || 1,
       actor_id: actor_id(context[:actor]),
@@ -109,6 +115,16 @@ defmodule MishkaAutomation.AI.Step do
     |> Map.merge(Map.new(extra))
     |> Skills.put(settings.skills)
   end
+
+  # The scope its usage rows' keys begin with: a woken piece's own.
+  defp scope(%{scope: scope, piece_id: id}) when is_binary(scope) and is_binary(id) do
+    case Regex.run(~r/:resume(:s\d+)?\z/, id) do
+      [woke | _slice] -> scope <> woke
+      nil -> scope
+    end
+  end
+
+  defp scope(context), do: context[:scope]
 
   defp model(%{model_id: id}) when is_binary(id), do: %{model_id: id}
   defp model(%{job: job}), do: %{job: job}
@@ -231,16 +247,15 @@ defmodule MishkaAutomation.AI.Step do
   def object_of(%Answer{object: object}), do: MishkaAutomation.Shapes.to_data(object || %{})
 
   @doc """
-  What the piece that waited on a slow-down kept (`finish/2`), when this piece woke from that
-  wait: the answers before the call that was slowed down, and that call's finished skill reads.
-  A woken piece reads its step run's execution id and the saved Durable answer of the piece
-  before it (two reads, only after a wait); every other piece reads nothing.
+  What the piece that waited on a slow-down, or for room in a budget, kept (`finish/2`), when this
+  piece woke from that wait: the answers before the call that was stopped, and that call's
+  finished skill reads. A woken piece reads the saved Durable answer of the piece before it (one
+  read, only after a wait); every other piece reads nothing.
   """
   @spec kept(map()) :: kept()
-  def kept(%{resume: resume, step_run_id: id, site_id: site_id})
-      when is_map(resume) and is_binary(id) do
-    with {:ok, %{execution_id: woken}} <- execution(id, site_id),
-         {:ok, ref} <- Durable.ref(Engine.instance(), String.replace_suffix(woken, ":resume", "")),
+  def kept(%{piece_id: id}) when is_binary(id) do
+    with waited when is_binary(waited) <- Engine.Piece.before(id),
+         {:ok, ref} <- Durable.ref(Engine.instance(), waited),
          {:ok, %{kept: %{answers: _answers, so_far: _so_far} = kept}} <-
            Durable.result(Engine.instance(), ref) do
       kept
@@ -251,19 +266,13 @@ defmodule MishkaAutomation.AI.Step do
 
   def kept(_context), do: @nothing
 
-  defp execution(step_run_id, site_id) do
-    MishkaAutomation.StepRun
-    |> Ash.Query.filter(id == ^step_run_id)
-    |> Ash.Query.select([:execution_id])
-    |> Ash.read_one(tenant: site_id, authorize?: false)
-  end
-
   @doc """
   Makes the call `call` (`MishkaAutomation.AI.Call.text/2` or `object/2`) of `request` after the
   step's answers `before` it, going on from what the piece before this one `kept` (`kept/1`): a
   first answer it kept is not asked for again, and a call it slowed down goes on from its
   finished skill reads (`MishkaAutomation.AI.Skills.ask/3`). A slow-down now is
-  `{:snooze, seconds, kept}`, which `finish/2` saves for the woken piece.
+  `{:snooze, seconds, kept}`, and a call a budget holds `{:held, hold, kept}`, which `finish/2` saves
+  for the woken piece.
   """
   @spec ask(map(), (map() -> Call.result()), kept(), [Answer.t()]) :: Call.result() | snoozed()
   def ask(_request, _call, %{answers: [answer | _later]}, []), do: {:ok, answer}
@@ -272,9 +281,14 @@ defmodule MishkaAutomation.AI.Step do
     so_far = if length(kept.answers) == length(before), do: kept.so_far
 
     case Skills.ask(request, call, so_far) do
-      {:snooze, seconds} -> {:snooze, seconds, %{answers: before, so_far: so_far}}
-      {:snooze, seconds, so_far} -> {:snooze, seconds, %{answers: before, so_far: so_far}}
-      result -> result
+      {stopped, why} when stopped in [:snooze, :held] ->
+        {stopped, why, %{answers: before, so_far: so_far}}
+
+      {stopped, why, so_far} when stopped in [:snooze, :held] ->
+        {stopped, why, %{answers: before, so_far: so_far}}
+
+      result ->
+        result
     end
   end
 
@@ -321,20 +335,26 @@ defmodule MishkaAutomation.AI.Step do
 
   def finish({:snooze, seconds}, context), do: finish({:snooze, seconds, @nothing}, context)
 
-  def finish({:snooze, seconds, _kept}, %{resume: resume} = _context) when is_map(resume),
-    do:
-      {:error,
-       gettext(
-         "The model's provider asked to wait {$seconds} seconds again: this try ends and the step's retry decides.",
-         seconds: seconds
-       )}
+  def finish({:snooze, seconds, _kept}, %{resume: resume} = _context)
+      when is_map(resume) and not is_map_key(resume, "budget"),
+      do:
+        {:error,
+         gettext(
+           "The model's provider asked to wait {$seconds} seconds again: this try ends and the step's retry decides.",
+           seconds: seconds
+         )}
 
   def finish({:snooze, seconds, kept}, context) do
     until = DateTime.add(context[:now] || DateTime.utc_now(), seconds, :second)
     {:ok, %{wait: %{until: until}, kept: kept}}
   end
 
-  def finish({:held, %{said: sentence}}, context), do: finish({:error, sentence}, context)
+  def finish({:held, hold}, context), do: finish({:held, hold, @nothing}, context)
+
+  def finish({:held, %{said: sentence}, _kept}, %{sandbox: true}),
+    do: {:error, %{message: sentence, retryable: false}}
+
+  def finish({:held, hold, kept}, _context), do: {:ok, %{wait: %{budget: hold}, kept: kept}}
 
   def finish({:error, "Held: " <> _rest = sentence}, _context),
     do: {:error, %{message: sentence, retryable: false}}

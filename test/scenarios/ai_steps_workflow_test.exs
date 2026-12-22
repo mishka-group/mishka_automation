@@ -199,15 +199,14 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
   end
 
   @tag budget: true
-  @tag :capture_log
-  test "a call the budget gate holds fails the step at once, with no retry and no call", ctx do
+  test "a call the budget gate holds waits for room, with no retry and no call", ctx do
     budget!(ctx.site, cap: 10)
     usage!(ctx.site, cost: "9.50")
 
     run = run!(ctx, budgeted_draft!(ctx), %{})
 
-    assert run.state == :failed
-    assert [%{attempt: 1, state: :failed}] = step_runs(run, opts(ctx))
+    assert run.state == :waiting
+    assert [%{attempt: 1, state: :waiting}] = step_runs(run, opts(ctx))
     refute_received {:ai_stand_in, _port, _seen}
     assert usages(ctx, run) == []
   end
@@ -382,7 +381,7 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
 
     assert inspect(answered) =~ "angry"
 
-    assert ["#{run.id}:sort:1:1:0:0", "#{run.id}:sort:1:1:1:0"] ==
+    assert ["#{run.id}:sort:1:1:0:0", "#{run.id}:resume:sort:1:1:1:0"] ==
              Enum.map(usages(ctx, run), & &1.key)
 
     [one, two] = usages(ctx, run)
@@ -406,7 +405,7 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
     assert %{"total" => 42.5} = run.data["steps"]["read"]["output"]
     assert [_user, %{"role" => "assistant"}, %{"role" => "user"}] = after_wait.body["messages"]
 
-    assert ["#{run.id}:read:1:1:0:0", "#{run.id}:read:1:1:1:0"] ==
+    assert ["#{run.id}:read:1:1:0:0", "#{run.id}:resume:read:1:1:1:0"] ==
              Enum.map(usages(ctx, run), & &1.key)
   end
 
@@ -472,7 +471,11 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
       assert run.data["steps"]["draft"]["output"]["text"] == "Yes."
       assert woken == slowed
       assert inspect(woken) =~ "Your order is on its way."
-      assert_billed(ctx, run, "draft", ["#{run.id}:draft:1:1:0:0", "#{run.id}:draft:1:1:1:0"])
+
+      assert_billed(ctx, run, "draft", [
+        "#{run.id}:draft:1:1:0:0",
+        "#{run.id}:resume:draft:1:1:1:0"
+      ])
     end
 
     test "Read fields' second ask goes on after its read, the first answer kept", ctx do
@@ -498,7 +501,11 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
         ctx,
         run,
         "read",
-        Enum.map([0, again, again + 1], &"#{run.id}:read:1:1:#{&1}:0")
+        [
+          "#{run.id}:read:1:1:0:0",
+          "#{run.id}:read:1:1:#{again}:0",
+          "#{run.id}:resume:read:1:1:#{again + 1}:0"
+        ]
       )
     end
 
@@ -517,7 +524,11 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
         ctx,
         run,
         "sort",
-        Enum.map([0, 1, again], &"#{run.id}:sort:1:1:#{&1}:0")
+        [
+          "#{run.id}:sort:1:1:0:0",
+          "#{run.id}:sort:1:1:1:0",
+          "#{run.id}:resume:sort:1:1:#{again}:0"
+        ]
       )
     end
   end

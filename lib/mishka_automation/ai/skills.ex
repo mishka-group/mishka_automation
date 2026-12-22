@@ -186,7 +186,7 @@ defmodule MishkaAutomation.AI.Skills do
   @spec ask(map(), (map() -> term())) :: term()
   def ask(request, call) do
     case ask(request, call, nil) do
-      {:snooze, seconds, _so_far} -> {:snooze, seconds}
+      {stopped, why, _so_far} when stopped in [:snooze, :held] -> {stopped, why}
       other -> other
     end
   end
@@ -194,7 +194,8 @@ defmodule MishkaAutomation.AI.Skills do
   @doc """
   `ask/2` for a step that keeps the finished reads of a slowed-down call: it goes on from
   `so_far` (nil for a first ask), and answers `{:snooze, seconds, so_far}` when the provider asks
-  to slow down after at least one read. A slow-down before any read is `{:snooze, seconds}`.
+  to slow down after at least one read. A slow-down before any read is `{:snooze, seconds}`. A call a
+  budget holds answers the same way, `{:held, hold, so_far}` or `{:held, hold}`.
   """
   @spec ask(map(), (map() -> term()), so_far() | nil) :: term()
   def ask(%{skills: {:error, sentence}}, _call, _so_far),
@@ -381,8 +382,9 @@ defmodule MishkaAutomation.AI.Skills do
     end
   end
 
-  defp kept({:snooze, seconds}, _request, _skills, %{usages: [_one | _more]} = done),
-    do: {:snooze, seconds, plain(done)}
+  defp kept({stopped, why}, _request, _skills, %{usages: [_one | _more]} = done)
+       when stopped in [:snooze, :held],
+       do: {stopped, why, plain(done)}
 
   defp kept({status, _answer} = result, request, skills, done) when status in [:ok, :refused] do
     record(skills, request, done.reads)

@@ -222,13 +222,15 @@ defmodule MishkaAutomation.AI.AskTest do
   describe "the site's budget" do
     @describetag provider: [prices: %{"stand-in-small" => {"0", "10000"}}]
     @tag :capture_log
-    test "refuses the call before the provider, and nothing is counted", ctx do
-      budget!(ctx.site, cap: 1)
+    test "refuses the call before the provider, at once, and nothing is counted", ctx do
+      budget!(ctx.site, cap: 20)
+      spent = usage!(ctx.site, cost: "15.00")
       assert {{:error, sentence}, run_id} = ask!(fn -> ask(ctx, %{prompt: "Hello"}) end)
 
       assert unmarked(sentence) =~ "Held"
+      # Its caller waits for the answer, so it never waits for room.
       assert run!(ctx, run_id).state == :failed
-      assert usages(ctx) == []
+      assert Enum.map(usages(ctx), & &1.id) == [spent.id]
       refute_asked()
     end
   end

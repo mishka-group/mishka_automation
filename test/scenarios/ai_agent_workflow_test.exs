@@ -329,7 +329,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       refute read["is_error"]
       assert created["content"] =~ "Launch"
 
-      assert ["#{run.id}:agent:1:1:1:0", "#{run.id}:agent:1:1:2:0"] ==
+      assert ["#{run.id}:agent:1:1:1:0", "#{run.id}:resume:s1:agent:1:1:2:0"] ==
                ctx |> usages(run) |> Enum.map(& &1.key)
 
       assert [%{state: :tools}, %{state: :answered}] = turns(ctx, run)
@@ -628,7 +628,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     assert run.state == :succeeded
     assert run.data["steps"]["agent"]["output"]["text"] == "Read them after the wait."
 
-    assert ["#{run.id}:agent:1:1:1:0", "#{run.id}:agent:1:1:2:0"] ==
+    assert ["#{run.id}:agent:1:1:1:0", "#{run.id}:resume:agent:1:1:2:0"] ==
              ctx |> usages(run) |> Enum.map(& &1.key)
   end
 

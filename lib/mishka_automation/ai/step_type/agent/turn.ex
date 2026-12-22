@@ -29,7 +29,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   `continue` for the next turn, a decision wait when a tool asks a person
   (`MishkaAutomation.AI.StepType.Agent.Review`), or done. A piece run again after a crash
   rebuilds from the same rows: its model call is the same turn's (the usage row's key holds it
-  to one row), and a call whose result the turn kept never runs again.
+  to one row), and a call whose result the turn kept never runs again. A model call a budget holds
+  waits for room, or one its provider slows down for its time, with nothing of its turn kept: the
+  woken piece makes the same turn, after the ones it finds.
 
   ## Caps
 

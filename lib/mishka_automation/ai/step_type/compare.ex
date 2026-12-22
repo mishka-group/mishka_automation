@@ -28,17 +28,17 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   A candidate whose provider asked to slow down is not a failed one: the answers so far are the
   step's checkpoint, the step waits on a timer (the longest the providers asked), and the wake
   asks only the candidates that waited, at their own places, so no answer is asked or billed
-  twice; one that asks to slow down again is left out. The skill files a candidate read before
-  the slow-down are kept with it (`so_far`, `MishkaAutomation.AI.Skills.ask/3`), so it goes on
+  twice; one that asks to slow down again is left out. A candidate, or a judge, a budget holds is
+  not a failed one either: the step waits for room the same way, as often as it is held (#287).
+  The skill files a candidate read before the slow-down are kept with it (`so_far`, `MishkaAutomation.AI.Skills.ask/3`), so it goes on
   from the turn that was slowed down and no read is billed twice; the judge's first verdict,
   when it did not fit and its second ask was slowed down, is kept the same way (`judge`). The
   woken piece asks in turns of its own, after every turn the first piece may take, so no two
   calls share a usage row's key. A candidate that is refused, fails or does not
   answer in time is left out and named (`left_out`); with one answer left there is nothing to
   compare and it wins without a judge (`judged: false`); with none the step is `refused` when
-  every candidate refused, held when the budget gate held one (at once, with no wait), and fails
-  otherwise. A judge
-  that refuses (after its own fallback, when it has one), errs or asks to slow down twice ends as
+  every candidate refused, held when a call was stopped for good (a provider whose cap stops its
+  steps), and fails otherwise. A judge that refuses (after its own fallback, when it has one), errs or asks to slow down twice ends as
   `unknown`, never a guess, and never a retry that would bill the candidates again. A judge
   whose answer came from a candidate's model is refused at the end too.
 
@@ -319,13 +319,13 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   end
 
   # With every candidate answered, refused or failed the judge is next; with one asked to slow
-  # down the step waits first, and on the wake asks only those. A judge slowed down at its second
-  # ask waits the same way, its first verdict kept.
+  # down, or held by a budget, the step waits first, and on the wake asks only those. A judge
+  # stopped at its second ask waits the same way, its first verdict kept.
   defp checkpointed(snoozed, checkpoint, settings, data, context) do
     case {snoozed, checkpoint["judge"], context[:resume]} do
-      {[], %{"seconds" => seconds}, nil} -> slow_down([seconds], context)
+      {[], %{} = judge, nil} -> [judge] |> stopped_by() |> Step.finish(context)
       {[], _judge, _resume} -> judge(checkpoint, settings, data, context)
-      {_some, _judge, nil} -> snoozed |> Enum.map(& &1["seconds"]) |> slow_down(context)
+      {_some, _judge, nil} -> snoozed |> stopped_by() |> Step.finish(context)
       {_some, _judge, _woke} -> again(snoozed, checkpoint, settings, data, context)
     end
   end
@@ -333,7 +333,37 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   defp snoozed?(%{"state" => "snoozed"}), do: true
   defp snoozed?(_entry), do: false
 
-  defp slow_down(seconds, context), do: Step.finish({:snooze, Enum.max(seconds)}, context)
+  # What a stopped call leaves in the checkpoint, and what the step waits for by what several left:
+  # room for the first one a budget held, else the longest time a provider asked for.
+  defp stopped({:snooze, seconds}), do: %{"seconds" => seconds}
+
+  defp stopped({:held, hold}),
+    do: %{
+      "held" => %{
+        "id" => hold.id,
+        "amount" => Decimal.to_string(hold.amount),
+        "said" => hold.said
+      }
+    }
+
+  defp stopped_by(stopped) do
+    case Enum.find_value(stopped, & &1["held"]) do
+      %{"id" => id, "amount" => amount, "said" => said} ->
+        {:held, %{id: id, amount: Decimal.new(amount), said: said}}
+
+      nil ->
+        {:snooze, stopped |> Enum.map(& &1["seconds"]) |> Enum.max()}
+    end
+  end
+
+  # The step's first wait is asked for by its next call, once its step run keeps the checkpoint; a
+  # step that woke already hands the checkpoint on with the wait.
+  defp waits(why, checkpoint, %{resume: resume} = context) when is_map(resume) do
+    with {:ok, %{wait: wait} = asked} <- Step.finish(why, context),
+         do: {:ok, %{asked | wait: Map.put(wait, :checkpoint, checkpoint)}}
+  end
+
+  defp waits(_why, checkpoint, _context), do: {:ok, %{continue: checkpoint}}
 
   # A wait starts a new step run, so after a slow-down (a candidate's or the judge's) the answers
   # so far are read from the step run that waited: one query, only on a wake.
@@ -394,9 +424,9 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     asked(entries, Judge.order(length(entries), seed(context)), context)
   end
 
-  # After a slow-down: only the candidates that were asked to wait are asked again, each at its
-  # own place and from the skill reads it had finished, and their answers take the places they
-  # held; a second slow-down leaves it out.
+  # After a wait: only the candidates that were stopped are asked again, each at its own place and
+  # from the skill reads it had finished, and their answers take the places they held. One that is
+  # held waits again; a second slow-down leaves it out.
   defp again(snoozed, %{"candidates" => entries, "order" => order}, settings, data, context) do
     asked_again =
       snoozed
@@ -410,9 +440,9 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     |> asked(order, context)
   end
 
-  defp again_entry(result, %{"place" => place, "name" => name}) do
+  defp again_entry(result, %{"place" => place, "name" => name} = before) do
     case entry({result, name}, place) do
-      %{"state" => "snoozed"} ->
+      %{"seconds" => _again} when is_map_key(before, "seconds") ->
         %{
           "place" => place,
           "name" => name,
@@ -457,14 +487,15 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   defp entry({{:ok, {:refused, sentence}}, name}, place),
     do: %{"place" => place, "name" => name, "state" => "refused", "why" => sentence}
 
-  defp entry({{:ok, {:snooze, seconds}}, name}, place),
-    do: %{"place" => place, "name" => name, "state" => "snoozed", "seconds" => seconds}
+  defp entry({{:ok, {why, asked}}, name}, place) when why in [:snooze, :held],
+    do:
+      Map.merge(
+        %{"place" => place, "name" => name, "state" => "snoozed"},
+        stopped({why, asked})
+      )
 
-  defp entry({{:ok, {:snooze, seconds, so_far}}, name}, place),
-    do: {{:ok, {:snooze, seconds}}, name} |> entry(place) |> Map.put("so_far", so_far)
-
-  defp entry({{:ok, {:held, %{said: sentence}}}, name}, place),
-    do: entry({{:ok, {:error, sentence}}, name}, place)
+  defp entry({{:ok, {why, asked, so_far}}, name}, place) when why in [:snooze, :held],
+    do: {{:ok, {why, asked}}, name} |> entry(place) |> Map.put("so_far", so_far)
 
   defp entry({{:ok, {:error, sentence}}, name}, place),
     do: %{"place" => place, "name" => name, "state" => "failed", "why" => sentence}
@@ -492,17 +523,20 @@ defmodule MishkaAutomation.AI.StepType.Compare do
 
   defp plain(value), do: value
 
-  # A candidate asked to slow down is not one that failed: while one waits, the answers so far
-  # are the checkpoint, the step waits, and the wake asks only the ones that waited.
+  # A candidate asked to slow down, or held by a budget, is not one that failed: while one waits,
+  # the answers so far are the checkpoint, the step waits, and the wake asks only the ones that
+  # waited.
   defp asked(entries, order, context) do
     answered = Enum.filter(entries, &(&1["state"] == "answered"))
+    snoozed = Enum.filter(entries, &snoozed?/1)
+    checkpoint = %{"candidates" => entries, "order" => order}
 
-    case {answered, Enum.any?(entries, &held?/1), Enum.any?(entries, &snoozed?/1)} do
+    case {answered, Enum.any?(entries, &held?/1), snoozed} do
       {[], true, _snoozed} -> none(entries, context)
-      {_answered, _held, true} -> {:ok, %{continue: %{"candidates" => entries, "order" => order}}}
-      {[], _held, false} -> none(entries, context)
-      {[_one], _held, false} -> alone(entries)
-      _two_or_more -> {:ok, %{continue: %{"candidates" => entries, "order" => order}}}
+      {_answered, _held, [_one | _more]} -> snoozed |> stopped_by() |> waits(checkpoint, context)
+      {[], _held, []} -> none(entries, context)
+      {[_one], _held, []} -> alone(entries)
+      _two_or_more -> {:ok, %{continue: checkpoint}}
     end
   end
 
@@ -676,7 +710,7 @@ defmodule MishkaAutomation.AI.StepType.Compare do
          before,
          %{resume: resume} = _context
        )
-       when is_map(resume) do
+       when is_map(resume) and not is_map_key(resume, "budget") do
     sentence =
       gettext(
         "The judge's provider asked to wait {$seconds} seconds, and the step has already waited once.",
@@ -686,16 +720,9 @@ defmodule MishkaAutomation.AI.StepType.Compare do
     undecided(sentence, entries, shown, before, settings)
   end
 
-  defp verdict({:snooze, _seconds} = snooze, _request, _settings, _asked, [], context),
-    do: Step.finish(snooze, context)
-
-  defp verdict({:snooze, seconds}, _request, _settings, _asked, [first], %{checkpoint: checkpoint}) do
-    judge = %{"answer" => kept(first), "object" => Step.object_of(first), "seconds" => seconds}
-    {:ok, %{continue: Map.put(checkpoint, "judge", judge)}}
-  end
-
-  defp verdict({:held, _hold} = held, _request, _settings, _asked, _before, context),
-    do: Step.finish(held, context)
+  defp verdict({why, _asked_to} = stopped, _request, _settings, _asked, before, context)
+       when why in [:snooze, :held],
+       do: judge_waits(stopped, before, context)
 
   defp verdict({:error, "Held: " <> _rest} = held, _request, _settings, _asked, _before, context),
     do: Step.finish(held, context)
@@ -716,6 +743,21 @@ defmodule MishkaAutomation.AI.StepType.Compare do
            before,
            settings
          )
+
+  # The candidates are in the checkpoint already; the judge's first verdict, when it did not fit,
+  # goes there too.
+  defp judge_waits(why, [], %{resume: resume, checkpoint: checkpoint} = context)
+       when is_map(resume),
+       do: waits(why, checkpoint, context)
+
+  defp judge_waits(why, [], context), do: Step.finish(why, context)
+
+  defp judge_waits(why, [first], %{checkpoint: checkpoint} = context) do
+    judge =
+      Map.merge(stopped(why), %{"answer" => kept(first), "object" => Step.object_of(first)})
+
+    waits(why, Map.put(checkpoint, "judge", judge), context)
+  end
 
   defp own_model?(%Answer{model: model}, shown),
     do: Enum.any?(shown, &(&1["answer"]["model"] == model))

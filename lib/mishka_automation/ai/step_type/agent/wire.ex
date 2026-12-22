@@ -49,7 +49,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Wire do
 
   @doc """
   What the loop's last model call answered, once: `{:ok, answer}`, `{:refused, sentence}`,
-  `{:snooze, seconds}` or `{:error, sentence}`; nil when it made none.
+  `{:snooze, seconds}`, `{:held, hold}` or `{:error, sentence}`; nil when it made none.
   """
   @spec answered() :: Call.result() | nil
   def answered, do: Process.delete(@answered)

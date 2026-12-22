@@ -409,7 +409,12 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     refute_received {:ai_stand_in, ^fast, _third}
 
     keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
-    assert keys == Enum.map([0, 6, 8], &"#{run.id}:pick:1:1:#{&1}:0")
+
+    assert keys == [
+             "#{run.id}:pick:1:1:0:0",
+             "#{run.id}:resume:pick:1:1:6:0",
+             "#{run.id}:resume:s1:pick:1:1:8:0"
+           ]
   end
 
   test "a candidate that read a skill file before its slow-down goes on after it on the wake: three asks, one read",
@@ -478,12 +483,12 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
 
     assert keys ==
-             Enum.sort(
-               Enum.map(
-                 [0, turns, 6 * turns + 1, 8 * turns],
-                 &"#{run.id}:pick:1:1:#{&1}:0"
-               )
-             )
+             [
+               "#{run.id}:pick:1:1:0:0",
+               "#{run.id}:pick:1:1:#{turns}:0",
+               "#{run.id}:resume:pick:1:1:#{6 * turns + 1}:0",
+               "#{run.id}:resume:s1:pick:1:1:#{8 * turns}:0"
+             ]
   end
 
   test "a judge slowed down at its second ask keeps its first verdict, which is billed once",
@@ -523,7 +528,8 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
     assert tl(woken["messages"]) == tl(slowed["messages"])
 
     keys = ctx |> usages(run) |> Enum.map(& &1.key) |> Enum.sort()
-    assert keys == Enum.map([0, 1, 2, 3, 9], &"#{run.id}:pick:1:1:#{&1}:0")
+    first = Enum.map(0..3, &"#{run.id}:pick:1:1:#{&1}:0")
+    assert keys == first ++ ["#{run.id}:resume:pick:1:1:9:0"]
 
     lines =
       RunEvent
