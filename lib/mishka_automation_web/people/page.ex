@@ -727,7 +727,7 @@ defmodule MishkaAutomationWeb.People.Page do
     do: gettext("{$spent} · no limit set", spent: spent_text(spend))
 
   def spend_text(%{cap: cap} = spend),
-    do: gettext("{$spent} of {$cap}", spent: spent_text(spend), cap: SpendPage.money(cap, 0))
+    do: Words.of(spend.spent, spend.unpriced_calls, SpendPage.money(cap, 0))
 
   @doc "What a person spent, as their Spend tile writes it (`MishkaAutomation.Spend.Words`)."
   @spec spent_text(map()) :: String.t()

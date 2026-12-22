@@ -2600,6 +2600,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   defp new?(_provider, _off?, _test), do: false
 
+  defp all_models(%{all_spent: spent, all_unpriced: unpriced}) do
+    case Words.unknown?(spent, unpriced) do
+      true -> gettext("the price of no model is known")
+      false -> gettext("of {$all} for all models", all: Words.cost(spent, unpriced))
+    end
+  end
+
   # The four tiles: the usage rows' numbers, zeros and "n/a" for a provider not connected, a dash
   # for a person who may not read usage.
   defp tiles(%{on?: true} = provider, %{} = numbers, _reads?),
@@ -2608,10 +2615,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         label: gettext("Spend this month"),
         testid: "provider-stat-spend",
         value: Words.cost(numbers.spent, numbers.unpriced_calls),
-        note:
-          gettext("of {$all} for all models",
-            all: Words.cost(numbers.all_spent, numbers.all_unpriced)
-          )
+        note: all_models(numbers)
       },
       %{
         label: gettext("Calls today"),

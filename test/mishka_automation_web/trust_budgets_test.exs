@@ -347,6 +347,25 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         assert [tip] = attrs(view, "[data-testid=trust-budget-day][data-tone^=today]", "title")
         assert unmarked(tip) == "Today, so far: no price"
 
+        uncounted = "Calls with no known price do not count towards the budget."
+
+        [_day, month] =
+          Budget
+          |> Ash.Query.filter(scope == :site)
+          |> Ash.Query.sort(period: :asc)
+          |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+        form = open(user, Form.path(budget: month.id))
+
+        assert window?(
+                 form,
+                 "It has counted nothing so far this month: the price of its calls is not known. " <>
+                   uncounted
+               )
+
+        assert window?(form, "Model and tool spend, from 1 to 5,000 US dollars. " <> uncounted)
+        refute window?(form, "An amount under")
+
         view |> element("[data-testid=trust-budget-view-today]") |> render_click()
         drawn(view)
         assert text(view, "[data-testid=trust-today-spent]") == "no price"

@@ -534,11 +534,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     %{
       title:
         gettext("Budget of {$name}", name: Budgets.Cells.short_name(budget) |> capitalized()),
-      sub:
-        gettext("It has spent {$spent} so far this {$period}.",
-          spent: Budgets.Cells.spent_text(budget),
-          period: period_word(budget.period)
-        ),
+      sub: Budgets.Cells.spent_sentence(budget),
       defaults: Budgets.Form.change_defaults(budget)
     }
   end
@@ -547,9 +543,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     do: %{kind: :model, provider: provider, model: model}
 
   defp model_part(kind), do: %{kind: kind}
-
-  defp period_word(:day), do: gettext("day")
-  defp period_word(_month), do: gettext("month")
 
   defp capitalized(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
   defp capitalized(name), do: name

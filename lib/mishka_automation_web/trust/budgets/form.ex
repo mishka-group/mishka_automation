@@ -103,9 +103,15 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
       at_limit: Atom.to_string(budget.at_limit),
       per_run: budget.per_run && number(budget.per_run),
       per_loop: budget.per_loop && to_string(budget.per_loop),
-      spent: Cells.spent_text(budget),
+      spent: counted(Cells.spent(budget)),
+      unpriced: Cells.unpriced?(budget),
       about: budget |> about() |> with_why(budget.why)
     }
+  end
+
+  # What Amount's help holds a smaller amount against; nil while the budget has counted nothing.
+  defp counted(spent) do
+    if Decimal.lt?(spent, Decimal.new("0.01")), do: nil, else: Money.money(spent)
   end
 
   @doc """

@@ -690,11 +690,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
     do: gettext("{$used}, no budget set", used: SpendWords.cost(spent, unpriced))
 
   defp budget_text(%{spent: spent, unpriced_calls: unpriced, cap: cap}),
-    do:
-      gettext("{$used} of {$cap}",
-        used: SpendWords.cost(spent, unpriced),
-        cap: SpendPage.money(cap)
-      )
+    do: SpendWords.of(spent, unpriced, SpendPage.money(cap))
 
   defp suite_text(nil), do: gettext("none")
 

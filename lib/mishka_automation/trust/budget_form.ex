@@ -27,7 +27,8 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
   The page opens it with `defaults`: `budget_id`, `scope`, `period`, `amount`, `at_limit`,
   `warn_at`, `per_run`, `per_loop` and `workflow_ids` as the form starts, and the words it shows: `spent`
-  (what the budget spent, for "Budget of <name>"), `left` (what the site's month leaves), `about`
+  (what the budget spent, for "Budget of <name>"; nil for nothing yet), `unpriced` (whether some of
+  its calls have no known price, which it does not count), `left` (what the site's month leaves), `about`
   (the note of a budget whose scope is fixed) and `site_note` (the site budget's note).
 
   **Delete this budget** (`remove/2`) deletes the one it changes, once the person said yes to a
@@ -48,6 +49,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   require Ash.Expr
 
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.FormState
 
   @scopes [:site, :project, :workflow, :person]
@@ -537,22 +539,21 @@ defmodule MishkaAutomation.Trust.BudgetForm do
 
   @doc """
   The help of Amount: what the budget spent already when it is changed ("An amount under $13.00
-  holds it at once"), else what the site's month leaves.
+  holds it at once"), else what the site's month leaves; and that calls with no known price do not
+  count, when it has any.
   """
   @spec amount_help(map()) :: String.t()
-  def amount_help(%{defaults: %{spent: spent} = defaults}) when is_binary(spent) do
-    case defaults[:budget_id] do
-      id when is_binary(id) ->
+  def amount_help(%{defaults: %{unpriced: true} = defaults}),
+    do: amount_help(%{defaults: %{defaults | unpriced: false}}) <> " " <> Words.not_counted()
+
+  def amount_help(%{defaults: %{budget_id: id, spent: spent}})
+      when is_binary(id) and is_binary(spent),
+      do:
         dgettext(
           "mishka_gervaz",
           "Model and tool spend. An amount under {$spent} holds it at once, because that is spent already.",
           spent: spent
         )
-
-      _new ->
-        left_help(defaults)
-    end
-  end
 
   def amount_help(%{defaults: defaults}), do: left_help(defaults)
   def amount_help(_state), do: left_help(%{})

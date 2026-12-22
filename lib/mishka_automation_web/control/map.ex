@@ -679,11 +679,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
     %{
       n: "#{pct}%",
-      sub:
-        gettext("{$spent} of {$cap}",
-          spent: Words.cost(month.spent, month.unpriced_calls),
-          cap: SpendPage.money(cap, 0)
-        ),
+      sub: Words.of(month.spent, month.unpriced_calls, SpendPage.money(cap, 0)),
       state: if(over?, do: :warn, else: :ok),
       rows: [
         {gettext("Spent this month"), Words.cost(month.spent, month.unpriced_calls)},

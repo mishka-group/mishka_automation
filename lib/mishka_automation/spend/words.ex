@@ -71,6 +71,29 @@ defmodule MishkaAutomation.Spend.Words do
     end
   end
 
+  @doc """
+  What `cost` reads as against `cap`, a text; a cost nobody knows is told apart from its limit,
+  since "no price of $60" says nothing:
+
+      iex> alias MishkaAutomation.Spend.Words
+      iex> MishkaCmsCore.Localized.unmark(Words.of(Decimal.new("0.03"), 2, "$60"))
+      "$0.03+ of $60"
+      iex> MishkaCmsCore.Localized.unmark(Words.of(Decimal.new(0), 2, "$60"))
+      "no price, limit $60"
+  """
+  @spec of(Decimal.t(), non_neg_integer(), String.t()) :: String.t()
+  def of(cost, unpriced, cap) do
+    case unknown?(cost, unpriced) do
+      true -> gettext("no price, limit {$cap}", cap: cap)
+      false -> gettext("{$spent} of {$cap}", spent: cost(cost, unpriced), cap: cap)
+    end
+  end
+
+  @doc "That a budget counts no call whose price is not known, a whole sentence."
+  @spec not_counted() :: String.t()
+  def not_counted,
+    do: gettext("Calls with no known price do not count towards the budget.")
+
   @doc ~s(A cost no price is known for: "no price".)
   @spec none() :: String.t()
   def none, do: gettext("no price")
