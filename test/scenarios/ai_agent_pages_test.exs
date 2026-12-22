@@ -126,4 +126,13 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
     assert {:ok, %{run: %{waits_for: :person}}} =
              Live.overlay(message, overlay, %{actor: ctx.admin, id: ctx.workflow.id})
   end
+
+  test "One workflow lists the tools its agent may use, each with its page", ctx do
+    for user <- ctx.people do
+      view = open(user, "#{@workflows}/#{ctx.workflow.id}")
+      assert texts(view, "[data-testid=uses-tools] [data-testid=uses-chip]") == [@read]
+      refute text(view, "[data-testid=uses-tools]") =~ "None"
+      assert has_element?(view, "[data-testid=uses-tools] a[href*='tools']")
+    end
+  end
 end

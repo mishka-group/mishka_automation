@@ -142,20 +142,22 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   defp group(key, label, none, mono?, items),
     do: %{key: key, label: label, none: none, mono?: mono?, items: items}
 
-  # A "Use a CMS tool" step names the Library tool it calls, linked to its Tool page; any other
-  # tool step (an HTTP call, an email) names its step type's page.
-  defp tools(lane) do
-    for %{kind: :tool} = step <- lane do
-      case Map.get(step, :tool) do
-        tool when is_binary(tool) ->
-          %{label: tool, href: Routes.tool_path(tool)}
+  # A "Use a CMS tool" step names the Library tool it calls and an agent every tool its model may
+  # use, each linked to its Tool page; any other tool step (an HTTP call, an email) names its step
+  # type's page.
+  defp tools(lane), do: lane |> Enum.flat_map(&tools_of/1) |> Enum.uniq()
 
-        nil ->
-          %{label: "#{tool_family(step.type)}.#{slug(step.name)}", href: tool_href(step.type)}
-      end
-    end
-    |> Enum.uniq()
-  end
+  defp tools_of(%{kind: :tool, tool: tool}) when is_binary(tool), do: [library_tool(tool)]
+
+  defp tools_of(%{kind: :tool} = step),
+    do: [%{label: "#{tool_family(step.type)}.#{slug(step.name)}", href: tool_href(step.type)}]
+
+  defp tools_of(%{ai: %{"tools" => tools}}) when is_list(tools),
+    do: Enum.map(tools, &library_tool/1)
+
+  defp tools_of(_step), do: []
+
+  defp library_tool(name), do: %{label: name, href: Routes.tool_path(name)}
 
   defp tool_family("http"), do: "web"
   defp tool_family("condition"), do: "cms"
