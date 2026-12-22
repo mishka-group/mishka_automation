@@ -263,7 +263,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         key: "pieces",
         label: gettext("Pieces"),
         value: Sections.number(numbers && numbers.pieces),
-        note: pieces_note(numbers),
+        note: numbers && pieces_note(numbers),
         ready?: false
       },
       %{

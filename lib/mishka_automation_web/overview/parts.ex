@@ -270,7 +270,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
       <div class="mt-3.5 flex flex-wrap gap-1.5" data-testid="overview-floor-states">
         <button
-          :for={chip <- chips(@counts, @total)}
+          :for={chip <- chips(!@loading? && @counts, @total)}
           type="button"
           phx-click={light(chip.key)}
           aria-pressed={to_string(@lit == chip.key)}
@@ -280,7 +280,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         >
           <span class={["h-2 w-2 rounded-[2px]", chip.dot]}></span>
           {chip.label}
+          <Components.count_loading :if={is_nil(chip.count)} />
           <span
+            :if={chip.count}
             class={[Components.mono_font(), "text-[10.5px] font-medium opacity-75"]}
             data-role="count"
           >
@@ -535,13 +537,14 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   defp flag_class(%{total: 0}), do: "text-[#6f6d68]"
   defp flag_class(_group), do: "text-[#177a53]"
 
+  # A count is nil until the floor is read.
   defp chips(counts, total) do
-    [%{key: :all, label: gettext("All"), count: total, dot: @chip_dot.all}] ++
+    [%{key: :all, label: gettext("All"), count: if(counts, do: total), dot: @chip_dot.all}] ++
       for state <- [:healthy, :running, :waiting, :failing, :paused, :draft] do
         %{
           key: state,
           label: Design.workflow_state(state).label |> chip_label(state),
-          count: Map.get(counts, state, 0),
+          count: if(counts, do: Map.get(counts, state, 0)),
           dot: Map.fetch!(@chip_dot, state)
         }
       end

@@ -149,7 +149,12 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 flex-[1_1_320px]">
           <h2 class={[title_class(), Components.space_font()]}>{gettext("The ladder")}</h2>
-          <p class={["m-0 mt-[3px]", muted()]}>
+          <p :if={!@read?} class={["m-0 mt-[3px]", muted()]}>
+            {gettext(
+              "Every workflow by the level it holds today. Press a level to see its workflows, an arrow to see who asks to climb."
+            )}
+          </p>
+          <p :if={@read?} class={["m-0 mt-[3px]", muted()]}>
             {gettext(
               ".input {$count :number}\n.match $count\none {{1 workflow by the level it holds today. Press a level to see its workflows, an arrow to see who asks to climb.}}\n* {{{$count} workflows by the level they hold today. Press a level to see its workflows, an arrow to see who asks to climb.}}",
               count: @total
