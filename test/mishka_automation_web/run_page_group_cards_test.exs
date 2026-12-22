@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
 
     finished = text(view, "[data-testid=run-finished-text]")
-    assert finished =~ "2 steps were approved."
+    assert finished =~ "There were 2 approvals."
     assert finished =~ "One card ended with no answer."
     refute finished =~ "approved one step"
 
@@ -158,7 +158,7 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     assert result_tone(view, "Approved") == "ok"
 
     finished = text(view, "[data-testid=run-finished-text]")
-    assert finished =~ "2 steps were approved."
+    assert finished =~ "There were 2 approvals."
     assert finished =~ "One step was rejected."
   end
 

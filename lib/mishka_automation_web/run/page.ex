@@ -671,9 +671,10 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   @doc """
-  What its people did, in the finished sentence: how many of its steps were approved, answered,
-  rejected and ended with no answer and how often it was sent back, in every branch (`card_ends`,
-  the level's gates too), then how often they let its agents use a tool (`tool_card_ends`) and how
+  What its people did, in the finished sentence: how many approvals, answers and rejections there
+  were, how many cards ended with no answer and how often it was sent back, in every branch
+  (`card_ends`, the level's gates too: one step may ask before it runs and again on its result, so
+  the cards are counted, never told as steps), then how often they let its agents use a tool (`tool_card_ends`) and how
   many of those calls were refused after it (`allowed_refused`);
   "A person was asked." when it asked one with none of those, or "Nobody had to be asked."
   """
@@ -728,7 +729,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp card_end(:approved, count),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{A person approved one step.}}\n* {{{$count} steps were approved.}}",
+        ".input {$count :number}\n.match $count\none {{A person approved one step.}}\n* {{There were {$count} approvals.}}",
         count: count
       )
 
@@ -739,7 +740,6 @@ defmodule MishkaAutomationWeb.Run.Page do
         count: count
       )
 
-  # A step sent back twice has a card for each round, so its rounds are counted, not its steps.
   defp card_end(:changes, count),
     do:
       gettext(
@@ -750,7 +750,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp card_end(:rejected, count),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{One step was rejected.}}\n* {{{$count} steps were rejected.}}",
+        ".input {$count :number}\n.match $count\none {{One step was rejected.}}\n* {{There were {$count} rejections.}}",
         count: count
       )
 
