@@ -138,6 +138,15 @@ defmodule MishkaAutomation.Memory.PlanTest do
     assert rules(plain, [], site_id: site_id) == ["memory_script"]
   end
 
+  test "a step that reads the run's number, which a memory run has none of" do
+    log = fn text ->
+      [%{"id" => "l", "type" => "flow.log", "settings" => %{"message" => text}}]
+    end
+
+    assert rules(log.("Run {{run.number}}")) == ["memory_number"]
+    assert rules(log.("Run {{input.number}}")) == []
+  end
+
   test "a step's own retry that pauses longer than the cap" do
     steps = [%{"id" => "t", "type" => "test.memory_tries"}]
 

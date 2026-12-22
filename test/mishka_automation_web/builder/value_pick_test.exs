@@ -183,7 +183,7 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
       |> form("#{window} form", %{"form" => %{"field" => "message"}})
       |> render_submit()
 
-    assert html =~ "A value starts with input, steps or trigger"
+    assert html =~ "A value starts with input, steps, trigger or run"
     assert live_step(workflow, "note")["settings"]["message"] == "Price for {{input.sku}} "
   end
 

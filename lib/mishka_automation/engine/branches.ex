@@ -740,6 +740,7 @@ defmodule MishkaAutomation.Engine.Branches do
       "steps" => Data.resolve(steps, state.opts),
       "input" => run.input,
       "trigger" => state.trigger,
+      "run" => Data.run(run),
       "item" => branch.item && branch.item["value"],
       "index" => branch.index
     }

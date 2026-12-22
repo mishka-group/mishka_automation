@@ -176,7 +176,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "It reads round (the rounds already gone, 0 the first time) and the run's input, steps and trigger, and calls nothing. For example: round < 3 and steps.check.output.score < 8. The rounds above still cap it. Writing it needs the script permission."
+                "It reads round (the rounds already gone, 0 the first time) and the run's input, steps, trigger and run.number, and calls nothing. For example: round < 3 and steps.check.output.score < 8. The rounds above still cap it. Writing it needs the script permission."
               )
             end
           end

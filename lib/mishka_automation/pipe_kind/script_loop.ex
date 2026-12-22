@@ -10,7 +10,7 @@ defmodule MishkaAutomation.PipeKind.ScriptLoop do
   `language` (`MishkaAutomation.ScriptLanguages`; none is Lua), and compiles to the pipe's made
   `condition` step (`MishkaAutomation.Workflow.Draft`), which runs it in that language: the join
   rule's sandbox and limits, nothing to call. It reads `round` (the rounds already gone, 0 the
-  first time), and the run's `input`, `steps` and `trigger`:
+  first time), and the run's `input`, `steps`, `trigger` and `run`:
 
       round < 3 and steps.check.output.score < 8
       steps.fetch.output.status ~= 200

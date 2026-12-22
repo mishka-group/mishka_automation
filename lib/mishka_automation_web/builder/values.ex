@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Builder.Values do
 
   @doc """
   The values the steps before the step `id` give, what the trigger started the run with first
-  (`input`), then each earlier step's output values (its whole `output` when its type does not
+  (`input`) and the run's own number (`run.number`), then each earlier step's output values (its whole `output` when its type does not
   say what it holds).
   """
   @spec earlier(Graph.t(), String.t()) :: [value()]
@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.Builder.Values do
 
   @doc """
   The paths the step `node` reads, each with the step it reads from (its name, or nil for the
-  run's `input` and `trigger`), as `MishkaAutomation.Workflow.Definition.uses/1` finds them.
+  run's `input`, `trigger` and `run`), as `MishkaAutomation.Workflow.Definition.uses/1` finds them.
   """
   @spec uses(Graph.t(), Graph.Node.t()) :: [%{path: String.t(), from: String.t() | nil}]
   def uses(graph, %Graph.Node{type: type, data: data}) do
@@ -104,6 +104,13 @@ defmodule MishkaAutomationWeb.Builder.Values do
             path: "input",
             kind: "{…}",
             doc: gettext("What it started with.")
+          },
+          %{
+            from: node.label,
+            from_id: nil,
+            path: "run.number",
+            kind: "number",
+            doc: gettext("The run's number in this site, a new one for each run.")
           }
         ]
 

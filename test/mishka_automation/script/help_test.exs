@@ -129,7 +129,7 @@ defmodule MishkaAutomation.Script.HelpTest do
              &(&1.kind == :record and completions[&1.name])
            )
 
-    assert Enum.map(Help.completions(:loop, nil), & &1.label) == ~w(round input steps trigger)
+    assert Enum.map(Help.completions(:loop, nil), & &1.label) == ~w(round input steps trigger run)
     assert Enum.all?(Help.completions(:expression, nil), &(&1.type == "variable"))
   end
 

@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias Phoenix.LiveView.JS
 
-  @sample %{"input" => %{}, "steps" => %{}, "trigger" => %{}}
+  @sample %{"input" => %{}, "steps" => %{}, "trigger" => %{}, "run" => %{"number" => 1}}
 
   @impl true
   def mount(socket), do: {:ok, assign(socket, tried: nil, sample: @sample, round: 0)}

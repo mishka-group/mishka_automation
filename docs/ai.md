@@ -680,7 +680,7 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 | Take its main points | `ai.extract`, job `fast_cheap` | title, main points, language |
 | Write the draft | `ai.generate`, job `default` | the skill `writing-a-blog-post`, the editor's note and the last draft |
 | Approve the draft | `approval` | Approve, Ask for changes (back to the writing step, `loops.default` rounds, 2), Reject |
-| Make the draft post | `cms.tool_call` | `blog:blog_post:create` as a draft, as the person who started the run |
+| Make the draft post | `cms.tool_call` | `blog:blog_post:create` as a draft, as the person who started the run; its slug is the title and the run's number (`{{run.number}}`), so a page drafted twice makes two posts |
 
 - **A page with no words** (drawn by its scripts, a picture) ends at a line that says so, before any
   model. A model that refuses, or gives no facts that fit, ends the run on a line that says why

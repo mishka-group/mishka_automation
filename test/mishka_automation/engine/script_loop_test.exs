@@ -164,7 +164,7 @@ defmodule MishkaAutomation.Engine.ScriptLoopTest do
   test "the help of a Lua loop's expression lists what it reads, and nothing to call" do
     entries = MishkaAutomation.Script.Help.entries(:loop, nil)
 
-    assert Enum.map(entries, & &1.name) == ~w(round input steps trigger)
+    assert Enum.map(entries, & &1.name) == ~w(round input steps trigger run)
     assert Enum.all?(entries, &is_binary(&1.summary))
     assert MishkaAutomation.Script.Help.callable(:loop, nil) == []
   end

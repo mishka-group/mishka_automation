@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Memory.Plan do
   | `memory_trigger` | a start other than a webhook, a CMS event or by hand: a schedule or a signal needs rows |
   | `memory_loop` | a loop whose cap is above `memory.max_loops` |
   | `memory_script` | a Lua script that calls an action, or any Lua on a site that turned Lua off |
+  | `memory_number` | a step that reads `run.number`: a memory run keeps no row, so it has none |
   | `memory_retry` | a step whose own retry waits longer than `memory.max_delay_ms` between tries |
 
   The Audit adds one warning of its own beside these, `memory_pipeline`, when the site has a
@@ -57,6 +58,7 @@ defmodule MishkaAutomation.Memory.Plan do
   alias MishkaAutomation.{Plugins, Script, StepType}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.Workflow.Definition
 
   @kept MishkaAutomation.Memory.Plan.Kept
   @plan_event [:mishka_cms, :automation_memory, :plan]
@@ -164,6 +166,7 @@ defmodule MishkaAutomation.Memory.Plan do
         typed(StepType.memory(step), step) ++
           asks(step, level) ++
           script(step, site_id) ++
+          number(step) ++
           retry(step, retries[step["id"]], limits)
     end
   end
@@ -241,6 +244,22 @@ defmodule MishkaAutomation.Memory.Plan do
   end
 
   defp script(_step, _site_id), do: []
+
+  defp number(step) do
+    case Enum.any?(Definition.uses(step), fn {path, _at} -> path == "run.number" end) do
+      true ->
+        [
+          found(
+            "memory_number",
+            step,
+            gettext("It reads run.number, and a memory run has no number.")
+          )
+        ]
+
+      false ->
+        []
+    end
+  end
 
   defp calls_action?(code) do
     case Script.refused_calls(code, []) do

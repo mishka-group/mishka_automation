@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Script.Api do
   @moduledoc """
   Automation's own functions inside a Lua script (`MishkaAutomation.Script`), as globals:
 
-    * `input()`: the run's data the step was given (`steps`, `input`, `trigger`), as a table. It
+    * `input()`: the run's data the step was given (`steps`, `input`, `trigger`, `run`), as a table. It
       is a copy: a script that changes it changes nothing of the run.
     * `settings()`: the step's settings, as a table (the code left out).
     * `log(text)`: writes one line to the step's log, which its output carries as `log`, as
@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Script.Api do
       "input" =>
         {"input()",
          gettext(
-           "The run's data the step was given, as a table: steps (each step's output by its id), input and trigger. It is a copy: changing it changes nothing of the run. On a Test run it is the sample input."
+           "The run's data the step was given, as a table: steps (each step's output by its id), input, trigger and run (run.number). It is a copy: changing it changes nothing of the run. On a Test run it is the sample input."
          )},
       "settings" =>
         {"settings()",

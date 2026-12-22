@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Script.ExpressionTest do
 
   alias MishkaAutomation.Script.Expression
 
-  @loop ~w(round input steps trigger)
+  @loop ~w(round input steps trigger run)
 
   defp unknown(expression) do
     {:ok, found} = Expression.unknown_names(expression, @loop)

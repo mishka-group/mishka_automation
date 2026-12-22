@@ -872,6 +872,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       {gettext("This step waits too long between tries"),
        gettext("Shorten its pause between tries, or switch this workflow to durable.")}
 
+  defp memory_words("memory_number"),
+    do:
+      {gettext("A memory run has no number"),
+       gettext("Take run.number out of this step, or switch this workflow to durable.")}
+
   # Lua (#94): a script step that cannot run on this site, or runs with limits it did not choose,
   # and a group whose Done when is empty or cannot be read; in either, each call it may not make. An empty
   # code is `step_setting`'s already, and code that does not parse is named by the run.
@@ -1167,7 +1172,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       field: "script",
       detail:
         gettext(
-          "A loop reads only round and the run's input, steps and trigger; a call the sandbox refuses fails the run there."
+          "A loop reads only round and the run's input, steps, trigger and run; a call the sandbox refuses fails the run there."
         ),
       suggestion: loop_suggestion()
     })
@@ -1187,7 +1192,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         ),
       detail:
         gettext(
-          "A loop reads round, the run's input, steps and trigger, and its language's own names."
+          "A loop reads round, the run's input, steps, trigger and run, and its language's own names."
         ),
       suggestion: loop_suggestion(),
       fixes: []

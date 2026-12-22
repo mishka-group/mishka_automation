@@ -184,7 +184,8 @@ defmodule MishkaAutomation.Engine.Advance do
     do: %{
       "steps" => Data.resolve(data["steps"] || %{}, opts),
       "input" => run.input,
-      "trigger" => state.trigger
+      "trigger" => state.trigger,
+      "run" => Data.run(run)
     }
 
   @impl Walk

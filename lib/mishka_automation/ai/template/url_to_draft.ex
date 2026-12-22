@@ -25,6 +25,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
       (`c:MishkaAutomation.Template.budgets/1`), checked before each call. Both AI steps use jobs
       that move to their cheaper model at a budget's warning line: `fast_cheap` for the facts and
       `default` for the draft (`writing` never moves, `MishkaAutomation.AI.Job`).
+    * The post's slug is the title and the run's number, so a page drafted twice makes two posts:
+      the blog keeps one post for each slug of a site.
     * Like every template it starts at level 1, where each step waits for a person; from level 2
       the page is read alone and the approval covers the draft post.
 
@@ -344,7 +346,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
           "tool" => @tool,
           "args" => %{
             "title" => "{{steps.facts.output.title}}",
-            "slug" => "{{steps.facts.output.title}}",
+            "slug" => "{{steps.facts.output.title}} {{run.number}}",
             "content" => "{{steps.write.output.text}}",
             "language" => "{{steps.facts.output.language}}",
             "status" => "draft"

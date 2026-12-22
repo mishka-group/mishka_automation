@@ -91,7 +91,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
 
     assert [post] = BlogDesk.posts(ctx.site.id)
     assert {post.title, post.status, post.language} == {"Blue mugs are back", :draft, "en"}
-    assert {post.slug, post.content} == {"blue-mugs-are-back", @draft}
+    assert {post.slug, post.content} == {"blue-mugs-are-back-#{run.number}", @draft}
     assert post.made_by_id == ctx.admin.id
   end
 
@@ -122,6 +122,25 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     run = answer!(ctx, run, %{"answer" => "approved"})
     assert run.state == :succeeded
     assert [%{content: "<p>Third.</p>"}] = BlogDesk.posts(ctx.site.id)
+  end
+
+  test "a page drafted twice makes two posts, each with its run's number in its slug", ctx do
+    page!()
+    workflow = made!(ctx)
+
+    slugs =
+      for _draft <- 1..2 do
+        facts!(ctx)
+        writes!(ctx)
+        run = run!(ctx, workflow)
+        run = answer!(ctx, run, %{"answer" => "approved"})
+        assert run.state == :succeeded
+        "blue-mugs-are-back-#{run.number}"
+      end
+
+    posts = BlogDesk.posts(ctx.site.id)
+    assert posts |> Enum.map(& &1.slug) |> Enum.sort() == Enum.sort(slugs)
+    assert Enum.map(posts, & &1.title) == ["Blue mugs are back", "Blue mugs are back"]
   end
 
   test "a rejected draft makes no post", ctx do

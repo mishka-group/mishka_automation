@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Builder.ValuePick do
   "Value" is a search picker, paged, over what the steps before this one give
   (`MishkaAutomationWeb.Builder.Values.earlier/2`, in `values` of the form's `defaults`), each
   named by its step, its path and the kind of its value; a path that does not start with `input`,
-  `steps` or `trigger` is refused. "Into" offers the step's text settings (`fields` in
+  `steps`, `trigger` or `run` is refused. "Into" offers the step's text settings (`fields` in
   `defaults`); the setting's text as it is now comes as `texts`, and `at` is where the settings
   sit in the step's data.
   """
@@ -125,14 +125,14 @@ end
 defmodule MishkaAutomation.Builder.ValuePick.Path do
   @moduledoc """
   The value "+ Value from a step" writes is one a run holds: a path a placeholder may hold
-  (`MishkaAutomation.StepType.Helpers.placeholders/1`) under `input`, `steps` or `trigger`.
+  (`MishkaAutomation.StepType.Helpers.placeholders/1`) under `input`, `steps`, `trigger` or `run`.
   """
   use Ash.Resource.Validation
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.StepType.Helpers
 
-  @roots ["input", "steps", "trigger"]
+  @roots ["input", "steps", "trigger", "run"]
 
   @impl true
   def validate(changeset, _opts, _context) do
@@ -149,7 +149,7 @@ defmodule MishkaAutomation.Builder.ValuePick.Path do
          message:
            dgettext(
              "mishka_gervaz",
-             "A value starts with input, steps or trigger, like steps.fetch.output.price."
+             "A value starts with input, steps, trigger or run, like steps.fetch.output.price."
            )}
     end
   end

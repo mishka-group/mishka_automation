@@ -46,8 +46,8 @@ defmodule MishkaAutomation.Workflow.Definition do
       go on at once;
     * every step can be reached from some start's entry;
     * every loop has an edge with `max_visits`, so no run goes round forever;
-    * a condition rule reads `input`, `steps.<id>` of a step that exists, or `trigger.start` and
-      `trigger.type`, judged even while other parts do not build (`path_errors/1`);
+    * a condition rule reads `input`, `steps.<id>` of a step that exists, `trigger.start`,
+      `trigger.type` or `run.number`, judged even while other parts do not build (`path_errors/1`);
     * a step reads only what its run has passed: for each start, a step its line (`line/2`)
       reaches never reads `steps.<id>` (a Choose a path rule, or a for-each step's `items`) of a
       step that line never reaches, said on the step as "Step 5 reads Step 2, but runs from
@@ -1122,9 +1122,9 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   @doc """
   One error for each rule of a Choose a path step in `steps` (as given, built or not) whose path
-  reads nothing a run holds: a root other than `input`, `steps` or `trigger`, a step id that is
-  not one of `steps`, or a part of `trigger` other than `start` (the key of the start the run
-  began at) and `type` (its trigger's type). Each carries the step's id (`:step`), `rule: "rule_path"` and the rule's place from 1
+  reads nothing a run holds: a root other than `input`, `steps`, `trigger` or `run`, a step id
+  that is not one of `steps`, a part of `trigger` other than `start` (the key of the start the run
+  began at) and `type` (its trigger's type), or of `run` other than `number`. Each carries the step's id (`:step`), `rule: "rule_path"` and the rule's place from 1
   (`:rule_at`). A rule is judged whether or not the other steps build, so a step not set up yet
   never hides a bad path; a path that is not written as dotted words is left to the step's own
   settings. `MishkaAutomation.Workflow.Draft.definition/2` reads it for a draft that does not
@@ -1149,6 +1149,8 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp path_error(["input" | _], _path, _ids), do: nil
   defp path_error(["trigger", part], _path, _ids) when part in ["start", "type"], do: nil
 
+  defp path_error(["run", "number"], _path, _ids), do: nil
+
   defp path_error(["steps", id | _], _path, ids) do
     case MapSet.member?(ids, id) do
       true -> nil
@@ -1159,7 +1161,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp path_error(_parts, path, _ids) do
     message =
       gettext(
-        "A rule reads {$path}; a path starts with input, which holds what the trigger brought, steps, or trigger (trigger.start, trigger.type).",
+        "A rule reads {$path}; a path starts with input, which holds what the trigger brought, steps, trigger (trigger.start, trigger.type), or run.number.",
         path: path
       )
 

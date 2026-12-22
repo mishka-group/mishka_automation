@@ -236,6 +236,9 @@ defmodule MishkaAutomation.Builder.PipeRule do
       ["trigger", part] when part in ["start", "type"] ->
         :ok
 
+      ["run", "number"] ->
+        :ok
+
       ["steps", id | _rest] ->
         case id in step_ids do
           true -> :ok
@@ -245,7 +248,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
       _other ->
         {:error,
          gettext(
-           "A rule reads {$path}; a path starts with input, which holds what the trigger brought, steps, or trigger (trigger.start, trigger.type).",
+           "A rule reads {$path}; a path starts with input, which holds what the trigger brought, steps, trigger (trigger.start, trigger.type), or run.number.",
            path: value
          )}
     end

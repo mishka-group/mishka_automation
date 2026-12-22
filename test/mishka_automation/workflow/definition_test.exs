@@ -364,7 +364,7 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
              |> Definition.builder()
   end
 
-  test "a rule reads the start and the type of the trigger a run began at" do
+  test "a rule reads the start and the type of the trigger a run began at, and the run's number" do
     rule = fn path ->
       put_in(check(), ["settings", "rules"], [%{"path" => path, "op" => "eq", "value" => "x"}])
     end
@@ -372,6 +372,9 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     assert [] = Definition.path_errors([rule.("trigger.start")])
     assert [] = Definition.path_errors([rule.("trigger.type")])
     assert [%{rule: "rule_path"}] = Definition.path_errors([rule.("trigger.secret")])
+
+    assert [] = Definition.path_errors([rule.("run.number")])
+    assert [%{rule: "rule_path"}] = Definition.path_errors([rule.("run.state")])
   end
 
   test "needs a name" do

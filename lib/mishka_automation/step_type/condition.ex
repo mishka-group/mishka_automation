@@ -129,6 +129,7 @@ defmodule MishkaAutomation.StepType.Condition do
       input: data["input"],
       steps: data["steps"],
       trigger: data["trigger"],
+      run: data["run"],
       item: data["item"],
       index: data["index"]
     ]

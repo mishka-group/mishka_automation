@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Script.Help do
 
   For a group's Done when expression (`entries(:expression, site_id)`) it is the six counts the
   expression reads (`MishkaAutomation.JoinRule.Script`), and for a Lua loop's expression
-  (`entries(:loop, site_id)`) its `round` and the run's `input`, `steps` and `trigger`
+  (`entries(:loop, site_id)`) its `round` and the run's `input`, `steps`, `trigger` and `run`
   (`MishkaAutomation.PipeKind.ScriptLoop`): neither calls anything.
 
   An entry is this struct: its `id` (unique in the list), `kind`, the `name` a script writes, a
@@ -190,7 +190,9 @@ defmodule MishkaAutomation.Script.Help do
        gettext(
          "What each step handed on, by its id, as a table: steps.check.output.score reads the output of the step check."
        )},
-      {"trigger", :data, gettext("What the trigger brought: its start and its type.")}
+      {"trigger", :data, gettext("What the trigger brought: its start and its type.")},
+      {"run", :data,
+       gettext("The run itself, as a table: run.number is its number in this site.")}
     ]
   end
 

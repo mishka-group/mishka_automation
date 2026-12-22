@@ -72,6 +72,7 @@ defmodule MishkaAutomationWeb.Builder.ValuesTest do
     paths = graph |> Values.earlier("second_note") |> Enum.map(& &1.path)
 
     assert "input" in paths
+    assert "run.number" in paths
     assert "steps.fetch.output.status" in paths
     assert "steps.fetch.output.body" in paths
     assert Enum.any?(paths, &String.starts_with?(&1, "steps.first_note.output"))

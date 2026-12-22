@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Engine.Data do
 
   Beside `input` and `steps`, a step reads `trigger` (`trigger/2`): `trigger.start`, the key of
   the start its run began at, and `trigger.type`, that start's trigger type, so a Choose a path can
-  go one way per trigger.
+  go one way per trigger. It also reads `run` (`run/1`): `run.number`, the run's number in its
+  site, which makes a value of this run no other run has (a slug, a file's name).
   """
 
   alias MishkaAutomation.Branch
@@ -29,6 +30,10 @@ defmodule MishkaAutomation.Engine.Data do
     trigger = MishkaAutomation.Workflow.Definition.trigger(definition, start_key)
     %{"start" => start_key, "type" => trigger && trigger.type}
   end
+
+  @doc "What a step reads under `run`: `\"number\"`, the run's number in its site, counted from 1."
+  @spec run(MishkaAutomation.Run.t()) :: map()
+  def run(%{number: number}), do: %{"number" => number}
 
   @doc "The key of a join's reference to its gate."
   @spec branches() :: String.t()
