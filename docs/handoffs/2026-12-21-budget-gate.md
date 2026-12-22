@@ -32,6 +32,11 @@ and #257 (usage rows, budgets). What it left is #272.
   monthly cap (`Spend.ProviderCap`, by the `provider_id` of usage rows and day lines); the card
   that asks for a higher cap (`Spend.CapCard`, a `Wait` of purpose `:cap`); Budget's switch on
   Settings (`Settings.Installed.budget/0`). `docs/ai.md` has a part for each.
+- `Spend.Told` tells that a budget is held or near its line, once a period, whichever way it got
+  there: the gate, a refused start, a call that reaches the cap, a cap set under what is spent. A
+  refused start's transaction is rolled back, so it tells from a task of its own.
+- A budget can be deleted (`Budget :remove`) and a job cleared (`ModelJob :clear`), each with its
+  master twin.
 - `AI.WorstCase` is what a call may cost at most; `Spend.Gate` the pure decision.
 - Test kit: the stand-in's `{:hold, turn}` and `AIStandIn.release/1` keep calls in flight at once.
 
@@ -39,7 +44,8 @@ and #257 (usage rows, budgets). What it left is #272.
 
 - With budgets: four queries a call that goes (budgets, holds, day lines, its own hold) and one to
   let the hold go; three for one that stops; one without budgets; two more for a provider with a cap;
-  one more when a budget sets `per_run`; one before a run with an AI step starts; none for a step that calls no model (`ai/budget_gate_test.exs` counts them).
+  one more when a budget sets `per_run`; one before a run with an AI step starts; one after a call that cost something and one a saved
+  budget (is it held now?); none for a step that calls no model (`ai/budget_gate_test.exs` counts them).
 - Six calls at once, $7 spent of $10, $1 worst case each: three go, three stop, $10 spent.
 - Five calls at once with no `max_tokens`, $70 spent of $100, 1024 tokens out at $10,000 a
   million ($10.24 each): two go, three stop, $90.48 spent (before the fix all five went).

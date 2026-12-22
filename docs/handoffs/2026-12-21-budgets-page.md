@@ -26,7 +26,7 @@ drawn only for a reader of the spend (`Spend.Page.reads?/1`).
 - **By model** (`?view=model`): one share bar, a row for each model (up to eight, then Other
   models), Tools that cost money and Coding agents; a row opens a drawer with its projects.
 - **New budget / Budget of <name>** (`Trust.BudgetForm`, gervaz form `:trust_budget`, window
-  `Trust.Budgets.Form`): scope cards (site, project, workflows, person; teams wait for #58), the
+  `Trust.Budgets.Form`): scope cards (site, project, workflows, a team of bots, closed until #58, person), the
   pickers, amount 1 to 5000 USD, Day or Month, the warning line, the cheaper model. Toasts as the
   board words them (set, there was one already, the site budget, changed, hold lifted). A
   refusal is the policy's sentence (`Spend.set_refused/2`, `raise_refused/2`).
@@ -88,3 +88,10 @@ caps are read again.
 `test/mishka_automation/spend/budgets_test.exs` (the reads, their query counts, equal to Spend),
 `test/mishka_automation_web/trust_budgets_test.exs` (the page: master, site admin, another site's
 budget, the form's checks, who may raise, live), `workflows_page_test.exs` (the selection bar).
+
+## After the second Chrome check (#272)
+
+- A row says "a month" or "a day" after its name, and on a phone the name has a line of its own.
+- **Delete this budget** in the window's foot (`BudgetForm.remove/2`): the question names the
+  budgets that still hold its calls, or says that nothing limits them.
+- With Budget switched off (Settings) a line over the views says so, live, and opens its page.

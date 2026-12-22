@@ -226,10 +226,14 @@ A killed call's hold counts for as long as the call could have taken, then for n
 provider's timeout, or a step's longest try (20 minutes) for a stream, whose timeout is only the
 wait for its next piece. `SpendHold`'s `:forget` deletes such rows each hour. A refusal's fallback
 and each new try pass the gate as calls of their own. A held budget and one at its line are told
-once a period, whatever node stopped the call (`Budget :told`), and again after a change of the
-budget: `"automation:budget:held"`, `"automation:budget:near"`, their telemetry, and one notice in
+once a period, on whatever node (`MishkaAutomation.Spend.Told`, which marks the row with
+`Budget :told`), and again once the cap, what happens there or the warning line is changed:
+`"automation:budget:held"`, `"automation:budget:near"`, their telemetry, and one notice in
 the bell (`MishkaAutomation.Spend.Alert`) to whoever set the budget and, for a workflow's, its
-owner; with neither, to those who hold all of Automation. A budget that stopped a call shows Held
+owner; with neither, to those who hold all of Automation. A budget is told held whichever way it
+gets there: a call the gate stops, a refused start (`BudgetStart`), a call whose cost reaches the
+cap (`BudgetGate.Release`, one query a call that cost something) and a cap set at or under what is
+spent (`Resources.Notifiers.TellHeld`, one query a save). A budget that stopped a call shows Held
 on Trust and budgets at once, though a little of its cap may be left.
 
 ### The provider's own cap
@@ -259,8 +263,9 @@ raise it, else those who hold all of Automation; for a provider, those who set u
 and Decisions tells them. The answer is an amount in US dollars above the cap:
 `Changes.CapAnswered` raises the cap to it as the person who answers, so `Budget :change`'s and
 `ModelProvider :update`'s own policies decide, and the next call goes. It never takes a cap away.
-A reject leaves the cap, and no second card opens in the period. The card ends with the period, and
-closes when the cap is changed elsewhere (`Changes.CloseCapCard`).
+A reject leaves the cap, is never kept as a lesson (`Card.lesson?/1`), and no second card opens in
+the period. The card ends with the period, and closes when the cap is changed elsewhere or the
+budget is deleted (`Changes.CloseCapCard`).
 
 ### A run whose budget is spent
 
@@ -271,12 +276,22 @@ what each spent, `Spend.standing/1`); none, and no refusal, for a sandbox run an
 with no step of the kind `:ai`, which spends nothing on models. A run that is going and meets a
 held budget fails its step (#287 would make it wait).
 
+### Deleting a budget, clearing a job
+
+"Delete this budget" on Budget of <name> (`Budget :remove`, `:master_remove`) asks first, and names
+the budgets that still hold its calls or says that nothing limits them (`BudgetForm.covered/1`);
+the runs that wait for room in it go on.
+Whoever may raise a budget may delete it, so its own owner may not. On Settings a job set to "No
+model" loses its row when the jobs are saved (`ModelJob :clear`, `:master_clear`), and its steps
+stop until it has a model again.
+
 ### Off for a site
 
 Settings lists Budget among the plugins (`Settings.Installed.budget/0`, `mishka_automation_budget`),
 the one of Automation's own that a site may switch off; a master on All sites sets every site's
 default. Off, `BudgetGate` and `BudgetStart` answer at once, from memory and with no query: no
-budget and no provider's cap holds the site's calls, and what each cost is still kept. The other
+budget and no provider's cap holds the site's calls, and what each cost is still kept. Trust and
+budgets says so over its budgets. The other
 plugins of `"automation:ai:before_call"` keep running. An agent that switches it
 through the hub asks a person first, as for any plugin.
 
