@@ -638,11 +638,12 @@ defmodule MishkaAutomation.Engine.Walk do
   defp set_by_plugins(piece, :go), do: piece
   defp set_by_plugins(piece, {:go, settings}), do: put_in(piece, [:step, "settings"], settings)
 
-  # A step past its own time limit fails; otherwise the plugins before it may stop it, once per
-  # piece (a checkpointed call goes on unasked).
+  # A step past its own time limit fails; otherwise the plugins before it may stop it or set it
+  # otherwise, once per piece and once more each time a person's answer wakes it (a checkpointed
+  # call goes on unasked).
   defp allowed(step_run, step, state) do
     case over_time(step_run, step, state) do
-      nil when step_run.slices == 0 -> Hooks.before_run(state.run, step, step_run)
+      nil when is_nil(step_run.checkpoint) -> Hooks.before_run(state.run, step, step_run)
       nil -> :go
       message -> {:stop, message}
     end
@@ -668,7 +669,7 @@ defmodule MishkaAutomation.Engine.Walk do
       "settings" => piece.step["settings"],
       "previous" => Map.get(state, :last),
       "input" => state.run.input,
-      "resume" => piece.resume
+      "resume" => piece.resume && Map.delete(piece.resume, "handed")
     }
     |> Map.reject(fn {_name, value} -> is_nil(value) end)
     |> Lines.received()

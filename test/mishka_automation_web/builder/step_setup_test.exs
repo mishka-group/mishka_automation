@@ -111,6 +111,24 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a Use a CMS tool step says who sees what it hands the tool, and another step nothing", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    note = "they see what this step hands the tool."
+
+    for {type, id, said?} <- [{"cms.tool_call", "tool_call", true}, {"delay", "delay", false}] do
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:" <> type, "container" => "main"})
+
+      view |> element("#pb-graph-node-#{id}") |> render_click()
+      assert has_element?(view, "#step-setup-#{id}-form")
+      assert has_element?(view, "#step-setup-#{id}-form", note) == said?
+    end
+  end
+
   test "a Write to the log step offers its level, info first, and keeps the text typed",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))

@@ -684,6 +684,11 @@ the design; the parts:
   cap allows (rounds, time, cost) the card says that the agent then stops, and only the steps its
   `capped` line leads to follow. An approved card says how its run stands (`WaitCard`'s `run_state`,
   read with the card).
+- **The words are shared**: `MishkaAutomation.Tools.Handed` says what a call hands its tool, for this
+  card and for the one of a "Use a CMS tool" step (`StepType.ToolCall`), which names "What it hands
+  the tool". That card also keeps a mark of its values (`Handed.seal/1`, `handed`), given back with
+  the answer: a step whose values changed while it waited runs nothing and asks again. An agent's
+  calls need none, since the loop runs the calls its turn kept.
 - **A call that cannot work asks nobody**: before a card is made each call that would ask is put to
   its action (`Hub.Call.askable/3`, or the hub's door when the hub asks; `Hub.DryRun.check/3`), so a
   value the action does not take, or a record not on the site, is refused and the model is told why.

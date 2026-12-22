@@ -48,6 +48,8 @@ defmodule MishkaAutomation.Decisions.Card do
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
       workflow still reads where it comes from;
+    * `handed`: the mark of the values the step showed on the card, which it gets back with the
+      answer (`MishkaAutomation.Resources.Changes.EmitWaitEnded`), so it runs only what was shown;
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
       steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
       shows it to them alone and only they answer it.
@@ -106,6 +108,11 @@ defmodule MishkaAutomation.Decisions.Card do
       field :text, String.t(), derives: "validate(optional=[string, max_len=20000])"
       field :code, String.t(), derives: "validate(optional=[string, max_len=20000])"
     end
+
+    field :handed, String.t(),
+      derives: "validate(optional=[string, max_len=64])",
+      doc:
+        "A mark of the values the card showed, given back to the step with the answer (`MishkaAutomation.Tools.Handed.seal/1`)."
 
     sub_field :next, list(struct()), structs: true do
       field :id, String.t(), derives: "validate(optional=[string, max_len=40])"

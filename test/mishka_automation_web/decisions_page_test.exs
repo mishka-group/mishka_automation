@@ -36,10 +36,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Spend.CapCard
+  alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
@@ -1129,6 +1132,53 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         refute has_element?(view, "#{seen} script")
         refute has_element?(view, "#{seen} [onclick]")
         assert has_element?(view, "[data-testid=drawer-look-source] pre", draft)
+      end
+    end
+
+    test "a tool step's card says what the tool is handed, and its button opens the whole as text",
+         ctx do
+      Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      save = Tools.of("knowledge.save", ctx.site.id)
+      {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :ask)
+
+      post =
+        "# Teapots\n<script>alert(1)</script><b>One</b>\n" <> String.duplicate("A litre. ", 200)
+
+      args = %{"title" => "Teapots", "text" => post, "token" => "s3cr3t"}
+
+      run!(ctx, "Notes", [
+        %{
+          "id" => "save",
+          "type" => "cms.tool_call",
+          "name" => "Save",
+          "settings" => %{"tool" => "knowledge.save", "args" => args}
+        }
+      ])
+
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
+        view = open(conn)
+        body = "[data-testid=chosen-body]"
+
+        assert has_element?(view, "[data-testid=chosen-title]", "Knowledge: save")
+        assert has_element?(view, body, "Title: Teapots")
+        assert has_element?(view, body, "<script>alert(1)</script><b>One</b> A litre.")
+        assert has_element?(view, body, ~s|more letters in "What it hands the tool"|)
+        assert has_element?(view, body, "Token: [hidden]")
+        refute has_element?(view, "#{body} b")
+        refute has_element?(view, "#{body} script")
+
+        button = element(view, "[data-testid=chosen-look]", "What it hands the tool")
+        render_click(button)
+        whole = "[data-testid=drawer-look]"
+
+        assert has_element?(view, whole, "<script>alert(1)</script><b>One</b>")
+        assert view |> element(whole) |> render() =~ String.duplicate("A litre. ", 200)
+        refute has_element?(view, "#{whole} b")
+        refute has_element?(view, "#{whole} script")
+        refute render(view) =~ "s3cr3t"
       end
     end
 

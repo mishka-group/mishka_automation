@@ -257,7 +257,7 @@ SPDX-License-Identifier: Apache-2.0
 
 <h3 id="story-cards">Why it may ask more than once</h3>
 <p>You may get more cards than this one. A workflow from a template starts at level 1. There it asks before every step that gets something, asks a model or changes something: <strong>Let "Get the page" run?</strong> In this workflow that is <strong>Get the page</strong>, <strong>Take its main points</strong> and <strong>Write the draft</strong>, and <strong>Write the draft</strong> again each time you ask for changes. The small steps between them, <strong>Keep its words</strong> and <strong>Shorten the title for its address</strong>, only work with what the run already has. They never ask.</p>
-<p>Your yes on the draft counts for the steps after it, also at level 1. One more card may still come: <strong>Make the draft post</strong>. It asks <strong>May this workflow use the tool …?</strong> You see it when that tool is set to <strong>Asks first</strong> in the Library.</p>
+<p>Your yes on the draft counts for the steps after it, also at level 1. One more card may still come: <strong>Make the draft post</strong>. It asks <strong>Let this workflow use "Create a blog post"?</strong> You see it when that tool is set to <strong>Asks first</strong> in the Library. It shows the values of the new post: its title, its address and how its text begins. Press <strong>What it hands the tool</strong> to read all of it.</p>
 <p>A higher level asks less. At level 2, the page is read and the draft is written without a question, and you get the card with the draft. Only a tool that is set to <strong>Asks first</strong> still asks. <a href="#approvals-level">More about levels</a></p>
 <figure>
   <img src="images/13-blog-draft.webp" loading="lazy" alt="One row of the list of blog posts: Teapot, a draft.">
@@ -555,6 +555,7 @@ SPDX-License-Identifier: Apache-2.0
 
 <h3 id="approvals-answer">Answer a card</h3>
 <p>Read what it wants to do. The card shows the title and how the text begins. Press <strong>Look at it</strong> to read the whole text. The card also shows what happens next, which model wrote the text and what it cost.</p>
+<p>The card of a step <strong>Use a CMS tool</strong> shows each value the tool gets, one on a line. A long value is cut there. Press <strong>What it hands the tool</strong> to read the whole. A password or a key is shown as <code>[hidden]</code>, but the tool gets the real one. After your yes, the tool gets the values you saw. If they changed while the card waited, nothing runs. You get a new card, which says <strong>What this step hands the tool changed since its card. It asks again.</strong></p>
 <figure>
   <img src="images/09-look-at-it.webp" loading="lazy" alt="The window with the full draft.">
   <figcaption>The whole draft, as it will look.</figcaption>

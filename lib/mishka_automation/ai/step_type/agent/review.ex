@@ -7,10 +7,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   The card an agent step waits on when its model asks for a tool a person approves first (#260):
   one card for the calls of one turn that ask, of the class Tool review
   (`MishkaAutomation.AI.CardClass.ToolReview`). A person says yes or no on it, so it says each call
-  in words: the tool's readable name (`MishkaAutomation.Tools.readable/2`) and its arguments, a
-  value under a name that reads like a secret hidden. What does not fit is never dropped in
-  silence: a value cut short, an argument or a call left out says so and points to "The calls",
-  which holds every call as the model sent it, with the tool's id. What a yes runs comes first in
+  in words: the tool's readable name (`MishkaAutomation.Tools.readable/2`) and its arguments, as
+  the card of a "Use a CMS tool" step says them (`MishkaAutomation.Tools.Handed`). What does not
+  fit is never dropped in silence: a value cut short, an argument or a call left out says so and
+  points to "The calls", which holds every call as the model sent it, its secrets hidden, with the
+  tool's id. What a yes runs comes first in
   "If you approve, this happens next" (`first`, `MishkaAutomation.Decisions.Card`); the steps after
   the agent stand apart from them, as what follows only if the agent finishes, and when the turn was
   the last one a cap of the step allows the card says that the agent then stops (`then`).
@@ -27,16 +28,12 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.Handed
 
-  @most_look 20_000
   @most_calls 8
-  @most_arguments 8
   @most_value 300
   @most_value_of_several 120
-  @first ["title", "name", "label", "subject", "to", "slug", "id", "text", "body"]
-  @unseen ~r/[\p{Cc}\p{Zs}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]+/u
   @effects %{undoable: "change", outside: "outside", permanent: "risky"}
 
   @doc """
@@ -55,7 +52,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
       title: title(tools),
       body: body(pending, facts),
       chips: chips(tools),
-      look: look(pending),
+      look: pending |> Enum.map(&Map.take(&1, ["tool", "arguments"])) |> Handed.look(place()),
       first: first(tools),
       then: then_ends(cap),
       proof: [
@@ -86,7 +83,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   end
 
   defp name(id, facts),
-    do: (facts[id][:name] || Tools.readable(id, nil)) |> clean() |> String.slice(0, 80)
+    do: (facts[id][:name] || Tools.readable(id, nil)) |> Handed.clean() |> String.slice(0, 80)
 
   defp prompt([tool]),
     do:
@@ -204,118 +201,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
     ]
 
   defp said(call, head, most) do
-    {shown, rest} = call["arguments"] |> arguments() |> Enum.split(@most_arguments)
-
-    [head | Enum.map(shown, &argument(&1, most))]
-    |> Kernel.++(nothing(shown))
-    |> Kernel.++(more_arguments(length(rest)))
+    [head | Handed.lines(call["arguments"], place(), most)]
     |> Enum.filter(&is_binary/1)
     |> Enum.join("\n")
   end
 
-  defp nothing([]), do: [plain("default", gettext_noop("It sends no values."), [])]
-  defp nothing(_shown), do: []
-
-  defp more_arguments(0), do: []
-
-  defp more_arguments(count),
-    do: [
-      plain(
-        "default",
-        gettext_noop(
-          ~s|.input {$count :number}\n.match $count\none {{And 1 more value, in "The calls".}}\n* {{And {$count} more values, in "The calls".}}|
-        ),
-        count: count
-      )
-    ]
-
-  # The action's own arguments sit under "input" beside the hub's options: both are said, those a
-  # person knows a record by first.
-  defp arguments(%{} = arguments) do
-    {input, options} = arguments |> Lines.received() |> Map.pop("input", %{})
-
-    own =
-      case input do
-        %{} -> Enum.to_list(input)
-        other -> [{"input", other}]
-      end
-
-    Enum.sort_by(own, &order/1) ++ Enum.sort_by(options, &order/1)
-  end
-
-  defp arguments(nil), do: []
-  defp arguments(other), do: [{"input", Lines.received(other)}]
-
-  defp order({name, _value}),
-    do: {Enum.find_index(@first, &(&1 == name)) || length(@first), name}
-
-  defp argument({name, value}, most) do
-    label = name |> to_string() |> String.replace("_", " ") |> clean() |> String.slice(0, 60)
-    String.capitalize(label) <> ": " <> cut(words(value), most)
-  end
-
-  defp words(nil), do: plain("default", gettext_noop("nothing"), [])
-  defp words(true), do: plain("default", gettext_noop("yes"), [])
-  defp words(false), do: plain("default", gettext_noop("no"), [])
-  defp words(""), do: plain("default", gettext_noop("an empty text"), [])
-  defp words(value) when is_binary(value), do: value |> Lines.received_text() |> clean()
-  defp words(value) when is_number(value), do: to_string(value)
-  defp words(value) when value == [] or value == %{}, do: words(nil)
-  defp words(value) when is_list(value), do: Enum.map_join(value, ", ", &inner/1)
-
-  defp words(%{} = value),
-    do: Enum.map_join(value, ", ", fn {name, held} -> "#{clean(name)}: #{inner(held)}" end)
-
-  defp inner(value) when is_map(value) and value != %{}, do: "(" <> words(value) <> ")"
-  defp inner([_one | _more] = value), do: "(" <> words(value) <> ")"
-  defp inner(value), do: words(value)
-
-  # A value on one line, so none can pass for a line of the card, with no letter nobody sees.
-  defp clean(text), do: text |> to_string() |> String.replace(@unseen, " ") |> String.trim()
-
-  defp cut(text, most) do
-    case String.length(text) - most do
-      more when more > 0 ->
-        plain(
-          "default",
-          gettext_noop("{$text}… (cut here, {$count} more letters in \"The calls\")"),
-          text: String.slice(text, 0, most),
-          count: more
-        )
-
-      _fits ->
-        text
-    end
-  end
-
-  ## Every call, as sent
-
-  defp look(pending) do
-    code =
-      pending
-      |> Enum.map(&Map.take(&1, ["tool", "arguments"]))
-      |> Lines.received()
-      |> Jason.encode!(pretty: true)
-
-    %{"label" => gettext("The calls"), "code" => String.slice(code, 0, @most_look)}
-    |> cut_look(String.length(code) - @most_look)
-  end
-
-  defp cut_look(look, more) when more > 0,
-    do:
-      Map.put(
-        look,
-        "text",
-        plain(
-          "default",
-          gettext_noop(
-            "The calls are longer than a card keeps: the last {$count} letters are cut. Say yes only if you know what they hold."
-          ),
-          count: more
-        )
-      )
-
-  defp cut_look(look, _fits), do: look
+  # Where the whole of every call is: the card's button, and what a line cut short points to.
+  defp place, do: gettext("The calls")
 
   defp answered_by([_one | _more] = names, _actor), do: names
   defp answered_by(_none, %{id: id}), do: ["user:" <> id]

@@ -331,6 +331,13 @@ defmodule MishkaAutomation.StepType do
       says which of the row's own fields does not fit.
       """
 
+    callback :setup_note, [], String.t(),
+      optional: true,
+      doc: """
+      One sentence its Setup in the Builder says under its fields: what a person should know before
+      they fill them in, such as who sees what the step hands on.
+      """
+
     callback :setup_form, [], module(),
       optional: true,
       doc: """

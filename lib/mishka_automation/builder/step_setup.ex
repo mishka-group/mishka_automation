@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Builder.StepSetup do
   itself (`setup_keys/1`), saved as you type (`MishkaAutomation.Builder.Typed`). The form is
   opened with `settings_module`, `step_type` and the step's `settings` in its defaults, and `path` when the settings sit elsewhere in the node's data (the
   trigger's, `["trigger", "settings"]`). Under a CMS event trigger's settings a note names the
-  fields the picked event hands the run (`MishkaAutomation.Triggers.TriggerForm.event_fields/1`).
+  fields the picked event hands the run (`MishkaAutomation.Triggers.TriggerForm.event_fields/1`); under a step type's that
+  has one, its note (`setup_note/0` of `MishkaAutomation.StepType`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -48,6 +49,13 @@ defmodule MishkaAutomation.Builder.StepSetup do
           type :neutral
           content &MishkaAutomation.Triggers.TriggerForm.event_fields/1
           show_when &MishkaAutomation.Triggers.TriggerForm.event_fields?/1
+        end
+
+        notice :step_note do
+          position :before_submit
+          type :neutral
+          content &Typed.setup_note/1
+          show_when &Typed.setup_note?/1
         end
       end
 

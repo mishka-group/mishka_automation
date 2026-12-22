@@ -1415,6 +1415,11 @@ The decision card an agent step opens when a tool asks first; rejected or expire
 told no and goes on (`on_reject: "told"`).
 _Avoid_: tool approval, permission prompt
 
+**What it hands the tool**:
+The values a "Use a CMS tool" step gives its tool, filled from the run; the card of its question
+says them, and a yes is for these values only (`MishkaAutomation.Tools.Handed`).
+_Avoid_: payload, parameters
+
 **Cap** (of an agent step):
 The limit that ends the step `capped`: its rounds, tool calls, minutes or cost.
 _Avoid_: quota, budget (that is the person's)

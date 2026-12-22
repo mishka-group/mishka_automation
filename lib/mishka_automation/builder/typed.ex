@@ -971,6 +971,17 @@ defmodule MishkaAutomation.Builder.Typed do
 
   def setup_keys(_defaults), do: []
 
+  @doc "Whether the step type of a Setup form's `state` has a note for it (`setup_note/0`)."
+  @spec setup_note?(map()) :: boolean()
+  def setup_note?(%{defaults: %{step_type: type}}) when is_atom(type) and not is_nil(type),
+    do: function_exported?(type, :setup_note, 0)
+
+  def setup_note?(_state), do: false
+
+  @doc "The step type's note for its Setup form."
+  @spec setup_note(map()) :: String.t()
+  def setup_note(%{defaults: %{step_type: type}}), do: type.setup_note()
+
   defp with_held(keys, %{settings: %{} = settings}) do
     settings = texts(settings)
     Enum.map(keys, &with_choice(&1, settings[to_string(&1[:name])]))

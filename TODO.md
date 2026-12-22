@@ -57,6 +57,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A top-bar registry:** the top bar of the builder gets its entries from a registry that an extension can add to. A feature for later, not a fix. Noted as m16 in #92 (#92)
 - [ ] **Builder Assistant: one backend only:** the Assistant rail reads one module from the app env (`MishkaCmsBuilder.AiBackend.adapter/0`); more than one backend, answers that stream and a choice per site wait for the AI assistant work. mishka_cms_builder `ai_backend.ex` (#195, #19)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
+- [ ] **What a plugin sets a step to** before it runs holds for the first part only of a step that works in parts (`continue`). Issue: [#311](https://github.com/mishka-group/mishka_automation/issues/311). `engine/walk.ex` `allowed/3`
 
 ## Runs list and one run
 
@@ -75,6 +76,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
+- [ ] **The level gate's card before a tool step** ("Let … run?") names the step and not what the tool will be handed; the step's own card says it (#308). Issue: [#310](https://github.com/mishka-group/mishka_automation/issues/310). `engine/walk.ex` `ask_person/3`
 
 ## Autonomy levels
 

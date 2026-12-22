@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   (`MishkaAutomation.Resources.Changes.ChildEnded`), or nothing before the next attempt of a
   failed step. The answer to a card the level gate opened is handed as `%{"level_gate" => answer}`,
   and to a look's card (`purpose: :review`) as `%{"review" => answer}`, so the engine tells them
-  from the step's own (`MishkaAutomation.Engine.Walk`). `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
+  from the step's own (`MishkaAutomation.Engine.Walk`). A card that kept a mark of what it showed
+  (`handed`, `MishkaAutomation.Decisions.Card`) hands it back beside the answer, with no read of
+  the card. `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
   transaction. A budget wait that found room is handed as `%{"budget" => "room"}`. A person's card
   then gives its run back the time it waited, when the run does not
   count waiting (`MishkaAutomation.Run :spare_waiting`); a budget wait always does, so its run has
@@ -123,6 +125,10 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
 
   defp payload(%{purpose: :review} = wait),
     do: %{"review" => payload(%{wait | purpose: :step})}
+
+  defp payload(%{state: :answered, answer: %{} = answer, decision: %{"handed" => mark}})
+       when is_binary(mark),
+       do: Map.put(answer, "handed", mark)
 
   defp payload(%{state: :answered, answer: answer}), do: answer
   defp payload(%{state: :expired, kind: :decision}), do: %{"timeout" => true}

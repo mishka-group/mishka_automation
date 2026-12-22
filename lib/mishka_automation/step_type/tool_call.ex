@@ -22,6 +22,13 @@ defmodule MishkaAutomation.StepType.ToolCall do
       names) and calls the tool only once it is approved; refused, the step ends `rejected`;
     * "Without asking" calls it at once.
 
+  Its card says what a yes lets through (#308): the tool's readable name, the values the step will
+  hand it in words, and the whole behind the button "What it hands the tool"
+  (`MishkaAutomation.Tools.Handed`), a secret hidden in both while the tool gets the real one. The
+  card also keeps a mark of those values. After the yes the step fills them again, and when they are
+  no longer the ones the card showed (a plugin before the step set it otherwise, say) it runs
+  nothing: it opens a new card that says so, with the values as they are now.
+
   A tool of an outside server (`outside:<prefix>:<tool>`, #183), or one only the MCP hub's plugins
   declare (`"hub:tools"`, such as `knowledge.save`), runs through the hub's door
   instead (`MishkaAutomation.Hub.Call.run/4` with `asked: true`, since this step already asked
@@ -62,13 +69,14 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomation.Hub.{Call, Caller, Error, Rules, Servers}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType.{Helpers, Human, Made}
   alias MishkaAutomation.Tools
-  alias MishkaAutomation.Tools.Run
+  alias MishkaAutomation.Tools.{Handed, Run}
   alias MishkaAutomation.Triggers.Events
   alias MishkaCmsCore.Agent.{Actions, Operation}
 
@@ -87,7 +95,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
       field :answered_by, list(String.t()),
         derives: "validate(optional=[list])",
-        doc: "Who answers its card when the tool asks first; empty: the person the run acts as."
+        doc:
+          "Who answers its card when the tool asks first, and sees what this step hands the tool; empty: the person the run acts as."
 
       field :since, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=200])",
@@ -110,6 +119,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
       since: gettext("Only records made since (a read)"),
       limit: gettext("At most this many records (a read)")
     }
+
+  @impl MishkaAutomation.StepType
+  @doc "What its Setup says under its fields: who sees what the step hands the tool."
+  def setup_note,
+    do: gettext("Who answers when it asks first: they see what this step hands the tool.")
 
   @impl MishkaAutomation.StepType
   @doc "The tool's resource, as `<app>:<resource>`, unless the tool only reads."
@@ -184,11 +198,26 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp asked(tool, settings, data, context, nil),
     do: {:ok, %{wait: %{decision: decision(tool, settings, data, context)}}}
 
-  defp asked(tool, settings, data, context, %{"answer" => "approved"}),
-    do: call(tool, settings, data, context)
+  defp asked(tool, settings, data, context, %{"answer" => "approved"} = answer) do
+    case Map.get(answer, "handed", :unsealed) in [:unsealed, seal(tool, settings, data)] do
+      true -> call(tool, settings, data, context)
+      false -> asks_again(decision(tool, settings, data, context))
+    end
+  end
 
   defp asked(_tool, _settings, _data, _context, resume),
     do: {:ok, %{outcome: "rejected", output: Map.take(resume, ["note", "by"])}}
+
+  defp asks_again(decision) do
+    changed =
+      gettext("What this step hands the tool changed since its card. It asks again.")
+
+    {:ok,
+     %{
+       wait: %{decision: Map.update!(decision, :body, &(changed <> "\n\n" <> &1))},
+       log: [%{level: "warn", message: changed}]
+     }}
+  end
 
   defp declared(%{missing?: true, name: name}),
     do:
@@ -226,7 +255,54 @@ defmodule MishkaAutomation.StepType.ToolCall do
       data,
       context
     )
+    |> Map.merge(%{
+      title: title(tool),
+      body: body(tool, settings, data),
+      look: Handed.look(shown(settings, data), place()),
+      handed: seal(tool, settings, data)
+    })
   end
+
+  defp title(tool) do
+    name = tool.name |> Tools.readable(tool.resource) |> Handed.clean() |> String.slice(0, 80)
+    plain("default", gettext_noop("Let this workflow use \"{$tool}\"?"), tool: name)
+  end
+
+  defp body(tool, settings, data) do
+    settings
+    |> shown(data)
+    |> Handed.lines(place())
+    |> Kernel.++(bounds_said(tool, settings, data))
+    |> Enum.join("\n")
+  end
+
+  # Filled from data whose secrets are hidden, so one stays hidden under any name it is handed by.
+  defp shown(settings, data),
+    do: settings.args |> Helpers.filled(Lines.received(data)) |> Shapes.to_data()
+
+  defp bounds_said(%{risk: :read, name: name}, settings, data) do
+    case by_door?(name) do
+      true ->
+        []
+
+      false ->
+        %{since: since, limit: limit} = bounds(settings, Lines.received(data))
+
+        for {label, value} <- [
+              {gettext("Only records made since"), since},
+              {gettext("At most this many records"), limit}
+            ],
+            value != "",
+            do: Handed.line(label, value, place())
+    end
+  end
+
+  defp bounds_said(_change, _settings, _data), do: []
+
+  defp place, do: gettext("What it hands the tool")
+
+  defp seal(tool, settings, data),
+    do: Handed.seal([tool.name, Helpers.filled(settings.args, data), bounds(settings, data)])
 
   defp answerers([_one | _more] = names, _actor), do: names
   defp answerers(_none, %{id: id}), do: ["user:" <> id]
