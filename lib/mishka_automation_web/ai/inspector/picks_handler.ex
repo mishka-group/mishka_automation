@@ -5,13 +5,14 @@
 defmodule MishkaAutomationWeb.AI.Inspector.PicksHandler do
   @moduledoc """
   The picks of the Prompt chip's lists (`MishkaAutomation.AI.Builder.PromptSetup`: the models a
-  comparison asks, who approves an agent's tools), handled as mishka_gervaz does, with three
+  comparison asks, who approves an agent's tools), handled as mishka_gervaz does, with four
   differences:
 
     * a fourth model is not picked, and none is offered once three are;
     * a pick that does not fit (one model alone) is said under its field at once,
       as a typed value is, although the form was never saved;
-    * a chip taken off leaves the list as it was, open or shut.
+    * a chip taken off leaves the list as it was, open or shut;
+    * the open list keeps its order while records are picked, so a second press hits what it aims at.
   """
   use MishkaGervaz.Form.Web.Events.RelationHandler
 
@@ -50,15 +51,16 @@ defmodule MishkaAutomationWeb.AI.Inspector.PicksHandler do
   defp full?(_name, _params, _state), do: false
 
   # The list after a pick: shut when it was shut, else what may still be picked under the words it
-  # was searched with.
+  # was searched with, in the places it had.
   defp listed(state, name, field, before) do
     case before[:dropdown_open?] do
-      true -> put_list(state, name, offered(state, field, before[:search_term]))
+      true -> put_list(state, name, offered(state, field, before))
       _shut -> put_list(state, name, %{dropdown_open?: false})
     end
   end
 
-  defp offered(state, field, search_term) do
+  defp offered(state, field, before) do
+    search_term = before[:search_term]
     loader = RelationHandler.relation_loader(state)
 
     read =
@@ -69,11 +71,22 @@ defmodule MishkaAutomationWeb.AI.Inspector.PicksHandler do
 
     case read do
       {:ok, options, more?} ->
-        %{options: options, has_more?: more?, page: 1, search_term: search_term}
+        %{
+          options: in_place(options, before[:options] || []),
+          has_more?: more?,
+          page: 1,
+          search_term: search_term
+        }
 
       {:error, _unread} ->
         %{}
     end
+  end
+
+  # The options that were listed in the order they had, and those new to the list after them.
+  defp in_place(options, listed) do
+    places = listed |> Enum.with_index() |> Map.new(fn {{_label, value}, at} -> {value, at} end)
+    Enum.sort_by(options, fn {_label, value} -> Map.get(places, value, map_size(places)) end)
   end
 
   defp put_list(state, name, changes) do
