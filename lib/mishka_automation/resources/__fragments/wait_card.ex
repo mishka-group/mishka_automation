@@ -359,6 +359,10 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       argument :person_id, :uuid, allow_nil?: false
       argument :person_site_id, :uuid
     end
+
+    calculate :run_state, :atom, expr(run.state) do
+      description "The state of the run the card belongs to, read with the card; nil for a card of no run."
+    end
   end
 
   relationships do

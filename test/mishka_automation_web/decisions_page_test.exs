@@ -289,6 +289,12 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[data-testid=lately-row]", "Approve the first post")
     view |> element("[data-testid=lately-row]") |> render_click()
     assert has_element?(view, "[data-testid=drawer-answer]", "The run went on")
+
+    [answered_id] = deck_ids(view)
+    render_patch(view, address("answered", answered_id))
+    render_async(view)
+    assert has_element?(view, "[data-testid=result-box]", "The run went on and finished.")
+    refute has_element?(view, "[data-testid=result-box]", "is going on")
   end
 
   describe "below 900px, as a mail app" do

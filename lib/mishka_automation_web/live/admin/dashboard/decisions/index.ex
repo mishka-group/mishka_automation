@@ -67,7 +67,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   ## Queries
 
-  One read of the deck (`deck/5`): the three tab counts, the tab's cards, the newest answered and
+  One read of the deck (`deck/5`): the three tab counts, the tab's cards (each with its run's state,
+  in the same query, so an answered card says whether its run still goes on), the newest answered and
   ended cards for "Answered lately" (the tab's own cards when it is one of them), the names on
   all of them (one query, none when no card names anyone), and for the chosen card the people who
   may answer it (`MishkaAutomation.Decisions.People.may_answer/2`, one query however many people the
@@ -380,6 +381,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp read!(action, opts, limit) do
     action
     |> query(opts)
+    |> Ash.Query.load(:run_state)
     |> Ash.Query.limit(limit)
     |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
   end
@@ -400,6 +402,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       Enum.find_value([:deck_waiting, :deck_answered, :deck_expired], fn action ->
         action
         |> query(opts)
+        |> Ash.Query.load(:run_state)
         |> Ash.Query.filter(id == ^card_id)
         |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
         |> with_people(opts[:actor])
@@ -674,6 +677,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     answers =
       :deck_answered
       |> query(actor: user, tenant: user.site_id)
+      |> Ash.Query.load(:run_state)
       |> Ash.Query.filter(id in ^ids)
       |> Ash.read!(actor: user, tenant: user.site_id, page: false)
       |> with_people(user)

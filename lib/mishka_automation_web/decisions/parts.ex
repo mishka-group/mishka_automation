@@ -528,12 +528,25 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     String.upcase(first) <> rest
   end
 
-  defp done_text(%{answer_kind: :approved, decision: decision}) do
-    case Card.on_reject(decision) do
-      {"group", _to, _rule} ->
+  defp done_text(%{answer_kind: :approved, purpose: purpose} = card)
+       when purpose in [:level, :share],
+       do: Card.answered_text(card, :approved)
+
+  defp done_text(%{answer_kind: :approved, purpose: :hub}),
+    do: gettext("The agent may make the call it asked for.")
+
+  defp done_text(%{answer_kind: :approved, decision: decision} = card) do
+    case {Card.on_reject(decision), run_state(card)} do
+      {_on_reject, ended} when ended in [:succeeded, :failed, :cancelled] ->
+        run_ended(ended)
+
+      {{"group", _to, _rule}, _state} ->
         gettext("The group counted this approval. Follow the run from \"Open the run\".")
 
-      _run ->
+      {_on_reject, :waiting} ->
+        gettext("The run went on and waits now. Follow it from \"Open the run\".")
+
+      _going ->
         gettext("The run is going on. Follow it from \"Open the run\".")
     end
   end
@@ -545,6 +558,19 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   defp done_text(%{purpose: :cap}), do: gettext("The cap was raised and model calls go on.")
   defp done_text(_card), do: gettext("The run went on with the answer.")
+
+  # The state of the card's run, read with the deck (`MishkaAutomation.Wait`'s `run_state`).
+  defp run_state(%{run_state: state}) when is_atom(state), do: state
+  defp run_state(_card), do: nil
+
+  defp run_ended(:succeeded),
+    do: gettext("The run went on and finished. Read it from \"Open the run\".")
+
+  defp run_ended(:failed),
+    do: gettext("The run went on and failed later. See why from \"Open the run\".")
+
+  defp run_ended(:cancelled),
+    do: gettext("The run went on and was stopped later. Read it from \"Open the run\".")
 
   @doc """
   What answering yes leads to: the card's own sentence (`decision["risk"]`), else one sentence

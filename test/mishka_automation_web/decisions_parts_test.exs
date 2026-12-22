@@ -88,6 +88,29 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
       assert %{tone: :ok, icon: "checkc"} = Parts.none_entry(:empty)
     end
 
+    test "an approved card says the state its run is in now" do
+      card = %{
+        answer_kind: :approved,
+        answered_by_id: "me",
+        answered_by: nil,
+        answered_at: DateTime.utc_now(),
+        answer: nil,
+        decision: nil
+      }
+
+      for {more, words} <- [
+            {%{run_state: :running}, "The run is going on"},
+            {%{run_state: :waiting}, "waits now"},
+            {%{run_state: :succeeded}, "went on and finished"},
+            {%{run_state: :failed}, "went on and failed later"},
+            {%{run_state: :cancelled}, "was stopped later"},
+            {%{run_state: nil, purpose: :hub}, "may make the call"}
+          ] do
+        html = render_component(&Parts.result_box/1, card: Map.merge(card, more), me: "me")
+        assert html =~ words
+      end
+    end
+
     test "the box of an answer takes the tone of that answer" do
       for {kind, tone} <- [approved: "ok", changes: "info", rejected: "bad"] do
         html =
