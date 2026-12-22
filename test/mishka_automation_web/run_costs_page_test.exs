@@ -152,8 +152,8 @@ defmodule MishkaAutomationWeb.RunCostsPageTest do
       assert rows |> LazyHTML.text() |> unmarked() =~ "Call 1"
 
       assert text(view, "[data-testid=run-budget-spent]") == "$1.050 spent"
-      assert text(view, "[data-testid=run-budget-limit]") == "of $50.00 a month"
-      assert text(view, "[data-testid=run-finished-text]") =~ "cost $1.050"
+      assert text(view, "[data-testid=run-budget-limit]") == "stops at $50.00"
+      assert text(view, "[data-testid=run-finished-text]") =~ ~r/^It took .+ and cost \$1\.050\./
       refute has_element?(view, "[data-role=sample]")
 
       view |> element("[data-testid=run-lane-pick-b]") |> render_click()
@@ -190,7 +190,9 @@ defmodule MishkaAutomationWeb.RunCostsPageTest do
     assert text(view, "[data-testid=run-cost-cost]") =~ "no price"
     assert text(view, "[data-testid=run-call-cost]") == "no price"
     assert text(view, "[data-testid=run-budget-spent]") == "no price"
-    assert text(view, "[data-testid=run-finished-text]") =~ "called a model with no known price"
+
+    assert text(view, "[data-testid=run-finished-text]") =~
+             ~r/^It took .+ and its cost is not known\./
 
     assert ctx.admin |> open(@runs) |> text("[data-testid=run-cost]") =~ "no price"
     assert ctx.admin |> open(@workflows) |> text("[data-testid=workflow-cost]") =~ "no price"

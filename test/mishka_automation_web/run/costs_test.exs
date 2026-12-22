@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Run.CostsTest do
     assert Costs.title(spent("1")) == nil
     assert unmarked(Costs.title(spent("1", 2))) =~ "2 calls"
     assert unmarked(Costs.cost_words(spent("0.034"))) == "cost $0.034"
-    assert unmarked(Costs.cost_words(spent("0", 1))) =~ "no known price"
+    assert unmarked(Costs.cost_words(spent("0", 1))) == "its cost is not known"
   end
 
   test "a workflow's run costs the average of its finished runs, n/a before one" do
@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.Run.CostsTest do
     assert Costs.a_run_title(%{"runs" => 1, "spent" => "0", "unpriced" => 0}) == nil
   end
 
-  test "the budget's bar says where a run that goes on stops, and a run that ended its cap" do
+  test "the budget's bar says where the run stops, while it goes on and once it ended" do
     budget = %{
       scope: :site,
       period: :month,
@@ -51,8 +51,7 @@ defmodule MishkaAutomationWeb.Run.CostsTest do
     assert unmarked(bar.spent) == "$0.100 spent"
     assert unmarked(bar.limit) == "stops at $0.50"
 
-    ended = Costs.bar(%{run | state: :succeeded}, budget)
-    assert unmarked(ended.limit) == "of $40.00 a month"
+    assert Costs.bar(%{run | state: :succeeded}, budget) == bar
     assert unmarked(Costs.bar(run, nil).limit) == "no limit set"
   end
 

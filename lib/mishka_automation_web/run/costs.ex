@@ -45,13 +45,12 @@ defmodule MishkaAutomationWeb.Run.Costs do
     do: Words.cost(cost, unpriced, places)
 
   @doc """
-  What `spent` cost inside a sentence: "cost $0.034", or that the price of its models is not
-  known.
+  What `spent` cost inside a sentence: "cost $0.034", or that it is not known.
   """
   @spec cost_words(spent()) :: String.t()
   def cost_words(spent) do
     case unknown?(spent) do
-      true -> gettext("called a model with no known price")
+      true -> gettext("its cost is not known")
       false -> gettext("cost {$cost}", cost: text(spent, 3))
     end
   end
@@ -226,8 +225,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
   @doc """
   The bar of "Budget for this run": what `run` cost, how far that is on the way to where its
   tightest budget stops it (`MishkaAutomation.Spend.Page.run_budget/2`), and the words on its
-  right: "stops at $0.50" while the run goes on, the budget's cap once it ended, "no limit set"
-  with no budget.
+  right: "stops at $0.50", "no limit set" with no budget.
   """
   @spec bar(map(), map() | nil) :: %{
           spent: String.t(),
@@ -235,16 +233,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
           pct: float(),
           limit: String.t()
         }
-  def bar(run, budget) do
-    going? = run.state in [:held, :queued, :running, :waiting]
-
-    %{
-      spent: spent_words(run),
-      title: title(run),
-      pct: pct(run, budget, going?),
-      limit: limit(budget, going?)
-    }
-  end
+  def bar(run, budget),
+    do: %{spent: spent_words(run), title: title(run), pct: pct(run, budget), limit: limit(budget)}
 
   defp spent_words(run) do
     case unknown?(run) do
@@ -253,18 +243,11 @@ defmodule MishkaAutomationWeb.Run.Costs do
     end
   end
 
-  defp pct(_run, nil, _going?), do: 0.0
-  defp pct(run, budget, true), do: SpendPage.pct(run.cost, budget.stops_at)
-  defp pct(run, budget, false), do: SpendPage.pct(run.cost, budget.cap)
+  defp pct(_run, nil), do: 0.0
+  defp pct(run, %{stops_at: stops_at}), do: SpendPage.pct(run.cost, stops_at)
 
-  defp limit(nil, _going?), do: gettext("no limit set")
+  defp limit(nil), do: gettext("no limit set")
 
-  defp limit(budget, true),
-    do: gettext("stops at {$cap}", cap: SpendPage.money(budget.stops_at))
-
-  defp limit(%{period: :day, cap: cap}, false),
-    do: gettext("of {$cap} a day", cap: SpendPage.money(cap))
-
-  defp limit(%{period: :month, cap: cap}, false),
-    do: gettext("of {$cap} a month", cap: SpendPage.money(cap))
+  defp limit(%{stops_at: stops_at}),
+    do: gettext("stops at {$cap}", cap: SpendPage.money(stops_at))
 end
