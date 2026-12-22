@@ -1226,6 +1226,15 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {MishkaAutomation.ModelProvider, [:test, :master_test], "tests a model of another site",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, MishkaAutomation.ModelProvider, home.provider.id),
+           :test,
+           %{models: [there.opus.id]},
+           actor
+         )
+       end},
       {MishkaAutomation.ModelJob, [:set, :master_set], "gives a job a model of another site",
        fn actor, home, there ->
          Scope.create(

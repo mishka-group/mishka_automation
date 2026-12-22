@@ -344,6 +344,30 @@ defmodule MishkaAutomation.AI.ConformanceTest do
       assert actor_id == ctx.admin.id
       assert %ModelProvider{testing_at: nil} = reread(provider, ctx)
     end
+
+    test "refuses a model of another provider, for a site admin and a master, with one count",
+         ctx do
+      %{provider: provider, models: %{"stand-in-small" => mine}} = provider!(ctx, [])
+      %{models: %{"gpt-5.5" => theirs}} = model_provider!("openai", ~w(gpt-5.5), ctx.opts)
+
+      for actor <- [ctx.admin, MishkaCmsCore.Test.Admin.create_admin("master288@example.com")] do
+        assert {:error, sentence} =
+                 Providers.test(actor, Providers.find(ctx.site.id, provider.slug), [
+                   mine.id,
+                   theirs.id
+                 ])
+
+        assert unmarked(sentence) == "Pick a model of this provider."
+      end
+
+      assert %ModelProvider{testing_at: nil, testing_models: nil} = reread(provider, ctx)
+      found = Providers.find(ctx.site.id, provider.slug)
+
+      {answer, sources} = queries(fn -> Providers.test(ctx.admin, found, [mine.id, mine.id]) end)
+      assert {:ok, %ModelProvider{testing_models: [id]}} = answer
+      assert id == mine.id
+      assert Enum.count(sources, &(&1 == "mishka_automation_models")) == 1
+    end
   end
 
   describe "the env file of real keys" do

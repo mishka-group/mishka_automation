@@ -457,9 +457,9 @@ Checks are a plugin kind (`"automation:ai:conformance"`, `MishkaAutomation.AI.Co
 a provider plugin adds its own, with `stand_in/1` so it runs on the stand-in too.
 
 "Test it" on the Provider page asks the row's `:test` action (a master's `:master_test`): it
-refuses a provider that is off, not connected or still being tested, sets `testing_at` and queues
-the AshOban trigger `:conform` on the `:automation` queue. The job hands the provider to
-`"automation:models:test"`, where the AI folder's `MishkaAutomation.AI.Hooks.ProviderTest` runs the
+refuses a provider that is off, not connected or still being tested, and `models` that are not all
+its own, sets `testing_at` and queues the AshOban trigger `:conform` on the `:automation` queue.
+The job hands the provider to `"automation:models:test"`, where the AI folder's `MishkaAutomation.AI.Hooks.ProviderTest` runs the
 test in the job's process, never the page's. The run broadcasts its three steps (checking the key,
 listing its models, running the conformance test), each check and the end on
 `automation:{site}:connections`; the page shows them live, in every open tab. A test asked over 15
