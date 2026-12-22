@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `retry_permanent`: a retried group runs a step that cannot be undone again | warning | Groups and pipes | — |
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
+  | `script`: a Lua script holds what looks like a key typed into its code, one row per line (`MishkaAutomation.Script.typed_keys/1`); a run's page shows the code of a step to whoever reads the run | warning | Steps | — |
   | `script`: a group's Done when expression is empty ("Its Done when is empty") or not one expression of its language ("Its Done when cannot be read") | error | Groups and pipes | — |
   | `script`: a loop's expression is empty ("Its loop is empty") or not one expression of its language ("Its loop cannot be read"), on its pipe | error | Groups and pipes | — |
   | `script`: a Lua script, a group's Lua Done when or a Lua loop calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
@@ -896,7 +897,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     callable =
       if steps == [], do: [], else: MishkaAutomation.Script.Help.callable(:script, site_id)
 
-    Enum.flat_map(steps, &(script_step(&1, on?, site) ++ step_calls(&1, callable))) ++
+    Enum.flat_map(
+      steps,
+      &(script_step(&1, on?, site) ++ step_calls(&1, callable) ++ step_keys(&1))
+    ) ++
       Enum.flat_map(groups, &script_group(&1, ctx))
   end
 
@@ -909,6 +913,30 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp step_calls(_step, _callable), do: []
+
+  defp step_keys(%{"settings" => %{"code" => code}} = step) when is_binary(code) do
+    for line <- MishkaAutomation.Script.typed_keys(code) do
+      %{
+        rule: "script",
+        level: :warning,
+        group: steps_group(),
+        node: step["id"],
+        field: "code",
+        message: gettext("Holds what looks like a key on line {$line}", line: line),
+        detail:
+          gettext(
+            "The code is kept in every version, and each run shows it under \"What it received\", so whoever reads a run could read the key."
+          ),
+        suggestion:
+          gettext(
+            "Keep the key in a connection, call the service from a step that uses it, and take it out of the code."
+          ),
+        fixes: []
+      }
+    end
+  end
+
+  defp step_keys(_step), do: []
 
   defp step_call(call, step) do
     call

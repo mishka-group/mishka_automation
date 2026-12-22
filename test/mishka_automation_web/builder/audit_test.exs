@@ -999,6 +999,33 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert unmarked(action.detail) =~ "only the actions listed under its code"
     end
 
+    test "a script with what looks like a key in its code is a warning per line that never repeats it",
+         ctx do
+      code = """
+      local token = input().token
+      local headers = { ["X-Api-Key"] = "abc-123-typed" }
+      local note = 'sk_test_typed_here_1'
+      return token
+      """
+
+      found =
+        with_steps([coded("keyed", code)])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+        |> ruled("script")
+
+      assert Enum.map(found, &unmarked(&1.message)) == [
+               "Holds what looks like a key on line 2",
+               "Holds what looks like a key on line 3"
+             ]
+
+      for finding <- found do
+        assert %{node: "keyed", field: "code", level: :warning, group: "Steps"} = finding
+        assert finding.suggestion =~ "Keep the key in a connection"
+        refute inspect(finding) =~ "typed"
+      end
+    end
+
     test "a script whose code does not parse gets no call finding on top", ctx do
       found =
         with_steps([coded("broken", "os.execute(")])

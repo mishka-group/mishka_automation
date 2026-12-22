@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Script do
 
   What each of these is, for a person writing a script, is `MishkaAutomation.Script.Help`.
   `refused_calls/2` reads a script's code, before it runs, for a call outside them that the
-  Builder's Audit names.
+  Builder's Audit names, and `typed_keys/1` for a key typed into it.
 
   Nothing else: no HTTP (a script that needs it sits after an HTTP step), no other workflow.
 
@@ -90,6 +90,8 @@ defmodule MishkaAutomation.Script do
   require Logger
 
   alias Lua.AST.{Expr, Walker}
+  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.{Defaults, Installed}
   alias MishkaCmsCore.Settings
@@ -126,6 +128,10 @@ defmodule MishkaAutomation.Script do
   end
   return found
   """
+
+  # A text of the code in quotes or `[[ ]]`, and one given to a name (`name = "…"`, `["name"] = "…"`).
+  @literal ~r/"([^"\n]*)"|'([^'\n]*)'|\[\[(.*?)\]\]/s
+  @given ~r/([\w-]+)(?:["']\])?\s*=\s*("(?:(?:Bearer|Basic) +)?[^\s"']+"|'(?:(?:Bearer|Basic) +)?[^\s"']+')/i
 
   @typedoc "Why a script failed."
   @type reason :: :off | :time | :memory | :compile | :script | :crashed | :refused
@@ -771,6 +777,43 @@ defmodule MishkaAutomation.Script do
   defp no_operator(%Expr.BinOp{op: nil}, count), do: count + 1
   defp no_operator(%Expr.UnOp{op: nil}, count), do: count + 1
   defp no_operator(_node, count), do: count
+
+  @doc """
+  The lines of `code` that hold what looks like a key typed into it, never the key itself: a text
+  given to a name that reads like a secret, by the rule that hides it from a step's log
+  (`MishkaAutomation.Engine.Lines.received_text/1`), or one with a key's own shape
+  (`MishkaAutomation.Knowledge.Enricher.PrivateShapes.shapes/1`). A text with spaces under such a
+  name is a sentence, not a key. Reads the code as text, so one that does not parse is judged too.
+
+      iex> MishkaAutomation.Script.typed_keys("local api_key = 'abc123'")
+      [1]
+      iex> MishkaAutomation.Script.typed_keys("local token = input().token")
+      []
+  """
+  @spec typed_keys(String.t()) :: [pos_integer()]
+  def typed_keys(code) when is_binary(code) do
+    named =
+      for [{at, _size} | _] = found <- Regex.scan(@given, code, return: :index),
+          [_all, name, value] = Enum.map(found, &part(code, &1)),
+          given = name <> "=" <> value,
+          Lines.received_text(given) != given,
+          do: at
+
+    shaped =
+      for [{at, _size} | _] = found <- Regex.scan(@literal, code, return: :index),
+          :key in PrivateShapes.shapes(part(code, List.last(found))),
+          do: at
+
+    (named ++ shaped)
+    |> Enum.map(&line_at(code, &1))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp part(code, {at, size}), do: binary_part(code, at, size)
+
+  defp line_at(code, at),
+    do: code |> binary_part(0, at) |> :binary.matches("\n") |> length() |> Kernel.+(1)
 
   @doc """
   The calls in `code` a script may not make, in the order they are written, read from the code

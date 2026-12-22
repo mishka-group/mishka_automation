@@ -108,6 +108,39 @@ defmodule MishkaAutomation.ScriptTest do
              Script.run("return nil, 'oops'", site_id: ctx.site.id)
   end
 
+  doctest MishkaAutomation.Script
+
+  describe "typed_keys/1" do
+    test "names the lines of a text under a secret's name, or with a key's own shape" do
+      code = """
+      local password = "hunter2"
+      local headers = { ["Authorization"] = "Bearer abcdef" }
+      local note = [[sk_test_typed_here_1]]
+      log("Bearer abcdefghijklmnopqrst")
+      """
+
+      assert Script.typed_keys(code) == [1, 2, 3, 4]
+    end
+
+    test "leaves what is read, compared, empty, a sentence or a count" do
+      code = """
+      local token = input().token
+      local same = settings()["api_key"] == "x"
+      local secret = ""
+      local password = "Ask the desk for it"
+      local max_tokens = 200
+      local passed = "yes"
+      local plan = "Basic plan for small shops"
+      """
+
+      assert Script.typed_keys(code) == []
+    end
+
+    test "reads code that does not parse" do
+      assert Script.typed_keys("local api_key = 'abc123'\nif then") == [1]
+    end
+  end
+
   describe "refused_calls/2" do
     @callable ["log", "input", "automation.runs.list"]
 
