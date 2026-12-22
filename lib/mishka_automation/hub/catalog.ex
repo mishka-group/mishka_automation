@@ -798,7 +798,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   # Which of `names` the site has.
-  defp known([], _site_id), do: MapSet.new()
+  defp known([], _site_id), do: []
 
   defp known(names, site_id) do
     own = Enum.filter(tools(), &(&1.name in names and app_on?(&1.app, site_id)))
@@ -808,7 +808,7 @@ defmodule MishkaAutomation.Hub.Catalog do
         do: Servers.site_tools(site_id),
         else: []
 
-    MapSet.new(own ++ outside, & &1.name)
+    Enum.map(own ++ outside, & &1.name)
   end
 
   defp why_kept({:ok, _tool, _verdict}, _name, _off, _known), do: nil
@@ -818,7 +818,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   defp why_kept({:error, :not_found}, name, off, known) do
     cond do
       MapSet.member?(off, name) -> :off
-      MapSet.member?(known, name) -> :no_right
+      name in known -> :no_right
       true -> :gone
     end
   end

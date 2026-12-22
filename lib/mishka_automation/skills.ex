@@ -372,7 +372,7 @@ defmodule MishkaAutomation.Skills do
   What `folder` adds to each call of a step that names it, in tokens: its `SKILL.md`, which goes
   with every call. Its other files are sent only when the model asks for one.
   """
-  @spec call_tokens(%{files: [map()]}) :: non_neg_integer()
+  @spec call_tokens(%{:files => [map()], optional(atom()) => term()}) :: non_neg_integer()
   def call_tokens(%{files: files}),
     do: Enum.find_value(files, 0, &(&1.path == "SKILL.md" and &1.tokens))
 
