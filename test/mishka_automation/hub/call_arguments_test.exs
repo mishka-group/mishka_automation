@@ -138,6 +138,59 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     end
   end
 
+  test "a read says which operators each of its fields takes, a list's apart from a text's" do
+    asked = %Tool{name: "t", resource: MishkaAutomation.Workflow, action: :read}
+    text = Tool.schema(asked)["properties"]["filter"]["description"]
+    [_before, operators, _fields] = String.split(text, ["Operators: ", " For 'is_nil'"])
+
+    [most | groups] = String.split(operators, ~r/\.\s*/, trim: true)
+    assert most =~ ~r/^eq, .*greater_than/
+    refute most =~ "contains"
+
+    assert Enum.any?(groups, &(&1 =~ ~r/connections.* take only has, is_nil$/))
+    assert Enum.any?(groups, &(&1 =~ ~r/^.*\bname\b.* also take contains, /))
+
+    assert Tool.operators(MishkaAutomation.Workflow, "connections") == ["has", "is_nil"]
+    assert "contains" in Tool.operators(MishkaAutomation.Workflow, "name")
+    assert Tool.operators(MishkaAutomation.Workflow, "nope") == []
+  end
+
+  test "every operator a field is said to take is one its read runs", ctx do
+    values = %{"connections" => "shop", "name" => "a", "state" => "draft", "level" => 1}
+    read = "automation:workflow:read"
+
+    for {field, value} <- values,
+        operator <- Tool.operators(MishkaAutomation.Workflow, field) do
+      value =
+        case operator do
+          "is_nil" -> false
+          "in" -> [value]
+          _one -> value
+        end
+
+      filter = %{"field" => field, "operator" => operator, "value" => value}
+
+      assert {:ok, %{"records" => []}} =
+               Call.run(ctx.caller, read, %{"filter" => filter, "fields" => ["id"]}),
+             "#{field} #{operator}"
+    end
+  end
+
+  test "an operator a field does not take is told the ones it does, inside a group too", ctx do
+    for operator <- ~w(contains in) do
+      asked = %{"field" => "connections", "operator" => operator, "value" => "shop"}
+      other = %{"field" => "name", "operator" => "eq", "value" => "Desk"}
+
+      for filter <- [asked, [asked], %{"and" => [other, %{"or" => [asked]}]}] do
+        assert {:failed, sentence} =
+                 Call.run(ctx.caller, "automation:workflow:read", %{"filter" => filter})
+
+        assert unmarked(sentence) =~ "connections takes has, is_nil."
+        refute unmarked(sentence) =~ "name takes"
+      end
+    end
+  end
+
   test "a failed call answers a short sentence with no module, path or stack", ctx do
     assert {:failed, sentence} =
              Call.run(ctx.caller, "hub_test:project:create", %{"input" => %{"name" => ""}})

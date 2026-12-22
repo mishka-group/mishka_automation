@@ -1058,9 +1058,94 @@ defmodule MishkaAutomation.Hub.Tool do
   defp ash_schema(tool) do
     case MishkaAutomation.Hub.Catalog.ash_schema(schema_key(tool)) do
       {:ok, schema} -> schema
-      :error -> tool |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
+      :error -> built(tool)
     end
   end
+
+  defp built(tool) do
+    tool
+    |> ash_tool()
+    |> AshAi.Tools.parameter_schema(strict: false)
+    |> with_operators(tool.resource)
+  end
+
+  # Ash AI names every operator any field takes, in one list, so an agent asked for `contains` on a
+  # list of names and was refused. The list says the operators most fields take, then each other
+  # group of fields with its own.
+  defp with_operators(
+         %{"properties" => %{"filter" => %{"description" => text}}} = schema,
+         resource
+       )
+       when is_binary(text) do
+    case schema |> query_fields("filter") |> operator_groups(resource) do
+      [] ->
+        schema
+
+      [{most, _names} | others] ->
+        said =
+          Enum.map_join(
+            [Enum.join(most, ", ") <> "." | Enum.map(others, &group_line(&1, most))],
+            " ",
+            & &1
+          )
+
+        put_in(
+          schema,
+          ["properties", "filter", "description"],
+          String.replace(text, ~r/Operators: [^.]*\./, fn _list -> "Operators: " <> said end)
+        )
+    end
+  end
+
+  defp with_operators(schema, _resource), do: schema
+
+  # `[{operators, fields}]`, the operators the most fields take first.
+  defp operator_groups(names, resource) do
+    names
+    |> Enum.group_by(&operators(resource, &1))
+    |> Map.delete([])
+    |> Enum.sort_by(fn {_operators, names} -> -length(names) end)
+  end
+
+  defp group_line({operators, names}, most) do
+    names = Enum.join(names, ", ")
+
+    case most -- operators do
+      [] -> "#{names} also take #{Enum.join(operators -- most, ", ")}."
+      _fewer -> "#{names} take only #{Enum.join(operators, ", ")}."
+    end
+  end
+
+  @doc """
+  The operators a read's filter takes on the public field `name` of `resource`, in the order of the
+  alphabet: a comparison for a number or a time, `contains` and the like for a text, and `has` (one
+  value of it) for a list. `[]` for a field it does not have. No query.
+
+      Tool.operators(MishkaAutomation.Workflow, "connections")
+      #=> ["has", "is_nil"]
+  """
+  @spec operators(module(), String.t()) :: [String.t()]
+  def operators(resource, name) do
+    with %{} = field <-
+           resource
+           |> Ash.Resource.Info.public_fields()
+           |> Enum.find(&(to_string(&1.name) == name)),
+         %{properties: taken} <- AshAi.OpenApi.raw_filter_type(field, resource) do
+      taken
+      |> Map.keys()
+      |> Enum.map(&to_string/1)
+      |> List.delete("input")
+      |> Kernel.++(list_operators(field))
+      |> Enum.uniq()
+      |> Enum.sort()
+    else
+      _none -> []
+    end
+  end
+
+  # Ash AI leaves `has` out of what a list takes, and the filter takes it.
+  defp list_operators(%{type: {:array, _type}}), do: ["has"]
+  defp list_operators(_field), do: []
 
   @typedoc "What the Ash AI part of a tool's input schema is built from: its resource, action and `get_by`."
   @type schema_key() :: {module(), atom(), [atom()]}
@@ -1087,7 +1172,7 @@ defmodule MishkaAutomation.Hub.Tool do
     @tasks
     |> Task.Supervisor.async_stream_nolink(
       unique,
-      &(&1 |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)),
+      &built/1,
       timeout: Application.get_env(:mishka_automation, :hub_schema_timeout, 2_000),
       on_timeout: :kill_task,
       max_concurrency: System.schedulers_online()
@@ -1098,6 +1183,42 @@ defmodule MishkaAutomation.Hub.Tool do
     end)
     |> Map.new()
   end
+
+  @doc """
+  What to say beside the refusal of a `filter`: the operators each field it names with one it does
+  not take does, or nil when every operator is taken. No query.
+
+      Tool.takes_operators(tool, %{"field" => "connections", "operator" => "contains", "value" => "shop"})
+      #=> "connections takes has, is_nil."
+  """
+  @spec takes_operators(t(), term()) :: String.t() | nil
+  def takes_operators(%__MODULE__{resource: resource}, filter) when not is_nil(resource) do
+    lines =
+      for {name, operator} <- filter |> conditions() |> Enum.uniq(),
+          [_one | _more] = taken <- [operators(resource, name)],
+          operator not in taken,
+          uniq: true,
+          do:
+            plain("default", gettext_noop("{$field} takes {$operators}."),
+              field: name,
+              operators: Enum.join(taken, ", ")
+            )
+
+    if lines != [], do: Enum.join(lines, " ")
+  end
+
+  def takes_operators(_tool, _filter), do: nil
+
+  # The `{field, operator}` pairs of a filter: one condition, a group of them, or a list.
+  defp conditions(%{"field" => name, "operator" => operator})
+       when is_binary(name) and is_binary(operator),
+       do: [{name, operator}]
+
+  defp conditions(%{} = group),
+    do: group |> Map.take(["and", "or"]) |> Map.values() |> Enum.flat_map(&conditions/1)
+
+  defp conditions(list) when is_list(list), do: Enum.flat_map(list, &conditions/1)
+  defp conditions(_other), do: []
 
   @doc "The task supervisor the input schemas of `ash_schemas/1` are built under."
   @spec tasks() :: module()

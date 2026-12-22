@@ -1462,8 +1462,10 @@ defmodule MishkaAutomation.Hub.Call do
   defp shaped({:ok, value, _raw}, _action, tool, _args),
     do: {:ok, {:ok, made(%{"result" => value}, tool, nil)}, %{}}
 
-  defp shaped({:error, text}, _action, tool, _args),
-    do: {:failed, {:failed, text |> sentence() |> with_fields_taken(text, tool)}, %{}}
+  defp shaped({:error, text}, _action, tool, args) do
+    said = text |> sentence() |> with_fields_taken(text, tool) |> with_operators_taken(tool, args)
+    {:failed, {:failed, said}, %{}}
+  end
 
   defp outside({:ok, %{"failed" => sentence}}, _tool), do: {:failed, {:failed, sentence}, %{}}
   defp outside({:ok, answer}, tool), do: {:ok, {:ok, made(answer, tool, nil)}, %{}}
@@ -1501,6 +1503,16 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   defp with_fields_taken(sentence, _text, _tool), do: sentence
+
+  # A failed read whose filter uses an operator its field does not take is told the ones it does.
+  defp with_operators_taken(sentence, tool, %{"filter" => filter}) do
+    case Tool.takes_operators(tool, filter) do
+      nil -> sentence
+      taken -> sentence <> " " <> taken
+    end
+  end
+
+  defp with_operators_taken(sentence, _tool, _args), do: sentence
 
   defp sentence(text) when is_binary(text) and text != "", do: String.slice(text, 0, 500)
   defp sentence(_error), do: gettext("The tool could not run.")
