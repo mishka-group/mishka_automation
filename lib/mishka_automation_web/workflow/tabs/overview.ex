@@ -487,7 +487,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               <div data-testid="fact-budget">
                 <div class="flex items-baseline justify-between gap-2.5">
                   <span class="text-xs font-medium text-[#6f6d68]">
-                    {gettext("Budget this month")}
+                    {budget_label(budget.period)}
                   </span>
                   <span class={["text-[11px] font-semibold text-[#17161a]", Components.mono_font()]}>
                     {budget_text(budget)}
@@ -685,6 +685,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
     </div>
     """
   end
+
+  defp budget_label(:day), do: gettext("Budget today")
+  defp budget_label(:month), do: gettext("Budget this month")
 
   defp budget_text(%{spent: spent, unpriced_calls: unpriced, cap: nil}),
     do: gettext("{$used}, no budget set", used: SpendWords.cost(spent, unpriced))

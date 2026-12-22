@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Spend.Page do
   | `run/3` | 1: the run's calls |
   | `step/5` | 2: the sums of one step's calls in a run, and its first calls; 3 for an agent, whose turns hold its tool calls |
   | `usual/4` | 2: the workflow's last 20 runs, and the sums of the step's calls in them; 1 before a run |
-  | `workflow_month/2` | 2: the workflow's month budget, and its day lines of the month |
+  | `workflow_month/2` | 2: the workflow's budgets, and its day lines of the month |
   | `run_budget/2` | 2: the budgets the run counts against, and what each spent |
   | `provider/5` | 2: a model provider's month of day lines, and its refusals of 7 days |
   | `job_calls/6` | 1: the calls of today of each job, to one provider's models |
@@ -451,17 +451,23 @@ defmodule MishkaAutomation.Spend.Page do
   end
 
   @doc """
-  What `workflow` spent this month with its calls no full price is known for (`unpriced_calls`),
-  what the month will have spent at this pace (`projected`), its own month budget (nil when none
-  is set), the budget's cap and the share of the cap spent. Two queries; none for a person who may
-  not read its site.
+  What `workflow` spent in the period of its own budget, with its calls no full price is known for
+  (`unpriced_calls`), the budget, its cap and the share of the cap spent. The budget is its month
+  one, else its day one (`period` is `:day`), else nil with the month's spend. What the whole month
+  spent is in `month`, with what it will have spent at this pace (`projected`). Two queries; none
+  for a person who may not read its site.
   """
   @spec workflow_month(map(), map() | nil) ::
           {:ok,
            %{
              spent: Decimal.t(),
              unpriced_calls: non_neg_integer(),
-             projected: Decimal.t(),
+             month: %{
+               spent: Decimal.t(),
+               unpriced_calls: non_neg_integer(),
+               projected: Decimal.t()
+             },
+             period: :day | :month,
              budget: Budget.t() | nil,
              cap: Decimal.t() | nil,
              pct: float()
@@ -470,10 +476,10 @@ defmodule MishkaAutomation.Spend.Page do
   def workflow_month(%{id: id, site_id: site_id}, actor) do
     today = Spend.today(site_id)
 
-    budget =
+    budgets =
       Budget
       |> reader(site_id, actor)
-      |> Ash.Query.filter(scope == :workflow and scope_id == ^id and period == :month)
+      |> Ash.Query.filter(scope == :workflow and scope_id == ^id)
 
     days =
       UsageDay
@@ -481,29 +487,51 @@ defmodule MishkaAutomation.Spend.Page do
       |> Ash.Query.filter(workflow_id == ^id)
       |> Ash.Query.filter(day >= ^Date.beginning_of_month(today) and day <= ^today)
 
-    with {:ok, budget} <- Ash.read_one(budget),
+    of_today = Ash.Query.filter(UsageDay, day == ^today)
+
+    with {:ok, budgets} <- Ash.read(budgets),
          {:ok, sums} <-
            Ash.aggregate(
              days,
              [
-               {:spent, :sum, field: :cost, default: Decimal.new(0)},
-               {:unpriced_calls, :sum, field: :unpriced_calls, default: 0}
+               {:month, :sum, field: :cost, default: Decimal.new(0)},
+               {:month_unpriced, :sum, field: :unpriced_calls, default: 0},
+               {:day, :sum, field: :cost, query: of_today, default: Decimal.new(0)},
+               {:day_unpriced, :sum, field: :unpriced_calls, query: of_today, default: 0}
              ],
              Spend.as_system(site_id, actor)
            ) do
-      cap = budget && budget.cap
-
-      {:ok,
-       %{
-         spent: sums.spent,
-         unpriced_calls: sums.unpriced_calls,
-         projected: Spend.projection(sums.spent, today),
-         budget: budget,
-         cap: cap,
-         pct: pct(sums.spent, cap)
-       }}
+      {:ok, budget_spend(own_budget(budgets), sums, today)}
     end
   end
+
+  defp own_budget(budgets),
+    do:
+      Enum.find(budgets, &(&1.period == :month)) ||
+        Enum.find(budgets, &(&1.period == :day))
+
+  defp budget_spend(budget, sums, today) do
+    cap = budget && budget.cap
+    period = (budget && budget.period) || :month
+    {spent, unpriced} = spent_in(period, sums)
+
+    %{
+      spent: spent,
+      unpriced_calls: unpriced,
+      month: %{
+        spent: sums.month,
+        unpriced_calls: sums.month_unpriced,
+        projected: Spend.projection(sums.month, today)
+      },
+      period: period,
+      budget: budget,
+      cap: cap,
+      pct: pct(spent, cap)
+    }
+  end
+
+  defp spent_in(:day, sums), do: {sums.day, sums.day_unpriced}
+  defp spent_in(:month, sums), do: {sums.month, sums.month_unpriced}
 
   @typedoc """
   One model provider's numbers (the Provider page's tiles): what its models spent this month,

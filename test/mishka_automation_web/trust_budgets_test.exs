@@ -811,6 +811,47 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       end
     end
 
+    test "with only a day budget shows that one against today's spend, on both tabs", ctx do
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, period: :day, cap: 2)
+      today = Spend.today(ctx.site.id)
+      usage!(ctx.site, workflow_id: ctx.workflow.id, cost: "0.50")
+
+      if today.day > 1,
+        do:
+          usage!(ctx.site,
+            workflow_id: ctx.workflow.id,
+            cost: "4.00",
+            day: Date.beginning_of_month(today)
+          )
+
+      month = if today.day > 1, do: Decimal.new("4.50"), else: Decimal.new("0.50")
+      projected = month |> Spend.projection(today) |> Spend.Page.money()
+
+      for user <- [ctx.admin, ctx.master] do
+        card = trust(user, ctx)
+        assert text(card, "[data-testid=trust-budget-used]") == "$0.50"
+        assert text(card, "[data-testid=trust-budget-of]") == "of $2.00 today"
+        assert has_element?(card, ~s([data-testid=trust-budget-bar] div[style="width: 25.0%"]))
+
+        assert text(card, "[data-testid=trust-budget-projected]") ==
+                 "Projected for the month#{projected}"
+
+        overview = open(user, MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id))
+        render_async(overview)
+        assert text(overview, "[data-testid=fact-budget]") == "Budget today $0.50 of $2.00"
+      end
+
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 20)
+
+      {{:ok, of}, asked} =
+        queries(fn -> Spend.Page.workflow_month(ctx.workflow, ctx.admin) end)
+
+      assert [_, _] = asked
+
+      assert of.period == :month and Decimal.equal?(of.cap, 20) and
+               Decimal.equal?(of.spent, month)
+    end
+
     test "with no budget says so, and one that cannot count a model says that", ctx do
       usage!(ctx.site, workflow_id: ctx.workflow.id, provider: "nobody", model: "unknown")
       card = trust(ctx.admin, ctx)
