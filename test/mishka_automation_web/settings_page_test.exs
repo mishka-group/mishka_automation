@@ -551,6 +551,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     test "Budget is switched off for the site, and for every site by a master", ctx do
       card = "[data-testid=settings-plugin-mishka_automation_budget]"
       off = "Off: this site's calls are not held by its budgets."
+      key = MishkaAutomation.Settings.Installed.off_key()
+      on_exit(fn -> MishkaCmsCore.Settings.put(key, nil) end)
 
       for {conn, site_id, whose} <- [
             {ctx.site_conn, ctx.site.id, "for this site?"},
