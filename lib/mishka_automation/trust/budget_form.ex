@@ -30,6 +30,9 @@ defmodule MishkaAutomation.Trust.BudgetForm do
   (what the budget spent, for "Budget of <name>"), `left` (what the site's month leaves), `about`
   (the note of a budget whose scope is fixed) and `site_note` (the site budget's note).
 
+  **Delete this budget** (`remove/2`) deletes the one it changes, once the person said yes to a
+  question that names what still limits its calls (`covered/1`), or that nothing does.
+
   ## Queries
 
   A new budget: one read of the budgets the save would replace, one write each, one read of their
@@ -563,6 +566,39 @@ defmodule MishkaAutomation.Trust.BudgetForm do
     @impl true
     def validate(changeset, _opts, _context) do
       get = &Ash.Changeset.get_attribute(changeset, &1)
+  @doc """
+  The budgets that would still hold the calls of `budget` once it is deleted: its other period's,
+  and its project's and the site's. One query, two for a workflow's (its project).
+  """
+  @spec covered(MishkaAutomation.Budget.t()) :: [MishkaAutomation.Budget.t()]
+  def covered(%{id: id} = budget),
+    do: budget |> counts() |> MishkaAutomation.Spend.applies() |> Enum.reject(&(&1.id == id))
+
+  defp counts(%{scope: :workflow, scope_id: id, site_id: site_id} = budget) do
+    %{workflow: workflow} =
+      Ash.load!(budget, [workflow: [:project_id]], tenant: site_id, authorize?: false)
+
+    %{site_id: site_id, workflow_id: id, project_id: workflow && workflow.project_id}
+  end
+
+  defp counts(%{scope: :project, scope_id: id, site_id: site_id}),
+    do: %{site_id: site_id, project_id: id}
+
+  defp counts(%{scope: :person, scope_id: id, site_id: site_id}),
+    do: %{site_id: site_id, person_id: id}
+
+  defp counts(%{scope: :team, scope_id: id, site_id: site_id}),
+    do: %{site_id: site_id, team_id: id}
+
+  defp counts(%{scope: :site, site_id: site_id}), do: %{site_id: site_id}
+
+  @doc """
+  Deletes the budget `id` as `actor`: its name for the toast (`Cells.short_name/1`), or the
+  sentence that says why not.
+  """
+  @spec remove(String.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
+  defdelegate remove(id, actor), to: MishkaAutomation.Trust.BudgetForm.Save
+
       most = MishkaAutomation.Trust.BudgetForm.most()
 
       case {get.(:budget_id), get.(:scope), get.(:workflow_ids) || []} do
@@ -654,6 +690,18 @@ defmodule MishkaAutomation.Trust.BudgetForm do
       |> Ash.Query.filter(id == ^id)
       |> Ash.Query.load(spent: %{today: today, first: Date.beginning_of_month(today)})
       |> Ash.Query.load(:name)
+    @doc "See `MishkaAutomation.Trust.BudgetForm.remove/2`."
+    @spec remove(String.t(), map()) :: {:ok, String.t()} | {:error, String.t()}
+    def remove(id, actor) do
+      with {:ok, budget} <- one(id, actor),
+           :ok <- Scope.destroy(budget, :remove, actor) do
+        {:ok, Cells.short_name(budget)}
+      else
+        {:error, %Ash.Error.Forbidden{}} -> {:error, Spend.remove_refused()}
+        {:error, error} -> {:error, refused(error).message}
+      end
+    end
+
       |> Ash.read_one(reader(actor))
       |> case do
         {:ok, %Budget{} = budget} -> {:ok, budget}

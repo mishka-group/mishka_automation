@@ -135,7 +135,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       (`ProjectMember`, `Removal`); answering, giving or taking back a decision card and its
       proof (`Wait :answer`, `:give`, `:take_back`, `:put_evidence`, `:undo_level_answer`);
       raising a level or taking a raise back (`Workflow :raise_level`, `:undo_raise`);
-      setting or changing a budget (`Budget :set`, `:change`), which may raise what a site spends;
+      setting, changing or deleting a budget (`Budget :set`, `:change`, `:remove`), which may raise
+      what a site spends;
       publishing (`Workflow :publish`, `:restore`, `:go_live`).
     * `:person`: settings that loosen a limit. The site's limits (`Settings.LimitsForm`), what a
       role may do and a provider's limits (`Settings.StandInForm`), the triggers' defaults, which
@@ -159,8 +160,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       moved or set to run another way, its memory runs controlled, a try dropped; a trigger
       added, changed, switched, removed or brought back; a run stopped; an alert muted; a site's
       or a server's memory runs controlled; a step type turned off; an MCP or a server paused;
-      the models of the jobs (`ModelJob :set` too), a model added or changed, whose price is what
-      the budgets count (`Model :add`, `:update`), and the cards' reminders; a chat channel made
+      the models of the jobs (`ModelJob :set` too), a model added or changed, whose
+      price is what the budgets count (`Model :add`, `:update`), and the cards' reminders; a chat channel made
       or changed (`Channel :create`, `:update`), which says where a connection's signed messages
       go; the
       Settings page's switches (`Settings.Switches`): Automation on or off for the site, a
@@ -693,7 +694,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
     {Workflow, [:publish, :restore, :go_live, :raise_level, :undo_raise, :destroy]},
     {Skill, [:go_live, :master_go_live]},
-    {Budget, [:set, :change]},
+    {Budget, [:set, :change, :remove]},
     {MishkaAutomation.Settings.LimitsForm, [:save]},
     {MishkaAutomation.Settings.StandInForm, [:save]},
     {MishkaAutomation.Triggers.DefaultsForm, [:save]},

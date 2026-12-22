@@ -492,6 +492,14 @@ defmodule MishkaAutomation.Spend do
         "Only the owner of the level above sets this budget: a publisher of its project for a workflow, the site's owner for a project, a team, a person or the site."
       )
 
+  @doc "Why a budget is not deleted. Ash answers no sentence of the policy for a row it filters out."
+  @spec remove_refused() :: String.t()
+  def remove_refused,
+    do:
+      gettext(
+        "A budget is deleted only by the owner of the level above it: a publisher of its project for a workflow, the site's owner for a project, a team, a person or the site."
+      )
+
   @doc false
   def raise_refused(_subject, _context),
     do:

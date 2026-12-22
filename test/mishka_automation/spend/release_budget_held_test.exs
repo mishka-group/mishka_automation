@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Spend.ReleaseBudgetHeldTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{ModelProvider, Repo, Run, SpendHold, Wait}
+  alias MishkaAutomation.{ModelProvider, Repo, Run, Scope, SpendHold, Wait}
   alias MishkaAutomation.Resources.Actions.ReleaseBudgetHeld
   alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Test.{AI, Held}
@@ -100,6 +100,18 @@ defmodule MishkaAutomation.Spend.ReleaseBudgetHeldTest do
     change!(budget, %{cap: 13}, ctx)
     drain()
     assert states(ctx, runs) == [:succeeded, :waiting, :succeeded, :succeeded, :succeeded]
+  end
+
+  test "a budget deleted by a site admin or a master lets its runs go at once", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+
+    for person <- [ctx.admin, master] do
+      budget = budget!(ctx.site, cap: 1)
+      runs = held!(ctx, budget.id, ["2.00", "0.50"])
+      assert :ok = Scope.destroy(budget, :remove, person)
+      drain()
+      assert states(ctx, runs) == [:succeeded, :succeeded]
+    end
   end
 
   test "what the calls in flight hold is no room, and it is once they end", ctx do

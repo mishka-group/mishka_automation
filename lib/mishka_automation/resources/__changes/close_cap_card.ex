@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.CloseCapCard do
   @moduledoc """
   Closes the card that asks for a higher cap (`MishkaAutomation.Spend.CapCard`) once the cap is
   changed elsewhere: put after the change that clears `told:` (the period people were told in), with
-  the `key:` the card names the record by. No query when the change does not clear it.
+  the `key:` the card names the record by, or on the action that deletes the record. No query when
+  the change does not clear it.
 
       change {Changes.CloseCapCard, told: :held_told_for, key: "budget_id"}
   """
@@ -29,5 +30,6 @@ defmodule MishkaAutomation.Resources.Changes.CloseCapCard do
     end
   end
 
+  defp cleared?(%{action_type: :destroy}, _told), do: true
   defp cleared?(%{attributes: attributes}, told), do: Map.fetch(attributes, told) == {:ok, nil}
 end

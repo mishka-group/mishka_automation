@@ -134,6 +134,20 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
     }
   end
 
+  defp ask_delete(view) do
+    view
+    |> element("[data-testid=trust-budget-row] button[title='Change this budget']")
+    |> render_click()
+
+    view |> element("[data-testid=trust-budget-delete]") |> render_click()
+  end
+
+  defp cap_cards(ctx),
+    do:
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(purpose == :cap)
+      |> Ash.read!(action: :engine_read, tenant: ctx.site.id, authorize?: false)
+
   defp workflow_budget!(ctx, cap, spent) do
     usage!(ctx.site, workflow_id: ctx.workflow.id, cost: spent)
     budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: cap)
@@ -550,6 +564,65 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
                Ash.get!(Budget, budget.id, tenant: ctx.site.id, authorize?: false).cap,
                20
              )
+    end
+
+    test "Delete this budget asks first, says what still limits its calls, and closes its card",
+         ctx do
+      workflow_budget!(ctx, 25, "25")
+
+      Budget
+      |> Ash.read_first!(tenant: ctx.site.id, authorize?: false)
+      |> Ash.Changeset.for_update(:change, %{at_limit: :ask}, opts(ctx))
+      |> Ash.update!()
+
+      assert [%{state: :open}] = cap_cards(ctx)
+      view = open(ctx.admin)
+      ask_delete(view)
+
+      assert text(view, "[role=alertdialog]") =~
+               "Delete the budget of #{ctx.workflow.name}? No other budget covers its model calls, so nothing limits what they spend. The runs that wait for room in it go on."
+
+      assert Ash.count!(Budget, tenant: ctx.site.id, authorize?: false) == 1
+      render_click(view, "question_confirm", %{})
+      assert toast(view) =~ "The budget of #{ctx.workflow.name} is deleted."
+      settle(view)
+      assert texts(view, "[data-testid=trust-budget-row]") == []
+      refute has_element?(view, "#trust-budget-window [id^=trust-budget-form]")
+      assert Ash.count!(Budget, tenant: ctx.site.id, authorize?: false) == 0
+      assert [%{state: :cancelled}] = cap_cards(ctx)
+    end
+
+    test "a master on All sites deletes a budget too; the others that hold are named", ctx do
+      project = budget!(ctx.site, scope: :project, scope_id: ctx.workflow.project_id, cap: 40)
+      budget!(ctx.site, cap: 300)
+      budget = workflow_budget!(ctx, 25, "2")
+      view = open(ctx.master, Form.path(budget: budget.id))
+      view |> element("[data-testid=trust-budget-delete]") |> render_click()
+
+      assert text(view, "[role=alertdialog]") =~ "Its model calls are still held by"
+      assert text(view, "[role=alertdialog]") =~ "this project's budget of the month"
+      assert text(view, "[role=alertdialog]") =~ "the site's budget of the month"
+
+      render_click(view, "question_confirm", %{})
+      assert toast(view) =~ "is deleted."
+
+      left = Ash.read!(Budget, tenant: ctx.site.id, authorize?: false)
+      assert project.id in Enum.map(left, & &1.id)
+      refute budget.id in Enum.map(left, & &1.id)
+    end
+
+    test "a person never deletes the budget they are held to", ctx do
+      owner =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      budget = budget!(ctx.site, scope: :person, scope_id: owner.id, cap: 40)
+      view = open(owner, Form.path(budget: budget.id))
+      view |> element("[data-testid=trust-budget-delete]") |> render_click()
+      render_click(view, "question_confirm", %{})
+      assert toast(view) =~ "A budget is deleted only by the owner of the level above it"
+      assert Ash.get!(Budget, budget.id, tenant: ctx.site.id, authorize?: false)
     end
 
     test "a site admin never opens another site's budget", ctx do

@@ -687,6 +687,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   def handle_event("budget_model", %{"key" => key}, socket) do
     new_socket =
       case Budgets.Parts.part_key(key) do
+  def handle_event("budget_delete", %{"id" => id}, socket) when is_binary(id) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      case budget_row(user, Ash.Query.filter(Budget, id == ^id)) do
+        %Budget{} = budget ->
+          Ask.ask(socket, Budgets.Form.delete_question(budget), budget, "do_budget_delete", %{
+            "id" => id
+          })
+
+        nil ->
+          Toast.push(socket, :error, gettext("This budget is not here any more."))
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("do_budget_delete", %{"id" => id}, socket) when is_binary(id) do
+    new_socket =
+      case BudgetForm.remove(id, socket.assigns.current_user) do
+        {:ok, name} ->
+          socket
+          |> Windows.close(Budgets.Form.id())
+          |> assign(:budget_form, nil)
+          |> Toast.push(:ok, gettext("The budget of {$name} is deleted.", name: name))
+          |> read_budgets()
+
+        {:error, sentence} ->
+          Toast.push(socket, :error, sentence)
+      end
+
+    {:noreply, new_socket}
+  end
+
         nil -> socket
         part -> model_drawer(socket, part)
       end

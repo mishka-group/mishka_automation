@@ -371,6 +371,8 @@ defmodule MishkaAutomation do
       define :master_set_budget, action: :master_set
       define :change_budget, action: :change
       define :master_change_budget, action: :master_change
+      define :remove_budget, action: :remove
+      define :master_remove_budget, action: :master_remove
       define :list_budgets, action: :read
     end
 

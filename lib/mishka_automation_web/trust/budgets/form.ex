@@ -15,15 +15,16 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
 
   ## Test ids
 
-  `trust-budget-window`, `trust-budget-save`, `trust-budget-cancel`.
+  `trust-budget-window`, `trust-budget-save`, `trust-budget-cancel`, `trust-budget-delete`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Spend.Gate
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaAutomation.Trust.BudgetForm
-  alias MishkaAutomationWeb.{Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Trust.Budgets.Cells
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -106,6 +107,37 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
       about: budget |> about() |> with_why(budget.why)
     }
   end
+
+  @doc """
+  The question before `budget` is deleted: which budgets still hold its calls
+  (`MishkaAutomation.Trust.BudgetForm.covered/1`), or that nothing limits them any more.
+  """
+  @spec delete_question(map()) :: keyword()
+  def delete_question(budget) do
+    covered = BudgetForm.covered(budget)
+
+    [
+      title: gettext("Delete the budget of {$name}?", name: Cells.short_name(budget)),
+      body:
+        still_held(covered) <>
+          " " <>
+          gettext(
+            "The runs that wait for room in it go on. What it spent is still counted. This cannot be undone."
+          ),
+      tone: if(covered == [], do: :danger, else: :warn),
+      confirm_label: gettext("Delete it"),
+      cancel_label: gettext("Cancel")
+    ]
+  end
+
+  defp still_held([]),
+    do: gettext("No other budget covers its model calls, so nothing limits what they spend.")
+
+  defp still_held(budgets),
+    do:
+      gettext("Its model calls are still held by {$budgets}.",
+        budgets: Enum.map_join(budgets, ", ", &Gate.named/1)
+      )
 
   defp number(decimal), do: decimal |> Decimal.normalize() |> Decimal.to_string(:normal)
 
@@ -254,6 +286,16 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
         defaults={@form.defaults}
       />
       <:footer>
+        <Components.action_button
+          :if={@form.defaults[:budget_id]}
+          variant={:danger_outline}
+          phx-click="budget_delete"
+          phx-value-id={@form.defaults[:budget_id]}
+          class="flex-none text-[12.5px]!"
+          data-testid="trust-budget-delete"
+        >
+          {gettext("Delete this budget")}
+        </Components.action_button>
         <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
           {gettext(
             "A budget is raised by the owner of the level above it. Its own owner may lower it."

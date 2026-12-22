@@ -290,6 +290,25 @@ defmodule MishkaAutomation.Budget do
       change ReleaseBudgetHeld
     end
 
+    destroy :remove do
+      description "Deletes a budget of the person's own site: the card that asks for its cap closes, and the runs that wait for room in it go on."
+      primary? true
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      change {CloseCapCard, told: :held_told_for, key: "budget_id"}
+      change ReleaseBudgetHeld
+    end
+
+    destroy :master_remove do
+      description "Deletes a budget of any site, as `:remove` does: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change {CloseCapCard, told: :held_told_for, key: "budget_id"}
+      change ReleaseBudgetHeld
+    end
+
     update :told do
       description "Marks a budget as told of for its period, held or at its line: the budget gate, once a period."
       accept [:held_told_for, :near_told_for]
@@ -309,13 +328,27 @@ defmodule MishkaAutomation.Budget do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action_type([:read, :update]) do
+    policy action_type([:read, :update, :destroy]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
 
     policy action([:set, :master_set]) do
       error_message &MishkaAutomation.Spend.set_refused/2
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+
+      authorize_if expr(
+                     scope == :workflow and
+                       exists(
+                         workflow.project.members,
+                         user_id == ^actor(:id) and role == :publisher
+                       )
+                   )
+    end
+
+    # With no budget its calls have no cap: as raising it, never by its own owner.
+    policy action([:remove, :master_remove]) do
       authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
 
@@ -358,6 +391,7 @@ defmodule MishkaAutomation.Budget do
 
     publish_all :create, [[nil, :site_id], "changed"]
     publish_all :update, [[nil, :site_id], "changed"]
+    publish_all :destroy, [[nil, :site_id], "changed"]
   end
 
   multitenancy do
