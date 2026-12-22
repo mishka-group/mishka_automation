@@ -112,7 +112,7 @@ defmodule MishkaAutomation.SkillVersion do
       allow_nil? false
       public? true
       constraints max_length: 1024
-      description "Its SKILL.md's description: when it loads."
+      description "Its SKILL.md's description: when it applies."
     end
 
     attribute :note, :string do

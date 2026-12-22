@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Resources.Preparations.SkillLibrary do
 
     query
     |> within(site_id)
-    |> Ash.Query.load([:files_count, :tokens])
+    |> Ash.Query.load([:files_count, :tokens, :call_tokens])
     |> Ash.Query.aggregate(:used_steps, :count, :uses,
       field: :step_key,
       uniq?: true,

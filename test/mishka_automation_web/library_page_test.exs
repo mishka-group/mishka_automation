@@ -985,6 +985,14 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert has_element?(view, ~s([data-skill="refund-rules"] [data-testid=library-skill-draft]))
       refute has_element?(view, ~s([data-skill="house-style"] [data-testid=library-skill-draft]))
       assert has_element?(view, ~s([data-skill="house-style"]), "When house-style applies.")
+
+      assert has_element?(
+               view,
+               ~s([data-skill="house-style"] [data-testid=library-skill-size]),
+               "tokens a call"
+             )
+
+      assert render(view) =~ "instructions that go with every call of the steps that name it"
       refute render(view) =~ "secret-style"
 
       render_click(view, "cat", %{"cat" => "support"})

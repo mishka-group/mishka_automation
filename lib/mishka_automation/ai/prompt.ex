@@ -38,7 +38,7 @@ defmodule MishkaAutomation.AI.Prompt do
 
   @doc ~S"""
   The system prompt `system` with the `skills` after it (`MishkaAutomation.Skills.live/2`, sorted
-  by name): for each, its name, then when it loads and its instructions fenced
+  by name): for each, its name, then when it applies and its instructions fenced
   (`MishkaAutomation.Skills.fenced/1`, so a skill's text cannot end its section and write
   another skill's heading), then the other files its instructions name
   (`MishkaAutomation.Skills.named?/2`), which the model may read with `read_skill_file`. Words to

@@ -675,14 +675,56 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
         search(view, "house STYLE")
         assert names(view, "[data-testid=ai-pick-row]") == [slug]
+
+        assert text(view, "[data-testid=ai-pick-row] [data-testid=ai-pick-tokens]") =~
+                 "in every call"
+
         view |> element("[data-testid=ai-pick-row]") |> render_click()
         assert %{"skills" => [^slug], "prompt" => "Write about it"} = settings(view, workflow)
         assert text(view, "#step-chip-skills") == "Skills 1"
+
+        assert text(view, "[data-testid=ai-pick-card] [data-testid=ai-pick-tokens]") =~
+                 "in every call"
+
+        assert render(view) =~ "goes with every call of this step"
 
         view |> element("[data-testid=ai-pick-drop]") |> render_click()
         assert settings(view, workflow)["skills"] == []
       end)
     end
+  end
+
+  test "a skill says what its SKILL.md adds to each call, apart from its other files", ctx do
+    instructions = "---\nname: long-posts\ndescription: A long post.\n---\nRead examples/good.md."
+    example = String.duplicate("A good sentence. ", 40)
+
+    skill =
+      MishkaAutomation.create_skill!(
+        %{
+          title: "Long posts",
+          files: [
+            %{path: "SKILL.md", text: instructions},
+            %{path: "examples/good.md", text: example}
+          ]
+        },
+        ctx.opts
+      )
+
+    MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, ctx.opts)
+    sent = MishkaAutomation.Skills.tokens(instructions)
+    asked = MishkaAutomation.Skills.tokens(example)
+
+    assert %{tokens: ^sent, more: ^asked} =
+             :skills
+             |> Shelf.read(ctx.site.id, ctx.admin)
+             |> Enum.find(&(&1.name == "long-posts"))
+
+    assert %{call_tokens: ^sent, tokens: all} =
+             ctx.site.id
+             |> MishkaAutomation.Skills.library()
+             |> Enum.find(&(&1.id == "long-posts"))
+
+    assert all == sent + asked
   end
 
   describe "what the chips read" do
@@ -701,6 +743,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       packaged = Enum.map(MishkaAutomation.Skills.plugins(), & &1.slug)
       assert Enum.map(skills, & &1.name) == Enum.sort(made ++ packaged)
       assert [_] = asked
+      assert Enum.all?(skills, &(&1.tokens > 0))
 
       # The node keeps the hub's rules in memory: its first read of them, and the one after another
       # test changed All sites' rules, is not the shelf's.

@@ -698,7 +698,7 @@ SPDX-License-Identifier: Apache-2.0
   <li>Press <strong>+ Add a skill</strong> and pick one.</li>
 </ol>
 <!-- picture: the Skills of a step -->
-<p>The rules go to the model in every run of the step, so a long skill makes each call a little more expensive. For a rule of one step only, use <strong>Instructions</strong>.</p>
+<p>The rules go to the model with every call of the step, and an Agent makes a call in each round. So a long skill makes every call a little more expensive. The list says how many tokens each skill adds. If a skill has more files, the model asks for one only when it needs it. For a rule of one step only, use <strong>Instructions</strong>.</p>
 <div class="gap"><b>You cannot write your own skill on a page yet.</b> The button <strong>New skill</strong> in the Library only tells you so. Until then, the person who runs the server can add a skill for you. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/65">#65</a>.</div>
 
 <h3 id="skills-knowledge">Knowledge: what your shop knows</h3>

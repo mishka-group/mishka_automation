@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   ## Test ids
 
   `ai-pick-card` (`data-name`), `ai-pick-drop`, `ai-pick-way` (`data-way`, `aria-checked`),
-  `ai-pick-held`, `ai-pick-gone`, `ai-pick-add`, `ai-pick-panel`, `ai-pick-search`, `ai-pick-row`
+  `ai-pick-held`, `ai-pick-tokens`, `ai-pick-gone`, `ai-pick-add`, `ai-pick-panel`, `ai-pick-search`, `ai-pick-row`
   (`data-name`, `aria-checked`), `ai-pick-back`, `ai-pick-next`, `ai-pick-page`, `ai-pick-empty`,
   `ai-pick-none`, `ai-pick-loading`, `ai-pick-failed`.
   """
@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
 
   alias MishkaAutomation.AI.Builder.Shelf
+  alias MishkaAutomationWeb.Library.Parts
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages
 
@@ -347,6 +348,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
               >
                 {entry.sub}
               </span>
+              <.size :if={entry.tokens} entry={entry} />
               <span
                 :if={entry.held in [:never, :person, :blocked]}
                 class="block text-[11px] font-semibold text-(--pb-warning-6)"
@@ -418,6 +420,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
             >
               {entry.sub}
             </div>
+            <.size :if={entry && entry.tokens} entry={entry} />
             <div
               :if={@read? and is_nil(entry)}
               class="text-[11px] font-semibold text-(--pb-danger)"
@@ -470,6 +473,20 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
         {level_words(@level)}
       </p>
     </div>
+    """
+  end
+
+  attr(:entry, :map, required: true)
+
+  # What a skill adds to each call, and what it may add when the model asks for its files.
+  defp size(assigns) do
+    ~H"""
+    <span class="block text-[11px] font-semibold text-(--pb-text-3)" data-testid="ai-pick-tokens">
+      {gettext("+ {$n} tokens in every call", n: Parts.num(@entry.tokens))}
+      <span :if={@entry.more > 0} class="font-medium text-(--pb-text-hint)">
+        {gettext("up to {$n} more when the model asks for its files", n: Parts.num(@entry.more))}
+      </span>
+    </span>
     """
   end
 
@@ -579,7 +596,11 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
         "What this step may call, and whether it asks a person first. A call runs with the permissions of the person who started the run, or of the workflow's owner when nobody did."
       )
 
-  defp hint(:skills), do: gettext("Reusable instructions the model loads when it needs them.")
+  defp hint(:skills),
+    do:
+      gettext(
+        "Reusable instructions. A skill's SKILL.md goes with every call of this step and costs its tokens each time. Its other files are sent only when the model asks for one."
+      )
 
   defp add_words(_kind, true), do: gettext("Close the list")
   defp add_words(:tools, false), do: gettext("+ Add a tool")
@@ -592,10 +613,11 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
       )
 
   defp pick_words(:skills),
-    do: gettext("Pick a skill in the list. The step loads it only when the work calls for it.")
+    do:
+      gettext("Pick a skill in the list. Its instructions then go with every call of this step.")
 
   defp search_words(:tools), do: gettext("Search the tools by name or by what they do")
-  defp search_words(:skills), do: gettext("Search the skills by name or by when they load")
+  defp search_words(:skills), do: gettext("Search the skills by name or by when they apply")
 
   defp empty_words(:tools, ""), do: gettext("This site offers no tool you may use.")
   defp empty_words(:skills, ""), do: gettext("This site has no live skill yet.")

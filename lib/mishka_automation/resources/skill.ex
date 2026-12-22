@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Skill do
 
     * `slug` is its folder's name and its `SKILL.md`'s `name`, one a site with its global skills
       and the plugins' (`MishkaAutomation.Skills.free?/2`); `title` what the Library calls it;
-      `summary` its `SKILL.md`'s description, when it loads; `category` the Library's filter
+      `summary` its `SKILL.md`'s description, when it applies; `category` the Library's filter
       (`writing`, `engineering`, `support`).
     * Its versions are `MishkaAutomation.SkillVersion`, each with its files
       (`MishkaAutomation.SkillFile`). A new skill and a new version are drafts (`:create`,
@@ -98,7 +98,7 @@ defmodule MishkaAutomation.Skill do
     end
 
     create :create do
-      description "Adds a skill to the person's own site from its folder's files, as a draft (version 1). Its name and when it loads come from SKILL.md."
+      description "Adds a skill to the person's own site from its folder's files, as a draft (version 1). Its name and when it applies come from SKILL.md."
       primary? true
       accept [:title, :category]
       argument :files, {:array, :map}, allow_nil?: false
@@ -231,7 +231,7 @@ defmodule MishkaAutomation.Skill do
       allow_nil? false
       public? true
       constraints max_length: 1024
-      description "Its SKILL.md's description: when it loads."
+      description "Its SKILL.md's description: when it applies."
     end
 
     attribute :category, :atom do
@@ -287,6 +287,13 @@ defmodule MishkaAutomation.Skill do
     sum :tokens, [:live, :files], :tokens do
       public? true
       description "Its live version's size in tokens when all of it is loaded."
+    end
+
+    sum :call_tokens, [:live, :files], :tokens do
+      public? true
+      filter expr(path == "SKILL.md")
+
+      description "What it adds to each call of a step that names it, in tokens: its live version's SKILL.md."
     end
 
     max :last_version, :versions, :number do

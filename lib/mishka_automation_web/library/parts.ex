@@ -1040,7 +1040,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   @doc """
   The skills of the site and the global ones, then the plugins' (`MishkaAutomation.Skills.library/1`),
   by category, seven at first with New skill, all of them on Show all: each card's files and
-  tokens are its live version's, its steps those that used it and its share the runs of theirs
+  tokens (what it adds to each call, all of its files on hover) are its live version's, its steps those that used it and its share the runs of theirs
   that loaded it. A skill with only a draft says so.
   """
   attr(:skills, :list, required: true)
@@ -1085,7 +1085,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <h2 class={[title_class(), Components.space_font()]}>{gettext("Skills")}</h2>
           <div class={["mt-[3px]", muted()]}>
             {gettext(
-              "A skill is a folder with a SKILL.md: instructions a step or a bot loads only when the work calls for them. Press one to open it."
+              "A skill is a folder with a SKILL.md: instructions that go with every call of the steps that name it. Its other files are sent only when the model asks for one. Press one to open it."
             )}
           </div>
         </div>
@@ -1126,12 +1126,16 @@ defmodule MishkaAutomationWeb.Library.Parts do
             </div>
           </div>
           <div class="mt-[9px] flex items-center justify-between gap-1.5">
-            <span class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Loads when")}</span>
-            <span class="text-[10.5px] font-medium text-[#6f6d68]">
+            <span class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Applies when")}</span>
+            <span
+              class="text-[10.5px] font-medium text-[#6f6d68]"
+              title={gettext("{$n} tokens with all of its files", n: num(skill.tokens))}
+              data-testid="library-skill-size"
+            >
               {gettext(".input {$count :number}\n.match $count\none {{1 file}}\n* {{{$count} files}}",
                 count: skill.files
-              )} · {gettext("{$n} tokens",
-                n: num(skill.tokens)
+              )} · {gettext("{$n} tokens a call",
+                n: num(skill.call_tokens)
               )}
             </span>
           </div>
@@ -1181,7 +1185,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <span class="text-[13px] font-bold text-[#17161a]">{gettext("New skill")}</span>
           <span class="max-w-[200px] text-[11.5px] font-medium text-[#6f6d68]">
             {gettext(
-              "Write its rules here, or drop a folder with a SKILL.md. Its description decides when it loads."
+              "Write its rules here, or drop a folder with a SKILL.md. Its description says when it applies."
             )}
           </span>
         </button>

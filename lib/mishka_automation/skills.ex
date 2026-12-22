@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomation.Skills do
   @moduledoc """
-  Skills (#262): a folder with a `SKILL.md`, the reusable instructions an AI step loads. Its rows
+  Skills (#262): a folder with a `SKILL.md`, the reusable instructions an AI step sends with every
+  call. Its rows
   are `MishkaAutomation.Skill` (one a site, or a global one every site reads), its versions
   `MishkaAutomation.SkillVersion`, their files `MishkaAutomation.SkillFile` and each use
   `MishkaAutomation.SkillUse`.
@@ -24,7 +25,7 @@ defmodule MishkaAutomation.Skills do
 
     * `name` is the folder's name: small letters, digits and `-`, starting with a letter, at most
       40 characters; one name a site, its global skills and the plugins' included;
-    * `description` says when it loads, at most 1024 characters;
+    * `description` says when it applies, at most 1024 characters;
     * the front matter holds at most 4 KB, its lists and maps nested at most 16 deep, checked
       before it is parsed, so no front matter keeps the YAML parser busy;
     * the body is its instructions, and the whole `SKILL.md` at most 500 lines;
@@ -367,6 +368,14 @@ defmodule MishkaAutomation.Skills do
     end
   end
 
+  @doc """
+  What `folder` adds to each call of a step that names it, in tokens: its `SKILL.md`, which goes
+  with every call. Its other files are sent only when the model asks for one.
+  """
+  @spec call_tokens(%{files: [map()]}) :: non_neg_integer()
+  def call_tokens(%{files: files}),
+    do: Enum.find_value(files, 0, &(&1.path == "SKILL.md" and &1.tokens))
+
   @doc "The size of a skill's text in tokens: one for every four bytes, rounded up."
   @spec tokens(String.t()) :: non_neg_integer()
   def tokens(text), do: Gate.tokens(byte_size(text))
@@ -626,8 +635,10 @@ defmodule MishkaAutomation.Skills do
   @doc """
   The Library's skill cards of `site_id` (nil: a master on every site, who reads the global
   skills and the plugins'): the site's and the global rows, then the plugins' skills, each
-  `%{id:, title:, cat:, files:, tokens:, when:, pct:, where:, steps:, bots:, tone:, off?:,
-  draft?:, source:}`. `steps` is how many steps used it, `pct` the share of their runs that
+  `%{id:, title:, cat:, files:, tokens:, call_tokens:, when:, pct:, where:, steps:, bots:, tone:,
+  off?:, draft?:, source:}`. `tokens` is the size of all its files, `call_tokens` what every call of
+  a step that names it holds of them (`call_tokens/1`), `steps` how many steps used it, `pct` the
+  share of their runs that
   loaded it.
   """
   @spec library(String.t() | nil) :: [map()]
@@ -655,6 +666,7 @@ defmodule MishkaAutomation.Skills do
       cat: Atom.to_string(skill.category),
       files: skill.files_count,
       tokens: skill.tokens || 0,
+      call_tokens: skill.call_tokens || 0,
       when: skill.summary,
       pct: pct(skill.aggregates.loaded_runs, skill.aggregates.used_runs),
       where: gettext("the runs that reached it"),
@@ -676,6 +688,7 @@ defmodule MishkaAutomation.Skills do
       cat: folder.category,
       files: length(folder.files),
       tokens: Enum.sum_by(folder.files, & &1.tokens),
+      call_tokens: call_tokens(folder),
       when: folder.summary,
       pct: pct(counts.loaded, counts.runs),
       where: gettext("the runs that reached it"),
@@ -723,7 +736,7 @@ defmodule MishkaAutomation.Skills.Front do
   The front matter of a `SKILL.md` (`MishkaAutomation.Skills.parse/1`), checked as Jido 3's
   `Jido.AI.Skill` checks it, with the Library's shorter name: `name` (the folder's name: small
   letters, digits and `-`, starting with a letter, at most 40 characters) and `description` (when
-  it loads, at most 1024 characters). Other keys of the front matter are left out.
+  it applies, at most 1024 characters). Other keys of the front matter are left out.
   """
   use GuardedStruct
 

@@ -17,6 +17,9 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   (`MishkaAutomation.Hub.Rules.cap/2`): `:never` and `:person` keep it from every agent, `:ask` asks
   a person at every call; `:blocked`, that the site never allows it in a workflow
   (`MishkaAutomation.Hub.Rules.never_allowed/2`).
+
+  `tokens` is what a skill adds to each call of the step (its `SKILL.md`), and `more` what its other
+  files hold, sent only when the model asks for one; both nil for a tool.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -31,7 +34,9 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
           source: String.t() | nil,
           group: :cms | :web | :outside | :site | :every | :package,
           risk: atom() | nil,
-          held: :blocked | :never | :person | :ask | nil
+          held: :blocked | :never | :person | :ask | nil,
+          tokens: non_neg_integer() | nil,
+          more: non_neg_integer() | nil
         }
 
   @doc """
@@ -54,7 +59,9 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
         source: tool.source,
         group: group(tool),
         risk: tool.risk,
-        held: held(Rules.never_allowed(rules, tool) || Rules.cap(rules, tool))
+        held: held(Rules.never_allowed(rules, tool) || Rules.cap(rules, tool)),
+        tokens: nil,
+        more: nil
       }
     end)
     |> Enum.sort_by(& &1.name)
@@ -66,18 +73,29 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
       |> MishkaAutomation.list_site_skills!(
         actor: viewer,
         tenant: site_id,
-        query: [select: [:slug, :title, :summary, :site_id, :live_version]]
+        query: [
+          select: [:slug, :title, :summary, :site_id, :live_version],
+          load: [:tokens, :call_tokens]
+        ]
       )
       |> listed()
       |> Enum.filter(& &1.live_version)
-      |> Enum.map(&skill(&1, (&1.site_id && :site) || :every))
+      |> Enum.map(
+        &skill(&1, (&1.site_id && :site) || :every, &1.call_tokens || 0, &1.tokens || 0)
+      )
 
     taken = MapSet.new(rows, & &1.name)
 
     plugins =
       for folder <- Skills.plugins(),
           not MapSet.member?(taken, folder.slug),
-          do: skill(folder, :package)
+          do:
+            skill(
+              folder,
+              :package,
+              Skills.call_tokens(folder),
+              Enum.sum_by(folder.files, & &1.tokens)
+            )
 
     Enum.sort_by(rows ++ plugins, & &1.name)
   end
@@ -85,7 +103,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   defp listed(%{results: rows}), do: rows
   defp listed(rows), do: rows
 
-  defp skill(%{slug: slug, title: title, summary: summary}, group),
+  defp skill(%{slug: slug, title: title, summary: summary}, group, tokens, all),
     do: %{
       name: slug,
       title: title,
@@ -93,7 +111,9 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
       source: skill_source(group),
       group: group,
       risk: nil,
-      held: nil
+      held: nil,
+      tokens: tokens,
+      more: max(all - tokens, 0)
     }
 
   defp skill_source(:site), do: gettext("This site")

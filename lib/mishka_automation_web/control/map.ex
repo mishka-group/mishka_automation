@@ -440,7 +440,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         n: sample.skills.n,
         slim: true,
         state: :ok,
-        note: gettext("Instructions a step loads when it needs them."),
+        note: gettext("Instructions that go with every call of the steps that name them."),
         rows: [{gettext("Skills"), sample.skills.n}],
         sample?: true,
         href: Routes.library_path(),

@@ -471,7 +471,7 @@ the step added up) and `card`.
 ### Skills (#262)
 
 A skill is a folder with a `SKILL.md` (`MishkaAutomation.Skills`): front matter with `name` (the
-folder's name) and `description` (when it loads), read as Jido 3's `Jido.AI.Skill` reads it, and
+folder's name) and `description` (when it applies), read as Jido 3's `Jido.AI.Skill` reads it, and
 a body of instructions; other files (examples, references, scripts as text) are optional. At most
 20 files, 200 KB and 500 lines of `SKILL.md` (its front matter counted), each file UTF-8 text; a
 path stays inside the folder, and a folder on disk with a link in it is refused. The front matter
@@ -496,6 +496,10 @@ section and write another skill's heading.
   that is told the limit is reached, and the next turn has no tool. Only a file `SKILL.md` names
   is ever sent. A name the site does not have fails the step at once,
   asking no model.
+- **What it costs**: `SKILL.md` goes with every call of the step, each round of an agent and each
+  candidate of a comparison, and is billed each time (a cached prefix where the provider keeps
+  one). The other files are sent only when the model asks. The Skills chip shows both sizes
+  (`Shelf` `tokens`, `more`), the Library's card what a call holds (`Skill` `call_tokens`).
 - **Kept**: each call that answered writes the step's `SkillUse` (an upsert, so a typed step's
   retry keeps the files read before) and `[:mishka_cms, :automation_skill, :loaded]`.
 - **A compare step's** candidates send the skills too, each a turn apart by the same spacing;
