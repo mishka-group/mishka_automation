@@ -43,7 +43,6 @@ defmodule MishkaAutomation.Spend.Page do
 
   alias MishkaAutomation.{AgentTurn, Budget, ModelProvider, Run, Spend, StepRun, Usage, UsageDay}
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.Spend.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @kinds Usage.kinds()
@@ -400,9 +399,9 @@ defmodule MishkaAutomation.Spend.Page do
   defp agent_calls(_type, _run_id, _step_id, _site_id, _actor), do: {:ok, 0}
 
   @typedoc """
-  The budget that stops a run first: its scope, period and cap, what is left of it, and `stops_at`,
-  what the run will have cost when it holds the run's next call, or the most its budgets let one
-  run spend when that is less.
+  The budget that stops a run first: its scope, period and cap, what is left of it for the run, and
+  `stops_at`, what the run will have cost when it holds the run's next call: what the run cost
+  with what is left of the budget, or the most the budget lets one run spend when that is less.
   """
   @type run_budget :: %{
           scope: atom(),
@@ -413,15 +412,15 @@ defmodule MishkaAutomation.Spend.Page do
         }
 
   @doc """
-  The budget that stops `run` first (`t:run_budget/0`): the tightest of those its calls count
-  against, as the budget gate ranks them (`MishkaAutomation.Spend.Gate`), its workflow loaded and
+  The budget that stops `run` first (`t:run_budget/0`): of those its calls count against, the one
+  with the least room left for it, whatever share of its cap is spent, its workflow loaded and
   its `cost` too; nil when no budget is set. Two queries; none for a person who may not read
   the run's site.
   """
   @spec run_budget(map(), map() | nil) :: {:ok, run_budget() | nil} | {:error, term()}
   def run_budget(%{site_id: site_id} = run, actor) do
     case Spend.shown?(site_id, actor) do
-      true -> {:ok, run |> subject() |> Spend.applies() |> tightest(run)}
+      true -> {:ok, run |> subject() |> Spend.applies() |> first_to_stop(run)}
       false -> {:error, Ash.Error.Forbidden.exception([])}
     end
   end
@@ -434,27 +433,21 @@ defmodule MishkaAutomation.Spend.Page do
       person_id: if(run.started_by_kind == :person, do: run.started_by_id)
     }
 
-  defp tightest(budgets, run) do
+  defp first_to_stop(budgets, run) do
     spent = Spend.spent(run.site_id, budgets)
 
     budgets
-    |> Enum.map(&%{budget: &1, spent: spent[&1.id]})
-    |> Gate.decide(Decimal.new(0), [])
-    |> stopping(run, budgets |> Enum.map(& &1.per_run) |> Enum.reject(&is_nil/1))
+    |> Enum.map(&stop(&1, spent[&1.id], run.cost))
+    |> Enum.min_by(& &1.stops_at, Decimal, fn -> nil end)
   end
 
-  defp stopping({_go, nil}, _run, _per_run), do: nil
-
-  defp stopping({_decision, %{budget: budget, spent: spent}}, run, per_run) do
+  defp stop(budget, spent, cost) do
     left = budget.cap |> Decimal.sub(spent) |> Decimal.max(0)
+    ends = [Decimal.add(cost, left) | List.wrap(budget.per_run)]
 
-    %{
-      scope: budget.scope,
-      period: budget.period,
-      cap: budget.cap,
-      left: left,
-      stops_at: Enum.min([Decimal.add(run.cost, left) | per_run], Decimal)
-    }
+    budget
+    |> Map.take([:scope, :period, :cap])
+    |> Map.merge(%{left: left, stops_at: Enum.min(ends, Decimal)})
   end
 
   @doc """

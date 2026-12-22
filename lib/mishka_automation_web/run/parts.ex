@@ -1247,7 +1247,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <span title={@bar.title} data-testid="run-budget-spent">
         {@bar.spent}
       </span>
-      <span data-testid="run-budget-limit">{@bar.limit}</span>
+      <span title={@bar.named} data-testid="run-budget-limit">{@bar.limit}</span>
     </div>
     """
   end

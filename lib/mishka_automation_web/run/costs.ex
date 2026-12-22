@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Spend.Gate
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Settings.Frame
@@ -225,16 +226,23 @@ defmodule MishkaAutomationWeb.Run.Costs do
   @doc """
   The bar of "Budget for this run": what `run` cost, how far that is on the way to where its
   tightest budget stops it (`MishkaAutomation.Spend.Page.run_budget/2`), and the words on its
-  right: "stops at $0.50", "no limit set" with no budget.
+  right: "stops at $0.50" (with the budget's own words as `named`), "no limit set" with no budget.
   """
   @spec bar(map(), map() | nil) :: %{
           spent: String.t(),
           title: String.t() | nil,
           pct: float(),
-          limit: String.t()
+          limit: String.t(),
+          named: String.t() | nil
         }
   def bar(run, budget),
-    do: %{spent: spent_words(run), title: title(run), pct: pct(run, budget), limit: limit(budget)}
+    do: %{
+      spent: spent_words(run),
+      title: title(run),
+      pct: pct(run, budget),
+      limit: limit(budget),
+      named: budget && Gate.named(budget)
+    }
 
   defp spent_words(run) do
     case unknown?(run) do

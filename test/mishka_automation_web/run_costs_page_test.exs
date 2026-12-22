@@ -233,6 +233,26 @@ defmodule MishkaAutomationWeb.RunCostsPageTest do
     assert text(view, "[data-testid=run-budget-limit]") == "stops at $0.50"
   end
 
+  test "the budget a run counts to is the one with the least room left, whatever its share spent",
+       ctx do
+    call!(ctx, ctx.run, "a", cost: "0.10", workflow_id: ctx.workflow.id)
+    project = [scope: :project, scope_id: ctx.project.id]
+    usage!(ctx.site, cost: "54.62", project_id: ctx.project.id)
+    budget!(ctx.site, project ++ [cap: 100])
+    budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, period: :day, cap: 5)
+
+    for user <- [ctx.admin, master!(ctx)] do
+      view = open(user, "#{@runs}/#{ctx.run.id}")
+      assert text(view, "[data-testid=run-budget-limit]") == "stops at $5.00"
+      assert has_element?(view, "[data-testid=run-budget-limit][title*='budget of the day']")
+    end
+
+    budget!(ctx.site, cap: 500, per_run: "0.50")
+    view = open(ctx.admin, "#{@runs}/#{ctx.run.id}")
+    assert text(view, "[data-testid=run-budget-limit]") == "stops at $0.50"
+    assert has_element?(view, "[data-testid=run-budget-limit][title*='budget of the month']")
+  end
+
   test "Facts say the cheaper model was used, with the reason its step kept", ctx do
     said = "The cheaper model was used: the site's budget is at 85%."
     call!(ctx, ctx.run, "a", fell_back: true)

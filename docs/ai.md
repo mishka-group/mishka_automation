@@ -781,9 +781,9 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   `Resources.Fragments.RunSpend`, `StepRunSpend`), loaded with the rows of Runs and with One run.
   `Workflow.run_costs` sums the last 20 finished runs outside the sandbox, and "Cost" on
   Workflows, the Overview's lanes and One workflow is their average.
-- **One run** says the run's cost, "Budget for this run" (`Spend.Page.run_budget/2`: the tightest
-  budget its calls count against; "stops at" is what it cost and what is left of that budget, or
-  the most its budgets let one run spend) and, when a call left its job's model, why (`fell_back` in a step's output,
+- **One run** says the run's cost, "Budget for this run" (`Spend.Page.run_budget/2`: of the
+  budgets its calls count against, the one with the least room left for it, named on hover;
+  "stops at" is what it cost and what is left of that budget, or the most it lets one run spend) and, when a call left its job's model, why (`fell_back` in a step's output,
   a `:fact` part of `AI.Hooks.RunPage`). It follows `Topics.spend/1`, so each call moves it.
 - **A step's Cost tab** (`Spend.Page.step/5`) adds up every try, round and branch of the step, and
   the AI steps list their calls under it (`MishkaAutomationWeb.AI.Run.Calls`, a `:panel` part of the
