@@ -896,7 +896,9 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   The run is the workflow's owner's, so the draft post is made as the owner, who needs the right to
   write posts. A call with no `url` starts nothing and answers what is missing. Whoever may call the
   address may spend the workflow's budget: keep the trigger's signature check on.
-- **Its level.** Like every template it starts at level 1, where each step waits for a person. From
+- **Its level.** Like every template it starts at level 1, where each step that reads, asks a model or
+  changes something waits for a person (`Trust.Gate.kind/1`; Keep its words and Shorten the title steer
+  only, and never ask). From
   level 2 the page is read alone and the one approval covers the draft post.
 
 ### A text from outside in a prompt (`AI.Fence`)

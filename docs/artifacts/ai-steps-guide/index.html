@@ -175,6 +175,7 @@ SPDX-License-Identifier: Apache-2.0
         <li><a href="#wrong-publish">Before you publish</a></li>
         <li><a href="#wrong-provider">The provider</a></li>
         <li><a href="#wrong-answer">The answer</a></li>
+        <li><a href="#wrong-tool">A tool</a></li>
         <li><a href="#wrong-money">Money</a></li>
         <li><a href="#wrong-agent">An Agent</a></li>
         <li><a href="#wrong-card">A card</a></li>
@@ -218,7 +219,7 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>The questions of the template.</figcaption>
 </figure>
 
-<p>The builder opens. It is the page where you see and change the steps. Two of them call a model: <strong>Take its main points</strong> and <strong>Write the draft</strong>. The first uses the job <strong>Fast and cheap</strong>, the second the job <strong>Default</strong>. If your site has no model for one of them, pick it first. <a href="#models-jobs">How</a></p>
+<p>The builder opens. It is the page where you see and change the steps. Two of them call a model: <strong>Take its main points</strong> and <strong>Write the draft</strong>. The first uses the job <strong>Fast and cheap</strong>, the second the job <strong>Default</strong>. If your site has no model for one of them, pick one first: without it you cannot publish. <a href="#models-jobs">How</a></p>
 <figure>
   <img src="images/03-template-canvas.webp" loading="lazy" alt="The steps of the template on the canvas of the builder.">
   <figcaption>The whole workflow in the builder.</figcaption>
@@ -253,9 +254,9 @@ SPDX-License-Identifier: Apache-2.0
 <p>After your yes, the post is in the blog, marked <strong>Draft</strong>.</p>
 
 <h3 id="story-cards">Why it may ask more than once</h3>
-<p>You may get more cards than this one. A workflow from a template starts at level 1, and there it asks before every step: <strong>Let "Get the page" run?</strong> So it asks several times in one run, also after your yes on the draft.</p>
-<p>One more card is about the tool that makes the post: <strong>May this workflow use the tool …?</strong> You see it when that tool is set to <strong>Asks first</strong> in the Library.</p>
-<p>A higher level asks less. At level 2, your yes on the draft is enough for the steps after it. Only a tool that is set to <strong>Asks first</strong> still asks. <a href="#approvals-level">More about levels</a></p>
+<p>You may get more cards than this one. A workflow from a template starts at level 1. There it asks before every step that gets something, asks a model or changes something: <strong>Let "Get the page" run?</strong> In this workflow that is <strong>Get the page</strong>, <strong>Take its main points</strong> and <strong>Write the draft</strong>, and <strong>Write the draft</strong> again each time you ask for changes. The small steps between them, <strong>Keep its words</strong> and <strong>Shorten the title for its address</strong>, only work with what the run already has. They never ask.</p>
+<p>Your yes on the draft counts for the steps after it, also at level 1. One more card may still come: <strong>Make the draft post</strong>. It asks <strong>May this workflow use the tool …?</strong> You see it when that tool is set to <strong>Asks first</strong> in the Library.</p>
+<p>A higher level asks less. At level 2, the page is read and the draft is written without a question, and you get the card with the draft. Only a tool that is set to <strong>Asks first</strong> still asks. <a href="#approvals-level">More about levels</a></p>
 <figure>
   <img src="images/13-blog-draft.webp" loading="lazy" alt="One row of the list of blog posts: Teapot, a draft.">
   <figcaption>The result in the blog.</figcaption>
@@ -542,16 +543,16 @@ SPDX-License-Identifier: Apache-2.0
 <h3 id="approvals-level">How often it asks</h3>
 <p>Every workflow has a level. A new one can have level 1 or 2.</p>
 <ul>
-  <li><strong>Level 1</strong> asks before every step, also before an AI step. It is slow, but you see everything. The template starts here.</li>
+  <li><strong>Level 1</strong> asks before every step that gets something, asks a model, runs a script or changes something. A step that only chooses a way, waits, writes a line in the log or sorts what the run already has does not ask. It is slow, but you see everything. The template starts here.</li>
   <li><strong>Level 2</strong> asks only before something leaves your site or cannot be undone.</li>
 </ul>
 <figure>
   <img src="images/07-card-level.webp" loading="lazy" alt="A card that asks whether one step may run.">
-  <figcaption>At level 1, a card like this comes before each step. The words "only reads" tell what the step does.</figcaption>
+  <figcaption>At level 1, a card like this comes before each of these steps. The words "only reads" tell what the step does.</figcaption>
 </figure>
 
 <h3 id="approvals-answer">Answer a card</h3>
-<p>Read what it wants to do. Press <strong>Look at it</strong> to read the whole text. The card also shows what happens next, which model wrote the text and what it cost.</p>
+<p>Read what it wants to do. The card shows the title and how the text begins. Press <strong>Look at it</strong> to read the whole text. The card also shows what happens next, which model wrote the text and what it cost.</p>
 <figure>
   <img src="images/09-look-at-it.webp" loading="lazy" alt="The window with the full draft.">
   <figcaption>The whole draft, as it will look.</figcaption>
@@ -560,7 +561,7 @@ SPDX-License-Identifier: Apache-2.0
 <table>
   <tr><th>Button</th><th>What it does</th></tr>
   <tr><td><strong>Approve</strong></td><td>The workflow goes on.</td></tr>
-  <tr><td><strong>Ask for changes</strong></td><td>You write what should change. The step writes again, and you get a new card. In the template of chapter 1 you can ask for another title, another text, or both. This works two times at most.</td></tr>
+  <tr><td><strong>Ask for changes</strong></td><td>You write what should change. The step writes again, and you get a new card. In the template of chapter 1 you can ask for another title, another text, or both. What you do not name stays as it was. This works two times at most.</td></tr>
   <tr><td><strong>Reject with a reason</strong></td><td>It is not done. (An Agent goes on without that tool.)</td></tr>
   <tr><td><strong>Give it to someone else</strong></td><td>Another person answers.</td></tr>
 </table>
@@ -689,7 +690,7 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Hold and tell the owner</strong></td><td>The model stays the same. At the full amount, the runs wait.</td></tr>
   <tr><td><strong>Ask the owner with a card</strong></td><td>The runs wait, and the owner gets a card that asks for a higher amount.</td></tr>
 </table>
-<p>Two more fields hold one run. <strong>At most, for one run</strong> stops a run that would cost more. The run ends before that call, so the call costs nothing. Its red box says what to do, and <strong>Open the budget</strong> brings you to this field. A new budget starts with 0.50 dollars here. That is a lot for a short text, but an Agent with a strong model can need more. <strong>A loop may go around at most</strong> stops a loop that asks a model again and again.</p>
+<p>Two more fields hold one run. <strong>At most, for one run</strong> stops a run that would cost more. The run ends before that call, so the call costs nothing. Its red box says what to do, and <strong>Open the budget</strong> on the page of the run opens the budget at this field. A new budget starts with 0.50 dollars here. That is a lot for a short text, but an Agent with a strong model can need more. <strong>A loop may go around at most</strong> stops a loop that asks a model again and again.</p>
 <div class="note">One call can count for more than one budget: the workflow, its project, the person who started the run, and the site. The one that is closest to its end decides.</div>
 <p>You need a budget most when somebody else starts the workflow, for example by sending a mail or a form. Then a stranger decides how often you pay. The builder warns you when no budget holds such a workflow.</p>
 <p>The template of chapter 1 asked for two amounts. They are two budgets of that workflow, one for the month and one for the day. You find them here.</p>
@@ -728,7 +729,7 @@ SPDX-License-Identifier: Apache-2.0
 <table>
   <tr><th>You want to know</th><th>Look here</th></tr>
   <tr><td>What will this step cost?</td><td>The step in the builder, under <strong>Model</strong>. After some runs it says, for example, <strong>about $0.03 a run</strong>.</td></tr>
-  <tr><td>What did this run cost?</td><td>The page of the run. <strong>Budget for this run</strong> also shows the budget that would stop it first.</td></tr>
+  <tr><td>What did this run cost?</td><td>The page of the run. <strong>Budget for this run</strong> also shows where a budget would stop it, or <strong>no room left</strong> when that budget is used up.</td></tr>
   <tr><td>What did this step cost?</td><td>The same page. Press the step, then <strong>Cost</strong>. Every call has its own line.</td></tr>
   <tr><td>What does this workflow cost?</td><td>The list of the workflows, under <strong>Cost</strong>. It is the average of the last runs. A narrow window hides this column. Then open the workflow: <strong>Cost a run</strong> on its page says the same.</td></tr>
   <tr><td>How much of its own budget did this workflow use?</td><td>The page of the workflow, at <strong>Budget this month</strong>, or <strong>Budget today</strong> when it has only a budget for the day.</td></tr>
@@ -742,7 +743,7 @@ SPDX-License-Identifier: Apache-2.0
 <p>You may also see these words:</p>
 <ul>
   <li><strong>no price</strong>: nobody told the site what this model costs. These calls do not count towards a budget. <a href="#models-price">Write its price</a>.</li>
-  <li><strong>$0.03+</strong>: at least this much. Some calls have no price.</li>
+  <li><strong>$0.03+</strong>: at least this much. Some calls, or a part of them, have no price. A part can be missing when the provider reads some of your text from its memory (a cache): there is no field for that price yet.</li>
   <li><strong>&lt;$0.01</strong>: less than one cent.</li>
 </ul>
 <p>There is one more limit, for a whole provider: open the provider in Settings, then <strong>Limits</strong>. <strong>At most, a month (USD)</strong> holds everything that goes to that company. 0 means no limit.</p>
@@ -806,6 +807,13 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td>The site has no model for the judge: set one in Settings, Models and providers, so nothing is guessed.</td><td>Compare models had nobody to choose.</td><td>Give the job <strong>Judge</strong> a model.</td></tr>
   <tr><td><em>Sort the message</em> ended with <em>unsure</em>. No path follows that, so the step after it did not run.</td><td>The step ended in a way for which you drew no line.</td><td>Draw a line for that way in the builder.</td></tr>
 </table>
+<h3 id="wrong-tool">A tool</h3>
+<table class="say">
+  <tr><th>Message</th><th>It means</th><th>What to do</th></tr>
+  <tr><td><em>Content</em> must be present.<br><em>Title</em> is required.</td><td>The tool needs this value, and the step gave it none.</td><td>Open the step in the builder and look which earlier step gives the value. Often a fact there is not marked <strong>Needed</strong>.</td></tr>
+  <tr><td>The person this runs as may not do this.</td><td>The step works with the rights of a person, and that person may not do it.</td><td>Give the person the right, or let somebody else start the run.</td></tr>
+  <tr><td>It stopped on an error in its own code. The server log names it by the id <em>…</em></td><td>This is not your mistake.</td><td>Send the id to the person who runs the server.</td></tr>
+</table>
 <h3 id="wrong-money">Money</h3>
 <table class="say">
   <tr><th>Message</th><th>It means</th><th>What to do</th></tr>
@@ -841,6 +849,7 @@ SPDX-License-Identifier: Apache-2.0
   <tr><td><strong>Checks</strong> on an AI step: the page shows an example only. <a href="https://github.com/mishka-group/mishka_automation/issues/41">#41</a></td><td>Put an approval after the step and read the answer yourself.</td></tr>
   <tr><td>Versions and tests of a prompt. <a href="https://github.com/mishka-group/mishka_automation/issues/43">#43</a></td><td>Every published version of the workflow keeps its prompts. Open <strong>Versions</strong> and press <strong>Roll back to it</strong>.</td></tr>
   <tr><td>Your own agent, a server agent, and the step <strong>Coding agent</strong>. <a href="https://github.com/mishka-group/mishka_automation/issues/40">#40</a></td><td>An AI step always asks a model of one of your providers.</td></tr>
+  <tr><td>A field for the price of text that the provider reads from its cache. <a href="https://github.com/mishka-group/mishka_automation/issues/309">#309</a></td><td>The cost shows a <strong>+</strong>. The real cost is a little higher.</td></tr>
   <tr><td>Prices that follow the provider by themselves. <a href="https://github.com/mishka-group/mishka_automation/issues/73">#73</a></td><td>Look at the prices of your models from time to time, and correct them in Settings.</td></tr>
 </table>
 </main>
