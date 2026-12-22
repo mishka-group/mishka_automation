@@ -161,6 +161,25 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   end
 
   @tag :capture_log
+  test "a tool the site never allows stops the run, naming the step, the tool and the reason",
+       ctx do
+    {:ok, _rule} =
+      MishkaAutomation.block_step("automation_test:*", "A person does it.", opts(ctx))
+
+    run = run!(ctx, @create, %{"name" => "x"})
+    assert run.state == :cancelled
+
+    [%{error: error}] =
+      MishkaAutomation.StepRun
+      |> Ash.Query.filter(run_id == ^run.id)
+      |> Ash.read!(opts(ctx))
+
+    assert error ==
+             ~s("Use" uses the tool #{@create}, which is blocked on this site: A person does it)
+
+    assert projects(ctx, "x") == []
+  end
+
   test "a hub rule for a workflow's step caps it; one for agents outside does not", ctx do
     policy!(ctx, @create, :alone)
     Installer.register!(MishkaAutomation.Test.Hooks.HubWorkflowRules, "hub:rules")

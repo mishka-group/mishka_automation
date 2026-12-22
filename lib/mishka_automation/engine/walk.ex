@@ -122,8 +122,9 @@ defmodule MishkaAutomation.Engine.Walk do
   alias MishkaAutomation.Engine.{EndedOn, Hooks, Limits, Lines, Piece, Subflow}
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 1, step_name: 2]
+  alias MishkaAutomation.{BlockRule, People, Shapes, StepType}
   alias MishkaAutomation.Hub.Rules.Kept
-  alias MishkaAutomation.{People, Shapes, StepType}
+  alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -397,7 +398,7 @@ defmodule MishkaAutomation.Engine.Walk do
     do: blocked(state, step, fn -> unblocked(state, step, facts, answer, visit) end)
 
   defp blocked(state, step, otherwise) do
-    case Enum.find(state.blocks, &MishkaAutomation.BlockRule.blocks_step?(&1.pattern, step)) do
+    case Enum.find(state.blocks, &BlockRule.blocks_step?(&1.pattern, step)) do
       nil -> otherwise.()
       rule -> {:blocked, rule}
     end
@@ -587,12 +588,29 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
-  defp blocked_reason(step, rule),
-    do:
-      plain("default", gettext_noop("\"{$step}\" is blocked on this site: {$why}"),
-        step: step_name(step),
-        why: String.trim_trailing(rule.why, ".")
-      )
+  defp blocked_reason(step, rule) do
+    why = String.trim_trailing(rule.why, ".")
+    tool = Use.tool_of(step)
+
+    case BlockRule.blocks?(rule.pattern, tool) do
+      true ->
+        plain(
+          "default",
+          gettext_noop(
+            "\"{$step}\" uses the tool {$tool}, which is blocked on this site: {$why}"
+          ),
+          step: step_name(step),
+          tool: tool,
+          why: why
+        )
+
+      false ->
+        plain("default", gettext_noop("\"{$step}\" is blocked on this site: {$why}"),
+          step: step_name(step),
+          why: why
+        )
+    end
+  end
 
   defp not_let(step, %{"timeout" => true}),
     do:

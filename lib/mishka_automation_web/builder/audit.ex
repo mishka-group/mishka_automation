@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
+  | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
@@ -74,13 +75,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.{BlockRule, PipeColour, PipeKind, Plugins, Shapes, StepType}
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType}
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
 
@@ -113,6 +116,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         outside_unasked(document) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
+        never_allowed(draft, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
         paths(document) ++
@@ -917,6 +921,49 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # Lua (#94): a script step that cannot run on this site, or runs with limits it did not choose,
   # and a group whose Done when is empty or cannot be read; in either, each call it may not make. An empty
   # code is `step_setting`'s already, and code that does not parse is named by the run.
+  ## A step no run may take
+
+  # What the site never allows is in memory (`MishkaAutomation.Hub.Rules.Kept.never/1`).
+  defp never_allowed(_draft, nil), do: []
+
+  defp never_allowed(draft, site_id) do
+    rules =
+      case Kept.never(site_id) do
+        {:ok, rules} -> rules
+        {:error, _unread} -> []
+      end
+
+    for step <- List.wrap(draft["steps"]),
+        rule = Enum.find(rules, &BlockRule.blocks_step?(&1.pattern, step)),
+        do: never_finding(step, rule)
+  end
+
+  defp never_finding(step, rule) do
+    tool = Use.tool_of(step)
+    named? = BlockRule.blocks?(rule.pattern, tool)
+
+    %{
+      rule: "never_allowed",
+      level: :warning,
+      group: steps_group(),
+      node: step["id"],
+      message:
+        if(named?,
+          do: gettext("This site never allows the tool {$tool}", tool: tool),
+          else: gettext("This site never allows this kind of step")
+        ),
+      detail:
+        gettext(
+          "The rule {$rule} under Never allowed, at any level, stops the run here, and no approval changes it. Its reason: {$why}",
+          rule: rule.pattern,
+          why: rule.why
+        ),
+      suggestion:
+        gettext("Take the step out, or lift the rule under Autonomy levels, Never allowed."),
+      fixes: []
+    }
+  end
+
   defp scripts(draft, ctx) do
     script = Plugins.key(MishkaAutomation.StepType.Script)
     steps = for step <- List.wrap(draft["steps"]), step["type"] == script, do: step

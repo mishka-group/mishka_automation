@@ -1349,6 +1349,36 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     end
   end
 
+  test "a step the site never allows is a warning that names its tool, or its kind", ctx do
+    draft =
+      put_in(@draft, ["steps", Access.at(0)], %{
+        "id" => "save",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Save it",
+        "settings" => %{"tool" => "knowledge.save", "args" => %{}}
+      })
+
+    seen = Map.put(ctx(ctx), :site_id, ctx.site.id)
+    never = &(&1 |> document() |> Audit.findings(seen) |> ruled("never_allowed"))
+
+    assert never.(draft) == []
+
+    {:ok, _rule} = MishkaAutomation.block_step("knowledge.*", "A person does it.", opts(ctx))
+    assert [%{level: :warning, node: "save", message: message, detail: detail}] = never.(draft)
+    assert message =~ "never allows the tool knowledge.save"
+    assert detail =~ "knowledge.*"
+    assert detail =~ "A person does it."
+
+    assert never.(@draft) == []
+    {:ok, _rule} = MishkaAutomation.block_step("http", "No calls outside.", opts(ctx))
+    assert [%{node: "fetch", message: message}] = never.(@draft)
+    assert message =~ "never allows this kind of step"
+
+    {_found, read} = queries(fn -> Audit.findings(document(@draft), seen) end)
+    refute "mishka_automation_block_rules" in read
+  end
+
   test "another extension's to-do item lands under its own heading and rule", ctx do
     plug_in(ToDo.event(), MishkaAutomation.Test.AuditToDoPlugin)
     found = @draft |> document() |> Audit.findings(ctx(ctx))
