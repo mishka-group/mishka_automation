@@ -59,7 +59,7 @@ The suite's media files go to a folder under the system's temporary one (`config
 6. **Open owner questions:**
    - Whether the tag "the default" on a provider goes or means something: it is data only today (#298).
    - Budgets beside the ledger as on the board, or the #168 tabs (asked on #267).
-   - Should `knowledge:search:before` and `:after` fail closed too? Today a search a plugin could not judge still runs, as their docs say; the reader's read policy filters every hit first (#299).
+   - `knowledge:search:before` and `:after` fail closed, as every gate (#299): a failing plugin refuses the search and is named, one that exports `optional?/0` is left out and said.
 
 ## How the work ran
 

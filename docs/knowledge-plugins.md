@@ -42,8 +42,8 @@ cannot run:
 | `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | hold the note for a person, refuse it with a sentence | the note is held | `knowledge/before_save_test.exs` |
 | `"knowledge:item:before_index"` | `%{site_id:, item:, title:, language:, blocks:, skip: nil}` | change the blocks or title, skip with a reason | the item fails, "A plugin could not check this text." | `knowledge/index_plugins_test.exs` |
 | `"knowledge:item:indexed"` | `%{site_id:, item:, pieces:, written:, kept:}` | react; the answer changes nothing | nothing changes | `knowledge/index_plugins_test.exs` |
-| `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | rewrite the question, lower `options.limit`, refuse | the search runs | `knowledge/search_plugins_test.exs` |
-| `"knowledge:search:after"` | `%{hits:, reader:, question:}` | drop or annotate a hit; one it adds is read again as the reader | the hits stand | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | rewrite the question, lower `options.limit`, refuse | the search is refused, naming the plugin; an [optional](#a-plugin-around-a-search) one is left out and said | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:after"` | `%{hits:, reader:, question:}` | drop or annotate a hit; one it adds, a whole hit, is read again as the reader | the search is refused, naming the plugin; an [optional](#a-plugin-around-a-search) one is left out and said | `knowledge/search_plugins_test.exs` |
 | `"knowledge:space:before_swap"` | `%{site_id:, space:, live:, hold: nil}` | keep a new embedding space waiting with a sentence | the space waits | `knowledge/embedding_hold_test.exs` |
 | `"knowledge:share:asked"`, `"knowledge:share:decided"` | `%{request:, note_id:, site_id:, from:, to:, answer:}` | tell someone, open a ticket | nothing changes | `plugin_points_test.exs` |
 | `"knowledge:sections"` | `%{page:, context:, sections:}` | hide or reorder the Knowledge page's sections | the page's own order | `mishka_automation_web/knowledge_page_plugin_test.exs` |
@@ -565,6 +565,61 @@ Its answer is fused with the other arms by reciprocal rank fusion (`k = 60`); `r
   may read, at most `limit`. **Tested:**
   `use MishkaAutomation.Test.KnowledgeRetrieverCase, async: true, module: OutsideNotes.Knowledge.Titles`.
 
+## A plugin around a search
+
+A hook on `"knowledge:search:before"` or `"knowledge:search:after"` is a **gate**: when it raises,
+throws, exits, or answers what its event does not take, the search is refused and the reader reads
+"Refused: a plugin failed: <plugin>.". The plugins after it do not run, and a step does not try
+again. Nothing is needed for that: it is what you get without asking. This one keeps supplier prices
+from everybody but the buyers, so on the day it breaks nobody sees a price:
+
+```elixir
+defmodule MyExtension.Knowledge.HidePrices do
+  use MishkaInstaller.Event.Hook, event: "knowledge:search:after", initial: %{priority: 50}
+
+  @impl true
+  def call(%{hits: hits, reader: reader} = data) do
+    case MyExtension.buyer?(reader.actor) do
+      true -> {:reply, data}
+      false -> {:reply, %{data | hits: Enum.reject(hits, &(&1.title =~ "Supplier"))}}
+    end
+  end
+end
+```
+
+A hook that only makes a search better says so with `optional?/0`. When it fails it is left out, the
+search goes on without it, and the answer's `said` tells the reader: "A plugin failed and was left
+out: <plugin>.":
+
+```elixir
+defmodule MyExtension.Knowledge.Synonyms do
+  use MishkaInstaller.Event.Hook, event: "knowledge:search:before", initial: %{priority: 20}
+
+  def optional?, do: true
+
+  @impl true
+  def call(%{question: question} = data),
+    do: {:reply, %{data | question: String.replace(question, ~r/\btee\b/u, "t-shirt")}}
+end
+```
+
+- **Right for** synonyms, a spelling fix, another order of the hits, a note of your own on each (a
+  new key; a hit's own fields stay as they are).
+- **Not for** anything a reader must not see, a rule of who may ask what, or a lower limit. An
+  optional plugin that refuses, lowers `options.limit`, halts the chain, empties the question, or
+  drops, adds or changes a hit fails each time: its answer is not used and it is said to be left
+  out, so its own test shows the mistake on the first run.
+- **The order counts:** a gate that judges the question's words gets a higher `priority` number than
+  the plugins that change them, so it judges the question that is searched.
+- **A slow one:** a call of your own that times out is a failure like any other. Give each call you
+  make a short timeout: Knowledge sets none around a plugin. The hook runs in the search's own
+  process, so start work of your own unlinked (`Task.Supervisor.async_nolink/2`): a linked process
+  that crashes ends the search with it, and nobody gets an answer.
+- **Telemetry:** `[:plugin, :failed]` (`event`, `plugin`, `optional`, `site_id`, `caller`). The
+  server log names the plugin and where in it the failure happened, never its message, the question
+  or a hit.
+- **Prove it:** `docs/testing-plugins.md`, "A plugin around a search".
+
 ## A reranker
 
 A reranker orders the best verified hits again (the best 30). It never widens what a reader finds:
@@ -742,5 +797,6 @@ end
 - It names no secret: a key lives in a site connection (`settings` names the connection), never in
   a hook, a telemetry event or a sentence.
 - A plugin that is slow or down never empties a search: an arm, a store or a reranker that fails
-  is left out and the rest answers.
+  is left out and the rest answers. A plugin around a search is a gate: one that fails refuses it,
+  unless it says it is optional.
 - Nothing a plugin answers is cached by Knowledge, so a plugin started or stopped is seen at once.

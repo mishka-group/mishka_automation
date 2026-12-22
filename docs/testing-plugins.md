@@ -514,8 +514,8 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"knowledge:eval:cases"` | `%{site_id:, suite:, cases: []}` | `cases`, each a map with a `name`, a `question` and the notes it expects; kept in step with the suite, held back, never edited (#242) | `knowledge/eval_plugin_test.exs` |
 | `"knowledge:space:before_swap"` | `%{site_id:, space:, live:, hold: nil}` | a sentence in `hold` to keep a whole new space waiting; a plugin that raises or cannot run holds it too | `knowledge/embedding_hold_test.exs` |
 | `"knowledge:sections"` | `%{page:, context:, sections:}` | the Knowledge page's sections, some hidden or reordered, as `"hub:sections"` does the hub's | `mishka_automation_web/knowledge_page_plugin_test.exs` |
-| `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | another `question`, a lower `options.limit`, or a sentence in `refuse`; a plugin that raises or cannot run leaves the search as it was | `knowledge/search_plugins_test.exs` |
-| `"knowledge:search:after"` | `%{hits:, reader:, question:}` | fewer or annotated `hits`; a hit it adds is read again as the reader, by its `cite.piece_id`, and dropped when the reader may not read it | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | another `question`, a lower `options.limit`, or a sentence in `refuse`; a plugin that fails or cannot run refuses the search, and one that exports `optional?/0` is left out and said | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:after"` | `%{hits:, reader:, question:}` | fewer or annotated `hits`; a hit it adds is read again as the reader, by its `cite.piece_id`, and dropped when the reader may not read it; a plugin that fails or cannot run refuses the search, and one that exports `optional?/0` is left out and said | `knowledge/search_plugins_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
 | `"automation:runs:filters"` | `%{query:, values:}` | the query, filtered | `runs_parts_test.exs` |
 | `"automation:run:before_start"` | `%{workflow:, site_id:, actor:, sandbox:, started_by_kind:, input:, refuse: nil}` | a sentence in `refuse` to stop the start | `engine/before_start_test.exs` |
@@ -933,6 +933,42 @@ defmodule MyExtension.TitlesSearchTest do
     index!(ctx.site)
 
     ctx.admin |> search("Refunds") |> assert_found(note, within: 1) |> refute_leaks(ctx.admin)
+  end
+end
+```
+
+### A plugin around a search
+
+A hook on `"knowledge:search:before"` or `"knowledge:search:after"` that fails refuses the search,
+and one that exports `optional?/0` is left out and named in `said` (`docs/knowledge-plugins.md`, "A
+plugin around a search"). An optional plugin that does what only a gate may is left out the same
+way, so asserting that `said` is nil proves it is used:
+
+```elixir
+defmodule MyExtension.AroundASearchTest do
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Knowledge
+
+  setup :automation_site
+
+  setup ctx do
+    {:ok, memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+    note = note!(memory, title: "Sizes", text: "Each t-shirt has three sizes.", actor: ctx.admin)
+    prices = note!(memory, title: "Supplier prices", text: "A t-shirt is 4.", actor: ctx.admin)
+    index!(ctx.site)
+    %{note: note, prices: prices}
+  end
+
+  test "a synonym finds the note, and nothing was left out", ctx do
+    :ok = plug_in("knowledge:search:before", MyExtension.Knowledge.Synonyms)
+    found = ctx.admin |> search("tee") |> assert_found(ctx.note)
+    assert found.said == nil
+  end
+
+  test "a supplier's prices are hidden from who is no buyer", ctx do
+    :ok = plug_in("knowledge:search:after", MyExtension.Knowledge.HidePrices)
+    ctx.admin |> search("t-shirt") |> assert_found(ctx.note) |> refute_found(ctx.prices)
   end
 end
 ```

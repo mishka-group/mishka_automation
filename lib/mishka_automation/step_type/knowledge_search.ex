@@ -20,6 +20,9 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
   What it read is kept with the run (`MishkaAutomation.KnowledgeRead`): the run page's
   "What it read", the note's "Used by runs".
 
+  A search a plugin refuses, or one whose plugin failed, fails the step with the sentence and is not
+  tried again; one whose plugins are not ready at this moment may be (`MishkaAutomation.Knowledge.Search`).
+
   Its `query` may hold `{{path}}` placeholders, filled from the run
   (`MishkaAutomation.StepType.Helpers.written/2`). It changes nothing (`effect: :none`,
   `repeat: :harmless`) and runs in a memory run, where there is no run to keep its reads in.
@@ -37,8 +40,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
     outcomes: ["found", "nothing"],
     settings: MishkaAutomation.StepType.KnowledgeSearch.Settings
 
-  alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.{RunReaders, StepMemories}
+  alias MishkaAutomation.Knowledge.{RunReaders, Search, StepMemories}
   alias MishkaAutomation.StepType.Helpers
 
   @widest %{
@@ -98,7 +100,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
       field :said, String.t(),
         derives: "validate(optional=[string])",
         doc:
-          "Why it searched by words alone, or kept its first order: a budget with no room, or a provider that is down. Empty otherwise."
+          "Why it searched by words alone, or kept its first order (a budget with no room, or a provider that is down), and each plugin that failed and was left out. Empty otherwise."
     end
   end
 
@@ -160,7 +162,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
          {:ok, found} <-
            settings.query
            |> Helpers.written(data)
-           |> Knowledge.search(made.reader,
+           |> Search.outcome(made.reader,
              limit: settings.limit,
              widest: Map.fetch!(@widest, settings.widest),
              memories: StepMemories.reads(settings.memory_ids, made.knowledge.reads)
@@ -179,7 +181,11 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
          }
        }}
     else
-      {:error, sentence} -> {:error, %{message: sentence, retryable: false}}
+      {:refused, why, sentence} ->
+        {:error, %{message: sentence, retryable: why == :not_ready}}
+
+      {:error, sentence} ->
+        {:error, %{message: sentence, retryable: false}}
     end
   end
 

@@ -80,11 +80,25 @@ defmodule MishkaAutomation.Knowledge.Search do
   ## Events
 
     * `"knowledge:search:before"`: a plugin is handed `%{question, reader, options, refuse: nil}`
-      and may answer another `question`, lower `options.limit`, or a sentence in `refuse`; a
-      search a plugin could not judge still runs.
+      and may answer another `question`, lower `options.limit`, or a sentence in `refuse`.
     * `"knowledge:search:after"`: handed `%{hits, reader, question}`, a plugin may drop or
-      annotate a hit. A hit it adds is read again through the reader's filter, by its
-      `cite.piece_id`, and dropped when the reader may not read it.
+      annotate a hit. A hit it adds is a whole one (`t:hit/0`), read again through the reader's
+      filter, by its `cite.piece_id`, and dropped when the reader may not read it.
+
+  Their plugins run one by one (`MishkaAutomation.Helpers.Chain.checked/3`), and the search fails
+  closed, as every gate does:
+
+    * **A plugin that fails refuses the search**, "Refused: a plugin failed: <plugin>.", and the
+      plugins after it do not run: it may be the one that hides what this reader must not see. It
+      fails when it raises, throws, exits, or answers what its event does not take (a `reader` it
+      changed, a `refuse` that is no sentence, a hit with a field missing).
+    * **Plugins that cannot run** (the installer is compiling one) refuse it too, and a step may
+      try again.
+    * **A plugin whose module exports `optional?/0` answering `true` is left out** when it fails:
+      the search goes on from what the plugin was handed, and `said` names it. Such a plugin may
+      change the question (before), or the order of the hits and add keys of its own to them
+      (after). When it refuses, lowers the limit, halts the chain, empties the question, or drops,
+      adds or changes a hit, its answer is not used and it counts as failed.
 
   ## Queries and telemetry
 
@@ -108,7 +122,12 @@ defmodule MishkaAutomation.Knowledge.Search do
   whose hits hold linked records adds one read per source and round (`linked_test.exs`).
 
   Span `[:mishka_cms, :automation_knowledge, :search]`: start metadata `site_id`, `caller`; stop
-  measurements `hits`, `arms`, `dropped` and metadata `mode`. Never the question.
+  measurements `hits`, `arms`, `dropped` and metadata `mode` (`:refused` for a search that was
+  refused). Never the question.
+
+  `[:mishka_cms, :automation_knowledge, :plugin, :failed]` (`plugin_failed_event/0`) for each plugin
+  of the two events that failed: `count: 1`, with `event`, `plugin`, `optional`, `site_id` and
+  `caller`. Never the question or a hit.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -118,6 +137,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Knowledge.{Parser, Question, Reader, Reranker, Retriever, Source, Spaces}
   alias MishkaAutomation.Knowledge.Retriever.Meaning
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
@@ -133,9 +153,8 @@ defmodule MishkaAutomation.Knowledge.Search do
     Plugins
   }
 
-  alias MishkaInstaller.Event.Hook
-
   @span [:mishka_cms, :automation_knowledge, :search]
+  @plugin_failed [:mishka_cms, :automation_knowledge, :plugin, :failed]
   @arm_limit 50
   @k 60
   @ladder [:step, :run, :workflow, :project, :site]
@@ -176,6 +195,16 @@ defmodule MishkaAutomation.Knowledge.Search do
   @spec span_event() :: [atom()]
   def span_event, do: @span
 
+  @typedoc """
+  Why a search was refused: a plugin's own sentence, a plugin that failed, or plugins that cannot
+  run at this moment.
+  """
+  @type refusal :: :plugin | :plugin_failed | :not_ready
+
+  @doc "The telemetry of a plugin of a search that failed, see the moduledoc."
+  @spec plugin_failed_event() :: [atom()]
+  def plugin_failed_event, do: @plugin_failed
+
   @doc "The event a plugin rewrites or refuses a search on."
   @spec before_event() :: String.t()
   def before_event, do: Events.knowledge_search_before()
@@ -199,6 +228,16 @@ defmodule MishkaAutomation.Knowledge.Search do
   @doc "Searches `question` as `reader` (see the moduledoc)."
   @spec run(String.t(), Reader.t(), keyword()) :: {:ok, result()} | {:error, String.t()}
   def run(question, %Reader{} = reader, opts \\ []) do
+    with {:refused, _why, sentence} <- outcome(question, reader, opts), do: {:error, sentence}
+  end
+
+  @doc """
+  Searches as `run/3` does, with why a search was refused beside its sentence: for a caller that
+  acts on it, as a step that may try again (`:not_ready`) or an eval that grades nothing.
+  """
+  @spec outcome(String.t(), Reader.t(), keyword()) ::
+          {:ok, result()} | {:refused, refusal(), String.t()}
+  def outcome(question, %Reader{} = reader, opts \\ []) do
     start = %{site_id: reader.site_id, caller: reader.caller}
 
     :telemetry.span(@span, start, fn ->
@@ -209,7 +248,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           {result, %{hits: length(found.hits), arms: length(found.arms), dropped: found.dropped},
            Map.put(start, :mode, found.mode)}
 
-        {:error, _sentence} ->
+        {:refused, _why, _sentence} ->
           {result, %{hits: 0, arms: 0, dropped: 0}, Map.put(start, :mode, :refused)}
       end
     end)
@@ -217,20 +256,121 @@ defmodule MishkaAutomation.Knowledge.Search do
 
   defp asked(question, reader, opts) do
     options = options(opts, reader)
-
     data = %{question: to_string(question), reader: reader, options: options, refuse: nil}
 
-    case Hook.call(before_event(), data) do
-      %{refuse: refuse} when is_binary(refuse) and refuse != "" ->
-        {:error, refuse}
+    case judged(before_event(), data, reader, &question_fits?/3) do
+      {:ok, %{refuse: refuse}, _left_out} when is_binary(refuse) and refuse != "" ->
+        {:refused, :plugin, refuse}
 
-      %{question: question, options: answered} when is_binary(question) ->
-        {:ok, Question.new(question),
-         %{options | limit: min(answered[:limit] || options.limit, options.limit)}}
+      {:ok, %{question: question, options: %{limit: limit}}, left_out} ->
+        {:ok, Question.new(question), %{options | limit: min(limit, options.limit)}, left_out}
 
-      _cannot ->
-        {:ok, Question.new(question), options}
+      refused ->
+        refused
     end
+  end
+
+  # The plugins of one of the two events, one by one: each that failed is told on the telemetry,
+  # and a gate among them, or plugins that cannot run, refuse the search.
+  defp judged(event, data, reader, fits?) do
+    case Chain.checked(event, data, fits?) do
+      {:ok, _answered, left_out} = done ->
+        Enum.each(left_out, &plugin_failed(event, &1, true, reader))
+        done
+
+      {:raised, plugin, left_out} ->
+        Enum.each(left_out, &plugin_failed(event, &1, true, reader))
+        plugin_failed(event, plugin, false, reader)
+
+        {:refused, :plugin_failed,
+         plain("default", gettext_noop("Refused: a plugin failed: {$plugin}."),
+           plugin: inspect(plugin)
+         )}
+
+      :cannot_run ->
+        {:refused, :not_ready,
+         plain(
+           "default",
+           gettext_noop("Refused: the search's plugins are not ready. Try again in a moment."),
+           []
+         )}
+    end
+  end
+
+  defp plugin_failed(event, plugin, optional?, reader),
+    do:
+      :telemetry.execute(@plugin_failed, %{count: 1}, %{
+        event: event,
+        plugin: plugin,
+        optional: optional?,
+        site_id: reader.site_id,
+        caller: reader.caller
+      })
+
+  # What a plugin before the search may answer: a gate another question, a limit and a refusal, an
+  # optional one another question and nothing else, and never an empty one in its place.
+  defp question_fits?(
+         :gate,
+         %{reader: reader},
+         %{question: question, reader: reader, options: %{limit: limit}, refuse: refuse}
+       )
+       when is_binary(question) and is_integer(limit) and limit >= 0 and
+              (is_nil(refuse) or is_binary(refuse)),
+       do: String.valid?(question)
+
+  defp question_fits?(:optional, %{question: asked} = given, %{question: question} = answered)
+       when is_binary(question),
+       do:
+         String.valid?(question) and %{answered | question: asked} == given and
+           (question == asked or String.trim(question) != "")
+
+  defp question_fits?(_part, _given, _answered), do: false
+
+  # What a plugin after the search may answer: a gate any whole hits, an optional one the same
+  # hits in any order, each with every field it had.
+  defp hits_fit?(
+         part,
+         %{reader: reader, question: question, hits: hits},
+         %{reader: reader, question: question, hits: answered}
+       )
+       when is_list(answered),
+       do: Enum.all?(answered, &whole?/1) and (part == :gate or same?(hits, answered))
+
+  defp hits_fit?(_part, _given, _answered), do: false
+
+  defp whole?(%{
+         item_id: _item,
+         note_id: _note,
+         record_id: _record,
+         title: title,
+         source: _source,
+         scope: scope,
+         score: score,
+         share: %{meaning: meaning, words: words},
+         passages: passages,
+         cite: %{
+           piece_id: piece_id,
+           title: _title,
+           source: _from,
+           note_id: _cited,
+           record_id: _linked,
+           version: _version,
+           address: _address,
+           piece: _piece,
+           passage: passage
+         }
+       })
+       when (is_nil(title) or is_binary(title)) and is_map_key(@depth, scope) and
+              is_number(score) and is_number(meaning) and is_number(words) and
+              is_binary(piece_id) and is_binary(passage),
+       do: Enum.all?(passages, &is_binary/1)
+
+  defp whole?(_hit), do: false
+
+  defp same?(hits, answered) do
+    fields = Map.new(hits, &{&1.cite.piece_id, Map.keys(&1)})
+    own = Enum.map(answered, &Map.take(&1, Map.get(fields, &1.cite.piece_id, [])))
+    Enum.sort(own) == Enum.sort(hits)
   end
 
   defp options(opts, reader) do
@@ -252,9 +392,9 @@ defmodule MishkaAutomation.Knowledge.Search do
     }
   end
 
-  defp answered({:error, sentence}, _reader), do: {:error, sentence}
+  defp answered({:refused, _why, _sentence} = refused, _reader), do: refused
 
-  defp answered({:ok, %Question{tsquery: nil}, _options}, _reader),
+  defp answered({:ok, %Question{tsquery: nil}, _options, left_out}, _reader),
     do:
       {:ok,
        %{
@@ -264,11 +404,11 @@ defmodule MishkaAutomation.Knowledge.Search do
          arms: [],
          dropped: 0,
          reranked: false,
-         said: nil,
+         said: said(nil, nil, left_out),
          search_id: nil
        }}
 
-  defp answered({:ok, question, options}, reader) do
+  defp answered({:ok, question, options, left_out}, reader) do
     started = System.monotonic_time()
     stores = stores(reader, options.memory_ids)
     base = base(reader, %{options | memory_ids: options.memory_ids -- stored_ids(stores)})
@@ -292,42 +432,48 @@ defmodule MishkaAutomation.Knowledge.Search do
     {hits, refused} = arms |> fuse(weights(question, reader.site_id)) |> hits(reader, take)
     {hits, order} = reranked(hits, reranker, question, reader)
     hits = Enum.take(hits, options.limit)
-    {hits, dropped, refused} = plugged(hits, reader, question, base, refused)
-    hits = weakened(hits, question)
-    looked_in = arms |> Enum.find_value(fn {_key, answer} -> answer.looked_in end) |> looked()
-    keys = Enum.map(arms, &elem(&1, 0))
-    mode = if Enum.all?(arms, &words?/1), do: :words, else: :hybrid
 
-    search =
-      if options.log?,
-        do:
-          logged(reader, question, %{
-            mode: mode,
-            hits: hits,
-            arms: keys,
-            dropped: dropped,
-            looked_in: looked_in,
-            ms: System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
-          })
+    with {:ok, {hits, dropped, refused}, left_out_after} <-
+           plugged(hits, reader, question, base, refused) do
+      hits = weakened(hits, question)
+      looked_in = arms |> Enum.find_value(fn {_key, answer} -> answer.looked_in end) |> looked()
+      keys = Enum.map(arms, &elem(&1, 0))
+      mode = if Enum.all?(arms, &words?/1), do: :words, else: :hybrid
 
-    if options.log?, do: found(reader, hits, refused, search)
+      search =
+        if options.log?,
+          do:
+            logged(reader, question, %{
+              mode: mode,
+              hits: hits,
+              arms: keys,
+              dropped: dropped,
+              looked_in: looked_in,
+              ms:
+                System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
+            })
 
-    {:ok,
-     %{
-       mode: mode,
-       hits: hits,
-       looked_in: looked_in,
-       arms: keys,
-       dropped: dropped,
-       reranked: order == :ok and hits != [],
-       said: said(vector, order),
-       search_id: search && search.id
-     }}
+      if options.log?, do: found(reader, hits, refused, search)
+
+      {:ok,
+       %{
+         mode: mode,
+         hits: hits,
+         looked_in: looked_in,
+         arms: keys,
+         dropped: dropped,
+         reranked: order == :ok and hits != [],
+         said: said(vector, order, left_out ++ left_out_after),
+         search_id: search && search.id
+       }}
+    end
   end
 
   # Why the search answered with less than it has, in one sentence each: nil when it had it all.
-  defp said(vector, order) do
-    case Enum.reject([by_words(vector), first_order(order)], &is_nil/1) do
+  defp said(vector, order, left_out) do
+    [by_words(vector), first_order(order) | Enum.map(left_out, &left_out/1)]
+    |> Enum.reject(&is_nil/1)
+    |> case do
       [] -> nil
       sentences -> Enum.join(sentences, " ")
     end
@@ -342,6 +488,12 @@ defmodule MishkaAutomation.Knowledge.Search do
     do: plain("default", gettext_noop("The hits keep their first order. {$why}"), why: why)
 
   defp first_order(_ordered), do: nil
+
+  defp left_out(plugin),
+    do:
+      plain("default", gettext_noop("A plugin failed and was left out: {$plugin}."),
+        plugin: inspect(plugin)
+      )
 
   # The arms' weights: meaning 1, words the site's weight beside it, three times as much for a
   # question that names something exactly (`MishkaAutomation.Knowledge.Question`, `exact?`).
@@ -746,10 +898,9 @@ defmodule MishkaAutomation.Knowledge.Search do
   defp plugged(hits, reader, question, base, refused) do
     data = %{hits: hits, reader: reader, question: question.text}
 
-    case Hook.call(after_event(), data) do
-      %{hits: answered} when is_list(answered) -> verified(answered, hits, base, reader, refused)
-      _cannot -> {hits, length(refused), refused}
-    end
+    with {:ok, %{hits: answered}, left_out} <-
+           judged(after_event(), data, reader, &hits_fit?/3),
+         do: {:ok, verified(answered, hits, base, reader, refused), left_out}
   end
 
   defp verified(answered, hits, base, reader, refused) do

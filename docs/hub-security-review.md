@@ -98,7 +98,7 @@ installer's own `raised:` answer names no plugin. Every `Hook.call` of the repo 
 | `hub:sign_ins` | `Hub.Auth` | no client, so unauthorized | the same | closed by its data |
 | `automation:models:test` | `ModelProviderConform` | the test fails | the same | closed by its data |
 | `automation:models:key_check` | `Settings.ProviderKeys` | the key is sealed unchecked, as with no plugin (its documented design: a check of the key's worth, not a permission) | the same | its event's doc |
-| `knowledge:search:before`, `knowledge:search:after` | `Knowledge.Search` | **open by its documented design**: "a search a plugin could not judge still runs"; the reader's own read policy filters every hit before them | the same | owner decides (FRICTION.md) |
+| `knowledge:search:before`, `knowledge:search:after` | `Knowledge.Search` | refused, "Refused: a plugin failed: <plugin>", for every reader of a search; a plugin whose module exports `optional?/0` is left out instead and said, and may only change the question or the hits' order and notes (#299). The reader's own read policy filters every hit before them | refused | `knowledge/search_plugins_test.exs` "a plugin that fails", `hub/knowledge_tools_test.exs` |
 
 The other `Hook.call`s list or add things (step types, tool risks, sections, tiles, filters,
 sinks) and decide nothing alone. `automation:tool_risks` names a tool's risk class: a raise keeps

@@ -89,18 +89,25 @@ compiles.
 plugin" drawer.
 
 Moments a plugin may change or refuse, each a plain hook with a `cannot_run:` answer that keeps
-the safe side (a search with no plugin answer still runs; a save a plugin could not judge is held):
+the safe side (a search a plugin could not judge is refused, a save is held):
 
 | Event | Handed | A plugin may |
 |---|---|---|
 | `"knowledge:note:before_save"` | the note's fields, the writer, the memory | hold it for a person, refuse it with a sentence |
 | `"knowledge:item:before_index"` | the item and its parsed text | change the text, skip it with a reason |
 | `"knowledge:item:indexed"` | the item, its piece count | react (never changes the index) |
-| `"knowledge:search:before"` | the query, the reader, the options | rewrite the query, lower the caps, refuse |
-| `"knowledge:search:after"` | the hits, the reader | drop or annotate a hit; a hit it adds is verified like any other |
+| `"knowledge:search:before"` | the query, the reader, the options | rewrite the query, lower the caps, refuse; one that fails refuses the search, unless it is optional (below) |
+| `"knowledge:search:after"` | the hits, the reader | drop or annotate a hit; a hit it adds is verified like any other; one that fails refuses the search, unless it is optional |
 | `"knowledge:share:asked"`, `"knowledge:share:decided"` | the request | tell someone, open a card |
 | `"knowledge:space:before_swap"` | the new space, its eval result | hold the swap |
 | `"knowledge:eval:cases"` | the suite | add the cases a plugin ships |
+
+A search fails closed (#299): a plugin of `"knowledge:search:before"` or `"knowledge:search:after"`
+that fails refuses it, "Refused: a plugin failed: <plugin>.", on the page, in a step, in a script,
+on the hub and in an eval, since it may be the one that hides what the reader must not see. A plugin
+whose module exports `optional?/0` answering `true` is left out instead and the answer's `said`
+names it; it may only improve a search, never narrow it (`docs/knowledge-plugins.md`, "A plugin
+around a search").
 
 ### Telemetry
 
@@ -121,6 +128,7 @@ one. No event carries a query, a text, a title or a person's name.
 | `[:space, :swapped]` | moment | a new embedder model went live |
 | `[:searches, :purged]` | moment | one slice of the search log past the site's days: `count`, `site_id` |
 | `[:plugin, :dropped]` | moment | a module or a map that does not meet its contract |
+| `[:plugin, :failed]` | moment | a plugin around a search failed: `event`, `plugin`, `optional` (left out) or not (the search was refused), `site_id`, `caller` |
 
 ### Sources
 

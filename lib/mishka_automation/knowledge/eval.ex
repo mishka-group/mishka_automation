@@ -766,17 +766,19 @@ defmodule MishkaAutomation.Knowledge.Eval do
 
   defp memories_of(_kase, reader, _sources), do: reader.memory_ids
 
-  # The hits, and why they are less than the search has to give (nil when they are not).
+  # The hits, and why they are less than the search has to give (nil when they are not). A search
+  # refused because its plugins failed has nothing to grade; one a plugin refuses finds nothing.
   defp searched(_question, _reader, [], _opts), do: {[], nil}
 
   defp searched(question, reader, memories, opts) do
-    case MishkaAutomation.Knowledge.search(
+    case MishkaAutomation.Knowledge.Search.outcome(
            question,
            reader,
            [limit: @limit, memories: memories, log: false] ++ (opts || [])
          ) do
       {:ok, found} -> {found.hits, found.said}
-      {:error, _refused} -> {[], nil}
+      {:refused, :plugin, _sentence} -> {[], nil}
+      {:refused, _failed, sentence} -> {[], sentence}
     end
   end
 

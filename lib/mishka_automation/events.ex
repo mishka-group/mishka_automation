@@ -103,8 +103,8 @@ defmodule MishkaAutomation.Events do
   | `knowledge_rerankers/0` | `"knowledge:rerankers"` | `MishkaAutomation.Plugins`: the `:knowledge_rerankers` kind (#243) |
   | `memory_systems/0` | `"automation:memory"` | `MishkaAutomation.Plugins`: the `:memory_systems` kind, a store that keeps a memory's pieces (#243) |
   | `knowledge_space_before_swap/0` | `"knowledge:space:before_swap"` | `MishkaAutomation.Knowledge.Embedding`: hold a new space before it goes live |
-  | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it |
-  | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader |
+  | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it; a plugin that fails refuses the search, unless it exports `optional?/0` |
+  | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader; a plugin that fails refuses the search, unless it exports `optional?/0` |
   | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
   | `knowledge_share_asked/0` | `"knowledge:share:asked"` | `MishkaAutomation.Knowledge.Share`: a request to share a note wider was kept open; react, never change it (#235) |
   | `knowledge_share_decided/0` | `"knowledge:share:decided"` | `MishkaAutomation.Knowledge.Share`: a request was approved, kept narrow, taken back or undone; react, never change it (#235) |
@@ -523,11 +523,20 @@ defmodule MishkaAutomation.Events do
   @spec knowledge_space_before_swap() :: String.t()
   def knowledge_space_before_swap, do: "knowledge:space:before_swap"
 
-  @doc ~s(Where a plugin rewrites, narrows or refuses a search: `"knowledge:search:before"`.)
+  @doc """
+  Where a plugin rewrites, narrows or refuses a search: `"knowledge:search:before"`. A plugin that
+  fails refuses it, or is left out when its module exports `optional?/0` answering `true`; such a
+  one may only change the question (`MishkaAutomation.Knowledge.Search`).
+  """
   @spec knowledge_search_before() :: String.t()
   def knowledge_search_before, do: "knowledge:search:before"
 
-  @doc ~s(Where a plugin drops or annotates a search's hits: `"knowledge:search:after"`.)
+  @doc """
+  Where a plugin drops or annotates a search's hits: `"knowledge:search:after"`. A plugin that
+  fails refuses the search, or is left out when its module exports `optional?/0` answering `true`;
+  such a one may only order the hits and add keys of its own to them
+  (`MishkaAutomation.Knowledge.Search`).
+  """
   @spec knowledge_search_after() :: String.t()
   def knowledge_search_after, do: "knowledge:search:after"
 
