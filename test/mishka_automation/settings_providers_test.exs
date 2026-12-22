@@ -42,6 +42,65 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     refute "anthropic" in addable
   end
 
+  describe "the note on the conformance test" do
+    setup ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      [%{row: anthropic}] = Providers.list(ctx.site.id)
+      %{provider: openai} = model_provider!("openai", [], opts)
+      %{provider: google} = model_provider!("google", [], opts)
+      %{anthropic: anthropic, openai: openai, google: google}
+    end
+
+    defp ended!(ctx, provider, outcome, day, more \\ %{}) do
+      last = %{"outcome" => outcome, "tested" => 2, "passed" => 2, "ended_at" => day}
+      Ash.Seed.update!(provider, %{last_test: Map.merge(last, more)}, tenant: ctx.site.id)
+    end
+
+    defp note(ctx), do: ctx.site.id |> Providers.list() |> Providers.facts(nil, []) |> hd()
+
+    defp said(%{rows: rows}), do: Map.new(rows, &{elem(&1, 0), unmarked(elem(&1, 1))})
+
+    test "it names every provider that is on and did not pass, however new the others' are",
+         ctx do
+      ended!(ctx, ctx.anthropic, "passed", "2026-12-22T09:00:00.000000Z")
+
+      ended!(ctx, ctx.google, "stopped", "2026-12-20T09:00:00.000000Z", %{
+        "tested" => 0,
+        "passed" => 0,
+        "sentence" => "The provider refused the key."
+      })
+
+      ended!(ctx, ctx.openai, "failed", "2026-12-21T09:00:00.000000Z", %{"passed" => 1})
+
+      note = note(ctx)
+      refute note.ok?
+      assert unmarked(note.title) =~ "OpenAI and Google did not pass"
+
+      said = said(note)
+      assert said[ctx.anthropic.name] =~ "22 Dec, 2 of 2 models passed"
+      assert said[ctx.openai.name] =~ "21 Dec, 1 of 2 models passed"
+      assert said[ctx.google.name] =~ "20 Dec: The provider refused the key."
+    end
+
+    test "it is green once each one that is on passed; one turned off is not asked", ctx do
+      ended!(ctx, ctx.anthropic, "passed", "2026-12-22T09:00:00.000000Z")
+      ended!(ctx, ctx.google, "failed", "2026-12-23T09:00:00.000000Z")
+
+      Ash.Seed.update!(ctx.google, %{turned_off_at: DateTime.utc_now()}, tenant: ctx.site.id)
+
+      waits = note(ctx)
+      refute waits.ok?
+      assert unmarked(waits.title) =~ "OpenAI is not tested yet"
+      assert said(waits)[ctx.openai.name] =~ "Not tested yet"
+
+      ended!(ctx, ctx.openai, "passed", "2026-12-21T09:00:00.000000Z")
+      passed = note(ctx)
+      assert passed.ok?
+      assert unmarked(passed.title) =~ "Conformance test passed 22 Dec"
+      refute Map.has_key?(said(passed), ctx.google.name)
+    end
+  end
+
   test "a job's model, effort and fallback are saved for the site, and a refused save keeps nothing",
        ctx do
     opus = ctx.models["claude-opus-5-5"]

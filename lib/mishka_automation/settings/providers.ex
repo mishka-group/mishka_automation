@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Settings.Providers do
   }
 
   alias MishkaAutomation.Resources.Calculations.ModelProviderState
+  alias MishkaCmsCore.Localized
   alias MishkaGervaz.Errors
 
   @efforts [low: 1, medium: 2, high: 3, max: 4]
@@ -1080,43 +1081,65 @@ defmodule MishkaAutomation.Settings.Providers do
     ]
   end
 
+  # The last test of every provider that is on: green only when each one passed.
   defp conformance_fact(providers) do
-    tested =
-      for %{row: %ModelProvider{last_test: %{"ended_at" => at} = last}} <- providers,
-          do: {at, last}
+    tests =
+      for %{on?: true, off?: false} = provider <- providers, do: {provider.name, last(provider)}
 
-    case Enum.max_by(tested, &elem(&1, 0), fn -> nil end) do
-      nil ->
-        %{
-          title: gettext("Conformance test not run yet"),
-          ok?: false,
-          text: conformance_words(),
-          rows: [{gettext("Last run"), gettext("Never: no provider was tested yet")}] ++ again()
-        }
+    missed = for {name, %{"outcome" => outcome}} when outcome != "passed" <- tests, do: name
+    waiting = for {name, nil} <- tests, do: name
+    ended = for {_name, %{"ended_at" => at}} <- tests, do: at
 
-      {at, last} ->
-        date = at |> String.slice(0, 10) |> Date.from_iso8601!() |> Calendar.strftime("%-d %b")
-        passed? = last["outcome"] == "passed"
-
-        %{
-          title:
-            (passed? && gettext("Conformance test passed {$date}", date: date)) ||
-              gettext("Conformance test did not pass {$date}", date: date),
-          ok?: passed?,
-          text: conformance_words(),
-          rows:
-            [
-              {gettext("Last run"),
-               gettext(
-                 ".input {$count :number}\n.match $count\none {{{$date}, {$passed} of 1 model passed}}\n* {{{$date}, {$passed} of {$count} models passed}}",
-                 date: date,
-                 passed: last["passed"] || 0,
-                 count: last["tested"] || 0
-               )}
-            ] ++ again()
-        }
-    end
+    %{
+      title: conformance_title(ended, missed, waiting),
+      ok?: ended != [] and missed == [] and waiting == [],
+      text: conformance_words(),
+      rows: conformance_rows(tests) ++ again()
+    }
   end
+
+  defp last(%{row: %ModelProvider{last_test: %{"ended_at" => _at} = last}}), do: last
+  defp last(_provider), do: nil
+
+  defp conformance_title([], _missed, _waiting), do: gettext("Conformance test not run yet")
+
+  defp conformance_title(_ended, [_one | _rest] = missed, _waiting),
+    do: gettext("Conformance test: {$names} did not pass", names: Localized.list(missed))
+
+  defp conformance_title(_ended, [], [_one | _rest] = waiting),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Conformance test: {$names} is not tested yet}}\n* {{Conformance test: {$names} are not tested yet}}",
+        count: length(waiting),
+        names: Localized.list(waiting)
+      )
+
+  defp conformance_title(ended, [], []),
+    do: gettext("Conformance test passed {$date}", date: ended |> Enum.max() |> day())
+
+  defp conformance_rows([]),
+    do: [{gettext("Last run"), gettext("Never: no provider was tested yet")}]
+
+  defp conformance_rows(tests),
+    do: Enum.map(tests, fn {name, last} -> {name, last_text(last)} end)
+
+  defp last_text(nil), do: gettext("Not tested yet")
+
+  # Stopped before its first model: the test's own sentence says why.
+  defp last_text(%{"tested" => 0, "sentence" => why, "ended_at" => at}) when is_binary(why),
+    do: gettext("{$date}: {$why}", date: day(at), why: why)
+
+  defp last_text(%{"ended_at" => at} = last),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$date}, {$passed} of 1 model passed}}\n* {{{$date}, {$passed} of {$count} models passed}}",
+        date: day(at),
+        passed: last["passed"] || 0,
+        count: last["tested"] || 0
+      )
+
+  defp day(at),
+    do: at |> String.slice(0, 10) |> Date.from_iso8601!() |> Calendar.strftime("%-d %b")
 
   defp conformance_words,
     do:

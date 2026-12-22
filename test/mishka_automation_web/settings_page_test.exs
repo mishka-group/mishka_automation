@@ -196,6 +196,37 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     end
   end
 
+  test "the note on the conformance test names who did not pass, with a row for each provider",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    passed = %{"outcome" => "passed", "tested" => 1, "passed" => 1}
+    refused = %{"outcome" => "stopped", "tested" => 0, "passed" => 0}
+
+    for {kind, last, day} <- [
+          {"anthropic", passed, "2026-12-21"},
+          {"google", Map.put(refused, "sentence", "The provider refused the key."), "2026-12-22"}
+        ] do
+      %{provider: provider} = model_provider!(kind, [], opts)
+      last = Map.put(last, "ended_at", day <> "T09:00:00.000000Z")
+      Ash.Seed.update!(provider, %{last_test: last}, tenant: ctx.site.id)
+    end
+
+    for who <- [:site_admin, :master] do
+      view = open(conn_of(ctx, who), @path <> "?section=models")
+      note = "[data-testid=settings-model-fact][phx-value-index='0']"
+      assert has_element?(view, note, words("Conformance test: Google did not pass"))
+
+      view |> element(note) |> render_click()
+      settled(view)
+
+      drawer =
+        view |> element("[data-testid=settings-model-fact-drawer]") |> render() |> unmarked()
+
+      assert drawer =~ "21 Dec, 1 of 1 model passed"
+      assert drawer =~ "22 Dec: The provider refused the key."
+    end
+  end
+
   test "Models and providers: the jobs' calls today, the cache and the refusals are the usage rows, in one query, live",
        ctx do
     today = MishkaAutomation.Spend.today(ctx.site.id)
