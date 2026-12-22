@@ -22,7 +22,8 @@ defmodule MishkaAutomation.HubOAuthToken do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [AshAuthentication.Oauth2Server.RefreshTokenResource]
+    extensions: [AshAuthentication.Oauth2Server.RefreshTokenResource],
+    fragments: [MishkaAutomation.Resources.Fragments.HubOAuthLinks]
 
   postgres do
     table "mishka_automation_hub_oauth_tokens"
@@ -106,26 +107,6 @@ defmodule MishkaAutomation.HubOAuthToken do
     attribute :rotated_to_id, :uuid_v7, public?: true
     attribute :rotated_at, :utc_datetime_usec, public?: true
     attribute :revoked_at, :utc_datetime_usec, public?: true
-  end
-
-  relationships do
-    belongs_to :site, MishkaCmsCore.Runtime.Site do
-      domain MishkaCmsCore.Runtime
-      read_action :read_any
-      allow_nil? false
-      public? true
-    end
-
-    belongs_to :user, MishkaCmsCore.Accounts.User do
-      domain MishkaCmsCore.Accounts
-      define_attribute? false
-      public? true
-    end
-
-    belongs_to :client, MishkaAutomation.HubOAuthClient do
-      define_attribute? false
-      public? true
-    end
   end
 
   identities do

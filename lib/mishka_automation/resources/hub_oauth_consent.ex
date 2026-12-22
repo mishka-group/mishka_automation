@@ -15,7 +15,8 @@ defmodule MishkaAutomation.HubOAuthConsent do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    fragments: [MishkaAutomation.Resources.Fragments.HubOAuthLinks]
 
   postgres do
     table "mishka_automation_hub_oauth_consents"
@@ -64,26 +65,6 @@ defmodule MishkaAutomation.HubOAuthConsent do
     attribute :client_id, :uuid_v7, allow_nil?: false, public?: true
     attribute :scope, :string, allow_nil?: false, public?: true
     attribute :granted_at, :utc_datetime_usec, allow_nil?: false, public?: true
-  end
-
-  relationships do
-    belongs_to :site, MishkaCmsCore.Runtime.Site do
-      domain MishkaCmsCore.Runtime
-      read_action :read_any
-      allow_nil? false
-      public? true
-    end
-
-    belongs_to :user, MishkaCmsCore.Accounts.User do
-      domain MishkaCmsCore.Accounts
-      define_attribute? false
-      public? true
-    end
-
-    belongs_to :client, MishkaAutomation.HubOAuthClient do
-      define_attribute? false
-      public? true
-    end
   end
 
   identities do

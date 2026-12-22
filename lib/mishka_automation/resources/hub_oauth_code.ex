@@ -18,7 +18,8 @@ defmodule MishkaAutomation.HubOAuthCode do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [AshAuthentication.Oauth2Server.AuthorizationCodeResource]
+    extensions: [AshAuthentication.Oauth2Server.AuthorizationCodeResource],
+    fragments: [MishkaAutomation.Resources.Fragments.HubOAuthLinks]
 
   postgres do
     table "mishka_automation_hub_oauth_codes"
@@ -85,25 +86,5 @@ defmodule MishkaAutomation.HubOAuthCode do
     attribute :resource_uri, :string, allow_nil?: false, public?: true
     attribute :expires_at, :utc_datetime_usec, allow_nil?: false, public?: true
     attribute :consumed_at, :utc_datetime_usec, public?: true
-  end
-
-  relationships do
-    belongs_to :site, MishkaCmsCore.Runtime.Site do
-      domain MishkaCmsCore.Runtime
-      read_action :read_any
-      allow_nil? false
-      public? true
-    end
-
-    belongs_to :user, MishkaCmsCore.Accounts.User do
-      domain MishkaCmsCore.Accounts
-      define_attribute? false
-      public? true
-    end
-
-    belongs_to :client, MishkaAutomation.HubOAuthClient do
-      define_attribute? false
-      public? true
-    end
   end
 end
