@@ -63,6 +63,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
            StepRun
            |> Ash.Query.filter(run.workflow_id == ^workflow_id and step_id == ^step.id)
            |> Ash.Query.calculate(:asks, :boolean, asks())
+           |> Ash.Query.calculate(:held, :boolean, held())
            |> Ash.Query.sort(inserted_at: :desc)
            |> Ash.Query.offset(offset)
            |> Ash.Query.limit(@page + 1)
@@ -81,6 +82,18 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
         exists(
           MishkaAutomation.Wait,
           run_id == parent(run_id) and step_id == parent(step_id) and kind == :decision and
+            state == :open
+        )
+    )
+  end
+
+  # Whether the step waits for room in a budget, read with the rows.
+  defp held do
+    Ash.Expr.expr(
+      state == :waiting and
+        exists(
+          MishkaAutomation.Wait,
+          run_id == parent(run_id) and step_id == parent(step_id) and purpose == :budget and
             state == :open
         )
     )
@@ -192,6 +205,9 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   defp what(%{state: :running}), do: gettext("Running")
 
   defp what(%{state: :waiting, calculations: %{asks: true}}), do: waits(:human)
+
+  defp what(%{state: :waiting, calculations: %{held: true}}),
+    do: gettext("Waits for room in a budget")
 
   defp what(%{state: :waiting, type: type}) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do

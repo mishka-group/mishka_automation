@@ -109,7 +109,8 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   The lane: each step of `steps/1` with its number, its kind and the kind's icon (the core
   `Stepper` draws it in the stop), its state in the run, the step run it shows (its newest
-  attempt), its attempts and whether it waits for a person (`asks?`).
+  attempt), its attempts and whether it waits for a person (`asks?`) or for room in a budget
+  (`held?`).
   """
   @spec lane(Run.t()) :: [map()]
   def lane(run) do
@@ -136,6 +137,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         attempts: tries,
         pill: answer,
         asks?: state == :wait and asks?(last, run),
+        held?: state == :wait and held?(last, run),
         meta: waited(answer, last, tries) || meta(state, last, run)
       }
     end
@@ -198,14 +200,17 @@ defmodule MishkaAutomationWeb.Run.Page do
   def meta(:skipped, _step_run, _run), do: gettext("condition was false")
   def meta(_state, _step_run, _run), do: nil
 
-  defp waits_for(%{step_id: id}, %{waits: waits}) when is_list(waits) do
-    case Enum.any?(waits, &(&1.purpose == :budget and &1.step_id == id)) do
+  defp waits_for(step_run, run) do
+    case held?(step_run, run) do
       true -> gettext("a budget")
       false -> gettext("its time")
     end
   end
 
-  defp waits_for(_step_run, _run), do: gettext("its time")
+  defp held?(%{step_id: id}, %{waits: waits}) when is_list(waits),
+    do: Enum.any?(waits, &(&1.purpose == :budget and &1.step_id == id))
+
+  defp held?(_step_run, _run), do: false
 
   # A person's step that woke says, under its answer's pill, how long it waited for the answer:
   # from the try that sent the card to the one that woke.

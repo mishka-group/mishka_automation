@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.RunHeldPageTest do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Test.{AI, Held}
   alias MishkaAutomation.Wait
+  alias MishkaAutomationWeb.Builder.{Live, StepLogs}
   alias MishkaAutomationWeb.Run.Page
 
   @root "/admin/dashboard/automation/runs"
@@ -93,6 +94,30 @@ defmodule MishkaAutomationWeb.RunHeldPageTest do
       render(view)
       assert has_element?(view, "[data-panel=finished]")
     end
+  end
+
+  test "its step row, its journal, and the builder's panel and Logs say the budget, not a time",
+       ctx do
+    run = held!(ctx, budget!(ctx.site, cap: 10).id)
+    {:ok, view, _html} = live(ctx.conn, "#{@root}/#{run.id}")
+
+    assert has_element?(view, "[data-testid=run-step-result]", "Waits for room in a budget")
+    refute has_element?(view, "[data-testid=run-step-result]", "Waits for its time")
+    assert has_element?(view, "[data-testid=run-journal-line]", ~r/Held: .*keeps its place/)
+
+    ctx_open = %{id: run.workflow_id, actor: ctx.admin}
+    assert {:ok, %{run: %{waits_for: :budget} = drawn}} = Live.overlay(:opened, %{}, ctx_open)
+    assert unmarked(Live.line(drawn)) =~ ~s(held by a budget at "Draft")
+
+    logs =
+      render_component(StepLogs,
+        id: "logs",
+        step: %{id: "ask"},
+        session: %{resource_id: run.workflow_id},
+        current_user: ctx.admin
+      )
+
+    assert logs =~ "Waits for room in a budget"
   end
 
   test "a provider's cap is named with its Limits, and a person who may read neither hears it in general",

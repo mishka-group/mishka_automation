@@ -24,8 +24,9 @@ defmodule MishkaAutomation.RunEvent do
   write (`MishkaAutomation.Resources.Fragments.RunEventLog`).
 
   A step's line that the journal also tells (`journal_kinds/0`: started, done, failed, tried
-  again, a card sent, a group opened or joined, a line a step asked to write) is written once, with its step run: the step's
-  log and the run's journal both read it.
+  again, a card sent, waiting for its time, another run or room in a budget, a group opened or
+  joined, a line a step asked to write) is written once, with its step run: the step's log and the
+  run's journal both read it.
 
   A run's start and end (`MishkaAutomation.Activity.kinds/0`) are entries of the core's activity log
   too (`MishkaAutomation.Activity`), read newest first through two partial indexes on `at`: one per
@@ -54,6 +55,7 @@ defmodule MishkaAutomation.RunEvent do
     "step_retried",
     "step_failed",
     "step_kept",
+    "step_waiting",
     "wait_opened",
     "gate_opened",
     "gate_closed",

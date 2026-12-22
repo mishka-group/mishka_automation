@@ -1099,6 +1099,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
     do: Page.gate_counts(gate)
 
   defp result(%{state: :waiting}, true, %{asks?: true}), do: gettext("Waits for a person")
+
+  defp result(%{state: :waiting}, true, %{held?: true}),
+    do: gettext("Waits for room in a budget")
+
   defp result(%{state: :waiting}, true, _step), do: gettext("Waits for its time")
 
   # A step that wakes goes on in a step run of its own (ADR 0043), so the one that waited keeps

@@ -272,6 +272,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def line(%{state: :waiting, waits_for: :person, step_name: step} = run),
     do: gettext("{$run} · waits for an answer at \"{$step}\"", run: run_name(run), step: step)
 
+  def line(%{state: :waiting, waits_for: :budget, step_name: step} = run),
+    do: gettext("{$run} · held by a budget at \"{$step}\"", run: run_name(run), step: step)
+
   def line(%{state: :waiting, step_name: step} = run),
     do: gettext("{$run} · waits at \"{$step}\"", run: run_name(run), step: step)
 
@@ -287,15 +290,18 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
   # A waiting run waits for a person when the step it waits at asks one: a step of the `:human`
   # kind, or one whose own card is open (an agent that asks before it uses a tool; one read, only
-  # then). A delay, a retry's pause or a group's join waits for its time.
+  # then), and for a budget when that wait is one. A delay, a retry's pause or a group's join waits
+  # for its time.
   defp waits_for(%{state: :waiting, current_step_id: id} = run, step_runs) do
     waiting =
       step_runs
       |> Enum.filter(&(&1.step_id == id and &1.state == :waiting))
       |> List.last()
 
-    case waiting && (human?(waiting) or asked?(run, id)) do
+    case waiting && (human?(waiting) or open_wait(run, id)) do
       true -> :person
+      %{kind: :decision} -> :person
+      %{purpose: :budget} -> :budget
       _no -> :time
     end
   end
@@ -309,12 +315,17 @@ defmodule MishkaAutomationWeb.Builder.Live do
     end
   end
 
-  defp asked?(run, step_id) do
+  # The step's open card, else its open wait for room in a budget.
+  defp open_wait(run, step_id) do
     MishkaAutomation.Wait
     |> Ash.Query.filter(
-      run_id == ^run.id and step_id == ^step_id and kind == :decision and state == :open
+      run_id == ^run.id and step_id == ^step_id and state == :open and
+        (kind == :decision or purpose == :budget)
     )
-    |> Ash.exists?(tenant: run.site_id, authorize?: false)
+    |> Ash.Query.select([:id, :kind, :purpose])
+    |> Ash.Query.sort(kind: :asc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(tenant: run.site_id, authorize?: false)
   end
 
   defp state(:succeeded), do: :done

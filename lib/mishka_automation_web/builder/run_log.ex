@@ -637,6 +637,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp chip(%{state: :cancelled}), do: gettext("Stopped")
   defp chip(%{state: :skipped}), do: gettext("Skipped: a connection is refused")
   defp chip(%{state: :waiting, waits_for: :person}), do: gettext("Waits for a person")
+  defp chip(%{state: :waiting, waits_for: :budget}), do: gettext("Waits for room in a budget")
   defp chip(%{state: :waiting}), do: gettext("Waits for its time")
   defp chip(%{state: state}) when state in [:held, :queued], do: gettext("Waits its turn")
   defp chip(_run), do: gettext("Running")
