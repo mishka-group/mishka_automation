@@ -248,8 +248,33 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
         end)
 
       assert space(space).failure == why
-      assert log =~ "[Knowledge] A batch of space #{space.id}"
-      assert log =~ why
+      ours = log |> String.split("\n") |> Enum.filter(&(&1 =~ space.id))
+      assert length(ours) == 5, "one line a try"
+      assert Enum.all?(ours, &(&1 =~ "[warning] [Knowledge] A batch of space" and &1 =~ why))
+      refute log =~ "Ash.Error"
+    end
+
+    test "a batch that waits logs nothing, and one that breaks logs its error once", ctx do
+      space = stub_embedder(ctx.site, @concepts)
+      note!(ctx.memory, title: "Refunds", text: "A refund.", actor: ctx.admin)
+      index!(ctx.site)
+
+      KnowledgeStubEmbedder.script([
+        {:snooze, 5},
+        # No column holds this count, so the batch breaks as its row is written.
+        {:ok, %{vectors: [[1.0, 0.0, 0.0]], tokens: Integer.pow(10, 30), cost: nil}}
+      ])
+
+      log = fn ->
+        ExUnit.CaptureLog.capture_log(fn ->
+          embed!(ctx.site, with_scheduled: true, with_recursion: false, with_safety: true)
+        end)
+      end
+
+      refute log.() =~ space.id
+      assert [_before, broke] = String.split(log.(), "[error] [Knowledge] A batch of space ")
+      assert broke =~ space.id
+      assert vectors(space) == []
     end
 
     test "an answer with no tokens counts the pieces' tokens at the model's price", ctx do

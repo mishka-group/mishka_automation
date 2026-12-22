@@ -144,10 +144,12 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     |> Ash.Changeset.after_transaction(fn changeset, result ->
       done(changeset.data)
 
-      with {:ok, space} <- result do
-        next(space, changeset.context[:knowledge_embed])
-        {:ok, space}
+      case result do
+        {:ok, space} -> next(space, changeset.context[:knowledge_embed])
+        {:error, error} -> logged(error, changeset.data)
       end
+
+      result
     end)
   end
 
@@ -337,6 +339,24 @@ defmodule MishkaAutomation.Knowledge.Embedding do
         changeset,
         Ash.Error.Changes.InvalidChanges.exception(fields: [:embedder], message: sentence)
       )
+
+  # The trigger logs nothing itself (`log_errors? false`), since a batch its embedder refused has
+  # its one warning already, and a wait or a space that is retired now is no failure.
+  defp logged(error, space) do
+    expected? =
+      error |> Ash.Error.to_error_class() |> Map.fetch!(:errors) |> Enum.any?(&expected?/1)
+
+    if !expected? do
+      Logger.error(
+        "[Knowledge] A batch of space #{space.id} (site #{space.site_id}) broke: #{Exception.format(:error, error)}"
+      )
+    end
+  end
+
+  defp expected?(%Ash.Error.Changes.InvalidChanges{fields: [:embedder]}), do: true
+  defp expected?(%AshOban.Errors.SnoozeJob{}), do: true
+  defp expected?(%AshOban.Errors.TriggerNoLongerApplies{}), do: true
+  defp expected?(_error), do: false
 
   defp cost(cost) when is_float(cost), do: Decimal.from_float(cost)
   defp cost(cost) when is_integer(cost), do: Decimal.new(cost)
