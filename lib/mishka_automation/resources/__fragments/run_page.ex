@@ -11,8 +11,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
       it was made from and the step it began at;
     * `newer_runs`, the runs of its workflow started after it, counted as `newer_count`, the
       newest of them `newest_id` ("{n} newer runs started since", "Follow the newest run");
-    * `card_ends`, how each card it asked a person at a step ended ("2 steps were approved. One
-      card ended with no answer.");
+    * `card_ends`, how each card it asked a person about a step ended, the level's gate too
+      ("A person approved one step. One card ended with no answer."), and `tool_card_ends`, how the
+      cards of its agents' tools did, which are no steps;
     * `:start_from`, "Run again from this step": a new run of the same workflow with the same
       input and sandbox, whose steps before the failed one are kept, not run again
       (`MishkaAutomation.Resources.Changes.StartFrom`).
@@ -118,11 +119,32 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
     list :card_ends, :waits, :answer_kind do
       public? true
       include_nil? true
-      filter expr(kind == :decision and purpose == :step and state in [:answered, :expired])
+
+      filter expr(
+               kind == :decision and purpose in [:step, :level_gate, :review] and
+                 (is_nil(card_class) or card_class != "tool_review") and
+                 state in [:answered, :expired]
+             )
+
       multitenancy :bypass
       authorize? false
 
-      description "How each card it asked a person at a step ended, in every branch: the answer's kind, nil for one nobody answered in time."
+      description "How each card it asked a person about a step ended, in every branch: the step's own, the level's before it and its Guard's look; the answer's kind, nil for one nobody answered in time."
+    end
+
+    list :tool_card_ends, :waits, :answer_kind do
+      public? true
+      include_nil? true
+
+      filter expr(
+               kind == :decision and card_class == "tool_review" and
+                 state in [:answered, :expired]
+             )
+
+      multitenancy :bypass
+      authorize? false
+
+      description "How each card an agent's tools waited on ended: the answer's kind, nil for one nobody answered in time."
     end
   end
 end

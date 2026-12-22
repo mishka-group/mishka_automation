@@ -65,6 +65,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       :newer_count,
       :newest_id,
       :card_ends,
+      :tool_card_ends,
       :child_count,
       :cost,
       :model_calls,
@@ -370,19 +371,15 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   @doc """
-  What its people did, in the finished sentence: how many of its cards were approved, answered,
-  sent back, rejected and ended with no answer, in every branch (`card_ends`); "A person was
-  asked." when it asked one with none of those, or "Nobody had to be asked."
+  What its people did, in the finished sentence: how many of its steps were approved, answered,
+  sent back, rejected and ended with no answer, in every branch (`card_ends`, the level's gates
+  too), then how often they let its agents use a tool (`tool_card_ends`); "A person was asked."
+  when it asked one with none of those, or "Nobody had to be asked."
   """
   @spec asked_text(Run.t()) :: String.t()
   def asked_text(run) do
-    counts = Enum.frequencies(Map.get(run, :card_ends) || [])
-
     said =
-      for kind <- [:approved, :answered, :changes, :rejected, nil],
-          count = Map.get(counts, kind, 0),
-          count > 0,
-          do: card_end(kind, count)
+      said(ends(run, :card_ends), &card_end/2) ++ said(ends(run, :tool_card_ends), &tool_end/2)
 
     case {said, asked?(run)} do
       {[], true} -> gettext("A person was asked.")
@@ -391,10 +388,35 @@ defmodule MishkaAutomationWeb.Run.Page do
     end
   end
 
+  defp ends(run, name), do: run |> Map.get(name) |> List.wrap() |> Enum.frequencies()
+
+  defp said(counts, sentence) do
+    for kind <- [:approved, :answered, :changes, :rejected, nil],
+        count = Map.get(counts, kind, 0),
+        count > 0,
+        do: sentence.(kind, count)
+  end
+
+  defp tool_end(:approved, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{A person let an agent use its tools once.}}\n* {{A person let an agent use its tools {$count} times.}}",
+        count: count
+      )
+
+  defp tool_end(:rejected, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{A person said no to an agent's tools once.}}\n* {{A person said no to an agent's tools {$count} times.}}",
+        count: count
+      )
+
+  defp tool_end(kind, count), do: card_end(kind, count)
+
   defp card_end(:approved, count),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{One step was approved.}}\n* {{{$count} steps were approved.}}",
+        ".input {$count :number}\n.match $count\none {{A person approved one step.}}\n* {{{$count} steps were approved.}}",
         count: count
       )
 

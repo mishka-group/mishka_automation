@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, Wait}
+  alias MishkaAutomation.{Run, RunEvent, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Hooks.HubOperations
@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
     workflow = workflow!(ctx)
     run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
     drain()
-    %{workflow: workflow, run: reload(ctx, run), people: [ctx.admin, master]}
+    %{workflow: workflow, run: reload(ctx, run), people: [ctx.admin, master], stand_in: stand_in}
   end
 
   defp workflow!(ctx) do
@@ -146,6 +146,54 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
       view = open(user, "#{@runs}/#{ctx.run.id}?step=agent&tab=cost")
       assert text(view, "[data-testid=run-cost-tries]") == "Attempts 1 no retry"
       assert text(view, "[data-testid=run-cost-tools]") =~ "Tool calls 1 "
+    end
+  end
+
+  test "the banner says a tool a person allowed, never as a step they approved", ctx do
+    assert approve!(ctx).state == :succeeded
+
+    for user <- ctx.people do
+      banner = user |> open("#{@runs}/#{ctx.run.id}") |> text("[data-testid=run-finished-text]")
+      assert banner =~ "A person let an agent use its tools once."
+      refute banner =~ "approved"
+    end
+  end
+
+  test "each card the agent waits on has its line in the journal, the level's gate too", ctx do
+    AI.expect_call(ctx.stand_in, {:tool_calls, [{"hub_test-project-read", %{}}]})
+    AI.expect_call(ctx.stand_in, {:tool_calls, [{"hub_test-project-read", %{}}]})
+    AI.expect_call(ctx.stand_in, {:text, "Looked twice."})
+    # The first run's two answers are still queued: it ends with them.
+    assert approve!(ctx).state == :succeeded
+
+    workflow = at_level!(workflow!(ctx), 1)
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    drain()
+
+    ctx = %{ctx | run: run}
+    for _card <- 1..3, do: approve!(ctx)
+    assert reload(ctx, run).state == :succeeded
+
+    waits =
+      Wait
+      |> Ash.Query.filter(run_id == ^run.id)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert Enum.frequencies_by(waits, & &1.purpose) == %{level_gate: 1, step: 2}
+
+    lines =
+      RunEvent
+      |> Ash.Query.filter(run_id == ^run.id and kind == "wait_opened")
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+    assert length(lines) == 3
+
+    for user <- ctx.people do
+      view = open(user, "#{@runs}/#{run.id}?step=agent")
+      banner = text(view, "[data-testid=run-finished-text]")
+      assert banner =~ "A person approved one step."
+      assert banner =~ "A person let an agent use its tools 2 times."
+      assert "Waited, went on below" in texts(view, "[data-testid=run-step-result]")
     end
   end
 
