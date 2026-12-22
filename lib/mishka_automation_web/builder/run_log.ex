@@ -973,9 +973,13 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Builder.{Guard, Live, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Guard, Live, Parts, TriggerPart}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Workflow.Parts, as: WorkflowParts
+
+  @doc "The drawer shows the level to a page that watches too; only Lower it asks who edits."
+  @spec watching?() :: boolean()
+  def watching?, do: true
   alias MishkaAutomationWeb.Workflow.Tabs.Trust
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Live.Admin.Panel
@@ -1036,9 +1040,11 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   @impl true
   def handle_event("lower", _params, socket) do
     new_socket =
-      socket
-      |> assign(:lowering?, true)
-      |> update(:round, &(&1 + 1))
+      Parts.if_editing(socket, socket.assigns.session.token, fn socket ->
+        socket
+        |> assign(:lowering?, true)
+        |> update(:round, &(&1 + 1))
+      end)
 
     {:noreply, new_socket}
   end
@@ -1188,10 +1194,9 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
             current_user={@current_user}
             submit={:external}
             defaults={
-              Map.put(
+              Map.merge(
                 WorkflowParts.lower_defaults(%{id: @session.resource_id, level: @level}),
-                :notify,
-                {__MODULE__, @id}
+                %{token: @session.token, notify: {__MODULE__, @id}}
               )
             }
           />

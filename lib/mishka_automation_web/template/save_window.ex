@@ -246,7 +246,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow.Builder do
         defaults:
           assigns.workflow
           |> SaveWindow.defaults()
-          |> Map.put(:notify, {__MODULE__, assigns.id})
+          |> Map.merge(%{notify: {__MODULE__, assigns.id}, token: assigns.session.token})
       )
 
     ~H"""

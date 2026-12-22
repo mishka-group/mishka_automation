@@ -161,7 +161,9 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
 
   @impl true
   def handle_event("ask_why", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, :rolling, id)}
+    do:
+      {:noreply,
+       Parts.if_editing(socket, socket.assigns.session.token, &assign(&1, :rolling, id))}
 
   def handle_event("not_now", _params, socket), do: {:noreply, assign(socket, :rolling, nil)}
 
@@ -186,7 +188,14 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
           resource={MishkaAutomation.Builder.RollBack}
           current_user={@current_user}
           submit={:external}
-          defaults={%{workflow_id: @ctx.id, version_id: @rolling, notify: {__MODULE__, @id}}}
+          defaults={
+            %{
+              token: @session.token,
+              workflow_id: @ctx.id,
+              version_id: @rolling,
+              notify: {__MODULE__, @id}
+            }
+          }
         />
         <div class="flex justify-end gap-2">
           <button

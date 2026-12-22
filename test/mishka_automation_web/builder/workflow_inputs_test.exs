@@ -108,7 +108,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowInputsTest do
     })
 
     assert names(workflow) == ["order_id"]
-    assert session(workflow).last_entry.label == MishkaAutomation.Builder.Typed.label()
+    assert session(workflow).last_entry.label == MishkaAutomation.Builder.Typed.inputs_label()
 
     add(view)
 

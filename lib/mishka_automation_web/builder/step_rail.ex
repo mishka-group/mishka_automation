@@ -84,6 +84,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   @impl true
   def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
   def update(%{open_chip: chip}, socket), do: {:ok, chosen(socket, chip)}
+  def update(%{reopen: true}, socket), do: {:ok, reopened(socket)}
 
   def update(assigns, socket) do
     new_socket =
@@ -92,9 +93,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       |> assign(:step, selected(assigns.session))
       |> keep_defaults()
       |> known_chip()
+      |> Parts.close_when_watching(form: nil, removing?: false)
 
     {:ok, new_socket}
   end
+
+  # A form whose change was refused opens again on what is saved.
+  defp reopened(%{assigns: %{kept: %{round: round}}} = socket),
+    do: socket |> assign(:kept, nil) |> keep_defaults(round + 1)
+
+  defp reopened(socket), do: socket
 
   # A chip the step's type does not have, open for the step before, gives way to its Setup.
   defp known_chip(%{assigns: %{step: %{type: type} = step, chip: chip}} = socket) do
@@ -168,7 +176,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       looked: Snapshot.looked(session),
       site_id: (session.meta || %{})[:site_id] || session.site_id,
       workflow_id: session.resource_id,
-      subject: step.id
+      subject: step.id,
+      opened: Typed.opening(),
+      reopens: {__MODULE__, socket.assigns.id}
     }
 
     assign(socket, :kept, %{
@@ -471,12 +481,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     do: {:noreply, socket |> chosen(chip) |> assign(:removing?, false)}
 
   def handle_event("open", %{"form" => form}, socket) when form in ["move_step", "value_pick"],
-    do: {:noreply, assign(socket, :form, String.to_existing_atom(form))}
+    do: {:noreply, if_editing(socket, &assign(&1, :form, String.to_existing_atom(form)))}
 
   def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
   def handle_event("ask_remove", _params, socket),
-    do: {:noreply, assign(socket, :removing?, true)}
+    do: {:noreply, if_editing(socket, &assign(&1, :removing?, true))}
 
   def handle_event("keep", _params, socket), do: {:noreply, assign(socket, :removing?, false)}
 
@@ -487,7 +497,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     new_socket =
       case TriggerPart.meeting(session.document, step.id) do
         [] -> remove_start(socket)
-        lines -> assign(socket, :form, {:remove_start, lines})
+        lines -> if_editing(socket, &assign(&1, :form, {:remove_start, lines}))
       end
 
     {:noreply, new_socket}
@@ -511,6 +521,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
     {:noreply, assign(new_socket, :removing?, false)}
   end
+
+  defp if_editing(%{assigns: %{session: session}} = socket, change),
+    do: Parts.if_editing(socket, session.token, change)
 
   defp removed_words(%{emptied: nil}, step),
     do: gettext("\"{$step}\" was removed from the draft.", step: step.label)
@@ -668,6 +681,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         >
           {gettext("A person starts it by hand, or another workflow does. It has nothing to set up.")}
         </p>
+        <Parts.base
+          :if={@kept.setup.settings_module}
+          form={again("trigger-setup-#{@trigger["type"]}", @kept.round)}
+          defaults={@kept.setup}
+          mark={@kept.mark}
+        />
         <.live_component
           :if={@kept.setup.settings_module}
           module={MishkaGervaz.Form.Web.Live}
@@ -684,6 +703,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         class="border-t border-(--pb-divider) px-4 py-3"
         data-testid="trigger-run-limit"
       >
+        <Parts.base
+          form={again("trigger-run-limit", @kept.round)}
+          defaults={@kept.run_limit}
+          mark={@kept.mark}
+        />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={again("trigger-run-limit", @kept.round)}
@@ -839,7 +863,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         chip={@chip}
         step={@step}
         session={@session}
-        kept={Map.take(@kept, [:setup, :round])}
+        kept={Map.take(@kept, [:setup, :round, :mark])}
         info={@info}
         level={@level}
         uses={@uses}
@@ -879,6 +903,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         >
           {gettext("This step has nothing to set up.")}
         </p>
+        <Parts.base
+          :if={@kept.setup.settings_module}
+          form={form_id("step-setup", @step.id, @kept.setup.looked, @kept.round)}
+          defaults={@kept.setup}
+          mark={@kept.mark}
+        />
         <.live_component
           :if={@kept.setup.settings_module}
           module={MishkaGervaz.Form.Web.Live}
@@ -913,6 +943,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
       <div :if={@chip == "guard"} class="px-4 py-3" data-testid="step-guard">
         <Guard.level_box level={@level} info={@info} step={@step.data} />
+        <Parts.base
+          form={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}
+          defaults={@kept.guard}
+          mark={@kept.mark}
+        />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}
@@ -925,6 +960,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
       <div :if={@chip == "sandbox"} class="px-4 py-3" data-testid="step-sandbox">
         <MishkaAutomationWeb.Builder.Parts.sandbox_lines lines={@ready} />
+        <Parts.base
+          form={form_id("step-sandbox", @step.id, @kept.sandbox.looked, @kept.round)}
+          defaults={@kept.sandbox}
+          mark={@kept.mark}
+        />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={form_id("step-sandbox", @step.id, @kept.sandbox.looked, @kept.round)}

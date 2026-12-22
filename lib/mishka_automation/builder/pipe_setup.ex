@@ -338,16 +338,25 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   anything; otherwise answers the kind's sentence under its field.
   """
   @spec changed(map(), map()) :: map() | {map(), map()}
-  def changed(params, %{defaults: %{token: token, subject: id} = defaults} = state) do
+  def changed(params, %{defaults: %{token: _token, subject: _id} = defaults} = state) do
     values = Map.get(params, "form", params)
 
-    case picked_colour(values, defaults) do
-      nil -> kind_changed(params, values, state)
-      tone -> recoloured(params, tone, token, id, defaults)
+    case {Typed.writable(params, state), picked_colour(values, defaults)} do
+      {{:ok, graph}, nil} -> kind_changed(params, values, graph, state)
+      {{:ok, graph}, tone} -> recoloured(params, tone, graph, defaults)
+      {{:error, sentence}, _colour} -> Typed.refused(params, sentence, state)
+      {:gone, _colour} -> params
     end
   end
 
   def changed(params, _state), do: params
+
+  @doc "What this form shows of the pipe `id`, whose mark says whether it changed elsewhere."
+  @spec shown(map(), String.t()) :: map()
+  def shown(document, id),
+    do:
+      (Document.pipe_of(document, id) || %{})
+      |> Map.take(~w(kind on max_visits at_cap keep_rounds script language label))
 
   # A colour picked in the row or typed as `#rrggbb` that is not the pipe's: a change of colour
   # alone, one undo step (`MishkaAutomationWeb.Builder.Document.recolour/4`).
@@ -366,42 +375,37 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     end
   end
 
-  defp recoloured(params, tone, token, id, defaults) do
-    with false <- Typed.locked?(token),
-         {:ok, %Graph{} = graph} <- document(token),
-         {:ops, ops, words} <- Document.recolour(graph, id, tone) do
-      made(graph, ops, words, token, defaults)
-      params
-    else
-      {:error, message} when is_binary(message) -> {params, %{custom_colour: [message]}}
-      _closed -> params
+  defp recoloured(params, tone, graph, %{subject: id} = defaults) do
+    case Document.recolour(graph, id, tone) do
+      {:ops, ops, words} ->
+        made(graph, ops, words, defaults)
+        params
+
+      {:error, message} when is_binary(message) ->
+        {params, %{custom_colour: [message]}}
+
+      _closed ->
+        params
     end
   end
 
-  defp kind_changed(params, values, %{defaults: %{token: token, subject: id} = defaults} = state) do
+  defp kind_changed(params, values, graph, %{defaults: %{subject: id} = defaults} = state) do
     key = values["kind"] || defaults[:kind] || "always"
 
-    with false <- Typed.locked?(token),
-         {:ok, %Graph{} = graph} <- document(token),
-         %{} = pipe <- Document.pipe_of(graph, id),
+    with %{} = pipe <- Document.pipe_of(graph, id),
          extra = %{actor: defaults[:actor], workflow_id: defaults[:workflow_id]},
          {:ops, ops, words} <-
            Document.convert(graph, id, key, kind_params(values, key, pipe, state), extra) do
+      {words, field} = said_as(typed_field(values, key, pipe), words, graph, pipe, state)
+
       graph
-      |> made(ops, words, token, Map.put(defaults, :field, typed_field(values, key, pipe)))
+      |> made(ops, words, Map.put(defaults, :field, field))
       |> Document.kind_changed(pipe["kind"], key, extra)
 
       params
     else
       {:error, message} when is_binary(message) -> {params, %{refused(values, key) => [message]}}
       _closed -> params
-    end
-  end
-
-  defp document(token) do
-    case DocumentSession.fetch(token) do
-      {:ok, %{document: graph}} -> {:ok, graph}
-      _closed -> :closed
     end
   end
 
@@ -431,23 +435,25 @@ defmodule MishkaAutomation.Builder.PipeSetup do
 
   defp with_settings(params, _typed, _state), do: params
 
-  defp made(graph, ops, words, token, defaults) do
+  defp made(graph, ops, words, %{token: token} = defaults) do
     case Enum.all?(ops, &same?(graph, &1)) do
       true ->
         :same
 
       false ->
-        DocumentSession.apply_ops(token, ops, words,
-          actor: defaults[:actor],
-          params: %{"id" => defaults[:workflow_id]},
-          field: defaults[:field]
+        DocumentSession.apply_ops(
+          token,
+          ops,
+          words,
+          Typed.opts(graph, defaults, defaults[:field])
         )
     end
   end
 
   # The one field typed in this change when the kind stays, so typing a name, the rounds or a Lua
   # loop's expression is one History row (`field:` of `MishkaCmsBuilder.DocumentSession.apply_ops/4`);
-  # a new kind, or two at once, is a change of its own.
+  # another field, or two at once, is a change of its own (`:own`), and so is a new kind (`nil`),
+  # which draws the pipe's forms again.
   defp typed_field(values, key, %{"kind" => key} = pipe) do
     typed =
       Enum.filter(
@@ -464,11 +470,29 @@ defmodule MishkaAutomation.Builder.PipeSetup do
 
     case typed do
       [{field, true}] -> field
-      _none_or_more -> nil
+      _none_or_more -> :own
     end
   end
 
   defp typed_field(_values, _key, _pipe), do: nil
+
+  defp said_as(nil, words, _graph, _pipe, _state), do: {words, nil}
+  defp said_as(:own, words, _graph, _pipe, _state), do: {words, Typed.field(nil)}
+
+  defp said_as(field, _words, graph, %{"to" => to}, state) do
+    group =
+      case Graph.get(graph, to) do
+        %{label: label} when is_binary(label) -> label
+        _gone -> to
+      end
+
+    part =
+      MishkaCmsCore.Localized.plain("default", gettext_noop("the pipe to \"{$group}\""),
+        group: group
+      )
+
+    {Typed.label(state, field, part), Typed.field(field)}
+  end
 
   defp typed?(values, pipe, field),
     do: Map.has_key?(values, field) and filled(values[field]) != filled(pipe[field])

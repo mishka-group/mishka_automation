@@ -220,6 +220,7 @@ defmodule MishkaAutomation.SavedTemplate do
       end
 
       hooks do
+        before_save &MishkaAutomation.Builder.Edits.held/2
         after_save &MishkaAutomationWeb.Template.SaveWindow.saved/2
       end
 

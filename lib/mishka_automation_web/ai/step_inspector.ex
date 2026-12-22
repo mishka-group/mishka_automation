@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, SkillsSetup, ToolsSetup}
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomationWeb.Builder.StepRail
+  alias MishkaAutomationWeb.Builder.{Parts, StepRail}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Messages
@@ -171,6 +171,12 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
           {gettext("Try again")}
         </button>
       </p>
+      <Parts.base
+        :if={is_map(@offers)}
+        form={form_id("step-setup", assigns)}
+        defaults={@kept.setup}
+        mark={@kept.mark}
+      />
       <.live_component
         :if={is_map(@offers)}
         module={MishkaGervaz.Form.Web.Live}
@@ -202,6 +208,12 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       >
         {gettext("This step asks a model once. It calls no tools. An Agent step does.")}
       </p>
+      <Parts.base
+        :if={@agent?}
+        form={form_id("step-tools", assigns)}
+        defaults={@kept.setup}
+        mark={@kept.mark}
+      />
       <.live_component
         :if={@agent?}
         module={MishkaGervaz.Form.Web.Live}
@@ -221,6 +233,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   defp skills(assigns) do
     ~H"""
     <div data-testid="ai-step-skills" class="flex flex-col gap-2">
+      <Parts.base form={form_id("step-skills", assigns)} defaults={@kept.setup} mark={@kept.mark} />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={form_id("step-skills", assigns)}

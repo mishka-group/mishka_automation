@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Builder.StepInspector do
 
     * `chip`: the key of the open chip; it draws nothing for one it does not own;
     * `step` and `session`: the step of the open document and the editor's session;
-    * `kept`: `%{setup: defaults, round: n}`, what a typed form opens with
+    * `kept`: `%{setup: defaults, round: n, mark: mark}`, what a typed form opens with
       (`MishkaAutomation.Builder.Typed.setup_defaults/2` with the session's token, the person and the
       site) and how often the step was changed outside its forms, for
       `MishkaAutomationWeb.Builder.StepRail.form_id/4`;

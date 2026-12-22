@@ -246,11 +246,13 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       heard = &%Phoenix.Socket.Broadcast{event: "updated", payload: %{data: &1}}
       ctx = Map.put(ctx, :token, nil)
 
-      assert :ignore = Document.overlay(heard.(workflow), %{run: nil}, ctx)
-      refute_received :kind_restage
+      assert {:ok, %{name: "Wait", run: nil} = opened} =
+               Document.overlay(heard.(workflow), %{run: nil}, ctx)
 
-      assert {:ok, %{archived?: true} = overlay} =
-               Document.overlay(heard.(archived), %{run: nil}, ctx)
+      refute_received :kind_restage
+      assert :ignore = Document.overlay(heard.(workflow), opened, ctx)
+
+      assert {:ok, %{archived?: true} = overlay} = Document.overlay(heard.(archived), opened, ctx)
 
       assert_received :kind_restage
       assert :ignore = Document.overlay(heard.(archived), overlay, ctx)
@@ -308,14 +310,17 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert {:error, "That draft is gone."} =
                DraftsTab.save(%{name: "Theirs", replace: theirs, document: changed, ctx: ctx})
 
-      socket = %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, ctx: ctx}}
+      socket = %Phoenix.LiveView.Socket{
+        assigns: %{__changed__: %{}, ctx: ctx, session: %{token: "none"}}
+      }
+
       assert {:noreply, _socket} = DraftsTab.handle_event("fork", %{"id" => theirs}, socket)
       assert_receive {:kind_flash, :error, "That draft is gone."}
 
       assert {:error, "That draft is gone."} = Snapshot.snapshot({:draft, theirs}, ctx)
 
       url_state = DraftsTab.url_state(setup.workflow.id)
-      assert url_state.path_params == %{workflow_id: setup.workflow.id}
+      assert url_state.path_params == %{workflow_id: setup.workflow.id, session: nil}
 
       named =
         Ash.get!(MishkaAutomation.WorkflowDraft, theirs,

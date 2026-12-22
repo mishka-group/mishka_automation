@@ -130,14 +130,27 @@ defmodule MishkaAutomation.Builder.PipeRule do
   a `loop` pipe stays a loop, the condition what sends the run round again (empty: always).
   """
   @spec changed(map(), map()) :: map() | {map(), map()}
-  def changed(params, %{defaults: %{token: token, subject: id} = defaults}) do
+  def changed(params, %{defaults: %{token: _token, subject: _id}} = state) do
+    case Typed.writable(params, state) do
+      {:ok, graph} -> ruled(params, graph, state)
+      {:error, sentence} -> Typed.refused(params, sentence, state)
+      :gone -> params
+    end
+  end
+
+  def changed(params, _state), do: params
+
+  @doc "What this form shows of the pipe `id`, whose mark says whether it changed elsewhere."
+  @spec shown(map(), String.t()) :: map()
+  def shown(document, id),
+    do: (Document.pipe_of(document, id) || %{}) |> Map.take(["condition"])
+
+  defp ruled(params, graph, %{defaults: %{subject: id} = defaults}) do
     text = get_in(params, ["form", "rule"]) || params["rule"] || ""
 
-    with false <- Typed.locked?(token),
-         {:ok, %Graph{} = graph} <- document(token),
-         %Graph.Edge{} = edge <- Graph.get(graph, id),
+    with %Graph.Edge{} = edge <- Graph.get(graph, id),
          {:ok, condition} <- read(text, step_ids(graph)) do
-      case save(graph, edge, condition, token, defaults) do
+      case save(graph, edge, condition, defaults) do
         {:error, message} when is_binary(message) -> {params, %{rule: [message]}}
         _saved -> params
       end
@@ -147,18 +160,9 @@ defmodule MishkaAutomation.Builder.PipeRule do
     end
   end
 
-  def changed(params, _state), do: params
-
-  defp document(token) do
-    case DocumentSession.fetch(token) do
-      {:ok, %{document: graph}} -> {:ok, graph}
-      _closed -> :closed
-    end
-  end
-
   defp step_ids(graph), do: Enum.map(graph.nodes, & &1.id)
 
-  defp save(graph, edge, condition, token, defaults) do
+  defp save(graph, edge, condition, %{token: token} = defaults) do
     kind = kept_kind((edge.data || %{})["kind"], condition)
     extra = %{actor: defaults[:actor], workflow_id: defaults[:workflow_id]}
 
@@ -166,10 +170,10 @@ defmodule MishkaAutomation.Builder.PipeRule do
          {:ops, ops, _words} <-
            Document.convert(graph, edge.id, kind, %{"condition" => condition}, extra) do
       token
-      |> DocumentSession.apply_ops(ops, gettext("Changed the pipe's condition"),
-        actor: defaults[:actor],
-        params: %{"id" => defaults[:workflow_id]},
-        field: "condition"
+      |> DocumentSession.apply_ops(
+        ops,
+        gettext("Changed the pipe's condition"),
+        Typed.opts(graph, defaults, Typed.field("condition"))
       )
       |> Document.kind_changed((edge.data || %{})["kind"] || "always", kind, extra)
     end

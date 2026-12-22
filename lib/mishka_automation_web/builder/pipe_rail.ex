@@ -40,6 +40,20 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   alias MishkaCmsCore.Builder.Kind.Info
 
   @impl true
+  def update(%{reopen: true}, %{assigns: %{pipe: %{}, rule: rule, kept: kept}} = socket) do
+    %{pipe: %{id: id}, session: %{document: document}} = socket.assigns
+
+    new_socket =
+      socket
+      |> assign(:kept, kept(id, PipeSetup.shown(document, id), kept.round + 1))
+      |> keep_rule(rule.round + 1)
+      |> setup()
+
+    {:ok, new_socket}
+  end
+
+  def update(%{reopen: true}, socket), do: {:ok, socket}
+
   def update(assigns, socket) do
     graph = assigns.session.document
 
@@ -65,10 +79,25 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   defp chosen(_session), do: nil
 
+  # The When line starts over on the condition when it changed from anywhere but its own typing
+  # (`Typed.edited/3`). It keeps its id, which a menu press focuses (`PipeRule.field_id/1`).
   defp keep_rule(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :rule, nil)
-  defp keep_rule(%{assigns: %{pipe: %{id: id}, rule: %{subject: id}}} = socket), do: socket
 
-  defp keep_rule(%{assigns: %{pipe: pipe, session: session} = assigns} = socket) do
+  defp keep_rule(
+         %{assigns: %{pipe: %{id: id}, rule: %{subject: id} = rule, session: session}} = socket
+       ) do
+    shown = PipeRule.shown(session.document, id)
+
+    case Typed.edited(session, rule.mark, shown) do
+      :same -> socket
+      :typed -> assign(socket, :rule, %{rule | mark: Typed.mark(shown)})
+      :moved -> socket |> keep_rule(rule.round) |> start_over()
+    end
+  end
+
+  defp keep_rule(socket), do: keep_rule(socket, 0)
+
+  defp keep_rule(%{assigns: %{pipe: pipe, session: session} = assigns} = socket, round) do
     assign(socket, :rule, %{
       token: session.token,
       actor: assigns[:current_user],
@@ -76,36 +105,45 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       subject: pipe.id,
       rule: PipeRule.text(pipe.condition),
       loop?: pipe.kind == "loop",
-      starts: Document.start_names(session.document)
+      starts: Document.start_names(session.document),
+      mark: Typed.mark(PipeRule.shown(session.document, pipe.id)),
+      round: round,
+      opened: Typed.opening(),
+      reopens: {__MODULE__, assigns.id}
     })
   end
 
+  defp start_over(%{assigns: %{rule: rule}} = socket) do
+    send_update(MishkaGervaz.Form.Web.Live, id: rule_id(rule), reset: true, defaults: rule)
+    socket
+  end
+
+  # A change of it that was refused opens it under a new id, so the box a person is still in shows
+  # what is saved.
+  defp rule_id(%{subject: id, round: 0}), do: "pipe-rule-#{id}"
+  defp rule_id(%{subject: id, round: round}), do: "pipe-rule-#{id}-r#{round}"
+
   # How many times what the kind's form shows changed outside it (`round`), against the mark of
-  # what it showed (`Typed.edited/4`); its own typing, saved as "Changed the pipe", keeps it.
+  # what it showed (`Typed.edited/3`); its own typing keeps it.
   defp keep_round(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :kept, nil)
 
   defp keep_round(
          %{assigns: %{pipe: %{id: id}, kept: %{subject: id} = kept, session: session}} = socket
        ) do
-    shown = shown(session.document, id)
+    shown = PipeSetup.shown(session.document, id)
 
-    case Typed.edited(session, kept.mark, shown, Document.pipe_changed()) do
+    case Typed.edited(session, kept.mark, shown) do
       :same -> socket
       :typed -> assign(socket, :kept, %{kept | mark: Typed.mark(shown)})
-      :moved -> assign(socket, :kept, %{kept | mark: Typed.mark(shown), round: kept.round + 1})
+      :moved -> assign(socket, :kept, kept(id, shown, kept.round + 1))
     end
   end
 
-  defp keep_round(%{assigns: %{pipe: pipe, session: session}} = socket) do
-    mark = Typed.mark(shown(session.document, pipe.id))
-    assign(socket, :kept, %{subject: pipe.id, mark: mark, round: 0})
-  end
+  defp keep_round(%{assigns: %{pipe: pipe, session: session}} = socket),
+    do: assign(socket, :kept, kept(pipe.id, PipeSetup.shown(session.document, pipe.id), 0))
 
-  defp shown(graph, id),
-    do:
-      graph
-      |> Document.pipe_of(id)
-      |> Map.take(~w(kind on max_visits at_cap keep_rounds script language label))
+  defp kept(id, shown, round),
+    do: %{subject: id, mark: Typed.mark(shown), round: round, opened: Typed.opening()}
 
   # The kind's form: its values and choices, and the id it is drawn under, which follows what the
   # pipe is (not its name) and `round`, so a change from elsewhere draws it again.
@@ -129,6 +167,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       actor: assigns[:current_user],
       workflow_id: session.resource_id,
       subject: pipe.id,
+      opened: assigns.kept.opened,
+      reopens: {__MODULE__, assigns.id},
       kind: stored["kind"],
       on: stored["on"],
       max_visits: stored["max_visits"],
@@ -287,6 +327,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       </div>
 
       <div class="px-4 py-3" data-testid="pipe-setup" data-kind={@setup.kind}>
+        <Parts.base form={@setup.id} defaults={@setup.defaults} mark={@kept.mark} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@setup.id}
@@ -310,9 +351,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         class="border-t border-(--pb-divider) px-4 py-3"
         data-testid="pipe-rule"
       >
+        <Parts.base form={rule_id(@rule)} defaults={@rule} mark={@rule.mark} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
-          id={"pipe-rule-#{@pipe.id}"}
+          id={rule_id(@rule)}
           resource={PipeRule}
           current_user={@current_user}
           submit={:external}

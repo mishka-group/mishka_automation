@@ -24,9 +24,10 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.{Scope, WorkflowDraft}
-  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Builder.{Document, Parts}
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Live.Admin.UrlNames
   alias Phoenix.LiveView.JS
@@ -96,7 +97,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
     new_socket =
       socket
       |> assign(assigns)
-      |> assign_new(:url_state, fn -> url_state(assigns.ctx.id) end)
+      |> assign_new(:url_state, fn -> url_state(assigns.ctx.id, assigns.session.token) end)
 
     {:ok, new_socket}
   end
@@ -104,15 +105,21 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   @doc """
   The drafts table's url state for the workflow `id`: its address is the builder's, so its
   `path_params` carry the open workflow's `:workflow_id`, which `scoped/2` and `deletable/2` hold
-  the table to.
+  the table to, and `:session`, the token of the editor's session, by which `deletable/2` knows a
+  page that only watches.
   """
-  @spec url_state(String.t()) :: map()
-  def url_state(id) do
-    UrlNames.decode(%{}, Routes.builder_path(id), WorkflowDraft, @names)
+  @spec url_state(String.t(), String.t() | nil) :: map()
+  def url_state(id, token \\ nil) do
+    %{}
+    |> UrlNames.decode(Routes.builder_path(id), WorkflowDraft, @names)
+    |> Map.update!(:path_params, &Map.put(&1, :session, token))
   end
 
   @impl true
-  def handle_event("fork", %{"id" => id}, socket) do
+  def handle_event("fork", %{"id" => id}, %{assigns: %{session: session}} = socket),
+    do: {:noreply, Parts.if_editing(socket, session.token, &fork(&1, id))}
+
+  defp fork(socket, id) do
     %{ctx: %{actor: actor, id: workflow_id}} = socket.assigns
 
     outcome =
@@ -137,7 +144,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
         KindHost.flash(:error, MishkaGervaz.Errors.extract_error_message(error, WorkflowDraft))
     end
 
-    {:noreply, socket}
+    socket
   end
 
   @impl true
@@ -182,13 +189,21 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
   @doc """
   The drafts table's `before_delete`: only a draft of the open workflow is deleted. Any other id,
   of another workflow of the same site too, answers "That draft is gone." and nothing is deleted.
+  Nor is one deleted on a page that may not change the draft, which says why.
   """
   @spec deletable(struct() | nil, map()) :: :ok | {:halt, {:error, String.t()}}
-  def deletable(%WorkflowDraft{workflow_id: id}, %{path_params: %{workflow_id: id}}), do: :ok
+  def deletable(%WorkflowDraft{workflow_id: id}, %{path_params: %{workflow_id: id} = params}) do
+    case params[:session] && DocumentSession.locked(params.session) do
+      nil -> :ok
+      sentence -> kept(sentence)
+    end
+  end
 
-  def deletable(_draft, _state) do
-    KindHost.flash(:error, gone())
-    {:halt, {:error, gone()}}
+  def deletable(_draft, _state), do: kept(gone())
+
+  defp kept(sentence) do
+    KindHost.flash(:error, sentence)
+    {:halt, {:error, sentence}}
   end
 
   @doc "A draft's row: its name, then who wrote it last and when."

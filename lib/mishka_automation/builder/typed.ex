@@ -28,7 +28,12 @@ defmodule MishkaAutomation.Builder.Typed do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
-  alias MishkaAutomation.Plugins
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.{Plugins, Shapes}
+
+  @typed "typed:"
 
   @unused_rules %{
     "in_order" =>
@@ -36,8 +41,15 @@ defmodule MishkaAutomation.Builder.Typed do
     "together" => ~w(items times max_items)
   }
 
-  alias MishkaAutomation.Builder.{SetupForm, WorkflowInputs, WorkflowKnowledge}
-  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaAutomation.Builder.{
+    PipeRule,
+    PipeSetup,
+    SetupForm,
+    WorkflowInputs,
+    WorkflowKnowledge
+  }
+
+  alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
   alias MishkaGervaz.Form.Types.Field.KeyMap
@@ -46,42 +58,137 @@ defmodule MishkaAutomation.Builder.Typed do
   The forms' `on_validate` hook: the ops the typed values ask for, made in the session. Returns the
   params unchanged, so gervaz still checks what was typed. A form opened on a snapshot the
   builder only shows (`defaults`, `looked`, `MishkaAutomationWeb.Builder.Snapshot.looked/1`)
-  makes nothing: the draft is not what is on the canvas then. Nor does a form on a page that may
-  not change the draft (`locked?/1`): it only watches, looks at a version or runs a preview. A
-  change the session refuses (the kind's `check/3`, such as Lua typed by a person without the
-  script permission) is said as an error toast on the builder page, in the refusal's sentence.
+  makes nothing: the draft is not what is on the canvas then. A form that may not write
+  (`writable/2`) makes nothing either, says why and opens again on what is saved. A change the
+  session refuses (the kind's `check/3`, such as Lua typed by a person without the script
+  permission) is said as an error toast on the builder page, in the refusal's sentence.
   """
   @spec changed(map(), map()) :: map()
   def changed(params, %{defaults: %{looked: looked}}) when is_binary(looked), do: params
 
-  def changed(params, %{defaults: %{token: token, subject: subject} = defaults} = state) do
+  def changed(params, %{defaults: %{token: _token, subject: _subject}} = state) do
     params = with_op(params, state)
 
-    case locked?(token) do
-      true -> params
-      false -> made(params, token, subject, defaults, state)
+    case writable(params, state) do
+      {:ok, document} -> made(params, document, state)
+      :gone -> params
+      {:error, sentence} -> refused(params, sentence, state)
     end
   end
 
   def changed(params, _state), do: params
 
   @doc """
-  Whether the builder page this form is drawn on may not change the draft now
-  (`MishkaCmsBuilder.DocumentSession.locked/2`, which the page keeps): its forms then make nothing.
-  """
-  @spec locked?(String.t()) :: boolean()
-  def locked?(token), do: DocumentSession.locked(token) != nil
+  Whether what was typed in the form `state` may be written: `{:ok, document}`, the draft it is
+  written on; `:gone` for a session closed; or the sentence to say instead. It may not when:
 
-  defp made(params, token, subject, defaults, state) do
+    * the page only watches, looks at a version or runs a preview
+      (`MishkaCmsBuilder.DocumentSession.locked/2`);
+    * the part was changed since the form was opened, in another page, by another person or by an
+      agent: a form that comes back after a dropped connection sends what it held before it. The
+      form says what it holds in the hidden `_base` of
+      `MishkaAutomationWeb.Builder.Parts.base/1`; a form that sends none is not weighed.
+  """
+  @spec writable(map(), map()) :: {:ok, map()} | :gone | {:error, String.t()}
+  def writable(params, %{defaults: %{token: token} = defaults} = state) do
+    with nil <- DocumentSession.locked(token),
+         {:ok, %{document: document} = session} <- DocumentSession.fetch(token) do
+      case stale?(params["_base"], session, shown_part(state, document), defaults) do
+        true -> {:error, stale()}
+        false -> {:ok, document}
+      end
+    else
+      :error -> :gone
+      sentence -> {:error, sentence}
+    end
+  end
+
+  # What a form holds is what is saved, or what it typed itself a moment ago: the browser may send
+  # the next letter before it hears that the last one was kept.
+  defp stale?(base, session, data, defaults) when is_binary(base) do
+    own = to_string(defaults[:opened])
+
+    case {String.split(base, ":", parts: 2), to_string(mark(data))} do
+      {[_opened, mark], mark} -> false
+      {[^own, _mark], _now} -> not typed?(Map.get(session, :last_entry))
+      _older -> true
+    end
+  end
+
+  defp stale?(_unsent, _session, _data, _defaults), do: false
+
+  defp stale do
+    gettext(
+      "This part was changed in another place after you opened it. Your last change was not saved, and the form now shows what is saved."
+    )
+  end
+
+  @doc """
+  The value of a form's hidden `_base`: which opening of the form it is (`opened`, `opening/0`) and
+  the `mark/1` of what it shows.
+  """
+  @spec base(map(), non_neg_integer()) :: String.t()
+  def base(defaults, mark), do: "#{defaults[:opened]}:#{mark}"
+
+  @doc "A new name for one opening of a form, which its rail puts in the `defaults` as `opened`."
+  @spec opening() :: String.t()
+  def opening, do: Ash.UUID.generate()
+
+  @doc """
+  Says `sentence` on the builder page and asks the form's rail (`reopens` in `defaults`, the
+  component's module and id) to open the form again on what is saved. Hands `params` back.
+  """
+  @spec refused(map(), String.t(), map()) :: map()
+  def refused(params, sentence, %{defaults: defaults}) do
+    KindHost.flash(:error, sentence)
+
+    with {module, id} <- defaults[:reopens],
+         do: Phoenix.LiveView.send_update(module, id: id, reopen: true)
+
+    params
+  end
+
+  @doc """
+  The options `MishkaCmsBuilder.DocumentSession.apply_ops/4` makes a typed change with, over the
+  `document` it was worked out on: a draft that changed in between refuses it.
+  """
+  @spec opts(map(), map(), String.t() | nil) :: keyword()
+  def opts(document, defaults, field) do
+    [
+      actor: defaults[:actor],
+      params: %{"id" => defaults[:workflow_id]},
+      field: field,
+      check: fn _next, before -> if before == document, do: :ok, else: {:error, stale()} end
+    ]
+  end
+
+  # The part of the draft a form shows, whose `mark/1` its rail keeps.
+  defp shown_part(%{static: %{resource: WorkflowInputs}}, document),
+    do: WorkflowInputs.of(document)
+
+  defp shown_part(%{static: %{resource: WorkflowKnowledge}}, document),
+    do: WorkflowKnowledge.of(document)
+
+  defp shown_part(%{static: %{resource: PipeSetup}, defaults: %{subject: id}}, document),
+    do: PipeSetup.shown(document, id)
+
+  defp shown_part(%{static: %{resource: PipeRule}, defaults: %{subject: id}}, document),
+    do: PipeRule.shown(document, id)
+
+  defp shown_part(%{defaults: %{subject: id}}, document) do
+    case Graph.get(document, id) do
+      %{data: data} -> data
+      nil -> nil
+    end
+  end
+
+  defp made(params, document, %{defaults: %{token: token, subject: subject} = defaults} = state) do
     values = params |> Map.get("form", params) |> with_picks(state)
     ops = ops(state.static.resource, subject, values, defaults)
 
     if ops != [] do
-      outcome =
-        DocumentSession.apply_ops(token, ops, label(),
-          actor: defaults[:actor],
-          params: %{"id" => defaults[:workflow_id]}
-        )
+      {label, field} = said_as(params, ops, document, state)
+      outcome = DocumentSession.apply_ops(token, ops, label, opts(document, defaults, field))
 
       :telemetry.execute([:mishka_cms, :automation_builder, :typed], %{ops: length(ops)}, %{
         form: state.static.resource,
@@ -97,6 +204,106 @@ defmodule MishkaAutomation.Builder.Typed do
 
   defp said({:error, sentence}) when is_binary(sentence), do: KindHost.flash(:error, sentence)
   defp said(_made), do: :ok
+
+  # A change's words in the History and the field it is typed in, so what is typed in one field
+  # within two seconds is one step and another field starts its own. The inputs and the knowledge
+  # of a workflow are written as a whole, under their own words.
+  defp said_as(_params, _ops, _document, %{static: %{resource: WorkflowInputs}}),
+    do: {inputs_label(), @typed <> "inputs"}
+
+  defp said_as(_params, _ops, _document, %{static: %{resource: WorkflowKnowledge}}),
+    do: {knowledge_label(), @typed <> "knowledge"}
+
+  defp said_as(params, ops, document, %{defaults: %{subject: id}} = state) do
+    part =
+      case Graph.get(document, id) do
+        %{label: label} when is_binary(label) and label != "" -> label
+        _unnamed -> id
+      end
+
+    case typed_in(params["_target"]) || changed_setting(ops, shown_part(state, document)) do
+      [key | _row] = path -> {label(state, key, part), @typed <> Enum.join(path, ".")}
+      nil -> {plain("default", gettext_noop("Setup of {$part}"), part: part), field(nil)}
+    end
+  end
+
+  defp typed_in(["form", "settings", key | rest]), do: [key | rest]
+  defp typed_in(["form", "settings"]), do: nil
+  defp typed_in(["form", "_" <> _unnamed | _rest]), do: nil
+  defp typed_in(["form", key | rest]), do: [key | rest]
+  defp typed_in(_none), do: nil
+
+  # The one setting the ops change, when the browser names no field.
+  defp changed_setting(ops, data) do
+    data = Shapes.to_data(data || %{})
+
+    case ops |> Enum.flat_map(&changed_keys(&1, data)) |> Enum.uniq() do
+      [key] -> [key]
+      _none_or_more -> nil
+    end
+  end
+
+  defp changed_keys(%{"path" => ["settings"], "value" => %{} = settings}, data) do
+    was = data["settings"] || %{}
+    now = settings |> texts() |> Shapes.to_data()
+
+    for key <- Enum.uniq(Map.keys(was) ++ Map.keys(now)),
+        filled(was[key]) != filled(now[key]),
+        do: key
+  end
+
+  defp changed_keys(%{"path" => path, "value" => value}, data) do
+    case filled(at(data, path)) == filled(Shapes.to_data(value)) do
+      true -> []
+      false -> [List.last(path)]
+    end
+  end
+
+  defp changed_keys(_other, _data), do: []
+
+  defp at(value, []), do: value
+  defp at(%{} = map, [key | rest]), do: at(map[key], rest)
+  defp at(_none, _path), do: nil
+
+  defp filled(value) when value in [nil, "", [], %{}, false], do: nil
+  defp filled(value), do: value
+
+  @doc """
+  The History's words for a change of the field `key` of the form `state`, made on `part`: "Prompt
+  of Write the draft".
+  """
+  @spec label(map(), String.t(), String.t()) :: String.t()
+  def label(state, key, part),
+    do:
+      plain("default", gettext_noop("{$setting} of {$part}"),
+        setting: field_words(state, key),
+        part: part
+      )
+
+  defp field_words(%{static: %{fields: fields}, defaults: defaults}, key) do
+    form_field = Enum.find(fields, &(to_string(&1.name) == key))
+    words = form_field && Map.get(form_field, :resolved_label)
+
+    case words || setting_label(defaults, key) do
+      words when is_binary(words) and words != "" -> words
+      _none -> Phoenix.Naming.humanize(key)
+    end
+  end
+
+  defp setting_label(defaults, key) do
+    Enum.find_value(setup_keys(defaults), fn setting ->
+      to_string(setting[:name]) == key and setting[:label]
+    end)
+  end
+
+  @doc """
+  The field a typed change names in the History (`field:` of
+  `MishkaCmsBuilder.DocumentSession.apply_ops/4`), by which `edited/3` knows the change was typed;
+  `nil` for one that is a step of its own.
+  """
+  @spec field(String.t() | nil) :: String.t()
+  def field(nil), do: @typed <> "#{System.unique_integer([:positive])}"
+  def field(key), do: @typed <> key
 
   @doc """
   Whether a form is drawn for a person who may not write Lua: its rail said so in `defaults`
@@ -136,9 +343,13 @@ defmodule MishkaAutomation.Builder.Typed do
   @spec languages?(map()) :: boolean()
   def languages?(state), do: match?([_, _ | _], languages(state))
 
-  @doc "The History's words for a change these forms make, one undo step each."
-  @spec label() :: String.t()
-  def label, do: gettext("Changed the setup")
+  @doc "The History's words for a change of the workflow's inputs."
+  @spec inputs_label() :: String.t()
+  def inputs_label, do: gettext("Inputs of the workflow")
+
+  @doc "The History's words for a change of the memories the workflow reads and writes."
+  @spec knowledge_label() :: String.t()
+  def knowledge_label, do: gettext("Knowledge of the workflow")
 
   @doc "A short mark of an item's `data`, so a rail can tell later whether it changed."
   @spec mark(map() | nil) :: non_neg_integer()
@@ -146,19 +357,29 @@ defmodule MishkaAutomation.Builder.Typed do
 
   @doc """
   How an item's `data` stands against the `mark` its rail's forms opened with: `:same`;
-  `:typed`, changed by one of these forms (the session's newest step is theirs, its History words
-  are `typed`, `label/0` unless the rail's forms say others), so the form keeps what is being
-  typed; or `:moved`, changed from anywhere else (the code drawer, undo, redo, a step of the
-  History, a plugin), so the form opens again on the new values.
+  `:typed`, changed by one of these forms on this page (the session's newest step says so), so the
+  form keeps what is being typed; or `:moved`, changed from anywhere else (the code drawer, undo,
+  redo, a step of the History, a plugin), so the form opens again on the new values.
+
+  Two pages of one person share a session, so its newest step may be typed in the other page. A
+  page that may not change the draft (`MishkaCmsBuilder.DocumentSession.locked/2`) typed nothing:
+  every change there is `:moved`, and a watching page shows what the page that edits saved.
   """
-  @spec edited(map(), non_neg_integer(), map() | nil, String.t()) :: :same | :typed | :moved
-  def edited(session, mark, data, typed \\ label()) do
-    case {mark(data) == mark, Map.get(session, :last_entry)} do
-      {true, _entry} -> :same
-      {false, %{label: ^typed}} -> :typed
-      {false, _elsewhere_or_undone} -> :moved
+  @spec edited(map(), non_neg_integer(), map() | nil) :: :same | :typed | :moved
+  def edited(session, mark, data) do
+    cond do
+      mark(data) == mark -> :same
+      DocumentSession.locked(session.token) != nil -> :moved
+      typed?(Map.get(session, :last_entry)) -> :typed
+      true -> :moved
     end
   end
+
+  # The inputs and the knowledge are written with one op of the whole graph, whose step names no
+  # field in the History: their words say it.
+  defp typed?(%{field: @typed <> _key}), do: true
+  defp typed?(%{label: label}), do: label in [inputs_label(), knowledge_label()]
+  defp typed?(_undone), do: false
 
   # A rule row of Choose a path just added holds no operator yet; it starts on "is equal to", so
   # its select shows a real operator and the rule saves with one.

@@ -46,6 +46,7 @@ defmodule MishkaAutomation.Builder.RollBack do
       end
 
       hooks do
+        before_save &Edits.held/2
         after_save &Edits.saved/2
       end
 

@@ -49,6 +49,19 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
     {:ok, new_socket}
   end
 
+  def update(%{reopen: true}, socket) do
+    %{session: session, inputs: inputs, knowledge: knowledge} = socket.assigns
+
+    new_socket =
+      socket
+      |> assign(:inputs, %{inputs | looked: :reopened})
+      |> assign(:knowledge, %{knowledge | looked: :reopened})
+      |> keep_inputs(session)
+      |> keep_knowledge(session)
+
+    {:ok, new_socket}
+  end
+
   def update(assigns, socket) do
     session = assigns.session
     nodes = TriggerPart.ordered(session.document.nodes)
@@ -61,6 +74,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       |> assign(:limit, limit(main && TriggerPart.run_limit(main), session))
       |> assign(:counts, counts(session.document))
       |> assign(:origin, origin(assigns))
+      |> told(assigns[:overlay])
       |> assign_new(:tell_owner, fn -> tell_owner(session, assigns[:current_user]) end)
       |> keep_inputs(session)
       |> assign_new(:memories, fn ->
@@ -123,7 +137,13 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   end
 
   defp knowing(knowledge, looked, round),
-    do: %{looked: looked, mark: Typed.mark(knowledge), round: round, chosen: knowledge}
+    do: %{
+      looked: looked,
+      mark: Typed.mark(knowledge),
+      round: round,
+      chosen: knowledge,
+      opened: Typed.opening()
+    }
 
   defp knowledge_context(session, assigns),
     do: %{
@@ -141,6 +161,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       site_id: (session.meta || %{})[:site_id] || session.site_id,
       subject: "knowledge",
       looked: assigns.knowledge.looked,
+      opened: assigns.knowledge.opened,
+      reopens: {__MODULE__, assigns.id},
       memories: assigns.memories,
       writable: assigns.writable,
       reads: assigns.knowledge.chosen["reads"],
@@ -154,7 +176,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       mark: Typed.mark(inputs),
       round: round,
       rows: WorkflowInputs.rows(inputs),
-      fields: fields(inputs)
+      fields: fields(inputs),
+      opened: Typed.opening()
     }
 
   defp fields(inputs), do: Enum.map(WorkflowInputs.fields(inputs), & &1["name"])
@@ -169,6 +192,8 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       site_id: (session.meta || %{})[:site_id] || session.site_id,
       subject: "inputs",
       looked: assigns.inputs.looked,
+      opened: assigns.inputs.opened,
+      reopens: {__MODULE__, assigns.id},
       fields: assigns.inputs.rows
     }
   end
@@ -179,18 +204,43 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
 
     with {at, ""} <- Integer.parse(at),
          by when by in ["-1", "1"] <- by,
-         false <- Typed.locked?(token),
          {:ok, %{document: document}} <- DocumentSession.fetch(token),
          moved = WorkflowInputs.moved(WorkflowInputs.of(document), at, String.to_integer(by)),
-         [_ | _] = ops <- WorkflowInputs.op(document, moved) do
-      DocumentSession.apply_ops(token, ops, gettext("Moved an input"),
-        actor: socket.assigns[:current_user],
-        params: %{"id" => id}
-      )
+         [_ | _] = ops <- WorkflowInputs.op(document, moved),
+         {:error, sentence} when is_binary(sentence) <-
+           DocumentSession.apply_ops(token, ops, gettext("Moved an input"),
+             actor: socket.assigns[:current_user],
+             params: %{"id" => id}
+           ) do
+      {:noreply, Parts.say(socket, :error, sentence)}
+    else
+      _moved_or_nothing_to_move -> {:noreply, socket}
     end
-
-    {:noreply, socket}
   end
+
+  # A choice saved in another page comes with the workflow's row (the overlay's `tell_owner`,
+  # `MishkaAutomationWeb.Builder.Document.overlay/3`), and the form starts over on it.
+  defp told(%{assigns: %{tell_owner: was}} = socket, %{tell_owner: now}) when was != now do
+    new_socket = assign(socket, :tell_owner, now)
+
+    send_update(MishkaGervaz.Form.Web.Live,
+      id: "workflow-tell-owner",
+      reset: true,
+      defaults: tell_owner_defaults(new_socket.assigns)
+    )
+
+    new_socket
+  end
+
+  defp told(socket, _overlay), do: socket
+
+  defp tell_owner_defaults(%{session: session, tell_owner: tell_owner, id: id}),
+    do: %{
+      token: session.token,
+      workflow_id: session.resource_id,
+      tell_owner: to_string(tell_owner),
+      notify: {__MODULE__, id}
+    }
 
   # How its owner hears of failures and held runs: the workflow's own setting, read once.
   defp tell_owner(%{resource_id: id}, actor) when is_binary(id) do
@@ -346,13 +396,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
             resource={MishkaAutomation.Builder.TellOwner}
             current_user={@current_user}
             submit={:external}
-            defaults={
-              %{
-                workflow_id: @session.resource_id,
-                tell_owner: to_string(@tell_owner),
-                notify: {__MODULE__, @id}
-              }
-            }
+            defaults={tell_owner_defaults(assigns)}
           />
           <div class="flex justify-end">
             <button
@@ -367,6 +411,11 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
         </section>
 
         <section data-testid="workflow-rail-inputs">
+          <Parts.base
+            form={StepRail.form_id("workflow-inputs", "draft", @inputs.looked, @inputs.round)}
+            defaults={@inputs}
+            mark={@inputs.mark}
+          />
           <.live_component
             module={MishkaGervaz.Form.Web.Live}
             id={StepRail.form_id("workflow-inputs", "draft", @inputs.looked, @inputs.round)}
@@ -420,6 +469,13 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
           <h4 class="m-0 mb-2 text-[11px] font-bold uppercase tracking-[0.04em] text-(--pb-text-muted-3)">
             {gettext("Knowledge")}
           </h4>
+          <Parts.base
+            form={
+              StepRail.form_id("workflow-knowledge", "draft", @knowledge.looked, @knowledge.round)
+            }
+            defaults={@knowledge}
+            mark={@knowledge.mark}
+          />
           <.live_component
             module={MishkaGervaz.Form.Web.Live}
             id={StepRail.form_id("workflow-knowledge", "draft", @knowledge.looked, @knowledge.round)}

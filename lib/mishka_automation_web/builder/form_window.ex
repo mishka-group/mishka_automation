@@ -955,7 +955,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow do
           resource={MishkaAutomation.Builder.RenameWorkflow}
           current_user={@current_user}
           submit={:external}
-          defaults={Map.put(@start, :notify, {__MODULE__, @id})}
+          defaults={Map.merge(@start, %{token: @session.token, notify: {__MODULE__, @id}})}
         />
       </Frame.frame>
     </div>

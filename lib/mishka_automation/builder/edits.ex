@@ -25,6 +25,8 @@ defmodule MishkaAutomation.Builder.Edits do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaCmsBuilder.DocumentSession
+
   @doc "The op, the sentence and what the editor selects after it, for one saved form."
   @spec made(atom(), map()) :: %{op: map(), said: String.t(), select: {atom(), String.t()} | nil}
   def made(:rename, %{of: "group"} = args), do: made(:rename_group, args)
@@ -181,6 +183,22 @@ defmodule MishkaAutomation.Builder.Edits do
   end
 
   def saved(_record, _state), do: :ok
+
+  @doc """
+  The `before_save` hook of a form that writes at once, outside the editor's session: on a builder
+  page that may not change the draft (`MishkaCmsBuilder.DocumentSession.locked/2`), named by the
+  `token` in the form's `defaults`, nothing is saved and the form says why. A form opened anywhere
+  but the builder gives no `token` and saves as always.
+  """
+  @spec held(map(), map()) :: map() | {:halt, String.t()}
+  def held(params, %{defaults: %{token: token}}) when is_binary(token) do
+    case DocumentSession.locked(token) do
+      nil -> params
+      sentence -> {:halt, sentence}
+    end
+  end
+
+  def held(params, _state), do: params
 
   @doc "The choices of a select field, read from the form's `defaults`."
   @spec choices(map(), atom()) :: [{String.t(), String.t()}]

@@ -242,6 +242,28 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end
     end
 
+    test "typing in the prompt is one field's edit, named in the History", ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      view = open(ctx.conns.admin, workflow)
+
+      entries =
+        for prompt <- ["Write a", "Write a line"] do
+          view
+          |> form("#" <> form_id(view, "step-setup"), %{"form" => %{"prompt" => prompt}})
+          |> render_change(%{"_target" => ["form", "prompt"]})
+
+          session(workflow).last_entry
+        end
+
+      assert [%{label: "Prompt of Ask"}] = Enum.uniq_by(entries, & &1.label)
+
+      assert [{"ask", "typed:prompt"}] =
+               entries |> Enum.map(&{&1.node_id, &1.field}) |> Enum.uniq()
+
+      type(view, %{"max_tokens" => "300"})
+      assert %{node_id: "ask", field: "typed:max_tokens"} = session(workflow).last_entry
+    end
+
     defp settings_module(type) do
       {:ok, module} = MishkaAutomation.Plugins.fetch(:step_types, type)
       MishkaAutomation.Plugins.values(module).settings

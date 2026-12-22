@@ -43,6 +43,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   @impl true
   def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
+  def update(%{reopen: true}, socket), do: {:ok, reopened(socket)}
 
   def update(assigns, socket) do
     new_socket =
@@ -50,9 +51,16 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       |> assign(assigns)
       |> assign(:group, chosen(assigns.session))
       |> keep_defaults()
+      |> Parts.close_when_watching(form: nil, removing?: false)
 
     {:ok, new_socket}
   end
+
+  # A form whose change was refused opens again on what is saved.
+  defp reopened(%{assigns: %{kept: %{round: round}}} = socket),
+    do: socket |> assign(:kept, nil) |> keep_defaults(round + 1)
+
+  defp reopened(socket), do: socket
 
   defp chosen(%{selection: {:container, id}, document: graph}) do
     case Graph.get(graph, id) do
@@ -105,6 +113,8 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         script_writer?: ScriptWriter.writer?(user),
         workflow_id: session.resource_id,
         subject: group.id,
+        opened: Typed.opening(),
+        reopens: {__MODULE__, socket.assigns.id},
         mark: Typed.mark(group.data),
         round: round,
         mode: data["mode"] || "in_order",
@@ -181,12 +191,12 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   @impl true
   def handle_event("open", %{"form" => form}, socket)
       when form in ~w(add_pipe add_loop),
-      do: {:noreply, assign(socket, :form, Map.fetch!(@forms, form))}
+      do: {:noreply, if_editing(socket, &assign(&1, :form, Map.fetch!(@forms, form)))}
 
   def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
   def handle_event("ask_remove", _params, socket),
-    do: {:noreply, assign(socket, :removing?, true)}
+    do: {:noreply, if_editing(socket, &assign(&1, :removing?, true))}
 
   def handle_event("keep", _params, socket), do: {:noreply, assign(socket, :removing?, false)}
 
@@ -204,6 +214,9 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   def handle_event(event, params, socket) when event in ~w(remove_pipe cap),
     do: {:noreply, PipeRail.edit(socket, event, params)}
+
+  defp if_editing(%{assigns: %{session: session}} = socket, change),
+    do: Parts.if_editing(socket, session.token, change)
 
   @impl true
   def render(%{group: nil} = assigns) do
@@ -290,6 +303,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       </div>
 
       <div class="px-4 py-3 [&_form>div>div+div]:mt-4" data-testid="group-setup">
+        <Parts.base form={group_form_id(@group.id, @kept.round)} defaults={@kept} mark={@kept.mark} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={group_form_id(@group.id, @kept.round)}

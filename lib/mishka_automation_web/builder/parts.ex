@@ -7,6 +7,7 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.Typed
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
 
@@ -40,6 +41,59 @@ defmodule MishkaAutomationWeb.Builder.Parts do
       {:error, reason} when is_binary(reason) -> say(socket, :error, reason)
       {:error, _reason} -> say(socket, :error, gettext("That change could not be made."))
     end
+  end
+
+  @doc """
+  Runs `change` on `socket` when this page may change the draft; a page that only watches, looks at
+  a version or runs a preview says why instead (`MishkaCmsBuilder.DocumentSession.locked/2`) and
+  hands `socket` back as it is. For what a rail opens or writes outside the session, which refuses
+  its own changes by itself.
+  """
+  @spec if_editing(
+          Phoenix.LiveView.Socket.t(),
+          String.t(),
+          (Phoenix.LiveView.Socket.t() -> Phoenix.LiveView.Socket.t())
+        ) :: Phoenix.LiveView.Socket.t()
+  def if_editing(socket, token, change) do
+    case DocumentSession.locked(token) do
+      nil -> change.(socket)
+      sentence -> say(socket, :error, sentence)
+    end
+  end
+
+  @doc """
+  Takes a rail's open window and question (`closed`, the assigns they are closed with) off a page
+  that may not change the draft any more, so none is left to save on an older draft later.
+  """
+  @spec close_when_watching(Phoenix.LiveView.Socket.t(), keyword()) ::
+          Phoenix.LiveView.Socket.t()
+  def close_when_watching(%{assigns: %{session: session}} = socket, closed) do
+    case DocumentSession.locked(session.token) do
+      nil -> socket
+      _watching -> assign(socket, closed)
+    end
+  end
+
+  attr(:form, :string, required: true, doc: "the gervaz form's id")
+  attr(:defaults, :map, required: true, doc: "the form's defaults, with its `opened`")
+  attr(:mark, :integer, required: true, doc: "the mark of what the form shows")
+
+  @doc """
+  The hidden `_base` a typed form sends with each change
+  (`MishkaAutomation.Builder.Typed.writable/2`): what the form was typed over, so one that comes
+  back after a dropped connection never writes its old text over a newer one. It stands beside the
+  form, so it follows each save while the form keeps what is being typed.
+  """
+  def base(assigns) do
+    ~H"""
+    <input
+      type="hidden"
+      id={"#{@form}-base"}
+      form={"#{@form}-form"}
+      name="_base"
+      value={Typed.base(@defaults, @mark)}
+    />
+    """
   end
 
   @doc """

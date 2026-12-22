@@ -2591,7 +2591,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
       ) do
     weigh(revision, ctx)
     _forwarded = Live.overlay(message, overlay, ctx)
-    archived(workflow.state == :archived, overlay)
+
+    overlay
+    |> settings_of(workflow)
+    |> archived(workflow.state == :archived)
+    |> followed(overlay)
   end
 
   def overlay({:automation_newer_draft, revision}, overlay, _ctx),
@@ -2602,16 +2606,28 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   # A workflow archived, or brought back, while its builder is open changes what may be published:
   # the stage is read again, once.
-  defp archived(archived?, overlay) do
+  defp archived(overlay, archived?) do
     case Map.get(overlay, :archived?, false) do
       ^archived? ->
-        :ignore
+        overlay
 
       _changed ->
         KindHost.refresh_stage()
-        {:ok, Map.put(overlay, :archived?, archived?)}
+        Map.put(overlay, :archived?, archived?)
     end
   end
+
+  # What is written to the workflow at once, by another page of the builder or anywhere else, shows
+  # here too: its name in the top bar, its level on the chip and who hears of failures in the
+  # Workflow tab (the overlay's `name`, `level` and `tell_owner`). The message carries the row, so
+  # nothing is read.
+  defp settings_of(overlay, workflow) do
+    if overlay[:name] != workflow.name, do: KindHost.retitle(workflow.name)
+    Map.merge(overlay, Map.take(workflow, [:name, :level, :tell_owner]))
+  end
+
+  defp followed(same, same), do: :ignore
+  defp followed(next, _overlay), do: {:ok, next}
 
   # A DRAFT SAVED OUTSIDE THIS SESSION is one the session's stamp is behind once the save running
   # for the session, if any, is over (`MishkaCmsBuilder.EditorSession.Keeper.fetch/2`), so the
