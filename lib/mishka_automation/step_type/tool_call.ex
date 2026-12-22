@@ -123,6 +123,17 @@ defmodule MishkaAutomation.StepType.ToolCall do
   def writes_for(_settings), do: []
 
   @impl MishkaAutomation.StepType
+  @doc "What its tool does (`MishkaAutomation.Tools.effect/1`), or nil when no extension or server has it."
+  def effect_of(%{tool: name}, site_id) when is_binary(name) do
+    case Tools.of(name, site_id) do
+      %{missing?: true} -> nil
+      tool -> Tools.effect(tool)
+    end
+  end
+
+  def effect_of(_settings, _site_id), do: nil
+
+  @impl MishkaAutomation.StepType
   @doc "What a sandbox run writes down: the tool and what it would be handed."
   def preview(settings, context),
     do: %{"tool" => settings.tool, "args" => Helpers.filled(settings.args, context[:data] || %{})}

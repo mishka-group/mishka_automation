@@ -682,6 +682,7 @@ the design; the parts:
   value the action does not take, or a record not on the site, is refused and the model is told why.
 - **The word beside an agent on any card** (its step waiting for its level, or a step after another
   card) is the widest thing its tools can change (`StepType.reach/2`, the agent's `reach_of/2`).
+  Beside a CMS tool step it is what its tool does (`StepType.effect/3`, `effect_of/2`).
   What the step may do alone is unchanged: each call is gated by its own tool.
 - **The log** has a turn's `model_call` line when that turn answered, not at the step's end: a
   piece hands lines with its `wait` or `continue`, each with a `key` that keeps it once

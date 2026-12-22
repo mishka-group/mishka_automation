@@ -415,6 +415,15 @@ defmodule MishkaAutomation.Tools do
     do:
       gettext("No installed extension brings this tool. It is not in the list of this site yet.")
 
+  @effects %{read: :none, change: :undoable, outside: :outside, permanent: :permanent}
+
+  @doc """
+  What `tool` does, as a step type's `:effect` says it: `:none` for one that only reads, and
+  `:permanent` for one always kept for a person.
+  """
+  @spec effect(t()) :: :none | :undoable | :outside | :permanent
+  def effect(%__MODULE__{risk: risk}), do: Map.get(@effects, risk, :permanent)
+
   @doc "The risk class of a tool in words, as the Library's pill says it."
   @spec risk_label(atom() | nil) :: String.t()
   def risk_label(:read), do: gettext("Read")

@@ -58,8 +58,6 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Trust.Gate
 
-  @effects %{read: :none, change: :undoable, outside: :outside, permanent: :permanent}
-
   defmodule Output do
     @moduledoc "What an Agent step hands on."
     use GuardedStruct
@@ -214,7 +212,7 @@ defmodule MishkaAutomation.AI.StepType.Agent do
     |> tools()
     |> Enum.map(&Tools.of(&1, site_id))
     |> Enum.reject(& &1.missing?)
-    |> Enum.map(&Map.get(@effects, &1.risk, :permanent))
+    |> Enum.map(&Tools.effect/1)
     |> Enum.reduce(:none, &Gate.widest/2)
   end
 

@@ -33,7 +33,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     :ok
   end
 
-  defp run!(ctx, tool, args, more \\ %{}) do
+  defp run!(ctx, tool, args, more \\ %{}, level \\ 2) do
     draft = %{
       "meta" => %{"name" => "Use a tool"},
       "triggers" => [%{"type" => "manual"}],
@@ -51,6 +51,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     }
 
     workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+    workflow = at_level!(workflow, level)
     run = start_run!(%{workflow_id: workflow.id, input: %{"name" => "From a run"}}, opts(ctx))
     drain()
     Ash.get!(Run, run.id, opts(ctx))
@@ -72,6 +73,19 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     assert %{kind: :tool, effect: :undoable, repeat: :unsafe} = Plugins.values(ToolCall)
     assert ToolCall.writes_for(%{tool: @create}) == ["automation_test:project"]
     assert ToolCall.writes_for(%{tool: @read}) == []
+  end
+
+  test "at level 1 its card says what its tool does: a read reads, a change changes", ctx do
+    for {tool, effect} <- [{@read, "read"}, {@create, "change"}] do
+      run = run!(ctx, tool, %{"name" => "Asked"}, %{}, 1)
+      assert run.state == :waiting
+
+      [card] =
+        ctx |> opts() |> MishkaAutomation.list_waits!() |> Enum.filter(&(&1.run_id == run.id))
+
+      assert card.decision["level_gate"]
+      assert [%{"text" => "Use", "effect" => ^effect}] = card.decision["next"]
+    end
   end
 
   test "an allowed tool runs as the run's person and says what it made", ctx do

@@ -193,9 +193,9 @@ defmodule MishkaAutomation.Decisions.Card do
     {ended, given} = Map.pop(given, "outcome")
     gate? = given["level_gate"] == true or given["review"] == "error"
     allowed = ending_on(definition, step, finish["on"] || ended)
-    after_steps = covers(gate?, step, allowed, step_id)
+    after_steps = covers(gate?, step, allowed, run.site_id)
     input = run |> from_input() |> Map.merge(from_steps(definition, step_id, run))
-    class = class_of(step, after_steps, given["card_class"])
+    class = class_of(step, after_steps, given["card_class"], run.site_id)
 
     card =
       definition
@@ -276,10 +276,10 @@ defmodule MishkaAutomation.Decisions.Card do
   defp card_words(card),
     do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
-  defp class_of(step, after_steps, named) do
+  defp class_of(step, after_steps, named, site_id) do
     facts = %{
       step: step && %{type: step.type},
-      type: info(step),
+      type: info(step, site_id),
       after: Enum.map(after_steps, &elem(&1, 1))
     }
 
@@ -316,14 +316,15 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp title(_given, _input, _step), do: gettext("A decision")
 
-  defp info(nil), do: nil
+  # What `step` is and does on `site_id`, as its type and what it calls say it.
+  defp info(nil, _site_id), do: nil
 
-  defp info(%{type: type} = step) do
+  defp info(%{type: type} = step, site_id) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} ->
-        module.info()
-        |> Map.from_struct()
-        |> Map.merge(Gate.facts(step, MishkaAutomation.Plugins.values(module)))
+        values = MishkaAutomation.Plugins.values(module)
+        known = %{values | effect: StepType.effect(module, step, site_id)}
+        module.info() |> Map.from_struct() |> Map.merge(Gate.facts(step, known))
 
       :error ->
         nil
@@ -334,10 +335,11 @@ defmodule MishkaAutomation.Decisions.Card do
     do: Enum.find_value(after_steps, fn {_step, type} -> type.risk_class end)
 
   # What an approval covers: the steps after it; a card the level gate opened covers its own step.
-  defp covers(false, _step, definition, step_id), do: next_steps(definition, step_id)
+  defp covers(_gate?, nil, _definition, _site_id), do: []
+  defp covers(false, step, definition, site_id), do: next_steps(definition, step.id, site_id)
 
-  defp covers(true, step, _definition, _step_id) do
-    case info(step) do
+  defp covers(true, step, _definition, site_id) do
+    case info(step, site_id) do
       nil -> []
       type -> [{step, type}]
     end
@@ -345,17 +347,17 @@ defmodule MishkaAutomation.Decisions.Card do
 
   # The steps after `step_id`, in the order a run reaches them, up to the next one that asks a
   # person (not included), each with its type's info.
-  defp next_steps(definition, step_id) do
-    by_id = Map.new(definition.steps, &{&1.id, &1})
-    walk(definition.edges, by_id, [step_id], MapSet.new([step_id]), [])
+  defp next_steps(definition, step_id, site_id) do
+    known = %{by_id: Map.new(definition.steps, &{&1.id, &1}), site_id: site_id}
+    walk(definition.edges, known, [step_id], MapSet.new([step_id]), [])
   end
 
-  defp walk(_edges, _by_id, [], _seen, found), do: Enum.reverse(found)
+  defp walk(_edges, _known, [], _seen, found), do: Enum.reverse(found)
 
-  defp walk(_edges, _by_id, _queue, _seen, found) when length(found) >= @max_next,
+  defp walk(_edges, _known, _queue, _seen, found) when length(found) >= @max_next,
     do: Enum.reverse(found)
 
-  defp walk(edges, by_id, [id | queue], seen, found) do
+  defp walk(edges, %{by_id: by_id} = known, [id | queue], seen, found) do
     targets =
       for %{from: ^id, to: to} <- edges,
           not MapSet.member?(seen, to),
@@ -365,7 +367,7 @@ defmodule MishkaAutomation.Decisions.Card do
     {kept, seen, found} =
       Enum.reduce(Enum.uniq(targets), {[], seen, found}, fn to, {kept, seen, found} ->
         step = Map.fetch!(by_id, to)
-        type = info(step)
+        type = info(step, known.site_id)
 
         case type do
           %{kind: :human} -> {kept, MapSet.put(seen, to), found}
@@ -374,7 +376,7 @@ defmodule MishkaAutomation.Decisions.Card do
         end
       end)
 
-    walk(edges, by_id, queue ++ kept, seen, found)
+    walk(edges, known, queue ++ kept, seen, found)
   end
 
   defp next_item({step, type}, site_id) do
@@ -406,8 +408,15 @@ defmodule MishkaAutomation.Decisions.Card do
     |> ancestors([step_id], MapSet.new([step_id]), [])
     |> Enum.filter(&MapSet.member?(done, &1))
     |> Enum.map(&Map.get(by_id, &1))
-    |> Enum.reject(&(is_nil(&1) or match?(%{kind: :human}, info(&1))))
+    |> Enum.reject(&(is_nil(&1) or human?(&1)))
     |> Enum.map(&%{"id" => &1.id, "name" => &1.name})
+  end
+
+  defp human?(%{type: type}) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} -> MishkaAutomation.Plugins.values(module).kind == :human
+      :error -> false
+    end
   end
 
   defp ancestors(_edges, [], _seen, found), do: found
