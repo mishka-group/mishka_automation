@@ -766,10 +766,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     }
   end
 
-  def banner(%{shown_state: :healthy} = workflow, _viewer) do
+  def banner(%{shown_state: :healthy, latest_run: run} = workflow, _viewer) do
     %{
-      kind: :healthy,
-      title: healthy_title(workflow.latest_run),
+      kind: if(match?(%{shown_state: :warned}, run), do: :warned, else: :healthy),
+      title: healthy_title(run),
       text:
         gettext(
           ".input {$count :number}\n.match $count\none {{{$count} run today · {$share} of the last 20 finished well}}\n* {{{$count} runs today · {$share} of the last 20 finished well}}",
@@ -920,6 +920,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   defp healthy_title(nil), do: gettext("Healthy. Published, it waits for its first run.")
+
+  defp healthy_title(%{shown_state: :warned} = run),
+    do:
+      gettext("Run {$number} finished with a warning {$when}.",
+        number: Words.number(run),
+        when: WorkflowParts.ago(run.finished_at || run.updated_at)
+      )
 
   defp healthy_title(run),
     do:

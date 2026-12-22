@@ -397,16 +397,22 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
-  def banner(%{banner: %{kind: :healthy}} = assigns) do
+  def banner(%{banner: %{kind: kind}} = assigns) when kind in [:healthy, :warned] do
     assigns = styled(assigns)
 
     ~H"""
     <section
-      class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#cfe9dc] bg-[#f3f8f4] px-[18px] py-3"
+      class={[
+        "flex flex-wrap items-center gap-3 rounded-2xl border px-[18px] py-3",
+        if(@banner.kind == :warned,
+          do: "border-[#f0e1b8] bg-[#fffdf6]",
+          else: "border-[#cfe9dc] bg-[#f3f8f4]"
+        )
+      ]}
       data-testid="workflow-banner"
-      data-kind="healthy"
+      data-kind={@banner.kind}
     >
-      <Components.dot tone={:ok} live />
+      <Components.dot tone={if @banner.kind == :warned, do: :warn, else: :ok} live />
       <span class="flex-auto text-[13px] font-semibold text-[#17161a]">{@banner.title}</span>
       <span class="text-xs font-medium text-[#6f6d68]">{@banner.text}</span>
     </section>

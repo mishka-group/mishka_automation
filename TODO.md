@@ -24,7 +24,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ### Overview
 
-- [ ] **The banner after a warned run** says "Healthy. Run #N finished" in green. Say the warning, in the words used elsewhere ("Finished with a warning"). `workflow/page.ex:922` `healthy_title/1` (#266)
 - [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. Real once those step types exist; then re-seed. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#27)
 - [ ] **What it uses:** (#27)
   - [ ] **Skills:** linked to the Library's shelf until a Skill page exists. `workflow/sample.ex` `skills` (#65)
