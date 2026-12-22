@@ -15,9 +15,14 @@ config :mishka_automation, MishkaAutomation.Repo,
   port: "POSTGRES_PORT" |> System.get_env("5432") |> String.to_integer(),
   database: "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
-  # the scale benchmark runs twenty engine jobs at once, each with Jido's writes
+  # A test that commits its rows (`Sandbox.mode(Repo, :auto)`) gives each process that queries a
+  # connection of its own until the process ends: engine/queue_isolation_test.exs holds 10 before
+  # its last jobs start, so the pool has at least 20, also on a machine with few cores. The scale
+  # benchmark sets more: it runs twenty engine jobs at once, each with Jido's writes.
   pool_size:
-    String.to_integer(System.get_env("AUTOMATION_POOL", "#{System.schedulers_online() * 2}")),
+    "AUTOMATION_POOL"
+    |> System.get_env("#{max(System.schedulers_online() * 2, 20)}")
+    |> String.to_integer(),
   # a test whose processes share the sandbox's one connection (two trigger events at once) waits
   # for the other's whole transaction, longer than the default 50 ms under a busy machine
   queue_target: 5_000,
