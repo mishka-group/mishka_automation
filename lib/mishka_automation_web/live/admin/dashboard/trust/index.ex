@@ -448,16 +448,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   defp budget_asked(socket, _params), do: socket
 
   defp asked(socket, "new", params), do: params |> picked() |> budget_for(socket)
-  defp asked(socket, id, params), do: socket |> budget_change(id) |> on_field(params["field"])
+  defp asked(socket, id, params), do: budget_change(socket, id, focus(params["field"]))
 
-  # The window opens on its first field; a link that names another one moves there after it.
-  defp on_field(%{assigns: %{budget_form: %{}, budget_round: round}} = socket, field)
-       when field in ["per_run", "per_loop"] do
-    to = "##{Budgets.Form.form_id(round)} [name$='[#{field}]']"
-    MishkaAutomationWeb.Helpers.exec_js(socket, Budgets.Form.id(), JS.focus(to: to))
-  end
-
-  defp on_field(socket, _field), do: socket
+  # The field a link names for the window to open on; nil opens it on its first one.
+  defp focus(field) when field in ["per_run", "per_loop"], do: field
+  defp focus(_field), do: nil
 
   # A link that names one workflow, person or project ("Change the budget", a person's "Change")
   # opens its budget when it has one, its month's before its day's: one read. Several workflows,
@@ -522,11 +517,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     open_budget_form(socket, form)
   end
 
-  defp budget_change(socket, id) do
+  defp budget_change(socket, id, focus \\ nil) do
     user = socket.assigns.current_user
 
     case budget_row(user, Ash.Query.filter(Budget, id == ^id)) do
-      %Budget{} = budget -> open_budget_form(socket, change_form(budget))
+      %Budget{} = budget -> open_budget_form(socket, Map.put(change_form(budget), :focus, focus))
       nil -> Toast.push(socket, :error, gettext("This budget is not here any more."))
     end
   end

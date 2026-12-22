@@ -252,15 +252,9 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
          amount: Money.money(saved.amount)
        )}
 
-  @doc "The id of the form the window holds the `round`th time it opens."
-  @spec form_id(integer()) :: String.t()
-  def form_id(round), do: component_id(round) <> "-form"
-
-  defp component_id(round), do: "trust-budget-form-#{round}"
-
   @doc """
-  The window: `form` is `%{defaults:, title:, sub:}` (nil: closed), `round` remounts the form each
-  time it opens.
+  The window: `form` is `%{defaults:, title:, sub:}` (nil: closed), with `focus`, the field it opens
+  on, when that is not its first one; `round` remounts the form each time it opens.
   """
   attr(:form, :map, default: nil)
   attr(:round, :integer, required: true)
@@ -277,7 +271,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
   attr(:user, :map, required: true)
 
   defp budget_window(assigns) do
-    assigns = assign(assigns, :form_id, component_id(assigns.round))
+    assigns = assign(assigns, :form_id, "trust-budget-form-#{assigns.round}")
 
     ~H"""
     <UIAdapter.window
@@ -296,6 +290,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
         submit={:external}
         notify_dirty
         defaults={@form.defaults}
+        focus_field={@form[:focus]}
       />
       <:footer>
         <Components.action_button
@@ -323,7 +318,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Form do
         </button>
         <button
           type="submit"
-          form={form_id(@round)}
+          form={@form_id <> "-form"}
           data-testid="trust-budget-save"
           class={[
             "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
