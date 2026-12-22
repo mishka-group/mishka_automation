@@ -750,7 +750,7 @@ defmodule MishkaAutomation.AI.Call do
     |> Kernel.++(max_tokens(sent))
     |> Kernel.++(effort(sent))
     |> Kernel.++(tools(sent))
-    |> Kernel.++(provider_options(sent))
+    |> Kernel.++(provider_options(sent, secret))
   end
 
   defp http_options, do: Keyword.get(env(), :req_http_options, [])
@@ -815,8 +815,9 @@ defmodule MishkaAutomation.AI.Call do
 
   defp deferred(tool), do: tool
 
-  defp provider_options(sent) do
+  defp provider_options(sent, secret) do
     [
+      {secret == "", {:auth_mode, :none}},
       {sent.chosen.provider.wire == :anthropic and sent.abilities.prompt_cache,
        {:anthropic_prompt_cache, true}},
       {sent.server_fallback != [], {:anthropic_beta, [Wire.beta()]}},

@@ -173,6 +173,9 @@ sent.
 Knowledge's `req_llm` embedder and reranker sign with the same `AI.Auth` and word a provider's
 failure with the same `MishkaAutomation.AI.Said`.
 
+A provider with no key (a model on your server) is called with ReqLLM's `auth_mode: :none`, so no
+authorization is sent.
+
 ### The budget gate (#258)
 
 `MishkaAutomation.AI.Hooks.BudgetGate` is a plugin on `"automation:ai:before_call"`, so every

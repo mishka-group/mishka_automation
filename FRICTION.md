@@ -906,3 +906,5 @@ closing a row fills the last column with what catches it now, one of:
 | 2026-12-22 | `movable true` does not compile with a gervaz that has no such option, so master could not pass on both the released one and the new one | `ai/builder/rows_move.ex` | a macro writes it only where the installed gervaz has it, until its release (#289) |
 | 2026-12-22 | The model call opened a key with no look at where it goes, while a step that signs with the same connection refuses another host | `ai/auth.ex`, `ai/call.ex` | check:security_review_test "a provider moved to another address": `Auth.key/3` compares the two hosts |
 | 2026-12-22 | Under a load of 80 the two tests "calls at once near the cap" ran out of their 2 s wait for the gate's telemetry, on master too | `ai/budget_gate_test.exs` | open |
+||||||| parent of 0d78a75e (fix(ai): a model on the site's own server is called with no key)
+| 2026-12-22 | A model on the site's own server has no key, and ReqLLM raises on an empty `api_key`, so every model call to such a provider crashed; no test had called one with no key | `AI.Call` | fixed: `auth_mode: :none`, check:ai/call_test ("a server of the site with no key…") |

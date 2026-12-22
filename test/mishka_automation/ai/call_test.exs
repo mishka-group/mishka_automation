@@ -146,6 +146,26 @@ defmodule MishkaAutomation.AI.CallTest do
                usages(ctx.site.id)
     end
 
+    test "a server of the site with no key is called without one, for text and a stream", ctx do
+      stand_in = AI.stand_in!([{:text, "Hi there"}, {:text, "Hi again"}])
+
+      AI.provider!(stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        kind: "local",
+        wire: :openai_chat,
+        keys: []
+      )
+
+      assert {:ok, %Answer{text: "Hi there"}} = Call.text(ask(ctx))
+      refute Map.has_key?(AI.assert_asked(stand_in).headers, "authorization")
+
+      assert {:ok, %Answer{text: "Hi again"}} =
+               Call.stream(ask(ctx), on_chunk: &send(self(), {:chunk, &1}))
+
+      refute Map.has_key?(AI.assert_asked(stand_in).headers, "authorization")
+    end
+
     test "text on the chat-completions wire, and the provider's own cost is the usage's", ctx do
       stand_in = AI.stand_in!([{:text, "Hi there", cost: 0.0004}])
       AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id, wire: :openai_chat)
