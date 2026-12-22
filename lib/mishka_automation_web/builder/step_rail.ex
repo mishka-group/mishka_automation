@@ -84,7 +84,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   @impl true
   def update(%{form: nil}, socket), do: {:ok, assign(socket, :form, nil)}
   def update(%{open_chip: chip}, socket), do: {:ok, chosen(socket, chip)}
-  def update(%{reopen: true}, socket), do: {:ok, reopened(socket)}
+
+  def update(%{reopen: true}, socket),
+    do: {:ok, Parts.reopened(socket, &keep_defaults/2)}
 
   def update(assigns, socket) do
     new_socket =
@@ -97,12 +99,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
     {:ok, new_socket}
   end
-
-  # A form whose change was refused opens again on what is saved.
-  defp reopened(%{assigns: %{kept: %{round: round}}} = socket),
-    do: socket |> assign(:kept, nil) |> keep_defaults(round + 1)
-
-  defp reopened(socket), do: socket
 
   # A chip the step's type does not have, open for the step before, gives way to its Setup.
   defp known_chip(%{assigns: %{step: %{type: type} = step, chip: chip}} = socket) do

@@ -62,6 +62,19 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   end
 
   @doc """
+  Opens a rail's form again on what is saved, after a change of it was refused: `keep`, the
+  rail's own way of keeping the form's first values, is run with the next round.
+  """
+  @spec reopened(
+          Phoenix.LiveView.Socket.t(),
+          (Phoenix.LiveView.Socket.t(), non_neg_integer() -> Phoenix.LiveView.Socket.t())
+        ) :: Phoenix.LiveView.Socket.t()
+  def reopened(%{assigns: %{kept: %{round: round}}} = socket, keep),
+    do: socket |> assign(:kept, nil) |> keep.(round + 1)
+
+  def reopened(socket, _keep), do: socket
+
+  @doc """
   Takes a rail's open window and question (`closed`, the assigns they are closed with) off a page
   that may not change the draft any more, so none is left to save on an older draft later.
   """
