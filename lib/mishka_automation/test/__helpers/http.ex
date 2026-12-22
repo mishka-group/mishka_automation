@@ -95,9 +95,15 @@ defmodule MishkaAutomation.Test.Helpers.Http do
     %{port: port, cacerts: client[:cacerts]}
   end
 
+  # Ends when the test is over and the listen socket closes with it.
   defp serve_tls(listen, test, status) do
-    {:ok, socket} = :ssl.transport_accept(listen)
+    with {:ok, socket} <- :ssl.transport_accept(listen) do
+      answer_tls(socket, test, status)
+      serve_tls(listen, test, status)
+    end
+  end
 
+  defp answer_tls(socket, test, status) do
     with {:ok, socket} <- :ssl.handshake(socket),
          {:ok, [sni_hostname: name]} <- :ssl.connection_information(socket, [:sni_hostname]),
          {:ok, _request} <- :ssl.recv(socket, 0) do
@@ -105,8 +111,6 @@ defmodule MishkaAutomation.Test.Helpers.Http do
       :ssl.send(socket, [status_line(status), "content-length: 2\r\n\r\nok"])
       :ssl.close(socket)
     end
-
-    serve_tls(listen, test, status)
   end
 
   defp accept(listen, answer, port) do
