@@ -262,6 +262,8 @@ defmodule MishkaAutomation.Hub.Hints do
 
   # A value the pattern takes: the first of an alternation (`^(manual|schedule)$`), else a few
   # common shapes, else a sentence an agent reads as "fill this in".
+  # The pattern is from the schema of a tool of this hub, written in code, never from a caller.
+  # sobelow_skip ["DOS.Regex"]
   defp matching(name, pattern, property) do
     case Regex.compile(pattern) do
       {:ok, regex} ->

@@ -415,6 +415,8 @@ defmodule MishkaAutomation.Skills do
   200 KB reads none.
   """
   @spec read_folder(Path.t()) :: {:ok, map()} | {:error, [String.t()]}
+  # A folder the developer names (a plugin, the import task); `walked/3` refuses every link.
+  # sobelow_skip ["Traversal.FileModule"]
   def read_folder(dir) do
     with {:ok, found} <- walked(dir, "", []),
          :ok <- on_disk(found) do

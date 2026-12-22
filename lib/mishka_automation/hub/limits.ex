@@ -125,15 +125,16 @@ defmodule MishkaAutomation.Hub.Limits do
         do: {bound, ash, pick.(guarded)}
   end
 
-  defp length_key({:array, _type}, key), do: :"#{key}_length"
-
-  defp length_key(type, key) when type in [Ash.Type.String, Ash.Type.CiString],
-    do: :"#{key}_length"
+  defp length_key({:array, _type}, key), do: of_length(key)
+  defp length_key(type, key) when type in [Ash.Type.String, Ash.Type.CiString], do: of_length(key)
 
   defp length_key(type, key) when type in [Ash.Type.Integer, Ash.Type.Float, Ash.Type.Decimal],
     do: key
 
   defp length_key(_type, _key), do: nil
+
+  defp of_length(:min), do: :min_length
+  defp of_length(:max), do: :max_length
 
   defp choices(%{type: type, constraints: constraints}, validate) do
     guarded = Enum.reduce(validate, %{"type" => "string"}, &bounded(&2, &1))["enum"]

@@ -253,6 +253,8 @@ defmodule MishkaAutomation.Test.AI do
   value, so a key never sits where a commit could take it (`env_path!/2`).
   """
   @spec real_env() :: %{String.t() => String.t()}
+  # The test kit: the path is the developer's own environment variable.
+  # sobelow_skip ["Traversal.FileModule"]
   def real_env do
     case System.get_env("MISHKA_AI_TEST_ENV") do
       path when is_binary(path) and path != "" ->

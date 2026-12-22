@@ -29,6 +29,14 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
+  # Each life step's twin for a master on All sites.
+  @master %{
+    make_old: :master_make_old,
+    make_fresh: :master_make_fresh,
+    archive: :master_archive,
+    bring_back: :master_bring_back
+  }
+
   @edit_window "knowledge-note-edit-window"
   @move_window "knowledge-note-move-window"
 
@@ -150,7 +158,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
   def life(%{assigns: %{note: note, reader: user}}, action, input) do
     {name, tenant} =
       if is_nil(user.site_id),
-        do: {:"master_#{action}", nil},
+        do: {@master[action], nil},
         else: {action, note.site_id}
 
     note = Ash.Resource.put_metadata(note, :tenant, tenant)

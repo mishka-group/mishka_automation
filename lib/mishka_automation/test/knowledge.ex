@@ -497,6 +497,8 @@ defmodule MishkaAutomation.Test.Knowledge do
   def serve_page(fun, _content_type) when is_function(fun, 1),
     do: Req.Test.stub(MishkaAutomation.Knowledge.Source.Link, fun)
 
+  # The test kit: a `Req.Test` stub serves the page the test wrote; no browser reads it.
+  # sobelow_skip ["XSS.ContentType", "XSS.SendResp"]
   def serve_page(body, content_type) do
     Req.Test.stub(MishkaAutomation.Knowledge.Source.Link, fn conn ->
       conn
@@ -518,6 +520,8 @@ defmodule MishkaAutomation.Test.Knowledge do
       })
   """
   @spec serve_site(%{String.t() => String.t() | {String.t(), String.t()} | pos_integer()}) :: :ok
+  # The test kit: a `Req.Test` stub serves the pages the test wrote; no browser reads them.
+  # sobelow_skip ["XSS.ContentType", "XSS.SendResp"]
   def serve_site(pages) do
     test = self()
 

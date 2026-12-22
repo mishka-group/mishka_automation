@@ -144,6 +144,8 @@ defmodule MishkaAutomation.Test.AIStandIn do
   defp reply({:status, status, headers, message}, wire, _body),
     do: {status, @json ++ headers, JSON.encode!(error(wire, status, message))}
 
+  # The test kit: the path is a recorded answer the test names.
+  # sobelow_skip ["Traversal.FileModule"]
   defp reply({:recorded, path}, _wire, _body),
     do: path |> File.read!() |> JSON.decode!() |> replayed()
 
@@ -506,6 +508,8 @@ defmodule MishkaAutomation.Test.AIStandIn do
     end
   end
 
+  # The test kit: the path is where the test keeps its recording.
+  # sobelow_skip ["Traversal.FileModule"]
   defp forwarded(address, path, wire, request, real) do
     {:ok, response} =
       Req.post(upstream(address, request.path),

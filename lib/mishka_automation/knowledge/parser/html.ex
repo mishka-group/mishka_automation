@@ -72,7 +72,7 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
     do: {:blocks, [%{type: :list, items: for({"li", _a, item} <- children, do: text(item))}]}
 
   defp read({"pre", _attrs, children}),
-    do: {:blocks, [%{type: :code, text: raw(children), language: code_language(children)}]}
+    do: {:blocks, [%{type: :code, text: verbatim(children), language: code_language(children)}]}
 
   defp read({"table", _attrs, children}), do: {:blocks, [table(children)]}
   defp read({"br", _attrs, _children}), do: {:inline, " "}
@@ -134,10 +134,10 @@ defmodule MishkaAutomation.Knowledge.Parser.Html do
   defp words({_tag, _attrs, children}), do: text(children)
   defp words(_comment), do: ""
 
-  defp raw(children) do
+  defp verbatim(children) do
     Enum.map_join(children, fn
       text when is_binary(text) -> text
-      {_tag, _attrs, inner} -> raw(inner)
+      {_tag, _attrs, inner} -> verbatim(inner)
       _comment -> ""
     end)
   end

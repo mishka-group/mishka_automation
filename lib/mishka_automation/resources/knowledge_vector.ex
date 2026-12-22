@@ -60,6 +60,8 @@ defmodule MishkaAutomation.KnowledgeVector do
   or `distance` for a size with no index.
   """
   @spec distance(pos_integer()) :: atom()
+  # One atom for each of `@sizes`: the guard lets no other number through.
+  # sobelow_skip ["DOS.BinToAtom"]
   def distance(dimensions) when dimensions in @sizes, do: :"distance_#{dimensions}"
   def distance(_dimensions), do: :distance
 

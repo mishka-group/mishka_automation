@@ -41,7 +41,7 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
         :ok
 
       fields ->
-        fit(Extract, %{"prompt" => "-", "fields" => fields}, :fields)
+        fit(Extract, Extract.Settings, %{"prompt" => "-", "fields" => fields}, :fields)
     end
   end
 
@@ -63,7 +63,7 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
         :ok
 
       labels ->
-        fit(Classify, %{"prompt" => "-", "labels" => labels}, :labels)
+        fit(Classify, Classify.Settings, %{"prompt" => "-", "labels" => labels}, :labels)
     end
   end
 
@@ -73,12 +73,17 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
         :ok
 
       candidates ->
-        fit(Compare, %{"prompt" => "-", "candidates" => candidates}, :candidates)
+        fit(
+          Compare,
+          Compare.Settings,
+          %{"prompt" => "-", "candidates" => candidates},
+          :candidates
+        )
     end
   end
 
-  defp fit(type, settings, field) do
-    with {:ok, built} <- Module.concat(type, Settings).builder(settings),
+  defp fit(type, shape, settings, field) do
+    with {:ok, built} <- shape.builder(settings),
          :ok <- type.check_settings(built) do
       :ok
     else
