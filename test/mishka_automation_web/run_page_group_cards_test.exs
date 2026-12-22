@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text
 
   @root "/admin/dashboard/automation/runs/"
 
@@ -186,5 +187,50 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
              "[data-testid=run-journal-line]",
              sentence <> ". The run stopped."
            )
+  end
+
+  # A step, a person's approval of it, then a last line written at `level`.
+  defp asked_once!(ctx, level) do
+    step = &%{"id" => &1, "group" => "start", "type" => &2, "name" => &3, "settings" => &4}
+
+    draft = %{
+      "meta" => %{"name" => "One team"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "start", "name" => "Start"}],
+      "steps" => [
+        step.("write", "flow.log", "Write", %{"level" => "info", "message" => "Written"}),
+        step.("a1", "approval", "Approve", ask(1)["settings"]),
+        step.("say", "flow.log", "Say", %{"level" => level, "message" => "One link was left out"})
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+    run
+  end
+
+  defp open_card(ctx, run) do
+    ctx.opts
+    |> MishkaAutomation.list_waits!()
+    |> Enum.find(&(&1.run_id == run.id and &1.state == :open))
+  end
+
+  test "one step sent back twice counts its rounds, not two steps", ctx do
+    run = asked_once!(ctx, "info")
+    changes = %{"answer" => "changes", "back_to" => "write", "note" => "Plainer."}
+
+    for _round <- 1..2 do
+      ctx |> open_card(run) |> MishkaAutomation.answer_wait!(changes, ctx.opts)
+      drain()
+    end
+
+    answer!(ctx, open_card(ctx, run), "approved")
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    finished = text(view, "[data-testid=run-finished-text]")
+    assert unmarked(finished) =~ "A person approved one step."
+    assert unmarked(finished) =~ "The run was sent back for changes 2 times."
+    refute unmarked(finished) =~ "steps were"
   end
 end

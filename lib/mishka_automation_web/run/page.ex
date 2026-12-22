@@ -377,9 +377,9 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc """
   What its people did, in the finished sentence: how many of its steps were approved, answered,
-  sent back, rejected and ended with no answer, in every branch (`card_ends`, the level's gates
-  too), then how often they let its agents use a tool (`tool_card_ends`); "A person was asked."
-  when it asked one with none of those, or "Nobody had to be asked."
+  rejected and ended with no answer and how often it was sent back, in every branch (`card_ends`,
+  the level's gates too), then how often they let its agents use a tool (`tool_card_ends`);
+  "A person was asked." when it asked one with none of those, or "Nobody had to be asked."
   """
   @spec asked_text(Run.t()) :: String.t()
   def asked_text(run) do
@@ -432,10 +432,11 @@ defmodule MishkaAutomationWeb.Run.Page do
         count: count
       )
 
+  # A step sent back twice has a card for each round, so its rounds are counted, not its steps.
   defp card_end(:changes, count),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{One step was sent back for changes.}}\n* {{{$count} steps were sent back for changes.}}",
+        ".input {$count :number}\n.match $count\none {{The run was sent back for changes once.}}\n* {{The run was sent back for changes {$count} times.}}",
         count: count
       )
 
