@@ -428,9 +428,11 @@ defmodule MishkaAutomation.AI.OnProvider do
   defp keyed(call, [name | others]) do
     case Auth.secret(call.site_id, name, call.options[:base_url]) do
       {:ok, secret, connection} ->
-        secret
-        |> Auth.unlogged(fn -> call.fun.(signed(secret) ++ call.options) end)
-        |> heard(call, secret)
+        {waited, result} =
+          Auth.timed(secret, fn -> call.fun.(signed(secret) ++ call.options) end)
+
+        result
+        |> heard(%{call | heard: [waited: waited] ++ call.heard}, secret)
         |> tap(&Auth.noted(connection, &1))
         |> next(call, name, others)
 

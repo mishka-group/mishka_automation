@@ -52,8 +52,21 @@ defmodule MishkaAutomation.AI.Said do
   @doc """
   What `error` means (see the moduledoc). `opts`: `secret` (the key to cut out), `slow_down`
   (seconds to wait when the provider names none, 30 by default), `timeout` (the call's receive
-  timeout in milliseconds, for "did not answer within") and `could_not` (a function of a reason
-  answering the sentence for any other failure).
+  timeout in milliseconds, for "did not answer within"), `waited` (the milliseconds the call took,
+  see `The time` below), `tries` (how many times it was sent), `started?` (a stream had begun its
+  answer) and `could_not` (a function of a reason answering the sentence for any other failure).
+
+  ## The time
+
+  Connecting has a limit of its own, seconds where the answer has minutes, and both fail as a
+  timeout. A failure that says it was connecting, or that came before `timeout` had passed, says the
+  connection timed out and after how long; one that waited the whole `timeout` says the provider did
+  not answer within it, or that it stopped in the middle of its answer. A connection that was closed
+  says so. The time is the last try's, so a call sent more than once says how many times.
+
+      iex> connecting = %Finch.TransportError{reason: :timeout, phase: :connect}
+      iex> MishkaAutomation.AI.Said.heard(connecting, timeout: 120_000)
+      {:error, "The connection to the provider timed out."}
   """
   @spec heard(term(), keyword()) :: heard()
   def heard(%API.Stream{cause: %API.Request{} = cause}, opts), do: heard(cause, opts)
@@ -107,9 +120,19 @@ defmodule MishkaAutomation.AI.Said do
 
   defp why(%API.Request{cause: cause}, opts) when is_exception(cause), do: why(cause, opts)
   defp why(%API.Stream{cause: cause}, opts) when not is_nil(cause), do: why(cause, opts)
-  defp why(:timeout, opts), do: late(opts)
-  defp why(%{reason: :timeout}, opts), do: late(opts)
+
+  defp why(%API.Timeout{kind: :connect, timeout: limit}, opts),
+    do: opts |> Keyword.put_new(:waited, limit) |> unconnected()
+
+  defp why(%API.Timeout{timeout: limit}, opts) when is_integer(limit),
+    do: opts |> Keyword.merge(timeout: limit, waited: nil) |> late()
+
   defp why(%API.Timeout{}, opts), do: late(opts)
+  defp why(%{phase: :connect, reason: :timeout}, opts), do: unconnected(opts)
+  defp why(%{reason: :timeout}, opts), do: late(opts)
+  defp why(:timeout, opts), do: late(opts)
+  defp why(%{reason: :closed}, opts), do: closed(opts)
+  defp why(:closed, opts), do: closed(opts)
 
   defp why(error, opts) when is_exception(error),
     do: could_not(opts, Exception.message(error))
@@ -123,11 +146,61 @@ defmodule MishkaAutomation.AI.Said do
     end
   end
 
-  defp late(opts),
+  defp late(opts) do
+    limit = Keyword.get(opts, :timeout, 30_000)
+
+    cond do
+      # The timers of a call fire a few milliseconds apart.
+      is_integer(opts[:waited]) and opts[:waited] + 100 < limit ->
+        unconnected(opts)
+
+      opts[:started?] ->
+        gettext(
+          "The provider stopped in the middle of its answer: nothing more came for {$seconds} seconds.",
+          seconds: div(limit, 1000)
+        )
+
+      true ->
+        "The provider did not answer within {$seconds} seconds."
+        |> gettext(seconds: div(limit, 1000))
+        |> tried(opts)
+    end
+  end
+
+  defp unconnected(opts), do: opts[:waited] |> seconds() |> unconnected_after() |> tried(opts)
+
+  defp unconnected_after(nil),
+    do: gettext("The connection to the provider timed out.")
+
+  defp unconnected_after(seconds),
     do:
-      gettext("The provider did not answer within {$seconds} seconds.",
-        seconds: div(Keyword.get(opts, :timeout, 30_000), 1000)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{The connection to the provider timed out after 1 second.}}\n* {{The connection to the provider timed out after {$count} seconds.}}",
+        count: seconds
       )
+
+  defp closed(opts), do: opts[:waited] |> seconds() |> closed_after() |> tried(opts)
+
+  defp closed_after(nil),
+    do: gettext("The connection to the provider was closed before its answer was complete.")
+
+  defp closed_after(seconds),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{The connection to the provider was closed after 1 second, before its answer was complete.}}\n* {{The connection to the provider was closed after {$count} seconds, before its answer was complete.}}",
+        count: seconds
+      )
+
+  # Under half a second is no time to tell.
+  defp seconds(waited) when is_integer(waited) and waited >= 500, do: round(waited / 1000)
+  defp seconds(_unknown), do: nil
+
+  defp tried(sentence, opts) do
+    case Keyword.get(opts, :tries, 1) do
+      1 -> sentence
+      tries -> gettext("{$said} It was sent {$tries} times.", said: sentence, tries: tries)
+    end
+  end
 
   @doc """
   The message of a provider's error answer: the `error.message` of OpenAI's and Anthropic's

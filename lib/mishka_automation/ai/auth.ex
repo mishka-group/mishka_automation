@@ -254,6 +254,13 @@ defmodule MishkaAutomation.AI.Auth do
   defp heir(nil), do: {:heir, :none}
 
   @doc """
+  `unlogged/2` with the time `fun` took: `{milliseconds, answer}`, for what a failure says of it
+  (`waited` of `MishkaAutomation.AI.Said.heard/2`).
+  """
+  @spec timed(String.t() | nil, (-> result)) :: {non_neg_integer(), result} when result: term()
+  def timed(secret, fun), do: :timer.tc(fn -> unlogged(secret, fun) end, :millisecond)
+
+  @doc """
   Runs `fun` (one call to a provider, signed with `secret`) and answers what it answers, with
   `secret` cut out of every log line of ReqLLM, Finch, Req and Mint, and every crash report,
   written while it runs, by any process (see the moduledoc). An empty secret has nothing to cut.

@@ -15,7 +15,7 @@ defmodule MishkaAutomation.AI.CallTriesTest do
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.AI.Hooks.BudgetGate
-  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.{AI, AIStandIn}
   alias MishkaAutomation.Usage
 
   @run "0b8f6c1e-3d2a-4f5b-9c7d-1e2f3a4b5c6d"
@@ -123,6 +123,30 @@ defmodule MishkaAutomation.AI.CallTriesTest do
       assert {:error, _sentence} = Call.text(ask(ctx))
       assert asked_count(stand_in) == 1
       assert waits(ctx.ref) == []
+    end
+  end
+
+  describe "what the sentence says" do
+    test "a closed connection is not a late answer, and it was sent as often as it says", ctx do
+      provider!(ctx, [:closed, :closed], limits: %{tries: 1}, fallback: false)
+
+      assert {:error, sentence} = Call.text(ask(ctx))
+
+      assert unmarked(sentence) ==
+               "The connection to the provider was closed before its answer was complete. " <>
+                 "It was sent 2 times."
+    end
+
+    test "a provider that took the whole time did not answer within it", ctx do
+      provider!(ctx, [{:hold, {:text, "Late"}}],
+        limits: %{tries: 0, timeout: 5},
+        fallback: false
+      )
+
+      assert {:error, sentence} = Call.text(ask(ctx))
+      assert unmarked(sentence) == "The provider did not answer within 5 seconds."
+      assert_received {:ai_stand_in_held, _port, held}
+      AIStandIn.release(held)
     end
   end
 

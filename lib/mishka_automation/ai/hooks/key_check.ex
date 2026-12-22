@@ -76,9 +76,8 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
         headers: data[:headers]
       }
 
-      key
-      |> Auth.unlogged(fn -> listed(module, row, key, base) end)
-      |> heard(key)
+      {waited, answer} = Auth.timed(key, fn -> listed(module, row, key, base) end)
+      heard(answer, key, waited)
     else
       :error -> :ok
       {:error, sentence} -> {:error, sentence}
@@ -119,6 +118,12 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   defp req_options,
     do: :mishka_automation |> Application.get_env(__MODULE__, []) |> Keyword.get(:req_options, [])
 
+  # A provider that did not answer is told in the words of a model call.
+  defp heard({:error, error}, key, waited),
+    do: Said.heard(error, secret: key, timeout: @timeout, waited: waited)
+
+  defp heard(answer, key, _waited), do: heard(answer, key)
+
   defp heard(:unchecked, _key), do: :ok
   defp heard({:ok, %Req.Response{status: status}}, _key) when status in 200..299, do: :ok
   defp heard({:ok, %Req.Response{status: status}}, _key) when status in @not_refused, do: :ok
@@ -136,18 +141,6 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
         message: Said.said(body) || gettext("no reason given")
       )
 
-    {:error, Said.without(sentence, key)}
-  end
-
-  defp heard({:error, %{reason: :timeout}}, _key),
-    do:
-      {:error,
-       gettext("The provider did not answer within {$seconds} seconds.",
-         seconds: div(@timeout, 1000)
-       )}
-
-  defp heard({:error, error}, key) do
-    sentence = gettext("The provider could not answer: {$why}", why: Exception.message(error))
     {:error, Said.without(sentence, key)}
   end
 

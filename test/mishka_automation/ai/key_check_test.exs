@@ -98,7 +98,7 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheckTest do
 
     Req.Test.stub(KeyCheck, &Req.Test.transport_error(&1, :timeout))
     assert {:error, late} = checked(%{kind: "openai"})
-    assert unmarked(late) == "The provider did not answer within 10 seconds."
+    assert unmarked(late) == "The connection to the provider timed out."
 
     Req.Test.stub(KeyCheck, &Req.Test.transport_error(&1, :econnrefused))
     assert {:error, failed} = checked(%{kind: "openai"})

@@ -337,10 +337,10 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
       refute sentence =~ "sk-test-embeddings"
     end
 
-    test "a provider that does not answer in time is a sentence that says so", ctx do
+    test "a connection that times out at once is not a provider that answered late", ctx do
       Req.Test.stub(@stub, &Req.Test.transport_error(&1, :timeout))
       assert {:error, sentence} = ctx.site |> space(@small) |> embed()
-      assert unmarked(sentence) == "The provider did not answer within 30 seconds."
+      assert unmarked(sentence) == "The connection to the provider timed out."
     end
 
     test "a provider's own shorter time counts", ctx do
@@ -354,7 +354,16 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
           limits: %{"timeout" => 5}
         )
 
-      Req.Test.stub(@stub, &Req.Test.transport_error(&1, :timeout))
+      # The provider takes its whole five seconds, then the client gives up.
+      Req.Test.stub(@stub, fn conn ->
+        Process.send_after(self(), :given_up, 5_000)
+
+        receive do
+          :given_up -> :ok
+        end
+
+        Req.Test.transport_error(conn, :timeout)
+      end)
 
       assert {:error, sentence} =
                ctx.site |> space(@small, %{"provider" => provider.slug}) |> embed()

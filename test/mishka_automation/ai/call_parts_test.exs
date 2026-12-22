@@ -57,6 +57,43 @@ defmodule MishkaAutomation.AI.CallPartsTest do
       assert String.length(sentence) == 400
     end
 
+    test "a failure before the timeout says what it was, how long it took and how often it was sent" do
+      said = fn error, opts ->
+        assert {:error, sentence} = Said.heard(error, [timeout: 120_000] ++ opts)
+        assert Said.passing?(error)
+        unmarked(sentence)
+      end
+
+      streamed = fn cause -> API.Stream.exception(reason: "Stream failed: …", cause: cause) end
+      connecting = %Finch.TransportError{reason: :timeout, phase: :connect}
+      late = %Mint.TransportError{reason: :timeout}
+      closed = %Mint.TransportError{reason: :closed}
+
+      assert said.(streamed.(connecting), waited: 5_012, tries: 3) ==
+               "The connection to the provider timed out after 5 seconds. It was sent 3 times."
+
+      assert said.(%Req.TransportError{reason: :timeout}, waited: 1_040) ==
+               "The connection to the provider timed out after 1 second."
+
+      assert said.(API.Timeout.exception(kind: :connect, timeout: 5_000), []) ==
+               "The connection to the provider timed out after 5 seconds."
+
+      assert said.(streamed.(closed), waited: 18_200) ==
+               "The connection to the provider was closed after 18 seconds, before its answer was complete."
+
+      assert said.(closed, waited: 3) ==
+               "The connection to the provider was closed before its answer was complete."
+
+      assert said.(late, waited: 120_004) ==
+               "The provider did not answer within 120 seconds."
+
+      assert said.(API.Timeout.exception(kind: :total, timeout: 60_000), waited: 60_002) ==
+               "The provider did not answer within 60 seconds."
+
+      assert said.(streamed.(late), waited: 150_000, started?: true) ==
+               "The provider stopped in the middle of its answer: nothing more came for 120 seconds."
+    end
+
     test "a stream's failure is the provider's answer inside it, never the struct" do
       streamed = fn cause -> API.Stream.exception(reason: "Stream failed: …", cause: cause) end
       html = "<html><body><h1>400 Bad Request</h1></body></html>"

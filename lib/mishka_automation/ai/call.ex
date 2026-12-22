@@ -614,9 +614,10 @@ defmodule MishkaAutomation.AI.Call do
   defp keyed(sent, [name | others]) do
     case Auth.secret(sent.request.site_id, name, sent.base[:base_url]) do
       {:ok, secret, connection} ->
-        secret
-        |> Auth.unlogged(fn -> sent(sent, secret) end)
-        |> answered(sent, secret)
+        {waited, result} = Auth.timed(secret, fn -> sent(sent, secret) end)
+
+        result
+        |> answered(Map.put(sent, :waited, waited), secret)
         |> tap(&Auth.noted(connection, &1))
         |> next(sent, name, others)
 
@@ -876,7 +877,9 @@ defmodule MishkaAutomation.AI.Call do
   defp answered({:broke, error, chunks}, sent, secret) do
     broken_usage(chunks, sent)
 
-    case {answered({:error, error}, sent, secret), on_page?(chunks, sent)} do
+    broken = Map.put(sent, :started?, chunks != [])
+
+    case {answered({:error, error}, broken, secret), on_page?(chunks, sent)} do
       {{:failed, sentence}, true} -> {:error, sentence}
       {other, _told} -> other
     end
@@ -894,9 +897,15 @@ defmodule MishkaAutomation.AI.Call do
        do: answered({:error, cause}, sent, secret)
 
   defp answered({:error, error}, sent, secret) do
-    timeout = ModelProvider.limits(sent.chosen.provider)["timeout"] * 1000
+    opts = [
+      secret: secret,
+      timeout: ModelProvider.limits(sent.chosen.provider)["timeout"] * 1000,
+      waited: sent.waited,
+      tries: sent.failed + 1,
+      started?: Map.get(sent, :started?, false)
+    ]
 
-    case {Said.heard(error, secret: secret, timeout: timeout), error} do
+    case {Said.heard(error, opts), error} do
       {{:snooze, seconds}, %ReqLLM.Error.API.Request{status: 429}} -> {:over_limit, seconds}
       {{:error, sentence}, error} -> ended(sentence, Said.passing?(error))
       {heard, _error} -> heard
