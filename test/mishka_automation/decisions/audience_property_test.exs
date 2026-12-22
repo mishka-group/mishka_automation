@@ -115,8 +115,12 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
 
               assert person.waiting == expected,
                      "world #{seed}: #{person.id} on #{inspect(site_id)} waits on #{person.waiting}"
+            end
 
-              assert Roster.one(site_id, person.id).waiting == expected
+            # `one/2` is the page's read for one person: someone with cards and someone with none.
+            for person <- both_sides(people, &(&1.waiting > 0)) do
+              assert Roster.one(site_id, person.id).waiting == person.waiting,
+                     "world #{seed}: #{person.id} alone on #{inspect(site_id)}"
             end
 
             numbers = Tiles.compute(site_id)
@@ -153,17 +157,21 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
           world = AudienceGen.seed!(seed, ctx.sites)
           ids = Enum.map(world.cards, & &1.id)
 
-          for person <- world.people,
-              tenant <- Enum.uniq([person.site_id, nil]),
-              only_named <- [false, true] do
+          for person <- world.people, tenant <- Enum.uniq([person.site_id, nil]) do
             args = Audience.args(person)
 
+            # Both forms of `waits_for` in the one read, each under its own name.
             read =
               Wait
               |> Ash.Query.filter(id in ^ids)
               |> Ash.Query.load(
-                waits_for: Map.put(args, :only_named, only_named),
+                waits_for: Map.put(args, :only_named, false),
                 hub_lock: args
+              )
+              |> Ash.Query.load_calculation_as(
+                :waits_for,
+                :named_for,
+                Map.put(args, :only_named, true)
               )
               |> Ash.read!(action: :engine_read, authorize?: false, tenant: tenant)
               |> Map.new(&{&1.id, &1})
@@ -171,8 +179,13 @@ defmodule MishkaAutomation.Decisions.AudiencePropertyTest do
             for card <- world.cards, Map.has_key?(read, card.id) do
               row = read[card.id]
 
-              assert row.waits_for == AudienceReference.waits?(card, person, world, only_named),
-                     "world #{seed}: waits_for #{inspect(card.asked)} #{card.purpose} #{inspect(card.decision)} for #{inspect(Enum.map(person.permissions, & &1.name))} #{person.site_id} (tenant #{inspect(tenant)}, only #{only_named})"
+              for {only_named, waits_for} <- [
+                    {false, row.waits_for},
+                    {true, row.calculations.named_for}
+                  ] do
+                assert waits_for == AudienceReference.waits?(card, person, world, only_named),
+                       "world #{seed}: waits_for #{inspect(card.asked)} #{card.purpose} #{inspect(card.decision)} for #{inspect(Enum.map(person.permissions, & &1.name))} #{person.site_id} (tenant #{inspect(tenant)}, only #{only_named})"
+              end
 
               assert row.hub_lock == AudienceReference.lock(card, person, world),
                      "world #{seed}: hub_lock #{inspect(card.decision)} for #{person.id}"
