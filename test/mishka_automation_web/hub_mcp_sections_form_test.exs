@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
 
   alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.{HubMcp, HubServer}
+  alias MishkaAutomation.Test.OutsideServer
   alias MishkaAutomationWeb.Templates.SectionsPick
 
   defp open_new(view) do
@@ -273,6 +274,7 @@ defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
 
   test "a site admin picks a whole outside server by its chip, with its count", ctx do
     crm = server!(ctx.site, "crm", ["find_contact", "find_deal"])
+    :ok = OutsideServer.confirm!("outside:crm:find_contact", ctx.master, ctx.site.id)
     _elsewhere = server!(create_site!(), "elsewhere", ["find"])
 
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
@@ -308,6 +310,7 @@ defmodule MishkaAutomationWeb.HubMcpSectionsFormTest do
 
   test "Edit opens with the same whole servers", ctx do
     crm = server!(ctx.site, "crm", ["find_contact"])
+    :ok = OutsideServer.confirm!("outside:crm:find_contact", ctx.master, ctx.site.id)
 
     mcp =
       MishkaAutomation.Test.Hub.hub_mcp!(

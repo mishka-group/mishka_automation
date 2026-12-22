@@ -16,8 +16,13 @@ defmodule MishkaAutomation.Hub.Servers do
     * **Who sees its tools.** A site's servers that are not removed or paused; one whose sign-in is
       each person's own (`oauth`) only for a person signed in there (`MishkaAutomation.HubSignIn`).
       A tool's policy is the site's choice in the Library, else the server's first-time rule:
-      `by_risk` lets a tool that says it only reads (`annotations.readOnlyHint`) run alone and asks
-      first for every other, `ask` asks first for all, `off` makes all Never.
+      `by_risk` lets a tool a person confirmed as only reading run alone and asks first for every
+      other, `ask` asks first for all, `off` makes all Never.
+    * **What it says about itself.** A server's `readOnlyHint` is a claim: its tool is a change
+      until a person of the site confirms it, and again once the server changes the tool
+      (`MishkaAutomation.Hub.Servers.ReadClaim`, ADR 0046, each tool's `claim`). A
+      `destructiveHint` makes it a permanent change. No query: the confirmations are in the
+      settings' memory.
     * **The address.** Only https, a host, no sign-in or fragment in it, and never inside the
       network (`AshAi.Mcp.NetworkPolicy`, checked as each connection is made, every address a name
       resolves to), unless the host is in the developer option for local work:
@@ -64,7 +69,8 @@ defmodule MishkaAutomation.Hub.Servers do
 
   alias MishkaAutomation.{Events, HubServer, HubSignIn, Tools}
   alias MishkaAutomation.Hub.{Caller, ServerAuth, ServerKind, Strict, Tool}
-  alias MishkaAutomation.Hub.Servers.Definition
+  alias MishkaAutomation.Hub.Servers.{Definition, ReadClaim}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCore.Runtime.States.RateLimitState
   alias MishkaInstaller.Event.Hook
@@ -258,19 +264,26 @@ defmodule MishkaAutomation.Hub.Servers do
         do: tool
   end
 
-  @doc "The hub tools of one server row, built from the tools it last listed."
+  @doc """
+  The hub tools of one server row, built from the tools it last listed. A row read with a select
+  holds its `id`, `site_id`, `kind`, `url`, `name`, `prefix`, `group`, `first_rule` and `tools`.
+  """
   @spec hub_tools(struct()) :: [Tool.t()]
   def hub_tools(server) do
+    confirmed = StandIns.tool_reads(server.site_id)
+
     server.tools
-    |> Enum.flat_map(&hub_tool(server, &1))
+    |> Enum.flat_map(&hub_tool(server, &1, confirmed))
     |> Enum.uniq_by(& &1.name)
   end
 
-  defp hub_tool(server, %{"name" => remote} = definition) when is_binary(remote) do
-    risk = risk(definition)
+  defp hub_tool(server, %{"name" => remote} = definition, confirmed) when is_binary(remote) do
+    name = tool_name(server.prefix, remote)
+    claim = ReadClaim.of(server, definition, confirmed[name])
+    risk = ReadClaim.risk(claim)
 
     case Tool.builder(%{
-           name: tool_name(server.prefix, remote),
+           name: name,
            resource: HubServer,
            action: :call_tool,
            summary: summary(server, definition),
@@ -281,6 +294,7 @@ defmodule MishkaAutomation.Hub.Servers do
            source: source(server),
            server_id: server.id,
            remote: remote,
+           claim: claim,
            input_schema: schema(definition)
          }) do
       {:ok, tool} -> [tool]
@@ -288,7 +302,7 @@ defmodule MishkaAutomation.Hub.Servers do
     end
   end
 
-  defp hub_tool(_server, _definition), do: []
+  defp hub_tool(_server, _definition, _confirmed), do: []
 
   @doc """
   The Library's tools of `site_id`'s outside servers (`MishkaAutomation.Tools`), one source per
@@ -305,9 +319,26 @@ defmodule MishkaAutomation.Hub.Servers do
   def site_tools(nil), do: []
   def site_tools(site_id), do: for(server <- live(site_id), tool <- hub_tools(server), do: tool)
 
-  @doc "The Library tool `name` of `site_id`'s outside servers, or nil."
+  @doc """
+  The Library tool `name` of `site_id`'s outside servers, or nil, with its `mark`, what a person
+  who reads it here confirms (`MishkaAutomation.Hub.Servers.ReadClaim.mark/2`). One query.
+  """
   @spec library_tool(String.t() | nil, String.t()) :: Tools.t() | nil
-  def library_tool(site_id, name), do: Enum.find(library(site_id), &(&1.name == name))
+  def library_tool(site_id, name),
+    do: site_id |> live() |> Enum.find_value(&listed_tool(&1, name))
+
+  @doc "The Library tool `name` of the server row `server` with its `mark`, or nil. No query."
+  @spec listed_tool(struct(), String.t()) :: Tools.t() | nil
+  def listed_tool(server, name) do
+    case Enum.find(hub_tools(server), &(&1.name == name)) do
+      %Tool{remote: remote} = tool ->
+        definition = Enum.find(server.tools, &(&1["name"] == remote))
+        %{library_tool(tool) | mark: ReadClaim.mark(server, definition)}
+
+      nil ->
+        nil
+    end
+  end
 
   defp library_tool(%Tool{} = tool),
     do: %Tools{
@@ -320,9 +351,17 @@ defmodule MishkaAutomation.Hub.Servers do
       risk: tool.risk,
       default: tool.default,
       needs: tool.needs,
-      takes: [],
+      claim: tool.claim,
+      takes: takes(tool),
       gives: nil
     }
+
+  defp takes(%Tool{input_schema: %{"properties" => %{} = inputs}} = tool) do
+    needed = Tool.needed(tool)
+    for name <- inputs |> Map.keys() |> Enum.sort(), do: %{name: name, needed?: name in needed}
+  end
+
+  defp takes(_tool), do: []
 
   defp live(site_id) when is_binary(site_id),
     do: HubServer |> Ash.Query.for_read(:live) |> Ash.read!(authorize?: false, tenant: site_id)
@@ -341,9 +380,6 @@ defmodule MishkaAutomation.Hub.Servers do
         |> MapSet.new(& &1.server_id)
     end
   end
-
-  defp risk(%{"annotations" => %{"readOnlyHint" => true}}), do: :read
-  defp risk(_definition), do: :outside
 
   defp first(:off, _risk), do: :never
   defp first(:by_risk, :read), do: :alone

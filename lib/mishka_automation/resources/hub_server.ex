@@ -19,8 +19,9 @@ defmodule MishkaAutomation.HubServer do
       person signs in once, `MishkaAutomation.HubSignIn`; a person without a sign-in sees none of
       its tools).
     * `prefix`, `group` and `first_rule`: the tools' names, their tool group, and what a tool may
-      do until the site sets its policy in the Library: `by_risk` (reads run alone, the rest ask
-      first), `ask` (everything asks first) or `off` (everything is Never).
+      do until the site sets its policy in the Library: `by_risk` (a tool a person confirmed as
+      only reading runs alone, the rest ask first, ADR 0046), `ask` (everything asks first) or
+      `off` (everything is Never).
     * The limits: `calls_a_minute` per caller, `give_up_after` seconds, `stop_after` failures in a
       row before the circuit breaker opens, `try_again_after` seconds before it is tried again,
       `shorten_after` tokens of an answer a model gets.

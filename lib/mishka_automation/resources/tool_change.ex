@@ -6,9 +6,10 @@ defmodule MishkaAutomation.ToolChange do
   @moduledoc """
   A change of what a tool of the Library may do on a site (#35, #64): its default policy set
   (`:policy`, from one of "On its own", "Asks first", "Never" to another) or the tool turned off
-  or on (`:off`, `:on`), or a rule of the MCP hub added or taken away (`:rule_added`,
-  `:rule_removed`, #193: `tool` the rule's tool or prefix, `to` or `from` its cap), with who, when
-  and why. One row is one line of the core's activity log
+  or on (`:off`, `:on`), a person's word that an outside server's tool only reads
+  (`:reads_confirmed`, ADR 0046) or that word taken back (`:reads_withdrawn`), or a rule of the MCP
+  hub added or taken away (`:rule_added`, `:rule_removed`, #193: `tool` the rule's tool or prefix,
+  `to` or `from` its cap), with who, when and why. One row is one line of the core's activity log
   (`MishkaAutomation.Activity.ToolChanges`).
 
   `:rule` keeps a hub rule of the site, of All sites for a master (the master lock), or of one MCP
@@ -253,6 +254,8 @@ defmodule MishkaAutomation.ToolChange do
                     :policy,
                     :off,
                     :on,
+                    :reads_confirmed,
+                    :reads_withdrawn,
                     :rule_added,
                     :rule_changed,
                     :rule_removed,

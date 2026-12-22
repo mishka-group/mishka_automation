@@ -79,6 +79,8 @@ defmodule MishkaAutomation.Hub.Tool do
     * `words`: the words of its name and summary a search scores it by, split once when the
       catalogue builds it (`MishkaAutomation.Hub.Catalog.find/4`); empty for an outside
       server's tool, whose words are split when it is searched;
+    * `claim`: what an outside server says of its tool and whether a person confirmed it
+      (`MishkaAutomation.Hub.Servers.ReadClaim`), nil for the CMS's own;
     * `server_id`, `remote` and `input_schema`: a tool of an outside server
       (`MishkaAutomation.Hub.Servers`), its row, its own name there and the input schema it
       listed; its action is `MishkaAutomation.HubServer`'s `:call_tool`, and `describe_tool`
@@ -254,6 +256,7 @@ defmodule MishkaAutomation.Hub.Tool do
     field :example, map(), derives: "validate(optional=[map])"
     field :server_id, String.t(), derives: "validate(optional=[string, uuid])"
     field :remote, String.t(), derives: "validate(optional=[string, max_len=200])"
+    field :claim, map(), derives: "validate(optional=[map])"
     field :input_schema, map(), derives: "validate(optional=[map])"
   end
 

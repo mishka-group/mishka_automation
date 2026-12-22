@@ -20,6 +20,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
     * Pause asks first; Remove asks why (a reason is needed): its tools leave the hub at once, its
       key and every sign-in are deleted, its calls stay in the log.
 
+    * A tool that says it only reads is confirmed from its row of the Tools tab (ADR 0046), which
+      asks why; the tool confirmed is the one the page showed when it asked.
+
   A site admin opens their site's servers; a master any site's. Another site's server or a wrong
   id reads as "not here".
 
@@ -56,6 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   alias MishkaAutomation.{HubServer, HubSignIn, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Actions, ServerCells, ServerTabs}
+  alias MishkaAutomationWeb.Library.ToolChanges
   alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -71,7 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
       socket
       |> assign(page_title: gettext("Outside server"), id: id, params: %{})
       |> assign(editing?: false, rotating_key?: false, form_round: 0)
-      |> assign(numbers: AsyncResult.loading())
+      |> assign(numbers: AsyncResult.loading(), confirming: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -204,7 +208,46 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
            gettext("It is removed. Its tools left the hub.")
          )}
 
+  def handle_event(
+        "confirm_reads",
+        %{"tool" => name},
+        %{assigns: %{server: %HubServer{} = server}} = socket
+      ) do
+    case Servers.listed_tool(server, name) do
+      nil -> {:noreply, socket}
+      tool -> {:noreply, socket |> assign(:confirming, tool) |> ToolChanges.ask_reads(tool)}
+    end
+  end
+
+  def handle_event(
+        "do_confirm_reads",
+        params,
+        %{assigns: %{confirming: %{} = tool, server: %HubServer{}}} = socket
+      ),
+      do: {:noreply, confirm_reads(socket, tool, params["reason"])}
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp confirm_reads(socket, tool, reason) do
+    %{current_user: user, server: server} = socket.assigns
+
+    case ToolChanges.reads(user, server.site_id, tool, true, reason) do
+      :ok ->
+        read = socket |> assign(:confirming, nil) |> load()
+
+        {tone, text} =
+          read.assigns.server |> Servers.listed_tool(tool.name) |> ToolChanges.reads_text()
+
+        Toast.push(read, tone, text)
+
+      {:error, _refused} ->
+        Toast.push(
+          socket,
+          :error,
+          gettext("You may not change what a tool may do. It needs the Automation settings area.")
+        )
+    end
+  end
 
   defp act(socket, action, args, done, toast \\ []) do
     server = socket.assigns.server

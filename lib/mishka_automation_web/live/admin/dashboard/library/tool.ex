@@ -18,7 +18,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   on ask first, then are kept for the site (`MishkaAutomation.Settings.StandIns`, under the
   settings area), with Undo. A change that loosens the tool asks why, and each change is a line of
   the activity log (`MishkaAutomationWeb.Library.ToolChanges`); a tool that deletes is locked to Never and says so. A master on All
-  sites sets the default of every site. A tool a rule of the site's blocklist refuses
+  sites sets the default of every site. A tool of an outside server that says it only reads is a
+  change until a person confirms it here (`:claim` on the Policy tab, ADR 0046), with a why; the row
+  says who confirmed it and when, and, once the server changed the tool, that the confirmation no
+  longer holds and why. A tool a rule of the site's blocklist refuses
   (`MishkaAutomation.BlockRule.blocks_step?/2`, read once with the page) says "Blocked by a rule"
   at its head and on its Used by rows instead of its policy, each a link to Trust's Never allowed;
   a rule added or lifted on the site reads it again in place (`MishkaAutomation.Topics.block_rules/1`).
@@ -70,7 +73,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{BlockRule, Events, Tools, Topics}
+  alias MishkaAutomation.{BlockRule, Events, HubServer, People, Tools, Topics}
   alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.{Agent, Facts}
   alias MishkaAutomation.Hub.Rules
@@ -106,6 +109,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(scope: Numbers.scope(user, user.site_id))
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
+      |> assign(confirming: nil)
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil)
       |> Ask.attach()
       |> Windows.attach()
@@ -121,7 +125,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do:
       StandIns.topics(site_id) ++
         Topics.tool_calls(site_id) ++
-        Topics.hub_calls(site_id) ++ Topics.hub_rules(site_id) ++ Topics.block_rules(site_id)
+        Topics.hub_calls(site_id) ++
+        Topics.hub_rules(site_id) ++ Topics.block_rules(site_id) ++ Topics.hub_servers(site_id)
 
   defp site_name(user) do
     with true <- AdminSite.master?(user),
@@ -166,6 +171,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       page_title: tool.name,
       tool: tool,
       policy: policy,
+      confirmed_by: confirmed_by(tool, socket.assigns.current_user),
       off?: off?,
       blocked: blocked,
       rules: Rules.on(rules, tool),
@@ -176,6 +182,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       hub_groups: Facts.groups_of(tool.name, site_id)
     )
   end
+
+  # Who said that an outside tool only reads, as this reader may see them: one query, only then.
+  defp confirmed_by(%{claim: %{by_id: id}}, user) when is_binary(id),
+    do: [id] |> People.by_id(user) |> Map.get(id)
+
+  defp confirmed_by(_tool, _user), do: nil
 
   # The pattern of the site's first block rule that refuses every call of `tool`, or nil: on All
   # sites, for a tool no extension declares, or when the person may not read the blocklist.
@@ -300,6 +312,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   def handle_event("set_policy", %{"policy" => policy} = params, socket)
       when policy in ~w(alone ask never),
       do: {:noreply, set_policy(socket, String.to_existing_atom(policy), params["reason"], true)}
+
+  # What the person confirms is the tool as it stood when they were asked.
+  def handle_event("confirm_reads", _params, %{assigns: %{tool: tool}} = socket),
+    do: {:noreply, socket |> assign(:confirming, tool) |> ToolChanges.ask_reads(tool)}
+
+  def handle_event("do_confirm_reads", params, %{assigns: %{confirming: %{} = tool}} = socket),
+    do: {:noreply, reads(socket, tool, true, params["reason"])}
+
+  def handle_event("withdraw_reads", _params, %{assigns: %{tool: tool}} = socket),
+    do: {:noreply, reads(socket, tool, false, nil)}
 
   def handle_event("switch", _params, %{assigns: %{off?: true}} = socket) do
     %{tool: tool, site: site} = socket.assigns
@@ -464,6 +486,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     end
   end
 
+  defp reads(socket, tool, only_reads?, reason) do
+    %{current_user: user, site_id: site_id} = socket.assigns
+
+    case ToolChanges.reads(user, site_id, tool, only_reads?, reason) do
+      :ok ->
+        read = socket |> assign(:confirming, nil) |> reread()
+        {tone, text} = ToolChanges.reads_text(read.assigns.tool)
+        Toast.push(read, tone, text)
+
+      {:error, _refused} ->
+        refused(socket)
+    end
+  end
+
   defp own_on(nil), do: nil
   defp own_on(off?), do: not off?
 
@@ -488,6 +524,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   def handle_info(
         %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: BlockRule}},
         socket
+      ),
+      do: {:noreply, LivePage.soon(socket, &reread/1)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %{data: %HubServer{id: id}}},
+        %{assigns: %{tool: %{server_id: id}}} = socket
       ),
       do: {:noreply, LivePage.soon(socket, &reread/1)}
 
@@ -684,6 +726,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         :if={@tab == "policy"}
         tool={@tool}
         policy={@policy}
+        confirmed_by={@confirmed_by}
         site={@site}
         site_name={@site_name}
         cap={@cap}
@@ -1506,6 +1549,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     doc: "the picked site's name for a master, so its rules read under it; nil for a site admin"
   )
 
+  attr(:confirmed_by, :any, default: nil, doc: "who confirmed that an outside tool only reads")
   attr(:cap, :any, default: nil, doc: "the rule that caps the tool for every caller, or nil")
 
   attr(:rules, :list,
@@ -1575,6 +1619,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             </span>
           </button>
         </div>
+        <.claim :if={@tool.claim} claim={@tool.claim} by={@confirmed_by} />
       </Frame.part>
 
       <Frame.part
@@ -1705,6 +1750,65 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       </Frame.part>
     </div>
     """
+  end
+
+  attr(:claim, :map, required: true)
+  attr(:by, :any, required: true)
+
+  # What an outside server says of its tool, who confirmed it and when, and the press that does.
+  defp claim(assigns) do
+    ~H"""
+    <div
+      class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#f0efea] px-5 py-3"
+      data-testid="tool-claim"
+      data-says={@claim.says}
+      data-confirmed={to_string(@claim.confirmed?)}
+    >
+      <Frame.pill
+        tone={(@claim.confirmed? && :ok) || :warn}
+        label={(@claim.confirmed? && gettext("Only reads")) || gettext("Counts as a change")}
+      />
+      <span class="min-w-0 flex-[1_1_320px]">
+        <span class="block text-[12.5px] font-bold text-[#17161a]">
+          {ToolChanges.says_text(@claim)}
+        </span>
+        <span
+          :if={@claim.at}
+          class="mt-0.5 block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]"
+          data-testid="tool-claim-by"
+        >
+          {gettext("Confirmed by {$who}, {$when}.",
+            who: Ago.person(@by),
+            when: confirmed_at(@claim.at)
+          )}
+        </span>
+        <span class="mt-0.5 block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]">
+          {ToolChanges.means_text(@claim)}
+        </span>
+      </span>
+      <Components.action_button
+        :if={@claim.says == :reads and !@claim.confirmed?}
+        phx-click="confirm_reads"
+        class="h-9"
+        data-testid="tool-claim-confirm"
+      >
+        {gettext("Confirm it only reads")}
+      </Components.action_button>
+      <Components.action_button
+        :if={@claim.confirmed?}
+        phx-click="withdraw_reads"
+        class="h-9"
+        data-testid="tool-claim-withdraw"
+      >
+        {gettext("Take it back")}
+      </Components.action_button>
+    </div>
+    """
+  end
+
+  defp confirmed_at(at) do
+    {:ok, at, _offset} = DateTime.from_iso8601(at)
+    Calendar.strftime(at, "%-d %b %Y, %H:%M UTC")
   end
 
   attr(:title, :string, required: true)

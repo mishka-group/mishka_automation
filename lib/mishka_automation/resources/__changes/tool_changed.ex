@@ -8,7 +8,9 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
   loosens the tool, keeps the policy it had (`from`), and writes the change in the site's settings
   in the line's own transaction (`MishkaAutomation.Settings.Store.write/4`), so the setting and
   its line are kept together or not at all; a change the settings refuse adds the error and writes
-  neither. After the commit it refreshes the settings' memory and announces the setting
+  neither. A confirmation that an outside tool only reads (`:reads_confirmed`) is kept with the
+  person, the time and the `mark` of the tool as they saw it, so one the server changed meanwhile
+  is not confirmed. After the commit it refreshes the settings' memory and announces the setting
   (`MishkaAutomation.Settings.Store.written/4`: the memory reads the saved row from its own
   process, which the open transaction would hold back), then tells the open activity logs of the
   site.
@@ -66,7 +68,7 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
 
   defp from(_kind, _tool), do: nil
 
-  defp looser?(:on, _from, _to), do: true
+  defp looser?(kind, _from, _to) when kind in [:on, :reads_confirmed], do: true
 
   defp looser?(:policy, from, to) when is_binary(from) and is_binary(to),
     do: Map.get(@rank, to, 2) < Map.get(@rank, from, 2)
@@ -85,15 +87,8 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
   defp save(changeset, actor, tool, kind, to) do
     site_id = changeset.to_tenant
 
-    change =
-      case kind do
-        :policy -> {:policy, to && String.to_existing_atom(to)}
-        :off -> {:switch, false}
-        :on -> {:switch, on_value(tool)}
-      end
-
     outcome =
-      with {:ok, key, own} <- StandIns.tool_setting(site_id, tool, change),
+      with {:ok, key, own} <- StandIns.tool_setting(site_id, tool, setting(kind, to, tool, actor)),
            {:ok, _own} <- Store.write(actor, site_id, key, own),
            do: {:ok, key, own}
 
@@ -114,6 +109,21 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
         )
     end
   end
+
+  # What the change writes, as `StandIns.tool_setting/3` takes it.
+  defp setting(:policy, to, _tool, _actor), do: {:policy, to && String.to_existing_atom(to)}
+  defp setting(:off, _to, _tool, _actor), do: {:switch, false}
+  defp setting(:on, _to, tool, _actor), do: {:switch, on_value(tool)}
+  defp setting(:reads_withdrawn, _to, _tool, _actor), do: {:reads, nil}
+
+  defp setting(:reads_confirmed, _to, tool, actor),
+    do:
+      {:reads,
+       %{
+         "by" => actor.id,
+         "at" => DateTime.to_iso8601(DateTime.utc_now(:second)),
+         "mark" => Map.get(tool, :mark)
+       }}
 
   defp on_value(%{follow: true}), do: nil
   defp on_value(_tool), do: true

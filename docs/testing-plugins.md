@@ -1107,7 +1107,9 @@ Its address names `localhost`, which the suite allows with
 other address inside the network stays refused, as in production. `bearer:` makes it ask for a
 token, `status:` makes every request fail, `answer` returning `:hang` never answers, and `set!/3`
 changes any of them while the test runs. Each request it reads is sent to the test, so it waits on
-what the server got. `open_hub(conn, :server, server)` of `MishkaAutomation.Test.HubPageCase` opens
+what the server got. A tool with `read: true` only says that it reads, so it is a change until
+`OutsideServer.confirm!("outside:shop:list_orders", admin, site.id)` confirms it as a person would
+(ADR 0046). `open_hub(conn, :server, server)` of `MishkaAutomation.Test.HubPageCase` opens
 One server. The hub's own tests use it: `test/mishka_automation/hub/servers_test.exs`.
 
 `oauth: true` also makes the port the server's authorization server, so a person's OAuth sign-in

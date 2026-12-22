@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
   alias MishkaAutomation.{HubCall, HubClient, HubServer, Project, Scope}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
+  alias MishkaAutomation.Test.OutsideServer
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
@@ -428,6 +429,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
     test "tools/list holds the fixed tools and only the caller's own, each by a name every client takes",
          ctx do
       outside!(ctx.site, "ours", "list_notes")
+      :ok = OutsideServer.confirm!("outside:ours:list_notes", ctx.master, ctx.site.id)
       other = create_site!()
       outside!(other, "theirs", "list_secrets")
 

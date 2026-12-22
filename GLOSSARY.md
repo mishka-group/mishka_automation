@@ -975,6 +975,11 @@ An MCP server elsewhere on the internet that a site connects to its hub
 through the door as the caller, and their answers reach a model as data.
 _Avoid_: remote tool, connector, integration
 
+**Read claim** (`MishkaAutomation.Hub.Servers.ReadClaim`, ADR 0046):
+What an outside server says of its own tool (`readOnlyHint`). The tool is a change until a person of
+the site confirms that it only reads, and again once the server changes it.
+_Avoid_: trusted tool, safe tool
+
 **Server kind**:
 What an outside server speaks, a plugin on `"hub:server_kinds"` (`MishkaAutomation.Hub.ServerKind`):
 `mcp` today.

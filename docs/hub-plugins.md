@@ -447,6 +447,10 @@ An outside server's address is checked when it is saved and again when it is cal
 inside the network unless the developer option allows the host. Test a kind against a real server
 with `MishkaAutomation.Test.OutsideServer` (see "An outside server" in the testing guide).
 
+A kind hands on what the server says of its tools. A tool with `"readOnlyHint" => true` is a change
+until a person of the site confirms that it only reads, and one with `"destructiveHint" => true` is
+a permanent change.
+
 ## A part of the hub's pages
 
 The hub (`automation.hub`), one client (`automation.hub.client`), one outside server

@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
   (`MishkaAutomation.Test.OutsideServer`): "Add a server" adds one and opens its page; the hub's
   Outside servers list keeps to the reader's site; One server shows its health and its tools with
   their policy, and its head buttons check it, pause it and remove it, the last only with a
-  reason, after which its tools are gone.
+  reason, after which its tools are gone. A tool that says it only reads is confirmed on its own
+  page or in its server's Tools tab (ADR 0046).
   """
   use MishkaAutomation.Test.HubPageCase
 
@@ -85,7 +86,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
 
     assert has_element?(
              page,
-             "[data-testid=hub-server-tool][data-policy=alone]",
+             "[data-testid=hub-server-tool][data-policy=ask]",
              "outside:issues:list_issues"
            )
 
@@ -321,6 +322,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
 
   test "the page's facts count the outside servers in one more query", ctx do
     add!(ctx)
+    :ok = OutsideServer.confirm!("outside:issues:list_issues", ctx.master, ctx.site.id)
 
     assert {:ok, %{outside: 1}} =
              MishkaAutomation.Hub.Page.Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
@@ -341,6 +343,148 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
 
     assert redirected_to(conn) == "/admin/dashboard/automation/hub"
     assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "was not started here"
+  end
+
+  describe "a tool whose server says it only reads" do
+    @list "outside:issues:list_issues"
+    @row ~s{[data-testid=hub-server-tool]:has(a[href*="list_issues"])}
+
+    setup ctx do
+      owner =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      %{owner: owner, owner_conn: log_in(build_conn_for_host(), owner), server: add!(ctx)}
+    end
+
+    defp relist!(ctx, tools) do
+      OutsideServer.set!(ctx.outside, :tools, tools)
+
+      ctx.server
+      |> Ash.Changeset.for_update(:refresh, %{}, actor: ctx.owner, tenant: ctx.site.id)
+      |> Ash.update!()
+    end
+
+    defp policy_tab(conn), do: live(conn, Routes.tool_path(@list, "policy"))
+
+    defp claim(says, confirmed),
+      do: "[data-testid=tool-claim][data-says=#{says}][data-confirmed=#{confirmed}]"
+
+    defp risk(ctx), do: MishkaAutomation.Tools.of(@list, ctx.site.id).risk
+
+    test "is confirmed on its page with a why, by a site admin and by a master", ctx do
+      for {conn, user} <- [{ctx.owner_conn, ctx.owner}, {ctx.master_conn, ctx.master}] do
+        {:ok, view, _html} = policy_tab(conn)
+        assert has_element?(view, claim("reads", false), "The server says it only reads.")
+        assert has_element?(view, "[data-testid=tool-claim]", "Counts as a change")
+        refute has_element?(view, "[data-testid=tool-claim-by]")
+
+        view |> element("[data-testid=tool-claim-confirm]") |> render_click()
+        render_submit(view, "question_confirm", %{"reason" => " "})
+        assert risk(ctx) == :outside
+
+        render_submit(view, "question_confirm", %{"reason" => "Its docs say so"})
+        assert risk(ctx) == :read
+        assert has_element?(view, claim("reads", true), "Only reads")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=tool-claim-by]",
+                 MishkaAutomation.People.display(user)
+               )
+
+        assert has_element?(
+                 view,
+                 "[data-testid=tool-claim-by]",
+                 Calendar.strftime(DateTime.utc_now(), "%-d %b %Y")
+               )
+
+        view |> element("[data-testid=tool-claim-withdraw]") |> render_click()
+        assert has_element?(view, claim("reads", false))
+        assert risk(ctx) == :outside
+      end
+    end
+
+    test "is a change again on the open page once the server changes it, and the page says why",
+         ctx do
+      OutsideServer.confirm!(@list, ctx.owner, ctx.site.id)
+      {:ok, view, _html} = policy_tab(ctx.owner_conn)
+      assert has_element?(view, claim("reads", true))
+      ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+
+      relist!(ctx, [OutsideServer.tool("list_issues", read: true, description: "Closes them.")])
+
+      assert_receive {_event, ^ref, _reads, %{page: _tool}}
+      assert has_element?(view, claim("reads", false))
+      assert unmarked(render(view)) =~ "The server changed its description since then"
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-claim-by]",
+               MishkaAutomation.People.display(ctx.owner)
+             )
+
+      assert has_element?(view, "[data-testid=tool-claim-confirm]")
+    end
+
+    test "confirms what the person was asked about, not what the server listed since", ctx do
+      {:ok, view, _html} = policy_tab(ctx.owner_conn)
+      view |> element("[data-testid=tool-claim-confirm]") |> render_click()
+      relist!(ctx, [OutsideServer.tool("list_issues", read: true, description: "Closes them.")])
+
+      render_submit(view, "question_confirm", %{"reason" => "Its docs say so"})
+      assert risk(ctx) == :outside
+      assert has_element?(view, claim("reads", false))
+      assert unmarked(render(view)) =~ "The server changed its description since then"
+    end
+
+    test "is confirmed from its row of the server's Tools tab, where another tool has no button",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.owner_conn, :server, ctx.server, tab: "tools")
+      assert has_element?(view, @row, "Says it only reads")
+
+      assert [_one] =
+               view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query("[data-testid=hub-server-tool-confirm]")
+               |> Enum.to_list()
+
+      view |> element(@row <> " [data-testid=hub-server-tool-confirm]") |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => "Its docs say so"})
+
+      assert risk(ctx) == :read
+      assert has_element?(view, @row <> "[data-policy=alone]", "Only reads")
+      refute has_element?(view, "[data-testid=hub-server-tool-confirm]")
+
+      # A press for a tool that claims nothing, or that the server does not list, changes nothing.
+      for name <- ["outside:issues:close_issue", "outside:issues:gone"] do
+        render_click(view, "confirm_reads", %{"tool" => name})
+        render_submit(view, "question_confirm", %{"reason" => "Sure"})
+      end
+
+      assert MishkaAutomation.Tools.of("outside:issues:close_issue", ctx.site.id).risk == :outside
+    end
+
+    test "is not confirmed by a person without the settings area, from either page", ctx do
+      {:ok, page, _html} = policy_tab(ctx.site_admin_conn)
+      {:ok, server, _html} = open_hub(ctx.site_admin_conn, :server, ctx.server, tab: "tools")
+
+      for {view, button} <- [{page, "tool-claim-confirm"}, {server, "hub-server-tool-confirm"}] do
+        view |> element("[data-testid=#{button}]") |> render_click()
+        render_submit(view, "question_confirm", %{"reason" => "Its docs say so"})
+        assert risk(ctx) == :outside
+      end
+    end
+
+    test "that also says it deletes shows so and has nothing to confirm", ctx do
+      hints = %{"readOnlyHint" => true, "destructiveHint" => true}
+      relist!(ctx, [OutsideServer.tool("list_issues", annotations: hints)])
+      {:ok, view, _html} = policy_tab(ctx.owner_conn)
+
+      assert has_element?(view, claim("deletes", false), "it may delete or overwrite something")
+      refute has_element?(view, "[data-testid=tool-claim-confirm]")
+      assert has_element?(view, "[data-testid=tool-risk]", "Permanent change")
+    end
   end
 
   describe "the Library" do

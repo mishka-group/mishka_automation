@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Library.ToolChanges do
 
     * `policy/6` sets the tool's policy (`:alone`, `:ask`, `:never`, or nil to follow All sites);
     * `switch/5` turns it on or off;
+    * `reads/5` confirms that a tool of an outside server only reads, or takes that back (ADR 0046);
     * `looser?/2` says whether a policy gives more freedom than another, so the page asks why
       before it saves.
 
@@ -19,6 +20,9 @@ defmodule MishkaAutomationWeb.Library.ToolChanges do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Hub.Servers.ReadClaim
+  alias MishkaCmsCoreWeb.Live.Admin.Ask
 
   @doc "Whether `to` gives the tool more freedom than `from`."
   @spec looser?(atom() | nil, atom() | nil) :: boolean()
@@ -56,6 +60,81 @@ defmodule MishkaAutomationWeb.Library.ToolChanges do
     attrs = %{kind: kind(on?), follow: is_nil(on?)}
     change(actor, site_id, tool, nil, attrs, reason)
   end
+
+  @doc """
+  Confirms that `tool`, an outside server's as `MishkaAutomation.Tools.of/2` read it for the
+  person, only reads on `site_id` (`true`), or takes that back (`false`), as `actor`, with `reason`.
+  """
+  @spec reads(map(), String.t() | nil, map(), boolean(), String.t() | nil) ::
+          :ok | {:error, :locked | :why | :refused}
+  def reads(actor, site_id, tool, only_reads?, reason \\ nil) do
+    kind = if only_reads?, do: :reads_confirmed, else: :reads_withdrawn
+    change(actor, site_id, tool, nil, %{kind: kind}, reason)
+  end
+
+  @doc """
+  Asks before `reads/5` confirms `tool`: the page's `"do_confirm_reads"` event gets the why, and
+  confirms the tool it held when it asked.
+  """
+  @spec ask_reads(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def ask_reads(socket, tool) do
+    confirm = [
+      title: gettext(~s(Confirm that "{$name}" only reads?), name: tool.name),
+      body:
+        gettext(
+          "Its server says so, and the hub cannot check it. Once you confirm it, a read-only key may call it and it may run without asking. When the server changes the tool, it counts as a change again."
+        ),
+      tone: :info,
+      confirm_label: gettext("It only reads"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("Its documentation says it only lists issues"),
+        required: true
+      ]
+    ]
+
+    Ask.ask(socket, confirm, tool, "do_confirm_reads")
+  end
+
+  @doc "What a page's toast says once `reads/5` was kept, from `tool` read again."
+  @spec reads_text(map()) :: {:ok | :warn, String.t()}
+  def reads_text(%{name: name, claim: %ReadClaim{confirmed?: true}}),
+    do: {:ok, gettext(~s("{$name}" counts as a read now.), name: name)}
+
+  def reads_text(%{name: name}),
+    do: {:warn, gettext(~s("{$name}" counts as a change.), name: name)}
+
+  @doc "What the outside server says of its tool, in one sentence."
+  @spec says_text(ReadClaim.t()) :: String.t()
+  def says_text(%{says: :reads}), do: gettext("The server says it only reads.")
+
+  def says_text(%{says: :deletes}),
+    do: gettext("The server says it may delete or overwrite something.")
+
+  def says_text(_claim), do: gettext("The server does not say that it only reads.")
+
+  @doc "What that means here: whether it holds, and what the server changed when it no longer does."
+  @spec means_text(ReadClaim.t()) :: String.t()
+  def means_text(%{confirmed?: true}),
+    do: gettext("A read-only key may call it. When the server changes it, it is a change again.")
+
+  def means_text(%{changed: [_one | _more] = changed}),
+    do:
+      gettext(
+        "The server changed {$what} since then, so the confirmation no longer holds: it is a change again.",
+        what: Enum.map_join(changed, ", ", &part_text/1)
+      )
+
+  def means_text(%{says: :reads}),
+    do: gettext("Until a person confirms it, it is a change: a read-only key may not call it.")
+
+  def means_text(_claim), do: gettext("It is a change: a read-only key may not call it.")
+
+  defp part_text(:server), do: gettext("its address")
+  defp part_text(:name), do: gettext("its name")
+  defp part_text(:schema), do: gettext("what it takes or gives")
+  defp part_text(:description), do: gettext("its description")
+  defp part_text(:hint), do: gettext("what it says about itself")
 
   defp kind(false), do: :off
   defp kind(_on_or_follow), do: :on

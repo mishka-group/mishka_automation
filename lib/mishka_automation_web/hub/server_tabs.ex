@@ -17,9 +17,10 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       protocol, who added it); its calls of each hour; and its last health checks (when, answered,
       slow or missed, how long, the failure's sentence; the server's own `checks`, so no read of
       their own) with Check now;
-    * `tools/1`: each tool it listed, by its name on the hub, whether it only reads and what it
-      may do on this site (alone, ask first, never), each linked to its page in the Library, where
-      the site changes it;
+    * `tools/1`: each tool it listed, by its name on the hub, whether it only reads, with Confirm
+      for one the server says so of and nobody confirmed yet (ADR 0046), and what it may do on this
+      site (alone, ask first, never), each linked to its page in the Library, where the site
+      changes it;
     * `sign_ins/1`: for a server where each person signs in, whether the reader is signed in, how
       many people are, and each person's sign-in (`MishkaAutomation.HubSignIn`'s gervaz table, live)
       with End the sign-in, which asks first;
@@ -35,7 +36,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   `hub-server-checks`, `hub-server-check` (with `data-outcome`), `hub-server-checks-empty`,
   `hub-server-check-now`,
   `hub-server-key`, `hub-server-tools`,
-  `hub-server-tool` (with `data-policy`), `hub-server-sign-ins`, `hub-server-calls`,
+  `hub-server-tool` (with `data-policy`), `hub-server-tool-confirm`, `hub-server-sign-ins`, `hub-server-calls`,
   `hub-server-safety`.
   """
 
@@ -379,21 +380,37 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       >
         {gettext("No tool read yet. Refresh its tools to read them now.")}
       </div>
-      <.link
+      <div
         :for={row <- @rows}
-        navigate={Routes.tool_path(row.tool.name)}
-        class="mk-row grid grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)_110px_110px] items-center gap-3 border-t border-[#f0efea] px-5 py-3 text-inherit no-underline max-[980px]:grid-cols-2"
+        class="mk-row relative grid grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)_170px_110px] items-center gap-3 border-t border-[#f0efea] px-5 py-3 text-inherit no-underline max-[980px]:grid-cols-2"
         data-testid="hub-server-tool"
         data-policy={row.policy}
       >
-        <span class={[Components.mono_font(), "min-w-0 truncate text-[12px] font-bold text-[#17161a]"]}>
+        <.link
+          navigate={Routes.tool_path(row.tool.name, "policy")}
+          class={[
+            Components.mono_font(),
+            "min-w-0 truncate text-[12px] font-bold text-[#17161a] no-underline after:absolute after:inset-0"
+          ]}
+        >
           {row.tool.name}
-        </span>
+        </.link>
         <span class="min-w-0 truncate text-xs font-medium text-[#6f6d68]">
           {row.tool.summary || "—"}
         </span>
         <span class="text-[11.5px] font-semibold text-[#5c5a54]">
-          {(row.tool.risk == :read && gettext("Only reads")) || gettext("May change things")}
+          {reads_text(row.tool)}
+          <button
+            :if={row.tool.claim.says == :reads and !row.tool.claim.confirmed?}
+            type="button"
+            phx-click="confirm_reads"
+            phx-value-tool={row.tool.name}
+            aria-label={gettext("Confirm that {$name} only reads", name: row.tool.name)}
+            class="relative z-[1] ml-1 cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-bold text-[#4f4bcc] max-[980px]:py-3"
+            data-testid="hub-server-tool-confirm"
+          >
+            {gettext("Confirm")}
+          </button>
         </span>
         <span class={[
           "rounded-[7px] px-2 py-0.5 text-center text-[11px] font-bold",
@@ -401,10 +418,14 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         ]}>
           {ServerCells.policy_text(row.policy)}
         </span>
-      </.link>
+      </div>
     </section>
     """
   end
+
+  defp reads_text(%{risk: :read}), do: gettext("Only reads")
+  defp reads_text(%{claim: %{says: :reads}}), do: gettext("Says it only reads")
+  defp reads_text(_tool), do: gettext("May change things")
 
   defp policy_class(:alone), do: "bg-[#edf7f1] text-[#177a53]"
   defp policy_class(:never), do: "bg-[#fbeef1] text-[#a23a52]"

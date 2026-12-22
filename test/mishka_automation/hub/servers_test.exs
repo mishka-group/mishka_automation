@@ -31,7 +31,8 @@ defmodule MishkaAutomation.Hub.ServersTest do
     :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
 
     admin =
-      create_user_with_permissions!(@hub ++ ["admin:dashboard:automation:decision"],
+      create_user_with_permissions!(
+        @hub ++ ["admin:dashboard:automation:decision", "admin:dashboard:automation:settings"],
         site_id: site.id
       )
 
@@ -71,6 +72,12 @@ defmodule MishkaAutomation.Hub.ServersTest do
   defp read!(ctx, server) do
     :ok = MishkaAutomation.Test.Engine.drain()
     Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+  end
+
+  # `list_issues` as a person of the site confirmed it: it only reads, so it runs alone (ADR 0046).
+  defp confirmed(server, ctx) do
+    :ok = OutsideServer.confirm!("outside:issues:list_issues", ctx.admin, ctx.site.id)
+    server
   end
 
   defp heard do
@@ -121,7 +128,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
       read = Enum.find(tools, &(&1.name == "outside:issues:list_issues"))
       write = Enum.find(tools, &(&1.name == "outside:issues:close_issue"))
 
-      assert %{risk: :read, default: :alone, source: "Outside: Issues", remote: "list_issues"} =
+      assert %{risk: :outside, default: :ask, source: "Outside: Issues", remote: "list_issues"} =
                read
 
       assert %{risk: :outside, default: :ask, remote: "Close Issue"} = write
@@ -215,6 +222,9 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
       server = %{
         id: Ash.UUID.generate(),
+        site_id: Ash.UUID.generate(),
+        kind: "mcp",
+        url: "https://mcp.example.com/mcp",
         name: "Issues",
         prefix: "issues",
         group: "dev",
@@ -281,7 +291,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
   describe "calling through the door" do
     setup ctx do
-      server = ctx |> add!() |> then(&read!(ctx, &1))
+      server = ctx |> add!() |> then(&read!(ctx, &1)) |> confirmed(ctx)
       %{server: server}
     end
 
@@ -441,7 +451,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
       log =
         capture_log(fn ->
           server = add!(ctx, %{auth: "key", key: key})
-          server = read!(ctx, server)
+          server = ctx |> read!(server) |> confirmed(ctx)
           assert server.health in [:healthy, :slow]
 
           assert {:ok, _answer} =
@@ -498,7 +508,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
     end
 
     test "a call through the door is not a check, so it adds none", ctx do
-      server = ctx |> add!() |> then(&read!(ctx, &1))
+      server = ctx |> add!() |> then(&read!(ctx, &1)) |> confirmed(ctx)
       OutsideServer.set!(ctx.outside, :status, 503)
       assert {:failed, _} = Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
 
@@ -509,7 +519,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
   describe "a server that fails" do
     test "a slow one is given up on with a sentence", ctx do
-      server = ctx |> add!(%{give_up_after: 1}) |> then(&read!(ctx, &1))
+      server = ctx |> add!(%{give_up_after: 1}) |> then(&read!(ctx, &1)) |> confirmed(ctx)
       OutsideServer.set!(ctx.outside, :answer, fn _name, _args, _headers -> :hang end)
 
       assert {:failed, sentence} =
@@ -523,7 +533,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
     test "failures open the breaker and an answer closes it", ctx do
       ref = watch_telemetry([Servers.health_event()])
-      server = ctx |> add!(%{stop_after: 2}) |> then(&read!(ctx, &1))
+      server = ctx |> add!(%{stop_after: 2}) |> then(&read!(ctx, &1)) |> confirmed(ctx)
       OutsideServer.set!(ctx.outside, :status, 503)
 
       assert {:failed, _} = Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
@@ -599,6 +609,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
           tools: [%{"name" => "list_issues", "annotations" => %{"readOnlyHint" => true}}],
           health: :healthy
         })
+        |> confirmed(ctx)
 
       store = %{site_id: ctx.site.id, server_id: server.id}
 
@@ -647,6 +658,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
           tools: [%{"name" => "list_issues", "annotations" => %{"readOnlyHint" => true}}],
           health: :healthy
         })
+        |> confirmed(ctx)
 
       refute "outside:issues:list_issues" in names(caller(ctx, ctx.admin))
 
@@ -708,6 +720,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
           tools: [%{"name" => "list_issues", "annotations" => %{"readOnlyHint" => true}}],
           health: :healthy
         })
+        |> confirmed(ctx)
 
       :ok =
         MishkaAutomation.Hub.Servers.OAuthSignIn.put_token(
@@ -723,7 +736,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
           %{site_id: ctx.site.id, server_id: server.id}
         )
 
-      Ash.Seed.update!(server, %{url: elsewhere.url})
+      server |> Ash.Seed.update!(%{url: elsewhere.url}) |> confirmed(ctx)
       _flushed = heard()
 
       assert {:failed, sentence} =

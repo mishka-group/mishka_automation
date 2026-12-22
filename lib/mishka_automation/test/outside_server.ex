@@ -100,8 +100,9 @@ defmodule MishkaAutomation.Test.OutsideServer do
 
   @doc """
   A tool definition as an MCP server lists it. `read: true` marks it read only
-  (`annotations.readOnlyHint`); `schema:` is its input schema (an object with no properties
-  unless given); `description:` what it does.
+  (`annotations.readOnlyHint`), which the hub takes as a claim until a person confirms it
+  (`confirm!/3`); `annotations:` gives all of them instead; `schema:` is its input schema (an
+  object with no properties unless given); `description:` what it does.
   """
   @spec tool(String.t(), keyword()) :: map()
   def tool(name, opts \\ []) do
@@ -109,8 +110,32 @@ defmodule MishkaAutomation.Test.OutsideServer do
       "name" => name,
       "description" => Keyword.get(opts, :description, "The tool #{name}"),
       "inputSchema" => Keyword.get(opts, :schema, %{"type" => "object", "properties" => %{}}),
-      "annotations" => %{"readOnlyHint" => Keyword.get(opts, :read, false)}
+      "annotations" =>
+        Keyword.get(opts, :annotations, %{"readOnlyHint" => Keyword.get(opts, :read, false)})
     }
+  end
+
+  @doc """
+  Confirms, as `actor`, that the tool `name` (`"outside:issues:list_issues"`) of an outside server
+  of `site_id` only reads, as a person does on its page, so it is a read from then on:
+
+      :ok = OutsideServer.confirm!("outside:issues:list_issues", admin, site.id)
+
+  `actor` needs Automation's settings area; the test fails when it is refused.
+  """
+  @spec confirm!(String.t(), struct(), String.t()) :: :ok
+  def confirm!(name, actor, site_id) do
+    tool = MishkaAutomation.Tools.of(name, site_id)
+
+    %{
+      tool: name,
+      kind: :reads_confirmed,
+      reason: "Its docs say so",
+      subject: Map.from_struct(tool)
+    }
+    |> MishkaAutomation.change_tool!(actor: actor, tenant: site_id)
+
+    :ok
   end
 
   @doc """

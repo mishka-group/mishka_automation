@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   @resource to_string(MishkaAutomation.ToolChange)
   @rule_actions ~w(tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted)a
-  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_closed_sites tool_open_limits tool_group_off tool_group_on)a
+  @actions ~w(tool_policy tool_off tool_on tool_reads_confirmed tool_reads_withdrawn tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_closed_sites tool_open_limits tool_group_off tool_group_on)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_tools"
@@ -51,6 +51,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       {"tool_policy", gettext("A tool's policy was set")},
       {"tool_off", gettext("A tool was turned off")},
       {"tool_on", gettext("A tool was turned on")},
+      {"tool_reads_confirmed", gettext("An outside tool was confirmed as only reading")},
+      {"tool_reads_withdrawn",
+       gettext("The confirmation that an outside tool only reads was taken back")},
       {"tool_rule_added", gettext("A rule of the MCP hub was added")},
       {"tool_rule_removed", gettext("A rule of the MCP hub was taken away")},
       {"tool_rule_changed", gettext("A rule of the MCP hub was changed")},
@@ -139,6 +142,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp link(_action, tool, _payload, _site_id), do: MishkaAutomationWeb.Routes.tool_path(tool)
 
   defp looser?(:tool_on, _from, _to), do: true
+  defp looser?(:tool_reads_confirmed, _from, _to), do: true
   defp looser?(:tool_rule_removed, _from, _to), do: true
 
   defp looser?(:tool_rule_changed, from, to) when is_binary(from) and is_binary(to),
@@ -166,6 +170,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_policy), do: gettext("POLICY")
   defp badge(:tool_off), do: gettext("OFF")
   defp badge(:tool_on), do: gettext("ON")
+  defp badge(:tool_reads_confirmed), do: gettext("READS")
+  defp badge(:tool_reads_withdrawn), do: gettext("READS")
   defp badge(:tool_rule_added), do: gettext("RULE")
   defp badge(:tool_rule_removed), do: gettext("RULE")
   defp badge(:tool_rule_changed), do: gettext("RULE")
@@ -212,6 +218,16 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   defp what(:tool_on, payload) do
     gettext("{$tool} was turned on.", tool: payload["tool"])
+  end
+
+  defp what(:tool_reads_confirmed, payload) do
+    gettext("{$tool} was confirmed as only reading.", tool: payload["tool"])
+  end
+
+  defp what(:tool_reads_withdrawn, payload) do
+    gettext("{$tool} counts as a change again: its confirmation was taken back.",
+      tool: payload["tool"]
+    )
   end
 
   defp what(:tool_rule_added, payload) do

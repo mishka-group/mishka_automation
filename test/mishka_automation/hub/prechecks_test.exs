@@ -58,6 +58,22 @@ defmodule MishkaAutomation.Hub.PrechecksTest do
              Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
   end
 
+  test "what the site chose about its tools is no setting an agent saves, and nobody is asked",
+       ctx do
+    for hub <- [ctx.admin_hub, ctx.master_hub], key <- ~w(policy off reads) do
+      sentence =
+        hub
+        |> call_tool("runtime:site_setting:put", %{
+          "input" => %{"values" => %{("automation.tools." <> key) => %{}}}
+        })
+        |> refused_by_check()
+
+      assert sentence =~ "is not a setting"
+    end
+
+    assert cards(ctx) == 0
+  end
+
   test "a settings save of no secret still asks first", ctx do
     assert {:asked, %{status: "waiting"}} =
              call_tool(ctx.admin_hub, "runtime:site_setting:put", %{

@@ -60,8 +60,14 @@ defmodule MishkaAutomation.Topics do
   def hub(site_id),
     do:
       site(site_id, "automation:hub_clients", ~w(created updated)) ++
-        site(site_id, "automation:hub_call", ~w(created updated)) ++
-        site(site_id, "automation:hub_servers", ~w(created updated))
+        site(site_id, "automation:hub_call", ~w(created updated)) ++ hub_servers(site_id)
+
+  @doc """
+  The outside servers of a site's MCP hub: added, or changed, their tools read again and a health
+  check among it. `nil` is every site's.
+  """
+  @spec hub_servers(String.t() | nil) :: [String.t()]
+  def hub_servers(site_id), do: site(site_id, "automation:hub_servers", ~w(created updated))
 
   @doc """
   The MCPs a site made on its hub (`MishkaAutomation.HubMcp`): made, changed, paused, resumed or
