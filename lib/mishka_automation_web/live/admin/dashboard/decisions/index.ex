@@ -1322,7 +1322,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         <div
           class={[
             Components.mono_font(),
-            "whitespace-pre-wrap text-[11.5px] leading-[1.6] text-[#e8e6f0]"
+            "whitespace-pre-wrap text-[11.5px] leading-[1.6] [overflow-wrap:anywhere] text-[#e8e6f0]"
           ]}
           phx-no-format
         >{@look["code"]}</div>
@@ -1759,7 +1759,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     >
       <div class="flex flex-wrap items-center gap-3 border-b border-[#f0efea] px-[22px] py-5">
         <Parts.state_square entry={@state} />
-        <div class="min-w-0 flex-[1_1_260px]">
+        <div class="min-w-0 flex-[1_1_260px] [overflow-wrap:anywhere]" data-testid="chosen-head">
           <h2
             class={["m-0 text-[19px] font-semibold text-[#17161a]", Components.space_font()]}
             data-testid="chosen-title"
@@ -1862,7 +1862,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">
         <div class="min-w-0 border-r border-[#f0efea] px-[22px] py-5 max-[1100px]:border-r-0">
           <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("What it wants to do")}</div>
-          <div class="mt-2 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[18px] py-4">
+          <div
+            class="mt-2 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[18px] py-4 [overflow-wrap:anywhere]"
+            data-testid="chosen-wants"
+          >
             <div
               class={[
                 "text-[22px] font-medium leading-[1.2] text-[#17161a]",
@@ -1883,7 +1886,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               :if={(@d["chips"] || []) != [] || @d["look"]}
               class="mt-2.5 flex flex-wrap items-center gap-1.5"
             >
-              <Components.chip :for={chip <- @d["chips"] || []} testid="chosen-chip">
+              <Components.chip
+                :for={chip <- @d["chips"] || []}
+                testid="chosen-chip"
+                class="max-w-full whitespace-normal!"
+              >
                 {chip}
               </Components.chip>
               <button
@@ -1953,7 +1960,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               ]}>
                 {n}
               </span>
-              {step["text"]}
+              <span class="min-w-0 [overflow-wrap:anywhere]">{step["text"]}</span>
               <Components.chip>{Parts.effect_word(step["effect"])}</Components.chip>
             </li>
           </ol>

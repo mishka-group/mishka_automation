@@ -185,6 +185,19 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert reload_run(ctx, looked).state == :cancelled
   end
 
+  # A name of a tool has no space to break at, and JSON none either: a browser breaks them anywhere.
+  test "a long name and the arguments under it break inside the card's own column", ctx do
+    name = "extension:products_and_orders:synchronise_everything_with_the_warehouse"
+    run!(ctx, "Long", [ask("ask", name)])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    wraps = &~s([data-testid=#{&1}][class~="[overflow-wrap:anywhere]"])
+    assert has_element?(view, wraps.("chosen-head") <> " [data-testid=chosen-title]", name)
+    assert has_element?(view, wraps.("chosen-wants") <> " [data-testid=chosen-subject]")
+  end
+
   defp left(html),
     do: html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=card-left]")
 
