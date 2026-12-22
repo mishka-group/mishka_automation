@@ -52,6 +52,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
                    script_sites_change:record memory_action:control_sites
                    memory_action:control_node_cap step_type_switch:turn_on block_rule:destroy
                    connection:create connection:update connection:destroy trigger:new_secret
+                   model_provider:create model_provider:update
+                   model_provider_key:add model_provider_key:update
                    project:destroy workflow_draft:destroy alert:destroy saved_template:destroy),
         do: assert(rule("automation:" <> name) == :person, name)
   end
@@ -60,7 +62,8 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
     for name <- ~w(run:start_from run:cancel workflow:pause workflow:resume
                    trigger:add trigger:switch settings_jobs_form:save decisions_rules_form:save
                    settings_switches:automation settings_switches:plugin
-                   settings_switches:provider settings_switches:model settings_switches:pipeline),
+                   settings_switches:provider settings_switches:model settings_switches:pipeline
+                   model_job:set model:add model:update),
         do: assert(rule("automation:" <> name) == :ask, name)
 
     assert %{type: :read, rule: nil} = served()["automation:settings_switches:state"]

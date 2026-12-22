@@ -105,6 +105,10 @@ each tool's own class, and the hub's rules and the level gate still hold.
 An agent step's `read_skill_file` (#275) is no hub tool and passes no gate event: it reads only a
 file a live skill of the step names in its `SKILL.md`, by its exact path, at most three a step.
 
+An agent never changes a model provider's address or its keys (`:person`, 2026-12-22): that is where
+a site's prompts and its key go. The AI part has a review of its own,
+[ai-security-review.md](ai-security-review.md).
+
 ## Not covered here
 
 - A real agent client (Claude Code or the MCP Inspector) signed in on `http://localhost:4030`:

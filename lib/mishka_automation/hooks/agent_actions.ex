@@ -146,6 +146,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * `:person`: a connection's secret, which would pass through the agent to be typed
       (`Connection :create`, `:update`), and its removal; a webhook's new secret, handed back once
       (`Trigger :new_secret`).
+    * `:person`: where a site's prompts and its provider's key go (`ModelProvider :create`,
+      `:update`, `ModelProviderKey :add`, `:update`): its address, its headers, its keys and its
+      monthly cap. An agent that read a hidden instruction must not send either elsewhere.
     * `:person`: deleting for good: a workflow, a project, a named draft, an alert, a saved
       template, a connection, a chat channel. A removal with no undo is permanent in the Library
       (it asks first, ADR 0030 point 1); the rule keeps it for a person, and the Library counts it
@@ -156,8 +159,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       moved or set to run another way, its memory runs controlled, a try dropped; a trigger
       added, changed, switched, removed or brought back; a run stopped; an alert muted; a site's
       or a server's memory runs controlled; a step type turned off; an MCP or a server paused;
-      the models of the jobs and the cards' reminders; a chat channel made or changed
-      (`Channel :create`, `:update`), which says where a connection's signed messages go; the
+      the models of the jobs (`ModelJob :set` too), a model added or changed, whose price is what
+      the budgets count (`Model :add`, `:update`), and the cards' reminders; a chat channel made
+      or changed (`Channel :create`, `:update`), which says where a connection's signed messages
+      go; the
       Settings page's switches (`Settings.Switches`): Automation on or off for the site, a
       plugin, a provider or a model on or off, and the order of the hooks around a step.
 
@@ -694,6 +699,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {StepTypeSwitch, [:turn_on]},
     {BlockRule, [:destroy]},
     {Connection, [:create, :update, :destroy]},
+    {MishkaAutomation.ModelProvider, [:create, :update]},
+    {MishkaAutomation.ModelProviderKey, [:add, :update]},
     {Channel, [:destroy]},
     {Trigger, [:new_secret]},
     {Project, [:destroy]},
@@ -734,6 +741,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {HubMcp, [:pause]},
     {HubServer, [:pause]},
     {MishkaAutomation.Settings.JobsForm, [:save]},
+    {MishkaAutomation.ModelJob, [:set]},
+    {MishkaAutomation.Model, [:add, :update]},
     {MishkaAutomation.Decisions.RulesForm, [:save]},
     {MishkaAutomation.Settings.Switches, [:automation, :plugin, :provider, :model, :pipeline]}
   ]
