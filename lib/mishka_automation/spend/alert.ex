@@ -81,9 +81,7 @@ defmodule MishkaAutomation.Spend.Alert do
         body:
           plain(
             "default",
-            gettext_noop(
-              "{$name}: its cap of {$cap} a month is reached. Calls to it stop until the cap is raised or the month ends."
-            ),
+            reached(ProviderCap.at_cap(provider)),
             name: provider.name,
             cap: provider |> ProviderCap.cap() |> Cells.cap()
           ),
@@ -98,6 +96,19 @@ defmodule MishkaAutomation.Spend.Alert do
 
     :ok
   end
+
+  # Only at a cap that asks with a card do the stopped steps wait for room.
+  defp reached(:ask),
+    do:
+      gettext_noop(
+        "{$name}: its cap of {$cap} a month is reached. Runs stopped midway wait, and go on when it is raised or the month ends."
+      )
+
+  defp reached(_stops),
+    do:
+      gettext_noop(
+        "{$name}: its cap of {$cap} a month is reached. Calls to it stop until the cap is raised or the month ends."
+      )
 
   # Those who set up the providers: told by the card when the provider asks with one.
   defp setters(provider) do
@@ -175,13 +186,13 @@ defmodule MishkaAutomation.Spend.Alert do
   defp held(:month),
     do:
       gettext_noop(
-        "{$name}: its budget of {$cap} a month is spent. Its model calls stop until the budget is raised or the month ends."
+        "{$name}: its budget of {$cap} a month is spent. Runs stopped midway wait, and go on when it is raised or the month ends."
       )
 
   defp held(:day),
     do:
       gettext_noop(
-        "{$name}: its budget of {$cap} a day is spent. Its model calls stop until the budget is raised or the day ends."
+        "{$name}: its budget of {$cap} a day is spent. Runs stopped midway wait, and go on when it is raised or the day ends."
       )
 
   defp near(:month), do: gettext_noop("{$name}: {$spent} of {$cap} a month is spent.")

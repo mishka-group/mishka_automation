@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Scenarios.AIHeldWorkflowTest do
       never passed, even when more are woken than fit;
     * a node that stops between the wake and the call: the next one makes the call, once;
     * what a step paid for before it was held is kept, and every billed call has a usage row;
+    * the card that asks for a higher cap: a yes lets the run go on, a no leaves it waiting;
     * a sandbox run, which a person is watching, fails at once.
 
   Every call may cost $1: at most 100 tokens out at $10,000 a million. The engine's jobs are drained
@@ -25,7 +26,7 @@ defmodule MishkaAutomation.Scenarios.AIHeldWorkflowTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Budget, Run, RunEvent, Usage, Wait}
+  alias MishkaAutomation.{Budget, Run, RunEvent, Scope, Usage, Wait}
   alias MishkaAutomation.Resources.Actions.ReleaseBudgetHeld
   alias MishkaAutomation.Test.AI
 
@@ -210,6 +211,13 @@ defmodule MishkaAutomation.Scenarios.AIHeldWorkflowTest do
       assert_spent(ctx.site, :site, :month, "14.50")
     end
 
+    test "deleting the budget lets them all go", ctx do
+      for _call <- 1..5, do: AI.expect_call(ctx.stand_in, billed("Hello."))
+      :ok = Scope.destroy(ctx.budget, :remove, ctx.admin)
+      drain()
+      assert Enum.all?(states(ctx, ctx.runs), &(&1 == :succeeded))
+    end
+
     test "more woken than fit: the cap is not passed, and the others wait at their place again",
          ctx do
       for _call <- 1..5, do: AI.expect_call(ctx.stand_in, billed("Hello."))
@@ -231,6 +239,41 @@ defmodule MishkaAutomation.Scenarios.AIHeldWorkflowTest do
 
       for run <- ctx.runs,
           do: assert(Enum.all?(step_runs(run, opts(ctx)), &({&1.visit, &1.attempt} == {1, 1})))
+    end
+  end
+
+  describe "the card that asks for a higher cap" do
+    setup ctx do
+      budget!(ctx.site, cap: 10, at_limit: :ask)
+      usage!(ctx.site, cost: "9.50")
+      run = run!(ctx, workflow!(ctx, [write()]))
+      assert run.state == :waiting
+
+      [card] =
+        Wait
+        |> Ash.Query.filter(purpose == :cap and state == :open)
+        |> Ash.read!(action: :engine_read, tenant: ctx.site.id, authorize?: false)
+
+      assert unmarked(card.decision["body"]) =~ "Runs stopped midway wait and keep their place."
+      %{run: run, card: card}
+    end
+
+    defp answer!(ctx, answer) do
+      {:ok, _card} = Scope.update(ctx.card, :answer, %{answer: answer}, ctx.admin)
+      drain()
+      pass()
+      drain()
+      reload(ctx, ctx.run)
+    end
+
+    test "a yes lets the held run go on", ctx do
+      AI.expect_call(ctx.stand_in, billed("Hello."))
+      assert answer!(ctx, %{"answer" => %{"cap" => 12}}).state == :succeeded
+    end
+
+    test "a no leaves it waiting", ctx do
+      no = %{"answer" => "rejected", "reason_kind" => "not_now", "note" => "Next month."}
+      assert answer!(ctx, no).state == :waiting
     end
   end
 

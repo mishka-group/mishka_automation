@@ -626,7 +626,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
         assert [{"automation:budget:held", said}] = heard(ctx.site, person)
 
         assert said ==
-                 "#{workflow.name}: its budget of $10 a month is spent. Its model calls stop until the budget is raised or the month ends."
+                 "#{workflow.name}: its budget of $10 a month is spent. Runs stopped midway wait, and go on when it is raised or the month ends."
       end
     end
 

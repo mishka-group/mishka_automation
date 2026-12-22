@@ -260,6 +260,55 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       end
     end
 
+    test "a row says how many runs wait for room in it, live, for a site admin and a master",
+         ctx do
+      %{id: id} = workflow_budget!(ctx, 10, "10")
+
+      [first | _more] =
+        for number <- 1..3 do
+          run =
+            Ash.Seed.seed!(MishkaAutomation.Run, %{
+              site_id: ctx.site.id,
+              workflow_id: ctx.workflow.id,
+              number: 900 + number,
+              state: :waiting
+            })
+
+          Ash.Seed.seed!(MishkaAutomation.Wait, %{
+            site_id: ctx.site.id,
+            run_id: run.id,
+            step_id: "ask",
+            kind: :timer,
+            purpose: :budget,
+            state: if(number == 3, do: :answered, else: :open),
+            key: "held-#{number}",
+            held_by_id: id,
+            held_amount: Decimal.new(1)
+          })
+        end
+
+      :ok = AdminSite.keep(ctx.master, ctx.site.id)
+
+      views = Enum.map([ctx.admin, ctx.master], &open/1)
+
+      for view <- views,
+          do: assert(text(view, "[data-testid=trust-budget-state]") == "Held · 2 runs wait")
+
+      [topic] = MishkaAutomation.Topics.cards(ctx.site.id)
+      Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+
+      first
+      |> Ash.Changeset.for_update(:release, %{}, tenant: ctx.site.id, authorize?: false)
+      |> Ash.update!()
+
+      assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
+
+      for view <- views do
+        settle(view)
+        assert text(view, "[data-testid=trust-budget-state]") == "Held · 1 run waits"
+      end
+    end
+
     test "a call recorded while the page is open moves the month and its row, with no reload",
          ctx do
       workflow_budget!(ctx, 60, "10")

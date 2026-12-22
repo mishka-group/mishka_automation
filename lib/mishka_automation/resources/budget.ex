@@ -568,6 +568,18 @@ defmodule MishkaAutomation.Budget do
       description "Its calls in the same days that no full price is known for: its cap cannot count what they cost."
     end
 
+    calculate :waiting_runs,
+              :integer,
+              expr(
+                fragment(
+                  "(SELECT COUNT(DISTINCT w.run_id) FROM mishka_automation_waits AS w WHERE w.site_id = ? AND w.held_by_id = ? AND w.state = 'open' AND w.purpose = 'budget')",
+                  site_id,
+                  id
+                )
+              ) do
+      description "How many runs wait at a step for room in it (`MishkaAutomation.Resources.Fragments.WaitBudget`), counted in the budgets' own query."
+    end
+
     calculate :name,
               :string,
               expr(

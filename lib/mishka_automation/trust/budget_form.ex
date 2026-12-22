@@ -267,7 +267,7 @@ defmodule MishkaAutomation.Trust.BudgetForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "At the amount its model calls stop. They go on when the budget is raised or the period ends."
+                "A held run keeps its place. It goes on when the budget is raised or the period ends."
               )
             end
           end

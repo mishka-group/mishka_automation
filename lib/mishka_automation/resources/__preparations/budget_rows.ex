@@ -8,8 +8,8 @@ defmodule MishkaAutomation.Resources.Preparations.BudgetRows do
   master twin): every budget but the site's own (the page's month block draws those), the newest
   first, each with what it spent in its own period (`spent`, summed from the day lines in the same
   query as the budgets: the site's today for a day's, its month so far for a month's), how many
-  of its calls no price is known for (`unpriced_calls`, which its cap cannot count) and the name
-  of what it is for (`name`, joined in the same query). A master on All sites counts by the
+  of its calls no price is known for (`unpriced_calls`, which its cap cannot count), how many
+  runs wait for room in it (`waiting_runs`, #287) and the name of what it is for (`name`, joined in the same query). A master on All sites counts by the
   default zone's day, as `MishkaAutomation.Spend.Page` does.
   """
 
@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Resources.Preparations.BudgetRows do
     query
     |> Ash.Query.filter(scope != :site)
     |> Ash.Query.load(spent: period, unpriced_calls: period)
-    |> Ash.Query.load(:name)
+    |> Ash.Query.load([:name, :waiting_runs])
     |> sorted()
   end
 

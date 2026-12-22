@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Spend.CapCard do
   It is a question with one field, the new cap in US dollars, more than the one reached. Answering
   it raises the cap to that amount as the person who answers
   (`MishkaAutomation.Resources.Changes.CapAnswered`), so the budget's or the provider's own
-  policies say who may; it never takes a cap away. Rejecting it leaves the cap.
+  policies say who may; it never takes a cap away. The runs that wait for room go on then (#287).
+  Rejecting it leaves the cap, and those runs wait until the period ends.
 
   The budget gate opens one card a period (`MishkaAutomation.Spend.Alert`), and Decisions tells
   the people it asks. It waits until the period ends, and closes when the cap is changed elsewhere
@@ -154,8 +155,14 @@ defmodule MishkaAutomation.Spend.CapCard do
   defp spent(:day), do: gettext_noop("{$name}: its budget of {$cap} a day is spent.")
 
   defp stops(:month),
-    do: gettext_noop("Its model calls stop until the cap is raised or the month ends.")
+    do:
+      gettext_noop(
+        "Its model calls stop until the cap is raised or the month ends. Runs stopped midway wait and keep their place."
+      )
 
   defp stops(:day),
-    do: gettext_noop("Its model calls stop until the cap is raised or the day ends.")
+    do:
+      gettext_noop(
+        "Its model calls stop until the cap is raised or the day ends. Runs stopped midway wait and keep their place."
+      )
 end

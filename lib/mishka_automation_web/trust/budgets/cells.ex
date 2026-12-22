@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   What one budget row of Trust and budgets (#267) shows, worked out from the row the table read
   (`MishkaAutomation.Budget :rows`, with its `spent` and `name`): its name and kind, its icon and
   tile, "$38.20 / $60", the share spent and the warning mark, the state (On track, Near limit or
-  Held, `MishkaAutomation.Spend.State`) with its colours, and the page it opens. Pure: no query.
+  Held, `MishkaAutomation.Spend.State`, with the runs that wait for room in it: "Held · 2 runs wait")
+  with its colours, and the page it opens. Pure: no query.
 
   The template that draws it is `MishkaAutomationWeb.Templates.TrustBudgetRows`; the chips that
   keep the list to one kind are the table's hidden `scope` filter (`of_scope/3`).
@@ -88,7 +89,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
       pct: Money.pct(spent, budget.cap),
       warn_at: budget.warn_at,
       state: state,
-      word: state_word(state),
+      word: state |> state_word() |> waiting(waiting_runs(budget)),
       pill: @states[state].pill,
       bar: @states[state].bar,
       link: goes_to(budget)
@@ -97,6 +98,19 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
 
   defp period_word(:day), do: gettext("a day")
   defp period_word(_month), do: gettext("a month")
+
+  defp waiting_runs(%{waiting_runs: count}) when is_integer(count), do: count
+  defp waiting_runs(_budget), do: 0
+
+  defp waiting(word, 0), do: word
+
+  defp waiting(word, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$state} · {$count} run waits}}\n* {{{$state} · {$count} runs wait}}",
+        state: word,
+        count: count
+      )
 
   @doc "What a budget spent in its period, as the row read it: 0 when it was not loaded."
   @spec spent(map()) :: Decimal.t()

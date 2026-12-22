@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   once every 2 s as the head is, and a step the blocklist refused draws its rule's refusals again
   in Never allowed. It follows the site's spend too (`MishkaAutomation.Topics.spend/1`): a burst
   of calls reads the shown Budgets view again at most once every 2 s and draws again the budget
-  rows the calls counted against (one read of their ids). Everything else is its tables' own
+  rows the calls counted against, and those a run began or stopped to wait for (one read of their ids). Everything else is its tables' own
   (gervaz `realtime`); a change of
   a workflow also asks Requests to count its chips again (`MishkaGervaz.Table.Web.Live.recount/1`).
   A burst of changes reads the head (three aggregate reads) once, in the background (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`), at most once every 2 s
@@ -186,7 +186,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(budget_on?: Installed.budget_on?(user.site_id))
       |> assign(blocks: PageParts.all(@trust_page, :panel, %{actor: user, site_id: user.site_id}))
       |> assign(budget_state: nil, budget_block: AsyncResult.loading(), budget_form: nil)
-      |> assign(budget_round: 0, spend_at: nil, spend_timer: nil, spent_in: [])
+      |> assign(budget_round: 0, spend_at: nil, spend_timer: nil, spent_in: [], held_by: [])
       |> assign(budget_model: nil, budget_model_read: AsyncResult.loading())
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -206,7 +206,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         Topics.level_cards(site_id) ++
         Topics.level_changes(site_id) ++
         Topics.runs(site_id) ++
-        Topics.step_runs(site_id) ++ Topics.spend(site_id) ++ Store.topics(site_id)
+        Topics.step_runs(site_id) ++
+        Topics.spend(site_id) ++ Topics.cards(site_id) ++ Store.topics(site_id)
 
   @impl true
   def handle_params(params, uri, socket) do
@@ -608,22 +609,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     |> read_budgets()
   end
 
-  # The budget rows the calls of the burst counted against: one read of their ids, then the table
-  # draws those rows again with what they spent now.
-  defp budgets_spent(%{assigns: %{spent_in: []}} = socket), do: socket
+  # The budget rows the calls of the burst counted against, and those a run waits for or stopped
+  # waiting for: one read of their ids, then the table draws those rows again with what they spent
+  # now and the runs that wait.
+  defp budgets_spent(%{assigns: %{spent_in: [], held_by: []}} = socket), do: socket
 
-  defp budgets_spent(%{assigns: %{spent_in: usages, current_user: user}} = socket) do
+  defp budgets_spent(%{assigns: %{spent_in: usages, held_by: held_by}} = socket) do
+    user = socket.assigns.current_user
+
     Budget
     |> Ash.Query.for_read((Scope.master?(user) && :every_site) || :read, %{}, Reads.reader(user))
-    |> counted_against(usages)
+    |> counted_against(usages, Enum.uniq(held_by))
     |> Ash.Query.select([:id])
     |> ids_of(Reads.reader(user))
     |> touch("trust-budgets")
 
-    assign(socket, :spent_in, [])
+    assign(socket, spent_in: [], held_by: [])
   end
 
-  defp counted_against(query, usages) do
+  defp counted_against(query, usages, held_by) do
     workflows = ids_in(usages, :workflow_id)
     projects = ids_in(usages, :project_id)
     people = ids_in(usages, :person_id)
@@ -631,7 +635,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
     Ash.Query.filter(
       query,
-      (scope == :workflow and scope_id in ^workflows) or
+      id in ^held_by or
+        (scope == :workflow and scope_id in ^workflows) or
         (scope == :project and scope_id in ^projects) or
         (scope == :person and scope_id in ^people) or
         (scope == :team and scope_id in ^teams)
@@ -980,6 +985,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   def handle_info({:automation_settings, _site_id, _key}, socket) do
     on? = Installed.budget_on?(socket.assigns.current_user.site_id)
     {:noreply, assign(socket, :budget_on?, on?)}
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          payload: %Ash.Notifier.Notification{data: %Wait{purpose: :budget, held_by_id: id}}
+        } = message,
+        socket
+      ) do
+    new_socket =
+      socket
+      |> update(:held_by, &[id | &1])
+      |> LivePage.heard_row(message, %{}, &spend_soon/1)
+
+    {:noreply, new_socket}
   end
 
   def handle_info(
