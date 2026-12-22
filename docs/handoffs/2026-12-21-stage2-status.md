@@ -6,15 +6,13 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 
 Everything planned is built and on master. These things are left before #266, #269 and #18 can close:
 
-1. **Two red checks** from the full run on `04017719` (6,157 of 6,158 tests pass, every other linter passes):
-   - `test/mishka_automation/core_templates_test.exs:63` fails every time: the template `daily_digest` gets the warning "Read the records has no path for when it is rejected". Give the template that path, or let the rule (`dead_ends` in `workflow/definition.ex`, from `0fd02513`) leave out a read that never asks. The test stops at the first template, so look at the ones after it too.
-   - dialyzer: `lib/mishka_automation_web/run/page.ex:254` (two warnings) and `:619`, an opaque `MapSet`. `MapSet.new([])` did not clear it. One ignore entry for `builder/parts.ex` (`:contract_with_opaque`) is unused.
-2. **Six small display faults** from the last browser check: the lines with (#266) in `TODO.md`.
+1. **The two red checks are fixed** (2026-12-22): a site may have a read ask first, so the Daily digest has the path for a refused read; the steps after a run's end are a list, which Dialyzer reads whole (`run/page.ex` `after_step/2`).
+2. **The six small display faults are fixed** (2026-12-22, #266). Left: one look at them in Chrome, By model at 375 px first, since no test sees its layout.
 3. **Nine small faults** seen while writing the guide: #295.
 4. **The owner's guide:** its text and the developer docs are done; its pictures are left (`2026-12-22-ai-guide.md`). Checking them against the code found three gaps of the agent step: a "Never allowed" rule does not stop its tools ([#300](https://github.com/mishka-group/mishka_automation/issues/300), first), the site's limit on rounds is not read ([#297](https://github.com/mishka-group/mishka_automation/issues/297)), and the Library counts none of its calls ([#296](https://github.com/mishka-group/mishka_automation/issues/296)).
 5. **Then:** the full suite and all linters once more, one look in the browser, and close the issues.
 
-Tests also leave folders under `priv/static/uploads/`, which git does not ignore: find the test and let it clean up.
+The suite's media files go to a folder under the system's temporary one (`config/test.exs`, `media_static_dir`), removed when the suite ends.
 
 ## Done (on master, issues closed)
 
