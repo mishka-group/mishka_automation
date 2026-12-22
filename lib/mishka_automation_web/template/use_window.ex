@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   "Use" on a card of the Templates page (#34, #108): a short window with the gervaz form of
   `MishkaAutomation.Template.Page.UseForm` (the name, the template's name filled in, and its
   questions, and for a master the Site last), the template's usual cost when it declares one
-  (`Parts.usual_cost/1`, #115), one line for each connection the site has not made (it warns,
+  (`Parts.begins/1`, #115), one line for each connection the site has not made (it warns,
   never blocks), "Create and open in the builder" and "Set up step by step".
 
   A master picks the site in the form's Site field, filled with the site the page works in (the
@@ -99,9 +99,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             checked={@featured}
           />
         </form>
-        <div class="mb-3">
-          <Parts.usual_cost cost={Parts.cost_of(@entry)} />
-        </div>
+        <Parts.begins cost={Parts.cost_of(@entry)} class="mb-3" />
         <div :if={@missing != []} class="mb-3 flex flex-col gap-1.5">
           <p
             :for={need <- @missing}

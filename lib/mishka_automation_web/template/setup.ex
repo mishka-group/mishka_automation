@@ -30,9 +30,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
   `{:templates_follow, run_id}`.
 
   The Pick step says what the template does with the answers so far
-  (`MishkaAutomation.Template.describe/2`), and shows the template's usual cost as "Usual cost:
-  ..." when its developer declared one (`MishkaAutomation.Template`, `usual_cost`), "No model
-  cost: it has no AI step" when its steps call no model, and nothing else. It also reads, once,
+  (`MishkaAutomation.Template.describe/2`), and shows what its workflow begins with (`Parts.begins/1`):
+  the template's usual cost when its developer declared one (`MishkaAutomation.Template`,
+  `usual_cost`) or its steps call no model, and the level it starts at. It also reads, once,
   the projects the person may add a workflow to
   (`MishkaAutomation.Resources.Changes.FromTemplate.projects/3`): with none, it says to make one
   there and goes no further, as the workflow could not be made at the end.
@@ -466,15 +466,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         <div class="mt-2 flex flex-col gap-1.5" data-testid="template-steps">
           <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
         </div>
-        <div class="mt-3.5">
-          <Parts.usual_cost cost={Parts.cost_of(@entry)} />
-        </div>
-        <Components.soft class="mt-3.5 px-[11px] py-[9px]">
-          <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Starts at")}</div>
-          <div class="mt-0.5 text-[12.5px] font-bold text-[#17161a]">
-            {gettext("Level 1, asks every time")}
-          </div>
-        </Components.soft>
+        <Parts.begins cost={Parts.cost_of(@entry)} class="mt-3.5" />
         <div
           :if={@projects == [] and @context.site_id != nil}
           class="mt-3.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"

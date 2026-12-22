@@ -38,24 +38,36 @@ defmodule MishkaAutomationWeb.Template.Parts do
   }
 
   @doc """
-  The usual cost of a template, "Usual cost: About $0.02 a run", in a soft box; nothing when the
-  template declares none.
+  What a workflow made from the template begins with, two soft boxes side by side, each its label
+  over its value: "Usual cost" ("About $0.02 a run"), left out when the template declares none, and
+  "Starts at" (its level).
   """
   attr(:cost, :string, default: nil)
+  attr(:class, :string, default: nil)
 
-  def usual_cost(%{cost: cost} = assigns) when is_binary(cost) do
+  def begins(assigns) do
     ~H"""
-    <Components.soft class="px-[11px] py-[9px] text-[12.5px] font-bold text-[#17161a]">
-      <span data-testid="template-cost">{gettext("Usual cost: {$cost}", cost: @cost)}</span>
-    </Components.soft>
+    <div
+      class={["grid grid-cols-2 gap-2 [&>:only-child]:col-span-2", @class]}
+      data-testid="template-begins"
+    >
+      <Components.soft :if={@cost} class="px-[11px] py-[9px]" testid="template-cost">
+        <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Usual cost")}</div>
+        <div class="mt-0.5 text-[12.5px] font-bold text-[#17161a]">{@cost}</div>
+      </Components.soft>
+      <Components.soft class="px-[11px] py-[9px]" testid="template-level">
+        <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Starts at")}</div>
+        <div class="mt-0.5 text-[12.5px] font-bold text-[#17161a]">
+          {gettext("Level 1, asks every time")}
+        </div>
+      </Components.soft>
+    </div>
     """
   end
 
-  def usual_cost(assigns), do: ~H""
-
   @doc """
   What a run of a template costs, as the panel and the Use window say it: its developer's words
-  (`usual_cost`), else "no model cost, it has no AI step" when none of its steps calls a model;
+  (`usual_cost`), else "No model cost, it has no AI step" when none of its steps calls a model;
   nil (nothing shown) for a template with an AI step whose developer said nothing, as a sample
   figure would not be true.
   """
@@ -65,7 +77,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   def cost_of(%{steps: steps}) do
     case Enum.any?(steps, &(&1.kind in [:ai, :agent])) do
       true -> nil
-      false -> gettext("no model cost, it has no AI step")
+      false -> gettext("No model cost, it has no AI step")
     end
   end
 

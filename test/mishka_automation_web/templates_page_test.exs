@@ -300,7 +300,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-step-pick] [data-testid=template-cost]",
-             words("Usual cost: About $0.02 a run")
+             ~r/Usual cost\s+About \$0\.02 a run/
            )
 
     {view, _html} = open(ctx, "?template=test_ext.ping&use=1")
@@ -308,7 +308,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-use-window] [data-testid=template-cost]",
-             words("Usual cost: About $0.02 a run")
+             ~r/Usual cost\s+About \$0\.02 a run/
            )
 
     {view, _html} = open(ctx, "?template=watch_site")
@@ -316,7 +316,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-step-pick] [data-testid=template-cost]",
-             words("Usual cost: no model cost, it has no AI step")
+             ~r/Usual cost\s+No model cost, it has no AI step/
            )
 
     {view, _html} = open(ctx, "?template=watch_site&use=1")
@@ -324,7 +324,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-use-window] [data-testid=template-cost]",
-             words("Usual cost: no model cost, it has no AI step")
+             ~r/Usual cost\s+No model cost, it has no AI step/
            )
   end
 
@@ -949,7 +949,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       assert has_element?(
                view,
                "[data-testid=template-cost]",
-               words("no model cost, it has no AI step")
+               words("No model cost, it has no AI step")
              )
     end
   end
