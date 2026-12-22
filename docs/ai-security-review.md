@@ -5,6 +5,9 @@ The review #269 asks for, of the AI steps, the model call and their pages, the w
 (`43752b6d`, and again after `176f7659`) on 2026-12-22. Every test it names runs on the local stand-in provider with answers
 written by hand: no text that looks like an attack goes to a real provider.
 
+Automation is not released and runs on no public site, so what the review found was only ever on
+local machines, the first finding too. Everything it found is fixed.
+
 `test/mishka_automation/ai/security_review_test.exs` holds what no other test held: what a hostile
 page or mail can do to a run, and where a provider's key may go.
 
@@ -20,7 +23,8 @@ the person it runs as, the card a person answers, the caps and the budget.
 | Checked | One listing call with no redirect and no retry, its address checked first. A refused key writes nothing, and the sentence is cut free of the key. | `ai/key_check_test.exs` |
 | Sealed | A key is a connection: sealed with the endpoint's secret, not public, never answered. A provider's row takes no header whose name says it carries a secret. **Fixed:** the list missed some providers' own names (below, 5). | `connection_test.exs` "the secret is sealed"; `ai/models_test.exs` "a secret header" |
 | Read for a call | Opened for that one call on its own site, and handed to ReqLLM as an option of the call; no row, telemetry event or global setting holds it. | `ai/call_test.exs` "a key of one site is never used for another"; `security_review_test.exs` "the run keeps none of it" |
-| Sent | To the host it was typed for. **Fixed:** the call did not compare the two (1). A redirect is never followed. | `security_review_test.exs` "a provider moved to another address"; `connection_test.exs` "stays with its host"; `settings_providers_test.exs` "asks for its key again" |
+| Sent | To the host it was typed for. **Fixed:** the call did not compare the two (1). It connects to the address that was checked, for an answer, a stream, a key's check and Knowledge's calls, and TLS still checks the provider's own name. **Fixed:** the name was looked up again (8). A redirect is never followed. | `security_review_test.exs` "a provider moved to another address"; `ai/pinned_call_test.exs`; `connection_test.exs` "stays with its host"; `settings_providers_test.exs` "asks for its key again" |
+| Who pays with it | Every AI step of the site, so its connection is one for everyone on the site. **Fixed:** another one is refused when it is saved as a provider's key, and at the call when it changed since (9). | `ai/models_test.exs` "a key is a connection everyone on the site may use"; `security_review_test.exs` "kept for one person since pays for no call" |
 | In a log or a crash report | Cut from every line of ReqLLM, Finch, Req and Mint and from every crash report while the call is in flight, in any process. **Fixed:** an exception the call itself raised went on with the key in it (4). | `ai/auth_log_test.exs` |
 | In an error kept on a step | A provider that repeats the key in its answer has it cut, as it is and URL-encoded, before the sentence is made. | `ai/call_test.exs` "a provider's error repeating the key", "a stream's error repeating the key" |
 | In a run's Input, its log and exports | A value under a name that reads like a secret is `[hidden]`. A count of tokens is shown only when it is a whole number under one of a fixed list of names, so a text under such a name, or a number under any other, stays hidden. | `engine/journal_lines_test.exs` "a number of tokens is shown, a token never is" |
@@ -38,8 +42,9 @@ the person it runs as, the card a person answers, the caps and the budget.
   run's input and the answer, with secret names hidden. An agent's turns keep the model's words,
   its tool calls and each tool's answer. A usage row keeps counts, a model and a price, never a
   text.
-- **Who reads it later:** the people of the site who may read the run. An agent's turns are asked
-  for after the run was read as the person; the rows' own rule is looser than the run's (open, 9).
+- **Who reads it later:** the people of the site who may read the run. **Fixed:** an agent's turns
+  ask for the same role in the run's project as its steps do (9), held by
+  `run_turns_test.exs` "reads the turns of the runs of their projects only".
 - **A key typed into a prompt is a text like any other** and is not hidden. A key belongs in a
   connection.
 - **`MishkaAutomation.ask/1`** keeps its question's values in a hidden try's run for up to a day.
@@ -79,8 +84,9 @@ draft"). An agent meets the table above. What is left to it is what its author g
 runs alone, on what the run's person may do. A tool that changes something with an undo runs alone
 from level 2 unless the Library asks first, and a run started from outside has its owner's
 permissions. So an agent that reads a text from outside should have every tool that writes in
-`ask_before`, and an owner with no more permissions than the work needs. The builder does not say
-this yet (7).
+`ask_before`, and an owner with no more permissions than the work needs. **Fixed:** the Audit now
+says it, names the tools, and "Ask before them" adds them (7). It is a warning: the level stays the
+owner's choice.
 
 ## Money
 
@@ -91,7 +97,7 @@ this yet (7).
 | A fallback, ours or the provider's | Ours passes the gate as its own call. The provider's own is counted at the dearest model that may answer. | `ai/budget_gate_test.exs` "a refusal's fallback", "a model with a server-side fallback" |
 | A provider's monthly cap | Holds with no budget at all, and calls at once never pass it together. | `ai/provider_cap_test.exs` |
 | A spent budget | Refuses new runs, a schedule's and a webhook's too. | `ai/budget_start_test.exs` |
-| A run started many times from outside | A webhook checks a signature or a secret address, unless its author chose "Nothing" (a site can take that choice away). A repeated delivery is one run, and a workflow starts 60 runs a minute at most unless the site says otherwise. **Open:** nothing says that such a workflow has no budget (6). | `triggers/webhook_test.exs` "a replayed call starts nothing", "a bad, missing or old signature is refused"; `triggers/fire_test.exs` "a site's starts a minute hold a busy workflow"; `triggers/settings_part_test.exs` |
+| A run started many times from outside | A webhook checks a signature or a secret address, unless its author chose "Nothing" (a site can take that choice away). A repeated delivery is one run, and a workflow starts 60 runs a minute at most unless the site says otherwise. **Fixed:** the Audit says when no budget holds such a workflow (6). | `step_audit_test.exs` "a start from outside and money"; `triggers/webhook_test.exs` "a replayed call starts nothing", "a bad, missing or old signature is refused"; `triggers/fire_test.exs` "a site's starts a minute hold a busy workflow"; `triggers/settings_part_test.exs` |
 | A model with no known price | No budget can count it, so none stops it. It reads "no price" and never $0.00, the Audit says it before a publish, and an agent still ends at its rounds and tool calls. | `scenarios/ai_no_price_workflow_test.exs` "Most cost never stops an agent on a model with no price" |
 
 ## Sites
@@ -132,15 +138,24 @@ visitor wrote (`docs/ai.md`, "Ask a model in one call").
    raises, throws or exits with, its stacktrace included.
 5. **Fixed, low: a provider's extra headers took some secret names**, such as `x-goog-api-key`. A
    name with `authorization`, `api-key`, `token`, `secret`, `password` or `cookie` in it is refused.
-6. **Open, medium ([#290](https://github.com/mishka-group/mishka_automation/issues/290)):** nobody is
-   told that an AI workflow started from outside has no budget.
-7. **Open, medium ([#293](https://github.com/mishka-group/mishka_automation/issues/293)):** nobody is
-   told that an agent started from outside may change something, as the workflow's owner, with no card.
-8. **Open, low ([#291](https://github.com/mishka-group/mishka_automation/issues/291), the HTTP step pins its own since #285):**
-   the address a model call checks is resolved again when it connects.
-9. **Open, low ([#292](https://github.com/mishka-group/mishka_automation/issues/292)):** an agent's
-   turns ask for no role in the run's project, and a provider's key does not ask who may use its
-   connection. No page or tool reaches either today.
+6. **Fixed, medium ([#290](https://github.com/mishka-group/mishka_automation/issues/290)): nobody was
+   told that an AI workflow started from outside has no budget.** The Audit says it on the first AI
+   step such a start reaches, unless the workflow, its project or the site has a budget.
+7. **Fixed, medium ([#293](https://github.com/mishka-group/mishka_automation/issues/293)): nobody was
+   told that an agent started from outside may change something, as the workflow's owner, with no
+   card.** The Audit names the tools and offers "Ask before them". A webhook, a signal and every CMS
+   event count as outside, because an event does not say who caused it. A schedule does not: it
+   carries no text, and the clock decides how often it runs. What a scheduled run then fetches is
+   still a text from outside, and its fence, its tools and its cards hold it as above.
+8. **Fixed, low ([#291](https://github.com/mishka-group/mishka_automation/issues/291)): the address a
+   model call checked was looked up again when it connected.** The call now connects to the checked
+   address, as the HTTP step does since #285 (`StepType.Net.Pinned`). A host the site's own config
+   names in `private_hosts`, and a provider with no address of its own (the library's), are reached
+   by name as before.
+9. **Fixed, low ([#292](https://github.com/mishka-group/mishka_automation/issues/292)): an agent's
+   turns asked for no role in the run's project, and a provider's key did not ask who may use its
+   connection.** The turns now ask as the run's steps do, and a provider's key is a connection for
+   the whole site (ADR 0042).
 
 ## Not covered here
 

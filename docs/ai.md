@@ -83,7 +83,11 @@ sent.
 - **Nothing global.** The site's key (`MishkaAutomation.AI.Auth`, opened for one call), the
   provider's address, `max_retries: 0`, the timeout and the headers go to ReqLLM per call. An
   address inside the network is refused unless the host names it
-  (`config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: [...]`).
+  (`config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: [...]`), and the call
+  connects to the address that was checked, never to what the name answers a moment later
+  (`StepType.Net.Pinned`).
+- **A key is the whole site's.** The connection behind a provider's key must be one everyone on the
+  site may use. Another one is refused when it is saved, and at the call.
 - **No key in a log line.** A provider may repeat the key in its error, and ReqLLM logs a failed
   stream's answer whole from its own process ("Streaming provider/API request failed: …"), with
   no option to leave it out. So the call runs inside `AI.Auth.unlogged/2`: while it runs, its key
@@ -703,7 +707,10 @@ another extension's step type may name one too):
   tries the draft. A comparison that goes on without one of its models only warns.
 - The Audit (`AI.Hooks.Audit` on `"builder:audit:checks"`, `MishkaAutomationWeb.AI.StepAudit`)
   warns on that, a judge that grades its own work, an agent with no most cost, and
-  a tool card nobody may answer.
+  a tool card nobody may answer. Where a start from outside (a webhook, an event, a signal) reaches
+  an AI step, it also warns when no budget of the workflow, its project or the site holds it, and
+  when an agent has tools that change something with nobody asked: "Ask before them" adds those to
+  the step's "Ask before".
 
 ## What it cost (#266)
 
