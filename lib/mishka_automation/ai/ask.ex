@@ -77,6 +77,7 @@ defmodule MishkaAutomation.AI.Ask do
   require Ash.Query
 
   alias MishkaAutomation.AI.StepType.{Extract, Generate}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{ModelJob, Run, Scope, Shapes, StepType, Topics, Workflow}
 
   @asked [:mishka_cms, :automation_ai, :asked]
@@ -335,7 +336,7 @@ defmodule MishkaAutomation.AI.Ask do
 
   defp sentence(%{errors: errors} = error) do
     case for(%{message: message} <- errors, is_binary(message), do: message) do
-      [] -> Exception.message(error)
+      [] -> Raised.sentence(error, "an AI question")
       said -> Enum.join(said, " ")
     end
   end

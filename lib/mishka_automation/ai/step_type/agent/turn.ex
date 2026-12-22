@@ -66,7 +66,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AI.{Prompt, Skills, Step}
   alias MishkaAutomation.AI.StepType.Agent.{LeftOut, Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
-  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Engine.{Lines, Piece}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Spend
   alias MishkaAutomation.Topics
@@ -331,7 +331,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp after_loop(%{error: error}, _answered, context),
     do:
       Step.finish(
-        {:error, gettext("The agent's loop failed: {$why}", why: inspect(error))},
+        {:error, gettext("The agent's loop failed: {$why}", why: Piece.message(error))},
         context
       )
 

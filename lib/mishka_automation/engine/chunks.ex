@@ -313,9 +313,8 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   defp told(result, _run, _step, _step_run, _item), do: result
 
-  defp error_message(%{message: message}) when is_binary(message), do: message
   defp error_message(%{"message" => message}) when is_binary(message), do: message
-  defp error_message(error), do: inspect(error)
+  defp error_message(error), do: Piece.message(error)
 
   # The rule that refused the step for every item, for the rule's count and drawer.
   defp gate(%{pattern: pattern}), do: %{level_gate: :blocked, blocked_by: pattern}

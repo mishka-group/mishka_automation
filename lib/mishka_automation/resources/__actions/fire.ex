@@ -90,6 +90,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, Run, Signal}
   alias MishkaAutomation.Settings.{Defaults, Switch}
   alias MishkaAutomation.Triggers.Defaults, as: TriggerDefaults
@@ -412,9 +413,12 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   defp started_by(_module, %{sandbox: true}), do: :person
   defp started_by(module, _given), do: module.info().started_by
 
-  defp sentence(%{errors: [_ | _] = errors}), do: Enum.map_join(errors, " ", &Exception.message/1)
-  defp sentence(error) when is_exception(error), do: Exception.message(error)
+  defp sentence(%{errors: [_ | _] = errors}), do: Enum.map_join(errors, " ", &worded/1)
+  defp sentence(error) when is_exception(error), do: worded(error)
   defp sentence(_error), do: gettext("The run could not start.")
+
+  defp worded(%{message: message}) when is_binary(message), do: message
+  defp worded(error), do: Raised.sentence(error, "the start of a run")
 
   defp said({outcome, _note, _run} = said) when outcome in [:started, :queued, :skipped],
     do: said

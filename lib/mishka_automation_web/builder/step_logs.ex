@@ -9,6 +9,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   and the cost of a run (none is recorded yet). One read per page.
   """
   use Phoenix.LiveComponent
+  alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -200,7 +201,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     do: gettext("Finished: {$outcome}", outcome: MishkaAutomation.PipeKind.name(outcome || "ok"))
 
   defp what(%{state: :failed, error: error}) when is_binary(error),
-    do: gettext("Stopped: {$error}", error: error)
+    do: gettext("Stopped: {$error}", error: Errors.readable(error))
 
   defp what(%{state: :running}), do: gettext("Running")
 

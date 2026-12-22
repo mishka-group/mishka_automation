@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   require Ash.Query
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.Engine.Sandbox
+  alias MishkaAutomation.Engine.{Errors, Sandbox}
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
@@ -158,7 +158,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
       step: run.current_step_id,
       step_name: step_name(run, actor),
       waits_for: waits_for(run, step_runs),
-      error: run.error,
+      error: Errors.readable(run.error),
       seconds: seconds(run),
       version_id: run.version_id,
       started_at: run.inserted_at

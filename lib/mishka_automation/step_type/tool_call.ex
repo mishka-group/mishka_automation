@@ -64,6 +64,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Hub.{Call, Caller, Error, Rules, Servers}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.{Helpers, Human, Made}
   alias MishkaAutomation.Tools
@@ -295,7 +296,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp answered({:ok, %{id: id} = record}, tool), do: ok(Events.fields(record), tool, id)
   defp answered({:ok, value}, tool), do: ok(%{"result" => plain(value)}, tool, nil)
   defp answered(:ok, tool), do: ok(%{}, tool, nil)
-  defp answered({:error, error}, _tool), do: refused(sentence(error))
+  defp answered({:error, error}, tool), do: refused(sentence(error, tool))
 
   defp told({:ok, answer}, tool), do: ok(%{"result" => answer}, tool, nil)
 
@@ -326,9 +327,9 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp plain(value) when is_map(value), do: Events.fields(value)
   defp plain(value), do: value
 
-  defp sentence(message) when is_binary(message), do: message
-  defp sentence(error) when is_exception(error), do: Exception.message(error)
-  defp sentence(_error), do: gettext("The tool could not run.")
+  defp sentence(message, _tool) when is_binary(message), do: message
+  defp sentence(error, tool) when is_exception(error), do: Raised.sentence(error, tool.name)
+  defp sentence(_error, _tool), do: gettext("The tool could not run.")
 
   defp refused(message), do: {:error, %{message: message, retryable: false}}
 end

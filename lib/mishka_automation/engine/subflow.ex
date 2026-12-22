@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Engine.Subflow do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Actions.Fire
 
   @started [:mishka_cms, :automation_subflow, :started]
@@ -173,9 +174,9 @@ defmodule MishkaAutomation.Engine.Subflow do
 
   defp sentence(message) when is_binary(message), do: message
   defp sentence(%{errors: [_ | _] = errors}), do: Enum.map_join(errors, " ", &said/1)
-  defp sentence(error) when is_exception(error), do: Exception.message(error)
+  defp sentence(error) when is_exception(error), do: said(error)
   defp sentence(_error), do: gettext("The workflow it runs could not start.")
 
   defp said(%{message: message}) when is_binary(message), do: message
-  defp said(error), do: Exception.message(error)
+  defp said(error), do: Raised.sentence(error, "the start of a step's workflow")
 end

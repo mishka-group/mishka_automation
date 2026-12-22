@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, ConnectionCall, Run, StepRun, Wait, Workflow}
+  alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
@@ -745,7 +746,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
           when: Words.clock(run.finished_at || run.updated_at)
         ),
       text: failing_text(call),
-      error: error_line(step, run.error),
+      error: error_line(step, Errors.readable(run.error)),
       detail: detail(failed),
       connection: call && call.connection,
       run: run
@@ -869,7 +870,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp failed_step(lane, _run), do: Enum.find(lane, &(&1.state == :fail))
 
   defp detail(%{output: output, error: error}) do
-    case MishkaAutomationWeb.Run.Parts.json(output) || error do
+    case MishkaAutomationWeb.Run.Parts.json(output) || Errors.readable(error) do
       nil -> nil
       text -> text |> String.split("\n") |> Enum.take(@detail_lines) |> Enum.join("\n")
     end

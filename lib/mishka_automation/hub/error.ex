@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Hub.Error do
   a field and `failed` for none), its `fields` the field, and its `message` one sentence
   ("Title is required."). The `class` is `forbidden`, `not_found` or `unknown` when an error
   says so, else `invalid`; a failure of the code itself says only the id the server log names.
+  A failure that comes as the error itself is read by `MishkaAutomation.Hub.Error.Raised`.
   A record the action did not find says so as a record ("No record of this id is here…", code
   `not_found`), never as a tool, and an id that is not an id at all ("Invalid value for identity
   argument id") is `invalid_input` naming that field.
@@ -63,6 +64,7 @@ defmodule MishkaAutomation.Hub.Error do
   @unexpected gettext_noop(
                 "The tool failed with an error in its own code, not in what you sent; the server log names it by the id {$id}. Try again without the fields it computes, or tell a person."
               )
+  @forbidden gettext_noop("The person this runs as may not do this.")
   @no_id gettext_noop(
            "{$field} is not an id of this tool's records. Send the id as a read of them answers it."
          )
@@ -185,6 +187,7 @@ defmodule MishkaAutomation.Hub.Error do
 
   defp unfielded("not_found", _line), do: entry("not_found", not_there())
   defp unfielded("unknown", line), do: entry("unknown", unexpected(line))
+  defp unfielded("forbidden", _line), do: entry("forbidden", said(@forbidden))
   defp unfielded(code, line), do: entry(code, sentence(line))
 
   # Ash AI's words for each Ash error (`AshAi.ToToolError`), by the code `AshLua.Error` gives it,

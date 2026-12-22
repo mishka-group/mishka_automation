@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Spend.Words
@@ -218,7 +219,9 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp try_state(:waiting), do: :wait
   defp try_state(_other), do: :todo
 
-  defp try_note(%{state: :failed, error: error}) when is_binary(error), do: error
+  defp try_note(%{state: :failed, error: error}) when is_binary(error),
+    do: Errors.readable(error)
+
   defp try_note(%{state: :failed}), do: gettext("failed")
   defp try_note(%{state: :succeeded} = attempt), do: RunPage.took(attempt) || gettext("done")
   defp try_note(%{state: :running}), do: gettext("running")

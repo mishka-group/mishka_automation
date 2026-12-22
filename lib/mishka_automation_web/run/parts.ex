@@ -245,7 +245,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
               Components.mono_font()
             ]}
             data-testid="run-error-detail"
-          >{@at.step_run.error}</pre>
+          >{Errors.readable(@at.step_run.error)}</pre>
         </:below>
         <:actions>
           <Components.action_button
@@ -1176,7 +1176,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp result(%{state: state}, false, _step) when state in [:waiting, :running],
     do: gettext("Waited, went on below")
 
-  defp result(%{state: :failed, error: error}, _newest?, _step) when is_binary(error), do: error
+  defp result(%{state: :failed, error: error}, _newest?, _step) when is_binary(error),
+    do: Errors.readable(error)
+
   defp result(%{state: :failed}, _newest?, _step), do: gettext("Failed")
   defp result(%{state: :skipped}, _newest?, _step), do: gettext("Skipped")
   defp result(_row, _newest?, _step), do: gettext("Stopped")

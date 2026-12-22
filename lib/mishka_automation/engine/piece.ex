@@ -67,6 +67,8 @@ defmodule MishkaAutomation.Engine.Piece do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Logger
+
   alias Jido.Durable
 
   defmodule Busy do
@@ -79,6 +81,8 @@ defmodule MishkaAutomation.Engine.Piece do
 
   alias Jido.Flow.Ref
   alias MishkaAutomation.{Engine, Plugins, StepType}
+  alias MishkaAutomation.Engine.Errors
+  alias MishkaAutomation.Hub.Error.Raised
 
   @steps MishkaAutomation.Engine.Steps
   @source "/mishka/automation"
@@ -331,12 +335,31 @@ defmodule MishkaAutomation.Engine.Piece do
   defp failure({:error, reason}), do: message(reason)
   defp failure(_result), do: gettext("The step failed.")
 
-  @doc "The sentence a person reads for a step's failure `reason`: its message, else the reason as written."
+  @doc """
+  The sentence a person reads for a step's failure `reason`, the one way it becomes the step's
+  error: a sentence, or the `message` of what the step answered, as it is, and an error of the code
+  (an Ash error, an exception, raised in the step or answered by it) as
+  `MishkaAutomation.Hub.Error.Raised` says it, the log named for what is not a person's to read.
+  """
   @spec message(term()) :: String.t()
+  def message(%{details: %{exception: _module}} = raised), do: Raised.sentence(raised, "a step")
+
   def message(%{details: %{reason: reason}}) when is_map(reason) or is_binary(reason),
     do: message(reason)
 
-  def message(%{message: message}) when is_binary(message), do: message
-  def message(message) when is_binary(message), do: message
-  def message(reason), do: inspect(reason)
+  def message(%module{} = error) when is_exception(error) do
+    case Module.split(module) do
+      ["Jido" | _own] -> Errors.readable(Exception.message(error))
+      _code -> Raised.sentence(error, "a step")
+    end
+  end
+
+  def message(%{message: message}) when is_binary(message), do: Errors.readable(message)
+  def message(message) when is_binary(message), do: Errors.readable(message)
+  def message(reason) when is_atom(reason), do: inspect(reason)
+
+  def message(_reason) do
+    Logger.warning("[mishka_automation] a step failed with a reason that is no sentence")
+    gettext("The step failed.")
+  end
 end

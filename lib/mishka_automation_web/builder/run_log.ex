@@ -226,6 +226,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.{Run, RunEvent, StepRun}
   alias MishkaAutomationWeb.Builder.{Code, Live, Nodes, RunLog, Snapshot}
   alias MishkaAutomationWeb.Routes
@@ -376,7 +377,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp input(step_run), do: RunParts.json(step_run.input)
 
   defp output(%{state: :failed, error: error}) when is_binary(error),
-    do: gettext("Nothing. It failed: {$error}", error: error)
+    do: gettext("Nothing. It failed: {$error}", error: Errors.readable(error))
 
   defp output(step_run), do: RunParts.json(step_run.output)
 

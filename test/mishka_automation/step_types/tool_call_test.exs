@@ -14,7 +14,10 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.Catalog
+  import ExUnit.CaptureLog, only: [with_log: 1]
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
+  alias MishkaAutomation.Hub.{Catalog, Error}
   alias MishkaAutomation.{Plugins, Project, Run}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.ToolCall
@@ -100,6 +103,50 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     assert output["id"] == id
     assert [%{"text" => "The tool " <> _rest, "detail" => detail}] = output["made"]
     assert detail =~ id
+  end
+
+  describe "a refusal of the tool's action" do
+    @describetag :capture_log
+    @internals ~r/Bread Crumbs|\*\* \(|Elixir\.|Ash\.|\.ex\b|lib\/|Value:/
+
+    # The reason the step keeps, which the run keeps under the step's name, and what the log got.
+    defp refused!(ctx, tool, args) do
+      policy!(ctx, tool, :alone)
+      {run, log} = with_log(fn -> run!(ctx, tool, args) end)
+      assert run.state == :failed
+
+      [%{error: error}] =
+        MishkaAutomation.StepRun
+        |> Ash.Query.filter(run_id == ^run.id and step_id == "use")
+        |> Ash.read!(opts(ctx))
+
+      assert run.error =~ error
+      refute run.error =~ @internals
+      {unmarked(error), log}
+    end
+
+    test "names the field a value is missing for, and the log the tool", ctx do
+      {error, log} = refused!(ctx, @create, %{"name" => "{{input.gone}}"})
+
+      assert error == "Name is required."
+      assert log =~ @create
+      assert log =~ "Ash.Error.Changes.Required name"
+      refute log =~ "Bread Crumbs"
+    end
+
+    test "says a value that does not fit without writing it to the log", ctx do
+      {error, log} = refused!(ctx, @create, %{"name" => String.duplicate("kept-private ", 40)})
+
+      assert error =~ ~r/^Name length must be less than or equal to \d+\.$/
+      refute log =~ "kept-private"
+    end
+
+    test "says a record that is not there as one", ctx do
+      id = Ash.UUID.generate()
+      {error, _log} = refused!(ctx, "automation_test:project:destroy", %{"id" => id})
+
+      assert error == unmarked(Error.not_there())
+    end
   end
 
   test "a read hands on its records", ctx do
