@@ -65,15 +65,11 @@ defmodule MishkaAutomation.AgentFilesTest do
 
   test "every session loads AGENTS.md, and it stays short enough to be read" do
     assert File.read!("CLAUDE.md") == "@AGENTS.md\n"
-    assert "AGENTS.md" |> File.read!() |> String.split() |> length() < 3_300
+    assert words("AGENTS.md") < 3_300
   end
 
   test "the hard rules keep their numbers" do
-    numbers =
-      for [_all, number] <- Regex.scan(~r/^(\d+)\. \*\*/m, File.read!("AGENTS.md")),
-          do: String.to_integer(number)
-
-    assert numbers == Enum.to_list(1..29)
+    assert rule_numbers() == Enum.to_list(1..29)
   end
 
   test "a path the agent files name is there" do
@@ -83,24 +79,16 @@ defmodule MishkaAutomation.AgentFilesTest do
   end
 
   test "each page for agents has a pointer in AGENTS.md and a line in the index" do
-    pages = Path.wildcard("docs/agents/*.md")
-
-    for file <- ["AGENTS.md", "docs/INDEX.md"], text = File.read!(file), page <- pages do
-      assert text =~ Path.basename(page), "#{file} does not name #{page}"
-    end
+    assert unnamed_in("AGENTS.md") == []
+    assert unnamed_in("docs/INDEX.md") == []
   end
 
   test "no private extension is named" do
-    files =
-      @agent_files ++
-        Path.wildcard("docs/agents/*.md") ++
-        Path.wildcard(".claude/skills/{mishka-*,verify}/**/*.md", match_dot: true)
-
-    assert for(file <- files, name <- @private, File.read!(file) =~ name, do: file) == []
+    assert naming_a_private_one() == []
   end
 
   test "the settings refuse what cannot be taken back, and run the hook" do
-    settings = ".claude/settings.json" |> File.read!() |> JSON.decode!()
+    settings = settings()
     deny = settings["permissions"]["deny"]
 
     for rule <- [
@@ -149,6 +137,29 @@ defmodule MishkaAutomation.AgentFilesTest do
       assert [{_command, {0, ""}}] = hooks(dir, ["git push origin feat/x"])
     end
   end
+
+  defp words(file), do: file |> File.read!() |> String.split() |> length()
+
+  defp rule_numbers do
+    for [_all, number] <- Regex.scan(~r/^(\d+)\. \*\*/m, File.read!("AGENTS.md")),
+        do: String.to_integer(number)
+  end
+
+  defp unnamed_in(file) do
+    text = File.read!(file)
+    for page <- Path.wildcard("docs/agents/*.md"), not (text =~ Path.basename(page)), do: page
+  end
+
+  defp naming_a_private_one do
+    files =
+      @agent_files ++
+        Path.wildcard("docs/agents/*.md") ++
+        Path.wildcard(".claude/skills/{mishka-*,verify}/**/*.md", match_dot: true)
+
+    for file <- files, name <- @private, File.read!(file) =~ name, do: file
+  end
+
+  defp settings, do: ".claude/settings.json" |> File.read!() |> JSON.decode!()
 
   defp verify, do: ".claude/skills/verify/SKILL.md"
 
