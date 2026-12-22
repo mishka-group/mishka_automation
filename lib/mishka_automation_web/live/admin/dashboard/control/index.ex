@@ -1335,27 +1335,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   @doc false
-  def levels(counts) do
-    levels = (counts && counts.levels) || %{}
+  def shown_counts(%{counts: counts}, _failed?), do: counts
+  def shown_counts(nil, false), do: :loading
+  def shown_counts(nil, _failed), do: nil
 
-    [
-      %{value: "debug", label: gettext("Everything"), count: Map.get(levels, :debug, 0)},
-      %{value: "info", label: gettext("Info and up"), count: Map.get(levels, :info, 0)},
-      %{value: "warn", label: gettext("Warnings"), count: Map.get(levels, :warn, 0)},
-      %{value: "error", label: gettext("Errors"), count: Map.get(levels, :error, 0)}
-    ]
+  @doc false
+  def levels(counts) do
+    for {value, label} <- [
+          debug: gettext("Everything"),
+          info: gettext("Info and up"),
+          warn: gettext("Warnings"),
+          error: gettext("Errors")
+        ],
+        do: %{value: to_string(value), label: label, count: counted(counts, :levels, value)}
   end
+
+  # The log's own number, `:loading` before it is read, and none when it could not be.
+  defp counted(%{} = counts, part, key), do: counts |> Map.fetch!(part) |> Map.get(key, 0)
+  defp counted(not_read, _part, _key), do: not_read
 
   @doc false
   def sources(counts, picked) do
-    sources = (counts && counts.sources) || %{}
-
     for source <- Log.log_sources() do
+      count = counted(counts, :sources, source)
+
       %{
         value: to_string(source),
         label: Parts.source_label(source),
         icon: Parts.source_icon(source),
-        count: OverviewParts.number(Map.get(sources, source, 0)),
+        count: (is_integer(count) && OverviewParts.number(count)) || count,
         on?: source in picked
       }
     end

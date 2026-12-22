@@ -1178,7 +1178,10 @@ defmodule MishkaAutomationWeb.Control.Parts do
           ]}
         >
           {option.label}
-          <span class="text-[10.5px] opacity-75">{option.count}</span>
+          <Components.count_loading :if={option.count == :loading} />
+          <span :if={option.count not in [nil, :loading]} class="text-[10.5px] opacity-75">
+            {option.count}
+          </span>
         </button>
       </div>
     </div>
@@ -1214,7 +1217,12 @@ defmodule MishkaAutomationWeb.Control.Parts do
       >
         <Components.glyph name={source.icon} size={12} stroke="1.9" />
         {source.label}
-        <span class={["text-[10px] font-medium opacity-75", Components.mono_font()]} data-role="count">
+        <Components.count_loading :if={source.count == :loading} />
+        <span
+          :if={source.count not in [nil, :loading]}
+          class={["text-[10px] font-medium opacity-75", Components.mono_font()]}
+          data-role="count"
+        >
           {source.count}
         </span>
       </button>

@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
 
   require Ash.Query
 
-  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
   alias MishkaGervaz.Table.Templates.Shared
@@ -108,7 +108,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
                 <span class={["h-2 w-2 flex-none rounded-[2px]", column.dot]}></span>
                 {column.name}
               </span>
-              <span class={[MishkaAutomationWeb.Components.mono_font(), "text-[11px] text-[#5c5a54]"]}>
+              <Components.count_loading :if={is_nil(column.count)} />
+              <span :if={column.count} class={[Components.mono_font(), "text-[11px] text-[#5c5a54]"]}>
                 {Chrome.number(column.count)}
               </span>
             </div>
@@ -187,10 +188,10 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
       count =
         states
         |> Enum.filter(&(picked in [nil, to_string(&1)]))
-        |> Enum.reduce(0, &(Chrome.count(state, &1) + &2))
+        |> then(&Chrome.count_all(state, &1))
 
       group = Map.get(groups, to_string(key), %{rows: 0, more?: true, reading: nil})
-      left = if group.more?, do: max(count - min(count, @first) - group.rows, 0), else: 0
+      left = if count && group.more?, do: max(count - min(count, @first) - group.rows, 0), else: 0
 
       %{
         key: key,

@@ -44,10 +44,22 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   def any_filter?(state),
     do: Enum.any?([:q, :project, :owner, :level, :trigger, :state], &filter(state, &1))
 
-  @doc "The live count of the shown state `state`, `0` before the counts are read."
-  @spec count(map(), atom() | String.t()) :: non_neg_integer()
-  def count(state, name) do
-    get_in(state.filter_counts || %{}, [:state, to_string(name)]) || 0
+  @doc "The live count of the shown state `name`, nil before the counts are read."
+  @spec count(map(), atom() | String.t()) :: non_neg_integer() | nil
+  def count(state, name), do: counted(state, :state, name)
+
+  @doc "The live count of the shown states `names` together, nil before the counts are read."
+  @spec count_all(map(), [atom()]) :: non_neg_integer() | nil
+  def count_all(%{filter_counts: %{state: %{}}} = state, names),
+    do: Enum.sum_by(names, &count(state, &1))
+
+  def count_all(_state, _names), do: nil
+
+  defp counted(%{filter_counts: counts}, filter, name) do
+    case counts do
+      %{^filter => %{} = read} -> Map.get(read, to_string(name)) || 0
+      _not_read -> nil
+    end
   end
 
   @doc "A whole number with its thousands marked: 1,040."
@@ -79,7 +91,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     assigns =
       assigns
       |> assign(:archived?, archived?(state))
-      |> assign(:archived_count, get_in(state.filter_counts || %{}, [:scope, "archived"]) || 0)
+      |> assign(:archived_count, counted(state, :scope, :archived) || :loading)
+      |> assign(:chips, Enum.map(Lanes.states(), &{&1, count(state, &1)}))
       |> assign(:picked, filter(state, :state))
       |> assign(:any_filter?, any_filter?(state))
       |> assign(:result, result(state, assigns.view))
@@ -108,7 +121,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         data-testid="workflows-chips"
       >
         <button
-          :for={state <- Lanes.states()}
+          :for={{state, count} <- @chips}
           type="button"
           phx-click="chip"
           phx-value-state={state}
@@ -121,7 +134,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         >
           <span class={["h-[7px] w-[7px] rounded-[2px]", Design.workflow_state(state).dot]}></span>
           {chip_label(state)}
-          <span class={Components.mono_font()}>{number(count(@state, state))}</span>
+          <Components.count_loading :if={is_nil(count)} />
+          <span :if={count} class={Components.mono_font()}>{number(count)}</span>
         </button>
       </div>
       <button
@@ -161,15 +175,22 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
 
   defp chip_class(_state, false), do: "border-[#ecebe6] bg-white text-[#3a382f]"
 
+  # Nothing before the total is read.
   defp result(state, :board) do
-    total = Enum.reduce(Lanes.states(), 0, &(count(state, &1) + &2))
+    case count_all(state, Lanes.states()) do
+      nil ->
+        nil
 
-    gettext(
-      ".input {$count :number}\n.match $count\none {{{$count} workflow}}\n* {{{$count} workflows}}",
-      count: number(total),
-      count: total
-    )
+      total ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$count} workflow}}\n* {{{$count} workflows}}",
+          count: number(total),
+          count: total
+        )
+    end
   end
+
+  defp result(%{total_count: nil}, :lanes), do: nil
 
   defp result(state, :lanes) do
     total = state.total_count || 0

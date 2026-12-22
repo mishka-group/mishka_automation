@@ -11,8 +11,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   require Ash.Query
 
   alias MishkaAutomation.{Template, Workflow}
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
+  alias MishkaAutomationWeb.Templates.WorkflowChrome
 
   @path "/admin/dashboard/automation/workflows"
   @area "admin:dashboard:automation:workflow"
@@ -1729,6 +1730,34 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
              view,
              "[data-testid=workflows-chips] [data-testid=workflows-chip-failing]"
            )
+  end
+
+  test "a count that is not read yet is drawn as loading, never as 0" do
+    drawn = fn view, read ->
+      state = Map.merge(%{filter_values: %{}, template: nil, total_count: nil}, read)
+      static = %{switchable_templates: [], ui_adapter: UIAdapter}
+
+      render_component(&WorkflowChrome.view_row/1,
+        state: state,
+        static: static,
+        myself: nil,
+        view: view
+      )
+    end
+
+    said = &(&1 |> LazyHTML.from_fragment() |> LazyHTML.text() |> unmarked())
+
+    for view <- [:lanes, :board] do
+      loading = drawn.(view, %{filter_counts: %{}})
+      refute said.(loading) =~ ~r/\d|Nothing to show/
+      assert loading =~ "count-loading"
+    end
+
+    counts = %{state: %{"healthy" => 3}, scope: %{"archived" => 2}}
+    read = drawn.(:board, %{filter_counts: counts, total_count: 3})
+    refute read =~ "count-loading"
+    assert said.(read) =~ ~r/Archived\s+2\s+Healthy\s+3\s+Failing\s+0/
+    assert said.(read) =~ "3 workflows"
   end
 
   test "an archived workflow is kept apart with its reason, and Restore brings it back paused",

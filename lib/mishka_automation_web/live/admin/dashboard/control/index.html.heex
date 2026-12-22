@@ -166,7 +166,7 @@ SPDX-License-Identifier: Apache-2.0
     data-testid="control-log"
   >
     <Parts.log_head
-      levels={levels(@log && @log.counts)}
+      levels={levels(shown_counts(@log, @log_failed?))}
       level={@filters[:level] || "info"}
       held={@live_held}
     />
@@ -178,7 +178,7 @@ SPDX-License-Identifier: Apache-2.0
       values={filter_values(@filters)}
     />
     <Parts.log_sources
-      sources={sources(@log && @log.counts, @filters[:source] || [])}
+      sources={sources(shown_counts(@log, @log_failed?), @filters[:source] || [])}
       events_label={@view && @view.box_label}
     />
     <ReceiptParts.receipt_filters

@@ -113,12 +113,10 @@ defmodule MishkaAutomationWeb.Library.Parts do
         data-testid={"library-count-" <> anchor}
       >
         {label}
-        <span
+        <Components.count_loading
           :if={@read.loading}
-          class="mk-skel inline-block h-3 w-5 rounded"
-          aria-hidden="true"
-          data-testid={"library-count-" <> anchor <> "-loading"}
-        ></span>
+          testid={"library-count-" <> anchor <> "-loading"}
+        />
         <span
           :if={@read.ok?}
           class={[Components.mono_font(), "text-[10.5px] text-[#4f4bcc]"]}

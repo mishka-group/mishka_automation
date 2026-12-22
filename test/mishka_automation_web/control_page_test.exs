@@ -1023,6 +1023,23 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert value(view, "today") == "3"
   end
 
+  test "the log's levels and sources count nothing before the log is read", ctx do
+    ran!(ctx, workflow!(ctx, "Restock shelves"))
+
+    for user <- [ctx.admin, create_user_with_permissions!(["*"])] do
+      {:ok, view, html} = live(log_in(build_conn_for_host(), user), @path)
+
+      for part <- ~w(control-levels control-sources control-phone-log-head) do
+        doc = html |> LazyHTML.from_document() |> LazyHTML.query("[data-testid=#{part}]")
+        assert Enum.count(doc) == 1
+        refute LazyHTML.text(doc) =~ ~r/\d/
+      end
+
+      render_async(view)
+      assert has_element?(view, "[data-testid=control-levels-error]", "0")
+    end
+  end
+
   test "the Overview's Control room button opens the page", ctx do
     view = open(ctx.admin, "/admin/dashboard/automation")
 

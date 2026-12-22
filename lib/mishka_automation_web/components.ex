@@ -927,7 +927,8 @@ defmodule MishkaAutomationWeb.Components do
   @doc """
   The segmented control: a few views of the same list, the current one white and raised, each
   with an optional count. It never runs past its row: on a narrow phone it scrolls sideways, with
-  no bar shown. Each option is `%{value: "running", label: "Running", count: 37}`.
+  no bar shown. Each option is `%{value: "running", label: "Running", count: 37}`;
+  a count of `:loading` is drawn as one that is not read yet, and nil draws none.
   A press sends `event` with `phx-value-<param>` set to the option's value; an option with a
   `patch` is a link to that address instead, for views the address keeps.
   """
@@ -1261,8 +1262,19 @@ defmodule MishkaAutomationWeb.Components do
     """
   end
 
+  @doc "The place of a number that is not read yet, so no page says 0 before it knows."
+  attr(:testid, :string, default: "count-loading")
+
+  def count_loading(assigns) do
+    ~H"""
+    <span class="mk-skel inline-block h-3 w-5 rounded" aria-hidden="true" data-testid={@testid}></span>
+    """
+  end
+
   attr(:value, :any, required: true)
   attr(:on, :boolean, required: true)
+
+  defp count(%{value: :loading} = assigns), do: ~H"<.count_loading />"
 
   defp count(assigns) do
     ~H"""
