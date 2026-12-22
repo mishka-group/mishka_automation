@@ -2112,9 +2112,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           </div>
 
           <div :if={@open && !@locked} class="mt-2.5 text-[12px] font-medium text-[#6f6d68]">
-            {gettext(
-              "This answer covers this one call. A refusal is kept with its reason and becomes a lesson to review. An answer cannot be changed afterwards."
-            )}
+            {answer_note(@card)}
           </div>
 
           <Parts.result_box :if={!@open} card={@card} me={@me} />
@@ -2277,6 +2275,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # The card the window `window` was opened for, as a list of one to draw its form with.
   defp window_card({window, card}, window), do: [card]
   defp window_card(_other, _window), do: []
+
+  defp answer_note(%{purpose: :cap}),
+    do: gettext("A refusal leaves the cap as it is. An answer cannot be changed afterwards.")
+
+  defp answer_note(_card),
+    do:
+      gettext(
+        "This answer covers this one call. A refusal is kept with its reason and becomes a lesson to review. An answer cannot be changed afterwards."
+      )
 
   # The words of the Reject window for the card it was opened for (`Card.reject_text/1` and the
   # like), from what the card already holds; a card that says nothing reads as one that stops.

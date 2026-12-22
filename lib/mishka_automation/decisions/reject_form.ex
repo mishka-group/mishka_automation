@@ -8,7 +8,9 @@ defmodule MishkaAutomation.Decisions.RejectForm do
   why (a card per kind of reason, `MishkaAutomationWeb.Decisions.Parts.reasons/0`), the words and
   whether the refusal is kept as a lesson (`"lesson"` on the answer, on by default).
 
-  The page opens it with `card_id` in its `defaults`. Saving reads the card again as the person
+  The page opens it with `card_id` in its `defaults`, and `lesson?: false` for a card whose refusal
+  is never a lesson (`MishkaAutomation.Decisions.Card.lesson?/1`, a cap's), which hides that
+  switch. Saving reads the card again as the person
   (`MishkaAutomation.Decisions.CardForm.card/2`) and answers it `rejected` through the wait's
   `:answer`; a refusal ("A refusal needs a reason") is drawn under its field and nothing is
   answered. The saved record carries the card's id and its run's, for the page's toast.
@@ -62,6 +64,8 @@ defmodule MishkaAutomation.Decisions.RejectForm do
         end
 
         field :keep_lesson, :toggle do
+          visible fn state -> state.defaults[:lesson?] != false end
+
           ui do
             label fn -> dgettext("mishka_gervaz", "Keep this as a lesson") end
 
@@ -114,20 +118,14 @@ defmodule MishkaAutomation.Decisions.RejectForm.Save do
   """
   use Ash.Resource.ManualCreate
 
-  alias MishkaAutomation.Decisions.{CardForm, RejectForm}
+  alias MishkaAutomation.Decisions.{Card, CardForm, RejectForm}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     card_id = Ash.Changeset.get_attribute(changeset, :card_id)
 
-    answer = %{
-      "answer" => "rejected",
-      "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
-      "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind) || "wrong",
-      "lesson" => Ash.Changeset.get_attribute(changeset, :keep_lesson) != false
-    }
-
     with {:ok, card} <- CardForm.card(card_id, actor),
+         answer = answer(changeset, card),
          {:ok, done} <- MishkaAutomation.Scope.update(card, :answer, %{answer: answer}, actor) do
       {:ok, struct(RejectForm, %{id: Ash.UUID.generate(), card_id: done.id, run_id: done.run_id})}
     else
@@ -136,4 +134,14 @@ defmodule MishkaAutomation.Decisions.RejectForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp answer(changeset, card),
+    do: %{
+      "answer" => "rejected",
+      "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
+      "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind) || "wrong",
+      "lesson" =>
+        Card.lesson?(card.decision) and
+          Ash.Changeset.get_attribute(changeset, :keep_lesson) != false
+    }
 end

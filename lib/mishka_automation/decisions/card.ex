@@ -573,6 +573,10 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
+  @doc "Whether a refusal of the card `decision` may be kept as a lesson: never a cap's, which no step runs by."
+  @spec lesson?(map() | nil) :: boolean()
+  def lesson?(decision), do: not match?({"cap", _to, _rule}, on_reject(decision))
+
   @doc "The Reject button of the card `decision`: it names stopping the run only when it does."
   @spec reject_label(map() | nil) :: String.t()
   def reject_label(decision) do
@@ -586,6 +590,9 @@ defmodule MishkaAutomation.Decisions.Card do
   @spec rejected_text(map() | nil) :: String.t()
   def rejected_text(decision) do
     case on_reject(decision) do
+      {"cap", _to, _rule} ->
+        gettext("The cap stays as it is.")
+
       {"told", _to, _rule} ->
         gettext("The agent was told no, with the reason, and went on without this tool.")
 

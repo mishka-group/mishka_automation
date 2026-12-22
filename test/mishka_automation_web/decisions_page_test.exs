@@ -592,6 +592,31 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert Decimal.equal?(raised.cap, "25.5")
   end
 
+  test "rejecting a cap's card says the cap stays, and offers no lesson", ctx do
+    budget = budget!(ctx.site, cap: 10, at_limit: :ask)
+    named = Ash.load!(budget, [:name], authorize?: false, tenant: ctx.site.id)
+    {:ok, card} = CapCard.open_budget(named, ["user:" <> ctx.admin.id])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    refute render(view) =~ "becomes a lesson to review"
+    view |> element("[data-testid=chosen-reject]") |> render_click()
+    assert has_element?(view, "[id^=reject-form]", "In your words")
+    refute has_element?(view, "[id^=reject-form]", "Keep this as a lesson")
+
+    reject(view, %{"note" => "Next month.", "reason_kind" => "not_now"})
+    assert unmarked(render(view)) =~ "Rejected. The cap stays as it is."
+
+    {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+    render_async(view)
+    html = unmarked(render(view))
+    assert html =~ "The cap stays as it is."
+    refute html =~ "The run was stopped"
+
+    sent = Ash.get!(MishkaAutomation.Wait, card.id, tenant: ctx.site.id, authorize?: false)
+    assert {sent.answer_kind, sent.answer["lesson"]} == {:rejected, false}
+  end
+
   test "a question with its own fields is answered through its gervaz form", ctx do
     run = run!(ctx, "Briefs", [brief("brief")])
     {:ok, view, _html} = live(ctx.conn, @path)

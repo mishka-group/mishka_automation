@@ -543,6 +543,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp done_text(%{answer_kind: :changes}),
     do: gettext("The run went back. It asks again when it is ready.")
 
+  defp done_text(%{purpose: :cap}), do: gettext("The cap was raised and model calls go on.")
   defp done_text(_card), do: gettext("The run went on with the answer.")
 
   @doc """
