@@ -379,6 +379,21 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       assert capture.title == nil
     end
 
+    test "that is a recording is refused with a plain sentence", ctx do
+      media =
+        MishkaCmsCore.Test.Factory.create_media!(
+          site_id: ctx.site.id,
+          name: "note.mp3",
+          format: "mp3",
+          size: 30,
+          relative_path: "/uploads/#{ctx.site.id}/media/note.mp3"
+        )
+
+      capture = capture!("file", %{media_id: media.id}, ctx.admin)
+      assert {capture.state, capture.note_id} == {:failed, nil}
+      assert capture.failure == "A file can be a PDF, a text, Markdown, CSV or a web page."
+    end
+
     test "that cannot be read is named by the file's name", ctx do
       File.rm!(ctx.path)
       capture = capture!("file", %{media_id: ctx.media.id}, ctx.admin)

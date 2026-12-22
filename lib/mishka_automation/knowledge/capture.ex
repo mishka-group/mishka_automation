@@ -263,6 +263,9 @@ defmodule MishkaAutomation.Knowledge.Capture do
       plain when plain in ["text/markdown", "text/plain"] ->
         {:ok, %{title: nil, language: nil, blocks: nil, text: bytes}}
 
+      "audio/" <> _format ->
+        {:error, gettext("A recording cannot be kept yet. Paste what is said in it as a text.")}
+
       type ->
         type |> Parser.for_media_type() |> Parser.parse(bytes)
     end
