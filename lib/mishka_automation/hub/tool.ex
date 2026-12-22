@@ -716,6 +716,10 @@ defmodule MishkaAutomation.Hub.Tool do
   its site action there instead, on the call's site and as the master acting in it (ADR 0027
   point 4), as for a tool with no twin.
 
+  So does a tool that is a generic action: its twin takes the site as one more argument, writes
+  every site's when the call leaves it out, and finds a record its arguments name on any site
+  (`master_duplicate`, `master_restore_version`), and the door cannot hold it to one.
+
       Tool.action_for(%Tool{action: :update, master_action: :master_update}, master)  #=> :master_update
       Tool.action_for(%Tool{action: nil, master_action: :master_create}, site_admin)   #=> nil
   """
@@ -736,7 +740,10 @@ defmodule MishkaAutomation.Hub.Tool do
       %{type: type} when type in [:update, :destroy] ->
         if one_site?(resource), do: action, else: twin
 
-      _other ->
+      %{type: :action} ->
+        action
+
+      _read_or_create ->
         twin
     end
   end

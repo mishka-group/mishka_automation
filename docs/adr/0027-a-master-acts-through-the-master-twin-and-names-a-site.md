@@ -35,7 +35,10 @@ would multiply the addresses; a second set of tools for masters would double the
    no tenant, so the resource needs a `master_` read. Most of Automation's resources have none:
    their records belong to one site and are read only there. For those a master runs the site
    action as in point 4, on the address's site or the one `site` names, and finds no record of
-   another site (#266). `master_tools_test.exs` walks the whole catalogue for a changing tool a
+   another site (#266). So does every generic action (a component's duplicate, a version's restore,
+   the site settings' save): its twin takes the site as one more argument, writes every site's when
+   the call leaves it out, and finds the record its arguments name on any site, so the door could
+   not hold it to one. `master_tools_test.exs` walks the whole catalogue for a changing tool a
    master could never run.
 6. **A run stays on its own site.** A call from inside a run (a step's tool, an agent's) acts on
    the run's site whoever the run acts for: `site` names no other, and a twin's record by id is
@@ -49,5 +52,7 @@ would multiply the addresses; a second set of tools for masters would double the
 - A master's twin update or destroy by id that names no `site`, from outside a run, acts on the
   record's own site, whichever it is. One that names a site, or comes from a run, costs one read
   more (#201, #266).
+- What is every site's (the settings, kits and components of no site) is changed in the admin by a
+  master, not through the hub's generic actions.
 - A dry run picks the same action and site as the call, so a master's dry run of a twin update
   shows the record of any site.

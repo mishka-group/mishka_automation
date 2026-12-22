@@ -22,14 +22,20 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
   alias MishkaAutomation.Test.Knowledge
   alias MishkaAutomation.Tools
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Runtime.Component
+
+  require Ash.Query
 
   @old "automation:knowledge_note:make_old"
+  @copy "runtime:component:duplicate"
+  @settings "runtime:site_setting:read"
 
   setup do
     people = people!(["admin:dashboard:automation:*"])
 
     for {owner, site} <- [{people.admin, people.site}, {people.stranger, people.other}],
-        do: {:ok, _} = StandIns.set_tool_policy(owner, site.id, Tools.of(@old), :alone)
+        tool <- [@old, @copy],
+        do: {:ok, _} = StandIns.set_tool_policy(owner, site.id, Tools.of(tool), :alone)
 
     people
   end
@@ -194,6 +200,58 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
 
       ctx.master |> hub(ctx.site) |> call_tool(@old, on_site(args, ctx.other)) |> assert_allowed()
       assert state(theirs) == :old
+    end
+  end
+
+  describe "a tool that is no change of one record by its id" do
+    # What the tool wrote on `site` beside `component`, by the core's own mark of a copy.
+    defp copies(site, component),
+      do:
+        Component
+        |> Ash.Query.filter(site_id == ^site.id and extra["copied_from"] == ^component.id)
+        |> Ash.read!(action: :read_any, page: [limit: 5], authorize?: false)
+        |> Map.fetch!(:results)
+
+    test "finds a record its arguments name on the call's site only, in a run and from outside",
+         ctx do
+      theirs = create_component!(site_id: ctx.other.id)
+      mine = create_component!(site_id: ctx.site.id)
+      copy = &%{"input" => %{"component_id" => &1.id}}
+
+      for called <- [&hub/2, &in_run/2] do
+        answer = ctx.master |> called.(ctx.site) |> call_tool(@copy, copy.(theirs))
+        assert %{"errors" => [%{"code" => "not_found"}]} = Error.of(answer)
+      end
+
+      named = on_site(copy.(theirs), ctx.site)
+      answer = ctx.master |> hub(ctx.site) |> call_tool(@copy, named)
+      assert %{"errors" => [%{"code" => "not_found"}]} = Error.of(answer)
+      assert copies(ctx.other, theirs) == []
+
+      ctx.master |> in_run(ctx.site) |> call_tool(@copy, copy.(mine)) |> assert_allowed()
+      assert [_copy] = copies(ctx.site, mine)
+
+      there = on_site(copy.(theirs), ctx.other)
+      ctx.master |> hub(ctx.site) |> call_tool(@copy, there) |> assert_allowed()
+      assert [_copy] = copies(ctx.other, theirs)
+    end
+
+    test "acts on the call's site and never on every site's settings", ctx do
+      for called <- [&hub/2, &in_run/2] do
+        answer = ctx.master |> called.(ctx.site) |> call_tool(@settings) |> assert_allowed()
+        assert answer["site_id"] == ctx.site.id
+      end
+
+      there = on_site(%{}, ctx.other)
+      answer = ctx.master |> hub(ctx.site) |> call_tool(@settings, there) |> assert_allowed()
+      assert answer["site_id"] == ctx.other.id
+
+      assert {:refused, {:invalid, said, _table}} =
+               ctx.master
+               |> in_run(ctx.site)
+               |> call_tool(@settings, %{"input" => %{"site_id" => ctx.other.id}})
+
+      assert said =~ "site_id"
     end
   end
 end
