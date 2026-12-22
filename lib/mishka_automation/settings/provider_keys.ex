@@ -23,12 +23,14 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
 
   Every write runs as the person (`MishkaAutomation.Scope`), so the rows' policies and validations
   decide. What was typed is checked first and nothing is written while a field is refused:
-  `{:error, [{field, sentence}]}`, each sentence for the form's own field. Then a typed key is
-  checked with the provider, one listing call on `"automation:models:key_check"`
-  (`MishkaAutomation.Events.model_key_check/0`), at the address and on the wire it is for: a key
-  the provider refused, or could not be checked, writes nothing and answers
-  `{:error, {:key_refused, sentence}}`. The key itself is never answered, logged or kept anywhere
-  but sealed in its connection.
+  `{:error, [{field, sentence}]}`, each sentence for the form's own field. Then a typed key, and
+  an address typed with or without one, is checked with the provider, one listing call on
+  `"automation:models:key_check"` (`MishkaAutomation.Events.model_key_check/0`), at the address
+  and on the wire it is for: a key the provider refused, an address inside the network that the
+  host does not allow, or one nothing answers at, writes nothing and answers
+  `{:error, {:key_refused, sentence}}`. An address replaced with no key typed is checked with the
+  key it keeps. The key itself is never answered, logged or kept anywhere but sealed in its
+  connection.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -71,7 +73,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   def save(actor, site_id, %{provider: id} = typed) do
     with %{} = provider <- Providers.find(site_id, id) || {:error, :refused},
          [] <- refusals(typed, provider, site_id),
-         :ok <- key_checked(provider, typed) do
+         :ok <- key_checked(site_id, provider, typed) do
       written(actor, site_id, provider, typed)
     else
       [_ | _] = refusals -> {:error, refusals}
@@ -200,36 +202,41 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
 
   ## The key, checked with the provider
 
-  # One listing call with the typed key, where it will be used: the address and wire typed in the
-  # window, else the row's, else its kind's. No key typed (an address that needs none) is not
-  # checked; no plugin to check it leaves it to the conformance test.
-  defp key_checked(provider, typed) do
-    case typed_key(typed, provider) do
-      nil ->
+  # One listing call where the key will be used: the address and wire typed in the window, else
+  # the row's, else its kind's. With no key typed (an address that needs none, or keeps its own)
+  # the address is still checked; no plugin to check it leaves it to the conformance test.
+  defp key_checked(site_id, provider, typed) do
+    own = setup(typed, provider)
+    row = provider.row || %{}
+    base_url = Map.get(own, :base_url, Map.get(row, :base_url))
+
+    data = %{
+      kind: provider.kind,
+      wire: Map.get(own, :wire, Map.get(row, :wire)),
+      base_url: base_url,
+      headers: Map.get(own, :headers, Map.get(row, :headers)) || %{},
+      key: typed_key(typed, provider) || kept_key(site_id, provider, base_url),
+      checked: nil
+    }
+
+    case Hook.call(Events.model_key_check(), data) do
+      %{checked: {refused, sentence}} when refused in [:refused, :error] ->
+        {:error, {:key_refused, sentence}}
+
+      _checked ->
         :ok
-
-      key ->
-        own = setup(typed, provider)
-        row = provider.row || %{}
-
-        data = %{
-          kind: provider.kind,
-          wire: Map.get(own, :wire, Map.get(row, :wire)),
-          base_url: Map.get(own, :base_url, Map.get(row, :base_url)),
-          headers: Map.get(own, :headers, Map.get(row, :headers)) || %{},
-          key: key,
-          checked: nil
-        }
-
-        case Hook.call(Events.model_key_check(), data) do
-          %{checked: {refused, sentence}} when refused in [:refused, :error] ->
-            {:error, {:key_refused, sentence}}
-
-          _checked ->
-            :ok
-        end
     end
   end
+
+  # The key a provider keeps when its address is typed again on the same host: one read.
+  defp kept_key(site_id, %{keys: [%{connection: %Connection{name: name}} | _rest]}, base_url) do
+    case Sign.for_model(site_id, to_string(name), base_url) do
+      {:ok, %{secret: secret}} -> secret
+      {:error, _why, _sentence} -> nil
+    end
+  end
+
+  defp kept_key(_site_id, _provider, _base_url), do: nil
 
   ## The writes
 

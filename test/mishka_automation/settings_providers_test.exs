@@ -259,6 +259,34 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
     end
   end
 
+  # `config/test.exs` names localhost in `private_hosts`, as a host names its own model server;
+  # 127.0.0.1 it does not.
+  for person <- [:site_admin, :master] do
+    test "as a #{person}: a model on a server the host does not allow is not saved", ctx do
+      MishkaAutomation.Test.AI.key_check()
+      actor = person(unquote(person), ctx)
+      typed = %{provider: "local", face: "address", model: "our-model-1", unattended: true}
+      save = &ProviderKeys.save(actor, ctx.site.id, Map.put(typed, :address, &1))
+      before = ctx.site.id |> Providers.list() |> Enum.map(& &1.id)
+
+      assert {:error, {:key_refused, sentence}} = save.("http://127.0.0.1:9999/v1")
+      assert unmarked(sentence) =~ ~s(adding "127.0.0.1" to private_hosts)
+      refute_received {:key_checked, _path, _headers}
+      assert ctx.site.id |> Providers.list() |> Enum.map(& &1.id) == before
+
+      # Nothing answers there: nothing is saved either.
+      MishkaAutomation.Test.AI.key_check(500)
+      assert {:error, {:key_refused, _sentence}} = save.("http://localhost:9999/v1")
+      assert ctx.site.id |> Providers.list() |> Enum.map(& &1.id) == before
+
+      MishkaAutomation.Test.AI.key_check()
+      assert {:ok, %{slug: slug, tested: true}} = save.("http://localhost:9999/v1")
+      assert_received {:key_checked, "/v1/models", headers}
+      refute is_map_key(headers, "authorization")
+      assert %{on?: true, failed?: false} = Providers.find(ctx.site.id, slug)
+    end
+  end
+
   test "a provider's address on another host asks for its key again, which moves with it", ctx do
     MishkaAutomation.Test.AI.key_check()
     save = &ProviderKeys.save(ctx.admin, ctx.site.id, &1)
@@ -277,6 +305,8 @@ defmodule MishkaAutomation.Settings.ProvidersTest do
 
     # The same host at another path keeps its key.
     assert {:ok, _saved} = save.(Map.put(replace, :address, "http://localhost:4998/v2"))
+    kept = "Bearer " <> first
+    assert_received {:key_checked, "/v2/models", %{"authorization" => ^kept}}
 
     assert {:ok, _saved} = save.(Map.put(moved, :address_key, second))
     assert %{row: row, keys: [%{connection: connection}]} = Providers.find(ctx.site.id, slug)

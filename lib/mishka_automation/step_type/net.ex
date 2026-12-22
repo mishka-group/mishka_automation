@@ -275,38 +275,47 @@ defmodule MishkaAutomation.StepType.Net do
   @doc """
   The checks of `check_address/1`, answered with the address they passed, for a caller that
   connects there itself (`MishkaAutomation.StepType.Net.Pinned`): the name is not looked up again.
+  `inside` is what the caller says of an address inside this network, when it is not a step's.
   """
-  @spec checked_address(String.t()) :: {:ok, :inet.ip_address()} | {:error, String.t()}
-  def checked_address(url) do
-    case url |> web() |> resolved_address() do
+  @spec checked_address(String.t(), String.t() | nil) ::
+          {:ok, :inet.ip_address()} | {:error, String.t()}
+  def checked_address(url, inside \\ nil) do
+    case url |> web() |> resolved_address(inside) do
       {:ok, address} -> {:ok, address}
       {_refused_or_error, sentence} -> {:error, sentence}
     end
   end
 
   # The address to connect to: every address of the name is checked, the first is used.
-  defp resolved_address({:ok, ascii}) do
+  defp resolved_address(web, inside \\ nil)
+
+  defp resolved_address({:ok, ascii}, inside) do
     %URI{host: host} = URI.parse(ascii)
 
     with {:ok, [first | _others] = addresses} <- resolve(host),
          :ok <-
            allowed(
              Application.get_env(:mishka_automation, :allow_private_hosts, false),
-             addresses
+             addresses,
+             inside
            ) do
       {:ok, first}
     end
   end
 
-  defp resolved_address({:error, reason}), do: {:refused, refusal(reason)}
+  defp resolved_address({:error, reason}, _inside), do: {:refused, refusal(reason)}
 
-  defp allowed(true, _addresses), do: :ok
-  defp allowed(false, addresses), do: inside(Enum.any?(addresses, &private?/1))
+  defp allowed(true, _addresses, _inside), do: :ok
 
-  defp inside(false), do: :ok
+  defp allowed(false, addresses, inside) do
+    case Enum.any?(addresses, &private?/1) do
+      false -> :ok
+      true -> {:refused, inside || step_inside()}
+    end
+  end
 
-  defp inside(true),
-    do: {:refused, gettext("The address points inside this network, which a step may not reach.")}
+  defp step_inside,
+    do: gettext("The address points inside this network, which a step may not reach.")
 
   @doc """
   The main validator of a step type's settings that hold a `:url`: refuses one that is not a web

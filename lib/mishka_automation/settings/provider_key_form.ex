@@ -95,7 +95,7 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "It must start with https://. A plain http address is allowed only for localhost."
+                "It must start with https://, or http:// for localhost. An address inside this network, localhost too, works only when the config of the server allows its host."
               )
             end
 

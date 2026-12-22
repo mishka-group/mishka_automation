@@ -8,11 +8,12 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   (`MishkaAutomation.Events.model_key_check/0`), which the Provider page's key window fires
   (`MishkaAutomation.Settings.ProviderKeys`) with `%{kind:, wire:, base_url:, headers:, key:,
   checked: nil}`: one call that lists the provider's models, signed with the typed key, at the
-  address the key is for. It answers `checked:`
+  address the key is for. An address with no key (`key` nil: a model on a server of the site's) is
+  asked the same way, unsigned. It answers `checked:`
 
     * `:ok`: the provider did not refuse the key. A list of models (2xx), no list at that path
       (404, 405) and a slow down (429) all say so;
-    * `{:refused, sentence}`: the provider refused the key (401, 403);
+    * `{:refused, sentence}`: the provider refused the key, or asks for one (401, 403);
     * `{:error, sentence}`: the address may not be reached, or the provider did not answer, or
       answered another error.
 
@@ -51,7 +52,8 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   def event, do: @event
 
   @impl true
-  def call(%{key: key, kind: kind, checked: nil} = data) when is_binary(key) and key != "" do
+  def call(%{key: key, kind: kind, checked: nil} = data)
+      when (is_binary(key) and key != "") or is_binary(data.base_url) do
     checked =
       :telemetry.span(@event, %{kind: kind}, fn ->
         checked = checked(data)
@@ -109,6 +111,7 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   defp path(:google, base), do: base <> "/v1beta/models"
   defp path(_openai, base), do: base <> "/models"
 
+  defp signed(_wire, nil), do: []
   defp signed(:anthropic, key), do: [{"x-api-key", key}, {"anthropic-version", "2023-06-01"}]
   defp signed(:google, key), do: [{"x-goog-api-key", key}]
   defp signed(_openai, key), do: [{"authorization", "Bearer " <> key}]
@@ -119,6 +122,9 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheck do
   defp heard(:unchecked, _key), do: :ok
   defp heard({:ok, %Req.Response{status: status}}, _key) when status in 200..299, do: :ok
   defp heard({:ok, %Req.Response{status: status}}, _key) when status in @not_refused, do: :ok
+
+  defp heard({:ok, %Req.Response{status: status}}, nil) when status in @refused,
+    do: {:refused, gettext("This address asks for a key. Paste its key, then save it again.")}
 
   defp heard({:ok, %Req.Response{status: status}}, _key) when status in @refused,
     do: {:refused, Said.refused_key()}

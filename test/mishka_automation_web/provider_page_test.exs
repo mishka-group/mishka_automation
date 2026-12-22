@@ -334,7 +334,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
       assert render(view) |> unmarked() =~ "Add the address of your model"
 
       assert render(view) |> unmarked() =~
-               "It must start with https://. A plain http address is allowed only for localhost."
+               "It must start with https://, or http:// for localhost. An address inside this network, localhost too, works only when the config of the server allows its host."
 
       html =
         view
@@ -344,6 +344,22 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       assert html =~ "An address that starts with https://, or http://localhost."
       assert html =~ "Type the name of the model at that address."
+    end
+
+    test "a model on a server the host does not allow is refused in the window, and not saved",
+         ctx do
+      view = open(ctx.site_conn, "local")
+      view |> element("[data-testid=provider-add]") |> render_click()
+      typed = %{"address" => "http://127.0.0.1:9999/v1", "model" => "our-model-1"}
+      view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
+      html = settled(view)
+
+      assert text(view, "[data-testid=provider-key-refused]") =~
+               "allows it by adding &quot;127.0.0.1&quot; to private_hosts of MishkaAutomation.AI.Auth"
+
+      assert html =~ typed["address"]
+      assert text(view, "[data-testid=provider-state]") == "Not connected"
+      assert %{row: nil, on?: false} = Providers.find(ctx.site.id, "local")
     end
 
     test "Replace the key asks why, and keeps the one connection", ctx do
@@ -433,6 +449,14 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
                "The provider refused the key. Replace the key, then test it again."
 
       assert text(view, "[data-testid=provider-key-save]") == "Seal it and test"
+      assert text(view, "[data-testid=provider-state]") == "Did not pass its test"
+
+      {:ok, settings, _html} = live(ctx.site_conn, Routes.settings_path("models"))
+
+      assert settings
+             |> element("[data-testid=settings-provider-#{provider.slug}]")
+             |> render()
+             |> unmarked() =~ "Did not pass its test"
     end
 
     test "a key is checked first with one listing call on its wire, signed with that key", ctx do

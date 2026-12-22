@@ -19,8 +19,10 @@ defmodule MishkaAutomation.AI.Auth do
       http(s), and never inside this network unless the host allows private hosts
       (`config :mishka_automation, allow_private_hosts: true`), or the address's host is one the
       host names (`config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: ["localhost"]`,
-      plain http allowed, as the suite's stand-in needs). It answers the IP address the check
-      passed (`:address`) beside `:base_url`; a host the host names is not looked up here.
+      plain http allowed, as the suite's stand-in needs). One inside the network that the host
+      does not name is refused with a sentence that says what to add to that config. It answers
+      the IP address the check passed (`:address`) beside `:base_url`; a host the host names is
+      not looked up here.
     * `options/2` and `stream_options/2` are the ReqLLM options that send the call to that IP
       address, so a name that answers another one a moment later is not asked again; TLS, the
       certificate's check and `Host` keep the name (`MishkaAutomation.StepType.Net.Pinned`). An
@@ -63,6 +65,8 @@ defmodule MishkaAutomation.AI.Auth do
   use Gettext, backend: MishkaCmsCore.Gettext
   use GenServer
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.AI.Said
   alias MishkaAutomation.Helpers.LogFilter
   alias MishkaAutomation.Resources.Actions.Sign
@@ -97,12 +101,29 @@ defmodule MishkaAutomation.AI.Auth do
   @spec address(String.t() | nil) :: {:ok, keyword()} | {:error, String.t()}
   def address(url) when is_binary(url) and url != "" do
     case named_private?(url) do
-      true -> {:ok, [base_url: url]}
-      false -> with {:ok, ip} <- Net.checked_address(url), do: {:ok, [base_url: url, address: ip]}
+      true ->
+        {:ok, [base_url: url]}
+
+      false ->
+        with {:ok, ip} <- Net.checked_address(url, inside(url)),
+             do: {:ok, [base_url: url, address: ip]}
     end
   end
 
   def address(_url), do: {:ok, []}
+
+  # What the host must allow, and where, so the person can hand it to whoever runs the server.
+  defp inside(url) do
+    %URI{host: host} = URI.parse(url)
+
+    plain(
+      "default",
+      gettext_noop(
+        "The address points inside this network, and this server does not allow it. Whoever runs the server allows it by adding \"{$host}\" to private_hosts of MishkaAutomation.AI.Auth in its config, and starting it again."
+      ),
+      host: host || url
+    )
+  end
 
   @doc """
   The ReqLLM options of a call to `base` (`address/1`) that is answered whole,

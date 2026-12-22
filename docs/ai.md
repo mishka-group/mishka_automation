@@ -83,9 +83,11 @@ sent.
 - **Nothing global.** The site's key (`MishkaAutomation.AI.Auth`, opened for one call), the
   provider's address, `max_retries: 0`, the timeout and the headers go to ReqLLM per call. An
   address inside the network is refused unless the host names it
-  (`config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: [...]`), and the call
-  connects to the address that was checked, never to what the name answers a moment later
-  (`StepType.Net.Pinned`).
+  (`config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: ["localhost"]`), and the
+  call connects to the address that was checked, never to what the name answers a moment later
+  (`StepType.Net.Pinned`). The Provider page asks the address before it saves one, with a key or
+  with none, so "A model on your server" that the host does not allow, or that does not answer, is
+  not saved; the refusal says what to add to `private_hosts`.
 - **A key is the whole site's.** The connection behind a provider's key must be one everyone on the
   site may use. Another one is refused when it is saved, and at the call.
 - **No key in a log line.** A provider may repeat the key in its error, and ReqLLM logs a failed

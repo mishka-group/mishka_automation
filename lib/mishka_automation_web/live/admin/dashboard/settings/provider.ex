@@ -2475,6 +2475,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp state(%{on?: false}, _off?, _test), do: {:info, gettext("Not connected")}
   defp state(_provider, true, _test), do: {:mute, gettext("Turned off")}
   defp state(_provider, false, %{state: :running}), do: {:info, gettext("Testing…")}
+  defp state(%{failed?: true}, false, _test), do: {:warn, gettext("Did not pass its test")}
   defp state(_provider, false, _test), do: {:ok, gettext("Connected")}
 
   defp sub(%{on?: true} = provider, false) do

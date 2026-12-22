@@ -273,6 +273,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
               <span class={[
                 "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold",
                 (provider.off? && "bg-[#f2f1ee] text-[#6f6d68]") ||
+                  (provider.on? && provider.failed? && "bg-[#fdf3dc] text-[#8a5a00]") ||
                   (provider.on? && "bg-[#edf7f1] text-[#177a53]") || "bg-[#f2f1fc] text-[#4f4bcc]"
               ]}>
                 {state_word(provider)}
@@ -448,6 +449,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   end
 
   defp state_word(%{off?: true}), do: gettext("Turned off")
+  defp state_word(%{on?: true, failed?: true}), do: gettext("Did not pass its test")
   defp state_word(%{on?: true}), do: gettext("Connected")
   defp state_word(%{needs: :address}), do: gettext("Add an address")
   defp state_word(_provider), do: gettext("Add a key")

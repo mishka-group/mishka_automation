@@ -44,7 +44,8 @@ defmodule MishkaAutomation.Settings.Providers do
 
   @typedoc """
   A provider as the pages draw it: `id` (its slug, or the kind's key with no row), `row`, `kind`,
-  `name`, `letter`, `tone`, `on?` (it has what its kind needs), `off?` (turned off), `needs`,
+  `name`, `letter`, `tone`, `on?` (it has what its kind needs), `off?` (turned off),
+  `failed?` (its last test did not pass and leaves no model of it proved to work), `needs`,
   `default?`, `address` (the host), `base_url`, `connection` (its first key's name), `keys` (its
   key rows, each with its connection) and `models` (`t:model/0`). Its numbers are the usage
   rows' (`MishkaAutomation.Spend.Page.provider/5`), read by its page.
@@ -183,6 +184,7 @@ defmodule MishkaAutomation.Settings.Providers do
       tone: values[:tone] || :n,
       on?: ModelProviderState.state(%{row | turned_off_at: nil}) == :connected,
       off?: not is_nil(row.turned_off_at),
+      failed?: failed?(row),
       needs: values[:needs] || :key,
       wires: Enum.uniq([values[:wire] | values[:wires] || []] -- [nil]),
       default?: row.default?,
@@ -193,6 +195,15 @@ defmodule MishkaAutomation.Settings.Providers do
       models: Enum.map(row.models, &model(&1, listed))
     }
   end
+
+  # Its last test did not pass, and it never passed one, or the test reached no model at all (its
+  # key, its address or a slow down stopped it): no page calls it connected. A model that failed
+  # beside ones that passed leaves it connected.
+  defp failed?(%{last_test: %{"outcome" => outcome} = last, conformance_at: passed_at})
+       when outcome != "passed",
+       do: is_nil(passed_at) or last["tested"] == 0
+
+  defp failed?(_row), do: false
 
   defp plugin_values(kind) do
     case Plugins.fetch(:model_providers, kind) do

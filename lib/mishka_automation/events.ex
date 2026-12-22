@@ -273,10 +273,12 @@ defmodule MishkaAutomation.Events do
   def model_test, do: "automation:models:test"
 
   @doc """
-  Where a typed key is checked before it is sealed (`"automation:models:key_check"`), fired by
-  the Provider page's key window with `%{kind:, wire:, base_url:, headers:, key:, checked: nil}`:
-  the plugin that checks it answers `checked: :ok`, `{:refused, sentence}` (the provider refused
-  the key) or `{:error, sentence}`. With no plugin it stays nil and the key is sealed unchecked.
+  Where a typed key or address is checked before anything is saved
+  (`"automation:models:key_check"`), fired by the Provider page's key window with
+  `%{kind:, wire:, base_url:, headers:, key:, checked: nil}`, `key` nil for an address that has
+  none: the plugin that checks it answers `checked: :ok`, `{:refused, sentence}` (the provider
+  refused the key, or asks for one) or `{:error, sentence}`, and nothing is saved on either. With
+  no plugin it stays nil and the key is sealed unchecked.
   """
   @spec model_key_check() :: String.t()
   def model_key_check, do: "automation:models:key_check"

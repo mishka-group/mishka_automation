@@ -115,7 +115,41 @@ defmodule MishkaAutomation.AI.Hooks.KeyCheckTest do
     refute_received {:asked, _method, _host, _path, _headers}
   end
 
-  test "no key, or a key already checked, is passed on as it is" do
+  test "an address inside the network says what the host must allow, and where" do
+    answer(200)
+
+    for key <- [nil, @key] do
+      assert {:error, sentence} =
+               checked(%{
+                 kind: "openai_compatible",
+                 base_url: "http://127.0.0.1:9999/v1",
+                 key: key
+               })
+
+      assert unmarked(sentence) ==
+               "The address points inside this network, and this server does not allow it. Whoever runs the server allows it by adding \"127.0.0.1\" to private_hosts of MishkaAutomation.AI.Auth in its config, and starting it again."
+    end
+
+    refute_received {:asked, _method, _host, _path, _headers}
+  end
+
+  test "an address with no key is asked unsigned, and refused when it asks for a key" do
+    keyless = %{kind: "openai_compatible", base_url: "http://localhost:9999/v1", key: nil}
+    answer(200)
+    assert checked(keyless) == :ok
+    assert_receive {:asked, "GET", "localhost", "/v1/models", headers}
+    refute is_map_key(headers, "authorization")
+
+    answer(401)
+    assert {:refused, sentence} = checked(keyless)
+    assert unmarked(sentence) == "This address asks for a key. Paste its key, then save it again."
+
+    Req.Test.stub(KeyCheck, &Req.Test.transport_error(&1, :econnrefused))
+    assert {:error, failed} = checked(keyless)
+    assert unmarked(failed) =~ "The provider could not answer: "
+  end
+
+  test "no key and no address, or a key already checked, is passed on as it is" do
     data = %{kind: "anthropic", key: nil, checked: nil}
     assert KeyCheck.call(data) == {:reply, data}
     data = %{kind: "anthropic", key: @key, checked: :ok}
