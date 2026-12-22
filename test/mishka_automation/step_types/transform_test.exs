@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.StepTypes.TransformTest do
   @moduledoc """
   "Change the data" (`data.transform`, #156): each name of its `set` is one value of its output, a
-  text filled from the run or one rule (path, length, join, sort, filter); a path the run does not
+  text filled from the run or one rule (path, length, join, sort, filter, cut); a path the run does not
   have is left out, never a crash.
   """
   use ExUnit.Case, async: true
@@ -31,6 +31,22 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
              "t" => "Spring sale",
              "tags" => ["b", "a", "c"]
            }
+  end
+
+  test "a cut text keeps the whole words that fit, counted as the database counts letters" do
+    cut = fn text, most ->
+      Transform.made(%{set: %{"v" => %{"cut" => "t", "most" => most}}}, %{"t" => text})["v"]
+    end
+
+    assert cut.("Blue mugs", 9) == "Blue mugs"
+    assert cut.("Blue mugs are back", 12) == "Blue mugs"
+    assert cut.("Donaudampfschiff", 5) == "Donau"
+    assert cut.("أكواب زرقاء", 8) == "أكواب"
+    # A letter with its mark is two code points, and is kept whole or left out.
+    assert cut.("ab" <> "e\u0301", 3) == "ab"
+    assert cut.("", 5) == nil
+    assert cut.(["a"], 5) == nil
+    assert cut.(String.duplicate("a", 200), nil) == String.duplicate("a", 120)
   end
 
   test "each rule makes its value" do

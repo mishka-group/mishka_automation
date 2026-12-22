@@ -47,6 +47,7 @@ defmodule MishkaAutomation.Test.BlogDesk.Post do
     authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Languages
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   actions do
@@ -57,7 +58,7 @@ defmodule MishkaAutomation.Test.BlogDesk.Post do
       accept [:title, :slug, :content, :status, :language, :excerpt]
       validate {TenantContext, require_master: false}
       change relate_actor(:made_by, allow_nil?: true)
-      change {MishkaSlug.Change, from: :slug, into: :slug}
+      change {MishkaSlug.Change, Languages.public_slug(language: :language)}
     end
   end
 

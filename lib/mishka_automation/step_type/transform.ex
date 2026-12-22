@@ -24,6 +24,9 @@ defmodule MishkaAutomation.StepType.Transform do
       text without its scripts, styles and menus (`MishkaAutomation.Knowledge.Parser.Html`), cut
       after `most` letters (20,000 unless given, at most 100,000); a list or a map is written as
       JSON;
+    * `%{"cut" => path, "most" => 120}`: a text cut to at most `most` letters (120 unless given),
+      after its last whole word that fits, or inside a word that is longer than that. Letters are
+      counted as the database counts them (code points), and one is never split from its marks;
     * a number, a true or false, or nil, as it is.
 
   A path the run does not have gives nothing: its name is left out of the output, never a crash.
@@ -113,6 +116,9 @@ defmodule MishkaAutomation.StepType.Transform do
   defp value(%{"words" => path} = rule, data),
     do: data |> read(path) |> words() |> cut(rule["most"]) |> present()
 
+  defp value(%{"cut" => path} = rule, data),
+    do: data |> read(path) |> shortened(rule["most"]) |> present()
+
   defp value(value, _data) when is_number(value) or is_boolean(value), do: value
   defp value(_rule, _data), do: nil
 
@@ -155,6 +161,27 @@ defmodule MishkaAutomation.StepType.Transform do
     do: String.slice(text, 0, min(most, @most_words))
 
   defp cut(text, _most), do: String.slice(text, 0, 20_000)
+
+  defp shortened(text, most) when is_binary(text) and is_integer(most) and most > 0 do
+    case fitting(text, most) do
+      ^text -> text
+      start -> String.replace(start, ~r/(?<=\S)\s+\S*$/u, "")
+    end
+  end
+
+  defp shortened(text, _most) when is_binary(text), do: shortened(text, 120)
+  defp shortened(_no_text, _most), do: nil
+
+  # The first graphemes of `text` that hold at most `most` code points.
+  defp fitting(text, most) do
+    text
+    |> String.graphemes()
+    |> Enum.reduce_while({[], 0}, fn letter, {kept, count} ->
+      count = count + length(String.codepoints(letter))
+      if count <= most, do: {:cont, {[letter | kept], count}}, else: {:halt, {kept, count}}
+    end)
+    |> then(fn {kept, _count} -> kept |> Enum.reverse() |> IO.iodata_to_binary() end)
+  end
 
   defp picked(list, field) when is_list(list) and is_binary(field),
     do: Enum.map(list, &field(&1, field))

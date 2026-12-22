@@ -236,6 +236,13 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
             end
           end
 
+          nested_field :most, :number do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Most letters of a text") end
+              placeholder fn -> dgettext("mishka_gervaz", "No limit") end
+            end
+          end
+
           nested_field :needed, :checkbox do
             default true
 

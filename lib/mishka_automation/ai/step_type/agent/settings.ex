@@ -86,6 +86,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
       field :help, String.t(),
         default: "",
         derives: "sanitize(trim) validate(string, max_len=300)"
+
+      field :most, integer(), derives: "validate(optional=[integer, min_len=1, max_len=20000])"
     end
   end
 

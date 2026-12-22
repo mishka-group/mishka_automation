@@ -453,6 +453,31 @@ defmodule MishkaAutomation.AI.StepTypesTest do
       assert inspect(said) =~ "total must be a number."
     end
 
+    test "extract holds a text to its most letters, and a needed text to hold some", ctx do
+      fields = [%{"name" => "title", "help" => "One line.", "most" => 5}]
+      settings = %{"prompt" => "x", "fields" => fields}
+      AI.expect_call(ctx.stand_in, {:object, %{"title" => "Too long"}})
+      AI.expect_call(ctx.stand_in, {:object, %{"title" => "Short"}})
+
+      assert {:ok, %{outcome: "ok", output: %{"title" => "Short"}}} =
+               run(Extract, settings, %{}, context(ctx))
+
+      %{body: body} = AI.assert_asked(ctx.stand_in)
+
+      assert body["output_config"]["format"]["schema"]["properties"]["title"] ==
+               %{"type" => "string", "description" => "One line. At most 5 letters."}
+
+      %{body: %{"messages" => [_user, _answer, %{"content" => said}]}} =
+        AI.assert_asked(ctx.stand_in)
+
+      assert unmarked(said) =~ "title must be at most 5 letters."
+
+      for _try <- 1..2, do: AI.expect_call(ctx.stand_in, {:object, %{"title" => " \n"}})
+
+      assert {:ok, %{outcome: "invalid", output: %{"errors" => ["title is needed."]}}} =
+               run(Extract, settings, %{}, context(ctx))
+    end
+
     test "extract with an extension's shape builds its guarded_struct", ctx do
       :ok = plug_in(:step_types, OffersShapes)
       AI.expect_call(ctx.stand_in, {:object, %{"number" => "INV-7", "paid" => false}})

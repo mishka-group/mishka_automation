@@ -386,6 +386,31 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end
     end
 
+    test "the most letters of a text field are typed, kept as another is, and refused past 20,000",
+         ctx do
+      for_each_person(ctx, fn conn ->
+        for type <- ~w(ai.extract ai.agent) do
+          fields = [%{"name" => "title", "kind" => "text", "needed" => true, "help" => ""}]
+          workflow = workflow!(ctx, type, %{"prompt" => "x", "fields" => fields})
+          view = open(conn, workflow)
+
+          type(view, %{"fields" => %{"0" => %{"most" => "500"}}})
+          assert [%{"name" => "title", "most" => 500}] = settings(view, workflow)["fields"]
+
+          type(view, %{"fields" => %{"0" => %{"help" => "One line"}}})
+          assert [%{"help" => "One line", "most" => 500}] = settings(view, workflow)["fields"]
+          assert wrong(ctx, workflow) == []
+
+          type(view, %{"fields" => %{"0" => %{"most" => "20001"}}})
+          assert unmarked(render(view)) =~ "Its most letters are a whole number from 1 to 20,000."
+
+          type(view, %{"fields" => %{"0" => %{"most" => ""}}})
+          assert [field] = settings(view, workflow)["fields"]
+          refute Map.has_key?(field, "most")
+        end
+      end)
+    end
+
     test "+ Skill opens the Skills with their list, and back the prompt is what was typed", ctx do
       workflow = workflow!(ctx, "ai.generate")
       view = open(ctx.conns.admin, workflow)

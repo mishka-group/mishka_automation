@@ -104,10 +104,22 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
           "needed" => row["needed"] in [true, "true", "on"],
           "help" => help
         }
+        |> most(row["most"])
     end
   end
 
   def field(_row), do: nil
+
+  # The most letters of a text, only when the row names one; what is no number is left for the
+  # settings to refuse.
+  defp most(field, value) when value in [nil, ""], do: field
+
+  defp most(field, value) do
+    case value |> to_string() |> Integer.parse() do
+      {number, ""} -> Map.put(field, "most", number)
+      _no_number -> Map.put(field, "most", value)
+    end
+  end
 
   defp kind(kind) when is_binary(kind) and kind != "", do: kind
   defp kind(_none), do: "text"

@@ -24,7 +24,7 @@ defmodule MishkaAutomation.AI.Ask do
     * `site_id` and `prompt`, needed. The prompt reads the `values` as `{{input.<name>}}`; a text
       nobody on the site wrote belongs between `<<<name` and `name>>>` lines
       (`MishkaAutomation.AI.Fence`).
-    * `schema`: nil for text; a list of fields (`name`, `kind`, `needed`, `help`) or the
+    * `schema`: nil for text; a list of fields (`name`, `kind`, `needed`, `help`, `most`) or the
       guarded_struct module of an extension, as `MishkaAutomation.AI.StepType.Extract` takes them.
     * `job`: what it is for, one of the site's jobs (`MishkaAutomation.ModelJob`). A job the site
       set no model for uses `default`.

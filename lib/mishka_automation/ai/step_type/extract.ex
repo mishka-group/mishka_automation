@@ -9,12 +9,14 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   forced tool.
 
   Its shape is either the `fields` a person adds in the form (each a `name`, a `kind`, whether it
-  is `needed`, and a `help` line the model reads), or `shape`, the name of a guarded_struct module
+  is `needed`, a `help` line the model reads, and for a text the `most` letters it may have), or
+  `shape`, the name of a guarded_struct module
   an extension offers (`shapes/0`), which `Jido.Joi.from/2` (`Jido.Joi.GuardedStruct`) must read:
   a plain struct of text, whole-number and yes-or-no fields. The name is looked up among the
   offered modules, never made into an atom. The answer is checked with guarded_struct:
   the module's `builder/1`, or each field's own derive (`GuardedStruct.Validate.run/2`, the derive
-  strings written here, never from a person). An answer that does not fit is asked once more,
+  strings written here, never from a person); a needed text that is blank counts as missing, and
+  letters are counted as the database counts them (code points). An answer that does not fit is asked once more,
   with what was wrong as a message; a second one that does not fit takes `invalid`, with its
   `errors` and the `answer` in the output.
 
@@ -79,6 +81,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
         field :help, String.t(),
           default: "",
           derives: "sanitize(trim) validate(string, max_len=300)"
+
+        field :most, integer(),
+          derives: "validate(optional=[integer, min_len=1, max_len=20000])",
+          doc: "The most letters a text may have, for a step after it that takes no longer one."
       end
 
       field :shape, String.t(),
@@ -134,7 +140,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     %{
       fields:
         gettext(
-          "Each field needs a name of small letters, digits and _ that starts with a letter, at most 60 long. Its help is at most 300."
+          "Each field needs a name of small letters, digits and _ that starts with a letter, at most 60 long. Its help is at most 300. Its most letters are a whole number from 1 to 20,000."
         )
     }
   end
@@ -232,7 +238,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     properties =
       Map.new(fields, fn field ->
         {json, _derive} = Map.fetch!(@kinds, field.kind)
-        {field.name, described(json, field.help)}
+        {field.name, described(json, help(field))}
       end)
 
     json = %{
@@ -244,6 +250,13 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
     {:ok, {:fields, fields, json}}
   end
+
+  # A provider's typed output takes no `maxLength`, so the model reads the limit in the help and the
+  # answer is checked against it here.
+  defp help(%{kind: "text", most: most, help: help}) when is_integer(most),
+    do: String.trim(help <> " At most #{most} letters.")
+
+  defp help(%{help: help}), do: help
 
   defp described(json, ""), do: json
   defp described(json, help), do: Map.put(json, "description", help)
@@ -328,14 +341,29 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   defp field(%{needed: true, name: name}, nil), do: {:error, name <> " " <> gettext("is needed.")}
   defp field(%{name: name}, nil), do: {:ok, name, nil}
 
-  defp field(%{name: name, kind: kind}, value) do
+  defp field(%{name: name, kind: kind} = field, value) do
     {_json, derive} = Map.fetch!(@kinds, kind)
 
     case GuardedStruct.Validate.run(derive, value) do
-      {:ok, checked} -> {:ok, name, checked}
+      {:ok, checked} -> fitting(field, checked)
       {:error, _errors} -> {:error, name <> " " <> must_be(kind)}
     end
   end
+
+  defp fitting(%{kind: "text", name: name} = field, text) do
+    cond do
+      field.needed and String.trim(text) == "" ->
+        {:error, name <> " " <> gettext("is needed.")}
+
+      is_integer(field.most) and length(String.codepoints(text)) > field.most ->
+        {:error, name <> " " <> gettext("must be at most {$most} letters.", most: field.most)}
+
+      true ->
+        {:ok, name, text}
+    end
+  end
+
+  defp fitting(%{name: name}, value), do: {:ok, name, value}
 
   defp must_be("text"), do: gettext("must be a text.")
   defp must_be("number"), do: gettext("must be a number.")

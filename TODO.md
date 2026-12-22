@@ -181,7 +181,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## The AI steps
 
-- [ ] **A page title near 255 letters:** the template "A URL to a draft blog post, with approval" sends the title and the run's number as the slug, and the blog takes 255 letters, so such a page fails after the approval. Issue: [#269](https://github.com/mishka-group/mishka_automation/issues/269). `ai/template/url_to_draft.ex`
 - [ ] **An AI workflow started from outside is not told it has no budget:** only the trigger's starts a minute, the provider's calls a minute and its monthly cap slow it. Issue: [#290](https://github.com/mishka-group/mishka_automation/issues/290). `ai/step_audit.ex`
 - [ ] **An agent started from outside may change something without asking, and the Audit does not say so:** such a run acts as its workflow's owner. Issue: [#293](https://github.com/mishka-group/mishka_automation/issues/293). `ai/step_audit.ex`
 - [ ] **A model call resolves its provider's name twice,** once to check it and once to connect. Issue: [#291](https://github.com/mishka-group/mishka_automation/issues/291). `ai/auth.ex`

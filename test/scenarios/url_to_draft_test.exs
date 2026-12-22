@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   setup ctx do
     if ctx[:blog] != false, do: BlogDesk.install!()
 
-    site = create_site!()
+    site = create_site_in!(ctx[:languages] || ["en"])
 
     admin =
       create_user_with_permissions!(
@@ -141,6 +141,49 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     posts = BlogDesk.posts(ctx.site.id)
     assert posts |> Enum.map(& &1.slug) |> Enum.sort() == Enum.sort(slugs)
     assert Enum.map(posts, & &1.title) == ["Blue mugs are back", "Blue mugs are back"]
+  end
+
+  describe "a title the blog's address cannot hold as it is still makes the approved post:" do
+    defp posted!(ctx, facts) do
+      page!()
+      facts!(ctx, Map.merge(%{"points" => ["One."], "language" => "en"}, facts))
+      writes!(ctx)
+      run = answer!(ctx, run!(ctx, made!(ctx)), %{"answer" => "approved"})
+      assert run.state == :succeeded
+      assert [post] = BlogDesk.posts(ctx.site.id)
+      assert post.title == facts["title"]
+      {post.slug, run.number}
+    end
+
+    test "a long one is cut to whole words and keeps the run's number", ctx do
+      title = String.trim(String.duplicate("mugs ", 100))
+      {slug, number} = posted!(ctx, %{"title" => title})
+      assert slug == String.duplicate("mugs-", 24) <> "#{number}"
+    end
+
+    test "one whose letters the address writes as two", ctx do
+      {slug, number} = posted!(ctx, %{"title" => String.duplicate("ß", 500), "language" => "de"})
+      assert slug == String.duplicate("ss", 120) <> "-#{number}"
+    end
+
+    @tag languages: ["en", "ar"]
+    test "an Arabic one on a site that publishes in Arabic", ctx do
+      title = String.trim(String.duplicate("أكواب زرقاء جديدة ", 27))
+      {slug, number} = posted!(ctx, %{"title" => title, "language" => "ar"})
+      assert String.starts_with?(slug, "أكواب-زرقاء-جديدة-")
+      assert String.ends_with?(slug, "-#{number}")
+      assert length(String.codepoints(slug)) <= 125
+    end
+
+    test "an Arabic one on a site that does not, by the number alone", ctx do
+      {slug, number} = posted!(ctx, %{"title" => "أكواب زرقاء", "language" => "ar"})
+      assert slug == "#{number}"
+    end
+
+    test "one with only symbols, by the number alone", ctx do
+      {slug, number} = posted!(ctx, %{"title" => "★ ★ ★ !!!"})
+      assert slug == "#{number}"
+    end
   end
 
   test "a rejected draft makes no post", ctx do
@@ -295,7 +338,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
 
     stub_net(fn conn ->
       send(test, :reached)
-      Plug.Conn.send_resp(conn, 200, @page)
+      Plug.Conn.send_resp(conn, 200, "a page")
     end)
 
     workflow = made!(ctx)
@@ -344,6 +387,27 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
       page!()
       for _try <- 1..2, do: facts!(ctx, %{"title" => 5})
       assert no_draft!(ctx) =~ "title must be a text."
+    end
+
+    test "a title or a language the blog would refuse, twice", ctx do
+      page!()
+
+      facts = %{
+        "title" => String.duplicate("a", 501),
+        "points" => [],
+        "language" => "Portuguese (Brazil)"
+      }
+
+      for _try <- 1..2, do: facts!(ctx, facts)
+      said = no_draft!(ctx)
+      assert said =~ "title must be at most 500 letters."
+      assert said =~ "language must be at most 10 letters."
+    end
+
+    test "no title", ctx do
+      page!()
+      for _try <- 1..2, do: facts!(ctx, %{"title" => " ", "points" => [], "language" => "en"})
+      assert no_draft!(ctx) =~ "title is needed."
     end
 
     test "no draft", ctx do

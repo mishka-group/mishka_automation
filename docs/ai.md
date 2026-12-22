@@ -325,7 +325,7 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | Step | Settings | Outcomes | Output |
 |---|---|---|---|
 | `ai.generate` (Write with a model) | the shared ones below | `ok`, `refused` | `text` |
-| `ai.extract` (Read fields with a model) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.extract` (Read fields with a model) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
 | `ai.classify` (Sort with a model) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
 
 The shared settings (`AI.StepType.CallFields`): `job` (`default`) or `model_id`, `effort`,
@@ -692,10 +692,11 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 |---|---|---|
 | Get the page | `http` | asks `{{input.url}}`, and where it moved to; an address inside the network is refused, and an answer over 5 MB (`StepType.Net`) |
 | Keep its words | `data.transform` | the page's headings, paragraphs and lists (the rule `words`), at most 20,000 letters |
-| Take its main points | `ai.extract`, job `fast_cheap` | title, main points, language |
+| Take its main points | `ai.extract`, job `fast_cheap` | title (at most 500 letters), main points, language (at most 10): the blog's limits |
+| Shorten the title for its address | `data.transform` | the title's first 120 letters, whole words (the rule `cut`), for the slug |
 | Write the draft | `ai.generate`, job `default` | the skill `writing-a-blog-post`, the editor's note and the last draft |
 | Approve the draft | `approval` | Approve, Ask for changes (back to the writing step, `loops.default` rounds, 2), Reject |
-| Make the draft post | `cms.tool_call` | `blog:blog_post:create` as a draft, as the person who started the run; its slug is the title and the run's number (`{{run.number}}`), so a page drafted twice makes two posts |
+| Make the draft post | `cms.tool_call` | `blog:blog_post:create` as a draft, as the person who started the run; its slug is the short title and the run's number (`{{run.number}}`), so a page drafted twice makes two posts |
 
 - **A page with no words** (drawn by its scripts, a picture) ends at a line that says so, before any
   model. A model that refuses, or gives no facts that fit, ends the run on a line that says why

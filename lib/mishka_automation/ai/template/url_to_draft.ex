@@ -3,6 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.AI.Template.UrlToDraft do
+  # The blog takes a title of 500 letters, a slug of 255 and a language of 10.
+  @title 500
+  @slug_title 120
+  @language 10
+
   @moduledoc """
   "A URL to a draft blog post, with approval" (#269, ADR 0009): a person starts it with the
   address of a page; it reads the page, takes its title, main points and language
@@ -27,6 +32,9 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
       `default` for the draft (`writing` never moves, `MishkaAutomation.AI.Job`).
     * The post's slug is the title and the run's number, so a page drafted twice makes two posts:
       the blog keeps one post for each slug of a site.
+    * Nobody approves a draft the blog would refuse for its title: the facts step holds the title
+      and the language to the blog's limits, and the slug takes the title's first #{@slug_title}
+      letters. The blog may write a letter as two (`œ`, `ä`), and the number still fits in its 255.
     * Like every template it starts at level 1, where each step waits for a person; from level 2
       the page is read alone and the approval covers the draft post.
 
@@ -267,7 +275,11 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
           "prompt" => @page_prompt,
           "max_tokens" => 2048,
           "fields" => [
-            %{"name" => "title", "help" => "The page's title, in its own language, one line."},
+            %{
+              "name" => "title",
+              "help" => "The page's title, in its own language, one line.",
+              "most" => @title
+            },
             %{
               "name" => "points",
               "kind" => "list",
@@ -275,9 +287,19 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
             },
             %{
               "name" => "language",
-              "help" => "The language's short code, two letters: en, de, ar."
+              "help" => "The language's short code, two letters: en, de, ar.",
+              "most" => @language
             }
           ]
+        }
+      },
+      %{
+        "id" => "short",
+        "group" => "compose",
+        "type" => "data.transform",
+        "name" => gettext("Shorten the title for its address"),
+        "settings" => %{
+          "set" => %{"title" => %{"cut" => "steps.facts.output.title", "most" => @slug_title}}
         }
       },
       %{
@@ -346,7 +368,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
           "tool" => @tool,
           "args" => %{
             "title" => "{{steps.facts.output.title}}",
-            "slug" => "{{steps.facts.output.title}} {{run.number}}",
+            "slug" => "{{steps.short.output.title}} {{run.number}}",
             "content" => "{{steps.write.output.text}}",
             "language" => "{{steps.facts.output.language}}",
             "status" => "draft"
