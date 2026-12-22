@@ -111,6 +111,17 @@ defmodule MishkaAutomation.Spend.CapCardTest do
       assert id == ctx.admin.id
     end
 
+    test "asks a master who set it, and tells them in the bell", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      held!(ctx, actor: master)
+      ask(ctx)
+
+      assert [%{asked: ["user:" <> id]}] = cards(ctx)
+      assert id == master.id
+      assert [_told] = heard(ctx, master, "automation:card:new")
+      assert [] = heard(ctx, ctx.admin, "automation:card:new")
+    end
+
     test "no amount, none above the cap, or an approval never raises it", ctx do
       budget = held!(ctx)
       ask(ctx)

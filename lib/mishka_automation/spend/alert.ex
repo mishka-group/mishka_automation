@@ -23,7 +23,8 @@ defmodule MishkaAutomation.Spend.Alert do
   as `automation:provider:capped`: those who may change the provider (the settings area), and the
   owner of the workflow whose step stopped.
 
-  Two reads, the budget's name and its workflow, then the notices' insert or job.
+  Two reads, the budget's name and its workflow, one more for who set it when it asks with a card,
+  then the notices' insert or job.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -36,6 +37,7 @@ defmodule MishkaAutomation.Spend.Alert do
   alias MishkaAutomation.Spend.{CapCard, ProviderCap}
   alias MishkaAutomation.Spend.Page, as: Money
   alias MishkaAutomationWeb.{Routes, Trust.Budgets.Cells}
+  alias MishkaCmsCore.Accounts.User
 
   @all "admin:dashboard:automation:*"
   @settings "admin:dashboard:automation:settings"
@@ -50,7 +52,7 @@ defmodule MishkaAutomation.Spend.Alert do
   @spec tell(:held | :near, map()) :: :ok
   def tell(moment, %{budget: budget, spent: spent, site_id: site_id}) do
     {type, title, severity} = Map.fetch!(@notices, moment)
-    budget = Ash.load!(budget, [:name, :workflow, :set_by], tenant: site_id, authorize?: false)
+    budget = Ash.load!(budget, [:name, :workflow], tenant: site_id, authorize?: false)
 
     MishkaCmsCore.Notify.deliver(
       %{
@@ -132,14 +134,16 @@ defmodule MishkaAutomation.Spend.Alert do
     end
   end
 
-  defp asked(%{set_by: %{id: id} = setter} = budget) do
-    case Ash.can?(raising(budget, setter), setter) do
-      true -> ["user:" <> id]
-      false -> [@permission <> @all]
+  # Read with no tenant: a master who set it belongs to no site.
+  defp asked(%{set_by_id: id} = budget) do
+    with true <- is_binary(id),
+         {:ok, setter} <- Ash.get(User, id, authorize?: false, tenant: nil),
+         true <- Ash.can?(raising(budget, setter), setter) do
+      ["user:" <> id]
+    else
+      _nobody_who_may -> [@permission <> @all]
     end
   end
-
-  defp asked(_nobody_set_it), do: [@permission <> @all]
 
   defp raising(%{site_id: site_id, cap: cap} = budget, setter),
     do:
