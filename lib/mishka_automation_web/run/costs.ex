@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
   """
   @spec tiles(map(), map(), map()) :: [map()]
   def tiles(sums, step, run) do
-    tries = length(step.attempts)
+    tries = tries(step)
 
     [
       %{
@@ -149,8 +149,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
       %{
         key: "tries",
         label: gettext("Attempts"),
-        value: to_string(tries),
-        note: retries(step.attempts),
+        value: to_string(length(tries)),
+        note: retries(tries),
         title: nil
       },
       %{
@@ -162,6 +162,10 @@ defmodule MishkaAutomationWeb.Run.Costs do
       }
     ]
   end
+
+  # A step that waited and went on (a person's answer, a pause of its provider) has a row for each
+  # part of the same try; only a retry is another one.
+  defp tries(%{attempts: rows}), do: Enum.uniq_by(rows, &{&1.key, &1.attempt})
 
   @doc """
   The tokens of some calls: "21,300 in · 3,480 out · cache 71%", without the cache when nothing

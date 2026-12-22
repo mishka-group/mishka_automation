@@ -1,0 +1,160 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
+  @moduledoc """
+  What the pages say of an agent that asked a person before it used a tool (#266): the real engine
+  runs it against a stand-in provider. While its card is open, One run, the builder and the step's
+  Logs say it waits for a person, not for its time; once the person approved and it went on, it is
+  one attempt with no retry; and One workflow lists the tools its model may use.
+  """
+  # The step types, the hub's test tools and the stand-in's provider are plugins on global events;
+  # serve_localhost!/1 caches the master site for the node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Run, Wait}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.AI
+  alias MishkaAutomation.Test.Hooks.HubOperations
+  alias MishkaAutomation.Tools
+  alias MishkaAutomationWeb.Builder.Live
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
+
+  @runs "/admin/dashboard/automation/runs"
+  @workflows "/admin/dashboard/automation/workflows"
+  @read "hub_test:project:read"
+
+  setup :serve_localhost!
+  setup :automation_site
+
+  setup ctx do
+    :ok = plug_in(Operation.event(), HubOperations)
+    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+    {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@read), :ask)
+    stand_in = AI.stand_in!()
+
+    AI.provider!(stand_in,
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      models: ["agent-model"],
+      prices: %{"agent-model" => {3, 15}},
+      fallback: false
+    )
+
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    :ok = AdminSite.keep(master, ctx.site.id)
+    AI.expect_call(stand_in, {:tool_calls, [{"hub_test-project-read", %{}}]})
+
+    AI.expect_call(
+      stand_in,
+      {:text, "No project yet.", usage: %{in: 316, out: 40, cache_read: 1_536}}
+    )
+
+    workflow = workflow!(ctx)
+    run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+    drain()
+    %{workflow: workflow, run: reload(ctx, run), people: [ctx.admin, master]}
+  end
+
+  defp workflow!(ctx) do
+    agent = %{
+      "id" => "agent",
+      "group" => "agent",
+      "type" => "ai.agent",
+      "name" => "Agent",
+      "settings" => %{"prompt" => "Look.", "tools" => [@read], "max_tokens" => 128}
+    }
+
+    %{
+      project_id: ctx.project.id,
+      draft: %{
+        "meta" => %{"name" => "Asks"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "agent", "name" => "agent"}],
+        "steps" => [agent],
+        "pipes" => []
+      }
+    }
+    |> published_workflow!(opts(ctx))
+    |> at_level!(4)
+  end
+
+  defp reload(ctx, run), do: Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
+
+  defp approve!(ctx) do
+    run_id = ctx.run.id
+
+    Wait
+    |> Ash.Query.filter(run_id == ^run_id and state == :open)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    |> MishkaAutomation.answer_wait!(%{"answer" => "approved", "note" => "Checked."}, opts(ctx))
+
+    drain()
+    reload(ctx, ctx.run)
+  end
+
+  defp open(user, path) do
+    {:ok, view, _html} = build_conn_for_host() |> log_in(user) |> live(path)
+    render_async(view)
+    view
+  end
+
+  defp texts(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> Enum.map(
+      &(&1
+        |> LazyHTML.text()
+        |> unmarked()
+        |> String.replace(~r/\s+/, " ")
+        |> String.trim())
+    )
+  end
+
+  defp text(view, selector), do: view |> texts(selector) |> Enum.join(" ")
+
+  test "while its card is open it waits for a person, on every page", ctx do
+    assert ctx.run.state == :waiting
+
+    for user <- ctx.people do
+      view = open(user, "#{@runs}/#{ctx.run.id}?step=agent")
+      assert text(view, "[data-testid=run-lane-step-agent]") =~ "a person"
+      refute text(view, "[data-testid=run-lane-step-agent]") =~ "its time"
+      assert text(view, "[data-testid=run-step-result]") == "Waits for a person"
+    end
+
+    overlay = %{run: %{id: ctx.run.id}}
+    message = %Phoenix.Socket.Broadcast{payload: %{data: ctx.run}}
+
+    assert {:ok, %{run: %{waits_for: :person}}} =
+             Live.overlay(message, overlay, %{actor: ctx.admin, id: ctx.workflow.id})
+  end
+
+  test "approved, it is one attempt that woke, with no retry", ctx do
+    assert approve!(ctx).state == :succeeded
+
+    for user <- ctx.people do
+      view = open(user, "#{@runs}/#{ctx.run.id}?step=agent&tab=cost")
+      assert text(view, "[data-testid=run-cost-tries]") == "Attempts 1 no retry"
+      assert text(view, "[data-testid=run-cost-tools]") =~ "Tool calls 1 "
+    end
+  end
+
+  test "One workflow lists the tools its agent may use, each with its page", ctx do
+    for user <- ctx.people do
+      view = open(user, "#{@workflows}/#{ctx.workflow.id}")
+      assert texts(view, "[data-testid=uses-tools] [data-testid=uses-chip]") == [@read]
+      refute text(view, "[data-testid=uses-tools]") =~ "None"
+      assert has_element?(view, "[data-testid=uses-tools] a[href*='tools']")
+    end
+  end
+end

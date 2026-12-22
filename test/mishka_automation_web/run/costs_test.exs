@@ -65,6 +65,31 @@ defmodule MishkaAutomationWeb.Run.CostsTest do
     assert Costs.chip(%{state: :done, attempts: []}) == nil
   end
 
+  defp tile(step, sums, run, key) do
+    counted = %{model_calls: 0, tool_calls: 0, tokens_in: 0, tokens_out: 0, cache_read: 0}
+    tile = counted |> Map.merge(sums) |> Costs.tiles(step, run) |> Enum.find(&(&1.key == key))
+    {unmarked(tile.value), unmarked(tile.note)}
+  end
+
+  test "a try that waited and went on is one try; a retry is another" do
+    row = &%{key: &1, attempt: &2, tool: nil}
+
+    assert tile(
+             %{state: :done, attempts: [row.("k", 1), row.("k", 1)]},
+             spent("0"),
+             spent("0"),
+             "tries"
+           ) ==
+             {"1", "no retry"}
+
+    assert tile(
+             %{state: :done, attempts: [row.("k", 1), row.("k", 1), row.("k", 2)]},
+             spent("0"),
+             spent("0"),
+             "tries"
+           ) == {"2", "1 retry"}
+  end
+
   defp call(attrs),
     do:
       Map.merge(
