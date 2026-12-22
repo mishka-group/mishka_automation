@@ -73,3 +73,15 @@ No migration: the forms have no table.
   not on the step is never offered.
 - The page saves a change in a task, so a test that reads the saved draft renders and waits with
   `render_async/1` first.
+
+## The design pass of 2026-12-22 (#266)
+
+- The library's AI steps are Generate, Extract, Classify, Agent, Coding agent (muted, a family's
+  `later/0`, #40) and Compare models. The type ids did not change.
+- The Inspector's head of a step (`StepRail.head/1`) and the Library's Tools and Skills tabs show
+  with mishka_cms_builder 0.0.6 (#284). With 0.0.5 the head's line stands under the builder's own.
+- The Publish window lists the Audit's four `ready_*` checks. The board's fifth, saved test cases,
+  waits for the prompt tests (#43).
+- An agent's card is in words (`Agent.Review.decision/5`), and an approved card says how its run
+  stands when the deck is read: a run that ends while the page is open shows at the next read.
+- No migration.
