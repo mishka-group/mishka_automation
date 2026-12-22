@@ -19,7 +19,9 @@ form types is checked against what the form was drawn on, and nothing is saved f
 - `builder/edits.ex` `held/2`: the `before_save` of every form that writes the workflow at once: Rename,
   Tell the owner, Lower the level, Roll back, Save as a template.
 - `web/builder/document.ex`: the overlay takes the name, the level and Tell the owner from the
-  workflow's own broadcast, with no query; `quick_picks/3` and `name_path/4` offer a classify step's labels.
+  workflow's own broadcast, with no query; `staged/4` has the Publish button and the pill follow a
+  publish, a roll back, an archive, a restore and the first draft after a publish, with one read of the
+  stage for each (the message has no version numbers) and none for any other change; `quick_picks/3` and `name_path/4` offer a classify step's labels.
 - `test/mishka_automation_web/builder/two_pages_test.exs` has it all.
 
 ## How a save is refused

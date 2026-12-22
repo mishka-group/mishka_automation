@@ -360,7 +360,11 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
     end
 
     test "the page that follows them reads nothing: the message carries the row", ctx do
-      message = %Phoenix.Socket.Broadcast{event: "updated", payload: %{data: ctx.workflow}}
+      message = %Phoenix.Socket.Broadcast{
+        event: "updated",
+        payload: %{data: ctx.workflow, changeset: %{data: ctx.workflow}}
+      }
+
       overlay = %{run: nil, name: "Older", level: 3, tell_owner: :admin}
       page = %{id: ctx.workflow.id, token: nil, actor: ctx.master, site_id: ctx.site.id}
 
@@ -471,6 +475,122 @@ defmodule MishkaAutomationWeb.Builder.TwoPagesTest do
       refute other.label == typed.label
       assert other.label =~ "of Tell the shop"
     end
+  end
+
+  describe "what may be published" do
+    setup ctx do
+      start_run!(%{workflow_id: ctx.workflow.id, sandbox: true},
+        actor: ctx.master,
+        tenant: ctx.site.id
+      )
+
+      :ok
+    end
+
+    for who <- [:master, :admin] do
+      test "the watching tab follows a publish, a draft, a roll back, an archive and a restore (#{who})",
+           ctx do
+        {first, second} = two_tabs(ctx.conns[unquote(who)], ctx.workflow)
+        assert stage(first) == {"Draft, never published", "Publish v1"}
+
+        render_click(second, "stage_publish", %{})
+        render_async(second)
+
+        second
+        |> form("[data-testid=builder-publish-window] form", %{"form" => %{"note" => "First"}})
+        |> render_submit()
+
+        assert followed(second) == {"v1 live", "v1 is live"}
+        assert followed(first) == {"v1 live", "v1 is live"}
+        assert waits?(first)
+
+        type_url(second, "https://a.example/two")
+        render_async(second)
+        assert followed(first) == {"v2 draft · v1 live", "Publish v2"}
+
+        moved(ctx, :restore, %{version_id: stored(ctx).live_version_id})
+        assert followed(first) == {"v2 live", "v2 is live"}
+
+        moved(ctx, :archive, %{reason: "Over"})
+        assert {"Archived", _label} = followed(first)
+        assert has_element?(first, "#pb-kind-stage[data-state=locked]")
+        assert waits?(first)
+
+        moved(ctx, :unarchive, %{})
+        assert followed(first) == {"v2 live", "v2 is live"}
+        refute has_element?(first, "#pb-kind-stage[data-state=locked]")
+      end
+    end
+
+    test "a message reads the stage again once, and only when it moved", ctx do
+      page = %{id: ctx.workflow.id, token: nil, actor: ctx.master, site_id: ctx.site.id}
+      live = %{ctx.workflow | live_version_id: Ash.UUID.generate(), state: :active}
+
+      heard = fn workflow, was, from ->
+        %Phoenix.Socket.Broadcast{
+          event: "updated",
+          payload: %{data: workflow, changeset: %{data: was}, from: from}
+        }
+      end
+
+      other = spawn(fn -> :ok end)
+
+      {{overlay, paused}, []} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          {:ok, overlay} = Document.overlay(heard.(live, ctx.workflow, other), %{run: nil}, page)
+          paused = %{live | state: :paused}
+          {overlay, Document.overlay(heard.(paused, live, other), overlay, page)}
+        end)
+
+      assert paused == :ignore
+      assert_received :kind_restage
+      refute_received :kind_restage
+
+      # Another page's first draft after it, then its next one.
+      ahead = live.draft_revision + 1
+      {:ok, overlay} = Document.overlay({:automation_newer_draft, ahead}, overlay, page)
+      assert_received :kind_restage
+      {:ok, _next} = Document.overlay({:automation_newer_draft, ahead + 1}, overlay, page)
+      refute_received :kind_restage
+
+      # The page that published reads the stage itself.
+      {:ok, _own} = Document.overlay(heard.(live, ctx.workflow, self()), %{run: nil}, page)
+      refute_received :kind_restage
+    end
+  end
+
+  defp moved(ctx, action, args),
+    do: {:ok, _done} = MishkaAutomation.Scope.update(stored(ctx), action, args, ctx.master)
+
+  # The stage once the page has answered the message and its own read came back.
+  defp followed(view) do
+    settle(view)
+    render_async(view)
+    stage(view)
+  end
+
+  defp stage(view) do
+    [pill, button] =
+      for selector <- ["#pb-kind-stage-pill", "#pb-kind-stage-main"] do
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(selector)
+        |> LazyHTML.text()
+        |> unmarked()
+        |> String.trim()
+      end
+
+    {pill, button}
+  end
+
+  # A page that watches publishes and tries nothing, and says why.
+  defp waits?(view) do
+    assert has_element?(view, "#pb-kind-stage-main[disabled]")
+    view |> element("#pb-kind-preview") |> render_click()
+    assert refused?(view)
+    refute has_element?(view, "#pb-kind-window")
+    true
   end
 
   # A window of the top bar opened on a page that watches, and sent if this builder opens it there:

@@ -243,7 +243,12 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       assert Publishing.pill(staged) == "Archived"
       assert Publishing.locked(staged) =~ "Restore it"
 
-      heard = &%Phoenix.Socket.Broadcast{event: "updated", payload: %{data: &1}}
+      heard =
+        &%Phoenix.Socket.Broadcast{
+          event: "updated",
+          payload: %{data: &1, changeset: %{data: workflow}}
+        }
+
       ctx = Map.put(ctx, :token, nil)
 
       assert {:ok, %{name: "Wait", run: nil} = opened} =
@@ -252,13 +257,13 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       refute_received :kind_restage
       assert :ignore = Document.overlay(heard.(workflow), opened, ctx)
 
-      assert {:ok, %{archived?: true} = overlay} = Document.overlay(heard.(archived), opened, ctx)
+      assert {:ok, overlay} = Document.overlay(heard.(archived), opened, ctx)
 
       assert_received :kind_restage
       assert :ignore = Document.overlay(heard.(archived), overlay, ctx)
       refute_received :kind_restage
 
-      assert {:ok, %{archived?: false}} = Document.overlay(heard.(workflow), overlay, ctx)
+      assert {:ok, _brought_back} = Document.overlay(heard.(workflow), overlay, ctx)
       assert_received :kind_restage
     end
   end

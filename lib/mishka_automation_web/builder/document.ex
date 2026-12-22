@@ -2637,7 +2637,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   def overlay(
         %Phoenix.Socket.Broadcast{
-          payload: %{data: %Workflow{id: id, draft_revision: revision} = workflow}
+          payload: %{data: %Workflow{id: id, draft_revision: revision} = workflow} = change
         } = message,
         overlay,
         %{id: id} = ctx
@@ -2647,27 +2647,65 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     overlay
     |> settings_of(workflow)
-    |> archived(workflow.state == :archived)
+    |> staged(workflow, change, ctx)
     |> followed(overlay)
   end
 
   def overlay({:automation_newer_draft, revision}, overlay, _ctx),
-    do: {:ok, Map.put(overlay, :newer_draft, revision)}
+    do: {:ok, overlay |> drafted(revision) |> Map.put(:newer_draft, revision)}
 
   def overlay(message, overlay, ctx),
     do: Live.overlay(message, overlay, ctx)
 
-  # A workflow archived, or brought back, while its builder is open changes what may be published:
-  # the stage is read again, once.
-  defp archived(overlay, archived?) do
-    case Map.get(overlay, :archived?, false) do
-      ^archived? ->
-        overlay
+  # The Publish button and the pill of every open page follow a publish, a roll back, an archive and
+  # a restore made anywhere (a pause changes neither). The message says whether one of them
+  # happened, so any other change reads nothing; the versions' numbers are not in it, so the stage is
+  # read again, once and off the page. The page that made the change reads its own.
+  defp staged(overlay, workflow, change, ctx) do
+    stands = {workflow.live_version_id, workflow.state == :archived}
 
-      _changed ->
-        KindHost.refresh_stage()
-        Map.put(overlay, :archived?, archived?)
+    case stood(overlay, change) do
+      %{stands: ^stands} = same ->
+        if watches?(ctx), do: drafted(same, workflow.draft_revision), else: same
+
+      moved ->
+        if Map.get(change, :from) != self(), do: KindHost.refresh_stage()
+
+        Map.merge(moved, %{
+          stands: stands,
+          staged_revision: workflow.draft_revision,
+          draft_ahead?: false
+        })
     end
+  end
+
+  # Where the workflow stood when the page last read its stage: before the first message, what that
+  # message's change began from.
+  defp stood(%{stands: _stands} = overlay, _change), do: overlay
+
+  defp stood(overlay, %{changeset: %{data: %Workflow{} = was}}),
+    do:
+      Map.merge(overlay, %{
+        stands: {was.live_version_id, was.state == :archived},
+        staged_revision: was.draft_revision
+      })
+
+  defp stood(overlay, _change), do: overlay
+
+  defp watches?(%{token: token}) when is_binary(token),
+    do: DocumentSession.locked(token) != nil
+
+  defp watches?(_ctx), do: false
+
+  # The first draft another page saves after a publish turns "v1 is live" into "Publish v2": the
+  # stage is read again for that one, and for no save after it. A page reads its own saves itself.
+  defp drafted(%{draft_ahead?: true} = overlay, _revision), do: overlay
+  defp drafted(%{stands: {nil, _archived?}} = overlay, _revision), do: overlay
+  defp drafted(%{staged_revision: read} = overlay, revision) when revision <= read, do: overlay
+
+  defp drafted(overlay, _revision) do
+    KindHost.refresh_stage()
+    Map.put(overlay, :draft_ahead?, true)
   end
 
   # What is written to the workflow at once, by another page of the builder or anywhere else, shows
