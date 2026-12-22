@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   import MishkaCmsCore.Test.Text
 
   alias MishkaAutomation.AI.Builder.{Offers, RowsMove, Shelf}
+  alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Test.AI
@@ -665,7 +666,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   end
 
   describe "what the chips read" do
-    test "is five queries for the Prompt, one for the skills and at most one for the tools",
+    test "is five queries for the Prompt, one for the skills and one for the tools",
          ctx do
       made = for n <- 1..3, do: skill!(ctx, "Style #{n}", true)
       site = ctx.site.id
@@ -681,10 +682,14 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert Enum.map(skills, & &1.name) == Enum.sort(made ++ packaged)
       assert [_] = asked
 
+      # The node keeps the hub's rules in memory: its first read of them, and the one after another
+      # test changed All sites' rules, is not the shelf's.
+      _kept = Rules.of(site)
+
       {[_tool | _more], asked} =
         MishkaAutomation.Test.Case.queries(fn -> Shelf.read(:tools, site, ctx.admin) end)
 
-      assert Enum.count_until(asked, 2) <= 1
+      assert asked == ["mishka_automation_hub_servers"]
     end
 
     test "is what the step cost a run lately, in two queries, for who may read what is spent",

@@ -34,8 +34,9 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
         }
 
   @doc """
-  The entries of `kind` on `site_id` for `viewer`, by name. Tools come from the hub's catalogue in
-  memory and one read of the site's outside servers; skills from one read of the site's and the
+  The entries of `kind` on `site_id` for `viewer`, by name. Tools come from the hub's catalogue and
+  its rules, both in memory (`MishkaAutomation.Hub.Rules.Kept` reads the rules once on a node), and
+  one read of the site's outside servers; skills from one read of the site's and the
   global rows, those with a live version, and the plugins' skills.
   """
   @spec read(:tools | :skills, String.t(), map()) :: [entry()]
