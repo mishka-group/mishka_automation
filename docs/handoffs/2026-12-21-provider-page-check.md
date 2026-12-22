@@ -20,7 +20,12 @@ master fix them.
     is an error with a sentence.
   - A refusal or an error saves nothing. The page keeps every field except the key, and keeps the
     why when a key is replaced.
-  - A typed address goes through `Auth.address` (SSRF) first.
+  - A typed address goes through `Auth.address` (SSRF) first, with a key or with none: "A model on
+    your server" is asked unsigned, and an address replaced with no key typed is asked with the key
+    it keeps (one read). One inside the network that the host does not allow is not saved, and the
+    sentence says to add its host to `private_hosts` of `MishkaAutomation.AI.Auth`.
+  - A provider whose test failed and that never passed one says "Did not pass its test", not
+    "Connected" (`failed?` of `Settings.Providers`), on its page and in Settings.
   - With no plugin answering, the key is sealed unchecked.
 - **Test it with no models** says "There is nothing to test yet…" and changes nothing.
 - **Tile against By model.** `SpendPage.counted_models/3` (one count) returns `:every` when the
@@ -32,7 +37,9 @@ master fix them.
   - A second key asks Name, Use it for, API key, in that order.
   - Turn it off uses the board's sentence. It keeps the backups sentence, which the board does
     not show.
-  - An unused key says "never".
+  - An unused key says "never". A model call, an embed or a rerank notes its key in the memory
+    runs' table (`Memory.Connections.noted/2`) and the Keeper writes one update a key a minute: no
+    query in the call, and the time is at most a minute late. A refused key's health says so too.
   - A turned-off provider's Jobs card says "It is turned off" and has "Turn it on".
   - "More" stays: the board does not draw it, but #264 asks for it.
 

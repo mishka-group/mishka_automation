@@ -46,7 +46,8 @@ A Knowledge space and the site's reranker name a model provider by its slug
 - A held batch queues itself again, so in a test `embed!(site, with_scheduled: true)` needs
   `with_recursion: false` while it is still held.
 - `KnowledgeSpace.batch_held` is new: the host needs `mix ash.codegen` and `mix ash.migrate`.
-- A row kept before #271 names a connection. It is not moved: Settings says what to pick.
+- A row kept before #271 names a connection. It is not moved: Settings says what to pick, and its
+  badge says "Not working: …" in amber, as for any model that cannot be called now.
 - No page removes a provider yet; the action refuses.
 - `config/test.exs` lets `api.cohere.ai` through the address check, so the reranker's test looks up
   no name; its calls go to a stub.
