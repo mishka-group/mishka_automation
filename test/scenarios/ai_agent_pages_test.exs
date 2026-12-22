@@ -162,6 +162,20 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
       banner = user |> open("#{@runs}/#{ctx.run.id}") |> text("[data-testid=run-finished-text]")
       assert banner =~ "A person let an agent use its tools once."
       refute banner =~ "approved"
+      refute banner =~ "refused"
+    end
+  end
+
+  test "a call a rule refused after a person allowed it is said so in the banner", ctx do
+    {:ok, _rule} =
+      MishkaAutomation.block_step("hub_test:project:read", "A person does it.", opts(ctx))
+
+    assert approve!(ctx).state == :succeeded
+
+    for user <- ctx.people do
+      banner = user |> open("#{@runs}/#{ctx.run.id}") |> text("[data-testid=run-finished-text]")
+      assert banner =~ "A person let an agent use its tools once."
+      assert banner =~ "One of the calls they allowed was then refused, so it did not run."
     end
   end
 

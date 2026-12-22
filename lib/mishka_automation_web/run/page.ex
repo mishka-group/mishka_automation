@@ -68,6 +68,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       :newest_id,
       :card_ends,
       :tool_card_ends,
+      :allowed_refused,
       :child_count,
       :cost,
       :model_calls,
@@ -672,13 +673,15 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   What its people did, in the finished sentence: how many of its steps were approved, answered,
   rejected and ended with no answer and how often it was sent back, in every branch (`card_ends`,
-  the level's gates too), then how often they let its agents use a tool (`tool_card_ends`);
+  the level's gates too), then how often they let its agents use a tool (`tool_card_ends`) and how
+  many of those calls were refused after it (`allowed_refused`);
   "A person was asked." when it asked one with none of those, or "Nobody had to be asked."
   """
   @spec asked_text(Run.t()) :: String.t()
   def asked_text(run) do
     said =
-      said(ends(run, :card_ends), &card_end/2) ++ said(ends(run, :tool_card_ends), &tool_end/2)
+      said(ends(run, :card_ends), &card_end/2) ++
+        said(ends(run, :tool_card_ends), &tool_end/2) ++ refused_after(run)
 
     case {said, asked?(run)} do
       {[], true} -> gettext("A person was asked.")
@@ -686,6 +689,16 @@ defmodule MishkaAutomationWeb.Run.Page do
       {said, _asked?} -> Enum.join(said, " ")
     end
   end
+
+  defp refused_after(%{allowed_refused: count}) when is_integer(count) and count > 0,
+    do: [
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One of the calls they allowed was then refused, so it did not run.}}\n* {{{$count} of the calls they allowed were then refused, so they did not run.}}",
+        count: count
+      )
+    ]
+
+  defp refused_after(_run), do: []
 
   defp ends(run, name), do: run |> Map.get(name) |> List.wrap() |> Enum.frequencies()
 
