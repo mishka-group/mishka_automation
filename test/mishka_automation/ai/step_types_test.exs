@@ -491,6 +491,38 @@ defmodule MishkaAutomation.AI.StepTypesTest do
                run(Extract, settings, %{}, context(ctx))
     end
 
+    test "extract, sent back with a note its prompt reads: any field said, changed or left out counts",
+         ctx do
+      fields = [%{"name" => "title"}, %{"name" => "tag", "needed" => false}]
+      settings = %{"prompt" => "Change: {{steps.look.output.note}}", "fields" => fields}
+
+      data = %{
+        "steps" => %{
+          "look" => %{"outcome" => "changes", "output" => %{"note" => "Take the tag off."}},
+          "ask" => %{"output" => %{"title" => "Mugs", "tag" => "new", "model" => "m"}}
+        }
+      }
+
+      AI.expect_call(ctx.stand_in, {:object, %{"title" => "Mugs"}})
+
+      assert {:ok, %{output: %{"card" => %{"chips" => [_model]}}}} =
+               run(Extract, settings, data, context(ctx))
+
+      for _ask <- 1..2,
+          do: AI.expect_call(ctx.stand_in, {:object, %{"title" => "Mugs ", "tag" => "new"}})
+
+      assert {:ok, %{outcome: "ok", log: [_first, _second], output: output}} =
+               run(Extract, settings, data, context(ctx))
+
+      assert [said, _model] = output["card"]["chips"]
+      assert unmarked(said) == "The model changed nothing after your note."
+      assert output["title"] == "Mugs "
+
+      AI.expect_call(ctx.stand_in, {:object, %{"title" => "Mugs", "tag" => "new"}})
+      answered = put_in(data["steps"]["look"]["outcome"], "approved")
+      assert {:ok, %{log: [_only]}} = run(Extract, settings, answered, context(ctx))
+    end
+
     test "extract with an extension's shape builds its guarded_struct", ctx do
       :ok = plug_in(:step_types, OffersShapes)
       AI.expect_call(ctx.stand_in, {:object, %{"number" => "INV-7", "paid" => false}})

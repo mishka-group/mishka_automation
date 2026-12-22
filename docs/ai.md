@@ -867,6 +867,11 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   The step reads its last draft with the note, and what the note does not name stays word for word.
   A text that opens with the title again, plain or as a heading, has that line taken off (`heading`);
   one that holds only the title, or nothing, did not fit: the step asks again, and never shows it.
+- **The editor's note comes before "use only the facts"**: it may add what the page does not say. The
+  page's own words never may. When the model gives back its last draft as it was, the step asks once
+  more with the note; when that changes nothing either, the next card has the chip "The model changed
+  nothing after your note." This holds for every Extract step whose prompt reads
+  `{{steps.<card>.output.note}}` (`AI.StepType.Extract`). The round counts as one of the two.
 - **A job with no model** (`fast_cheap`, `default`) is said before a run: the workflow's to-do list
   names it with a link to Settings, and holds the publish (`AI.Hooks.ToDo`).
 - **An address that can never answer** (inside the network, not a web address, a 404) is asked once;

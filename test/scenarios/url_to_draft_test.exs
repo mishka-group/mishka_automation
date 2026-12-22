@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
       who started the run;
     * "Ask for changes" goes back to the writing step with the note, at most twice, and the card
       then offers no third round; a note about the title changes the title of the card and of the
-      post, and an answer that lost the text is asked again; Reject makes nothing;
+      post, and an answer that lost the text is asked again; one that gives back the last draft as
+      it was is asked again too, and the card says when the model still changed nothing; Reject
+      makes nothing;
     * a run that would pass its day's limit or its month's budget is stopped before the call, and
       at 80% the writing step runs on its cheaper model and its log says so;
     * a person of another site sees neither the run nor the draft;
@@ -186,6 +188,70 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
       assert card!(ctx, run) == nil
       assert BlogDesk.posts(ctx.site.id) == []
     end
+  end
+
+  describe "a change round that gives back the last draft as it was" do
+    setup ctx do
+      page!()
+      facts!(ctx)
+      writes!(ctx)
+      run = run!(ctx, made!(ctx))
+      for _call <- 1..2, do: asked(ctx)
+      writes!(ctx, @draft <> "\n")
+      %{run: run}
+    end
+
+    defp chips(ctx, run), do: Enum.map(card!(ctx, run).decision["chips"], &unmarked/1)
+
+    test "is asked once more with the note, and the card shows what changed", ctx do
+      longer = @draft <> "<p>This page is a test.</p>"
+      writes!(ctx, longer)
+      run = answer!(ctx, ctx.run, changes("Say that this page is a test."))
+
+      _same = asked(ctx)
+      assert %{body: %{"messages" => messages}} = AI.assert_asked(ctx.stand_in)
+      said = messages |> List.last() |> JSON.encode!() |> unmarked()
+      assert said =~ "nothing changed"
+      assert said =~ "Say that this page is a test."
+
+      assert card!(ctx, run).decision["look"]["text"] == longer
+      refute "The model changed nothing after your note." in chips(ctx, run)
+    end
+
+    test "twice says so on the next card, and the round counts", ctx do
+      writes!(ctx)
+      run = answer!(ctx, ctx.run, changes("Say that this page is a test."))
+
+      card = card!(ctx, run)
+      assert card.decision["look"]["text"] == @draft
+      assert "The model changed nothing after your note." in chips(ctx, run)
+      assert card.decision["may_send_back"]
+
+      writes!(ctx, "<p>Second.</p>")
+      run = answer!(ctx, run, changes("Write it again."))
+      refute "The model changed nothing after your note." in chips(ctx, run)
+      refute card!(ctx, run).decision["may_send_back"]
+    end
+
+    test "and then one that does not fit keeps the last draft and says so", ctx do
+      writes!(ctx, "", "Blue mugs are back")
+      run = answer!(ctx, ctx.run, changes("Say that this page is a test."))
+
+      assert card!(ctx, run).decision["look"]["text"] == @draft
+      assert "The model changed nothing after your note." in chips(ctx, run)
+    end
+  end
+
+  test "a person's note may add what the facts do not hold, and the page's words may not", ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+    run!(ctx, made!(ctx))
+    _read = asked(ctx)
+    {_wrote, system} = asked(ctx)
+
+    assert system =~ "The editor's note comes before these rules"
+    assert system =~ "Only the note may do that"
   end
 
   test "a model that writes the title above the text as well does not put it in the post", ctx do

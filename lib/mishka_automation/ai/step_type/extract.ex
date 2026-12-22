@@ -24,6 +24,13 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   text that opens with that same line, plain or as a heading, has the line taken off: a model
   repeats a title now and then, whatever its prompt says.
 
+  A step a person sent back with "Ask for changes", whose prompt reads their note
+  (`{{steps.<card>.output.note}}`), is asked once more when it answers what it answered before,
+  with the note again; blanks do not count as a change. When that changes nothing either, or does
+  not fit, it hands on its last answer and its `card` has the chip "The model changed nothing after
+  your note.", so the next card says it. It asks at most twice in all, and the round counts as any
+  other the person asked for.
+
   Its output is the object's fields, each by its name, beside `model`, `fell_back`, `usage` and
   `card` (`MishkaAutomation.AI.Step`), so a later step reads `{{steps.<id>.output.<field>}}` and
   a Lua script `input().steps.<id>.output.<field>`. A field may not take one of those names, a
@@ -479,12 +486,58 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
       kept = Step.kept(context)
 
+      judged = fn object ->
+        object |> fit(shape, settings.heading) |> changed(sent_back(settings, data, context))
+      end
+
       request
       |> Step.ask(&Call.object/1, kept, [])
-      |> read(request, &fit(&1, shape, settings.heading), kept, [])
+      |> read(request, judged, kept, [])
       |> Step.finish(context)
     end
   end
+
+  # The note of the person who sent the run back, when the step's prompt reads it, with what the
+  # step answered before; nil in any other round.
+  defp sent_back(settings, data, context) do
+    steps = data["steps"] || %{}
+
+    with %{"output" => %{} = last} <- steps[context[:step_id]],
+         note when is_binary(note) <- Enum.find_value(steps, &note(&1, settings.prompt)) do
+      {last, note}
+    else
+      _first_round -> nil
+    end
+  end
+
+  defp note({id, %{"outcome" => "changes", "output" => %{"note" => note}}}, prompt)
+       when is_binary(note) and is_binary(prompt),
+       do:
+         if(String.trim(note) != "" and String.contains?(prompt, "steps.#{id}.output.note"),
+           do: note
+         )
+
+  defp note(_step, _prompt), do: nil
+
+  defp changed({:ok, object}, {last, note}) do
+    case fields_of(object) == fields_of(last) do
+      true -> {:same, object, note}
+      false -> {:ok, object}
+    end
+  end
+
+  defp changed(fitted, _first_round), do: fitted
+
+  # What an answer says in its fields, a blank one as one left out.
+  defp fields_of(output),
+    do:
+      output
+      |> Map.drop(@reserved)
+      |> Map.new(fn {name, value} -> {name, level(value)} end)
+      |> Map.reject(fn {_name, value} -> value in [nil, ""] end)
+
+  defp level(text) when is_binary(text), do: text |> String.split() |> Enum.join(" ")
+  defp level(value), do: value
 
   defp shape({:ok, shape}), do: {:ok, shape}
 
@@ -571,40 +624,62 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
   defp plain_line(text), do: text |> String.split() |> Enum.join(" ") |> String.downcase()
 
-  defp read({:ok, answer}, request, fit, kept, before) do
+  defp read({:ok, answer}, request, judged, kept, before) do
     answers = before ++ [answer]
     object = Step.object_of(answer)
 
-    case {fit.(object), before} do
-      {{:ok, object}, _first} ->
+    case {judged.(object), before} do
+      {{:ok, object}, _before} ->
         {:done, "ok", object, answers, card(answers, object)}
 
-      {{:error, sentences}, []} ->
-        said =
-          Enum.join(
-            [
-              gettext("Your answer did not fit its shape, answer again with the whole object:")
-              | sentences
-            ],
-            " "
-          )
+      {{:same, object, _note}, [_first]} ->
+        unchanged(object, answers)
 
+      {wrong, []} ->
         request
-        |> Step.again(object, said)
+        |> Step.again(object, ask_again(wrong))
         |> Step.ask(&Call.object/1, kept, answers)
-        |> read(request, fit, kept, answers)
+        |> read(request, judged, kept, answers)
 
-      {{:error, sentences}, _again} ->
-        output = %{"errors" => sentences, "answer" => object}
-        {:done, "invalid", output, answers, card(answers, output["answer"])}
+      {{:error, sentences}, [first]} ->
+        case first |> Step.object_of() |> judged.() do
+          {:same, last, _note} -> unchanged(last, answers)
+          _wrong -> invalid(sentences, object, answers)
+        end
     end
   end
 
-  defp read(other, _request, _fit, _kept, _before), do: other
+  defp read(other, _request, _judged, _kept, _before), do: other
 
-  defp card(answers, object),
+  defp ask_again({:error, sentences}),
     do:
-      Step.card(answers, [], [], %{
+      Enum.join(
+        [
+          gettext("Your answer did not fit its shape, answer again with the whole object:")
+          | sentences
+        ],
+        " "
+      )
+
+  defp ask_again({:same, _object, note}),
+    do:
+      gettext(
+        "Your answer is the same as your last one: nothing changed. Make the change the person asked for, also when it adds what your facts do not hold, and answer again with the whole object. They asked:"
+      ) <> "\n\n" <> note
+
+  defp unchanged(object, answers),
+    do:
+      {:done, "ok", object, answers,
+       card(answers, object, [gettext("The model changed nothing after your note.")])}
+
+  defp invalid(sentences, object, answers),
+    do:
+      {:done, "invalid", %{"errors" => sentences, "answer" => object}, answers,
+       card(answers, object)}
+
+  defp card(answers, object, chips \\ []),
+    do:
+      Step.card(answers, chips, [], %{
         "label" => gettext("What it read"),
         "code" => object |> Lines.received() |> JSON.encode!() |> String.slice(0, 20_000)
       })
