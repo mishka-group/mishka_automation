@@ -206,7 +206,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
                workflow.draft["triggers"]
 
       assert Enum.map(workflow.draft["steps"], & &1["type"]) ==
-               ["cms.tool_call", "data.transform", "cms.send_email"]
+               ["cms.tool_call", "data.transform", "cms.send_email", "flow.log"]
 
       {tried, steps} = try!(ctx, workflow, %{})
       assert tried.state == :succeeded
@@ -227,6 +227,38 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       {_run, steps} = ran!(ctx, workflow, %{})
       assert steps["sum"].output["count"] == 22
       assert steps["sum"].output["titles"] =~ ~r/\nand 2 more$/
+    end
+
+    test "a daily digest whose tool the site has ask first says why no digest was sent", ctx do
+      MishkaCmsCore.Test.Installer.register!(
+        MishkaAutomation.Test.Hooks.Tools,
+        MishkaCmsCore.Agent.Operation.event()
+      )
+
+      tool = "automation_test:project:read"
+
+      {:ok, _asks} =
+        MishkaAutomation.Settings.StandIns.set_tool_policy(
+          ctx.admin,
+          ctx.site.id,
+          MishkaAutomation.Tools.of(tool),
+          :ask
+        )
+
+      workflow = make(ctx, "daily_digest", %{"to" => "team@example.org", "tool" => tool})
+      {run, _steps} = ran!(ctx, workflow, %{})
+      assert run.state == :waiting
+
+      [card] = Enum.filter(MishkaAutomation.list_waits!(ctx.opts), &(&1.run_id == run.id))
+      refusal = %{"answer" => "rejected", "note" => "Not on a holiday."}
+      MishkaAutomation.answer_wait!(card, refusal, ctx.opts)
+      drain()
+
+      assert %{state: :succeeded, warned: true} = Ash.get!(Run, run.id, ctx.opts)
+      steps = steps(ctx, run)
+      assert steps["read"].outcome == "rejected"
+      assert steps["refused"].output["message"] =~ "Not on a holiday."
+      refute is_map_key(steps, "send")
     end
 
     test "a nightly CVE check asks the feed and tells a person when a package is listed", ctx do

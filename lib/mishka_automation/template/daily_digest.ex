@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Template.DailyDigest do
   at most 20 of them, counts them and joins their titles with no code, ending with "and N more"
   when there were more
   (`MishkaAutomation.StepType.Transform`), and sends one email
-  (`MishkaAutomation.StepType.SendEmail`). It asks whom the email goes to, the tool it reads and the
+  (`MishkaAutomation.StepType.SendEmail`). A site, or a rule of the hub, may have the tool ask first,
+  a read too (`MishkaAutomation.Hub.Rules`): refused, the run says in its log that no digest was
+  sent, and why, and ends there. It asks whom the email goes to, the tool it reads and the
   field it lists, and the schedule (`MishkaAutomation.Template.Questions`). An AI summary is a later version.
   """
 
@@ -110,7 +112,8 @@ defmodule MishkaAutomation.Template.DailyDigest do
       "triggers" => [%{"type" => "schedule", "settings" => Questions.schedule(answers)}],
       "groups" => [
         %{"key" => "gather", "name" => gettext("Gather the records"), "x" => 0, "y" => 0},
-        %{"key" => "send_digest", "name" => gettext("Send the digest"), "x" => 360, "y" => 0}
+        %{"key" => "send_digest", "name" => gettext("Send the digest"), "x" => 360, "y" => 0},
+        %{"key" => "no_digest", "name" => gettext("No digest"), "x" => 360, "y" => 300}
       ],
       "steps" => [
         %{
@@ -127,7 +130,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
         },
         %{
           "id" => "sum",
-          "group" => "gather",
+          "group" => "send_digest",
           "type" => "data.transform",
           "name" => gettext("Count them and list their titles"),
           "settings" => %{
@@ -154,9 +157,29 @@ defmodule MishkaAutomation.Template.DailyDigest do
               gettext("Records today: \\{\\{steps.sum.output.count\\}\\}") <>
                 "\n\n{{steps.sum.output.titles}}"
           }
+        },
+        %{
+          "id" => "refused",
+          "group" => "no_digest",
+          "type" => "flow.log",
+          "name" => gettext("Say why there is no digest"),
+          "settings" => %{
+            "level" => "warn",
+            "message" =>
+              gettext("No digest was sent. A person refused the read:") <>
+                " {{steps.read.output.note}}"
+          }
         }
       ],
-      "pipes" => [%{"from" => "gather", "to" => "send_digest"}]
+      "pipes" => [
+        %{"from" => "gather", "to" => "send_digest"},
+        %{
+          "from" => "gather",
+          "to" => "no_digest",
+          "on" => "rejected",
+          "label" => gettext("Refused")
+        }
+      ]
     }
   end
 end
