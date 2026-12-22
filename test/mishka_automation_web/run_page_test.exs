@@ -457,7 +457,13 @@ defmodule MishkaAutomationWeb.RunPageTest do
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=log")
     assert has_element?(view, "[data-testid=run-log-line]")
 
+    assert has_element?(
+             view,
+             "[data-testid=run-tabs-strip] a[data-testid=run-tabs-log][aria-current=page]"
+           )
+
     view |> element("[data-testid=run-tabs-cost]") |> render_click()
+    assert has_element?(view, "a[data-testid=run-tabs-cost][aria-current=page]")
     refute has_element?(view, "[data-testid=run-log-line]")
 
     view |> element("[data-testid=run-tabs-log]") |> render_click()

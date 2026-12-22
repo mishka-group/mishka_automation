@@ -923,11 +923,12 @@ defmodule MishkaAutomationWeb.Components do
   The segmented control: a few views of the same list, the current one white and raised, each
   with an optional count. It never runs past its row: on a narrow phone it scrolls sideways, with
   no bar shown. Each option is `%{value: "running", label: "Running", count: 37}`.
-  A press sends `event` with `phx-value-<param>` set to the option's value.
+  A press sends `event` with `phx-value-<param>` set to the option's value; an option with a
+  `patch` is a link to that address instead, for views the address keeps.
   """
   attr(:options, :list, required: true)
   attr(:value, :any, required: true)
-  attr(:event, :string, required: true)
+  attr(:event, :string, default: nil)
   attr(:param, :string, default: "option")
   attr(:target, :any, default: nil)
   attr(:label, :string, required: true, doc: "what the control chooses, for the screen reader")
@@ -941,26 +942,40 @@ defmodule MishkaAutomationWeb.Components do
       class="flex w-fit max-w-full gap-[3px] overflow-x-auto rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px] [scrollbar-width:none] max-[640px]:pe-6 max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-22px),transparent)] [&::-webkit-scrollbar]:hidden"
       data-testid={@testid}
     >
-      <button
+      <.dynamic_tag
         :for={option <- @options}
-        type="button"
-        phx-click={@event}
-        phx-target={@target}
-        {%{"phx-value-#{@param}" => option.value}}
-        aria-pressed={to_string(on?(option, @value))}
+        tag_name={if option[:patch], do: "a", else: "button"}
+        {segment_press(option, @event, @param, @target, on?(option, @value))}
         data-testid={"#{@testid}-#{option.value}"}
         class={[
-          "flex h-7 flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border-0 px-3 text-[11.5px] font-bold transition-[background] duration-150 max-[640px]:h-11 max-[420px]:gap-1 max-[420px]:px-[7px]",
+          "flex h-7 flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border-0 px-3 text-[11.5px] font-bold no-underline transition-[background] duration-150 max-[640px]:h-11 max-[420px]:gap-1 max-[420px]:px-[7px]",
           on?(option, @value) && "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.08)]",
           !on?(option, @value) && "bg-transparent text-[#5c5a54]"
         ]}
       >
         {option.label}
         <.count :if={option[:count] != nil} value={option.count} on={on?(option, @value)} />
-      </button>
+      </.dynamic_tag>
     </div>
     """
   end
+
+  defp segment_press(%{patch: patch}, _event, _param, _target, on?) when is_binary(patch),
+    do: [
+      href: patch,
+      "data-phx-link": "patch",
+      "data-phx-link-state": "push",
+      "aria-current": on? && "page"
+    ]
+
+  defp segment_press(option, event, param, target, on?),
+    do: [
+      {"phx-value-#{param}", option.value},
+      type: "button",
+      "phx-click": event,
+      "phx-target": target,
+      "aria-pressed": to_string(on?)
+    ]
 
   ## Pages of a list
 

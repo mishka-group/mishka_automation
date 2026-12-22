@@ -139,17 +139,22 @@
           picked={@picked}
           builder={@may.edit && builder(@run, @step)}
         />
-        <div class="mt-4">
-          <RecordPage.tabs
-            tabs={
-              RecordPage.tab_links(
-                @tabs,
+        <div
+          class="-mx-5 mt-3.5 border-y border-[#ecebe6] bg-[#f2f1ec] px-[18px] py-1.5"
+          data-testid="run-tabs-strip"
+        >
+          <Components.segmented
+            options={
+              @tabs
+              |> RecordPage.tab_links(
                 @run,
                 MishkaAutomationWeb.Routes.run_path(@run.id),
                 @params
               )
+              |> Enum.map(&Map.put(&1, :value, &1.key))
             }
-            tab={@tab && @tab.key}
+            value={@tab && @tab.key}
+            label={gettext("What the record shows")}
             testid="run-tabs"
           />
         </div>
