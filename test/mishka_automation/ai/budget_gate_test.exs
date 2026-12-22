@@ -740,29 +740,21 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       ref = ctx.checked
 
       tasks = for _call <- 1..6, do: Task.async(fn -> Call.text(ask(ctx)) end)
+      {held, stopped} = settled(tasks, port)
 
       decisions =
         for _call <- 1..6 do
-          assert_receive {[:mishka_cms, :automation_budget, :checked], ^ref, _measured,
-                          %{site_id: ^site_id, decision: decision}}
+          assert_received {[:mishka_cms, :automation_budget, :checked], ^ref, _measured,
+                           %{site_id: ^site_id, decision: decision}}
 
           decision
         end
 
       assert Enum.frequencies(decisions) == %{near: 3, stop: 3}
+      assert length(held) == 3
+      assert [{:error, "Held: " <> _}, {:error, "Held: " <> _}, {:error, "Held: " <> _}] = stopped
 
-      held =
-        for _call <- 1..3 do
-          assert_receive {:ai_stand_in_held, ^port, pid}
-          pid
-        end
-
-      refute_received {:ai_stand_in_held, ^port, _pid}
-      Enum.each(held, &AIStandIn.release/1)
-
-      results = Task.await_many(tasks)
-      assert Enum.count(results, &match?({:ok, _answer}, &1)) == 3
-      assert Enum.count(results, &match?({:error, "Held: " <> _}, &1)) == 3
+      assert [{:ok, _one}, {:ok, _two}, {:ok, _three}] = released(tasks, held, stopped)
       assert_spent(ctx.site, :site, :month, "10.00")
     end
 
@@ -776,30 +768,52 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       ref = ctx.checked
 
       tasks = for _call <- 1..5, do: Task.async(fn -> Call.text(ask(ctx, %{max_tokens: nil})) end)
+      {held, stopped} = settled(tasks, port)
 
       checked =
         for _call <- 1..5 do
-          assert_receive {[:mishka_cms, :automation_budget, :checked], ^ref, %{worst: worst},
-                          %{site_id: ^site_id, decision: decision}}
+          assert_received {[:mishka_cms, :automation_budget, :checked], ^ref, %{worst: worst},
+                           %{site_id: ^site_id, decision: decision}}
 
           {worst, decision}
         end
 
       assert Enum.frequencies(checked) == %{{10.24, :near} => 2, {10.24, :stop} => 3}
+      assert length(held) == 2
+      assert [{:error, "Held: " <> _}, {:error, "Held: " <> _}, {:error, "Held: " <> _}] = stopped
 
-      held =
-        for _call <- 1..2 do
-          assert_receive {:ai_stand_in_held, ^port, pid}
-          pid
+      assert [{:ok, _one}, {:ok, _two}] = released(tasks, held, stopped)
+      assert_spent(ctx.site, :site, :month, "90.48")
+    end
+
+    # What became of every call, once each is held at the provider or has answered: the held
+    # requests and the answers. No clock: a call that raises ends the test by its link.
+    defp settled(tasks, port) do
+      refs = Map.new(tasks, &{&1.ref, &1})
+
+      tasks
+      |> Enum.map(fn _call ->
+        receive do
+          {:ai_stand_in_held, ^port, pid} -> {:held, pid}
+          {ref, answer} when is_map_key(refs, ref) -> {:answered, answer}
         end
+      end)
+      |> Enum.split_with(&match?({:held, _pid}, &1))
+      |> then(fn {held, answered} ->
+        {Keyword.values(held), Keyword.values(answered)}
+      end)
+    end
 
-      refute_received {:ai_stand_in_held, ^port, _pid}
+    # The answers of the held calls, once let go.
+    defp released(tasks, held, stopped) do
+      refs = Map.new(tasks, &{&1.ref, &1})
       Enum.each(held, &AIStandIn.release/1)
 
-      results = Task.await_many(tasks)
-      assert Enum.count(results, &match?({:ok, _answer}, &1)) == 2
-      assert Enum.count(results, &match?({:error, "Held: " <> _}, &1)) == 3
-      assert_spent(ctx.site, :site, :month, "90.48")
+      for _call <- 1..(length(tasks) - length(stopped)) do
+        receive do
+          {ref, answer} when is_map_key(refs, ref) -> answer
+        end
+      end
     end
   end
 end
