@@ -63,13 +63,14 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
     %{workflow: workflow, run: reload(ctx, run), people: [ctx.admin, master], stand_in: stand_in}
   end
 
-  defp workflow!(ctx) do
+  defp workflow!(ctx, settings \\ %{}, after_it \\ []) do
     agent = %{
       "id" => "agent",
       "group" => "agent",
       "type" => "ai.agent",
       "name" => "Agent",
-      "settings" => %{"prompt" => "Look.", "tools" => [@read], "max_tokens" => 128}
+      "settings" =>
+        Map.merge(%{"prompt" => "Look.", "tools" => [@read], "max_tokens" => 128}, settings)
     }
 
     %{
@@ -78,7 +79,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
         "meta" => %{"name" => "Asks"},
         "triggers" => [%{"type" => "manual"}],
         "groups" => [%{"key" => "agent", "name" => "agent"}],
-        "steps" => [agent],
+        "steps" => [agent | after_it],
         "pipes" => []
       }
     }
@@ -194,6 +195,49 @@ defmodule MishkaAutomation.Scenarios.AIAgentPagesTest do
       assert banner =~ "A person approved one step."
       assert banner =~ "A person let an agent use its tools 2 times."
       assert "Waited, went on below" in texts(view, "[data-testid=run-step-result]")
+    end
+  end
+
+  test "one that stopped at its cap never reads as a success, and the steps after it say why",
+       ctx do
+    assert approve!(ctx).state == :succeeded
+
+    step = &%{"id" => &1, "group" => "agent", "type" => &2, "name" => &1, "settings" => &3}
+
+    after_it = [
+      step.("tidy", "script.lua", %{"code" => "return 1"}),
+      step.("ask", "approval", %{"prompt" => "Go on?", "answered_by" => ["role:admin"]})
+    ]
+
+    limit = ~s("Agent" ended with "capped". The agent stopped at its cap on rounds.)
+    not_run = "No path follows that, so the 2 steps after it did not run."
+
+    for {steps, said} <- [{after_it, "#{limit} #{not_run}"}, {[], limit}] do
+      AI.expect_call(ctx.stand_in, {:tool_calls, [{"hub_test-project-read", %{}}]})
+      workflow = workflow!(ctx, %{"rounds" => 1}, steps)
+      run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx))
+      drain()
+      assert %{state: :succeeded, current_step_id: "agent"} = approve!(%{ctx | run: run})
+
+      for user <- ctx.people do
+        view = open(user, "#{@runs}/#{run.id}")
+        assert text(view, "[data-testid=run-panel-title]") =~ "Finished with a warning"
+        assert text(view, "[data-testid=run-state]") == "Finished with a warning"
+        assert text(view, "[data-testid=run-ended-on]") == said
+        refute has_element?(view, "[data-testid=run-made]")
+
+        for %{"id" => id} <- steps do
+          lane = text(view, "[data-testid=run-lane-step-#{id}]")
+          assert lane =~ ~s("capped" led nowhere)
+          refute lane =~ "condition"
+        end
+
+        runs = open(user, @runs)
+        render_async(runs)
+        row = text(runs, "[data-testid=run-row]:has([href*='#{run.id}'])")
+        assert row =~ "Finished with a warning"
+        assert row =~ ~s(ended at "Agent")
+      end
     end
   end
 

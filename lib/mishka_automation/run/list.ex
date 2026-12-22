@@ -202,6 +202,7 @@ defmodule MishkaAutomation.Run.List do
     named(actor) ++
       [
         :shown_state,
+        :ended_on,
         :ended_on_warning,
         :current_step_name,
         :cost,

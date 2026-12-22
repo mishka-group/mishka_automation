@@ -659,8 +659,14 @@ the design; the parts:
   it (`Agent.Wire.rebuilt/2`), so an Anthropic fallback's signed blocks go back in
   their order in the next round's request. The turn also keeps why the job's own model did not
   answer (`fell_back`), which the step's output, its log and One run's Facts say.
-- Outcomes: `ok`, `capped` (rounds, tool calls, minutes or cost), `stopped`, `refused` (the
-  budget gate). In a sandbox run only read tools run, and nothing asks.
+- Outcomes: `ok`, and its failures `capped` (rounds, tool calls, minutes or cost), `stopped` and
+  `refused` (the budget gate). In a sandbox run only read tools run, and nothing asks.
+- **No outcome ends a run unseen.** A step whose outcome no path follows ends its run. When that
+  outcome is one of its type's `failures`, or steps after it did not run for it
+  (`StepType.unfollowed/3`), the run's `ended_on` keeps it: its pill and its banner say "Finished
+  with a warning", the banner why the step ended so (`c:StepType.ended_text/2`: "The agent stopped at
+  its cap on rounds.") and how many steps did not run. The Audit warns of it before (`no_path`, on
+  any step type but one that chooses a path or asks a person); a last step needs no path.
 
 ## The steps in the Builder (#266)
 

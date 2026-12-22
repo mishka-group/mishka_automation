@@ -20,9 +20,11 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       `exists` aggregates, `waits_for_person`, `waits_for_budget` and `waits_for_time`, read in the same query as the
       run and without the waits' own read policies: they tell a reader of the run only which kind
       it waits on, so the Runs page's run area alone reads the same state as the workflow area;
+    * `ended_on`, the outcome it ended on when that did not go well or left steps after it not run
+      (`MishkaAutomation.Engine.Walk`), such as an agent's `capped`, else nil;
     * `ended_on_warning`, whether its last step wrote a line at `warn` or `error`
-      (`MishkaAutomation.StepType.Log`), read in the same query: a run that ended well there
-      reads "Finished with a warning" (`MishkaAutomationWeb.Run.Words.shown/1`), while its
+      (`MishkaAutomation.StepType.Log`) or it has an `ended_on`, read in the same query: a run that
+      ended well there reads "Finished with a warning" (`MishkaAutomationWeb.Run.Words.shown/1`), while its
       `shown_state`, what the filters and the tiles count, stays how it ended;
     * `started_by_text`, who or what started it, as one phrase: "you, by hand", "lena@site.test,
       by hand", "lena@site.test in Telegram", "the schedule", "a CMS event", "GitHub"
@@ -82,7 +84,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       description "Whether a timer of the run is open: a delay or a retry's pause."
     end
 
-    first :ended_on_warning, :step_runs, :warns? do
+    first :last_step_warned, :step_runs, :warns? do
       public? true
       include_nil? true
       filter expr(is_nil(branch_id))
@@ -90,11 +92,23 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       multitenancy :bypass
       authorize? false
 
-      description "Whether the newest of its own steps, outside any branch, wrote a warning or an error: a run that ended there finished with a warning."
+      description "Whether the newest of its own steps, outside any branch, wrote a warning or an error."
     end
   end
 
   calculations do
+    calculate :ended_on, :string, expr(data["ended_on"]) do
+      public? true
+      description "The outcome it ended on that did not go well or left steps after it not run."
+    end
+
+    calculate :ended_on_warning,
+              :boolean,
+              expr(last_step_warned == true or not is_nil(ended_on)) do
+      public? true
+      description "Whether a run that ended well finished with a warning."
+    end
+
     calculate :shown_state,
               :atom,
               expr(

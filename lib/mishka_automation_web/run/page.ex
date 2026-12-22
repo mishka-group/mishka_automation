@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   A step's state comes from its newest step run: `succeeded` is done, `kept` kept from before,
   `running` running (stopped once the run ended), `waiting` waits, `failed` failed, `skipped`
   skipped, `cancelled` stopped. A step with no step run is the step a stopped run stopped at, a
-  step a finished run did not take (skipped: its condition was false), or not reached.
+  step a finished run did not take (skipped: why, `skipped/3`), or not reached.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -60,6 +60,7 @@ defmodule MishkaAutomationWeb.Run.Page do
 
     [
       :shown_state,
+      :ended_on,
       :ended_on_warning,
       :started_by_text,
       :current_step_name,
@@ -117,6 +118,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   def lane(run) do
     attempts = Enum.group_by(step_runs(run), & &1.step_id)
     gates = gates(run)
+    unreached = unreached(run)
 
     for {step, index} <- Enum.with_index(steps(run), 1) do
       tries = Map.get(attempts, step["id"], [])
@@ -139,9 +141,49 @@ defmodule MishkaAutomationWeb.Run.Page do
         pill: answer,
         asks?: state == :wait and asks?(last, run),
         held?: state == :wait and held?(last, run),
-        meta: waited(answer, last, tries) || meta(state, last, run)
+        meta:
+          waited(answer, last, tries) || skipped(state, last, step["id"], unreached) ||
+            meta(state, last, run)
       }
     end
+  end
+
+  # Why a finished run did not take a step: the outcome it ended on had no path to it, a condition
+  # it passed was false, or it went another way (a failure path of a step that went well).
+  defp skipped(:skipped, nil, id, %{after_end: after_end, after_condition: after_condition} = why) do
+    cond do
+      id in after_end -> gettext("\"{$outcome}\" led nowhere", outcome: why.outcome)
+      id in after_condition -> nil
+      true -> gettext("not on this run's path")
+    end
+  end
+
+  defp skipped(_state, _step_run, _id, _why), do: nil
+
+  # What lies after the step the run ended on (`ended_on`), and after each condition that ran.
+  defp unreached(%{state: :succeeded} = run) do
+    next = Enum.group_by(edges(run), & &1["from"], & &1["to"])
+    conditions = for %{type: "condition", step_id: id} <- step_runs(run), do: id
+
+    %{
+      outcome: run.ended_on,
+      after_end: after_steps(run.ended_on && [run.current_step_id], next),
+      after_condition: after_steps(conditions, next)
+    }
+  end
+
+  defp unreached(_run), do: nil
+
+  defp edges(%{definition: %{"edges" => edges}}) when is_list(edges), do: edges
+  defp edges(%{version: %{definition: %{"edges" => edges}}}) when is_list(edges), do: edges
+  defp edges(_run), do: []
+
+  defp after_steps(from, next), do: after_steps(from || [], next, MapSet.new())
+  defp after_steps([], _next, seen), do: seen
+
+  defp after_steps([id | rest], next, seen) do
+    new = next |> Map.get(id, []) |> Enum.reject(&(&1 in seen))
+    after_steps(new ++ rest, next, MapSet.union(seen, MapSet.new(new)))
   end
 
   defp step_runs(%{step_runs: rows}) when is_list(rows), do: rows
@@ -352,9 +394,20 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   The line a finished run ended on, when its last step wrote one at `warn` or `error`
   (`MishkaAutomation.StepType.Log`): the run did what it was built to do, and says here what it
-  could not. Nil for any other end.
+  could not. One that ended on an outcome that did not go well, or that no path follows
+  (`ended_on`), names the step and the outcome, says why (its type's
+  `c:MishkaAutomation.StepType.ended_text/2`, or a refusal's own sentence) and how many steps after
+  it did not run. Nil for any other end.
   """
   @spec ended_on(Run.t()) :: String.t() | nil
+  def ended_on(%{ended_on: outcome, current_step_id: id} = run) when is_binary(outcome) do
+    last = run |> own_step_runs() |> Enum.reverse() |> Enum.find(&(&1.step_id == id))
+
+    [named_end(run, outcome), why_ended(last, outcome), not_run(run)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
   def ended_on(run) do
     case run |> own_step_runs() |> List.last() do
       %{type: "flow.log", output: %{"level" => level, "message" => message}}
@@ -363,6 +416,46 @@ defmodule MishkaAutomationWeb.Run.Page do
 
       _other ->
         nil
+    end
+  end
+
+  defp why_ended(%{output: %{"refused" => true, "why" => why}}, _outcome) when is_binary(why),
+    do: why
+
+  defp why_ended(%{type: type, output: output}, outcome) do
+    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, type),
+         true <- function_exported?(module, :ended_text, 2) do
+      module.ended_text(outcome, output || %{})
+    else
+      _says_nothing -> nil
+    end
+  end
+
+  defp why_ended(_none, _outcome), do: nil
+
+  defp named_end(run, outcome),
+    do:
+      gettext(~s("{$step}" ended with "{$outcome}".),
+        step: run.current_step_name || run.current_step_id,
+        outcome: outcome
+      )
+
+  defp not_run(run) do
+    ran = MapSet.new(step_runs(run), & &1.step_id)
+
+    case run
+         |> unreached()
+         |> Map.fetch!(:after_end)
+         |> MapSet.difference(ran)
+         |> MapSet.size() do
+      0 ->
+        nil
+
+      count ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{No path follows that, so the step after it did not run.}}\n* {{No path follows that, so the {$count} steps after it did not run.}}",
+          count: count
+        )
     end
   end
 

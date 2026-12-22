@@ -43,7 +43,9 @@ defmodule MishkaAutomation.Engine.Walk do
       `slice_seconds`, or that has no room left for one more attempt, writes where it is and
       queues its successor (`MishkaAutomation.Engine.Limits`). One attempt of a step is held to
       `attempt_max_seconds`.
-    * A step's outcome follows the one edge with that `on`; with none, the cursor has ended.
+    * A step's outcome follows the one edge with that `on`; with none, the cursor has ended. When
+      the outcome did not go well, or steps after it did not run for it
+      (`MishkaAutomation.StepType.unfollowed/3`), the cursor's data keeps it as `ended_on`.
       A person's step refused with no edge for it (`rejected`, or `timed_out`: nobody answered
       in time) stops the cursor instead (`stopped/2`, #30: "Reject and stop the run"; "an ended
       card is never approved").
@@ -1070,11 +1072,33 @@ defmodule MishkaAutomation.Engine.Walk do
 
     case human?(step["type"]) do
       true -> state.owner.stopped(state, refused(step, outcome, Map.get(state, :last)))
+      false -> ended_on(state, step, outcome)
+    end
+  end
+
+  defp no_edge(%{current: id} = state, outcome), do: ended_on(state, state.steps[id], outcome)
+
+  # An outcome that did not go well, or one that leaves the steps after it not run, is kept in the
+  # cursor's data, so a run that ends there never reads as one that finished well.
+  defp ended_on(state, step, outcome) do
+    case unseen?(state, step, outcome) do
+      true -> %{state | data: Map.put(state.data, "ended_on", outcome)} |> state.owner.ended(nil)
       false -> state.owner.ended(state, nil)
     end
   end
 
-  defp no_edge(state, _outcome), do: state.owner.ended(state, nil)
+  defp unseen?(state, %{"id" => id, "type" => type} = step, outcome) do
+    case MishkaAutomation.Plugins.fetch(:step_types, type) do
+      {:ok, module} ->
+        followed = for edge <- state.edges, edge.from == id, do: edge.on
+
+        outcome in StepType.failures(Plugins.values(module)) or
+          outcome in StepType.unfollowed(module, step["settings"], followed)
+
+      :error ->
+        false
+    end
+  end
 
   defp human?(type) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do

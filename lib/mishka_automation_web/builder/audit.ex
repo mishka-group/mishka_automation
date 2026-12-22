@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `rule_path`: a Choose a path rule reads a path no run holds, one row per rule | error | Steps | — |
   | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
+  | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
@@ -404,6 +405,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         suggestion:
           gettext(
             "Read the group's list of items through its last step, as the sentence says, or move the read into the group."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "no_path", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: steps_group(),
+        detail:
+          gettext("Only the outcomes with a path go on. On any other the run ends at this step."),
+        suggestion:
+          gettext(
+            "Put the step last in its group and add a pipe from the group for each of these outcomes, or leave it when the run may end there."
           ),
         fixes: []
       })

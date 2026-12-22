@@ -508,6 +508,77 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              MishkaAutomation.Resources.Changes.Draft.problems(draft)
   end
 
+  describe "an outcome no path follows" do
+    defp typed(id, type, settings),
+      do: %{
+        "id" => id,
+        "group" => "collect",
+        "type" => type,
+        "name" => String.capitalize(id),
+        "settings" => settings
+      }
+
+    defp no_path(ctx, steps, groups, pipes) do
+      steps
+      |> with_steps(groups, pipes)
+      |> document()
+      |> Audit.findings(ctx(ctx))
+      |> ruled("no_path")
+    end
+
+    test "is a warning on its step when steps after it would not run, whatever its type", ctx do
+      [collect, _decide] = @draft["groups"]
+      say = typed("say", "flow.log", %{"message" => "Done"})
+      labels = [%{"key" => "billing", "means" => "Money"}, %{"key" => "bug", "means" => "Broken"}]
+
+      lost = [
+        {"ai.agent", %{"prompt" => "Look"}, ~s("refused", "capped", "stopped")},
+        {"ai.classify", %{"prompt" => "Sort", "labels" => labels},
+         ~s("billing", "bug", "refused")},
+        {"flow.subflow", %{"workflow_id" => ctx.workflow.id}, ~s("failed")},
+        {"knowledge.search", %{"query" => "Refunds"}, ~s("nothing")}
+      ]
+
+      for {type, settings, outcomes} <- lost do
+        assert [%{node: "work", level: :warning, group: "Steps", message: message}] =
+                 no_path(ctx, [typed("work", type, settings), say], [collect], [])
+
+        assert message =~ "Work has no path for #{outcomes}: a run that ends there"
+      end
+    end
+
+    test "is none on a last step, one that chooses a path, one that asks, or a failure path alone",
+         ctx do
+      agent = typed("agent", "ai.agent", %{"prompt" => "Look"})
+      rules = %{"rules" => [%{"path" => "input.topic", "op" => "eq", "value" => "x"}]}
+      say = %{typed("say", "flow.log", %{"message" => "Done"}) | "group" => "decide"}
+      groups = @draft["groups"]
+      failure = %{"from" => "collect", "to" => "decide", "kind" => "failure", "on" => "capped"}
+
+      assert no_path(ctx, [agent], [hd(groups)], []) == []
+
+      assert no_path(ctx, [typed("choose", "condition", rules), say], groups, @draft["pipes"]) ==
+               []
+
+      assert no_path(ctx, [asking("ask", "collect"), say], groups, @draft["pipes"]) == []
+      assert no_path(ctx, [agent, say], groups, [failure]) == []
+    end
+
+    test "is said of a person's draft and stops no publish", ctx do
+      steps = [
+        typed("agent", "ai.agent", %{"prompt" => "Look"}),
+        typed("say", "flow.log", %{"message" => "Done"})
+      ]
+
+      draft = with_steps(steps, [hd(@draft["groups"])], [])
+
+      assert [%{level: :warning}] =
+               draft |> document() |> Audit.findings(ctx(ctx)) |> ruled("no_path")
+
+      assert {:ok, _definition} = MishkaAutomation.Workflow.Draft.definition(draft)
+    end
+  end
+
   describe "a read of a step inside a for-each group" do
     defp each_draft(mode, pipe) do
       choose = %{

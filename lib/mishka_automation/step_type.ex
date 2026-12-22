@@ -404,6 +404,14 @@ defmodule MishkaAutomation.StepType do
       follow each, and the Builder offers a pipe for each. Without it, the type's `:outcomes`.
       """
 
+    callback :ended_text, [outcome :: String.t(), output :: map()], String.t() | nil,
+      optional: true,
+      doc: """
+      Why a step of this type ended with `outcome`, from its `output` (string keys), as one
+      sentence: "The agent stopped at its cap on rounds." A run that ends there because no path
+      follows the outcome says it on its page. Without it, or with nil, the page names the outcome.
+      """
+
     callback :memory_of, [settings :: map()], true | {false, String.t()},
       optional: true,
       doc: """
@@ -599,6 +607,24 @@ defmodule MishkaAutomation.StepType do
     case function_exported?(module, :outcomes_of, 1) do
       true -> module.outcomes_of(settings)
       false -> Plugins.values(module).outcomes
+    end
+  end
+
+  @doc """
+  The outcomes of one step of the type `module` that end its run with steps after it not run:
+  those that are not among `followed`, the outcomes its edges take, once a good one is followed.
+  None for a step nothing follows when it goes well (a last step needs no path), one that chooses a
+  path (its false side may end the run) and one that asks a person (a refusal nothing follows stops
+  the run and says so). `MishkaAutomation.Workflow.Definition.warnings/2` warns about them, and the
+  engine marks a run that ends on one (`MishkaAutomation.Run`'s `ended_on`).
+  """
+  @spec unfollowed(module(), struct() | map() | nil, [String.t()]) :: [String.t()]
+  def unfollowed(module, settings, followed) do
+    info = Plugins.values(module)
+
+    case info.kind in [:branch, :human] or followed -- failures(info) == [] do
+      true -> []
+      false -> outcomes(module, settings) -- followed
     end
   end
 

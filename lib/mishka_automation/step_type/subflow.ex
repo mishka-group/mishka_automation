@@ -65,6 +65,7 @@ defmodule MishkaAutomation.StepType.Subflow do
     repeat: :ours,
     waits: true,
     outcomes: ["succeeded", "failed"],
+    failures: ["failed"],
     settings: MishkaAutomation.StepType.Subflow.Settings
 
   import MishkaCmsCore.Localized, only: [plain: 3]

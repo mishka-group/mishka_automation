@@ -216,6 +216,38 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     |> Enum.find(&(&1.run_id == run.id and &1.state == :open))
   end
 
+  test "a step not reached says why: its condition was false, or the run went another way", ctx do
+    line = fn id, group ->
+      settings = %{"level" => "info", "message" => id}
+      %{"id" => id, "group" => group, "type" => "flow.log", "name" => id, "settings" => settings}
+    end
+
+    condition = %{"value" => "input.topic", "is" => "eq", "compared_with" => "x"}
+
+    draft = %{
+      "meta" => %{"name" => "Ways"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => for(key <- ~w(first failed chosen), do: %{"key" => key, "name" => key}),
+      "steps" => [line.("write", "first"), line.("tell", "failed"), line.("send", "chosen")],
+      "pipes" => [
+        %{"from" => "first", "to" => "failed", "kind" => "failure", "on" => "error"},
+        %{"from" => "first", "to" => "chosen", "condition" => condition}
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    assert text(view, "[data-testid=run-lane-step-send]") =~ "condition was false"
+
+    assert unmarked(text(view, "[data-testid=run-lane-step-tell]")) =~
+             "not on this run&#39;s path"
+
+    assert has_element?(view, "[data-testid=run-state]", "Finished well")
+  end
+
   test "one step sent back twice counts its rounds, not two steps", ctx do
     run = asked_once!(ctx, "info")
     changes = %{"answer" => "changes", "back_to" => "write", "note" => "Plainer."}

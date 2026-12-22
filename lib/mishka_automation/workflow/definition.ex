@@ -861,13 +861,35 @@ defmodule MishkaAutomation.Workflow.Definition do
       step. A workflow it starts through the site's webhook counts as the next in its chain, but
       a change it makes through the site's API or pages starts a new chain the loop guard cannot
       see, which only the per-minute limit slows.
+    * `rule: "no_path"`: a step something follows may end with an outcome no edge takes, so the
+      run ends there and the steps after it do not run (`MishkaAutomation.StepType.unfollowed/3`);
+      one warning per step, naming its outcomes; shown on the step.
   """
   @spec warnings(t(), String.t() | nil) :: [map()]
   def warnings(%__MODULE__{} = definition, site_id \\ nil),
     do:
       inner_reads(definition) ++
         unrun_starts(definition.triggers) ++
-        unheard_events(definition.triggers) ++ trigger_loops(definition, site_id)
+        unheard_events(definition.triggers) ++
+        trigger_loops(definition, site_id) ++ dead_ends(definition)
+
+  defp dead_ends(%{steps: steps, edges: edges}) do
+    followed = Enum.group_by(edges, & &1.from, & &1.on)
+
+    for step <- steps,
+        {:ok, module} <- [Plugins.fetch(:step_types, step.type)],
+        [_one | _more] = outcomes <-
+          [StepType.unfollowed(module, step.settings, Map.get(followed, step.id, []))] do
+      message =
+        gettext(
+          "{$step} has no path for {$outcomes}: a run that ends there finishes with a warning, and the steps after it do not run.",
+          step: named(step),
+          outcomes: Enum.map_join(outcomes, ", ", &"\"#{&1}\"")
+        )
+
+      step |> shown_at() |> Map.merge(%{message: message, rule: "no_path"})
+    end
+  end
 
   defp trigger_loops(%{triggers: triggers, steps: steps}, site_id) do
     writes = step_writes(steps)

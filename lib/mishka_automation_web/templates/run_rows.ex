@@ -288,6 +288,10 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
   @doc ~s(Where a run stopped or stands, for One workflow's Runs tab: the step in quotes, or "ran to the end".)
   @spec stands_at(map()) :: String.t()
+  def stands_at(%{ended_on: outcome, current_step_name: step})
+      when is_binary(outcome) and is_binary(step),
+      do: "\"#{step}\""
+
   def stands_at(%{shown_state: state}) when state in [:ok, :asked, :sandbox],
     do: gettext("ran to the end")
 

@@ -49,7 +49,7 @@ defmodule MishkaAutomation.AI.StepType.Agent do
     waits: true,
     family: "ai",
     outcomes: ["ok", "refused", "capped", "stopped"],
-    failures: ["refused"],
+    failures: ["refused", "capped", "stopped"],
     settings: MishkaAutomation.AI.StepType.Agent.Settings
 
   alias MishkaAutomation.AI.{Prompt, Step}
@@ -101,6 +101,11 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   @impl MishkaAutomation.StepType
   @doc "What it ends with and what its turns cost."
   def output, do: Output
+
+  @impl MishkaAutomation.StepType
+  @doc "Which cap stopped it."
+  def ended_text("capped", %{"capped" => cap}) when is_binary(cap), do: Turn.capped_text(cap)
+  def ended_text(_outcome, _output), do: nil
 
   @impl MishkaAutomation.StepType
   @doc "Its Prompt in the Builder."

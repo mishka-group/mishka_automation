@@ -94,7 +94,7 @@ defmodule MishkaAutomation.Engine.Advance do
 
       data =
         run.data
-        |> Map.delete("resume")
+        |> Map.drop(["resume", "ended_on"])
         |> Map.update("visits", %{step_id => visits + 1}, &Map.put(&1, step_id, visits + 1))
         |> Map.update("attempts", %{step_id => 1}, &Map.put(&1, step_id, 1))
 

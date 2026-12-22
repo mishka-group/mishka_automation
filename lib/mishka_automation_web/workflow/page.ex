@@ -153,6 +153,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     [
       :number,
       :shown_state,
+      :ended_on,
       :ended_on_warning,
       :current_step_name,
       :started_by_text,
