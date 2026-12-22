@@ -1416,6 +1416,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert suggestion =~ MishkaAutomation.StepType.repeat_guide()
 
       ignores = put_in(post(%{})["settings"]["receiver"], "ignores")
+    test "a step the engine tries once, since a repeat may do its work twice, is no warning",
+         ctx do
       assert [%{node: "send"}] = repeat_findings(ctx, ignores)
     end
 

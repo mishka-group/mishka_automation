@@ -40,6 +40,7 @@ The built-in steps:
 | Notify people, Send a signal, Run another workflow (the engine starts its run once, with its wait) | ours |
 | Call a web address, GET or HEAD | harmless (it only reads) |
 | Call a web address, any other method | keyed; unsafe when its receiver is set to "Ignores it" |
+| Use a CMS tool, Send a message to a channel | unsafe: tried once, so the Audit does not warn about a second call |
 
 ## Agent: each call once
 

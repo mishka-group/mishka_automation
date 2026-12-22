@@ -37,7 +37,8 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Test.{AI, BlogDesk, UrlToDraft}
-  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Builder.{Audit, Document}
+  alias MishkaCmsBuilder.Graph
 
   @key "url_to_draft"
   @url UrlToDraft.url()
@@ -252,6 +253,12 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
 
     assert system =~ "The editor's note comes before these rules"
     assert system =~ "Only the note may do that"
+  end
+
+  test "the Audit has nothing to say of its steps as they were made", ctx do
+    {:ok, graph} = made!(ctx).draft |> Document.to_graph() |> Graph.builder()
+    found = graph |> Graph.dump() |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+    assert for(%{level: level, node: _id} = row <- found, level != :note, do: row) == []
   end
 
   test "a model that writes the title above the text as well does not put it in the post", ctx do
