@@ -136,6 +136,13 @@ defmodule MishkaAutomation.Engine.ChunksTest do
     assert Enum.all?(merged(ctx, run), &(&1["error"] =~ "Work is done by a person"))
     assert Work.effects() |> Map.keys() |> Enum.all?(&(&1 =~ ":get:"))
     assert map_size(Work.effects()) == 3
+
+    assert %{"get" => {gate, nil}, "save" => {:blocked, "test.*"}} =
+             run
+             |> step_runs(opts(ctx))
+             |> Map.new(&{&1.step_id, {&1.level_gate, &1.blocked_by}})
+
+    refute gate == :blocked
   end
 
   @doc false

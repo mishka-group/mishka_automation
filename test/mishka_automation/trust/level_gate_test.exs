@@ -323,6 +323,22 @@ defmodule MishkaAutomation.Trust.LevelGateTest do
       assert_received {@checked, ^ref, _m, %{way: :blocked, step_id: "save"}}
     end
 
+    test "a rule added while the level's card waits counts the approved step it refuses", ctx do
+      run = run!(ctx, [work("send", %{"effect" => "outside"})], 2)
+      assert [%{level_gate: :asked}] = rows(ctx, run)
+      [card] = cards(ctx, run)
+
+      {:ok, rule} = MishkaAutomation.block_step("test.work", "Never here.", opts(ctx))
+      answer!(ctx, card, %{"answer" => "approved"})
+
+      assert run!(ctx, run).state == :cancelled
+      assert calls(run) == []
+      assert [%{state: :failed, level_gate: :blocked, blocked_by: "test.work"}] = rows(ctx, run)
+
+      assert [{title, _run}] = MishkaAutomationWeb.Trust.Rules.last_hits(rule)
+      assert unmarked(title) =~ ~s("Do send")
+    end
+
     test "a person's approval does not lift it, and a step it does not name runs", ctx do
       {:ok, _rule} = MishkaAutomation.block_step("test.work", "Never here.", opts(ctx))
 

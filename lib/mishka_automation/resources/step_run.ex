@@ -570,6 +570,19 @@ defmodule MishkaAutomation.StepRun do
       description "The number of its run, in its site."
     end
 
+    calculate :step_name,
+              :string,
+              expr(
+                fragment(
+                  "(SELECT s ->> 'name' FROM jsonb_array_elements(COALESCE(?, ?) -> 'steps') AS s WHERE s ->> 'id' = ? LIMIT 1)",
+                  run.definition,
+                  run.version.definition,
+                  step_id
+                )
+              ) do
+      description "The name of its step, from the definition its run follows, nil for one with no name."
+    end
+
     calculate :acts_as_id, :uuid, expr(run.started_by_id) do
       description "The person its run acts as, a master too, nil for a run nobody started."
     end

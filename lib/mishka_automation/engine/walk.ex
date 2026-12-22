@@ -560,7 +560,9 @@ defmodule MishkaAutomation.Engine.Walk do
     state.owner.stopped(state, reason)
   end
 
-  # The site's blocklist refuses the step: it never runs, and the run stops with the rule's why.
+  # The site's blocklist refuses the step: it never runs, and the run stops with the rule's why. A
+  # step let by a person keeps the step run its card was asked for, so what the gate did is written
+  # again here, for the rule's count and drawer.
   defp blocked_to_run(step_run, piece, state, rule) do
     reason = blocked_reason(piece.step, rule)
 
@@ -569,6 +571,7 @@ defmodule MishkaAutomation.Engine.Walk do
         state: :failed,
         error: reason,
         ran_ms: 0,
+        level_gate: :blocked,
         blocked_by: rule.pattern
       })
 
@@ -577,13 +580,14 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   @doc """
-  Why the site's blocklist refuses `step` now, or nil when it does not: a chunk of a for-each asks
-  it before each of its steps, so a rule added after its lane was picked still holds.
+  Why the site's blocklist refuses `step` now (`reason`) and the `pattern` of its rule, or nil when
+  it does not: a chunk of a for-each asks it before each of its steps, so a rule added after its
+  lane was picked still holds.
   """
-  @spec blocked_now(state(), map()) :: String.t() | nil
+  @spec blocked_now(state(), map()) :: %{reason: String.t(), pattern: String.t()} | nil
   def blocked_now(state, step) do
     case state |> with_blocks() |> way(step, Gate.of(step), %{"answer" => "approved"}, nil) do
-      {:blocked, rule} -> blocked_reason(step, rule)
+      {:blocked, rule} -> %{reason: blocked_reason(step, rule), pattern: rule.pattern}
       _not_blocked -> nil
     end
   end

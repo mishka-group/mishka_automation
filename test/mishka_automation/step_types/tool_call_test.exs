@@ -20,6 +20,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaAutomationWeb.Trust.Rules
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.Installer
@@ -335,6 +336,22 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
     assert Ash.get!(Run, run.id, opts(ctx)).state == :succeeded
     assert [_made] = projects(ctx, "Asked")
+  end
+
+  test "a rule added while its card waits refuses the approved call, and the rule counts it",
+       ctx do
+    policy!(ctx, @create, :ask)
+    run = run!(ctx, @create, %{"name" => "Too late"})
+    {:ok, rule} = MishkaAutomation.block_step(@create, "A person does it.", opts(ctx))
+
+    [card] = Enum.filter(MishkaAutomation.list_waits!(opts(ctx)), &(&1.run_id == run.id))
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+    drain()
+
+    assert Ash.get!(Run, run.id, opts(ctx)).state == :cancelled
+    assert projects(ctx, "Too late") == []
+    assert [{title, _run}] = Rules.last_hits(rule)
+    assert unmarked(title) =~ ~s("Use")
   end
 
   test "Ask first, refused, ends the step rejected and calls nothing", ctx do
