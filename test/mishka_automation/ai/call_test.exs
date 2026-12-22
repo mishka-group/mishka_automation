@@ -23,6 +23,7 @@ defmodule MishkaAutomation.AI.CallTest do
   alias MishkaAutomation.Knowledge.Embedder
   alias MishkaAutomation.Knowledge.Embedder.ReqLlm
   alias MishkaAutomation.Memory.Connections
+  alias MishkaAutomation.Spend.Budgets
   alias MishkaAutomation.Test.{AI, AIStandIn}
 
   defmodule Verdict do
@@ -155,6 +156,15 @@ defmodule MishkaAutomation.AI.CallTest do
                }
              ] =
                usages(ctx.site.id)
+    end
+
+    test "By model names the job of a call, on a provider whose address is not its kind", ctx do
+      stand_in = AI.stand_in!([{:text, "Hi there"}])
+      %{provider: provider} = AI.provider!(stand_in, ctx.opts)
+      assert provider.slug != provider.kind
+      assert {:ok, _answer} = Call.text(ask(ctx))
+      assert %{parts: [%{calls: 1} = part | _rest]} = Budgets.models(ctx.site.id, ctx.admin)
+      assert "default" in part.jobs
     end
 
     test "a server of the site with no key is called without one, for text and a stream", ctx do

@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
 
   import MishkaAutomation.Test.Spend
 
-  alias MishkaAutomation.{Budget, Spend}
+  alias MishkaAutomation.{Budget, Plugins, Spend}
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Spend.Budgets
   alias MishkaAutomation.Spend.Page, as: SpendPage
@@ -178,20 +178,66 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
       # `provider!/2` gave it the default job; a second one here.
       Generator.generate(Generator.model_job([job: "writing", model_id: model.id] ++ base))
 
-      usage!(ctx.site, provider: provider.slug, model: model.model_id, cost: "3")
+      # A call keeps the provider's kind, never its address (`AI.Call`).
+      assert provider.slug != provider.kind
+      usage!(ctx.site, provider: provider.kind, model: model.model_id, cost: "3")
+      usage!(ctx.site, provider: provider.kind, model: "stand-in-large", cost: "2")
       usage!(ctx.site, provider: "other", model: model.model_id, cost: "1")
 
       {models, sources} = queries(fn -> Budgets.models(ctx.site.id, ctx.admin) end)
       assert length(tables(sources)) == 3
-      assert [%{jobs: ["default", "writing"]}, %{jobs: []} | _rest] = models.parts
+
+      assert [
+               %{jobs: ["default", "writing"], fallback_of: []},
+               %{jobs: [], fallback_of: ["default"]},
+               %{jobs: [], fallback_of: []} | _rest
+             ] = models.parts
 
       every =
         Budgets.models(nil, %MishkaCmsCore.Accounts.User{id: Ecto.UUID.generate(), site_id: nil})
 
-      assert Enum.find(every.parts, &(&1.provider == provider.slug)).jobs == [
+      assert Enum.find(every.parts, &(&1[:model] == model.model_id)).jobs == [
                "default",
                "writing"
              ]
+    end
+
+    test "names a model's job on a provider of every kind, whatever the provider is called",
+         ctx do
+      base = [actor: ctx.admin, tenant: ctx.site.id]
+      kinds = Enum.map(Plugins.all(:model_providers), &Plugins.key/1)
+      jobs = ~w(default fast_cheap writing hardest judge)
+      assert length(kinds) == length(jobs)
+
+      for {kind, job} <- Enum.zip(kinds, jobs) do
+        address =
+          if kind in ~w(local openai_compatible),
+            do: [base_url: "http://localhost:11434/v1", wire: :openai_chat],
+            else: []
+
+        provider =
+          [kind: kind, name: "Desk " <> job]
+          |> Kernel.++(address ++ base)
+          |> Generator.model_provider()
+          |> Generator.generate()
+
+        model =
+          [provider_id: provider.id, model_id: "model-" <> job, added_by_hand?: true]
+          |> Kernel.++(base)
+          |> Generator.model()
+          |> Generator.generate()
+          |> Generator.conformed()
+
+        Generator.generate(Generator.model_job([job: job, model_id: model.id] ++ base))
+        refute provider.slug == provider.kind
+        usage!(ctx.site, provider: provider.kind, model: model.model_id, cost: "1")
+      end
+
+      %{parts: parts} = Budgets.models(ctx.site.id, ctx.admin)
+
+      for {kind, job} <- Enum.zip(kinds, jobs) do
+        assert %{jobs: [^job]} = Enum.find(parts, &(&1.key == {:model, kind, "model-" <> job}))
+      end
     end
 
     test "a model's drawer splits it by project, in three queries", ctx do

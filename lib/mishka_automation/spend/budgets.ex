@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Spend.Budgets do
   @models 8
   @projects 5
   @jobs 500
+  @no_jobs %{jobs: [], fallback_of: []}
   @others [:knowledge, :tool, :agent]
 
   @typedoc "A kind of spend in By model: a model (`{:model, provider, model}`), Knowledge's embeds and reranks, the tools or the coding agents."
@@ -304,9 +305,9 @@ defmodule MishkaAutomation.Spend.Budgets do
   @doc """
   This month of `site_id` (nil: every site) by model: `:spent` (every kind), `:parts`, each
   `%{key:, kind:, provider:, model:, name:, cost:, calls:, unpriced_calls:, share:}` (`share` in
-  percent of the spend), a model's also with `:jobs`, the keys of the jobs of the site that use it
-  now (`MishkaAutomation.ModelJob`), the models that spent most first (at most eight; the rest in one part, `:other`), then
-  what Knowledge spent (its embeds and reranks, never mixed with the models' answers), the tools
+  percent of the spend), a model's also with `:jobs` and `:fallback_of`, the keys of the jobs of the
+  site it does now and of those that fall back to it (`MishkaAutomation.ModelJob`), the models that
+  spent most first (at most eight; the rest in one part, `:other`), then what Knowledge spent (its embeds and reranks, never mixed with the models' answers), the tools
   that cost money and the coding agents. Three queries.
   """
   @spec models(String.t() | nil, map() | nil, DateTime.t()) :: %{
@@ -353,7 +354,7 @@ defmodule MishkaAutomation.Spend.Budgets do
     shown =
       models
       |> Enum.take(@models)
-      |> Enum.map(&Map.put(&1, :jobs, Map.get(jobs, {&1.provider, &1.model}, [])))
+      |> Enum.map(&Map.merge(&1, Map.get(jobs, {&1.provider, &1.model}, @no_jobs)))
 
     other_cost =
       shown
@@ -399,22 +400,34 @@ defmodule MishkaAutomation.Spend.Budgets do
 
     ModelJob
     |> job_reader(site_id, actor)
-    |> Ash.Query.filter(model.model_id in ^names)
+    |> Ash.Query.filter(model.model_id in ^names or fallback.model_id in ^names)
     |> Ash.Query.select([:job])
     |> Ash.Query.calculate(:model_name, :string, Ash.Expr.expr(model.model_id))
-    |> Ash.Query.calculate(:provider_slug, :string, Ash.Expr.expr(model.provider.slug))
+    |> Ash.Query.calculate(:model_kind, :string, Ash.Expr.expr(model.provider.kind))
+    |> Ash.Query.calculate(:fallback_name, :string, Ash.Expr.expr(fallback.model_id))
+    |> Ash.Query.calculate(:fallback_kind, :string, Ash.Expr.expr(fallback.provider.kind))
     |> Ash.Query.sort(job: :asc)
     |> Ash.Query.limit(@jobs)
     |> Ash.read(Spend.as_system(site_id, actor))
     |> case do
       {:ok, rows} ->
-        rows
-        |> Enum.group_by(&{&1.calculations.provider_slug, &1.calculations.model_name}, & &1.job)
-        |> Map.new(fn {pair, jobs} -> {pair, Enum.uniq(jobs)} end)
+        does = by_pair(rows, :model_kind, :model_name)
+        falls = by_pair(rows, :fallback_kind, :fallback_name)
+
+        Map.new(pairs, fn pair ->
+          {pair, %{jobs: Map.get(does, pair, []), fallback_of: Map.get(falls, pair, [])}}
+        end)
 
       {:error, _error} ->
         %{}
     end
+  end
+
+  # A usage row names its provider by the kind (`anthropic`, `openai_compatible`), not by the slug.
+  defp by_pair(rows, kind, name) do
+    rows
+    |> Enum.group_by(&{&1.calculations[kind], &1.calculations[name]}, & &1.job)
+    |> Map.new(fn {pair, jobs} -> {pair, Enum.uniq(jobs)} end)
   end
 
   defp job_reader(query, nil, actor),

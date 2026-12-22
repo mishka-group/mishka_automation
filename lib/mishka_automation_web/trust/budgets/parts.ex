@@ -896,6 +896,10 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp part_note(%{kind: :agent}), do: gettext("Coding agents on the server")
   defp part_note(%{kind: :other}), do: gettext("The models with less spend")
   defp part_note(%{jobs: [_job | _more] = jobs}), do: job_names(jobs)
+
+  defp part_note(%{fallback_of: [_job | _more] = jobs}),
+    do: gettext("The fallback of {$jobs}", jobs: job_names(jobs))
+
   defp part_note(_model), do: gettext("No job uses it now")
 
   # The jobs in the order Settings lists them, by their names; one whose plugin is gone, by its key.
