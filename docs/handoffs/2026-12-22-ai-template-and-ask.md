@@ -43,5 +43,5 @@ is not right. The template's real run: two calls, about $0.001 at list price.
 
 ## Left
 
-- The illustrated guide, the check in Chrome with the real blog, and
-  the stage's close (#269 stays open).
+- The illustrated guide and the stage's close (#269 stays open). The template was checked in Chrome
+  with the real blog and a real model; what that found is fixed.
