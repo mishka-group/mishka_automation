@@ -37,6 +37,10 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
   agent key over the hub, a Lua script they test outside a run (a Test run in the Builder, read
   with no run, below).
 
+  The step's own try (its step run, scope, visit, attempt and who started the run) goes in the
+  reader's `call`, so what a search embeds is kept as that try's
+  (`MishkaAutomation.Knowledge.Reader.who/1`).
+
   Making one reads the run with its workflow and version (a sandbox run's draft), the memories the
   person may read, and those of them the run's project reaches: a few queries for each job.
 
@@ -56,6 +60,7 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
   alias MishkaAutomation.{KnowledgeMemory, Run, Workflow}
 
   @table __MODULE__
+  @call [:step_run_id, :scope, :visit, :attempt, :started_by_kind]
   @event [:mishka_cms, :automation_knowledge, :run_reader]
 
   @typedoc "What a step reads and writes as."
@@ -100,7 +105,8 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
              workflow_id: workflow.id,
              step_id: context[:step_id],
              caller: caller,
-             personal: false
+             personal: false,
+             call: Map.take(context, @call)
            ) do
       told(site_id, nil, false)
 
@@ -121,7 +127,14 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
     owner = Actor.lender(run_id, actor_id)
 
     with {:ok, made} <- kept_or_made(owner, run_id, actor, context[:site_id]) do
-      {:ok, %{made | reader: %{made.reader | step_id: context[:step_id], caller: caller}}}
+      reader = %{
+        made.reader
+        | step_id: context[:step_id],
+          caller: caller,
+          call: Map.take(context, @call)
+      }
+
+      {:ok, %{made | reader: reader}}
     end
   end
 

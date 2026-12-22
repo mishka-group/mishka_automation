@@ -107,7 +107,7 @@ defmodule MishkaAutomation.Knowledge.RerankTest do
     assert_received {_event, ^ref, %{count: 1}, %{what: :order}}
 
     KnowledgeStubReranker.script([:nonsense])
-    assert {[0, 1], :failed} = Reranker.order(picked, "q", ["a", "b"], ctx.site.id)
+    assert {[0, 1], {:failed, _why}} = Reranker.order(picked, "q", ["a", "b"], ctx.site.id)
   end
 
   test "a person with the settings area picks and turns off the site's reranker", ctx do

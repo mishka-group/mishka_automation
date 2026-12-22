@@ -311,7 +311,9 @@ defmodule MishkaAutomation.Test.Knowledge do
   (`MishkaAutomation.Knowledge.Embedding.wake/1`) and runs every waiting `:embed` job of the
   test now, with the next batches they queue; a job that raises fails the test. `opts` go to
   `Oban.drain_queue/2` (`with_scheduled: true` runs a job a "slow down" snoozed, or a `:purge`
-  queued for later). Answers the jobs' counts (`Oban.drain_queue/2`).
+  queued for later). A batch that a budget holds (`space.batch_held`) queues itself again a
+  minute later, so run it with `with_scheduled: true, with_recursion: false` while it is still
+  held: with recursion such a drain never ends. Answers the jobs' counts (`Oban.drain_queue/2`).
   """
   @spec embed!(map(), keyword()) :: map()
   def embed!(site, opts \\ []) do

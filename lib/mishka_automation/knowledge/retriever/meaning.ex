@@ -11,8 +11,10 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   `mode: :words`.
 
   The question is embedded with `purpose: :query` once a space and text on this node
-  (`MishkaAutomation.Knowledge.Spaces.question/3`); an embedder that fails at search time leaves
-  this arm out of the answer, and search goes on with its words.
+  (`MishkaAutomation.Knowledge.Spaces.question/3`). Search asks for it before its arms run
+  (`vector/3`) and hands it on as the option `:vector`, so no query's transaction waits for a
+  provider; an embedder that fails, or that a budget holds, leaves this arm out of the answer,
+  and search goes on with its words and says why.
 
   Two queries, as the words arm. The first ranks the vectors of the live space as narrow rows,
   filtered by the reader's filter (`base`'s, moved onto each vector's piece: its memories, its
@@ -52,6 +54,8 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
     label: "Meaning",
     summary: "Finds the pieces closest in meaning to the question, through the site's embedder."
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   require Ash.Query
 
   @exact_up_to 20_000
@@ -70,7 +74,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
 
   def retrieve(base, question, %{limit: limit, reader: reader} = options) do
     with %{} = space <- options[:space] || Spaces.live(reader.site_id),
-         {:ok, vector} <- vector(space, question.text),
+         {:ok, vector} <- options[:vector] || vector(space, question.text, Reader.who(reader)),
          {:ok, ranked} <- found(base, space, vector, reader, limit, options[:widest] || :site) do
       background = background(vector, Spaces.centre(space))
       floor = SiteLimits.knowledge_meaning_floor(reader.site_id)
@@ -225,16 +229,21 @@ defmodule MishkaAutomation.Knowledge.Retriever.Meaning do
   @doc """
   The vector of the question `text` in `space`, embedded with `purpose: :query` once a space and
   text on this node (`MishkaAutomation.Knowledge.Spaces.question/3`), so a memory system a plugin
-  added is handed the same one the meaning arm ranks with.
+  added is handed the same one the meaning arm ranks with; or `{:error, sentence}`, why there is
+  none: a budget held the call, or the provider did not answer it. `who` is who and what it is
+  for (`MishkaAutomation.Knowledge.Reader.who/1`), for its usage row.
   """
-  @spec vector(map(), String.t()) :: {:ok, [float()]} | {:error, :not_embedded}
-  def vector(space, text) do
+  @spec vector(map(), String.t(), map()) :: {:ok, [float()]} | {:error, String.t()}
+  def vector(space, text, who \\ %{}) do
     Spaces.question(space, text, fn ->
       with {:ok, embedder} <- Embedder.fetch(space.embedder),
-           {:ok, %{vectors: [vector]}} <- Embedder.embed(embedder, [text], :query, space) do
+           {:ok, %{vectors: [vector]}} <-
+             Embedder.embed(embedder, [text], :query, space, nil, who) do
         {:ok, vector}
       else
-        _failed -> {:error, :not_embedded}
+        :error -> {:error, gettext("Its embedder is not installed now.")}
+        {:snooze, _seconds} -> {:error, gettext("The provider asked to slow down.")}
+        {_held_or_failed, sentence} -> {:error, sentence}
       end
     end)
   end

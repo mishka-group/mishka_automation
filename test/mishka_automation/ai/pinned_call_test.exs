@@ -209,15 +209,15 @@ defmodule MishkaAutomation.AI.PinnedCallTest do
 
     # Only Cohere's own host offers rerank models, so the call is made as the reranker makes it.
     {:ok, found} = OnProvider.find(ctx.site.id, provider.slug, "small", :embeds)
-    question = [query: "refunds", documents: ["a"], max_retries: 0]
+    call = [kind: :rerank, job: "knowledge.rerank", texts: ["refunds", "a"], could_not: & &1]
 
-    assert {:ok, %{results: [%{index: 0}]}} =
-             OnProvider.call(
-               ctx.site.id,
-               found,
-               [could_not: & &1],
-               &ReqLLM.rerank("cohere:rerank-v3.5", question ++ &1)
-             )
+    assert {:ok, %{results: [%{index: 0}]}, _used} =
+             OnProvider.call(ctx.site.id, found, call, fn [query | documents], options ->
+               ReqLLM.rerank(
+                 "cohere:rerank-v3.5",
+                 [query: query, documents: documents, max_retries: 0] ++ options
+               )
+             end)
 
     assert_received {:asked, _path, ^host}
     assert resolved() == ["models.example"]

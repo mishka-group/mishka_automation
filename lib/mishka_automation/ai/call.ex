@@ -301,7 +301,7 @@ defmodule MishkaAutomation.AI.Call do
           {result, measured(result), Map.merge(start, outcome(result))}
         end)
 
-      after_call(result, request)
+      read(result, request)
     end
   end
 
@@ -370,7 +370,7 @@ defmodule MishkaAutomation.AI.Call do
   ## The plugins
 
   defp before_call(kind, request, chosen) do
-    case hooked(kind, request, chosen, chosen.fallback) do
+    case checked(kind, request, chosen, chosen.fallback) do
       {:ok, changed, data} -> changed |> again(request, chosen) |> placed(data)
       error -> error
     end
@@ -379,10 +379,23 @@ defmodule MishkaAutomation.AI.Call do
   # A fallback, and each new try, passes the plugins as a call of its own, with no fallback to move
   # to, and stays on its model.
   defp before_next(kind, request, chosen) do
-    with {:ok, changed, _data} <- hooked(kind, request, chosen, nil), do: {:ok, changed, chosen}
+    with {:ok, changed, _data} <- checked(kind, request, chosen, nil), do: {:ok, changed, chosen}
   end
 
-  defp hooked(kind, request, chosen, fallback) do
+  @doc """
+  Runs the plugins of `before_event/0` on a call of `kind`, before it is sent: the one path every
+  call to a model provider passes, Knowledge's embeds and reranks among them
+  (`MishkaAutomation.AI.OnProvider`). `chosen` holds the `provider`, the `model` and the `effort`;
+  `fallback` is the model the call may move to, or nil.
+
+  Answers the request as the plugins left it with what they said, or why the call is not sent:
+  `{:held, hold}` for a step of a run that can wait for room, else `{:error, sentence}`. The
+  budget gate's hold is this process's until its usage row is kept or
+  `MishkaAutomation.Spend.InFlight.release/0`.
+  """
+  @spec checked(atom(), Request.t(), map(), struct() | nil) ::
+          {:ok, Request.t(), map()} | {:held, hold()} | {:error, String.t()}
+  def checked(kind, request, chosen, fallback) do
     data = %{
       kind: kind,
       request: request,
@@ -460,12 +473,16 @@ defmodule MishkaAutomation.AI.Call do
 
   defp moved(chosen, _request, _data), do: chosen
 
-  defp after_call({:ok, answer} = result, request) do
+  @doc """
+  Hands the answer of a call that answered to the plugins of `after_event/0`; answers `result`.
+  """
+  @spec read(result(), Request.t()) :: result()
+  def read({:ok, answer} = result, request) do
     Hook.call(@after_call, %{request: request, answer: answer, site_id: request.site_id})
     result
   end
 
-  defp after_call(result, _request), do: result
+  def read(result, _request), do: result
 
   ## One model with its tries, then its fallback
 

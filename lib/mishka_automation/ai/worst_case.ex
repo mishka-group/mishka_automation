@@ -19,6 +19,9 @@ defmodule MishkaAutomation.AI.WorstCase do
       refuses (`server_fallback`, `c:MishkaAutomation.AI.Provider.server_fallback/1`): both
       attempts of such a call are billed.
 
+  An embed or a rerank (`MishkaAutomation.AI.OnProvider`, `kind` `:embed` or `:rerank`) is its
+  texts at the model's input price and nothing else.
+
   The prices are the model row's, else `llm_db`'s for the model the call sends
   (`MishkaAutomation.Spend.listing/1`, as the call's own cost reads them). A model with no price
   anywhere counts as zero, as its usage row does.
@@ -33,6 +36,13 @@ defmodule MishkaAutomation.AI.WorstCase do
   `request`, `provider`, `model`, `effort` and `server_fallback`.
   """
   @spec of(map()) :: Decimal.t()
+  def of(%{kind: kind, request: request, model: model}) when kind in [:embed, :rerank] do
+    request.messages
+    |> Enum.sum_by(&byte_size(&1.content))
+    |> Gate.tokens()
+    |> Gate.worst(0, %{input: model.price_in, output: nil, cache_write: nil})
+  end
+
   def of(%{request: request, provider: provider, model: model} = data) do
     %{cost: cost, limits: limits} = provider |> spec(model) |> Spend.listing()
 

@@ -139,7 +139,9 @@ defmodule MishkaAutomation.AI.Step do
   defp actor_id(%{id: id}), do: id
   defp actor_id(_actor), do: nil
 
-  defp project_id(site_id, workflow_id) when is_binary(site_id) and is_binary(workflow_id) do
+  @doc "The project of the workflow `workflow_id` of `site_id`, whose budget its calls count against: one read, none without a workflow."
+  @spec project_id(String.t() | nil, String.t() | nil) :: String.t() | nil
+  def project_id(site_id, workflow_id) when is_binary(site_id) and is_binary(workflow_id) do
     MishkaAutomation.Workflow
     |> Ash.Query.filter(id == ^workflow_id)
     |> Ash.Query.select([:project_id])
@@ -150,7 +152,7 @@ defmodule MishkaAutomation.AI.Step do
     end
   end
 
-  defp project_id(_site_id, _workflow_id), do: nil
+  def project_id(_site_id, _workflow_id), do: nil
 
   @doc """
   In a sandbox run that did not pick "Run it for real", the step's written-down answer: the

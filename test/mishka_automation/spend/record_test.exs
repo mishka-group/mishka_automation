@@ -23,6 +23,11 @@ defmodule MishkaAutomation.Spend.RecordTest do
   defp lines(site), do: Ash.read!(UsageDay, tenant: site.id, authorize?: false)
   defp rows(site), do: Ash.read!(Usage, tenant: site.id, authorize?: false)
 
+  test "digest/1 answers one for the same parts, another for the same letters cut elsewhere" do
+    assert Spend.digest(["a", "b"]) == Spend.digest(["a", "b"])
+    refute Spend.digest(["a", "b"]) in [Spend.digest(["ab"]), Spend.digest(["b", "a"])]
+  end
+
   describe "record/1" do
     test "a call written twice by one key counts once, and its day line is right", ctx do
       call = [

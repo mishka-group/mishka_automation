@@ -120,6 +120,6 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlmTest do
       settings: context(ctx.site).settings
     }
 
-    assert {[0, 1], :failed} = Reranker.order(picked, "q", ["a", "b"], ctx.site.id)
+    assert {[0, 1], {:failed, _why}} = Reranker.order(picked, "q", ["a", "b"], ctx.site.id)
   end
 end

@@ -184,7 +184,15 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
       {{:ok, _answer}, sources} =
         queries(fn -> Embedder.embed(ReqLlm, ["refunds"], :document, space, model) end)
 
-      assert sources == ["mishka_automation_connections"]
+      # Its provider is not read again: the gate's one read with no budget, the key it opens, its
+      # usage row with its day's line, and the budgets its cost may have brought to their cap.
+      assert Enum.reject(sources, &is_nil/1) == [
+               "mishka_automation_budgets",
+               "mishka_automation_connections",
+               "mishka_automation_usages",
+               "mishka_automation_usage_days",
+               "mishka_automation_budgets"
+             ]
     end
 
     test "tries the provider's keys in order: a refused one and one over its limit pass to the next",
@@ -265,7 +273,8 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
       end)
 
       space = space(ctx.site, "gemini-embedding-001", %{"provider" => "google"})
-      assert {:ok, %{tokens: 0, cost: nil}} = embed(space, ["how long"], :query)
+      assert {:ok, %{tokens: 3, cost: cost}} = embed(space, ["how long"], :query)
+      assert cost > 0
       assert_received {:asked, path, body}
       assert path =~ "gemini-embedding-001"
       assert inspect(body) =~ "RETRIEVAL_QUERY"

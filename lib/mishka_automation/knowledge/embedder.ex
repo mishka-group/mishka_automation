@@ -45,16 +45,24 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
   `embed/3` is handed the texts, `%{model:, purpose:, dimensions:}` (`purpose` is `:document`
   for a piece and `:query` for a question, since several providers embed the two differently)
-  and the context, `%{site_id:, settings:, found:}`, and answers one of:
+  and the context, `%{site_id:, settings:, found:, who:}`, and answers one of:
 
     * `{:ok, %{vectors: [[float]], tokens: integer, cost: number | nil}}`, a vector per text in
       their order;
     * `{:snooze, seconds}`, the provider asked to slow down: the batch runs again later, and
       nothing is kept twice;
+    * `{:held, sentence}`, a budget, a provider's cap or a plugin stopped the call before it was
+      sent: the batch waits, and a search goes on by its words;
     * `{:error, sentence}`, a sentence a person reads under the space.
 
   It calls its service and nothing else: no row, no cache, no retry (the embed job retries).
-  `embed/5` here is how Knowledge calls it, inside the span below, and checks the answer: a
+
+  **What a call costs** is counted by `MishkaAutomation.AI.OnProvider.call/4`: an embedder that
+  calls one of the site's model providers through it, handing on the context's `who`, passes the
+  budget gate and keeps its usage row as the core's does. One that asks a service of its own is
+  not stopped by a budget and keeps no usage row; the `cost` it answers shows on its space.
+
+  `embed/6` here is how Knowledge calls it, inside the span below, and checks the answer: a
   vector count or size that does not match, or a number that is not one, is refused and told on
   `[:mishka_cms, :automation_knowledge, :plugin, :dropped]`. The test kit is
   `MishkaAutomation.Test.KnowledgeEmbedderCase`; `MishkaAutomation.Test.Knowledge.stub_embedder/2`
@@ -64,7 +72,7 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
   Span `[:mishka_cms, :automation_knowledge, :embed]`: start metadata `site_id`, `embedder`,
   `model`, `purpose`, `count`; stop measurements `count`, `tokens` and `cost` (0 when unknown),
-  metadata `outcome` (`:ok`, `:snoozed`, `:failed`). Never a text.
+  metadata `outcome` (`:ok`, `:snoozed`, `:held`, `:failed`). Never a text.
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -89,7 +97,8 @@ defmodule MishkaAutomation.Knowledge.Embedder do
   @type context :: %{
           required(:site_id) => String.t() | nil,
           required(:settings) => map(),
-          optional(:found) => term()
+          optional(:found) => term(),
+          optional(:who) => map()
         }
 
   @typedoc "A model provider of the site an embedder or a reranker works through (`offers/1`)."
@@ -106,6 +115,7 @@ defmodule MishkaAutomation.Knowledge.Embedder do
   @type answer ::
           {:ok, %{vectors: [[float()]], tokens: non_neg_integer(), cost: number() | nil}}
           | {:snooze, pos_integer()}
+          | {:held, String.t()}
           | {:error, String.t()}
 
   guardedstruct do
@@ -189,10 +199,12 @@ defmodule MishkaAutomation.Knowledge.Embedder do
   @doc """
   Embeds `texts` with `embedder` (see the moduledoc), inside the span, and checks the answer.
   `space` names the model, the settings, the site and the size the vectors must have; `model` is
-  the space's model when the caller found it already (`model/3`).
+  the space's model when the caller found it already (`model/3`), and `who` who and what the call
+  is for (`t:MishkaAutomation.AI.OnProvider.who/0`), for its usage row and its budgets.
   """
-  @spec embed(module(), [String.t()], :document | :query, map(), model() | nil) :: answer()
-  def embed(embedder, texts, purpose, space, model \\ nil) do
+  @spec embed(module(), [String.t()], :document | :query, map(), model() | nil, map()) ::
+          answer()
+  def embed(embedder, texts, purpose, space, model \\ nil, who \\ %{}) do
     count = length(texts)
 
     start = %{
@@ -205,7 +217,13 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
     :telemetry.span(@span, start, fn ->
       ask = %{model: space.model, purpose: purpose, dimensions: space.dimensions}
-      context = %{site_id: space.site_id, settings: space.settings, found: model && model[:found]}
+
+      context = %{
+        site_id: space.site_id,
+        settings: space.settings,
+        found: model && model[:found],
+        who: who
+      }
 
       embedder.embed(texts, ask, context)
       |> checked(embedder, count, space.dimensions)
@@ -236,8 +254,9 @@ defmodule MishkaAutomation.Knowledge.Embedder do
        when is_integer(seconds) and seconds > 0,
        do: {:snooze, seconds}
 
-  defp checked({:error, sentence}, _embedder, _count, _dimensions) when is_binary(sentence),
-    do: {:error, sentence}
+  defp checked({why, sentence}, _embedder, _count, _dimensions)
+       when why in [:held, :error] and is_binary(sentence),
+       do: {why, sentence}
 
   defp checked(_other, embedder, _count, _dimensions) do
     Parser.dropped(embedder, :answer)
@@ -263,6 +282,9 @@ defmodule MishkaAutomation.Knowledge.Embedder do
 
   defp told({:snooze, _seconds} = answer, start),
     do: {answer, %{count: start.count, tokens: 0, cost: 0}, Map.put(start, :outcome, :snoozed)}
+
+  defp told({:held, _sentence} = answer, start),
+    do: {answer, %{count: start.count, tokens: 0, cost: 0}, Map.put(start, :outcome, :held)}
 
   defp told(answer, start),
     do: {answer, %{count: start.count, tokens: 0, cost: 0}, Map.put(start, :outcome, :failed)}

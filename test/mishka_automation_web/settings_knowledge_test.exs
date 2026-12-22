@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, on_provider!: 2]
 
   alias MishkaAutomation.Knowledge.{Reranker, Spaces}
+  alias MishkaAutomation.KnowledgeSpace
   alias MishkaCmsCore.Test.Factory
 
   @path "/admin/dashboard/automation/settings?section=knowledge"
@@ -121,6 +122,41 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
 
       assert Spaces.live(ctx.site.id) == nil
       assert text(view, "[data-testid=settings-knowledge-state]") == ["Off: search by words"]
+      Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, topic)
+    end
+  end
+
+  test "a batch with no room says it waits and keeps what is embedded, until there is room",
+       ctx do
+    MishkaAutomation.Test.Knowledge.stub_embedder(ctx.site, [["refund"]])
+    why = "Held: the site's budget of the month is spent."
+
+    space =
+      Ash.get!(KnowledgeSpace, Spaces.live(ctx.site.id).id,
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+
+    for conn <- [ctx.master_conn, ctx.keeper_conn] do
+      Ash.Seed.update!(space, %{batch_held: why})
+      Spaces.forget(ctx.site.id)
+      view = open(conn)
+
+      assert text(view, "[data-testid=settings-knowledge-waits]") == [
+               "Embedding waits, and keeps what it has done: #{why} It looks again every minute and goes on by itself once there is room."
+             ]
+
+      refute has_element?(view, "[data-testid=settings-knowledge-failure]")
+
+      # The next batch that is let go clears it, and the open page follows.
+      note!(ctx, title: "Refunds", text: "A refund takes fourteen days.")
+      index!(ctx.site)
+      topic = "automation:knowledge_space:#{ctx.site.id}:changed"
+      Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+      embed!(ctx.site)
+      assert_receive %Phoenix.Socket.Broadcast{topic: ^topic}
+      settled(view)
+      refute has_element?(view, "[data-testid=settings-knowledge-waits]")
       Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, topic)
     end
   end

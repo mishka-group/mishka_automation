@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Events do
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
   | `ask/0` | `"automation:ask"` | `MishkaAutomation.Ask`: the module that answers `MishkaAutomation.ask/1` |
-  | `ai_before_call/0` | `"automation:ai:before_call"` | the model call: a plugin stops or changes a call before it is sent |
+  | `ai_before_call/0` | `"automation:ai:before_call"` | the model call, Knowledge's embeds and reranks too: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period |

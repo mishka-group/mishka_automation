@@ -111,9 +111,9 @@ one. No event carries a query, a text, a title or a person's name.
 |---|---|---|
 | `:index` | span | one item: `site_id`, `source`, `memory_id`, pieces written, pieces kept by hash, `outcome` |
 | `:capture` | span | one capture or one run of a source: `source`, kept, held back, over the cap |
-| `:embed` | span | one batch: `embedder`, `model`, `count`, `tokens`, `cost`, `outcome` (`:ok`, `:snoozed`, `:failed`) |
+| `:embed` | span | one batch: `embedder`, `model`, `count`, `tokens`, `cost`, `outcome` (`:ok`, `:snoozed`, `:held`, `:failed`) |
 | `:search` | span | `site_id`, `caller` (`:page`, `:step`, `:hub`, `:lua`), `mode` (`:words`, `:hybrid`), arms run, hits, the hits a `"knowledge:search:after"` plugin or the verify step dropped |
-| `:rerank` | span | `reranker`, `count` |
+| `:rerank` | span | `reranker`, `count`, `outcome` (`:ok`, `:held`, `:failed`) |
 | `:eval` | span | one run of a suite: cases, passing, `recall`, `mrr` |
 | `[:item, :stale]`, `[:item, :failed]`, `[:item, :gone]` | moment | a record changed, an index failed, a record left its source |
 | `[:hit, :refused]` | moment | a piece passed the filter and its source's policy refused the reader: a reach tag is out of date |
@@ -301,7 +301,7 @@ end
 
 `purpose` is `:document` or `:query`, since several providers embed the two differently.
 
-As built (#236). `MishkaAutomation.Knowledge.Embedder` is the contract; `embed/4` there calls an
+As built (#236). `MishkaAutomation.Knowledge.Embedder` is the contract; `embed/6` there calls an
 embedder inside the span `[:mishka_cms, :automation_knowledge, :embed]` and checks its answer (a
 vector per text, one size, the space's size), so a broken plugin is a sentence under the space and
 a `[:plugin, :dropped]` moment, never a bad row. An embedder's `models/1` and `model/2` are handed
@@ -333,10 +333,38 @@ The built-in `req_llm` (`MishkaAutomation.Knowledge.Embedder.ReqLlm`) works on o
   provider, and unknown otherwise.
 - **In use.** A provider or a model that a live or building space, or the site's reranker, works
   with is not removed, and the refusal names it (`Validations.KnowledgeUnused`).
-- **Not yet** (#294): these calls keep no usage row and pass no budget gate, hold or monthly cap;
-  a space's own `tokens` and `cost` are what an embed cost.
+- **What it costs** (#294) is counted as a chat call's is, next.
 
 Google gets the purpose as its `task_type`.
+
+**What it costs** (#294). An embed batch, a question's embed and a rerank go through the one door of
+a model call (`AI.OnProvider.call/4` on `AI.Call.checked/4`): the `"automation:ai:before_call"`
+plugins, the budget gate with its holds, the provider's monthly cap, one usage row and
+`"automation:ai:after_call"`.
+
+| | A batch | A question | A rerank |
+|---|---|---|---|
+| Usage row's `job` (kind `:knowledge`) | `knowledge.embed` | `knowledge.query` | `knowledge.rerank` |
+| Counts against | the site: a space is the whole site's, so it has no project | the site, and the person who searched; a run's also its workflow and project | as a question |
+| No room, a cap reached, or a plugin stops it | the job waits | the search answers by its words | the hits keep their fused order |
+
+- **A batch waits and never pays twice.** The gate is asked once a batch, not once a piece (12
+  pieces: one check, `knowledge/spend_test.exs`). When it is held, the space keeps the sentence
+  (`batch_held`, shown in Settings, Knowledge), every vector written so far stays, and the job
+  looks again a minute later. Its usage row's key is the space and the ids of its pieces, so a
+  batch that crashed after it was paid, and runs again, counts once.
+- **A search never waits.** With no room, or with the provider down or slow (10 seconds at most), it
+  answers by words, or in its first order, and its result's `said` says why: under Find by
+  meaning, in the search step's output, in Lua's `found.said` and to an agent through the hub. A
+  question embedded before is on the node and costs nothing.
+- **An eval suite** never grades a search that had to do with less: its run fails with the
+  sentence, and the space it would have let go live waits for the next one.
+- **A price nobody knows** counts zero and reads "no price", as a chat call's does. The tokens are
+  the provider's own count, or an estimate when it counts none (Google, Cohere).
+- **Spend and usage.** The month by kind, By model and the Overview's Fuel show Knowledge on its own
+  line; a provider's tile counts it, since its cap does.
+- **An embedder or a reranker of an extension** pays for itself unless it calls
+  `AI.OnProvider.call/4`, which gives it all of this.
 
 **Spaces.** A space (`MishkaAutomation.KnowledgeSpace`) is one model with its settings on one
 site. A site's first space is live at once and fills while search uses what is embedded ("99.6%
@@ -346,7 +374,9 @@ for embeddings" names the site's model and cannot be changed; "a smaller one" fo
 waits for per-memory spaces (TODO.md).
 
 **The embed job** (`MishkaAutomation.Knowledge.Embedding`, queue `knowledge_embed`, limit 3) runs
-in the space's locked row: the next batch (64, or less when the model takes fewer) of the site's
+one at a time for a space: it takes the space's turn (a lock of the node set, gone with its process),
+then asks for the vectors with no transaction open, then writes in the space's locked row the pieces
+that are still there. A batch is the next (64, or less when the model takes fewer) of the site's
 pieces with no vector in the space, by id, from five minutes before its cursor so a late index
 commit is caught; it embeds `title > heading path` and the text, inserts the vectors in one
 statement and keeps `embedded`, `tokens`, `cost` and the cursor on the space. A full batch queues
@@ -491,7 +521,7 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    built (#243): off by default; `Reranker.pick/3` keeps the plugin and its model in the site's
    settings (`automation.knowledge.reranker`), read from memory with no query. Only the best 30
    verified hits the reader may read are handed over, the limit is taken after, and a failed or
-   malformed answer keeps the fused order (`:rerank` span, `outcome: :failed`). Built in:
+   malformed answer keeps the fused order (`:rerank` span, `outcome: :failed`, and the result's `said`). Built in:
    `Reranker.ReqLlm` through `ReqLLM.rerank/2` on a model provider of the site at Cohere's address
    (`https://api.cohere.ai/compatibility/v1`), called as an embed is (#271). An eval run
    with a reranker keeps the same numbers without it (`EvalRun.unranked`) and the run drawer
@@ -502,7 +532,8 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
 
 With no embedder the same door runs the `words` arm alone and says `mode: "words"`; nothing else
 changes for a caller. A search costs five queries and, in hybrid mode, one embedding of the
-question, kept in a small per-node cache by space and text. As built (#236): the `meaning` arm is
+question (asked for before the arms' transaction, and kept in a small per-node cache by space and
+text; the first ask adds twelve queries: its provider, the gate, the key and the usage row). As built (#236): the `meaning` arm is
 two more queries (seven in all on a page): the vectors of the live space ranked by cosine distance
 as narrow rows, filtered by the reader's filter moved onto each vector's piece and naming the site
 so one partition is read, then those pieces read by id through the same filter as the reader; the

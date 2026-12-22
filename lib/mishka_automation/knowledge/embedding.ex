@@ -12,8 +12,11 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
   ## One batch
 
-  The trigger locks the space's row for the job's transaction, so two jobs of one space take
-  turns and a piece is embedded once. A batch is the next pieces, by id, after the space's
+  Jobs of one space take turns (a `:global` lock the job holds until it ends, however it ends), so
+  a piece is embedded once. The batch is read and its embedder asked before the job's transaction
+  begins: no row is locked while a provider answers, and what the call cost is kept, and its hold
+  seen by every other call, whatever becomes of the write. Then the trigger locks the space's
+  row and the vectors go in. A batch is the next pieces, by id, after the space's
   `cursor` that have no vector in it, at most `batch` (64 unless the app env names another, and
   never more than the model takes in one call). A piece inserted by an index job that committed
   after a batch read on past its id is found again: the batch reads from five minutes before its
@@ -21,17 +24,30 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   the site's spaces once it commits (`wake/1`). The text embedded is the piece's title and
   heading path above its own text, as the words arm weighs them.
 
-  Its queries: the pieces of the batch, one insert of their vectors, two counts and the space's
+  Its queries: the pieces of the batch, the ones still there once their vectors came back (a note
+  edited meanwhile replaced its own), one insert of their vectors, two counts and the space's
   update (tokens, cost, cursor, and its size from the first answer when the model did not say).
   The counts are the space's `pieces` (the site's pieces now) and `embedded` (its vectors now),
   taken after the batch's vectors went in, so a piece replaced or removed since the last batch
   (its vectors go with it) leaves both, and `embedded` is never more than `pieces`. A batch with
   nothing to embed still counts, which is how an index job that only removed pieces brings the
-  counts back (it wakes the spaces too). When the embedder counted no tokens (Google's Gemini API answers none for embeddings),
+  counts back (it wakes the spaces too). A call to a model provider adds the budget gate's
+  queries and its usage row's (`MishkaAutomation.AI.OnProvider`), once a batch. When an embedder counted no tokens,
   the batch's tokens are its pieces' own count, the one a start's estimate sums (`estimate/4`),
   and its cost those tokens at the model's price. A batch that found pieces queues the next job once it commits (`AshOban.run_trigger/3`),
   so sites take turns on the queue and one large import never starves the others; an hourly sweep
   (`scheduler_cron`) repairs a missed wake.
+
+  ## A budget with no room
+
+  A batch is background work, so one that a budget, a provider's monthly cap or a plugin stops
+  (`{:held, sentence}`) waits: nothing was sent, the vectors kept so far stay, `batch_held` says
+  why on the space, for Settings to show, and the space's job looks again a minute later, for as
+  long as it takes. The next batch that goes clears it.
+
+  A batch's usage row is kept once by the space and its pieces (`embed:<space>:<digest>`), so a
+  batch that runs again after a failed write or a crash counts once, and pieces that have their
+  vector are never sent again.
 
   ## Back-pressure
 
@@ -79,13 +95,14 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{Events, KnowledgePiece, KnowledgeSpace, KnowledgeVector}
+  alias MishkaAutomation.{Events, KnowledgePiece, KnowledgeSpace, KnowledgeVector, Spend}
   alias MishkaAutomation.Knowledge.{Embedder, Eval, Spaces}
   alias MishkaInstaller.Event.Hook
 
   @swapped [:mishka_cms, :automation_knowledge, :space, :swapped]
   @held [:mishka_cms, :automation_knowledge, :space, :held]
   @window_ms 5 * 60 * 1000
+  @look_again 60
 
   @doc "Where a plugin registers to keep a whole space from going live (see the moduledoc)."
   @spec before_swap_event() :: String.t()
@@ -122,28 +139,54 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   @impl true
   def change(changeset, _opts, _context) do
     changeset
-    |> Ash.Changeset.before_action(&batch/1)
-    |> Ash.Changeset.after_transaction(fn
-      changeset, {:ok, space} ->
+    |> Ash.Changeset.before_transaction(&batch/1)
+    |> Ash.Changeset.before_action(&written/1)
+    |> Ash.Changeset.after_transaction(fn changeset, result ->
+      done(changeset.data)
+
+      with {:ok, space} <- result do
         next(space, changeset.context[:knowledge_embed])
         {:ok, space}
-
-      _changeset, error ->
-        error
+      end
     end)
   end
 
-  defp batch(%{data: space} = changeset) do
-    with {:ok, embedder} <- installed(space),
-         {:ok, model} <- model(embedder, space) do
-      size = min(settings().batch, model.max_batch)
+  # The jobs of one space take turns, on every node: the lock goes with the job when it is ended.
+  defp turn(space), do: :global.set_lock({{__MODULE__, space.id}, self()}, nodes())
+  defp done(space), do: :global.del_lock({{__MODULE__, space.id}, self()}, nodes())
+  defp nodes, do: [node() | Node.list()]
 
-      space
-      |> waiting(size)
-      |> embedded(embedder, model, space)
-      |> written(changeset, size, model)
+  # The batch and its vectors, before the transaction: no row is locked while the embedder answers.
+  defp batch(%{data: space} = changeset) do
+    turn(space)
+
+    with {:ok, embedder} <- installed(space),
+         {:ok, model} <- model(embedder, space),
+         size = min(settings().batch, model.max_batch),
+         pieces = waiting(space, size),
+         {:ok, answer} <- embedded(pieces, embedder, model, space) do
+      Ash.Changeset.put_context(changeset, :knowledge_batch, %{
+        pieces: pieces,
+        answer: answer,
+        model: model,
+        full?: length(pieces) == size
+      })
     else
-      {:error, sentence} -> failed(changeset, sentence)
+      {:held, sentence} ->
+        Ash.Changeset.put_context(changeset, :knowledge_batch, %{held: sentence})
+
+      {:snooze, seconds} ->
+        Ash.Changeset.add_error(
+          changeset,
+          AshOban.Errors.SnoozeJob.exception(snooze_for: seconds)
+        )
+
+      {:error, sentence} ->
+        Logger.warning(
+          "[Knowledge] A batch of space #{space.id} (#{space.model}, site #{space.site_id}) was not embedded: #{sentence}"
+        )
+
+        failed(changeset, sentence)
     end
   end
 
@@ -184,16 +227,14 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   # The smallest time-ordered id of `ms`: its 48 bits of time and nothing else.
   defp since(ms), do: Ecto.UUID.load!(<<ms::48, 0::80>>)
 
-  defp embedded([], _embedder, _model, _space), do: {:ok, [], nil}
+  defp embedded([], _embedder, _model, _space), do: {:ok, nil}
 
   defp embedded(pieces, embedder, model, space) do
     texts = Enum.map(pieces, &text(&1, model.max_tokens))
+    key = Enum.join(["embed", space.id, pieces |> Enum.map(& &1.id) |> Spend.digest()], ":")
+    who = %{key: key, started_by_kind: :event}
 
-    case Embedder.embed(embedder, texts, :document, space, model) do
-      {:ok, answer} -> {:ok, pieces, answer}
-      {:snooze, seconds} -> {:snooze, seconds}
-      {:error, sentence} -> {:error, sentence}
-    end
+    Embedder.embed(embedder, texts, :document, space, model, who)
   end
 
   @doc """
@@ -211,20 +252,30 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     |> String.slice(0, max_tokens * 3)
   end
 
-  defp written({:ok, [], nil}, %{data: space} = changeset, _size, _model) do
+  # The batch's answer on the space, in the job's transaction: `data` is the space as it is now.
+  defp written(%{context: %{knowledge_batch: batch}} = changeset), do: written(batch, changeset)
+
+  defp written(%{held: sentence}, changeset) do
+    changeset
+    |> Ash.Changeset.force_change_attribute(:batch_held, String.slice(sentence, 0, 500))
+    |> Ash.Changeset.put_context(:knowledge_embed, %{count: 0, held?: true})
+  end
+
+  defp written(%{pieces: []}, %{data: space} = changeset) do
     changeset
     |> Ash.Changeset.force_change_attributes(counts(space))
+    |> Ash.Changeset.force_change_attribute(:batch_held, nil)
     |> Ash.Changeset.put_context(:knowledge_embed, %{count: 0, full?: false})
   end
 
-  defp written({:ok, pieces, %{vectors: vectors} = said}, %{data: space} = changeset, size, model) do
+  defp written(%{pieces: pieces, answer: %{vectors: vectors}} = batch, %{data: space} = changeset) do
     dimensions = space.dimensions || length(hd(vectors))
-    answer = counted(said, pieces, model)
+    answer = counted(batch.answer, pieces, batch.model)
+    here = here(pieces, space)
 
-    pieces
-    |> Enum.zip_with(vectors, fn piece, vector ->
+    for {piece, vector} <- Enum.zip(pieces, vectors), MapSet.member?(here, piece.id) do
       %{space_id: space.id, piece_id: piece.id, dimensions: dimensions, embedding: vector}
-    end)
+    end
     |> kept(space)
 
     changeset
@@ -234,25 +285,27 @@ defmodule MishkaAutomation.Knowledge.Embedding do
       cost: Decimal.add(space.cost, cost(answer.cost)),
       cursor: List.last(pieces).id,
       dimensions: dimensions,
-      failure: nil
+      failure: nil,
+      batch_held: nil
     })
     |> Ash.Changeset.put_context(:knowledge_embed, %{
       count: length(pieces),
-      full?: length(pieces) == size,
+      full?: batch.full?,
       sized?: is_nil(space.dimensions)
     })
   end
 
-  defp written({:snooze, seconds}, changeset, _size, _model),
-    do:
-      Ash.Changeset.add_error(changeset, AshOban.Errors.SnoozeJob.exception(snooze_for: seconds))
+  # The pieces of the batch that are still there, held until the job's transaction ends: one a
+  # note's edit replaced while the embedder answered gets no vector, and the others keep theirs.
+  defp here(pieces, space) do
+    ids = Enum.map(pieces, & &1.id)
 
-  defp written({:error, sentence}, %{data: space} = changeset, _size, _model) do
-    Logger.warning(
-      "[Knowledge] A batch of space #{space.id} (#{space.model}, site #{space.site_id}) was not embedded: #{sentence}"
-    )
-
-    failed(changeset, sentence)
+    KnowledgePiece
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.lock("FOR KEY SHARE")
+    |> Ash.read!(tenant: space.site_id, authorize?: false)
+    |> MapSet.new(& &1.id)
   end
 
   # The site's pieces now and the space's vectors, counted in the batch's transaction after its
@@ -289,6 +342,8 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   defp cost(cost) when is_integer(cost), do: Decimal.new(cost)
   defp cost(_none), do: Decimal.new(0)
 
+  defp kept([], _space), do: :ok
+
   defp kept(rows, space) do
     %Ash.BulkResult{status: :success} =
       Ash.bulk_create(rows, KnowledgeVector, :keep,
@@ -302,7 +357,11 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     :ok
   end
 
-  # After the batch committed: the next batch while pieces wait, else the swap of a whole space.
+  # After the batch committed: another look in a minute when it was held, the next batch while
+  # pieces wait, else the swap of a whole space.
+  defp next(space, %{held?: true}),
+    do: AshOban.run_trigger(space, :embed, tenant: space.site_id, schedule_in: @look_again)
+
   defp next(space, %{count: count, full?: true} = done) when count > 0 do
     if done[:sized?], do: Spaces.forget(space.site_id)
     AshOban.run_trigger(space, :embed, tenant: space.site_id)
@@ -526,7 +585,10 @@ defmodule MishkaAutomation.Knowledge.Embedding.Failed do
       |> Ash.Changeset.get_argument(:error)
       |> sentence()
 
-    Ash.Changeset.force_change_attribute(changeset, :failure, String.slice(sentence, 0, 500))
+    Ash.Changeset.force_change_attributes(changeset, %{
+      failure: String.slice(sentence, 0, 500),
+      batch_held: nil
+    })
   end
 
   defp sentence(%Ash.Error.Changes.InvalidChanges{message: message}) when is_binary(message),

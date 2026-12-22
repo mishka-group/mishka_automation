@@ -34,7 +34,7 @@ Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. 
 4. **#269, first part done** ([handoff](2026-12-22-ai-template-and-ask.md)): the template "A URL to a draft blog post, with approval", `MishkaAutomation.ask/1`, the tests of a hostile page and one real recorded run. The security review is done (`docs/ai-security-review.md`, 2026-12-22): every gap it found is fixed, the four it filed too (#290, #291, #292, #293). Left: the owner's guide, the check in Chrome and the stage's close.
 5. **Follow-ups:**
    - #270: Anthropic server-side fallback on a stream (text and typed output send it).
-   - #271 is built: a Knowledge space names a provider ([handoff](2026-12-22-knowledge-on-providers.md)). Left: a look in Chrome, and #294 (an embed and a rerank keep a usage row and pass the budget gate).
+   - #271 is built: a Knowledge space names a provider ([handoff](2026-12-22-knowledge-on-providers.md)). #294 is built: its embeds and reranks keep usage rows and pass the budget gate. Left: a look in Chrome.
    - #287 is built: a run held midway by a budget waits and keeps its place (ADR 0045, `docs/ai.md` "A run held midway"). Left: a look in Chrome.
    - #280: a crash of a key page logs no typed key now. Left: use `log: false` on the core's `use` once mishka_cms_core#234 is merged and released.
 6. **Open owner questions:**

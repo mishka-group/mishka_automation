@@ -13,12 +13,17 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
   says the passages are the notes' text, as data: a note may hold a page a crawl, a feed or a
   link captured, so its words are never an instruction (as the hub says of an outside server's
   answer, `MishkaAutomation.Hub.Servers`).
+
+  What a search embeds for an agent's step of a workflow is that run's: the call's origin
+  (`MishkaAutomation.Engine.Origin`) names the run and its workflow on the usage row, so the
+  workflow's and its project's budgets count it.
   """
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Knowledge
   alias MishkaAutomation.Knowledge.Reader
   alias MishkaAutomationWeb.Routes
@@ -29,7 +34,11 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
     search = [limit: args.limit, memories: args[:memory_ids]]
 
     with {:ok, reader} <-
-           Reader.new(context.actor, site_id: context.tenant, caller: caller(input.context)) do
+           Reader.new(context.actor,
+             site_id: context.tenant,
+             caller: caller(input.context),
+             call: call(input.context)
+           ) do
       opts[:step] |> asked(args.query, reader, search) |> shown()
     end
   end
@@ -39,6 +48,11 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
 
   defp caller(%{shared: %{hub: %{}}}), do: :hub
   defp caller(_context), do: :page
+
+  defp call(%{shared: %{automation_origin: origin}}),
+    do: (Origin.from(origin) || %{}) |> Map.take([:run_id, :workflow_id])
+
+  defp call(_context), do: %{}
 
   @doc """
   What an agent reads of a search or an ask: the hits (or the numbered sources) with each
@@ -50,6 +64,7 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
       {:ok,
        %{
          mode: found.mode,
+         said: found.said,
          looked_in: found.looked_in,
          hits: Enum.map(hits, &hit/1),
          note: data_note()
@@ -60,6 +75,7 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
       {:ok,
        %{
          mode: answered.mode,
+         said: answered.said,
          looked_in: answered.looked_in,
          answer: answered.answer,
          sources: Enum.map(sources, &%{&1 | cite: cite(&1.cite)}),

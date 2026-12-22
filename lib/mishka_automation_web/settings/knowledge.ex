@@ -44,7 +44,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   `settings-knowledge`, `settings-knowledge-pick-site`, `settings-knowledge-embeddings`,
   `settings-knowledge-pick`, `settings-knowledge-state`, `settings-knowledge-live`, `settings-knowledge-building`,
-  `settings-knowledge-failure`, `settings-knowledge-held`, `settings-knowledge-turn-off`,
+  `settings-knowledge-failure`, `settings-knowledge-held`, `settings-knowledge-waits`
+  (why its next batch waits: a budget with no room), `settings-knowledge-turn-off`,
   `settings-knowledge-stop`, `settings-knowledge-estimate-form`, `settings-knowledge-see-cost`,
   `settings-knowledge-estimate`, `settings-knowledge-start`, `settings-knowledge-estimate-cancel`,
   `settings-knowledge-reranker`, `settings-knowledge-reranker-state`,
@@ -420,6 +421,9 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
           <Frame.note :if={why = unusable(@models.live)} testid="settings-knowledge-pick">
             {why}
           </Frame.note>
+          <Frame.note :if={@status.live.space.batch_held} testid="settings-knowledge-waits">
+            {waits(@status.live.space.batch_held)}
+          </Frame.note>
           <Frame.note :if={@status.live.space.failure} testid="settings-knowledge-failure">
             {gettext("The last batch failed: {$why} It is tried again within the hour.",
               why: @status.live.space.failure
@@ -456,6 +460,9 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
           </Frame.note>
           <Frame.note :if={@status.building.space.held} testid="settings-knowledge-held">
             {gettext("It waits to go live: {$why}", why: @status.building.space.held)}
+          </Frame.note>
+          <Frame.note :if={@status.building.space.batch_held} testid="settings-knowledge-waits">
+            {waits(@status.building.space.batch_held)}
           </Frame.note>
           <Frame.note :if={@status.building.space.failure} testid="settings-knowledge-failure">
             {gettext("The last batch failed: {$why} It is tried again within the hour.",
@@ -635,6 +642,13 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   defp state_label(%{live: %{space: %{model: model}}}), do: gettext("On: {$model}", model: model)
   defp state_label(_status), do: gettext("Off: search by words")
+
+  defp waits(why),
+    do:
+      gettext(
+        "Embedding waits, and keeps what it has done: {$why} It looks again every minute and goes on by itself once there is room.",
+        why: why
+      )
 
   defp space_rows(%{space: space, embedded: embedded, share: share}, pieces, model, offers) do
     [

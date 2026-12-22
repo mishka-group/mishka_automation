@@ -12,16 +12,16 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
       %{embedder: "req_llm", model: "text-embedding-3-small", settings: %{"provider" => "openai"}}
 
   Its one setting is `provider`, the slug of a provider of the site; the model is the provider's
-  own id. A call goes the way a model call does (`MishkaAutomation.AI.OnProvider`): to the
+  own id. A call goes the way a model call does (`MishkaAutomation.AI.OnProvider`): past the
+  budget gate and the other plugins that check model calls, to the
   provider's address, with its keys in order (a refused key tries the next, the spare ones last),
-  inside its requests and tokens a minute, with its headers. A provider that is gone, turned off or
+  inside its requests and tokens a minute, with its headers, and it keeps its usage row. A provider that is gone, turned off or
   not connected, one with no key for runs that start by themselves, and a model it does not embed
   with are each a sentence, and no call is made.
 
   The models, their sizes and their prices are the provider kind's, from `llm_db`, so no price is
-  typed here; tokens come back with each answer (`return_usage: true`). A provider that counts no
-  tokens for embeddings (Google's Gemini API) answers 0 tokens and no cost, and Knowledge counts the
-  batch's pieces instead (`MishkaAutomation.Knowledge.Embedding`). A model the provider does not
+  typed here; tokens come back with each answer (`return_usage: true`). For a provider that counts
+  no tokens for embeddings (Google's Gemini API) they are an estimate of the texts. A model the provider does not
   list (a local one, `nomic-embed-text`) is named by its id, and its size is learned from its first
   answer. A server inside the network is refused as a step's address is
   (`MishkaAutomation.StepType.Net`) unless the host allows private hosts
@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   no retry inside the call (`max_retries: 0`), so a batch never holds its job's lock while it
   waits: the embed job retries. A provider that answers nothing within `receive_timeout` (30 seconds
   unless the app env names another, or the provider's own time when that is shorter) fails the
-  call. Its cost is the tokens the provider counted at the model's price (ReqLLM's own `total_cost`
+  call; a question, which a person's search waits for, has `query_timeout` (10 seconds). Its cost is the tokens the provider counted at the model's price (ReqLLM's own `total_cost`
   rounds a small batch to 0): the site's own price of the model when it typed one, else the listed
   one.
 
@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
       config :mishka_automation, MishkaAutomation.Knowledge.Embedder.ReqLlm,
         slow_down_seconds: 30,
         receive_timeout: 30_000,
+        query_timeout: 10_000,
         req_http_options: []
 
   `req_http_options` is merged into every call: the suite sends them to `Req.Test`.
@@ -70,6 +71,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   alias MishkaAutomation.AI.OnProvider
 
   @purposes %{document: "RETRIEVAL_DOCUMENT", query: "RETRIEVAL_QUERY"}
+  @jobs %{document: "knowledge.embed", query: "knowledge.query"}
 
   @impl true
   def offers(site_id), do: OnProvider.offers(site_id, :embeds)
@@ -103,17 +105,14 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
   @impl true
   def embed(texts, %{model: id, purpose: purpose}, %{site_id: site_id} = context) do
     with {:ok, found} <- found(context, id),
-         {:ok, %{embedding: vectors, usage: usage}} <-
+         {:ok, %{embedding: vectors}, %{tokens: tokens, cost: cost}} <-
            OnProvider.call(
              site_id,
              found,
-             opts(),
-             &ReqLLM.embed(found.model.spec, texts, asked(&1, found, purpose))
-           ) do
-      tokens = counted(usage[:input_tokens])
-      :ok = OnProvider.spent(site_id, found, tokens)
-      {:ok, %{vectors: vectors, tokens: tokens, cost: cost(tokens, found.model[:price_in])}}
-    end
+             [texts: texts, who: context[:who]] ++ opts(purpose),
+             &ReqLLM.embed(found.model.spec, &1, asked(&2, found, purpose))
+           ),
+         do: {:ok, %{vectors: vectors, tokens: tokens, cost: cost}}
   end
 
   defp found(%{found: %{model: %{id: id}} = found}, id), do: {:ok, found}
@@ -126,20 +125,22 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlm do
 
   defp asked(options, _found, _purpose), do: [return_usage: true] ++ options
 
-  defp counted(tokens) when is_integer(tokens) and tokens > 0, do: tokens
-  defp counted(_uncounted), do: 0
-
-  # The tokens at the model's price: nil when nothing counted them, or no price is known.
-  defp cost(tokens, price) when tokens > 0 and is_number(price), do: tokens * price / 1_000_000
-  defp cost(_tokens, _price), do: nil
-
-  defp opts,
+  defp opts(purpose),
     do: [
-      receive_timeout: receive_timeout(),
+      kind: :embed,
+      job: @jobs[purpose],
+      counted: &%{tokens: &1.usage[:input_tokens]},
+      receive_timeout: timeout(purpose),
       slow_down: slow_down_seconds(),
       could_not: &gettext("The provider could not embed these texts: {$why}", why: &1),
       req_http_options: Keyword.get(env(), :req_http_options, [])
     ]
+
+  # A question is a person's search, which goes on by its words rather than wait.
+  defp timeout(:query),
+    do: min(Keyword.get(env(), :query_timeout, 10_000), receive_timeout())
+
+  defp timeout(:document), do: receive_timeout()
 
   @doc "How long a batch waits after the provider asked to slow down, in seconds."
   @spec slow_down_seconds() :: pos_integer()

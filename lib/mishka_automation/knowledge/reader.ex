@@ -58,13 +58,18 @@ defmodule MishkaAutomation.Knowledge.Reader do
       derives: "validate(boolean)",
       doc:
         "Whether it reads its person's own personal notes: never for a workflow run or an eval suite, whose answers other people read (ADR 0037)."
+
+    field :call, map(),
+      default: %{},
+      doc:
+        "What else names the call a search pays for (`who/1`): the step's try of a run, or the run an agent's own call came from."
   end
 
   @doc """
   The reader `actor` searches as: on their own site, or on the one a master names
   (`site_id:`), with what a run adds (`project_id:`, `workflow_id:`, `run_id:`, `step_id:`) and
-  who asks (`caller:`, `:page` unless named, `:eval` for an eval suite's run), and `personal:
-  false` for a reader whose answers others read. Reads the memories `actor` may read, once.
+  who asks (`caller:`, `:page` unless named, `:eval` for an eval suite's run), `personal:
+  false` for a reader whose answers others read, and `call:` (`who/1`). Reads the memories `actor` may read, once.
   """
   @spec new(map(), keyword()) :: {:ok, t()} | {:error, String.t()}
   def new(actor, opts \\ []) do
@@ -112,6 +117,23 @@ defmodule MishkaAutomation.Knowledge.Reader do
       caller: caller,
       personal: false
     )
+  end
+
+  @doc """
+  Who and what a search's embed or rerank is for, as its usage row and the budgets it counts
+  against name it: the person, the run with its step, workflow and project, and what `call`
+  adds. An eval suite's run counts against no person.
+  """
+  @spec who(t()) :: map()
+  def who(%__MODULE__{actor: actor} = reader) do
+    reader
+    |> Map.take([:project_id, :workflow_id, :run_id, :step_id])
+    |> Map.merge(%{
+      actor_id: actor.id,
+      started_by_kind: if(reader.caller == :eval, do: :event, else: :person)
+    })
+    |> Map.merge(reader.call)
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
   @doc "Whether the reader searches for a run, and so reads only its scopes out to the widest."

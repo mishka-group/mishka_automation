@@ -29,7 +29,8 @@ defmodule MishkaAutomation.Knowledge.Agent do
 
   ## What an answer holds
 
-  `:read_hits` answers `mode` (`words` or `hybrid`), `looked_in` (the hits found in each scope)
+  `:read_hits` answers `mode` (`words` or `hybrid`), `said` (why it searched by words alone, or
+  kept its first order; nil otherwise), `looked_in` (the hits found in each scope)
   and `hits`, each with its `title`, `source`, `scope`, `score`, `share`, `passages` and its
   `cite`: the note's address on the admin (`note`, nil for a linked record, whose `address` it
   names instead), its `version`, the `piece`'s place and the `passage`. `:read_answer` answers

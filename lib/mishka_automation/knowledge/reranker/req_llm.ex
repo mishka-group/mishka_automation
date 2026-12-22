@@ -12,13 +12,18 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlm do
       %{"reranker" => "req_llm", "model" => "rerank-v3.5", "settings" => %{"provider" => "cohere"}}
 
   Its one setting is `provider`, the slug of a provider of the site; the model is the provider's
-  own id. A call goes the way an embedding's does (`MishkaAutomation.AI.OnProvider`): the provider's
-  address, its keys in order, its requests a minute. No retry inside the call (`max_retries: 0`),
-  and at most `receive_timeout` milliseconds (30 seconds): a reranker that does not answer, or is
-  asked to slow down, leaves the fused order.
+  own id. A call goes the way an embedding's does (`MishkaAutomation.AI.OnProvider`): the
+  budget gate and the other plugins that check model calls, the provider's address, its keys in
+  order, its requests a minute, its usage row. No retry inside the call (`max_retries: 0`),
+  and at most `receive_timeout` milliseconds (10 seconds): a reranker that does not answer, is
+  asked to slow down, or is held by a budget leaves the fused order.
+
+  Its cost is its tokens at the price the site typed for the model, else what `llm_db` says the
+  call cost; Cohere bills by the search, which `llm_db` has no price for, so its row says "no known
+  price" until the site types one.
 
       config :mishka_automation, MishkaAutomation.Knowledge.Reranker.ReqLlm,
-        receive_timeout: 30_000,
+        receive_timeout: 10_000,
         req_http_options: []
 
   `req_http_options` is merged into every call: the suite sends them to `Req.Test`.
@@ -64,20 +69,23 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlm do
   end
 
   @impl true
-  def rerank(question, documents, %{model: id}, %{site_id: site_id, settings: settings}) do
+  def rerank(question, documents, %{model: id}, %{site_id: site_id, settings: settings} = context) do
     with {:ok, found} <- OnProvider.find(site_id, settings["provider"], id, :reranks),
-         {:ok, %{results: results}} <-
+         {:ok, %{results: results}, _spent} <-
            OnProvider.call(
              site_id,
              found,
-             opts(),
-             &ReqLLM.rerank(
-               found.model.spec,
-               [query: question, documents: documents, max_retries: 0] ++ &1
-             )
+             [texts: [question | documents], who: context[:who]] ++ opts(),
+             fn [question | documents], options ->
+               ReqLLM.rerank(
+                 found.model.spec,
+                 [query: question, documents: documents, max_retries: 0] ++ options
+               )
+             end
            ) do
       {:ok, Enum.map(results, &%{index: &1.index, score: &1[:relevance_score]})}
     else
+      {:held, sentence} -> {:held, sentence}
       {:snooze, _seconds} -> {:error, gettext("The provider asked to slow down.")}
       {:error, sentence} -> {:error, sentence}
     end
@@ -87,9 +95,21 @@ defmodule MishkaAutomation.Knowledge.Reranker.ReqLlm do
     env = Application.get_env(:mishka_automation, __MODULE__, [])
 
     [
-      receive_timeout: Keyword.get(env, :receive_timeout, 30_000),
+      kind: :rerank,
+      job: "knowledge.rerank",
+      counted: &counted/1,
+      receive_timeout: Keyword.get(env, :receive_timeout, 10_000),
       could_not: &gettext("The provider could not rerank these hits: {$why}", why: &1),
       req_http_options: Keyword.get(env, :req_http_options, [])
     ]
   end
+
+  defp counted(%{meta: %{} = meta}),
+    do: %{
+      tokens:
+        get_in(meta, [:tokens, :input_tokens]) || get_in(meta, [:billed_units, :input_tokens]),
+      cost: meta[:total_cost]
+    }
+
+  defp counted(_unsaid), do: %{}
 end

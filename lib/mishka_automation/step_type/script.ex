@@ -164,7 +164,10 @@ defmodule MishkaAutomation.StepType.Script do
       memory_mb: settings.memory_mb,
       run_id: run_id,
       step_id: context[:step_id],
-      given: %{sandbox: context[:sandbox] == true}
+      given:
+        context
+        |> Map.take([:step_run_id, :scope, :visit, :attempt, :started_by_kind])
+        |> Map.put(:sandbox, context[:sandbox] == true)
     ]
 
     case ScriptLanguages.fetch(ScriptLanguages.default()) do

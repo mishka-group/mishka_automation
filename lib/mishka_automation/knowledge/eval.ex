@@ -588,6 +588,11 @@ defmodule MishkaAutomation.Knowledge.Eval do
       authorize?: false
     )
     |> Ash.create!()
+    |> stopped(sentence, started)
+  end
+
+  defp stopped(run, sentence, started) do
+    run
     |> Ash.Changeset.for_update(
       :fail,
       %{failure: String.slice(sentence, 0, 500), ms: ms(started)},
@@ -610,8 +615,31 @@ defmodule MishkaAutomation.Knowledge.Eval do
     before = previous(suite, run)
     sources = sources(cases, reader)
 
-    graded = Enum.map(cases, &graded(&1, reader, {space, run.reranker != nil}, sources, before))
+    grade = &graded(&1, reader, {space, run.reranker != nil}, sources, before)
 
+    case graded_all(cases, grade) do
+      {:ok, graded} -> finished(run, suite, space, graded, started)
+      {:less, sentence} -> stopped(run, sentence, started)
+    end
+  end
+
+  # A search that could not use the model it is judged by grades nothing: the run stops at the
+  # first one and says why, rather than give a space the marks of its words.
+  defp graded_all(cases, grade) do
+    cases
+    |> Enum.reduce_while([], fn kase, graded ->
+      case grade.(kase) do
+        %{said: said} when is_binary(said) -> {:halt, {:less, said}}
+        kase -> {:cont, [kase | graded]}
+      end
+    end)
+    |> case do
+      {:less, sentence} -> {:less, sentence}
+      graded -> {:ok, Enum.reverse(graded)}
+    end
+  end
+
+  defp finished(run, suite, space, graded, started) do
     results =
       Enum.map(graded, fn graded ->
         %{
@@ -689,8 +717,10 @@ defmodule MishkaAutomation.Knowledge.Eval do
   defp graded(kase, reader, {space, reranked?}, sources, before) do
     question = kase.input["question"] || ""
     memories = memories_of(kase, reader, sources)
-    hybrid = searched(question, reader, memories, space && [space: space])
-    words = space && searched(question, reader, memories, arms: ["words"], rerank: false)
+    {hybrid, said} = searched(question, reader, memories, space && [space: space])
+
+    words =
+      space && question |> searched(reader, memories, arms: ["words"], rerank: false) |> elem(0)
 
     unranked = reranked? && unranked(question, reader, memories, space)
 
@@ -699,6 +729,7 @@ defmodule MishkaAutomation.Knowledge.Eval do
 
     %{
       case: kase,
+      said: said,
       ranks: ranks,
       passed: passed,
       worse: not passed and MapSet.member?(before, kase.id),
@@ -714,10 +745,10 @@ defmodule MishkaAutomation.Knowledge.Eval do
     do: hits |> Enum.take(max(rank || 0, 3)) |> Enum.map(&(&1.title || ""))
 
   defp unranked(question, reader, memories, nil),
-    do: searched(question, reader, memories, rerank: false)
+    do: question |> searched(reader, memories, rerank: false) |> elem(0)
 
   defp unranked(question, reader, memories, space),
-    do: searched(question, reader, memories, rerank: false, space: space)
+    do: question |> searched(reader, memories, rerank: false, space: space) |> elem(0)
 
   defp graded_of(hits, kase) do
     ranks = ranks(hits, kase.expect)
@@ -735,7 +766,8 @@ defmodule MishkaAutomation.Knowledge.Eval do
 
   defp memories_of(_kase, reader, _sources), do: reader.memory_ids
 
-  defp searched(_question, _reader, [], _opts), do: []
+  # The hits, and why they are less than the search has to give (nil when they are not).
+  defp searched(_question, _reader, [], _opts), do: {[], nil}
 
   defp searched(question, reader, memories, opts) do
     case MishkaAutomation.Knowledge.search(
@@ -743,8 +775,8 @@ defmodule MishkaAutomation.Knowledge.Eval do
            reader,
            [limit: @limit, memories: memories, log: false] ++ (opts || [])
          ) do
-      {:ok, found} -> found.hits
-      {:error, _refused} -> []
+      {:ok, found} -> {found.hits, found.said}
+      {:error, _refused} -> {[], nil}
     end
   end
 

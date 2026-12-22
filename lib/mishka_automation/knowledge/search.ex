@@ -21,8 +21,10 @@ defmodule MishkaAutomation.Knowledge.Search do
      record's reach tags overlapping the reader's. Every retriever reads through it.
   3. **The arms** (`MishkaAutomation.Knowledge.Retriever`, `"knowledge:retrievers"`): each ready
      one answers its best 50 pieces: `words` always, `meaning` when the site has a live
-     embedding space (`MishkaAutomation.Knowledge.Retriever.Meaning`). An arm that fails (an
-     embedder that cannot answer the question) is left out, and the others answer. These are
+     embedding space (`MishkaAutomation.Knowledge.Retriever.Meaning`). The question's vector is
+     asked for first, outside the arms' transaction. **A search never waits for it**: when a
+     budget has no room, or the provider is down, the words arm answers alone, `mode` is
+     `:words` and `said` says why. An arm that fails is left out, and the others answer. These are
      the built-in store's (`MishkaAutomation.Knowledge.System.Postgres.arms/3`). A memory kept in
      a store a plugin added (`MishkaAutomation.Knowledge.System`, `"automation:memory"`) is one
      more arm, keyed by the store: it is handed the reader's filter as data
@@ -55,8 +57,9 @@ defmodule MishkaAutomation.Knowledge.Search do
      written as "Not allowed" reads (`KnowledgeRead`, `outcome: :not_allowed`, no title).
   7. **Rerank**, when the site picked a reranker (`MishkaAutomation.Knowledge.Reranker.site/1`,
      no query): the best 30 verified hits (`Reranker.candidates/0`, or `:limit` when more) go to
-     it and its order wins; the answer is its first `:limit`. A call that fails keeps the fused
-     order. `reranked` says whether it ordered this answer.
+     it and its order wins; the answer is its first `:limit`. A call that fails, or that a
+     budget holds, keeps the fused order, and `said` says so. `reranked` says whether it ordered
+     this answer.
 
   ## Options
 
@@ -94,7 +97,8 @@ defmodule MishkaAutomation.Knowledge.Search do
   (`MishkaAutomation.Knowledge.Spaces`), so a site with none makes no more. With one, the
   `meaning` arm adds two (the ranked vector ids with their distances, then those pieces),
   **seven**, and the question's vector is asked of the embedder once a space and text on the
-  node (one more read, of its connection, when it is asked); the space's centre is read once a
+  node (the budget gate's queries and its usage row's then, `MishkaAutomation.AI.OnProvider`,
+  and the read of its provider); the space's centre is read once a
   space and an hour on the node (`MishkaAutomation.Knowledge.Spaces.centre/1`, one more read
   then, none for a space of fewer than 20 vectors). The arms run in one transaction of search's settings
   (`MishkaAutomation.Knowledge.Retriever.planned/2`: its start, one `set_config`, its end), so
@@ -107,8 +111,11 @@ defmodule MishkaAutomation.Knowledge.Search do
   measurements `hits`, `arms`, `dropped` and metadata `mode`. Never the question.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   require Ash.Query
   import Ash.Expr
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Events
   alias MishkaAutomation.Knowledge.{Parser, Question, Reader, Reranker, Retriever, Source, Spaces}
@@ -161,6 +168,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           arms: [String.t()],
           dropped: non_neg_integer(),
           reranked: boolean(),
+          said: String.t() | nil,
           search_id: String.t() | nil
         }
 
@@ -256,6 +264,7 @@ defmodule MishkaAutomation.Knowledge.Search do
          arms: [],
          dropped: 0,
          reranked: false,
+         said: nil,
          search_id: nil
        }}
 
@@ -263,6 +272,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     started = System.monotonic_time()
     stores = stores(reader, options.memory_ids)
     base = base(reader, %{options | memory_ids: options.memory_ids -- stored_ids(stores)})
+    vector = vector(reader, stores, question, options)
 
     arms =
       Retriever.planned(reader.site_id, fn ->
@@ -270,16 +280,18 @@ defmodule MishkaAutomation.Knowledge.Search do
           reader: reader,
           arms: options.arms,
           space: options.space,
-          widest: options.widest
+          widest: options.widest,
+          vector: vector
         })
       end) ++
-        stored(stores, question, reader, options)
+        stored(stores, question, reader, vector, options)
 
     reranker = if options.rerank?, do: Reranker.site(reader.site_id)
     take = if reranker, do: max(options.limit, Reranker.candidates()), else: options.limit
 
     {hits, refused} = arms |> fuse(weights(question, reader.site_id)) |> hits(reader, take)
-    hits = hits |> reranked(reranker, question, reader.site_id) |> Enum.take(options.limit)
+    {hits, order} = reranked(hits, reranker, question, reader)
+    hits = Enum.take(hits, options.limit)
     {hits, dropped, refused} = plugged(hits, reader, question, base, refused)
     hits = weakened(hits, question)
     looked_in = arms |> Enum.find_value(fn {_key, answer} -> answer.looked_in end) |> looked()
@@ -307,10 +319,29 @@ defmodule MishkaAutomation.Knowledge.Search do
        looked_in: looked_in,
        arms: keys,
        dropped: dropped,
-       reranked: reranker != nil and hits != [],
+       reranked: order == :ok and hits != [],
+       said: said(vector, order),
        search_id: search && search.id
      }}
   end
+
+  # Why the search answered with less than it has, in one sentence each: nil when it had it all.
+  defp said(vector, order) do
+    case Enum.reject([by_words(vector), first_order(order)], &is_nil/1) do
+      [] -> nil
+      sentences -> Enum.join(sentences, " ")
+    end
+  end
+
+  defp by_words({:error, why}),
+    do: plain("default", gettext_noop("Searched by words alone. {$why}"), why: why)
+
+  defp by_words(_vector), do: nil
+
+  defp first_order({_held_or_failed, why}),
+    do: plain("default", gettext_noop("The hits keep their first order. {$why}"), why: why)
+
+  defp first_order(_ordered), do: nil
 
   # The arms' weights: meaning 1, words the site's weight beside it, three times as much for a
   # question that names something exactly (`MishkaAutomation.Knowledge.Question`, `exact?`).
@@ -345,10 +376,14 @@ defmodule MishkaAutomation.Knowledge.Search do
   # Each store's best pieces, handed the reader's filter, checked against it again, and every
   # candidate's item read as the reader (one read for every store): a piece whose item the
   # reader may not read, or that is not fresh, is never fused.
-  defp stored([], _question, _reader, _options), do: []
+  defp stored([], _question, _reader, _vector, _options), do: []
 
-  defp stored(stores, question, reader, options) do
-    vector = vector(reader, options.space, question)
+  defp stored(stores, question, reader, asked, options) do
+    vector =
+      case asked do
+        {:ok, vector} -> vector
+        _none -> nil
+      end
 
     answers =
       for {module, memory_ids} <- stores,
@@ -388,18 +423,23 @@ defmodule MishkaAutomation.Knowledge.Search do
         do: Map.merge(@store_piece, %{piece | id: "#{key}:#{piece.id}"})
   end
 
-  defp vector(reader, space, question) do
-    case space || Spaces.live(reader.site_id) do
-      %{dimensions: size} = space when is_integer(size) ->
-        case Meaning.vector(space, question.text) do
-          {:ok, vector} -> vector
-          {:error, _not_embedded} -> nil
-        end
-
-      _none ->
-        nil
+  # The question's vector in the pinned space or the site's live one, `{:error, why}`, or nil when
+  # nothing of this search ranks by meaning. Asked for before the arms' transaction, since a
+  # budget's lock and a provider's answer have no place in it.
+  defp vector(reader, stores, question, options) do
+    with true <- stores != [] or meaning?(options.arms),
+         %{dimensions: size} = space when is_integer(size) <-
+           options.space || Spaces.live(reader.site_id) do
+      Meaning.vector(space, question.text, Reader.who(reader))
+    else
+      _no_meaning -> nil
     end
   end
+
+  defp meaning?(arms),
+    do:
+      (is_nil(arms) or "meaning" in arms) and
+        Meaning in Plugins.all(:knowledge_retrievers)
 
   defp trusted?(module, filter, piece) do
     case shaped?(piece) and Filter.match?(filter, piece) do
@@ -434,15 +474,18 @@ defmodule MishkaAutomation.Knowledge.Search do
   end
 
   # The site's reranker orders the verified hits (`MishkaAutomation.Knowledge.Reranker`); none,
-  # or a call that fails, keeps the fused order.
-  defp reranked(hits, nil, _question, _site_id), do: hits
-  defp reranked([], _reranker, _question, _site_id), do: []
+  # or a call that fails or is held, keeps the fused order.
+  defp reranked(hits, nil, _question, _reader), do: {hits, nil}
+  defp reranked([], _reranker, _question, _reader), do: {[], nil}
 
-  defp reranked(hits, reranker, question, site_id) do
+  defp reranked(hits, reranker, question, reader) do
     documents = Enum.map(hits, &Enum.join([&1.title || "" | &1.passages], "\n\n"))
-    {places, _outcome} = Reranker.order(reranker, question.text, documents, site_id)
+
+    {places, outcome} =
+      Reranker.order(reranker, question.text, documents, reader.site_id, Reader.who(reader))
+
     by_place = hits |> Enum.with_index() |> Map.new(fn {hit, place} -> {place, hit} end)
-    Enum.map(places, &by_place[&1])
+    {Enum.map(places, &by_place[&1]), outcome}
   end
 
   @doc """

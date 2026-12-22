@@ -314,6 +314,39 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     refute has_element?(view, "[data-testid=knowledge-find-words-only]")
   end
 
+  test "Find by meaning says when it answered by words alone, and why", ctx do
+    keeper =
+      MishkaCmsCore.Test.Factory.create_user_with_permissions!(["admin:dashboard:automation:*"],
+        site_id: ctx.site.id
+      )
+
+    # The gate stops the question's embed before a request is made, so none is stubbed here.
+    Kit.on_provider!(ctx.site, actor: keeper, kind: "openai", keys: ["sk-test-find"])
+
+    Kit.space!(ctx.site, "req_llm",
+      model: "text-embedding-3-small",
+      settings: %{"provider" => "openai"}
+    )
+
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.") |> Kit.index!()
+    MishkaAutomation.Test.Spend.budget!(ctx.site, cap: 5)
+    MishkaAutomation.Test.Spend.usage!(ctx.site, cost: "5")
+
+    for {conn, words} <- [{ctx.master_conn, "refund days"}, {ctx.site_admin_conn, "refund takes"}] do
+      {:ok, view, _html} = open_knowledge(conn)
+      refute has_element?(view, "[data-testid=knowledge-find-said]")
+      view |> form("#knowledge-find-form") |> render_change(%{"q" => words})
+      render_async(view)
+
+      assert text(view, "[data-testid=knowledge-find-said]") == [
+               "Searched by words alone. Held: the site's budget of the month is spent."
+             ]
+
+      assert [hit | _rest] = text(view, "[data-testid=knowledge-hit]")
+      assert hit =~ "Refund policy"
+    end
+  end
+
   test "Find a note labels a hit that holds few of the question's words a weak match", ctx do
     note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.") |> Kit.index!()
     note!(ctx, title: "Boxes", text: "Shipping boxes come in two sizes.") |> Kit.index!()

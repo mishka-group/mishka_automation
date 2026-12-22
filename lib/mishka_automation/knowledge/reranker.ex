@@ -29,9 +29,11 @@ defmodule MishkaAutomation.Knowledge.Reranker do
       end
 
   `rerank/4` is handed the question, the documents (each hit's title and passages, in the fused
-  order), `%{model:}` and `%{site_id:, settings:}`, and answers `{:ok, [%{index:, score:}]}` best
-  first, `index` being a document's place in the list it was handed (from 0), or
-  `{:error, sentence}`. It calls its service and nothing else. `models/1`, `model/2` and `offers/1`
+  order), `%{model:}` and `%{site_id:, settings:, who:}`, and answers `{:ok, [%{index:, score:}]}`
+  best first, `index` being a document's place in the list it was handed (from 0),
+  `{:held, sentence}` when a budget, a cap or a plugin stopped the call, or `{:error, sentence}`.
+  It calls its service and nothing else; one that calls a model provider of the site through
+  `MishkaAutomation.AI.OnProvider.call/4` passes the budget gate and keeps its usage row. `models/1`, `model/2` and `offers/1`
   (the last two optional) are what an embedder's are (`MishkaAutomation.Knowledge.Embedder`): the
   models it offers for `%{site_id:, settings:}`, one of them by its id, and the site's model
   providers it reranks with.
@@ -45,11 +47,11 @@ defmodule MishkaAutomation.Knowledge.Reranker do
 
   ## Checked, never trusted
 
-  `order/4` is how Knowledge calls it, inside the span below: an index that is not one of the
+  `order/5` is how Knowledge calls it, inside the span below: an index that is not one of the
   documents, or one named twice, is dropped and told on
   `[:mishka_cms, :automation_knowledge, :plugin, :dropped]`; a document it left out follows the
-  ones it ranked, in the fused order. A call that fails or answers anything else keeps
-  the fused order, so a reranker that is down never empties a search.
+  ones it ranked, in the fused order. A call that fails, is held or answers anything else keeps
+  the fused order and says why, so a reranker that is down never empties a search.
 
   ## The site's choice
 
@@ -60,7 +62,8 @@ defmodule MishkaAutomation.Knowledge.Reranker do
   ## Telemetry
 
   Span `[:mishka_cms, :automation_knowledge, :rerank]`: start metadata `site_id`, `reranker`,
-  `model`; stop measurement `count` (the hits handed), metadata `outcome` (`:ok`, `:failed`).
+  `model`; stop measurement `count` (the hits handed), metadata `outcome` (`:ok`, `:held`,
+  `:failed`).
   Never a question or a text.
   """
 
@@ -78,7 +81,10 @@ defmodule MishkaAutomation.Knowledge.Reranker do
   @type model :: %{required(:id) => String.t(), optional(:label) => String.t()}
 
   @typedoc "What one call answers."
-  @type answer :: {:ok, [%{index: non_neg_integer(), score: number() | nil}]} | {:error, term()}
+  @type answer ::
+          {:ok, [%{index: non_neg_integer(), score: number() | nil}]}
+          | {:held, String.t()}
+          | {:error, term()}
 
   @typedoc "A site's reranker, as `site/1` reads it."
   @type picked :: %{module: module(), key: String.t(), model: String.t(), settings: map()}
@@ -198,33 +204,33 @@ defmodule MishkaAutomation.Knowledge.Reranker do
 
   @doc """
   The places of `documents` (from 0) in the order `picked` gives them for `question` (see the
-  moduledoc): its order, checked, then the ones it left out; the fused order when the call
-  fails. Answers `{places, outcome}`.
+  moduledoc): its order, checked, then the ones it left out; the fused order when the call is
+  held or fails. `who` is who and what the call is for
+  (`t:MishkaAutomation.AI.OnProvider.who/0`). Answers `{places, :ok}`, or
+  `{places, {:held | :failed, sentence}}`.
   """
-  @spec order(picked(), String.t(), [String.t()], String.t()) ::
-          {[non_neg_integer()], :ok | :failed}
-  def order(_picked, _question, [], _site_id), do: {[], :ok}
+  @spec order(picked(), String.t(), [String.t()], String.t(), map()) ::
+          {[non_neg_integer()], :ok | {:held | :failed, String.t()}}
+  def order(picked, question, documents, site_id, who \\ %{})
+  def order(_picked, _question, [], _site_id, _who), do: {[], :ok}
 
-  def order(%{module: module} = picked, question, documents, site_id) do
+  def order(%{module: module} = picked, question, documents, site_id, who) do
     count = length(documents)
     start = %{site_id: site_id, reranker: picked.key, model: picked.model}
+    context = %{site_id: site_id, settings: picked.settings, who: who}
 
     :telemetry.span(@span, start, fn ->
       {places, outcome} =
         question
-        |> called(documents, picked, site_id)
+        |> module.rerank(documents, %{model: picked.model}, context)
         |> checked(module, count)
 
-      {{places, outcome}, %{count: count}, Map.put(start, :outcome, outcome)}
+      {{places, outcome}, %{count: count}, Map.put(start, :outcome, named(outcome))}
     end)
   end
 
-  defp called(question, documents, picked, site_id) do
-    picked.module.rerank(question, documents, %{model: picked.model}, %{
-      site_id: site_id,
-      settings: picked.settings
-    })
-  end
+  defp named({why, _sentence}), do: why
+  defp named(:ok), do: :ok
 
   defp checked({:ok, ranked}, module, count) when is_list(ranked) do
     places = for %{index: index} <- ranked, is_integer(index), index in 0..(count - 1), do: index
@@ -235,10 +241,17 @@ defmodule MishkaAutomation.Knowledge.Reranker do
     {unique ++ Enum.reject(0..(count - 1), &(&1 in unique)), :ok}
   end
 
-  defp checked({:error, _why}, _module, count), do: {Enum.to_list(0..(count - 1)), :failed}
+  defp checked({:held, sentence}, _module, count) when is_binary(sentence),
+    do: {Enum.to_list(0..(count - 1)), {:held, sentence}}
+
+  defp checked({:error, why}, _module, count),
+    do: {Enum.to_list(0..(count - 1)), {:failed, failed(why)}}
 
   defp checked(_other, module, count) do
     Parser.dropped(module, :answer)
-    {Enum.to_list(0..(count - 1)), :failed}
+    {Enum.to_list(0..(count - 1)), {:failed, failed(nil)}}
   end
+
+  defp failed(sentence) when is_binary(sentence), do: sentence
+  defp failed(_unsaid), do: gettext("The reranker could not answer.")
 end

@@ -106,10 +106,23 @@ defmodule MishkaAutomation.Spend do
     do: Enum.join([scope, step_id, visit, attempt, turn, call], ":")
 
   @doc """
+  A short digest of `parts` (texts, or the ids of what one call works on), for the end of a key:
+  the same parts in the same order always answer the same one, and `["a", "b"]` another
+  than `["ab"]`.
+  """
+  @spec digest([String.t()]) :: String.t()
+  def digest(parts) do
+    :sha256
+    |> :crypto.hash(Enum.intersperse(parts, <<0>>))
+    |> binary_part(0, 12)
+    |> Base.url_encode64(padding: false)
+  end
+
+  @doc """
   Keeps one call that spent (`MishkaAutomation.Usage`), once by its `:key`; see the moduledoc.
 
-  `attrs` holds the site (`:site_id`), the key, the `:kind` (`:model`, `:tool`, `:agent`) and
-  what the usage row names: the run, step run, turn, workflow, project, who started the run, the
+  `attrs` holds the site (`:site_id`), the key, the `:kind` (`:model`, `:knowledge`, `:tool`, `:agent`)
+  and what the usage row names: the run, step run, turn, workflow, project, who started the run, the
   person it counts against (who started it, when a person did and none is given), the bot and
   team, the provider, model, job, tool and MCP server, the tokens, `fell_back` and `refused`.
 

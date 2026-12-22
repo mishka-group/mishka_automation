@@ -27,7 +27,8 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
   `knowledge-numbers` with `knowledge-number-<notes|pieces|searches|found|asking>`;
   `knowledge-memories-section` with `knowledge-add-memory`, the cards' (`MishkaAutomationWeb.Templates.KnowledgeMemoryCards`),
   `knowledge-systems` and each `knowledge-system-<key>`; `knowledge-find` with
-  `knowledge-find-input`, `knowledge-find-ms`, `knowledge-looked-in` (each
+  `knowledge-find-input`, `knowledge-find-ms`, `knowledge-find-said` (why it searched by
+  words alone, or kept its first order), `knowledge-looked-in` (each
   `knowledge-looked-<scope>`, `data-count`), `knowledge-find-skeleton`, `knowledge-hit` (with
   `data-scope`), `knowledge-find-empty` and each `knowledge-try`; `knowledge-scopes` with each
   `knowledge-ring-<scope>` (`aria-pressed`, `data-count`); `knowledge-trail` with each
@@ -300,7 +301,8 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         result: result,
         hits: (result && Enum.map(result.hits, &hit/1)) || [],
         looked: looked(result),
-        ms: result && result[:ms]
+        ms: result && result[:ms],
+        said: result && result[:said]
       )
 
     ~H"""
@@ -360,6 +362,13 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
           {(@finding? && "…") || (@ms && "#{@ms} ms")}
         </span>
       </form>
+      <p
+        :if={!@finding? && @said}
+        class="m-0 mt-2.5 rounded-[10px] bg-[#fdf3dc] px-3 py-2 text-[11.5px] font-semibold text-[#8a5a00]"
+        data-testid="knowledge-find-said"
+      >
+        {@said}
+      </p>
       <div class="mt-2.5 flex flex-wrap items-center gap-[5px]" data-testid="knowledge-looked-in">
         <span class={[lbl(), "me-[3px]"]}>{gettext("Looked in")}</span>
         <span :for={{scope, count, last?} <- @looked} class="inline-flex items-center gap-[5px]">

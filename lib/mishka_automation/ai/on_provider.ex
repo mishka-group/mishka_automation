@@ -15,26 +15,68 @@ defmodule MishkaAutomation.AI.OnProvider do
       to try, or says in a sentence what is wrong with it. A model the site also keeps as a row
       (`MishkaAutomation.Model`, added by its id) has the row's price, and is refused while that
       row is turned off.
-    * `call/4` makes the call: at the provider's address, once it was checked, inside its requests and tokens a minute
-      (`MishkaAutomation.AI.Limits`), with its headers, and with its keys in order, each only
-      to the host it was typed for (`MishkaAutomation.AI.Auth.key/3`). A key the
-      provider refuses, or holds over its limit, tells
+    * `call/4` makes the call, on the one path every call to a provider takes
+      (`MishkaAutomation.AI.Call.checked/4`): the plugins of `"automation:ai:before_call"` first,
+      the budget gate with its holds and the provider's monthly cap among them; then the
+      provider's address, once it was checked, inside its requests and tokens a minute
+      (`MishkaAutomation.AI.Limits`),
+      with its headers and its keys in order, each only to the host it was typed for
+      (`MishkaAutomation.AI.Auth.key/3`); then its usage row
+      (`MishkaAutomation.Spend.record/1`, of the kind `:knowledge`) and the plugins of
+      `"automation:ai:after_call"`. A key the provider refuses, or holds over its limit, tells
       `MishkaAutomation.AI.Call.key_refused_event/0` and the next one is tried. The call runs
       inside `MishkaAutomation.AI.Auth.unlogged/2`, and nothing is tried again here: the caller's
-      job is.
+      job is. A call that is stopped, by a budget, a cap or a plugin, answers `{:held, sentence}`
+      and nothing is sent.
 
   Knowledge works by itself, in the background and for searches alike, so it uses the keys for
   runs that start by themselves (`MishkaAutomation.AI.Models.keys/2`).
 
-  These calls keep no usage row and pass no budget gate, as `MishkaAutomation.AI.Call`'s do.
+  ## What the plugins read
+
+  The same data as a model call's (`MishkaAutomation.AI.Call`), with `kind` `:embed` or
+  `:rerank`, no fallback, and a request whose `messages` are the texts, one each: a batch's
+  pieces, a question, or a question and then the hits a reranker orders. A plugin may change
+  their words, and what it answers is what is sent; it may not add or take one away. Its `job` is
+  `"knowledge.embed"`, `"knowledge.query"` or `"knowledge.rerank"`.
+
+  ## Its usage row
+
+  The tokens the provider counted, else an estimate of the texts
+  (`MishkaAutomation.Knowledge.Tokens.estimate/1`; Google counts none for embeddings), at the
+  model's price in (`find/4`); a model with no known price keeps its tokens and `cost_from: :none`,
+  as elsewhere. Its key is the one the caller names (a batch's, the same on every try, so a batch
+  run again counts once), else the step's of a run with the texts' hash, else a fresh one.
+
+  It costs what a model call does: the gate's four queries for a call that goes (one with no
+  budget), the row's two, and one to let the hold go.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.{Auth, Call, Limits, Models, Provider, Said}
-  alias MishkaAutomation.{Model, ModelProvider, Plugins}
+  require Logger
+
+  alias MishkaAutomation.AI.{Auth, Call, Limits, Models, Provider, Said, Step}
+  alias MishkaAutomation.AI.Call.{Answer, Request}
+  alias MishkaAutomation.Knowledge.Tokens
+  alias MishkaAutomation.{Model, ModelProvider, Plugins, Spend}
+  alias MishkaAutomation.Spend.InFlight
+
+  @zero Decimal.new(0)
+  @who [
+    :run_id,
+    :step_id,
+    :step_run_id,
+    :workflow_id,
+    :project_id,
+    :scope,
+    :visit,
+    :attempt,
+    :actor_id,
+    :started_by_kind
+  ]
 
   @typedoc "What a call is made for: vectors, or the order of a search's hits."
   @type what :: :embeds | :reranks
@@ -55,6 +97,13 @@ defmodule MishkaAutomation.AI.OnProvider do
           model: Provider.knowledge_model(),
           listed?: boolean()
         }
+
+  @typedoc """
+  Who and what a call is for, as `MishkaAutomation.AI.Call.Request` names it: the person
+  (`:actor_id`, `:started_by_kind`), the run and its step (`:run_id`, `:step_id`, `:step_run_id`,
+  `:scope`, `:visit`, `:attempt`), its workflow and project; and `:key`, its usage row's key.
+  """
+  @type who :: map()
 
   @doc "Lists who can do `what` on `site_id`, oldest first (see the moduledoc). Two queries."
   @spec offers(String.t(), what()) :: [offer()]
@@ -160,18 +209,188 @@ defmodule MishkaAutomation.AI.OnProvider do
   end
 
   @doc """
-  Calls the model `found` (`find/4`) on `site_id`: `fun` is handed the ReqLLM options of the call
-  (its key, its address and, in `req_http_options`, no retry, its time and its headers) and answers ReqLLM's own result.
-  Answers `{:ok, result}`, `{:snooze, seconds}` when the provider, or its own limit a minute, asks
-  to wait, or `{:error, sentence}`.
+  Calls the model `found` (`find/4`) on `site_id`, as the moduledoc says: `fun` is handed the
+  texts and the ReqLLM options of the call (its key, its address and, in `req_http_options`, no
+  retry, its time and its headers) and answers ReqLLM's own result.
 
-  `opts`: `receive_timeout` (the most a call may take in milliseconds; the provider's own `timeout`
-  when it is shorter), `slow_down` (seconds to wait when the provider names none), `could_not`
-  (a function of a reason, the sentence of any other failure) and `req_http_options`.
+  Answers `{:ok, result, %{tokens:, cost:}}` (the cost nil when no price is known),
+  `{:held, sentence}` when a budget, a cap or a plugin stopped it, `{:snooze, seconds}` when the
+  provider, or its own limit a minute, asks to wait, or `{:error, sentence}`.
+
+  `opts`: `kind` (`:embed` or `:rerank`), `job` and `texts` (required); `who`
+  (`t:who/0`); `counted` (a function of the result that answers `%{tokens:, cost:}`, what the
+  provider counted); `receive_timeout` (the most a call may take in milliseconds; the provider's
+  own `timeout` when it is shorter), `slow_down` (seconds to wait when the provider names none),
+  `could_not` (a function of a reason, the sentence of any other failure) and `req_http_options`.
   """
-  @spec call(String.t(), found(), keyword(), (keyword() -> {:ok, term()} | {:error, term()})) ::
-          {:ok, term()} | {:snooze, pos_integer()} | {:error, String.t()}
-  def call(site_id, %{provider: provider} = found, opts, fun) do
+  @spec call(
+          String.t(),
+          found(),
+          keyword(),
+          ([String.t()], keyword() -> {:ok, term()} | {:error, term()})
+        ) ::
+          {:ok, term(), %{tokens: non_neg_integer(), cost: number() | nil}}
+          | {:held, String.t()}
+          | {:snooze, pos_integer()}
+          | {:error, String.t()}
+  def call(site_id, found, opts, fun) do
+    result = made(site_id, found, opts, fun)
+    InFlight.release()
+    result
+  end
+
+  defp made(site_id, found, opts, fun) do
+    with {:ok, asked} <- request(site_id, opts),
+         {:ok, texts, request} <- checked(opts[:kind], asked, found),
+         {:ok, result} <- sent(site_id, found, opts, &fun.(texts, &1)) do
+      usage = result |> used(texts, found, opts) |> recorded(found, request, opts)
+      Call.read({:ok, answer(found, usage)}, request)
+      {:ok, result, Map.take(usage, [:tokens, :cost])}
+    end
+  end
+
+  ## Before it is sent
+
+  defp request(site_id, opts) do
+    who = opts[:who] || %{}
+
+    who
+    |> Map.take(@who)
+    |> Map.put_new_lazy(:project_id, fn -> Step.project_id(site_id, who[:workflow_id]) end)
+    |> Map.merge(%{
+      site_id: site_id,
+      job: opts[:job],
+      messages: Enum.map(opts[:texts], &%{role: "user", content: &1}),
+      attended?: false
+    })
+    |> Request.builder()
+    |> case do
+      {:ok, request} -> {:ok, request}
+      {:error, _errors} -> {:error, gettext("These texts cannot be sent to a provider.")}
+    end
+  end
+
+  defp checked(kind, asked, %{provider: provider, model: model}) do
+    chosen = %{provider: provider, model: row(model), effort: nil}
+
+    case Call.checked(kind, asked, chosen, nil) do
+      {:ok, %{messages: messages} = request, _data} -> kept_all(messages, asked, request)
+      {:held, %{said: sentence}} -> {:held, sentence}
+      {:error, sentence} -> {:held, sentence}
+    end
+  end
+
+  defp kept_all(messages, %{messages: asked}, request) do
+    case length(messages) == length(asked) do
+      true -> {:ok, Enum.map(messages, & &1.content), request}
+      false -> {:held, gettext("Held: a plugin changed how many texts are sent.")}
+    end
+  end
+
+  # The model as the plugins read one: its id, and its price in alone, since a vector or an order
+  # is not billed by its tokens out.
+  defp row(%{id: id, name: name} = model),
+    do:
+      struct(Model, model_id: id, name: name, price_in: price(model[:price_in]), price_out: @zero)
+
+  defp price(nil), do: nil
+  defp price(price) when is_float(price), do: Decimal.from_float(price)
+  defp price(price), do: Decimal.new(price)
+
+  ## What it used
+
+  # What the provider counted, else an estimate of the texts; priced by the model's own price.
+  defp used(result, texts, %{model: model}, opts) do
+    said = if opts[:counted], do: opts[:counted].(result), else: %{}
+
+    tokens =
+      case said[:tokens] do
+        tokens when is_integer(tokens) and tokens > 0 -> tokens
+        _uncounted -> texts |> Enum.map(&Tokens.estimate/1) |> Enum.sum()
+      end
+
+    %{tokens: tokens, cost: cost(tokens, model[:price_in], said[:cost])}
+  end
+
+  defp cost(tokens, price, _said) when is_number(price), do: tokens * price / 1_000_000
+  defp cost(_tokens, _none, said) when is_number(said), do: said
+  defp cost(_tokens, _none, _said), do: nil
+
+  defp recorded(
+         %{tokens: tokens, cost: cost} = usage,
+         %{provider: provider} = found,
+         request,
+         opts
+       ) do
+    Limits.spent(request.site_id, provider, tokens)
+
+    %{
+      site_id: request.site_id,
+      key: key(opts[:who][:key], request, opts),
+      kind: :knowledge,
+      run_id: request.run_id,
+      step_run_id: request.step_run_id,
+      workflow_id: request.workflow_id,
+      project_id: request.project_id,
+      started_by_id: request.actor_id,
+      started_by_kind: request.started_by_kind,
+      provider: provider.kind,
+      provider_id: provider.id,
+      model: found.model.id,
+      job: request.job,
+      tokens_in: tokens
+    }
+    |> Map.merge(if cost, do: %{cost: cost, cost_from: :price_list}, else: %{})
+    |> Spend.record()
+    |> case do
+      {:ok, %{cost: cost, cost_from: from}} ->
+        Map.merge(usage, %{cost: Spend.known(cost, from), cost_from: from})
+
+      {:ok, :duplicate} ->
+        usage
+
+      {:error, _error} ->
+        Logger.warning(
+          "A Knowledge call's usage row was not kept: site #{request.site_id}, model #{found.model.id}, #{opts[:kind]}"
+        )
+
+        usage
+    end
+  end
+
+  defp key(key, _request, _opts) when is_binary(key), do: key
+
+  defp key(_none, %{run_id: run_id, step_id: step_id} = request, opts)
+       when is_binary(run_id) and is_binary(step_id) do
+    scope = request.scope || run_id
+    call = Spend.key(scope, step_id, request.visit, request.attempt, request.turn, 0)
+    Enum.join([call, opts[:kind], Spend.digest(opts[:texts])], ":")
+  end
+
+  defp key(_none, _request, opts), do: "#{opts[:kind]}:#{Ecto.UUID.generate()}"
+
+  defp answer(%{model: model, provider: provider}, usage) do
+    {:ok, answer} =
+      Answer.builder(%{
+        usage: %{
+          tokens_in: usage.tokens,
+          tokens_out: 0,
+          cache_read: 0,
+          cache_write: 0,
+          reasoning: 0,
+          cost: usage.cost,
+          cost_from: usage[:cost_from] || :none
+        },
+        model: model.id,
+        provider: provider.slug
+      })
+
+    answer
+  end
+
+  ## The call
+
+  defp sent(site_id, %{provider: provider} = found, opts, fun) do
     with {:ok, base} <- Auth.address(address(found)),
          :ok <- Limits.take(site_id, provider) do
       timeout =
@@ -195,10 +414,6 @@ defmodule MishkaAutomation.AI.OnProvider do
       )
     end
   end
-
-  @doc "Adds the `tokens` a call of `found` used to its provider's tokens this minute."
-  @spec spent(String.t(), found(), non_neg_integer()) :: :ok
-  def spent(site_id, %{provider: provider}, tokens), do: Limits.spent(site_id, provider, tokens)
 
   defp address(%{model: %{base_url: url}}) when is_binary(url), do: url
   defp address(%{provider: %{base_url: url}}) when is_binary(url), do: url

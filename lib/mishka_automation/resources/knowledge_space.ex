@@ -333,6 +333,13 @@ defmodule MishkaAutomation.KnowledgeSpace do
       description "Why a whole space waits to go live: a plugin's sentence."
     end
 
+    attribute :batch_held, :string do
+      public? true
+      constraints max_length: 500
+
+      description "Why its next batch waits: a budget with no room, a provider's cap or a plugin's sentence."
+    end
+
     attribute :failure, :string do
       public? true
       constraints max_length: 500

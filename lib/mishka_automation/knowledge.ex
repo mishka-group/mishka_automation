@@ -152,6 +152,7 @@ defmodule MishkaAutomation.Knowledge do
       {:ok,
        %{
          mode: found.mode,
+         said: found.said,
          looked_in: found.looked_in,
          answer: nil,
          sources: sources,

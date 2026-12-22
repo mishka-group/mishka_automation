@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Test.KnowledgeEmbedderCase do
 
   It checks that the embedder names itself, that each model it lists is found again by its id
   with a batch and a token limit, and that three texts (one in Arabic letters, one long) asked
-  through `MishkaAutomation.Knowledge.Embedder.embed/4` as a piece and as a question answer three
+  through `MishkaAutomation.Knowledge.Embedder.embed/6` as a piece and as a question answer three
   vectors of one size (the model's, when it names one), told on the embed span. `model:` is the
   first one `models/1` lists unless named. The embedder's calls must reach no real service: stub
   its HTTP client in the test's setup (`Req.Test`, as the core's `req_llm` embedder is in

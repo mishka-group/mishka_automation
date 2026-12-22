@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.AI.Hooks.BudgetGate do
   @moduledoc """
-  The budget gate (#258): a plugin on `"automation:ai:before_call"`, so every model call, a step's
-  or a turn of an agent's, is checked before it is sent, and nothing else is.
+  The budget gate (#258): a plugin on `"automation:ai:before_call"`, so every model call, a step's,
+  a turn of an agent's or Knowledge's embed or rerank, is checked before it is sent, and nothing
+  else is.
 
   For one call it reads, in one short transaction:
 

@@ -52,12 +52,13 @@ defmodule MishkaAutomation.Knowledge.System.Postgres do
   end
 
   @impl true
-  def search(%{question: question, filter: filter, limit: limit}, %{reader: reader}) do
+  def search(%{question: question, filter: filter, limit: limit} = asked, %{reader: reader}) do
     options = %{
       memory_ids: Enum.filter(filter.memory_ids, &(&1 in reader.memory_ids)),
       widest: widest(filter),
       arms: nil,
-      space: nil
+      space: nil,
+      vector: asked[:vector] && {:ok, asked.vector}
     }
 
     base = Search.base(reader, options)
@@ -91,7 +92,8 @@ defmodule MishkaAutomation.Knowledge.System.Postgres do
             limit: SiteLimits.knowledge_candidates(reader.site_id),
             reader: reader,
             widest: options[:widest] || :site,
-            space: options.space
+            space: options.space,
+            vector: options[:vector]
           })
         ],
         do: {key, answer}

@@ -7,7 +7,8 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
   Search Knowledge (`knowledge.search`, #241): searches the notes the run may read through the
   one door of search (`MishkaAutomation.Knowledge.search/3`), then goes on as `found` with its
   hits, or `nothing` when none came back. It needs no AI key: with no embedder it searches the
-  words.
+  words. With one it never waits for it: when a budget has no room or the provider is down, it
+  answers by words alone and its output's `said` says why.
 
   It reads as the run's step (`MishkaAutomation.Knowledge.RunReaders`, `caller: :step`): the
   run's person with the run's project, workflow, run and step, so the step's own notes come
@@ -93,6 +94,11 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
       field :text, String.t(),
         derives: "validate(string)",
         doc: "Each hit as a line, its title then its passage, for a later step to send or show."
+
+      field :said, String.t(),
+        derives: "validate(optional=[string])",
+        doc:
+          "Why it searched by words alone, or kept its first order: a budget with no room, or a provider that is down. Empty otherwise."
     end
   end
 
@@ -146,7 +152,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
   @impl MishkaAutomation.StepType
   @doc "An output like a real one with no hit, so the steps after it read its fields in the sandbox."
   def sample(_settings, _context),
-    do: %{"mode" => "words", "count" => 0, "hits" => [], "text" => ""}
+    do: %{"mode" => "words", "count" => 0, "hits" => [], "text" => "", "said" => nil}
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
@@ -168,7 +174,8 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
            "mode" => to_string(found.mode),
            "count" => length(hits),
            "hits" => hits,
-           "text" => Enum.map_join(hits, "\n\n", &"#{&1["title"]}: #{&1["passage"]}")
+           "text" => Enum.map_join(hits, "\n\n", &"#{&1["title"]}: #{&1["passage"]}"),
+           "said" => found.said
          }
        }}
     else
