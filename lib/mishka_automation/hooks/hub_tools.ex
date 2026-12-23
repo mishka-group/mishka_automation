@@ -37,6 +37,16 @@ defmodule MishkaAutomation.Hooks.HubTools do
     * `runs.start`: starts a run (`Run :start`), as a bot named after the agent's client and in
       the chain of the run a call comes from (`MishkaAutomation.Resources.Changes.HubStart`).
 
+  Themes (#215), in the group `content`, the two reads also in `read`:
+
+    * `themes.export`: this site's theme as one bundle (`MishkaAutomation.Theme.Agent
+      :read_export`);
+    * `themes.compare`: what a bundle would change here, item by item, with nothing written;
+    * `themes.import`: the same check, and the bundle is held for the site, still not on it;
+    * `themes.publish` and `themes.undo`: write a held import, or take a published one back, all of
+      it or nothing, each after a person approved the card that names every change
+      (`MishkaAutomation.Hooks.ThemeCards`, `MishkaAutomation.Hooks.HubDefaultRules`).
+
   Knowledge (#240), in its own group `knowledge` (`MishkaAutomation.Hooks.HubGroups`) and in
   `all`, the two reads also in `read`:
 
@@ -71,9 +81,10 @@ defmodule MishkaAutomation.Hooks.HubTools do
 
   alias MishkaAutomation.Builder.Agent
   alias MishkaAutomation.Knowledge.Agent, as: KnowledgeAgent
-  alias MishkaAutomation.{KnowledgeNote, KnowledgeSource, Run, Workflow}
+  alias MishkaAutomation.{KnowledgeNote, KnowledgeSource, Run, ThemeImport, Workflow}
   alias MishkaAutomation.Receipts.Agent, as: ReceiptsAgent
   alias MishkaAutomation.Run.Agent, as: RunAgent
+  alias MishkaAutomation.Theme.Agent, as: ThemeAgent
 
   @workflows ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @runs @workflows ++ ["admin:dashboard:automation:run", "admin:api:automation:run"]
@@ -263,6 +274,53 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @knowledge_writers,
         summary:
           "Adds a source that captures by itself to a memory you may write: a site to crawl (kind crawl, address, depth page, near or site), a feed (kind feed, address) or a folder of the media library (kind folder, folder_id), read every hour, night or week, at most cap notes a day. It asks a person first."
+      },
+      %{
+        name: "themes.export",
+        resource: ThemeAgent,
+        action: :read_export,
+        group: "content",
+        needs: ThemeImport.areas(),
+        summary:
+          "This site's theme as one bundle for another site: stylesheets, hooks, components, layouts, error page, head code, redirects, translations and pages, linked by name. No secret, id or file bytes in it; left_out says what stayed."
+      },
+      %{
+        name: "themes.compare",
+        resource: ThemeAgent,
+        action: :read_compare,
+        group: "content",
+        needs: ThemeImport.areas(),
+        summary:
+          "What a bundle of themes.export would create, change or cannot write on this site, item by item. It writes nothing."
+      },
+      %{
+        name: "themes.import",
+        resource: ThemeAgent,
+        action: :bring,
+        default: :alone,
+        group: "content",
+        needs: ThemeImport.areas(),
+        summary:
+          "Checks a bundle of themes.export and holds it for this site. Nothing is on the site until themes.publish, which asks a person. Send a large theme in several calls, each with the import_id of the one before."
+      },
+      %{
+        name: "themes.publish",
+        resource: ThemeAgent,
+        action: :publish,
+        default: :ask,
+        group: "content",
+        needs: ThemeImport.areas(),
+        summary:
+          "Writes a held import on this site, all of it or nothing. It asks a person first, on a card that names every change."
+      },
+      %{
+        name: "themes.undo",
+        resource: ThemeAgent,
+        action: :undo,
+        default: :ask,
+        group: "content",
+        needs: ThemeImport.areas(),
+        summary: "Takes a published import back, all of it or nothing. It asks a person first."
       }
     ]
 end

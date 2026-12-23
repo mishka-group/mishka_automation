@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Hooks.HubDefaultRules do
     * **A person's**: payments, refunds and payouts, publishing a workflow, answering a decision
       card, removing a site, removing a user;
     * **Ask first**: changing what a person may do (permissions), turning an extension on or off,
-      changing a tool's policy.
+      changing a tool's policy, publishing or undoing an imported theme.
 
   They are plain maps as any plugin's (source `:plugin`, "An extension" on the card), so the
   strictest still wins (ADR 0023): a site may add a stricter rule over them, and none is taken away
@@ -80,7 +80,9 @@ defmodule MishkaAutomation.Hooks.HubDefaultRules do
     {"accounts:user:remove_permission", gettext_noop("Changing what a person may do")},
     {"*:extension:*", gettext_noop("Turning an extension on or off")},
     {"*:*:set_tool_policy", gettext_noop("Changing a tool's policy")},
-    {"automation:tool_change:*", gettext_noop("Changing a tool's policy")}
+    {"automation:tool_change:*", gettext_noop("Changing a tool's policy")},
+    {"themes.publish", gettext_noop("Changing the site's theme")},
+    {"themes.undo", gettext_noop("Changing the site's theme")}
   ]
 
   @rules Enum.map(@never, fn {tool, line} -> %{tool: tool, cap: :never, line: line} end) ++

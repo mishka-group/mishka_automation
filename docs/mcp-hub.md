@@ -113,6 +113,23 @@ the same rule as the Knowledge page. In code mode the same tools are `cms.knowle
 A workflow's Lua script step has its own `knowledge.search(question, options)` and
 `knowledge.save(note)`, as the run (`MishkaAutomation.Knowledge.ScriptApi`).
 
+## A theme from one site to another
+
+An agent connected to the MCP of both sites copies a theme with five tools (ADR 0054). Links between
+the parts are names, so ids that differ on each site do not matter.
+
+| Tool | Where | What it does |
+|---|---|---|
+| `themes.export` | the first site | the bundle: stylesheets, JS hooks, components, layouts, error pages, head code, redirects, translations and pages, with what was left out and why. `parts` and `names` take less, and over 30,000 bytes it is refused with the size of each part, unless `whole` says a program hands it on |
+| `themes.compare` | the second | item by item what would be new, changed (with its fields), the same, or blocked with why; the files to upload first and the settings that differ. It writes nothing |
+| `themes.import` | the second | checks the bundle and holds it; nothing of it is on the site. A large theme comes in several calls, each with the `import_id` the one before answered |
+| `themes.publish` | the second | always asks a person, on a card that names every change; then all of it is written, or nothing |
+| `themes.undo` | the second | always asks a person; takes all of it back, or nothing |
+
+The first two are reads. What the person the agent acts for may not read or write is named, never
+skipped in silence. No secret, id, person or file travels, and an agent's rows hold no Elixir. An
+extension adds its own part with `MishkaAutomation.Theme.Part`.
+
 ## Make an MCP and a key
 
 1. Open **Automation > MCP hub** (`/admin/dashboard/automation/hub`). A master picks a site first.

@@ -41,6 +41,7 @@ defmodule MishkaAutomation.Plugins do
   | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, the `rule.*` ones |
   | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `knowledge.ranks` |
   | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space` |
+  | `:theme_parts` | `"automation:theme_parts"` | `MishkaAutomation.Theme.Part` | `stylesheets`, `js_hooks`, `components`, `layouts`, `error_pages`, `head_code`, `redirects`, `translations`, `pages` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
   | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant` |
@@ -138,6 +139,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.Knowledge.Source
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.{ScriptLanguage, TriggerType, WaitReason}
+  alias MishkaAutomation.Theme.Parts
 
   @kinds %{
     step_types: %{
@@ -371,6 +373,21 @@ defmodule MishkaAutomation.Plugins do
       behaviour: Gate,
       core: [Eval.SpaceGate]
     },
+    theme_parts: %{
+      event: Events.theme_parts(),
+      behaviour: MishkaAutomation.Theme.Part,
+      core: [
+        Parts.Stylesheets,
+        Parts.JsHooks,
+        Parts.Components,
+        Parts.Layouts,
+        Parts.ErrorPages,
+        Parts.HeadCode,
+        Parts.Redirects,
+        Parts.Translations,
+        Parts.Pages
+      ]
+    },
     memory_systems: %{
       event: Events.memory_systems(),
       behaviour: MemorySystem,
@@ -458,6 +475,7 @@ defmodule MishkaAutomation.Plugins do
           | :checks
           | :eval_reports
           | :eval_gates
+          | :theme_parts
           | :memory_systems
           | :model_providers
           | :model_jobs

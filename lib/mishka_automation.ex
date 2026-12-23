@@ -225,6 +225,9 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Coding.Machines.PairForm
     resource MishkaAutomation.Coding.Machines.EditForm
 
+    resource MishkaAutomation.Theme.Agent
+    resource MishkaAutomation.ThemeImport
+
     resource MishkaAutomation.Project do
       define :create_project, action: :create
       define :get_project, action: :read, get_by: :id

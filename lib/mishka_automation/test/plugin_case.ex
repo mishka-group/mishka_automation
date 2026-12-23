@@ -48,6 +48,9 @@ defmodule MishkaAutomation.Test.PluginCase do
       a name and a line of help for each value.
     * `:coding_agents`: `connect/1` answers the lines that add the hub to it, one of them with its address.
     * `:coding_boxes`: it says what a site lacks while no runner has it, as a sentence.
+    * `:theme_parts`: the resource has every field the part names, none of them a secret or an id;
+      each link names its own field and a registered part; the actions the export, the write and the
+      undo call are there.
     * `:templates`: every question has a default, and the draft of the default answers builds
       (`MishkaAutomation.Workflow.Draft.definition/1`) with no problem, every step of a
       registered step type.
@@ -83,6 +86,7 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   import ExUnit.Assertions
 
+  alias Ash.Resource.Info
   alias MishkaAutomation.{Plugins, StepFamily}
 
   alias MishkaAutomation.Settings.Defaults
@@ -278,6 +282,30 @@ defmodule MishkaAutomation.Test.PluginCase do
     for told <- said, do: assert({:ok, _said} = Said.builder(told))
   end
 
+  def check!(:theme_parts, plugin) do
+    part = plugin.info()
+
+    for name <- part.identity ++ part.unique,
+        do: assert(name in part.fields, "#{name} names a row, so it travels: add it to fields")
+
+    for name <- part.fields do
+      assert %{sensitive?: false, type: type} = Info.attribute(part.resource, name),
+             "#{name} is no field of the resource, or a secret"
+
+      assert type not in [Ash.Type.UUID, Ash.Type.UUIDv7], "#{name} is an id: name it as a link"
+    end
+
+    keys = for module <- [plugin | Plugins.all(:theme_parts)], do: Plugins.key(module)
+
+    for %{field: field, as: as, part: key} <- part.links do
+      assert Info.attribute(part.resource, field) && is_binary(as)
+      assert key in keys, "no registered part #{key}"
+    end
+
+    for action <- [:read | theme_writes(part)],
+        do: assert(Info.action(part.resource, action), "the resource has no action #{action}")
+  end
+
   def check!(:templates, plugin) do
     {:ok, answers} = built_or_nil(plugin.info().settings)
     draft = plugin.draft(answers)
@@ -287,6 +315,10 @@ defmodule MishkaAutomation.Test.PluginCase do
 
     registered!(for step <- draft["steps"], do: %{type: step["type"]})
   end
+
+  defp theme_writes(%{actions: :master}), do: [:master_create, :master_update, :master_destroy]
+  defp theme_writes(%{undo: :version}), do: [:create, :update, :destroy, :restore_version_api]
+  defp theme_writes(_part), do: [:create, :update, :destroy]
 
   @doc false
   def check_steps!(plugin, steps) do
