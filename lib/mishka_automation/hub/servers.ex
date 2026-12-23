@@ -449,7 +449,8 @@ defmodule MishkaAutomation.Hub.Servers do
 
   @doc """
   Asks `server` whether it answers: `{:ok, ms}` or `{:error, reason}`. A server that answers
-  only that it wants a sign-in still answers.
+  only that it wants a person's sign-in still answers; one that refuses the hub's own key does not
+  count as answering.
   """
   @spec check(struct()) :: {:ok, non_neg_integer()} | {:error, term()}
   def check(server) do
@@ -476,7 +477,7 @@ defmodule MishkaAutomation.Hub.Servers do
   Calls the server's own tool `remote` with `arguments` as `user`, behind the breaker and the
   limits: `{:ok, answer}` (the outside answer as data, see the moduledoc) or `{:error, reason}`,
   which `sentence/2` says in words. A failure of the server counts toward its breaker; an answer
-  after failures closes it.
+  after failures, also one that refuses the call in the protocol's words, closes it.
   """
   @spec call(struct(), struct(), String.t(), map()) :: {:ok, map()} | {:error, term()}
   def call(server, user, remote, arguments) do
@@ -501,7 +502,7 @@ defmodule MishkaAutomation.Hub.Servers do
           {:ok, shaped(result, server)}
 
         {:error, reason} ->
-          counted(server, reason)
+          counted(server, reason, ms(started))
           {:error, reason}
       end
     end
@@ -558,7 +559,10 @@ defmodule MishkaAutomation.Hub.Servers do
       |> Ash.Changeset.for_update(:note_answer, %{ms: ms}, authorize?: false)
       |> Ash.update()
 
-  defp counted(server, reason) do
+  # An error in the protocol's own words is an answer: the server is there.
+  defp counted(server, {:jsonrpc_error, _code, _message, _data}, ms), do: answered(server, ms)
+
+  defp counted(server, reason, _ms) do
     case failure?(reason) do
       true ->
         server
@@ -572,7 +576,6 @@ defmodule MishkaAutomation.Hub.Servers do
     end
   end
 
-  defp failure?({:jsonrpc_error, _code, _message, _data}), do: false
   defp failure?({:input_required, _result}), do: false
   defp failure?({:authorization_required, _info}), do: false
   defp failure?({:insufficient_scope, _info}), do: false

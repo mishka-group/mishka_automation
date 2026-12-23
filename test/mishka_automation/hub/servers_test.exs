@@ -507,6 +507,81 @@ defmodule MishkaAutomation.Hub.ServersTest do
       assert Enum.all?(server.checks, &(&1["outcome"] == "missed"))
     end
 
+    test "a check asks in the way the server's protocol version offers", ctx do
+      for {version, asked} <- [
+            {"2026-07-28", ["server/discover"]},
+            {"2025-11-25", ["initialize", "notifications/initialized", "ping"]},
+            {"2025-06-18", ["initialize", "notifications/initialized", "ping"]}
+          ] do
+        outside = OutsideServer.start!(version: version, tools: [OutsideServer.tool("list")])
+        prefix = "v" <> String.replace(version, "-", "")
+        given = %{url: outside.url, name: version, prefix: prefix, stop_after: 1}
+        server = ctx |> add!(given) |> then(&read!(ctx, &1))
+        assert %{protocol_version: ^version, tools: [%{"name" => "list"}]} = server
+        heard()
+
+        server = check!(ctx, server)
+        assert %{failures: 0, last_error: nil} = server
+        assert server.health in [:healthy, :slow]
+        assert heard() == asked
+      end
+    end
+
+    test "a server that does not know the question is there; one that breaks or refuses is not",
+         ctx do
+      for {version, method} <- [{"2026-07-28", "server/discover"}, {"2025-11-25", "ping"}] do
+        outside = OutsideServer.start!(version: version, without: [method])
+
+        server =
+          struct!(HubServer, %{
+            id: Ecto.UUID.generate(),
+            site_id: ctx.site.id,
+            kind: "mcp",
+            auth: "none",
+            prefix: "bare",
+            url: outside.url,
+            give_up_after: 5,
+            protocol_version: version
+          })
+
+        assert {:ok, ms} = Servers.check(server)
+        assert is_integer(ms)
+
+        for status <- [500, 502, 404] do
+          OutsideServer.set!(outside, :status, status)
+          assert {:error, {:http_error, ^status, _body}} = Servers.check(server)
+        end
+
+        OutsideServer.set!(outside, :status, nil)
+        OutsideServer.set!(outside, :bearer, "the-right-one")
+        sealed = Servers.KeySignIn.seal("a-wrong-one")
+        keyed = %{server | auth: "key", key_header: "Authorization", sealed_key: sealed}
+        assert {:error, :key_refused} = Servers.check(keyed)
+      end
+    end
+
+    test "a server that takes the check and never answers is not there", ctx do
+      server = ctx |> add!(%{give_up_after: 1, stop_after: 1}) |> then(&read!(ctx, &1))
+      OutsideServer.set!(ctx.outside, :status, :hang)
+
+      assert %{failures: 1, health: :unreachable, last_error: sentence} = check!(ctx, server)
+      assert sentence == "The server did not answer within 1 seconds, so the hub gave up."
+    end
+
+    test "a server that moved to another protocol version is read in that one", ctx do
+      server = ctx |> add!() |> then(&read!(ctx, &1))
+      assert server.protocol_version == "2026-07-28"
+      OutsideServer.set!(ctx.outside, :version, "2025-11-25")
+
+      server =
+        server
+        |> Ash.Changeset.for_update(:refresh, %{}, actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.update!()
+
+      assert %{protocol_version: "2025-11-25", failures: 0} = server
+      assert %{failures: 0} = check!(ctx, server)
+    end
+
     test "a call through the door is not a check, so it adds none", ctx do
       server = ctx |> add!() |> then(&read!(ctx, &1)) |> confirmed(ctx)
       OutsideServer.set!(ctx.outside, :status, 503)
@@ -529,6 +604,18 @@ defmodule MishkaAutomation.Hub.ServersTest do
       server = Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
       assert server.failures == 1
       assert server.last_error == sentence
+    end
+
+    test "a call the server refuses in the protocol's words closes the breaker too", ctx do
+      server = ctx |> add!() |> then(&read!(ctx, &1)) |> confirmed(ctx)
+      Ash.Seed.update!(server, %{failures: 3})
+      OutsideServer.set!(ctx.outside, :without, ["tools/call"])
+
+      assert {:failed, sentence} =
+               Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+
+      assert sentence =~ "Method not found"
+      assert %{failures: 0, last_error: nil} = read!(ctx, server)
     end
 
     test "failures open the breaker and an answer closes it", ctx do
