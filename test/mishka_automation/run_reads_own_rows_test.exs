@@ -19,13 +19,14 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
 
   import MishkaAutomation.Test.HubLua, only: [caller: 3, lua_eval: 2]
   import MishkaAutomation.Test.HubToolCase, only: [assert_allowed: 1, call_tool: 3]
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias MishkaAutomation.{BulkRow, BulkWork, HubCall, HubClient, HubServer, HubSignIn}
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeRead, KnowledgeSearch}
   alias MishkaAutomation.{LedgerExport, LogExport, RunExport}
   alias MishkaAutomation.Resources.Checks.OwnRow
-  alias MishkaAutomation.{Run, Scope}
+  alias MishkaAutomation.{Run, Scope, Version}
   alias MishkaAutomation.Test.Hub
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Notify.Notification
@@ -203,7 +204,8 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
       refute in_run |> call_tool(ctx.tool, %{}) |> inspect() =~ "Quillfeather"
     end
 
-    test "a \"Use a CMS tool\" step stops and says why", ctx do
+    test "a \"Use a CMS tool\" step holds the publish, and one that is live stops, each saying why",
+         ctx do
       draft = %{
         "meta" => %{"name" => "Bell"},
         "triggers" => [%{"type" => "manual"}],
@@ -215,13 +217,22 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
             "name" => "Bell",
             "type" => "cms.tool_call",
             "retry" => %{"max_attempts" => 1},
-            "settings" => %{"tool" => ctx.tool, "args" => %{}}
+            "settings" => %{"tool" => "workflows.read", "args" => %{}}
           }
         ]
       }
 
-      workflow =
-        published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx, ctx.admin))
+      by = opts(ctx, ctx.admin)
+      tool = ["steps", Access.at(0), "settings", "tool"]
+      reads_bell = put_in(draft, tool, ctx.tool)
+      held = create_workflow!(%{project_id: ctx.project.id, draft: reads_bell}, by)
+      assert {:error, refused} = MishkaAutomation.publish_workflow(held, %{}, by)
+      assert unmarked(Exception.message(refused)) =~ "reads what belongs to one person alone"
+
+      # As one that was published before its tool was closed to runs.
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, by)
+      live = Ash.get!(Version, workflow.live_version_id, tenant: ctx.site.id, authorize?: false)
+      Ash.Seed.update!(live, %{definition: put_in(live.definition, tool, ctx.tool)})
 
       {:ok, run} =
         Scope.create(Run, :start, %{workflow_id: workflow.id, input: %{}}, ctx.admin, ctx.site.id)
