@@ -5,81 +5,23 @@
 defmodule MishkaAutomation.Engine.StopRaceTest do
   @moduledoc """
   A stop and the end of what it stops, in the same moment (#319): each in its own transaction on its
-  own connection, and the engine's jobs on real queues. The sandbox is off for this module and Oban
-  runs its queues, so the locks, the filters and the end of a job's process are the real ones. Run
+  own connection, and the engine's jobs on real queues (`MishkaAutomation.Test.RealQueues`). Run
   with `--repeat-until-failure 300`.
   """
-  use ExUnit.Case, async: false
-
-  import MishkaAutomation.Test.Case, only: [plug_in: 2]
-  import MishkaAutomation.Test.Factory
-  import MishkaCmsCore.Test.Factory
+  use MishkaAutomation.Test.RealQueues, async: false
 
   require Ash.Query
 
-  alias MishkaAutomation.{Repo, RunEvent, StepRun, Wait}
   alias MishkaAutomation.Resources.Actions.EndWork
+  alias MishkaAutomation.{RunEvent, StepRun, Wait}
   alias MishkaAutomation.Test.AtWork
 
   @ok {:ok, %{outcome: "ok", output: %{"n" => 1}}}
 
-  setup_all do
-    Ecto.Adapters.SQL.Sandbox.mode(Repo, :auto)
-    :ok = Supervisor.terminate_child(MishkaCmsCore.TestSupervisor, Oban)
-
-    on_exit(fn ->
-      {:ok, _oban} = Supervisor.restart_child(MishkaCmsCore.TestSupervisor, Oban)
-      Repo.query!("DELETE FROM oban_jobs WHERE queue LIKE 'automation%'")
-      # the permission the factory made is global; the sandboxed tests make their own
-      Repo.query!("DELETE FROM user_permissions")
-      Repo.query!("DELETE FROM permissions")
-      Ecto.Adapters.SQL.Sandbox.mode(Repo, :manual)
-    end)
-
-    :ok
-  end
-
   setup do
     :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.AtWorkSteps)
     AtWork.listen()
-
-    start_supervised!(
-      {Oban,
-       repo: Repo,
-       testing: :disabled,
-       notifier: Oban.Notifiers.Isolated,
-       peer: Oban.Peers.Isolated,
-       plugins: false,
-       queues: [automation: 4, automation_runs: 4, automation_branches: 4],
-       stage_interval: 20}
-    )
-
-    # committed rows outlive the run, so names must not repeat across runs
-    u = "#{System.os_time(:microsecond)}#{System.unique_integer([:positive])}"
-    site = create_site!(host: "stop#{u}.example.com", name: "Stop #{u}")
-
-    admin =
-      create_user_with_permissions!(["admin:dashboard:automation:*"],
-        site_id: site.id,
-        email: "stop#{u}@example.com"
-      )
-
-    on_exit(fn ->
-      id = Ecto.UUID.dump!(site.id)
-
-      Repo.query!(
-        "DELETE FROM user_permissions WHERE user_id IN (SELECT id FROM users WHERE site_id = $1)",
-        [id]
-      )
-
-      Repo.query!("DELETE FROM users WHERE site_id = $1", [id])
-      Repo.query!("DELETE FROM sites WHERE id = $1", [id])
-    end)
-
-    opts = [actor: admin, tenant: site.id]
-    :ok = MishkaAutomation.Engine.ensure_started()
-
-    %{site: site, opts: opts, project: create_project!(%{name: "Stop"}, opts)}
+    :ok
   end
 
   defp watch(events) do

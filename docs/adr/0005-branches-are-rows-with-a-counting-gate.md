@@ -49,7 +49,8 @@ costs when there are a thousand.
 5. **Two lanes for a for-each.** An item that may wait (a step type that waits, or a step with
    retries) is its own branch with Durable per step. A body that cannot wait runs in chunks of 50
    items: one branch per chunk, one Durable execution per step running a `map` over the chunk.
-   A crash repeats at most one step of one chunk; the count rule is checked between chunks.
+   A crash repeats at most one step of one chunk, so a body with a step that must not repeat
+   (`repeat: :unsafe`) takes a branch per item too (2026-12-23); the count rule is checked between chunks.
 6. **Branches in flight are bounded:** a window per gate (`limits.max_parallel`), a cap on items
    (`limits.max_items`) and a step budget checked at the fan-out (`limits.max_steps`).
 7. **A step may run as long as its workflow allows, and Lifeline never runs it twice.** A

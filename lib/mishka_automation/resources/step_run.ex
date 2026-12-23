@@ -331,6 +331,13 @@ defmodule MishkaAutomation.StepRun do
       change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
     end
 
+    update :called do
+      description "A step that must not repeat is about to do its work in the piece `piece`: no row is written when it was before, so the caller knows that its work may be done (`MishkaAutomation.Engine.Step`)."
+      argument :piece, :string, allow_nil?: false
+      change filter(expr(is_nil(called_piece) or called_piece != ^arg(:piece)))
+      change set_attribute(:called_piece, arg(:piece))
+    end
+
     update :settle do
       description "The engine writes how the piece ended, and adds the time its last call ran; refused once its run or its branch ended."
 
@@ -443,6 +450,7 @@ defmodule MishkaAutomation.StepRun do
              :settle_with_effects,
              :late,
              :say_made,
+             :called,
              :at_work_of_run,
              :stop,
              :count_branch,
@@ -564,6 +572,10 @@ defmodule MishkaAutomation.StepRun do
     attribute :checkpoint, :map,
       public?: true,
       description: "The state a checkpointing step handed back, for its next call."
+
+    attribute :called_piece, :string,
+      description:
+        "The piece in which a step that must not repeat last began its work; nil for every other step."
 
     attribute :plugin_settings, :string do
       sensitive? true

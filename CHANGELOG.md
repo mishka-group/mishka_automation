@@ -29,3 +29,6 @@
   refresh failed, with Try again.
 - An outside agent can name a call with a key. Sent again after a lost answer, the same call does
   its work once, also when a person decides first.
+- A run goes on after the server stopped in the middle of a step. A step that must not repeat, such as
+  a CMS tool or a call whose receiver ignores its key, is not called a second time: the step fails and
+  says that its work may be done.

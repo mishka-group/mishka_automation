@@ -161,4 +161,24 @@ defmodule MishkaAutomation.Engine.ChunksTest do
     assert run.state == :succeeded
     assert ctx |> branches(run) |> Enum.map(& &1.chunk) == [false, false, false]
   end
+
+  test "a body with a step that must not repeat runs one branch per item, each held to one call",
+       ctx do
+    read = %{
+      "type" => "cms.tool_call",
+      "settings" => %{"tool" => "workflows.read", "args" => %{}}
+    }
+
+    run = run!(ctx, %{}, ["read" |> work(1) |> Map.merge(read)], [1, 2])
+    assert run.state == :succeeded
+    assert ctx |> branches(run) |> Enum.map(& &1.chunk) == [false, false]
+
+    rows =
+      MishkaAutomation.StepRun
+      |> Ash.read!(opts(ctx))
+      |> Enum.filter(&(&1.run_id == run.id and &1.step_id == "read"))
+
+    assert Enum.map(rows, & &1.called_piece) == Enum.map(rows, & &1.execution_id)
+    assert length(rows) == 2
+  end
 end

@@ -30,6 +30,12 @@ defmodule MishkaAutomation.Engine.Step do
   An item of a chunk a step plugin stopped (`:stop` in the context, the plugin's sentence) fails
   with that sentence and the step type is not called (`MishkaAutomation.Engine.Chunks`).
 
+  A step that must not repeat (`MishkaAutomation.StepType.repeat/2` is `:unsafe`) is written down
+  just before its step type is called (`MishkaAutomation.StepRun`, `:called`). A server that stops
+  after that leaves the piece without an answer, and Jido runs it again when the run goes on: the
+  step then finds that it was called, calls nothing, and fails with a sentence that says so, which no
+  retry follows. One write, for such a step only.
+
   For a run marked as ended (`MishkaAutomation.Engine.Actor.ended/2`) nothing is called: the piece of
   a run that ended while it worked is only finished, to be deleted.
 
@@ -43,9 +49,11 @@ defmodule MishkaAutomation.Engine.Step do
   """
 
   use Jido.Action, name: "automation_step", schema: Jido.Joi.map()
-  alias MishkaAutomation.{Plugins, StepType}
+  alias MishkaAutomation.{Plugins, StepRun, StepType}
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
+
+  require Ash.Query
 
   alias MishkaAutomation.Engine.{Actor, Origin, Sandbox}
 
@@ -69,11 +77,24 @@ defmodule MishkaAutomation.Engine.Step do
       input = Map.get(params, :data) || %{}
 
       case Sandbox.instead(module, settings, Map.put(context, :data, input)) do
-        :run -> run_as(module, %{settings: settings, input: input}, context)
+        :run -> run_as(module, %{settings: settings, input: input}, once(context, params))
         recorded -> recorded
       end
     end
   end
+
+  # A chunk and a run in memory have no row of the step's own to write on; neither holds such a step
+  # to its one call (`MishkaAutomation.Engine.Chunks` takes none).
+  defp once(%{step_run_id: _row} = context, %{type: type} = params) do
+    step = %{"type" => type, "settings" => Map.get(params, :settings)}
+
+    case StepType.repeat(step, context[:site_id]) do
+      :unsafe -> Map.put(context, :call_once, true)
+      _harmless_or_keyed -> context
+    end
+  end
+
+  defp once(context, _params), do: context
 
   defp with_sent_back(context, data) do
     case sent_back(context[:step_id], data) do
@@ -124,12 +145,43 @@ defmodule MishkaAutomation.Engine.Step do
 
   defp as_let(module, %{settings: settings, input: input} = params, %{let: mark} = context) do
     case StepType.card(module, settings, Map.put(context, :data, input)) do
-      %{handed: ^mark} -> module.run(params, context)
+      %{handed: ^mark} -> call(module, params, context)
       other -> asks_again(other || %{})
     end
   end
 
-  defp as_let(module, params, context), do: module.run(params, context)
+  defp as_let(module, params, context), do: call(module, params, context)
+
+  defp call(module, params, %{call_once: true} = context) do
+    context = Map.delete(context, :call_once)
+
+    case first_call?(context) do
+      true -> module.run(params, context)
+      false -> {:error, %{message: cut_off(), retryable: false}}
+    end
+  end
+
+  defp call(module, params, context), do: module.run(params, context)
+
+  defp first_call?(%{step_run_id: id, piece_id: piece, site_id: site_id}) do
+    StepRun
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.bulk_update!(:called, %{piece: piece},
+      strategy: [:atomic],
+      return_records?: true,
+      select: [:id],
+      tenant: site_id,
+      authorize?: false
+    )
+    |> Map.fetch!(:records)
+    |> Enum.any?()
+  end
+
+  defp cut_off do
+    gettext(
+      "The server stopped in the middle of this step. Its work may be done, and a repeat could do it twice, so it was not called again."
+    )
+  end
 
   defp asks_again(card) do
     changed =

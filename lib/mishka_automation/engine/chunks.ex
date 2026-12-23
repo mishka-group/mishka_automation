@@ -13,8 +13,9 @@ defmodule MishkaAutomation.Engine.Chunks do
   ## Which bodies
 
   `chunked?/2`: every step between the for-each and its join has a step type that never waits
-  (`waits: false`), one attempt (`retry.max_attempts` 1: a pause between tries is a wait), no
-  group inside, no step the level gate would hold for a person or the site's blocklist refuses (`Walk.level_gate/2`), and no step whose Guard asks a person to look at it (`Walk.review/1`); the level gate's
+  (`waits: false`), one attempt (`retry.max_attempts` 1: a pause between tries is a wait), nothing
+  that must not repeat (`MishkaAutomation.StepType.repeat/2`: a stop of the server runs a chunk's step
+  again for every item), no group inside, no step the level gate would hold for a person or the site's blocklist refuses (`Walk.level_gate/2`), and no step whose Guard asks a person to look at it (`Walk.review/1`); the level gate's
   join and failure rules are the core's. Anything else runs one branch per item.
 
   ## What it gives up
@@ -50,7 +51,7 @@ defmodule MishkaAutomation.Engine.Chunks do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaCmsCore.Localized, only: [plain: 3]
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, StepType}
 
   alias Jido.Flow.Ref
   alias MishkaAutomation.Engine
@@ -113,6 +114,7 @@ defmodule MishkaAutomation.Engine.Chunks do
         not Map.get(Plugins.values(module), :waits, false) and
           step["type"] not in ["fan_out", "for_each"] and
           get_in(step, ["retry", "max_attempts"]) == 1 and
+          StepType.repeat(step, state.run.site_id) != :unsafe and
           Walk.level_gate(state, step) not in [:ask, :blocked] and
           Needs.of_step(step) == [] and
           is_nil(Walk.review(step))
