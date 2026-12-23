@@ -186,6 +186,13 @@ sent.
   `cost_from: :partial`, the "+" beside an amount, until a price is typed or listed. So does any
   other kind used that neither prices. A row with all four empty is priced by `Spend.record/1`
   from `llm_db` alone. A row already written keeps its cost when a price changes.
+- **The price list.** `llm_db`'s prices are those of its release; `MishkaAutomation.Spend.Prices`
+  reads the public list they come from (`models.dev`) once a day (`MishkaAutomation.PriceList`'s
+  job) and lays the prices that changed over them, for every site. The request is one GET of the
+  whole list: it names no site, model or key. A price typed on a model's row is never touched and
+  stays first. A refresh that fails keeps the last good prices; Trust and budgets says since when,
+  with Try again. `config :mishka_automation, MishkaAutomation.Spend.Prices, url: false` reads
+  nothing.
 - **Plugin points.** `"automation:ai:before_call"` may stop or change a call, or send it to the
   job's fallback (`fall_back: %{why:, said:}`; the budget gate below); the changed request is what
   is sent, and when the plugin changed its site, job, model, `attended?` or effort, the model, its
@@ -1244,7 +1251,5 @@ Each has its line in `TODO.md` too.
   before it goes live (#43).
 - **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).
 - **My own agent and Server agent** as the one who does the work (#40).
-- **Prices** are `llm_db`'s, compiled into the build, and what a site types on a model; nothing
-  refreshes them (#73).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
 - **A team's budget** is refused until teams of bots have rows (#58).

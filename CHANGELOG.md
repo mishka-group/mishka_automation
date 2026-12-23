@@ -24,3 +24,6 @@
 - A try of a template or of a step ends with the page that made it.
 - Turning off a plugin that workflows use asks for a reason, on Settings, on the plugin's page and
   for an agent. The page says who turned it off, when and why.
+- The price list of the models is refreshed once a day, and a call's cost, its budget and the model
+  picker use the new prices. A price you typed is never changed. Trust and budgets says when a
+  refresh failed, with Try again.

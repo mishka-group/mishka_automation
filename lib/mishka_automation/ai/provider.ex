@@ -63,6 +63,7 @@ defmodule MishkaAutomation.AI.Provider do
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
+  alias MishkaAutomation.Spend.Prices
   alias ReqLLM.ModelHelpers
 
   @typedoc "What a model can do. A missing ability is false."
@@ -327,12 +328,12 @@ defmodule MishkaAutomation.AI.Provider do
   """
   @spec embedding_catalog(atom(), (String.t() -> ReqLLM.model_input())) :: [knowledge_model()]
   def embedding_catalog(provider, spec) when is_atom(provider) and is_function(spec, 1),
-    do: provider |> LLMDB.models() |> Enum.filter(&embeds?/1) |> knowledge_models(spec)
+    do: provider |> listed() |> Enum.filter(&embeds?/1) |> knowledge_models(spec)
 
   @doc "The models of the ReqLLM provider `provider` that rerank, as `embedding_catalog/2` answers."
   @spec rerank_catalog(atom(), (String.t() -> ReqLLM.model_input())) :: [knowledge_model()]
   def rerank_catalog(provider, spec) when is_atom(provider) and is_function(spec, 1),
-    do: provider |> LLMDB.models() |> Enum.filter(&reranks?/1) |> knowledge_models(spec)
+    do: provider |> listed() |> Enum.filter(&reranks?/1) |> knowledge_models(spec)
 
   @most_recorded 25_000_000
 
@@ -346,7 +347,7 @@ defmodule MishkaAutomation.AI.Provider do
   @spec speech_catalog(atom(), (String.t() -> ReqLLM.model_input())) :: [knowledge_model()]
   def speech_catalog(provider, spec) when is_atom(provider) and is_function(spec, 1) do
     provider
-    |> LLMDB.models()
+    |> listed()
     |> Enum.filter(&transcribes?/1)
     |> knowledge_models(spec)
     |> Enum.map(&Map.merge(&1, %{price_in: nil, max_bytes: @most_recorded}))
@@ -451,7 +452,8 @@ defmodule MishkaAutomation.AI.Provider do
   def most_tokens(max_tokens, _abilities, _effort, _wire), do: max_tokens
 
   @doc """
-  The chat models `llm_db` lists for the ReqLLM provider `provider` (`LLMDB.models/1`), the way
+  The chat models `llm_db` lists for the ReqLLM provider `provider` (`LLMDB.models/1`), with the
+  prices refreshed since (`MishkaAutomation.Spend.Prices`), the way
   Knowledge's embedder reads its models (`MishkaAutomation.Knowledge.Embedder.ReqLlm.models/1`):
   no retired or deprecated one, none that only embeds or reranks, sorted by id, each with its
   name, its prices and its context window. The newest of each family (`family/1`, by its release
@@ -459,7 +461,7 @@ defmodule MishkaAutomation.AI.Provider do
   """
   @spec catalog(atom()) :: [model()]
   def catalog(provider) when is_atom(provider) do
-    found = provider |> LLMDB.models() |> Enum.filter(&chat?/1)
+    found = provider |> listed() |> Enum.filter(&chat?/1)
 
     newest =
       found
@@ -501,6 +503,9 @@ defmodule MishkaAutomation.AI.Provider do
       _unknown -> %{}
     end
   end
+
+  # The provider's models with the prices refreshed since `llm_db` was released.
+  defp listed(provider), do: provider |> LLMDB.models() |> Prices.listed()
 
   defp chat?(%{retired: true}), do: false
   defp chat?(%{deprecated: true}), do: false

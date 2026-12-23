@@ -40,6 +40,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       clears once the form is open; one workflow, person or project that has a budget already
       opens that budget instead. The form reads the site's month budget itself (its hints), and
       a master on All sites gets that site's once they pick it (`{:site_picked, ...}`). A By model row opens its drawer, where it went by project.
+      While the last refresh of the models' price list failed (`MishkaAutomation.Spend.Prices`), By
+      model and a model's drawer say so with its date; **Try again** (`prices_refresh`) refreshes it.
       Another extension adds a block under Budgets: a `:panel` part of the page
       `"automation.trust"` (`MishkaAutomation.Events.trust_page/0`) on `"dashboard:page_parts"`,
       drawn with the context `:actor` and `:site_id`.
@@ -189,6 +191,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(budget_state: nil, budget_block: AsyncResult.loading(), budget_form: nil)
       |> assign(budget_round: 0, spend_at: nil, spend_timer: nil, spent_in: [], held_by: [])
       |> assign(budget_model: nil, budget_model_read: AsyncResult.loading())
+      |> assign(prices: Spend.Prices.state(), prices_trying?: false)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -734,6 +737,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
+  def handle_event("prices_refresh", _params, %{assigns: %{prices_trying?: true}} = socket),
+    do: {:noreply, socket}
+
+  def handle_event("prices_refresh", _params, socket) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      socket
+      |> assign(:prices_trying?, true)
+      |> start_async(:prices, fn -> MishkaAutomation.refresh_prices(actor: user) end)
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("open", %{"what" => what, "key" => key}, socket) do
     new_socket =
       case drawer(socket, what, key) do
@@ -913,6 +930,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   ## What the page hears
 
   @impl true
+  def handle_async(:prices, {:ok, {:ok, %{failed_at: nil}}}, socket) do
+    new_socket =
+      socket
+      |> assign(prices_trying?: false, prices: Spend.Prices.state())
+      |> Toast.push(:ok, gettext("The price list is up to date. Calls from now on use it."))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:prices, _failed, socket) do
+    new_socket =
+      socket
+      |> assign(prices_trying?: false, prices: Spend.Prices.state())
+      |> Toast.push(:error, gettext("The price list could not be refreshed. Try again later."))
+
+    {:noreply, new_socket}
+  end
+
+  @impl true
   def handle_info({:toast_undo, {:trust_undo, _id}} = message, socket),
     do: decided(message, socket)
 
@@ -979,10 +1015,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
-  # Budget was switched on or off, here or on Settings.
+  # Budget was switched on or off, here or on Settings, or the price list was refreshed.
   def handle_info({:automation_settings, _site_id, _key}, socket) do
     on? = Installed.budget_on?(socket.assigns.current_user.site_id)
-    {:noreply, assign(socket, :budget_on?, on?)}
+    {:noreply, assign(socket, budget_on?: on?, prices: Spend.Prices.state())}
   end
 
   def handle_info(
@@ -1283,6 +1319,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         view={@budget_view}
         scope={@budget_show}
         block={@budget_block}
+        prices={@prices}
+        prices_trying?={@prices_trying?}
         table={@budget_state}
         user={@current_user}
         site_name={Budgets.Form.site_name(@current_user)}
@@ -1534,6 +1572,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
           key={:budget_model_read}
           error={gettext("This model's spend could not be read.")}
         >
+          <Budgets.Parts.prices_note
+            prices={@prices}
+            trying?={@prices_trying?}
+            site_id={@current_user.site_id}
+            testid="trust-model-prices"
+          />
           <Budgets.Parts.model_body model={model} />
         </Panel.panel>
         <:actions>

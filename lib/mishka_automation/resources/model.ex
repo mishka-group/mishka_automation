@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Model do
       `added_by_hand?` false and must be one it lists; its `name` is the plugin's unless given. A
       model the plugin does not list (a local model, a gateway's) is added by hand.
     * `price_in` and `price_out` are dollars for a million tokens; nil is the price the plugin
-      lists (`llm_db`'s), read where it is shown or spent. `price_cache_read` and
+      lists (`llm_db`'s, refreshed once a day by `MishkaAutomation.Spend.Prices`), read where it is shown or spent. `price_cache_read` and
       `price_cache_write` are those of cached tokens read and of tokens written to the prompt
       cache, nil the same way; a read with no price listed either costs `price_in`.
     * `good_at` is the few words a page shows under its name.

@@ -61,7 +61,8 @@ defmodule MishkaAutomation.StepType.Net do
 
   @typedoc """
   What `request/1` asks. `site_id` is whose ceiling on an answer's size holds; `follow: false`
-  answers a redirect as it is.
+  answers a redirect as it is; `most` is the most bytes an answer may have, in place of the
+  site's ceiling (a list Automation itself reads).
   """
   @type request :: %{
           required(:method) => String.t(),
@@ -71,6 +72,7 @@ defmodule MishkaAutomation.StepType.Net do
           optional(:timeout_ms) => pos_integer(),
           optional(:attach) => (Req.Request.t() -> Req.Request.t()),
           optional(:site_id) => String.t() | nil,
+          optional(:most) => pos_integer(),
           optional(:follow) => boolean()
         }
 
@@ -130,7 +132,7 @@ defmodule MishkaAutomation.StepType.Net do
   defp checked_request(_request, {:error, reason}), do: {:refused, refusal(reason)}
 
   defp checked_request(request, {:ok, ascii}) do
-    most = Defaults.answer_bytes(request[:site_id])
+    most = request[:most] || Defaults.answer_bytes(request[:site_id])
     deadline = System.monotonic_time(:millisecond) + Map.get(request, :timeout_ms, 10_000)
     hops = if follows?(request), do: @hops, else: :none
 
