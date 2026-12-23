@@ -16,6 +16,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   require Ash.Query
 
   alias MishkaAutomation.Knowledge.Capture
+  alias MishkaAutomation.Knowledge.Page.CaptureForm
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeNote}
 
   @page """
@@ -46,6 +47,23 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     view
     |> form("[id^=knowledge-capture-form] form")
     |> render_submit(%{"form" => params})
+  end
+
+  test "a new file may be a recording the media library of the running core takes", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.master_conn)
+    render_async(view)
+
+    view
+    |> form("[id^=knowledge-capture-form] form")
+    |> render_change(%{"form" => %{"source" => "file"}})
+
+    says = unmarked(render(view))
+    assert says =~ CaptureForm.upload_text()
+
+    taken = function_exported?(MishkaCmsCore.Runtime.Media, :extensions, 0)
+    assert "audio/*" in CaptureForm.uploads() == taken
+    assert CaptureForm.upload_text() =~ "mp3, m4a, wav, ogg" == taken
+    assert ".mp4" in CaptureForm.uploads()
   end
 
   test "a master and a site admin capture a link: five steps, then where it belongs", ctx do

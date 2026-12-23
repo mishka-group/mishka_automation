@@ -139,7 +139,7 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
     limits = MishkaAutomation.Settings.Defaults.memory(ctx.site.id)
 
     held = {Ecto.UUID.generate(), nil}
-    for _place <- 1..limits.at_once, do: :ok = Admission.take(ctx.site.id, held, limits)
+    for _place <- 1..limits.at_once, do: {:ok, []} = Admission.take(ctx.site.id, held, limits)
 
     conn = call(address, ~s({"currency": "EUR"}), "evt-busy")
     assert %{"error" => "busy", "reason" => "site_limit"} = json_response(conn, 429)

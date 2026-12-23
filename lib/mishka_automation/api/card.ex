@@ -21,8 +21,9 @@ defmodule MishkaAutomation.API.Card do
     * `fields`: none for Approve and Reject; else the form the person answers, as
       `MishkaAutomation.Schema` takes its fields.
 
-  A key that already waits answers its card and opens no second one. Queries: one read, and the
-  insert.
+  A key that already waits answers its card and opens no second one, also when two processes ask
+  at the same instant: each asks in one transaction that holds a Postgres advisory lock on the
+  key, so the second reads the first one's card. Queries: the lock, one read, and the insert.
   """
 
   use GuardedStruct
@@ -84,12 +85,26 @@ defmodule MishkaAutomation.API.Card do
   @doc "Opens the card of `request`, or answers the one of its key that waits."
   @spec ask(map()) :: {:ok, Wait.t()} | {:error, term()}
   def ask(request) do
-    with {:ok, asked} <- builder(request) do
-      case waiting(asked.site_id, asked.extension, asked.key) do
-        [card | _more] -> {:ok, card}
-        [] -> open(asked)
-      end
+    with {:ok, asked} <- builder(request),
+         do: Ash.transact(Wait, fn -> waiting_or_new(asked) end)
+  end
+
+  defp waiting_or_new(%{site_id: site_id, extension: extension, key: key} = asked) do
+    lock(site_id, extension, key)
+
+    case waiting(site_id, extension, key) do
+      [card | _more] -> card
+      [] -> with {:ok, card} <- open(asked), do: card
     end
+  end
+
+  defp lock(site_id, extension, key) do
+    lock = Enum.join(["mishka_automation_extension_card", site_id, extension, key], ":")
+
+    AshPostgres.DataLayer.Info.repo(Wait, :mutate).query!(
+      "SELECT pg_advisory_xact_lock(hashtext($1))",
+      [lock]
+    )
   end
 
   defp open(%{site_id: site_id} = asked) do

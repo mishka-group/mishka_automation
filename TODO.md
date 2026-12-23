@@ -14,7 +14,6 @@ grep -rn "# TODO" lib
 
 Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
 
-
 ## Workflows list
 
 - [ ] **Evals button** ("Evals: x of y pass"): counts sample eval cases. Real once eval suites exist. `workflow/sample.ex` `evals/1`; its link goes to the failing workflows until the suites page exists, `live/admin/dashboard/workflows/index.ex` `evals_path` (#28)
@@ -59,14 +58,11 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **A model call cut by a stop leaves no usage row:** the provider may charge for what it read and wrote so far, and nothing here counts it. Issue: [#320](https://github.com/mishka-group/mishka_automation/issues/320). `spend/in_flight.ex` `release_run/2`
 
-- [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
-
 ## Templates
 
 - [ ] **Describe what you want:** the AI assistant drafts a workflow from what a person writes; until it exists the button opens Start empty and carries the "Sample" chip. `hooks/templates_page.ex` (#19; the page #34)
 
 ## Decisions
-
 
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
@@ -93,8 +89,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Library
 
-- [ ] **Test it on a draft** (a skill's page): one text answered with the skill and without it. Not built; the page has no button for it. Issue: [#65](https://github.com/mishka-group/mishka_automation/issues/65). `live/admin/dashboard/library/skill.ex`
-- [ ] **Who may use a skill** (New skill, Upload a new version): a skill belongs to its whole site, or to every site; no part keeps it to one project or person, so the forms do not ask. Issue: [#65](https://github.com/mishka-group/mishka_automation/issues/65). `library/skill_form.ex`
 - [ ] **A skill card's bots count** is 0 until bots exist (#58). `library/parts.ex`
 - [ ] **Evals button** ("Evals: x of y pass"): a sample count; pressing it says so. Real once eval suites exist. `library/sample.ex` `evals/0`, `live/admin/dashboard/library/index.ex` (#35)
 - [ ] **How many bots may call a tool** (a tool's page, "One thing, used three ways"): a sample made from the tool's name. Real once bots exist. `library/sample.ex` `bots/1` (#35)
@@ -114,8 +108,7 @@ The people, their roles, what they made, the runs they started, the cards they a
 - [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1` (#32)
 - [ ] **Every site's answering roles are read through a test helper of the core:** a read of every site's cards (a master on All sites) asks which roles answer on each site from the core's settings cache, and the core has no call that lists one key's per-site values, so `Roles.answer_sets/0` filters `MishkaCmsCore.Runtime.States.SettingsState.snapshot/0`. Real once the core lists a key's per-site values from memory (issue to file in mishka_cms_core). `settings/roles.ex` `answer_sets/0` (#32, #220)
 - [ ] **Permission covering lives here, not in the core:** who may answer a card matches a held permission against an asked one in the database with `Decisions.Audience.covers/2`, a regex fragment written to agree with the core's `AccessPermissions.covers?/2` (a property test holds them together). Real once the core ships the covering as its own expression, so every extension asks one copy (issue to file in mishka_cms_core). `decisions/audience.ex` `covers/2` (#32, #219)
-- [ ] **People rows are not a gervaz stream yet:** the table reads a page of rows with its counts in one query, but redraws the rows shown on each change. Real once the rows are a gervaz table on streams with `Realtime.attach`, so a change updates only its row (issue to file). `live/admin/dashboard/people/index.ex` (#32, #221)
-- [ ] **Bots in Made**: the Made column lists a person's workflows and notes, the Made by them tab workflows only; the design's bot chip waits for bots. `people/parts.ex` `made_chips/1` (#32)
+- [ ] **Bots in Made**: the Made column lists a person's workflows and notes, the Made by them tab workflows only; the design's bot chip waits for bots. `templates/people_rows.ex` `made_chips/1` (#32)
 
 ## Overview
 
@@ -133,8 +126,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Channels** (the design's chat channels under Starts from): left out, Automation has no channels yet; the Chat trigger stands for them. `control/map.ex` `triggers/1` (#79)
 - [ ] **The Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line (the Models chip counts every `model_*` line, the AI steps' own). `run/log.ex` (#79)
 - [ ] **Alerts to Slack or Telegram**: an alert goes to the bell, a decision card or a target a plugin adds; no channel plugin adds a chat yet, so the form offers none until one delivers on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
-
-- [ ] **Memory caps are a node's own:** on a cluster a site's real memory cap is its cap times the nodes its starts reach. `memory/admission.ex` (#159)
 
 ## MCP hub
 
@@ -186,7 +177,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## Knowledge
 
-
 The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each), the index (#231: items, pieces, the parsers, chunkers and enrichers, with no model), search (#232: one door, full text, filtered before it ranks, with its logs; its speed bars held with a margin since #245), the Knowledge page (#233: memories, notes, scopes, the trail and Find by meaning), one note's page (#234), embeddings (#236: the `req_llm` embedder, spaces, the embed job, the `meaning` arm and a model change with no gap) the hub and Lua (#240: `knowledge.search`, `.ask` and `.save` in the `knowledge` group, and a script step's `knowledge.search` and `knowledge.save`) and workflows (#241: Search Knowledge and Keep a note, the memories a workflow and a step read and write, one reader per job), sharing wider (#235: the share request and its card, Approve, Keep narrow, Take it back and Undo, the look-again trigger) and capture (#237: a link, a text, a file or a chat message in five steps, and where it belongs) and evals (#242: the suite "Knowledge search", its cases, runs and page, and the gate before a new space goes live), rerankers and memory systems (#243), and the SDK (#244: `docs/knowledge-plugins.md`, the "Knowledge SDK" docs group, and `OutsideNotes`, an extension proved with the kit alone), and scale (#245: a million pieces measured, the meaning arm's two paths, plans for their values, the search log purge, the `:scale` test), and the close-out (#246: the security review, the board check, the measured comparison with the boards and the first-day guide `docs/artifacts/knowledge-guide/`). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
 
 - [ ] **The memory form's "A smaller one" model and "Bots of the project" writers** are left out: its "Model for embeddings" names the site's model (set in Settings, Knowledge) and cannot be changed, as a space is one site's, so a model per memory needs a space per memory; there are no bots yet. Issue: [#236](https://github.com/mishka-group/mishka_automation/issues/236). `lib/mishka_automation/resources/__fragments/knowledge_memory_admin.ex`
@@ -200,7 +190,6 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **The tool `knowledge.save` declares no undo,** so it counts as permanent and levels 2 and 3 ask before it, while a Keep a note step and a script's `knowledge.save` run alone there. Declare its undo (archive the note it made), and its class follows by itself, so all of them agree. `hooks/hub_tools.ex`, `tools.ex` `undo/3`
 - [ ] **What needs a model** (a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247).
 - [ ] **A recording is checked by hand with a real provider**, with its minutes and cost in the handoff: it needs a provider that writes out speech (an OpenAI or Groq key, or an own Whisper server). Issue: [#316](https://github.com/mishka-group/mishka_automation/issues/316). `lib/mishka_automation/ai/parser/recording.ex`
-- [ ] **An mp3, m4a, wav or ogg is uploaded in Capture:** the core's media library takes mp4 and webm alone, so the form offers those two; add the rest to its `accept` and its sentence once [mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237) is released. Issue: [#316](https://github.com/mishka-group/mishka_automation/issues/316). `lib/mishka_automation/knowledge/__page/capture_form.ex`
 
 ## Later version
 

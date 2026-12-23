@@ -18,12 +18,13 @@ defmodule MishkaAutomation.Hub.AskedCard do
 
   `server_removed/1` ends every open card of an outside server's tools once the server is removed
   (`MishkaAutomation.HubServer :remove`): the call can't happen any more, so the card says so with
-  the server's name, nobody answers it, and the agent reads why (`server_removed`).
+  the server's name, nobody answers it, and the agent reads why (`server_removed`). The card of a
+  run's step that asks about such tools ends the same way, and its run goes on without them.
 
-  Only the agent that asked adds a line or takes its question back: the same key or sign-in of the same person
-  (`MishkaAutomation.Hub.Call.own/2`), on the site it asked on; another's call is not found, as
-  `decision_status` says it. A card a workflow's own step opened has no call here, so it is never
-  reached. Each one that is done, and each refusal of a card that waits no more, leaves a line in
+  Only the agent that asked adds a line or takes its question back: the same key or sign-in of the
+  same person (`MishkaAutomation.Hub.Call.own/2`), on the site it asked on; another's call is not
+  found, as `decision_status` says it. A card a workflow's own step opened has no call here, so
+  neither reaches it. Each one that is done, and each refusal of a card that waits no more, leaves a line in
   the hub's log (`MishkaAutomation.HubCall`), with the call's id and never the words.
 
   Queries: the call, its card, the card locked and written, the site's open cards counted for the
@@ -63,8 +64,11 @@ defmodule MishkaAutomation.Hub.AskedCard do
   end
 
   @doc """
-  Ends the open cards of the calls of `server`'s tools, and the calls: one read of the calls and
-  one of their cards, then two writes a card. A card answered at the same moment stands.
+  Ends the open cards that ask about `server`'s tools only: those of the hub's calls, with the
+  calls, and those of the runs' steps ("Use a CMS tool", an agent's Tool review), whose runs go on
+  without the tools. A card that asks about another tool too stays: a yes runs that one. One read
+  of the calls and one of the cards, which locks them, so an answer given before stands and one
+  given after finds the card ended; then two writes a call's card, and a run's card wakes its run.
   """
   @spec server_removed(struct()) :: :ok
   def server_removed(server) do
@@ -79,7 +83,11 @@ defmodule MishkaAutomation.Hub.AskedCard do
       |> Map.new(&{&1.card_id, &1})
 
     Wait
-    |> Ash.Query.filter(id in ^Map.keys(calls) and state == :open)
+    |> Ash.Query.filter(
+      kind == :decision and state == :open and
+        (id in ^Map.keys(calls) or fragment("(? ->> 'outside') = ?", decision, ^server.prefix))
+    )
+    |> Ash.Query.lock(:for_update)
     |> Ash.read!(authorize?: false, tenant: server.site_id)
     |> Enum.each(&end_card(&1, calls[&1.id], server))
   end
@@ -90,12 +98,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
       tenant: server.site_id,
       authorize?: false
     )
-    |> Ash.update()
-    |> case do
-      {:ok, _ended} -> Call.ended(call, :server_removed)
-      # A person answered it a moment before: the door refuses the call, whose tool is gone.
-      {:error, _answered} -> :ok
-    end
+    |> Ash.update!()
+
+    if call, do: Call.ended(call, :server_removed)
   end
 
   defp own(caller, call_id) do

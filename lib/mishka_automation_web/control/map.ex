@@ -34,8 +34,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.Control.Helpers
-  alias MishkaAutomationWeb.Control.Sample
+  alias MishkaAutomationWeb.Control.{Box, Helpers, Sample}
   alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
 
@@ -56,13 +55,13 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   @doc """
   The map's boxes and lines for `data` (`Control.Page.read/2`): `%{nodes:, links:, cols:}`. A box
-  is a map with its `id`, `col`, `kind`, `name`, `n`, `state`, the `rows` of its card, the page it
+  (`MishkaAutomationWeb.Control.Box`) holds the `rows` of its card, the page it
   opens (`href`; a sample opens the page its real part will live on: Settings, the Library or
   Projects), the log filter of its events (`ev`, nil when the log holds none of its) and
   `sample?`.
   """
   @spec graph(map(), boolean(), %{optional(String.t()) => String.t()}) ::
-          %{nodes: [map()], links: [map()], cols: [map()]}
+          %{nodes: [Box.t()], links: [map()], cols: [map()]}
   def graph(data, all_sites? \\ false, site_names \\ %{}) do
     shown = shown_workflows(data.work)
 
@@ -103,7 +102,7 @@ defmodule MishkaAutomationWeb.Control.Map do
     for kind <- @triggers do
       counts = Map.fetch!(work.triggers, kind)
 
-      %{
+      %Box{
         id: "trig:#{kind}",
         col: 0,
         grp: gettext("Triggers"),
@@ -123,7 +122,6 @@ defmodule MishkaAutomationWeb.Control.Map do
         opens: gettext("its workflows"),
         ev: {:started_by, started_by(kind)}
       }
-      |> box()
     end
   end
 
@@ -186,7 +184,7 @@ defmodule MishkaAutomationWeb.Control.Map do
   defp project_node(project, all_sites?) do
     count = &Map.get(project.states, &1, 0)
 
-    box(%{
+    %Box{
       id: "prj:#{project.id}",
       col: 1,
       head: true,
@@ -211,7 +209,7 @@ defmodule MishkaAutomationWeb.Control.Map do
       opens: gettext("its workflows"),
       ev: if(project.id, do: {:project_id, project.id}),
       project: project.id
-    })
+    }
   end
 
   # The workflows of a project the map leaves out, as one box that opens them in the list.
@@ -219,7 +217,7 @@ defmodule MishkaAutomationWeb.Control.Map do
     more = project.total - drawn
 
     [
-      box(%{
+      %Box{
         id: "more:#{project.id}",
         col: 1,
         more: true,
@@ -232,7 +230,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         href: project_href(project.id),
         opens: gettext("its workflows"),
         project: project.id
-      })
+      }
     ]
   end
 
@@ -242,7 +240,7 @@ defmodule MishkaAutomationWeb.Control.Map do
     more = count - length(shown)
 
     [
-      box(%{
+      %Box{
         id: "more:projects",
         col: 1,
         head: true,
@@ -260,7 +258,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         rows: [{gettext("Not drawn here"), OverviewParts.number(more)}],
         href: Routes.projects_path(),
         opens: gettext("the projects")
-      })
+      }
     ]
   end
 
@@ -273,7 +271,7 @@ defmodule MishkaAutomationWeb.Control.Map do
     state = workflow_state(workflow.state)
     level = Design.level(workflow.level)
 
-    box(%{
+    %Box{
       id: "wf:#{workflow.id}",
       col: 1,
       kind: gettext("Workflow"),
@@ -296,7 +294,7 @@ defmodule MishkaAutomationWeb.Control.Map do
       ev: {:workflow_id, workflow.id},
       project: workflow.project_id,
       trigger: workflow.trigger
-    })
+    }
   end
 
   defp site_row(site_names, site_id) do
@@ -320,7 +318,7 @@ defmodule MishkaAutomationWeb.Control.Map do
     sample = Sample.done_by()
 
     engine =
-      box(%{
+      %Box{
         id: "engine",
         col: 2,
         grp: gettext("The engine"),
@@ -341,14 +339,14 @@ defmodule MishkaAutomationWeb.Control.Map do
         href: Routes.runs_path(state: "running"),
         opens: gettext("the runs"),
         ev: {:by, "engine"}
-      })
+      }
 
     teams =
       for team <- sample.teams do
         awake = Enum.count(team.bots, &(&1 == :awake))
         held? = team.held?
 
-        box(%{
+        %Box{
           id: "team:#{team.key}",
           col: 2,
           grp: gettext("Teams"),
@@ -372,12 +370,12 @@ defmodule MishkaAutomationWeb.Control.Map do
           sample?: true,
           href: Routes.projects_path(),
           opens: gettext("the projects")
-        })
+        }
       end
 
     machines =
       for machine <- sample.machines do
-        box(%{
+        %Box{
           id: "mach:#{machine.key}",
           col: 2,
           grp: gettext("Coding agents"),
@@ -391,7 +389,7 @@ defmodule MishkaAutomationWeb.Control.Map do
           sample?: true,
           href: Routes.settings_path(),
           opens: gettext("the settings")
-        })
+        }
       end
 
     [engine | teams] ++ machines
@@ -414,7 +412,7 @@ defmodule MishkaAutomationWeb.Control.Map do
     servers = Enum.map(data.hub_servers, &server_box/1)
 
     library = [
-      box(%{
+      %Box{
         id: "skills",
         col: 3,
         grp: gettext("Library"),
@@ -427,8 +425,8 @@ defmodule MishkaAutomationWeb.Control.Map do
         rows: [{gettext("Skills"), skills}],
         href: Routes.library_path(),
         opens: gettext("the library")
-      }),
-      box(%{
+      },
+      %Box{
         id: "knowledge",
         col: 3,
         grp: gettext("Library"),
@@ -441,7 +439,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         rows: knowledge_rows(data[:knowledge]),
         href: Routes.knowledge_path(),
         opens: gettext("Knowledge")
-      })
+      }
     ]
 
     providers ++ servers ++ library ++ connections(data.connections)
@@ -460,7 +458,7 @@ defmodule MishkaAutomationWeb.Control.Map do
   defp provider_box(provider) do
     calls = provider.calls && OverviewParts.number(provider.calls)
 
-    box(%{
+    %Box{
       id: "prov:" <> provider.id,
       col: 3,
       grp: gettext("Models"),
@@ -473,11 +471,11 @@ defmodule MishkaAutomationWeb.Control.Map do
       rows: if(calls, do: [{gettext("Calls today"), calls}], else: []),
       href: Routes.provider_path(provider.id),
       opens: gettext("its page")
-    })
+    }
   end
 
   defp no_provider(note) do
-    box(%{
+    %Box{
       id: "prov",
       col: 3,
       grp: gettext("Models"),
@@ -489,26 +487,27 @@ defmodule MishkaAutomationWeb.Control.Map do
       note: note,
       href: Routes.settings_path("models"),
       opens: gettext("the models")
-    })
+    }
   end
 
   defp more_providers(0), do: []
 
   defp more_providers(left) do
     [
-      box(%{
+      %Box{
         id: "more:providers",
         col: 3,
         grp: gettext("Models"),
         kind: gettext("Model provider"),
         name: gettext("+{$count} more", count: left),
+        n: "",
         more: true,
         slim: true,
         state: :ok,
         note: gettext("The site's other model providers."),
         href: Routes.settings_path("models"),
         opens: gettext("the models")
-      })
+      }
     ]
   end
 
@@ -516,7 +515,7 @@ defmodule MishkaAutomationWeb.Control.Map do
   defp knowledge_rows(read), do: [{gettext("Read by runs today"), Integer.to_string(read)}]
 
   defp server_box(%{id: nil} = server) do
-    box(%{
+    %Box{
       id: server_id(server),
       col: 3,
       grp: gettext("MCP hub"),
@@ -529,11 +528,11 @@ defmodule MishkaAutomationWeb.Control.Map do
       rows: [{gettext("Tools"), to_string(server.tools)}],
       href: Routes.hub_path(),
       opens: gettext("the MCP hub")
-    })
+    }
   end
 
   defp server_box(server) do
-    box(%{
+    %Box{
       id: server_id(server),
       col: 3,
       grp: gettext("MCP hub"),
@@ -549,7 +548,7 @@ defmodule MishkaAutomationWeb.Control.Map do
       ],
       href: Routes.hub_server_path(server.id),
       opens: gettext("its page")
-    })
+    }
   end
 
   defp server_id(%{id: nil, key: key}), do: "srv:cms:#{key}"
@@ -569,7 +568,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   defp connections(counts) do
     [
-      box(%{
+      %Box{
         id: "conns",
         col: 3,
         grp: gettext("Library"),
@@ -587,7 +586,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         ],
         href: Routes.settings_path("connections"),
         opens: gettext("the connections")
-      })
+      }
     ]
   end
 
@@ -600,7 +599,7 @@ defmodule MishkaAutomationWeb.Control.Map do
     owners = data.work.owners
 
     [
-      box(%{
+      %Box{
         id: "decisions",
         col: 4,
         kind: gettext("Decisions"),
@@ -623,8 +622,8 @@ defmodule MishkaAutomationWeb.Control.Map do
         href: Routes.decisions_path(),
         opens: gettext("the decisions"),
         ev: {:source, :decision}
-      }),
-      box(%{
+      },
+      %Box{
         id: "trust",
         col: 4,
         kind: gettext("Trust"),
@@ -644,9 +643,9 @@ defmodule MishkaAutomationWeb.Control.Map do
           ) ++ [{gettext("Ask to move up"), OverviewParts.number(data.asks)}],
         href: Routes.trust_path(),
         opens: gettext("trust and budgets")
-      }),
+      },
       budget_box(data[:spend]),
-      box(%{
+      %Box{
         id: "checks",
         col: 4,
         kind: gettext("Checks"),
@@ -663,8 +662,8 @@ defmodule MishkaAutomationWeb.Control.Map do
         sample?: true,
         href: Routes.settings_path(),
         opens: gettext("the settings")
-      }),
-      box(%{
+      },
+      %Box{
         id: "evals",
         col: 4,
         kind: gettext("Evals"),
@@ -681,8 +680,8 @@ defmodule MishkaAutomationWeb.Control.Map do
         sample?: true,
         href: Routes.settings_path(),
         opens: gettext("the settings")
-      }),
-      box(%{
+      },
+      %Box{
         id: "people",
         col: 4,
         kind: gettext("People"),
@@ -697,27 +696,29 @@ defmodule MishkaAutomationWeb.Control.Map do
         ],
         href: Routes.people_path(),
         opens: gettext("the people")
-      })
+      }
     ]
   end
 
   # The Budgets box: the month's spend against the site's month budget
   # (`MishkaAutomation.Spend.Page.month/3`), or a dash for a reader who may not read usage.
   defp budget_box(month) do
-    box(
-      Map.merge(
-        %{
-          id: "budget",
-          col: 4,
-          kind: gettext("Budgets"),
-          name: gettext("Budgets"),
-          note: gettext("Calls stop at the limit."),
-          href: Routes.trust_path(),
-          opens: gettext("trust and budgets")
-        },
-        budget_numbers(month)
-      )
-    )
+    numbers = budget_numbers(month)
+
+    %Box{
+      id: "budget",
+      col: 4,
+      kind: gettext("Budgets"),
+      name: gettext("Budgets"),
+      n: numbers.n,
+      sub: numbers.sub,
+      state: numbers.state,
+      note: gettext("Calls stop at the limit."),
+      rows: numbers.rows,
+      bar: numbers[:bar],
+      href: Routes.trust_path(),
+      opens: gettext("trust and budgets")
+    }
   end
 
   defp budget_numbers(%{cap: %Decimal{} = cap} = month) do
@@ -750,31 +751,6 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   defp budget_numbers(nil),
     do: %{n: "—", sub: gettext("Not shown for your role"), state: :ok, rows: []}
-
-  defp box(fields) do
-    Map.merge(
-      %{
-        grp: nil,
-        head: false,
-        slim: false,
-        sub: nil,
-        live: false,
-        note: nil,
-        rows: [],
-        href: nil,
-        opens: nil,
-        ev: nil,
-        bar: nil,
-        minis: nil,
-        held?: false,
-        more: false,
-        sample?: false,
-        project: nil,
-        trigger: nil
-      },
-      fields
-    )
-  end
 
   ## The lines
 

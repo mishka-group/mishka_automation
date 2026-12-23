@@ -302,6 +302,7 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       assert_patch(view, Routes.skill_path("house-style", "used"))
       render_async(view)
       assert words(view, "skill-used-row") =~ "Blog desk"
+      refute words(view, "skill-used-row") =~ "false"
       assert {:ok, _still_here} = Page.read("house-style", ctx.admin)
 
       ref = watch_telemetry([LivePage.settled_event()])
@@ -377,6 +378,10 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       view = page(ctx.conn, nil, "tone")
       assert has_element?(view, "[data-testid=skill-global]")
       refute has_element?(view, "[data-testid=skill-write]")
+
+      size = MishkaAutomation.Skills.tokens(md("tone"))
+      assert {:ok, %{files: 1, tokens: ^size, call_tokens: ^size}} = Page.read("tone", ctx.admin)
+
       render_click(view, "do_off", %{"reason" => "Mine now"})
       assert {:ok, %{off: nil}} = Page.read("tone", ctx.admin)
 

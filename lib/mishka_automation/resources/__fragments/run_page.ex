@@ -169,7 +169,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
 
       filter expr(
                asked_first and outcome == :refused and
-                 (is_nil(reason) or reason not in ["rejected", "expired"])
+                 (is_nil(reason) or reason not in ["rejected", "expired", "server_removed"])
              )
 
       multitenancy :bypass

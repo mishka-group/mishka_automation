@@ -174,7 +174,7 @@ defmodule MishkaAutomation.KnowledgeVector do
     calculate :distance,
               :float,
               expr(fragment("(? <=> ?::vector)", embedding, ^arg(:query))) do
-      description "The cosine distance to a question's vector, 0 to 2, with no index: a size `sizes/0` does not name."
+      description "The cosine distance to a question's vector, 0 to 2, with no index: for an exact sort, and a size `sizes/0` does not name."
       argument :query, :vector, allow_nil?: false
     end
 

@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
   ## Test ids
 
   `ai-pick-card` (`data-name`), `ai-pick-drop`, `ai-pick-way` (`data-way`, `aria-checked`),
-  `ai-pick-held`, `ai-pick-owner`, `ai-pick-tokens`, `ai-pick-gone`, `ai-pick-add`, `ai-pick-panel`, `ai-pick-search`, `ai-pick-row`
+  `ai-pick-held`, `ai-pick-kept`, `ai-pick-owner`, `ai-pick-tokens`, `ai-pick-gone`, `ai-pick-add`, `ai-pick-panel`, `ai-pick-search`, `ai-pick-row`
   (`data-name`, `aria-checked`), `ai-pick-back`, `ai-pick-next`, `ai-pick-page`, `ai-pick-empty`,
   `ai-pick-none`, `ai-pick-loading`, `ai-pick-failed`.
   """
@@ -184,7 +184,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
     picked = picked(socket.assigns)
     entry = entry(shelf, name)
 
-    case entry && length(picked) < @most[kind] do
+    case entry && not Shelf.shut?(entry) && length(picked) < @most[kind] do
       true ->
         value
         |> Map.put(to_string(kind), picked ++ [name])
@@ -323,7 +323,8 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
             role="checkbox"
             aria-checked={to_string(entry.name in @picked)}
             disabled={
-              (@full? and entry.name not in @picked) or entry.held in [:never, :person, :blocked]
+              (@full? and entry.name not in @picked) or
+                (Shelf.shut?(entry) and entry.name not in @picked)
             }
             phx-click="toggle"
             phx-value-name={entry.name}
@@ -355,7 +356,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
               </span>
               <.size :if={entry.tokens} entry={entry} />
               <span
-                :if={entry.held in [:never, :person, :blocked]}
+                :if={Shelf.shut?(entry)}
                 class="block text-[11px] font-semibold text-(--pb-warning-6)"
               >
                 {held_words(entry.held)}
@@ -468,6 +469,13 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
           disabled={@disabled}
           myself={@myself}
         />
+        <p
+          :if={entry && entry.held == :kept}
+          class="m-0 mt-1.5 text-[11px] font-semibold text-(--pb-warning-6)"
+          data-testid="ai-pick-kept"
+        >
+          {held_words(:kept)}
+        </p>
         <p
           :if={entry && not entry.owner?}
           class="m-0 mt-1.5 text-[11px] font-semibold text-(--pb-warning-6)"
@@ -650,12 +658,15 @@ defmodule MishkaAutomationWeb.AI.Inspector.Picks do
     do: gettext("This site has no live skill of this name, so the step fails.")
 
   @doc "What a rule of the site decides for a tool whatever its step asks, in words."
-  @spec held_words(:blocked | :never | :person | :ask) :: String.t()
+  @spec held_words(:blocked | :never | :person | :ask | :kept) :: String.t()
   def held_words(:blocked),
     do:
       gettext(
         "Blocked by a rule: this site never allows a workflow to use it, so the step's model never sees it."
       )
+
+  def held_words(:kept),
+    do: gettext("Kept for other workflows: \"Who may use it\" on its page says which.")
 
   def held_words(:never), do: gettext("A rule of this site keeps it from every agent.")
   def held_words(:person), do: gettext("A rule of this site keeps it for a person.")

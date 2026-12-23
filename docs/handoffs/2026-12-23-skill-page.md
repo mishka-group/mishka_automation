@@ -23,6 +23,14 @@ SPDX-License-Identifier: Apache-2.0
   on the topic of every site only, so a page of one site follows both and keeps what is its own.
 - `Workflow :holding_skill` finds the workflows that name a skill in their live version or draft.
 
+- **Who may use it**: `Skill` `who`, `project_ids`, `owner`; `skills/access.ex` decides. It holds
+  in the builder's pickers (`AI.Builder.Shelf` `held: :kept`) and at a publish (the to-do item
+  `skills`), never in a run; the Audit's `ai_skill_kept` says it of a live version that goes on.
+- **Test it on a draft**: `skills/trial.ex` asks two private questions (`MishkaAutomation.ask/1`
+  with `skills` and `model_id`), `library/skill_trial_form.ex` is its form.
+- On All sites the Library lists each site's skills with the site's name, twenty a page
+  (`Skills.library/2`, the words and the category asked of the database).
+
 ## Numbers
 
 - The page: one query for the skill (two when it is off), two for the numbers and the workflows
@@ -31,10 +39,10 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Open
 
-- **Test it on a draft** and **Who may use it** (#65), eval suites before a version goes live (#43).
+- Eval suites before a version goes live (#43), bots that name a skill (#58).
 - A look in Chrome as a site admin and as a master, on a phone too.
-- On All sites the Library lists the global skills only; a site's is in the Library of that site.
 
 ## Host
 
-New columns on the skills and their versions: `mix ash.codegen skill_page` and `mix ash.migrate`.
+New columns on the skills and their versions, then `who`, `project_ids` and `owner_id` on the
+skills: `mix ash.codegen skill_page` and `mix ash.migrate`.

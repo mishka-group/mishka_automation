@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
     end
 
     read :stale_level_requests do
-      description "A workflow's open request to go up that no longer fits it: asked from another level than `workflow_level`, or the workflow is paused or archived (`workflow_state`). `:workflow_moved` closes it."
+      description "A workflow's open request to go up that no longer fits it: asked from another level than `workflow_level`, or the workflow is paused or archived (`workflow_state`). `:workflow_moved` closes it, so the read waits for an answer that is being given and leaves an answered one out."
       argument :workflow_id, :uuid, allow_nil?: false
       argument :workflow_level, :integer, allow_nil?: false
       argument :workflow_state, :atom, allow_nil?: false
@@ -77,6 +77,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
                     fragment("(?->>'from')::integer", decision) != ^arg(:workflow_level))
              )
 
+      prepare build(lock: :for_update)
       pagination keyset?: true, required?: false
     end
 
@@ -87,6 +88,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
       argument :workflow_state, :atom, allow_nil?: false
       validate attribute_equals(:purpose, :level)
       validate attribute_equals(:state, :open)
+      change filter(expr(state == :open))
       change set_attribute(:state, :cancelled)
       emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true
       change {MishkaAutomation.Resources.Changes.LevelRequestEnded, how: :closed}

@@ -118,7 +118,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp piece(settings, data, context, turns, plan) do
     case {List.last(turns), context[:resume]} do
       {%{state: :asking} = turn, %{} = resume}
-      when is_map_key(resume, "answer") or is_map_key(resume, "timeout") ->
+      when is_map_key(resume, "answer") or is_map_key(resume, "timeout") or
+             is_map_key(resume, "gone") ->
         answered_or_asking(turn, resume, {settings, data, context, turns, plan})
 
       {%{state: :asking} = turn, _none} ->
@@ -140,11 +141,16 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         asking(turn, turns, settings, context, plan, [turn])
 
       _woken ->
-        denied = if resume["timeout"], do: "expired", else: plan.denied
+        denied = denied(resume, plan)
         approvals = Review.approvals(turn.pending, resume)
         loop(settings, data, context, turns, %{plan | approvals: approvals, denied: denied}, turn)
     end
   end
+
+  # Why the hub's log says a call of a card did not run, when it was not approved.
+  defp denied(%{"timeout" => true}, _plan), do: "expired"
+  defp denied(%{"gone" => _server}, _plan), do: "server_removed"
+  defp denied(_answer, plan), do: plan.denied
 
   # None of the tools the step names is left: its model could only say so, for money.
   defp next(_settings, _data, context, [], %{tools: none, left_out: [_one | _more] = left_out})

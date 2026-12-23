@@ -344,6 +344,15 @@ defmodule MishkaAutomation.Hub.Servers do
     |> Ash.read!(authorize?: false, tenant: site_id)
   end
 
+  @doc "The prefix of the outside server every tool of `names` is of, or nil when they are not all one's."
+  @spec only_prefix([String.t()]) :: String.t() | nil
+  def only_prefix(names) do
+    case names |> Enum.map(&prefix/1) |> Enum.uniq() do
+      [prefix] -> prefix
+      _none_or_several -> nil
+    end
+  end
+
   @doc "How the name of every tool of the server with `prefix` starts, and no other tool's."
   @spec tools_start(String.t()) :: String.t()
   def tools_start(prefix), do: "outside:" <> prefix <> ":"

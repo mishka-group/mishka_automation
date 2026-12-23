@@ -28,6 +28,13 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
   @sources ~w(link text file chat_message)
   @media ~w(admin:dashboard:runtime:media admin:api:runtime:media)
 
+  # A core whose media library takes recordings names them (`Media.extensions/0`). `:mime` knows no
+  # `.m4a` and no `.ogg`, so those two go in as `audio/*`; the library checks the file.
+  @audio match?({:module, _media}, Code.ensure_compiled(Media)) and
+           function_exported?(Media, :extensions, 0)
+  @uploads ~w(.pdf .md .markdown .txt .csv .html .htm .mp4 .webm) ++
+             if(@audio, do: ~w(.mp3 .wav audio/*), else: [])
+
   mishka_gervaz do
     form do
       identity do
@@ -52,7 +59,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
       uploads do
         upload :upload do
           field :upload
-          accept ~w(.pdf .md .markdown .txt .csv .html .htm .mp4 .webm)
+          accept @uploads
           max_entries 1
           max_file_size 20_000_000
           auto_upload true
@@ -150,12 +157,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "Or upload a new file") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp4 or webm), up to 20 MB."
-              )
-            end
+            description &CaptureForm.upload_text/0
           end
         end
       end
@@ -206,6 +208,28 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
       [label: gettext("File"), value: "file"],
       [label: gettext("Chat message"), value: "chat_message"]
     ]
+
+  @doc "What a new file may be: the ends of its name, or `audio/*` for the recordings `:mime` does not know."
+  @spec uploads() :: [String.t()]
+  def uploads, do: @uploads
+
+  @doc "What the upload says a new file may be, with the recordings the core's media library takes."
+  @spec upload_text() :: String.t()
+  def upload_text do
+    case "audio/*" in uploads() do
+      true ->
+        dgettext(
+          "mishka_gervaz",
+          "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp3, m4a, wav, ogg, mp4 or webm), up to 20 MB."
+        )
+
+      false ->
+        dgettext(
+          "mishka_gervaz",
+          "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp4 or webm), up to 20 MB."
+        )
+    end
+  end
 
   @doc "The capture sources the segments name, in their order."
   @spec sources() :: [String.t()]

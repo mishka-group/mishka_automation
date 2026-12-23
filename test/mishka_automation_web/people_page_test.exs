@@ -21,7 +21,6 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
   alias MishkaAutomation.People.AccessForm
   alias MishkaAutomation.Test.Knowledge
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
   alias MishkaAutomationWeb.People.Page
   alias MishkaCmsCore.Accounts.AdminSite
@@ -75,25 +74,28 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     site = site || ctx.site
     person = create_user_with_permissions!([@workflow], site_id: site.id)
 
-    if role do
-      {:ok, _saved} =
-        AccessForm
-        |> Ash.Changeset.for_create(
-          :save,
-          %{user_id: person.id, project_id: ctx.project_id, role: role, may_answer: may_answer},
-          actor: ctx.admin,
-          tenant: site.id
-        )
-        |> Ash.create()
-    end
-
+    if role, do: role!(ctx, person, role, may_answer, site)
     person
   end
 
-  defp card!(ctx, asked, look \\ %{}) do
-    run =
-      start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
+  defp role!(ctx, person, role, may_answer, site) do
+    AccessForm
+    |> Ash.Changeset.for_create(
+      :save,
+      %{user_id: person.id, project_id: ctx.project_id, role: role, may_answer: may_answer},
+      actor: ctx.admin,
+      tenant: site.id
+    )
+    |> Ash.create!()
+  end
 
+  defp card!(ctx, asked, look \\ %{}) do
+    %{workflow_id: ctx.workflow.id}
+    |> start_run!(actor: ctx.admin, tenant: ctx.site.id)
+    |> card_of!(ctx, asked, look)
+  end
+
+  defp card_of!(run, ctx, asked, look \\ %{}) do
     Wait
     |> Ash.Changeset.for_create(
       :open,
@@ -182,6 +184,37 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   end
 
   defp name(user), do: People.display(user.email)
+
+  # Runs `fun`, waits until `view` has read what it changed, and answers what `fun` answered with
+  # the table of each query the page made meanwhile, its tasks' among them.
+  defp reads_of(view, fun) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    event = repo.config()[:telemetry_prefix] ++ [:query]
+    settled = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+    handler = "people-reads-#{inspect(self())}"
+    :ok = :telemetry.attach(handler, event, &__MODULE__.read/4, {self(), view.pid})
+
+    result = fun.()
+    assert_receive {_event, ^settled, _measurements, _metadata}
+    render_async(view)
+    render_async(view)
+    :telemetry.detach(handler)
+
+    {result, sources([])}
+  end
+
+  @doc false
+  def read(_event, _measurements, %{source: source}, {test, page}) do
+    if page in [self() | Process.get(:"$callers", [])], do: send(test, {:page_read, source})
+  end
+
+  defp sources(read) do
+    receive do
+      {:page_read, source} -> sources([source | read])
+    after
+      0 -> Enum.reverse(read)
+    end
+  end
 
   defp runs_shown(view) do
     {number, ""} =
@@ -282,6 +315,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       rename!("mishka_automation_projects_gone", "mishka_automation_projects")
       view |> element("[data-testid=people-retry]") |> render_click()
       render_async(view)
+      render_async(view)
 
       refute has_element?(view, "[data-testid=people-error]")
       assert has_element?(view, "[data-testid=people-foot]", "people")
@@ -315,18 +349,95 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       view |> element("[data-testid=people-more]") |> render_click()
       render_async(view)
-      assert length(texts(view, "[data-testid=people-row]")) == 12
+      rows = texts(view, "[data-testid=people-row] [data-role=name]")
+
+      in_order =
+        for row <- Page.rows(ctx.admin, %{}, 0, 50), do: if(row.me?, do: "You", else: row.name)
+
+      assert length(rows) == 12 and rows == in_order
       refute has_element?(view, "[data-testid=people-more]")
     end
 
-    test "a read that lands after its words changed, or after Show more added rows, is not shown" do
-      old = %{q: "old", project: nil, kind: "all"}
-      now = %{q: "new", project: nil, kind: "all"}
+    test "a change reads and draws the row it moves and no other, for a master on All sites too",
+         ctx do
+      for reader <- [as(ctx.admin), ctx.conn] do
+        [runner, other] = for _ <- 1..2, do: person!(ctx)
+        view = open(reader)
+        shown = &"[data-testid=people-row][data-person=\"#{&1.id}\"]"
+        assert has_element?(view, shown.(other))
 
-      assert Refresh.fits({old, 10}, {now, 10}) == :other_words
-      assert Refresh.fits({now, 10}, {now, 17}) == :fewer_rows
-      assert Refresh.fits({now, 17}, {now, 17}) == :same
-      assert Refresh.fits({now, 20}, {now, 17}) == :same
+        # Written past the resource, so no change is heard of the other person's name.
+        Ash.Seed.update!(other, %{name: "Renamed quietly"})
+
+        {_run, read} =
+          reads_of(view, fn ->
+            start_run!(%{workflow_id: ctx.workflow.id}, actor: runner, tenant: ctx.site.id)
+          end)
+
+        assert texts(view, shown.(runner) <> " [data-role=runs]") == ["1"]
+        refute has_element?(view, shown.(other), "Renamed quietly")
+
+        assert Enum.sort(read) == [
+                 nil,
+                 "mishka_automation_project_members",
+                 "mishka_automation_runs",
+                 "users"
+               ]
+      end
+    end
+
+    test "who gets a role slides in on the list of their kind, and on no other", ctx do
+      for {kind, comes?} <- [{"approvers", true}, {"makers", false}] do
+        person = person!(ctx, nil)
+        view = open(as(ctx.admin), @path <> "?filter=" <> kind)
+        row = "[data-testid=people-row][data-person=\"#{person.id}\"]"
+        refute has_element?(view, row)
+
+        reads_of(view, fn -> role!(ctx, person, :runner, true, ctx.site) end)
+        assert has_element?(view, row) == comes?
+      end
+    end
+
+    test "a card moves whom it waits for, its answer too, with no reload", ctx do
+      runner = person!(ctx, :runner, true)
+      viewer = person!(ctx, :viewer)
+      run = start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
+      view = open(as(ctx.admin))
+      row = "[data-testid=people-row][data-person=\"#{runner.id}\"]"
+      assert has_element?(view, row, "none waiting")
+
+      {card, _read} = reads_of(view, fn -> card_of!(run, ctx, ["role:runner"]) end)
+      assert has_element?(view, row, "1 waiting")
+      assert has_element?(view, "[data-person=\"#{viewer.id}\"]", "cannot answer")
+
+      view = open(as(ctx.admin))
+      assert has_element?(view, row, "1 waiting")
+
+      reads_of(view, fn ->
+        card
+        |> Ash.Changeset.for_update(:close, %{}, tenant: ctx.site.id, authorize?: false)
+        |> Ash.update!()
+      end)
+
+      assert has_element?(view, row, "none waiting")
+    end
+
+    test "who gets a first workflow slides in on the makers' list", ctx do
+      writer = person!(ctx, :editor)
+      view = open(as(ctx.admin), @path <> "?filter=makers")
+      row = "[data-testid=people-row][data-person=\"#{writer.id}\"]"
+      refute has_element?(view, row)
+
+      reads_of(view, fn ->
+        ctx.workflow
+        |> Ash.Changeset.for_update(:hand_over, %{owner_id: writer.id},
+          authorize?: false,
+          tenant: ctx.site.id
+        )
+        |> Ash.update!()
+      end)
+
+      assert has_element?(view, row)
     end
 
     test "Show more after a live change still adds the next page", ctx do
@@ -370,19 +481,19 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     test "the first read costs the same queries for many people as for few", ctx do
       first = fn ->
         {MishkaAutomation.People.Tiles.compute(ctx.site.id), Page.projects(ctx.admin),
-         Page.table(ctx.admin, %{kind: "all"}, 0)}
+         Page.rows(ctx.admin, %{kind: "all"}, 0, Page.per())}
       end
 
       card!(ctx, ["role:runner"])
-      {{numbers, _projects, _page}, few} = queries(first)
+      {{numbers, _projects, _rows}, few} = queries(first)
 
       for _ <- 1..12, do: person!(ctx, :runner, true)
       card!(ctx, ["role:runner"])
-      {{many_numbers, _projects, page}, many} = queries(first)
+      {{many_numbers, _projects, rows}, many} = queries(first)
 
       assert many_numbers.all == numbers.all + 12
       assert many_numbers.waiting == numbers.waiting + 1
-      assert length(page.rows) == Page.per() and page.more?
+      assert length(rows) == Page.per()
       assert many == few
       assert length(many) <= 10
     end
@@ -392,15 +503,15 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       card!(ctx, ["role:runner"])
       runners = for _ <- 1..2, do: person!(ctx, :runner, true)
 
-      {_few_page, few} = queries(fn -> Page.table(ctx.admin, %{kind: "all"}, 0) end)
+      {_few_rows, few} = queries(fn -> Page.rows(ctx.admin, %{kind: "all"}, 0, Page.per()) end)
       runners = runners ++ for _ <- 1..12, do: person!(ctx, :runner, true)
-      {page, many} = queries(fn -> Page.table(ctx.admin, %{kind: "all"}, 0) end)
+      {rows, many} = queries(fn -> Page.rows(ctx.admin, %{kind: "all"}, 0, Page.per()) end)
 
       assert many == few
       refute "mishka_automation_waits" in many
       ids = MapSet.new(runners, & &1.id)
 
-      assert [_ | _] = shown = Enum.filter(page.rows, &(&1.id in ids))
+      assert [_ | _] = shown = Enum.filter(rows, &(&1.id in ids))
       assert Enum.all?(shown, &(&1.waiting == 1))
     end
 

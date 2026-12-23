@@ -107,8 +107,8 @@ function call a step in a task took 0.73 s.
    never written anywhere, kept out of telemetry and logs, and cleared on every node when the
    connection changes or is deleted, or a workflow moves to another project or owner (a PubSub
    notice). A memory HTTP step may so sign in through a connection, and obeys its "Who may use it"
-   (unattended runs, projects, owner) as a durable one does. Its calls a minute are counted per
-   node. Its last use and a refusal on `401` are written off the hot path, one batched write per
+   (unattended runs, projects, owner) as a durable one does. Its calls a minute are counted for
+   the whole cluster (ADR 0049). Its last use and a refusal on `401` are written off the hot path, one batched write per
    connection on the Keeper's minute tick; its calls are sampled as runs are (one answered call in
    `sample_every`, up to twenty refused or failed calls a minute). A workflow deleted between a
    call and the minute's write loses that minute's sampled calls of it.
@@ -123,9 +123,8 @@ function call a step in a task took 0.73 s.
   table. The workflow's "How it runs" says so before a person chooses memory.
 - A second walker exists. One table of graphs runs in both modes and must end the same
   (`both_modes_test.exs`).
-- Caps hold for a node: on a cluster a site's real cap is its cap times the nodes its starts
-  reach. Nothing in the design names a process on another node, so a cluster-wide cap can be
-  added later without changing a caller.
+- Caps held for a node until 2026-12-23. A workflow's, a site's and its starts a second hold for
+  the whole cluster now, with no caller changed (ADR 0049); a node's own cap is that node's.
 - A step's `before_run` plugins do not run in memory; the Audit says so.
 - The CMS event taps are registered as ephemeral installer plugins
   (`MishkaInstaller.Event.Event.ephemeral?/1`), since a tap's module lives only in a node's

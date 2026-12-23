@@ -249,8 +249,9 @@ defmodule MishkaAutomation.People.Roster do
   Keeps the people of `query/3` that `args` asks for: `q` (words of their name, of a role they
   hold, of "full access" or "full admin" for who holds all of Automation, or of "master", four
   letters at least),
-  `project` (a role in that project; who holds all of Automation holds every project) and `kind`
-  (`"makers"`, who own a workflow; `"approvers"`, who may answer a card, `approver/2`).
+  `project` (a role in that project; who holds all of Automation holds every project), `kind`
+  (`"makers"`, who own a workflow; `"approvers"`, who may answer a card, `approver/2`) and `ids`
+  (these people only, a row read again).
   """
   @spec narrow(Ash.Query.t(), String.t() | nil, map()) :: Ash.Query.t()
   def narrow(query, site_id, args) do
@@ -258,7 +259,11 @@ defmodule MishkaAutomation.People.Roster do
     |> words(site_id, args[:q])
     |> project(args[:project])
     |> kind(site_id, args[:kind])
+    |> ids(args[:ids])
   end
+
+  defp ids(query, nil), do: query
+  defp ids(query, ids), do: Ash.Query.filter(query, id in ^ids)
 
   defp words(query, _site_id, q) when q in [nil, ""], do: query
 
@@ -314,39 +319,70 @@ defmodule MishkaAutomation.People.Roster do
 
   @doc """
   Reads one page of the people of `site_id` that `args` keeps (`narrow/3`): `limit` from
-  `offset`, `%{people: [...], more?: boolean(), matched:}`. One query, and one for their
-  permissions; on the first page of a narrowed read one more counts how many it keeps
-  (`matched`; `:page` when that page holds them all, so no count is needed; nil when nothing
-  narrows it or on a later page).
+  `offset`, `%{people: [...], more?: boolean()}`. One query, and one for their permissions.
   """
   @spec page(String.t() | nil, map(), non_neg_integer(), pos_integer(), DateTime.t()) ::
-          %{people: [map()], more?: boolean(), matched: non_neg_integer() | :page | nil}
+          %{people: [map()], more?: boolean()}
   def page(site_id, args, offset, limit, now \\ DateTime.utc_now()) do
-    kept = site_id |> query(now) |> narrow(site_id, args)
-
-    people =
-      kept
-      |> Ash.Query.offset(offset)
-      |> Ash.Query.limit(limit + 1)
-      |> Ash.read!(authorize?: false, tenant: nil)
-
-    %{
-      people: people |> Enum.take(limit) |> Enum.map(&person/1),
-      more?: length(people) > limit,
-      matched: matched(kept, offset, narrowed?(args), length(people) > limit)
-    }
+    people = rows(site_id, args, offset, limit + 1, now)
+    %{people: Enum.take(people, limit), more?: length(people) > limit}
   end
 
-  defp narrowed?(args),
+  @doc """
+  The people of `site_id` that `args` keeps (`narrow/3`), at most `limit` from `offset`. One
+  query, and one for their permissions.
+  """
+  @spec rows(String.t() | nil, map(), non_neg_integer(), pos_integer(), DateTime.t()) :: [map()]
+  def rows(site_id, args, offset, limit, now \\ DateTime.utc_now()) do
+    site_id
+    |> query(now)
+    |> narrow(site_id, args)
+    |> Ash.Query.offset(offset)
+    |> Ash.Query.limit(limit)
+    |> Ash.read!(authorize?: false, tenant: nil)
+    |> Enum.map(&person/1)
+  end
+
+  @doc "Whether `args` (`narrow/3`) leaves people out by words, a project or a kind."
+  @spec narrowed?(map()) :: boolean()
+  def narrowed?(args),
     do: args[:q] not in [nil, ""] or not is_nil(args[:project]) or args[:kind] not in [nil, "all"]
 
-  defp matched(_query, offset, true, _more?) when offset > 0, do: nil
-  defp matched(_query, _offset, false, _more?), do: nil
+  @doc "How many people of `site_id` `args` keeps (`narrow/3`). One query."
+  @spec matched(String.t() | nil, map()) :: non_neg_integer()
+  def matched(site_id, args) do
+    site_id
+    |> query(DateTime.utc_now(), [])
+    |> narrow(site_id, args)
+    |> Ash.Query.unset([:load, :sort])
+    |> Ash.count!(authorize?: false, tenant: nil)
+  end
 
-  defp matched(query, _offset, true, true),
-    do: Ash.count!(Ash.Query.unset(query, [:load, :sort]), authorize?: false, tenant: nil)
+  @doc """
+  The ids of the people a change of these moves: whom one of the decision cards `card_ids` of
+  `site_id` (nil: of any site) waits or waited for, by the one rule of
+  `MishkaAutomation.Decisions.Audience`, and who has a role in one of the projects
+  `project_ids`. One query, none for no ids.
+  """
+  @spec moved_by(String.t() | nil, [String.t()], [String.t()]) :: [String.t()]
+  def moved_by(_site_id, [], []), do: []
 
-  defp matched(_query, _offset, true, false), do: :page
+  def moved_by(site_id, card_ids, project_ids) do
+    User
+    |> Ash.Query.filter(
+      ^waited_for(site_id, card_ids) or
+        exists(ProjectMember, user_id == parent(id) and project_id in ^project_ids)
+    )
+    |> Ash.Query.select([:id])
+    |> Ash.read!(authorize?: false, tenant: nil)
+    |> Enum.map(& &1.id)
+  end
+
+  defp waited_for(_site_id, []), do: expr(false)
+  defp waited_for(nil, card_ids), do: Audience.waited_by(expr(id in ^card_ids), :all)
+
+  defp waited_for(site_id, card_ids),
+    do: Audience.waited_by(expr(id in ^card_ids and site_id == ^site_id), {:site, site_id})
 
   @doc """
   The person `id` of `site_id` with their numbers, nil when they are not a person of it (another

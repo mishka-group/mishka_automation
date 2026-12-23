@@ -194,6 +194,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     BlockRule,
     Branch,
     Budget,
+    BulkRow,
+    BulkWork,
     Channel,
     Connection,
     ConnectionCall,
@@ -237,6 +239,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     LogExport,
     MemoryAction,
     MemoryStat,
+    PeopleRow,
     Project,
     ProjectMember,
     Receipt,
@@ -382,6 +385,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   @checks [
     MishkaAutomation.Template.Page.AnswersForm,
     MishkaAutomation.StepType.Page.TryForm,
+    MishkaAutomation.Library.SkillTrialForm,
     MishkaAutomation.Hub.Page.ToolArgs
   ]
 
@@ -403,9 +407,14 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubOAuthConsent, :all, @sign_in},
           {HubOAuthClient, :all, @sign_in},
           {HubKey, :all, "an access key's secret: a key never makes or reads a key"},
+          {BulkWork, :all,
+           "a person's own bulk action of the Workflows page; an agent changes a workflow with that workflow's tools"},
+          {BulkRow, :all, "the workflows of a person's bulk action"},
           {RunExport, :all, @download},
           {LedgerExport, :all, @download},
           {LogExport, :all, @download},
+          {PeopleRow, :all,
+           "the rows of the People page; an agent reads who has which role through ProjectMember"},
           {Project, [:read], @primary},
           {Project, [:read_any], @every_site},
           {Project, [:pick], @pick},

@@ -17,8 +17,6 @@ defmodule MishkaAutomation.Triggers.OwnApiTest do
   import Plug.Conn
   import Plug.Test, only: [conn: 3]
 
-  require Ash.Query
-
   alias MishkaAutomation.{API, Memory, Signal}
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Test.TouchPage

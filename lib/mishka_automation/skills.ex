@@ -63,8 +63,9 @@ defmodule MishkaAutomation.Skills do
       event for a name no row has): the one that was live when its run started, so a version made
       live meanwhile is the next run's, and nothing of a skill that is turned off, whichever run
       asks;
-    * `library/1`: the Library's cards, with the steps that used each and the share of their
-      runs that loaded it, in one query for the rows (one more a plugin skill).
+    * `library/2`: the Library's cards, a page at a time, with the steps that used each and the
+      share of their runs that loaded it: one query for the counts, one for the rows (one more a
+      plugin skill).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -72,6 +73,7 @@ defmodule MishkaAutomation.Skills do
   require Logger
 
   alias MishkaAutomation.{Events, Skill, SkillFile, SkillUse}
+  alias MishkaAutomation.Resources.Preparations.SkillLibrary
   alias MishkaAutomation.Skills.Folder
   alias MishkaAutomation.Spend.Gate
 
@@ -212,8 +214,19 @@ defmodule MishkaAutomation.Skills do
   @spec folder(map()) :: {:ok, Folder.t()} | {:error, [String.t()]}
   def folder(attrs) when is_map(attrs) do
     case Folder.builder(attrs) do
-      {:ok, folder} -> {:ok, %{folder | files: Enum.map(folder.files, &sized/1)}}
-      {:error, errors} -> {:error, errors |> List.wrap() |> Enum.map(&said/1) |> Enum.uniq()}
+      {:ok, folder} ->
+        {:ok, %{folder | files: Enum.map(folder.files, &sized/1)}}
+
+      {:error, errors} ->
+        {:error, errors |> List.wrap() |> first_faults() |> Enum.map(&said/1) |> Enum.uniq()}
+    end
+  end
+
+  # With a file refused the folder is checked without its files, so what it would lack is not said.
+  defp first_faults(errors) do
+    case Enum.reject(errors, &match?(%{action: :folder}, &1)) do
+      [] -> errors
+      own -> own
     end
   end
 
@@ -695,52 +708,129 @@ defmodule MishkaAutomation.Skills do
            |> Ash.exists?(authorize?: false))
   end
 
-  @doc """
-  How many skills `library/1` lists for `site_id`, without their files and use counts: one query.
-  """
+  @doc "How many skills `library/2` lists for `site_id`: one query."
   @spec count(String.t() | nil) :: non_neg_integer()
   def count(site_id) do
-    kept =
-      Skill
-      |> Ash.Query.for_read(:library, %{site_id: site_id})
-      |> Ash.Query.unset([:load, :aggregates, :sort])
-      |> Ash.Query.select([:slug])
-      |> Ash.read!(authorize?: false)
-      |> Enum.map(& &1.slug)
-
-    length(Enum.uniq(kept ++ Enum.map(plugins(), & &1.slug)))
+    slugs = Enum.map(plugins(), & &1.slug)
+    own = [field: :slug, uniq?: true, query: [filter: [slug: [in: slugs]]]]
+    counts = asked(site_id, [{:all, :count, []}, {:taken, :count, own}])
+    counts.all + length(slugs) - counts.taken
   end
 
   @doc """
-  The Library's skill cards of `site_id` (nil: a master on every site, who reads the global
-  skills and the plugins'): the site's and the global rows, then the plugins' skills, each
-  `%{id:, title:, cat:, files:, tokens:, call_tokens:, when:, pct:, where:, steps:, bots:, tone:,
-  off?:, draft?:, source:}`. `tokens` is the size of all its files, `call_tokens` what every call of
-  a step that names it holds of them (`call_tokens/1`), `steps` how many steps used it, `pct` the
-  share of their runs that
-  loaded it.
+  The Library's skill cards of `site_id` (nil: every site's, for a master on All sites): the
+  site's and the global rows by name, then the plugins' skills. Two queries, and one more a plugin
+  skill shown. `opts`:
+
+    * `:q`, words the name, the title, the description, the category or the site's name holds;
+    * `:category`, one of `categories/0`;
+    * `:page` (1 at first) of `:per` cards (all of them when not given).
+
+  It answers the page's `cards`, how many the words and the category find (`found`), the words
+  alone (`hits`), how many there are (`all`) and how many each category has (`categories`).
+
+  A card is `%{id:, site_id:, site:, title:, cat:, files:, tokens:, call_tokens:, when:, pct:,
+  where:, steps:, bots:, tone:, off?:, draft?:, source:}`. `tokens` is the size of all its files,
+  `call_tokens` what every call of a step that names it holds of them (`call_tokens/1`), `steps`
+  how many steps used it, `pct` the share of their runs that loaded it.
   """
-  @spec library(String.t() | nil) :: [map()]
-  def library(site_id) do
-    rows =
-      Skill
-      |> Ash.Query.for_read(:library, %{site_id: site_id})
-      |> Ash.read!(authorize?: false)
-      |> Enum.map(&card/1)
+  @spec library(String.t() | nil, keyword()) :: %{
+          cards: [map()],
+          found: non_neg_integer(),
+          hits: non_neg_integer(),
+          all: non_neg_integer(),
+          categories: %{String.t() => non_neg_integer()}
+        }
+  def library(site_id, opts \\ []) do
+    {q, category} = {opts[:q], opts[:category]}
+    folders = plugins()
+    counted = counted(site_id, folders, q, category)
+    named = Enum.filter(counted.folders, &folder_hit?(&1, q))
+    shipped = Enum.filter(named, &(is_nil(category) or &1.category == category))
 
-    taken = MapSet.new(rows, & &1.id)
+    {skip, take} = window(opts[:page] || 1, opts[:per])
+    rows = rows(site_id, q, category, {skip, take})
+    shown = shipped |> Enum.drop(max(skip - counted.found, 0)) |> from_shelf(take, length(rows))
 
-    plugins =
-      for folder <- plugins(),
-          not MapSet.member?(taken, folder.slug),
-          do: plugin_card(folder, site_id)
+    %{
+      cards: Enum.map(rows, &card/1) ++ Enum.map(shown, &plugin_card(&1, site_id)),
+      found: counted.found + length(shipped),
+      hits: counted.hits + length(named),
+      all: counted.all,
+      categories: counted.categories
+    }
+  end
 
-    rows ++ plugins
+  defp window(_page, nil), do: {0, nil}
+  defp window(page, per), do: {(page - 1) * per, per}
+
+  defp from_shelf(folders, nil, _rows), do: folders
+  defp from_shelf(folders, take, rows), do: Enum.take(folders, take - rows)
+
+  defp rows(site_id, q, category, {skip, take}) do
+    Skill
+    |> Ash.Query.for_read(:library, %{site_id: site_id, q: q, category: category})
+    |> Ash.Query.offset(skip)
+    |> Ash.Query.limit(take)
+    |> Ash.read!(authorize?: false)
+  end
+
+  # What the shelf counts, in one query: a plugin's skill whose name a row holds is not shown, so
+  # the rows of the plugins' names are asked with the counts (`folders` are the ones left).
+  defp counted(site_id, folders, q, category) do
+    slugs = Enum.map(folders, & &1.slug)
+    every = Ash.Query.new(Skill)
+
+    counts =
+      asked(site_id, [
+        {:all, :count, []},
+        {:hits, :count, query: SkillLibrary.holding(every, q, nil)},
+        {:found, :count, query: SkillLibrary.holding(every, q, category)},
+        taken(slugs)
+        | for(cat <- @categories, do: {{:all, cat}, :count, query: [filter: [category: cat]]})
+      ])
+
+    left = Enum.reject(folders, &(&1.slug in (counts.taken || [])))
+
+    %{
+      folders: left,
+      hits: counts.hits,
+      found: counts.found,
+      all: counts.all + length(left),
+      categories:
+        Map.new(@categories, fn cat ->
+          {cat, counts[{:all, cat}] + Enum.count(left, &(&1.category == cat))}
+        end)
+    }
+  end
+
+  # The slugs of the plugins' skills a row of the site has taken.
+  defp taken(slugs),
+    do: {:taken, :list, field: :slug, uniq?: true, query: [filter: [slug: [in: slugs]]]}
+
+  defp asked(site_id, aggregates) do
+    Skill
+    |> Ash.Query.for_read(:library, %{site_id: site_id})
+    |> Ash.Query.unset([:load, :aggregates, :sort])
+    |> Ash.aggregate!(aggregates, authorize?: false)
+  end
+
+  defp folder_hit?(_folder, nil), do: true
+
+  defp folder_hit?(folder, q) do
+    words = String.downcase(q)
+
+    Enum.any?(
+      [folder.slug, folder.title, folder.summary, folder.category],
+      &String.contains?(String.downcase(&1), words)
+    )
   end
 
   defp card(skill) do
     %{
       id: skill.slug,
+      site_id: skill.site_id,
+      site: skill.site_name,
       title: skill.title,
       cat: Atom.to_string(skill.category),
       files: skill.files_count,
@@ -763,6 +853,8 @@ defmodule MishkaAutomation.Skills do
 
     %{
       id: folder.slug,
+      site_id: nil,
+      site: nil,
       title: folder.title,
       cat: folder.category,
       files: length(folder.files),

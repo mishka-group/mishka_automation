@@ -459,6 +459,9 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp unblocked(_state, _step, _facts, %{"answer" => "approved"}, _visit), do: :asked
 
+  defp unblocked(_state, step, _facts, %{"gone" => _server} = answer, _visit),
+    do: {:cannot, not_let(step, answer)}
+
   defp unblocked(_state, step, _facts, %{} = answer, _visit),
     do: {:refused, not_let(step, answer)}
 
@@ -591,7 +594,7 @@ defmodule MishkaAutomation.Engine.Walk do
           plain("default", gettext_noop("Let \"{$step}\" run?"), step: step_name(piece.step)),
         prompt: asked_why(review(piece.step), piece.step)
       }
-      |> Map.merge(Map.take(card || %{}, [:title, :prompt, :body, :look, :handed]))
+      |> Map.merge(Map.take(card || %{}, [:title, :prompt, :body, :look, :handed, :outside]))
       |> Map.merge(look)
       |> Map.merge(%{
         kind: "approval",
@@ -739,6 +742,17 @@ defmodule MishkaAutomation.Engine.Walk do
         step: step_name(step)
       )
 
+  defp not_let(step, %{"gone" => server}),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ~s("{$step}" can't run any more: the server "{$server}" of its tool was removed)
+        ),
+        step: step_name(step),
+        server: server
+      )
+
   defp not_let(step, %{"note" => note}) when is_binary(note) and note != "",
     do:
       plain("default", gettext_noop("\"{$step}\" was not let run: {$note}"),
@@ -837,7 +851,8 @@ defmodule MishkaAutomation.Engine.Walk do
   defp told_answer(%{stepped: true}, _at, _step_run, _answer), do: :ok
 
   defp told_answer(state, {step, place}, step_run, %{} = answer)
-       when is_map_key(answer, "answer") or is_map_key(answer, "timeout") do
+       when is_map_key(answer, "answer") or is_map_key(answer, "timeout") or
+              is_map_key(answer, "gone") do
     with false <- person_step?(step),
          %{} = wait <- card_of(state, step, place, step_run) do
       who = [wait.answered_by_id] |> People.by_id(nil) |> Map.get(wait.answered_by_id)
@@ -861,7 +876,7 @@ defmodule MishkaAutomation.Engine.Walk do
     |> Ash.Query.for_read(:engine_read, %{}, state.opts)
     |> Ash.Query.filter(
       run_id == ^state.run.id and step_id == ^step["id"] and visit == ^step_run.visit and
-        kind == :decision and state in [:answered, :expired]
+        kind == :decision and state in [:answered, :expired, :cancelled]
     )
     |> of_branch(place.branch_id)
     |> Ash.Query.sort(inserted_at: :desc)

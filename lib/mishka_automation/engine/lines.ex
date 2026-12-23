@@ -396,6 +396,21 @@ defmodule MishkaAutomation.Engine.Lines do
   defp answered_sentence(%{state: :expired}, step, _who),
     do: plain("default", gettext_noop("{$step}: nobody answered the card in time"), step: step)
 
+  defp answered_sentence(
+         %{state: :cancelled, decision: %{"gone" => %{"server" => server}}},
+         step,
+         _who
+       ),
+       do:
+         plain(
+           "default",
+           gettext_noop(
+             "{$step}: the card ended, the server \"{$server}\" of its tools was removed"
+           ),
+           step: step,
+           server: server
+         )
+
   defp answered_sentence(%{answer: %{"answer" => "approved"}}, step, who),
     do: plain("default", gettext_noop("{$step}: {$who} approved the card"), step: step, who: who)
 

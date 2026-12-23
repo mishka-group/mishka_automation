@@ -132,23 +132,28 @@ defmodule MishkaAutomation.AI.Skills do
   Each is the version that was live when the request's run started
   (`MishkaAutomation.Skills.live/3`). A skill that is turned off stays in `:skills` for its use row
   and is left out of the prompt, so the step goes on without its rules.
+
+  Skills given as `t:MishkaAutomation.Skills.live/0` in place of names are sent as they are, with
+  no query: a test of a draft (`MishkaAutomation.AI.Ask`'s `skills`).
   """
-  @spec put(map(), [String.t()]) :: map()
+  @spec put(map(), [String.t()] | [Skills.live()]) :: map()
   def put(request, []), do: request
+  def put(request, [%{slug: _slug} | _more] = given), do: sent_with(request, given)
 
   def put(request, slugs) do
     case Skills.live(request.site_id, slugs, Skills.started_at(request[:run_id])) do
-      {:ok, skills} ->
-        on = Enum.reject(skills, & &1.off?)
-
-        request
-        |> Map.put(:system, Prompt.with_skills(Map.get(request, :system, ""), on))
-        |> Map.update(:tools, tools(skills), &(&1 ++ tools(skills)))
-        |> Map.put(:skills, skills)
-
-      {:error, sentence} ->
-        Map.put(request, :skills, {:error, sentence})
+      {:ok, skills} -> sent_with(request, skills)
+      {:error, sentence} -> Map.put(request, :skills, {:error, sentence})
     end
+  end
+
+  defp sent_with(request, skills) do
+    on = Enum.reject(skills, & &1.off?)
+
+    request
+    |> Map.put(:system, Prompt.with_skills(Map.get(request, :system, ""), on))
+    |> Map.update(:tools, tools(skills), &(&1 ++ tools(skills)))
+    |> Map.put(:skills, skills)
   end
 
   @doc """
@@ -247,7 +252,8 @@ defmodule MishkaAutomation.AI.Skills do
         end
 
       {{:ok, answer}, _open?} ->
-        {{:ok, summed(answer, done.usages)}, done}
+        read = Enum.map(done.reads, &"#{&1.skill}/#{&1.path}")
+        {{:ok, summed(%{answer | files_read: read}, done.usages)}, done}
 
       {other, _open?} ->
         {other, done}

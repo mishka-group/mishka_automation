@@ -129,7 +129,8 @@ _Avoid_: guard, start role
 How many times in a row one connection was refused to one workflow's runs (401 or 403, or "Who may
 use it", `MishkaAutomation.RefusedStreak`). At the workflow's "Refused calls before its runs are
 skipped" (else the site's, 3) the workflow skips its runs; a test, a new secret, a call the other
-side takes or the trial every 15 minutes clears it.
+side takes or the trial every 15 minutes clears it. A 429, a 5xx or no answer neither adds to it
+nor clears it: it says nothing about the secret.
 _Avoid_: failure count, error streak
 
 **Deep stops**:
@@ -379,10 +380,22 @@ minute before, weighed by how much of it is still in the last 60 seconds, so the
 instead of falling to zero each minute. p50 and p99 come from run time buckets counted with them.
 _Avoid_: this minute, per-minute window
 
+**Bulk work**:
+One action of a person over more workflows than a page changes at once (50), done in the background
+as that person: its rows end done or left as they were, each with its reason
+(`MishkaAutomation.BulkWork`). Not the bulk processing of a run's items (#143).
+_Avoid_: batch, mass action, bulk job
+
 **Server cap (memory runs)**:
 The most memory runs one server holds in flight, every site together: a master's setting in
 Settings, Memory runs, never above the app's ceiling (`MishkaAutomation.Memory.NodeCap`).
-_Avoid_: node limit, global cap, cluster cap (#159 is the cluster's)
+_Avoid_: node limit, global cap, cluster cap
+
+**A server's part of a cap (memory runs)**:
+A workflow's cap, a site's and its starts a second are one number for all servers together. Each
+server owns a part of it and the parts add up to it; a server whose part is full borrows a free
+place of another's until the run ends (`MishkaAutomation.Memory.Cluster`, ADR 0049).
+_Avoid_: quota, shard, cap of each server
 
 **Servers tab (memory runs)**:
 The master's tab of the Control room's Memory runs part: each node heard in the last 5 seconds, its
@@ -1572,6 +1585,11 @@ loads) and instructions an AI step or, later, a bot names in its `skills` settin
 files `SKILL.md` points to. A site's own, a global one every site reads, or a plugin's (global and
 read-only). Only `SKILL.md` goes in the stable prefix; another file is read when the model asks.
 _Avoid_: prompt template, macro, recipe, plugin (a plugin may ship skills)
+
+**Who may use a skill**:
+Which workflows may start to name it: every one, those of some projects, or its owner's. It is
+asked where a skill is picked and at a publish, so a workflow that uses it already goes on.
+_Avoid_: skill permission (it opens no page and reads nothing)
 
 **Skill version**:
 One upload of a skill's folder: a draft, live (the one steps send) or replaced. Going live is one

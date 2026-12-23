@@ -175,6 +175,13 @@ defmodule MishkaAutomation.Topics do
   @spec signals(String.t()) :: [String.t()]
   def signals(site_id), do: ["automation:signal:#{site_id}:created"]
 
+  @doc """
+  The bulk works of one person (`MishkaAutomation.BulkWork`): each step is heard as
+  `{:bulk_moved, work_id}`.
+  """
+  @spec bulk(String.t()) :: String.t()
+  def bulk(user_id), do: "automation:bulk:" <> user_id
+
   @doc "The projects of a site: one made, renamed or deleted."
   @spec projects(String.t()) :: [String.t()]
   def projects(site_id), do: ["automation:project:#{site_id}:changed"]

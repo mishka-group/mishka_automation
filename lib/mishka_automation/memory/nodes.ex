@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Memory.Nodes do
   @table __MODULE__
   @topic "automation:memory:nodes"
   @stale_ms 5_000
+  @known_ms 60_000
 
   @typedoc "A node's numbers."
   @type level :: %{
@@ -101,6 +102,28 @@ defmodule MishkaAutomation.Memory.Nodes do
       [] -> false
     end
   end
+
+  @doc "Whether the Keeper of `node` was heard since it joined, within the last minute."
+  @spec known?(node()) :: boolean()
+  def known?(node) do
+    since = System.monotonic_time(:millisecond) - @known_ms
+
+    case :ets.lookup(@table, node) do
+      [{^node, at, _level}] -> at >= since
+      [] -> false
+    end
+  end
+
+  @doc "Tells `node`, which just joined, this node's numbers, without waiting for the next second."
+  @spec greet(node(), MapSet.t(String.t())) :: :ok
+  def greet(node, busy) do
+    send({MishkaAutomation.Memory.Keeper, node}, {:automation_memory_node, level(busy)})
+    :ok
+  end
+
+  @doc "Forgets the numbers of `node`, which left."
+  @spec left(node()) :: true
+  def left(node), do: :ets.delete(@table, node)
 
   @doc "Every node heard in the last five seconds, by name."
   @spec list() :: [level()]

@@ -723,12 +723,12 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   end
 
   describe "the Skills" do
-    defp skill!(ctx, title, live?) do
+    defp skill!(ctx, title, live?, kept \\ %{}) do
       slug = title |> String.downcase() |> String.replace(" ", "-")
 
       skill =
         MishkaAutomation.create_skill!(
-          %{
+          Map.merge(kept, %{
             title: title,
             files: [
               %{
@@ -736,7 +736,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
                 text: "---\nname: #{slug}\ndescription: When #{title} is asked.\n---\nWrite so."
               }
             ]
-          },
+          }),
           ctx.opts
         )
 
@@ -777,6 +777,19 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         assert settings(view, workflow)["skills"] == []
       end)
     end
+  end
+
+  test "a skill kept for other workflows is listed, says so and cannot be picked", ctx do
+    shop = create_project!(%{name: "Shop"}, ctx.opts)
+    slug = skill!(ctx, "Shop voice", true, %{who: :projects, project_ids: [shop.id]})
+    workflow = workflow!(ctx, "ai.generate")
+    view = ctx.conns.admin |> open(workflow) |> chip("skills")
+    view |> element("[data-testid=ai-pick-add]") |> render_click()
+    search(view, "shop voice")
+
+    row = "[data-testid=ai-pick-row][data-name='#{slug}']"
+    assert text(view, row) =~ "Kept for other workflows"
+    assert has_element?(view, row <> "[disabled]")
   end
 
   describe "Add notes and lessons, and Write memory" do
@@ -878,6 +891,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     assert %{call_tokens: ^sent, tokens: all} =
              ctx.site.id
              |> MishkaAutomation.Skills.library()
+             |> Map.fetch!(:cards)
              |> Enum.find(&(&1.id == "long-posts"))
 
     assert all == sent + asked

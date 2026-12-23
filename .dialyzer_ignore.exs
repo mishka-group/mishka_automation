@@ -45,6 +45,7 @@
 # `Task`'s ref is opaque in OTP 29, and a script's wait takes it from the task to demonitor it.
 [
   {"lib/mishka_automation_web/run/table_pages.ex", :guard_fail},
+  {"lib/mishka_automation_web/people/table_pages.ex", :guard_fail},
   {"lib/mishka_automation_web/overview/parts.ex", :contract_with_opaque},
   {"lib/mishka_automation/script.ex", :no_return},
   {"lib/mishka_automation/hooks/saved_templates.ex", :call_without_opaque},

@@ -204,6 +204,17 @@ defmodule MishkaAutomation.StepType.ToolCall do
   end
 
   @impl Jido.Action
+  def run(%{settings: %{tool: tool}}, %{resume: %{"gone" => server}}),
+    do:
+      refused(
+        plain(
+          "default",
+          gettext_noop("The server \"{$server}\" was removed, so its tool {$tool} can't run."),
+          server: server,
+          tool: tool
+        )
+      )
+
   def run(%{settings: settings, input: data}, context) do
     tool = Tools.of(settings.tool, context[:site_id])
 
@@ -317,7 +328,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
         |> Kernel.++(bounds_said(tool, settings, data))
         |> Enum.join("\n"),
       look: Handed.listed(shown, place()),
-      handed: seal(tool, settings, data)
+      handed: seal(tool, settings, data),
+      outside: Servers.only_prefix([tool.name])
     }
   end
 

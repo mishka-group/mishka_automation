@@ -350,6 +350,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     do: gettext("The test passed. It answered {$status} in {$ms} ms.", status: status, ms: ms)
 
   defp tested_text(%{outcome: :refused, message: message}), do: message
+  defp tested_text(%{status: status, message: message}) when is_integer(status), do: message
 
   defp tested_text(%{message: message}),
     do: gettext("Nothing came back: {$why}", why: message)

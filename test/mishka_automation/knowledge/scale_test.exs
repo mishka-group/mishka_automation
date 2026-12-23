@@ -30,6 +30,8 @@ defmodule MishkaAutomation.Knowledge.ScaleTest do
   use ExUnit.Case, async: false
 
   alias Ecto.Adapters.SQL.Sandbox
+  alias MishkaAutomation.Knowledge.{Reader, Spaces}
+  alias MishkaAutomation.Knowledge.Retriever.Meaning
   alias MishkaAutomation.Test.KnowledgeScale
 
   @moduletag :scale
@@ -91,6 +93,50 @@ defmodule MishkaAutomation.Knowledge.ScaleTest do
         assert hnsw? == (kind == :large), shape(meaning)
       end
     end
+  end
+
+  test "a space finds its pieces beside 30,000 closer vectors of another site, on either path" do
+    site = MishkaCmsCore.Test.Factory.create_site!()
+
+    admin =
+      MishkaCmsCore.Test.Factory.create_user_with_permissions!(
+        ["admin:dashboard:automation:*"],
+        site_id: site.id
+      )
+
+    {:ok, _made} = MishkaAutomation.Knowledge.ensure_memories(site.id)
+    MishkaAutomation.Test.Knowledge.stub_embedder(site, KnowledgeScale.concepts())
+
+    # The statistics are of the time before the other site came, as after an import.
+    vector =
+      KnowledgeScale.indexed_after(fn ->
+        KnowledgeScale.neighbours!(site.id, mine: 2_000, theirs: 1)
+        analyze!()
+        KnowledgeScale.neighbours!(site.id, theirs: 30_000)
+      end)
+
+    {:ok, reader} = Reader.new(admin)
+    small = Spaces.live(site.id)
+
+    for {space, path} <- [
+          {small, :exact},
+          {%{small | embedded: Meaning.exact_up_to() + 1}, :index}
+        ] do
+      assert Meaning.path(space, reader) == path
+      _warm = KnowledgeScale.nearest(reader, space, vector, 50)
+      {us, found} = :timer.tc(fn -> KnowledgeScale.nearest(reader, space, vector, 50) end)
+
+      IO.puts(
+        "beside 30,000 closer vectors, #{path}: #{length(found)} of 50, #{div(us, 1000)} ms"
+      )
+
+      assert length(found) == 50 and us < 300_000
+    end
+  end
+
+  defp analyze! do
+    for table <- ~w(pieces vectors items),
+        do: MishkaAutomation.Repo.query!("ANALYZE mishka_automation_knowledge_#{table}")
   end
 
   defp readers(ctx) do

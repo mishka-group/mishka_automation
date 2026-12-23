@@ -56,7 +56,9 @@ with, each one writing its own permission check.
    through the reader's filter, and a prepared statement's generic plan reaches neither the
    partition nor the index. So the meaning arm picks its path: an exact sort through the filter
    up to 20,000 vectors, past that the HNSW index of (site, space, size) alone with its
-   candidates read through the filter, refilled at most three rounds; and the arms of a search
+   candidates read through the filter, and since 2026-12-23 the exact sort when they are too few
+   (a partition's index holds other sites' vectors, and a scan of it can end among them); the
+   exact sort orders by the plain distance, which no index can answer; and the arms of a search
    run in one transaction that plans each query for its values and sets `hnsw.ef_search` (a site
    limit) and iterative scans itself, so a server on pgvector 0.8 (iterative scans off) answers
    as 1.0 does. The numbers are in `docs/knowledge.md`, "Scale".

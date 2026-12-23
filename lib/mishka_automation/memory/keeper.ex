@@ -24,7 +24,10 @@ defmodule MishkaAutomation.Memory.Keeper do
       one of the server cap puts it again (`MishkaAutomation.Memory.NodeCap.refresh/0`);
     * a cancel another node pressed (`MishkaAutomation.Memory.Control.stop/1`), and a master's
       press for this node (`MishkaAutomation.Memory.Control.on_node/2`);
-    * every node's numbers (`MishkaAutomation.Memory.Nodes`), which it keeps in its table.
+    * every node's numbers (`MishkaAutomation.Memory.Nodes`), which it keeps in its table;
+    * a node that joins, which it tells its numbers at once, and one that leaves, whose borrowed
+      places are free again. The nodes the caps are shared among follow
+      (`MishkaAutomation.Memory.Cluster`).
 
   It ticks:
 
@@ -36,7 +39,8 @@ defmodule MishkaAutomation.Memory.Keeper do
       uses (`MishkaAutomation.Memory.Connections.flush/0`), each in a task, the event ids
       heard ten minutes ago, a retired plan (`MishkaAutomation.Memory.Plan.sweep/1`), and the
       places whose caller died before its run was written down
-      (`MishkaAutomation.Memory.Admission.reconcile/0`).
+      (`MishkaAutomation.Memory.Admission.reconcile/0`), and those lent to a node that holds them
+      no more (`MishkaAutomation.Memory.Admission.settle/1`).
 
   As it starts it tells `[:mishka_cms, :automation_memory, :gate, :changed]` with `scope: :node`
   and `state: :open`: a test that killed it waits for that.
@@ -50,6 +54,7 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   alias MishkaAutomation.Memory.{
     Admission,
+    Cluster,
     Connections,
     Control,
     Gate,
@@ -89,6 +94,10 @@ defmodule MishkaAutomation.Memory.Keeper do
     for topic <- [Triggers.topic(), Nodes.topic() | @heard],
         do: :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
 
+    _ = :net_kernel.monitor_nodes(true)
+    :ok = Cluster.refresh()
+    for node <- Node.list(), do: Nodes.greet(node, MapSet.new())
+
     Process.send_after(self(), :tick, @tick)
     Process.send_after(self(), :minute, @minute)
     :telemetry.execute(@gate, %{}, %{scope: :node, id: node(), state: :open, node: node()})
@@ -106,6 +115,7 @@ defmodule MishkaAutomation.Memory.Keeper do
     Admission.level()
     shown = Level.publish(state.shown)
     Nodes.publish(shown)
+    Cluster.refresh()
     if state.flush? and Stats.samples?(), do: in_task(&Stats.flush_samples/0)
     Process.send_after(self(), :tick, @tick)
     {:noreply, %{state | shown: shown}}
@@ -117,6 +127,7 @@ defmodule MishkaAutomation.Memory.Keeper do
     Triggers.sweep()
     Plan.sweep(@minute)
     Admission.reconcile()
+    in_task(&Admission.settle/0)
     Process.send_after(self(), :minute, @minute)
     {:noreply, state}
   end
@@ -133,6 +144,19 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   def handle_info({:automation_memory_node, level}, state) do
     Nodes.heard(level)
+    if level.node not in Cluster.members(), do: Cluster.refresh()
+    {:noreply, state}
+  end
+
+  def handle_info({:nodeup, node}, state) do
+    Nodes.greet(node, state.shown)
+    {:noreply, state}
+  end
+
+  def handle_info({:nodedown, node}, state) do
+    Nodes.left(node)
+    Cluster.refresh()
+    Admission.left(node)
     {:noreply, state}
   end
 

@@ -228,6 +228,60 @@ defmodule MishkaAutomation.Connection.SkipsTest do
   defp try_again,
     do: AshOban.Test.schedule_and_run_triggers({MishkaAutomation.Connection, :try_again})
 
+  describe "an answer that says nothing about the secret" do
+    @tag :capture_log
+    test "a 503, a 429 and no answer between refusals neither count nor start it again", ctx do
+      fire!(ctx)
+      fire!(ctx)
+
+      for answer <- [&Plug.Conn.send_resp(&1, 503, "down"), &Plug.Conn.send_resp(&1, 429, "slow")] do
+        stub_net(answer)
+        fire!(ctx)
+        assert [%{count: 2}] = streaks(ctx)
+        assert %DateTime{} = Ash.reload!(ctx.connection, authorize?: false).refused_at
+      end
+
+      stub_net(&Req.Test.transport_error(&1, :timeout))
+      fire!(ctx)
+      assert [%{count: 2}] = streaks(ctx)
+      assert %DateTime{} = Ash.reload!(ctx.connection, authorize?: false).refused_at
+
+      stub_net(&Plug.Conn.send_resp(&1, 401, "no"))
+      fire!(ctx)
+      assert workflow(ctx).skipping_connection_id == ctx.connection.id
+    end
+
+    @tag :capture_log
+    test "a trial that meets a 503 keeps skipping, and the next one that is taken ends it", ctx do
+      for _try <- 1..3, do: fire!(ctx)
+
+      stub_net(&Plug.Conn.send_resp(&1, 503, "down"))
+      assert %{failure: 0} = try_again()
+
+      tried = Ash.reload!(ctx.connection, authorize?: false)
+      assert %DateTime{} = tried.skipping_since
+      assert %DateTime{} = tried.refused_at
+      assert workflow(ctx).skipping_connection_id == ctx.connection.id
+
+      stub_net(&Req.Test.json(&1, %{"ok" => true}))
+      long_ago = DateTime.add(tried.tried_at, -Skips.try_every_minutes(), :minute)
+      Ash.Seed.update!(tried, %{tried_at: long_ago})
+      assert %{failure: 0} = try_again()
+      assert workflow(ctx).skipping_connection_id == nil
+    end
+
+    @tag :capture_log
+    test "a test that meets a 503 says so and does not read as passed", ctx do
+      fire!(ctx)
+      stub_net(&Plug.Conn.send_resp(&1, 503, "down"))
+      tested = MishkaAutomation.test_connection!(ctx.connection, ctx.opts)
+
+      assert %{outcome: :failed, status: 503, message: why} = tested.__metadata__.test
+      assert unmarked(why) =~ "says nothing about the secret"
+      assert %DateTime{} = Ash.reload!(ctx.connection, authorize?: false).refused_at
+    end
+  end
+
   describe "its own number" do
     @tag :capture_log
     test "a workflow's own number beats the site's", ctx do

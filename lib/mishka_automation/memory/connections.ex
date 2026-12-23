@@ -17,8 +17,9 @@ defmodule MishkaAutomation.Memory.Connections do
   "Who may use it" holds as for a durable run (`MishkaAutomation.Resources.Actions.Sign.allowed/3`):
   the workflow's project and owner are read once and kept beside its connections, and a run that
   started by itself uses a connection only when "Runs that start by themselves" is on. "Calls a
-  minute, at most" counts this node's memory calls of the minute in a counter; a durable run
-  counts the rows of its calls, so the limit holds for each apart.
+  minute, at most" counts the memory calls of the minute, of every node together
+  (`MishkaAutomation.Memory.Admission.place/3`); a durable run counts the rows of its calls, so the
+  limit holds for each apart.
 
   A connection changed or deleted (`MishkaAutomation.Resources.Notifiers.MemoryNotices`), or a
   workflow moved to another project or owner, is forgotten on every node at once: the site's
@@ -37,7 +38,7 @@ defmodule MishkaAutomation.Memory.Connections do
   A refusal (by the other side, or by "Who may use it") counts toward the workflow skipping its
   runs, and an answer after one makes the connection work again, as for a durable run
   (`MishkaAutomation.Connection.Skips`, ADR 0020): rows are read and written only on a refusal
-  and on the first answer after one.
+  and on the first answer after one that took the secret.
 
   A model call (`MishkaAutomation.AI.Call`, and Knowledge's embeds, reranks and recordings) notes the use of
   its key in the same table (`noted/2`), so "Last used" of a key is at most a minute late and no
@@ -57,6 +58,7 @@ defmodule MishkaAutomation.Memory.Connections do
 
   alias MishkaAutomation.Connection
   alias MishkaAutomation.Connection.{Calls, Skips}
+  alias MishkaAutomation.Memory.Admission
   alias MishkaAutomation.Resources.Actions.Sign
 
   @table __MODULE__
@@ -125,12 +127,10 @@ defmodule MishkaAutomation.Memory.Connections do
 
   defp in_limit(%{calls_per_minute: nil}), do: :ok
 
-  defp in_limit(%{id: id, calls_per_minute: most} = connection) do
-    key = {:calls, id, minute()}
-
-    case :ets.update_counter(@uses, key, 1, {key, 0}) <= most do
-      true -> :ok
-      false -> Sign.busy(connection)
+  defp in_limit(%{id: id, site_id: site_id, calls_per_minute: most} = connection) do
+    case Admission.place({:calls, id, minute()}, most, site_id) do
+      {:ok, _place} -> :ok
+      :full -> Sign.busy(connection)
     end
   end
 
@@ -144,7 +144,7 @@ defmodule MishkaAutomation.Memory.Connections do
   """
   @spec used(map(), {:ok, map()} | {:refused | :error, term()}, term(), map()) :: :ok
   def used(connection, response, answer, call) do
-    refused? = match?({:ok, %{status: status}} when status in [401, 403], response)
+    refused? = response |> status() |> Skips.refused?()
     at = DateTime.utc_now()
     use_at(connection, at, refused?)
     row = Calls.row(connection, response, answer, Map.put(call, :run_id, nil))
@@ -153,7 +153,6 @@ defmodule MishkaAutomation.Memory.Connections do
     skips(
       connection,
       %{workflow_id: call[:workflow_id], run: key(call[:run_key])},
-      response,
       refused?
     )
 
@@ -162,13 +161,23 @@ defmodule MishkaAutomation.Memory.Connections do
 
   @doc """
   Notes that a call just went out signed with `connection`, and whether the other side refused its
-  key, for the Keeper's minute tick (`flush/0`): one table write, no row and no query. While the
+  key (nil when it did not say, which keeps what is known), for the Keeper's minute tick
+  (`flush/0`): one table write, no row and no query. While the
   Keeper starts again there is no table, and the use is not noted.
   """
-  @spec noted(map(), boolean()) :: :ok
-  def noted(connection, refused?) when is_boolean(refused?) do
+  @spec noted(map(), boolean() | nil) :: :ok
+  def noted(connection, refused?) when is_boolean(refused?) or is_nil(refused?) do
     if :ets.whereis(@uses) != :undefined, do: use_at(connection, DateTime.utc_now(), refused?)
     :ok
+  end
+
+  defp status({:ok, %{status: status}}), do: status
+  defp status(_no_answer), do: nil
+
+  # An answer that says nothing about the secret keeps what the minute's calls before it said.
+  defp use_at(connection, at, nil) do
+    key = {:used, connection.site_id, connection.id}
+    :ets.update_element(@uses, key, {2, at}, {key, at, nil})
   end
 
   defp use_at(connection, at, refused?),
@@ -177,19 +186,19 @@ defmodule MishkaAutomation.Memory.Connections do
   # A refusal counts toward the workflow skipping its runs, and an answer after one makes the
   # connection work again (ADR 0020). This node's opened connection follows at once, so only the
   # first call after a change reads or writes a row; the others read the flag it keeps.
-  defp skips(connection, run, _response, true) do
+  defp skips(_connection, _run, nil), do: :ok
+
+  defp skips(connection, run, true) do
     Skips.refused(connection, run)
     mark(connection, %{refused_at: DateTime.utc_now()})
   end
 
-  defp skips(%{refused_at: nil, skipping_since: nil}, _run, _response, false), do: :ok
+  defp skips(%{refused_at: nil, skipping_since: nil}, _run, false), do: :ok
 
-  defp skips(connection, _run, {:ok, %{status: _status}}, false) do
+  defp skips(connection, _run, false) do
     Skips.cleared(connection)
     mark(connection, %{refused_at: nil, skipping_since: nil})
   end
-
-  defp skips(_connection, _run, _no_answer, false), do: :ok
 
   defp key(nil), do: nil
   defp key(key), do: key |> to_string() |> String.slice(0, 100)
@@ -233,12 +242,7 @@ defmodule MishkaAutomation.Memory.Connections do
     |> Enum.group_by(fn {site_id, _row} -> site_id end, fn {_site_id, row} -> row end)
     |> Enum.each(fn {site_id, rows} -> Calls.record_all(site_id, rows) end)
 
-    now = minute()
-
-    :ets.select_delete(@uses, [
-      {{{:calls, :_, :"$1"}, :_}, [{:<, :"$1", now}], [true]},
-      {{{:failed, :_, :"$1"}, :_}, [{:<, :"$1", now}], [true]}
-    ])
+    :ets.select_delete(@uses, [{{{:failed, :_, :"$1"}, :_}, [{:<, :"$1", minute()}], [true]}])
 
     :ok
   end

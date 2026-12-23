@@ -158,10 +158,10 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       assert row_of(view, spender) == "$12.40 of $40"
       assert row_of(view, quiet) == "$0.00 · no limit set"
 
-      {page, sources} = queries(fn -> PeoplePage.table(ctx.admin, %{kind: "all"}, 0) end)
+      {rows, sources} = queries(fn -> PeoplePage.rows(ctx.admin, %{kind: "all"}, 0, 10) end)
       refute "mishka_automation_usage_days" in sources
       refute "mishka_automation_budgets" in sources
-      shown = Enum.find(page.rows, &(&1.id == spender.id))
+      shown = Enum.find(rows, &(&1.id == spender.id))
       assert Decimal.equal?(shown.spent, "12.40") and Decimal.equal?(shown.cap, 40)
     end
 

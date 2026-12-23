@@ -43,9 +43,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   (`MishkaCmsCore.Runtime.States.SiteState`), so it is right before the page connects and counts a
   site that has no project yet.
 
+  A bulk action changes up to `MishkaAutomation.Bulk.at_once/0` workflows here, before it answers.
+  More of them are a work in the background (`MishkaAutomation.Bulk`), which the band over the list
+  follows (`MishkaAutomationWeb.Workflow.BulkBand`): its progress and Stop, then what it did, what it
+  left as it was and why, and its Undo.
+
   ## Telemetry
 
-    * `[:mishka_cms, :automation_bulk]` when a bulk action of the page has run, with the
+    * `[:mishka_cms, :automation_bulk]` when a bulk action the page did itself has run, with the
       measurements `:picked` (the workflows the selection named) and `:done` (the ones it changed or
       started), and the metadata `:kind` (`"run_now"`, `"pause"`, `"resume"`, `"lower_level"`,
       `"move"` or `"archive"`) and `:user_id`.
@@ -60,13 +65,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  alias MishkaAutomation.Bulk
+  alias MishkaAutomation.Bulk.Words
   alias MishkaAutomation.{Project, Run, SavedTemplate, TemplateFeature, Topics, Workflow}
   alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
   alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.{Design, Helpers, PageFilters, Pickers, Routes}
   alias MishkaAutomationWeb.UIAdapter
-  alias MishkaAutomationWeb.Workflow.Actions
+  alias MishkaAutomationWeb.Workflow.{Actions, BulkBand}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
@@ -110,6 +117,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:new_defaults, new_defaults(socket.assigns.current_user))
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
+      |> BulkBand.attach()
       |> MishkaAutomationWeb.Live.tables(&Topics.templates/1, &templates_seen/1, halt: false)
       |> MishkaAutomationWeb.Live.newer([@table])
       |> load_choices()
@@ -210,7 +218,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         new_socket =
           socket
           |> assign(:picked, nil)
-          |> bulk(kind, workflows, params)
+          |> change(kind, workflows, params)
           |> unpick()
 
         {:noreply, new_socket}
@@ -395,7 +403,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       _some ->
         body =
           gettext("Each one starts by hand with its usual input.") <>
-            skipped_sentence(idle, total) <> refused_sentence(refused, total)
+            skipped_sentence(idle, total) <>
+            refused_sentence(refused, total) <> in_background_sentence(workflows)
 
         confirm = [
           title:
@@ -425,7 +434,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           ".input {$count :number}\n.match $count\none {{Pause 1 workflow?}}\n* {{Pause {$count} workflows?}}",
           count: length(workflows)
         ),
-      body: gettext("New runs will not start. Runs that are going now finish."),
+      body:
+        gettext("New runs will not start. Runs that are going now finish.") <>
+          in_background_sentence(workflows),
       tone: :warn,
       confirm_label: gettext("Pause them")
     ]
@@ -437,7 +448,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp ask_bulk(socket, "resume", workflows) do
     socket
-    |> bulk("resume", workflows, %{})
+    |> change("resume", workflows, %{})
     |> unpick()
   end
 
@@ -451,7 +462,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       body:
         gettext(
           "They leave this list and start nothing. Their runs are kept, and you can restore them."
-        ),
+        ) <> in_background_sentence(workflows),
       tone: :danger,
       confirm_label: gettext("Archive them"),
       reason: [label: gettext("Why"), placeholder: gettext("No longer needed"), required: true]
@@ -497,7 +508,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         socket
         |> Windows.close(@bulk_window)
         |> assign(:picked, nil)
-        |> bulk(kind, workflows, answer)
+        |> change(kind, workflows, answer)
         |> unpick()
 
       _gone ->
@@ -554,6 +565,54 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   ## Doing it to many
 
+  @kinds %{
+    "run_now" => :run_now,
+    "pause" => :pause,
+    "resume" => :resume,
+    "archive" => :archive,
+    "lower_level" => :lower_level,
+    "move" => :move
+  }
+
+  # A few are changed here and now; more than that are a work in the background (`Bulk`).
+  defp change(socket, kind, workflows, params) do
+    case many?(workflows) do
+      true -> in_background(socket, kind, workflows, params)
+      false -> bulk(socket, kind, workflows, params)
+    end
+  end
+
+  defp many?(workflows), do: length(workflows) > Bulk.at_once()
+
+  defp in_background(socket, kind, workflows, params) do
+    ids = Enum.map(workflows, & &1.id)
+
+    case Bulk.start(@kinds[kind], ids, kept(socket, params), socket.assigns.current_user) do
+      {:ok, _work} -> BulkBand.load(socket)
+      {:error, error} -> Actions.refused(socket, error)
+    end
+  end
+
+  defp kept(_socket, %LowerManyForm{level: level, reason: reason}),
+    do: %{"level" => level, "reason" => reason}
+
+  defp kept(socket, %MoveForm{project_id: id}),
+    do: %{"project_id" => id, "project" => project_name(socket, id)}
+
+  defp kept(_socket, params), do: Map.take(params, ["reason"])
+
+  defp project_name(socket, id) do
+    project = Enum.find(socket.assigns.choices.projects, &(&1.id == id))
+    project && project.name
+  end
+
+  defp in_background_sentence(workflows) do
+    case many?(workflows) do
+      true -> " " <> gettext("It is done in the background, so you can leave this page.")
+      false -> ""
+    end
+  end
+
   defp bulk(socket, "run_now", workflows, _params) do
     {runnable, idle} = Enum.split_with(workflows, &(&1.shown_state not in [:paused, :draft]))
 
@@ -569,10 +628,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       end)
 
     text =
-      gettext(
-        ".input {$count :number}\n.match $count\none {{{$count} run started.}}\n* {{{$count} runs started.}}",
-        count: started
-      ) <>
+      Words.changed(:run_now, started) <>
         skipped_runs(length(idle)) <> failed_runs(length(runnable) - started)
 
     socket
@@ -587,15 +643,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     active = Enum.filter(workflows, &(&1.state == :active))
     done = Actions.each(socket, active, :pause)
 
-    text =
-      gettext(
-        ".input {$count :number}\n.match $count\none {{{$count} workflow is paused.}}\n* {{{$count} workflows are paused.}}",
-        count: length(done)
-      )
-
     socket
     |> ran("pause", length(workflows), length(done))
-    |> told(done, text, Actions.before(socket, workflows, done, :paused), :resume)
+    |> told(:pause, done, Actions.before(socket, workflows, done, :paused))
   end
 
   defp bulk(socket, "resume", workflows, _params) do
@@ -603,32 +653,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     paused = Enum.filter(others, &(&1.state == :paused))
     done = Actions.each(socket, paused, :resume)
 
-    text =
-      gettext(
-        ".input {$count :number}\n.match $count\none {{{$count} workflow is on.}}\n* {{{$count} workflows are on.}}",
-        count: length(done)
-      )
-
     skipped =
       drafts_skipped(length(drafts)) <> Actions.before(socket, workflows, done, :active)
 
     socket
     |> ran("resume", length(workflows), length(done))
-    |> told(done, text, skipped, :pause)
+    |> told(:resume, done, skipped)
   end
 
   defp bulk(socket, "archive", workflows, %{"reason" => reason}) do
     done = Actions.each(socket, workflows, :archive, %{reason: reason})
 
-    text =
-      gettext(
-        ".input {$count :number}\n.match $count\none {{{$count} workflow was archived.}}\n* {{{$count} workflows were archived.}}",
-        count: length(done)
-      )
-
     socket
     |> ran("archive", length(workflows), length(done))
-    |> told(done, text, Actions.before(socket, workflows, done, :archived), :unarchive)
+    |> told(:archive, done, Actions.before(socket, workflows, done, :archived))
   end
 
   defp bulk(socket, "lower_level", workflows, %LowerManyForm{level: level, reason: reason}) do
@@ -636,12 +674,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     done = Actions.each(socket, lower, :lower_level, %{level: level, reason: reason})
 
-    text =
-      gettext(
-        ".input {$count :number}\n.match $count\none {{1 workflow is at level {$level} or lower now.}}\n* {{{$count} workflows are at level {$level} or lower now.}}",
-        count: length(workflows),
-        level: level
-      )
+    text = Words.changed(:lower_level, length(workflows), %{"level" => level})
 
     socket
     |> ran("lower_level", length(workflows), length(done))
@@ -650,15 +683,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp bulk(socket, "move", workflows, %MoveForm{project_id: project_id}) do
     done = Actions.each(socket, workflows, :move, %{project_id: project_id})
-    project = Enum.find(socket.assigns.choices.projects, &(&1.id == project_id))
-    name = project && project.name
 
-    text =
-      gettext(
-        ".input {$count :number}\n.match $count\none {{1 workflow moved to {$project}.}}\n* {{{$count} workflows moved to {$project}.}}",
-        count: length(done),
-        project: name
-      )
+    text = Words.changed(:move, length(done), %{"project" => project_name(socket, project_id)})
 
     socket
     |> ran("move", length(workflows), length(done))
@@ -668,11 +694,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp bulk(socket, _kind, _workflows, _params), do: socket
 
   # What a bulk move did, then what it left as it was; Undo holds only what it changed.
-  defp told(socket, [], _text, left, _undo),
+  defp told(socket, _kind, [], left),
     do: Toast.push(socket, :info, gettext("Nothing was changed.") <> left)
 
-  defp told(socket, done, text, left, undo),
-    do: Toast.push(socket, :ok, text <> left, undo: {undo, done})
+  defp told(socket, kind, done, left) do
+    text = Words.changed(kind, length(done)) <> left
+    Toast.push(socket, :ok, text, undo: {Bulk.undo_kind(kind), done})
+  end
 
   @bulk_event [:mishka_cms, :automation_bulk]
 
@@ -822,11 +850,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp bulk_title(_picked), do: nil
 
-  defp bulk_sub(%{kind: "lower_level"}),
-    do: gettext("Lowering is instant. Going up again needs evidence.")
+  defp bulk_sub(%{kind: "lower_level", workflows: workflows}),
+    do:
+      gettext("Lowering is instant. Going up again needs evidence.") <>
+        in_background_sentence(workflows)
 
-  defp bulk_sub(%{kind: "move"}),
-    do: gettext("The project decides who may see, run and change them.")
+  defp bulk_sub(%{kind: "move", workflows: workflows}),
+    do:
+      gettext("The project decides who may see, run and change them.") <>
+        in_background_sentence(workflows)
 
   defp bulk_sub(_picked), do: nil
 

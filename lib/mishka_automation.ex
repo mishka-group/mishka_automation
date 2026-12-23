@@ -273,6 +273,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.ProviderModelForm
     resource MishkaAutomation.Settings.UseForJobForm
     resource MishkaAutomation.ProviderCatalogModel
+    resource MishkaAutomation.PeopleRow
     resource MishkaAutomation.Settings.SiteForm
     resource MishkaAutomation.Settings.SitesForm
 
@@ -287,6 +288,9 @@ defmodule MishkaAutomation do
       define :make_run_export, action: :make
       define :get_run_export, action: :read, get_by: :id
     end
+
+    resource MishkaAutomation.BulkWork
+    resource MishkaAutomation.BulkRow
 
     resource MishkaAutomation.LedgerExport do
       define :make_ledger_export, action: :make
@@ -447,6 +451,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Library.Search
     resource MishkaAutomation.Library.SourcePick
     resource MishkaAutomation.Library.SkillForm
+    resource MishkaAutomation.Library.SkillTrialForm
     resource MishkaAutomation.Library.SkillVersionForm
     resource MishkaAutomation.Workflow.Page.LowerManyForm
     resource MishkaAutomation.Workflow.Page.MoveForm

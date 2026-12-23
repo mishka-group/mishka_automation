@@ -31,7 +31,8 @@ defmodule MishkaAutomation.Test.KnowledgeScale do
   import MishkaCmsCore.Test.Factory, only: [create_site!: 1, create_user_with_permissions!: 2]
 
   alias MishkaAutomation.Knowledge
-  alias MishkaAutomation.Knowledge.{Reader, Search}
+  alias MishkaAutomation.Knowledge.{Partitions, Question, Reader, Retriever, Search, Spaces}
+  alias MishkaAutomation.Knowledge.Retriever.Meaning
   alias MishkaAutomation.Repo
   alias MishkaAutomation.Test.Factory
   alias MishkaAutomation.Test.Knowledge, as: TestKnowledge
@@ -152,6 +153,100 @@ defmodule MishkaAutomation.Test.KnowledgeScale do
     definition |> String.replace(" ON ONLY ", " ON ", global: false) |> sql!()
     ^definition = hnsw_definition()
     result
+  end
+
+  @doc """
+  Fills the partition of the site `site_id` with `theirs` pieces of one other site, whose vectors
+  are all closer to the question answered than any of the site's own, so an index both share gives
+  the other site's first: the worst case of a shared index. With `mine:`, the site gets as many
+  pieces too, their vectors about 0.3 from the question. Answers the question's vector, for
+  `nearest/4`; the caller runs `ANALYZE` when the planner should know the new rows.
+  """
+  @spec neighbours!(String.t(), keyword()) :: [float()]
+  def neighbours!(site_id, opts) do
+    if mine = opts[:mine], do: neighbour!(site_id, mine, 0.6)
+    neighbour!(beside!(site_id), Keyword.fetch!(opts, :theirs), 0.0)
+    List.duplicate(1.0, 384)
+  end
+
+  @doc """
+  The pieces the meaning arm answers `reader` for the question's `vector` in `space`, at most
+  `limit`, with no floor under how close they must be, in a search's own transaction.
+  """
+  @spec nearest(Reader.t(), map(), [float()], pos_integer()) :: [Ash.Resource.Record.t()]
+  def nearest(reader, space, vector, limit) do
+    {:ok, _kept} =
+      MishkaCmsCore.Settings.put("automation.knowledge.meaning_floor", 0, site_id: reader.site_id)
+
+    base = Search.base(reader, %{memory_ids: reader.memory_ids, widest: :site})
+    options = %{limit: limit, reader: reader, space: space, vector: {:ok, vector}, widest: :site}
+
+    {:ok, %{pieces: pieces}} =
+      Retriever.planned(reader.site_id, fn ->
+        Meaning.retrieve(base, Question.new(question(1)), options)
+      end)
+
+    pieces
+  end
+
+  # A new site whose rows Postgres keeps in the partition of `site_id`.
+  defp beside!(site_id) do
+    %{id: id} = create_site!(name: "Beside #{System.unique_integer([:positive])}")
+    if place(id) == place(site_id), do: id, else: beside!(site_id)
+  end
+
+  defp place(site_id) do
+    %{rows: [[place]]} =
+      sql!(
+        "SELECT at FROM generate_series(0, $1::int - 1) at WHERE satisfies_hash_partition('#{@vectors_table}'::regclass, $1::int, at, $2::uuid)",
+        [Partitions.count(), dump(site_id)]
+      )
+
+    place
+  end
+
+  # `pieces` more pieces of the site in its Site memory, each with a vector in its live space:
+  # noise around the question's vector, every other number of it moved by `off`.
+  defp neighbour!(site_id, pieces, off) do
+    {:ok, memory} = Knowledge.site_memory(site_id)
+    space = Spaces.live(site_id) || TestKnowledge.stub_embedder(%{id: site_id}, concepts())
+
+    sql!(
+      """
+      INSERT INTO #{@items_table}
+        (site_id, memory_id, scope, source, state, title, version_number, content_hash,
+         pieces_count, indexed_at)
+      SELECT $1::uuid, $2::uuid, 'site', 'note', 'fresh', 'Neighbour ' || n, 1, 'neighbour ' || n,
+             LEAST(#{@per_note}, $3::int - (n - 1) * #{@per_note}), now() AT TIME ZONE 'utc'
+      FROM generate_series(1, ceil($3::int / #{@per_note}.0)::int) n
+      """,
+      [dump(site_id), dump(memory.id), pieces]
+    )
+
+    sql!(
+      """
+      INSERT INTO #{@pieces_table}
+        (site_id, item_id, memory_id, scope, place, text, title, hash, tokens, language,
+         search_config)
+      SELECT i.site_id, i.id, i.memory_id, i.scope, p, 'Neighbour ' || p, i.title,
+             md5(i.id::text || p), 2, 'en', 'english'
+      FROM #{@items_table} i, generate_series(1, i.pieces_count::int) p
+      WHERE i.site_id = $1::uuid AND i.content_hash LIKE 'neighbour %'
+      """,
+      [dump(site_id)]
+    )
+
+    sql!(
+      """
+      INSERT INTO #{@vectors_table} (site_id, space_id, piece_id, dimensions, embedding)
+      SELECT p.site_id, $2::uuid, p.id, 384,
+             (SELECT array_agg(1 + $3::float8 * (1 - 2 * (n % 2)) + random() - 0.5)
+              FROM generate_series(1, 384 + 0 * p.place) n)::vector
+      FROM #{@pieces_table} p JOIN #{@items_table} i ON i.id = p.item_id
+      WHERE p.site_id = $1::uuid AND i.content_hash LIKE 'neighbour %'
+      """,
+      [dump(site_id), dump(space.id), off]
+    )
   end
 
   defp hnsw_definition do

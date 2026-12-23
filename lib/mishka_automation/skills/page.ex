@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Skills.Page do
   `compare/3`).
 
   A skill is found by its folder's name, as an AI step names it: the site's own or a global one,
-  read as the person (one query, with its counts, and one more for who turned it off), else a plugin's. A plugin's skill has no rows:
+  read as the person (one query, with its counts, and one more each for who turned it off and whom
+  it is kept for), else a plugin's. A plugin's skill has no rows:
   it is one version, read only, and says which package brings it (`plugin`).
 
   The uses are those of the person's site; for a master on All sites, of every site. Each list is
@@ -23,6 +24,7 @@ defmodule MishkaAutomation.Skills.Page do
   alias MishkaAutomation.{
     Events,
     People,
+    Project,
     Skill,
     SkillFile,
     Skills,
@@ -57,6 +59,7 @@ defmodule MishkaAutomation.Skills.Page do
           files: non_neg_integer(),
           tokens: non_neg_integer(),
           call_tokens: non_neg_integer(),
+          kept: %{who: :projects | :owner, names: [String.t()]} | nil,
           off: %{at: DateTime.t(), why: String.t() | nil, by: String.t() | nil} | nil,
           updated_at: DateTime.t() | nil,
           editable?: boolean()
@@ -149,10 +152,31 @@ defmodule MishkaAutomation.Skills.Page do
       files: skill.files_count,
       tokens: skill.tokens || 0,
       call_tokens: skill.call_tokens || 0,
+      kept: kept(skill, actor),
       off: off(skill, actor),
       updated_at: skill.updated_at,
       editable?: writer?(actor) and skill.site_id == actor.site_id
     }
+  end
+
+  # Whom "Who may use it" keeps it for, by name: one more query, only for one that is kept.
+  defp kept(%{who: :site}, _actor), do: nil
+
+  defp kept(%{who: :projects} = skill, _actor) do
+    names =
+      Project
+      |> Ash.Query.filter(id in ^skill.project_ids)
+      |> Ash.Query.select([:name])
+      |> Ash.Query.sort(name: :asc)
+      |> Ash.read!(tenant: skill.site_id, authorize?: false)
+      |> Enum.map(& &1.name)
+
+    %{who: :projects, names: names}
+  end
+
+  defp kept(%{who: :owner, owner_id: id}, actor) do
+    name = if id, do: [id] |> People.by_id(actor) |> get_in([id, :name])
+    %{who: :owner, names: List.wrap(name)}
   end
 
   defp off(%{off_at: nil}, _actor), do: nil
@@ -180,6 +204,7 @@ defmodule MishkaAutomation.Skills.Page do
       files: length(folder.files),
       tokens: Enum.sum_by(folder.files, & &1.tokens),
       call_tokens: Skills.call_tokens(folder),
+      kept: nil,
       off: nil,
       updated_at: nil,
       editable?: false

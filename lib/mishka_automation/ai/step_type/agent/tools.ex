@@ -430,7 +430,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   # Nothing of it reaches the door, so its row in the hub's log is written here.
   defp denied(call, plan, tool, said) do
-    state(call.id, "denied")
+    state(call.id, if(plan.denied == "server_removed", do: "refused", else: "denied"))
 
     with name when is_binary(name) <- named(tool),
          do: Call.not_let(plan.caller, name, arguments(call.arguments), plan.denied)

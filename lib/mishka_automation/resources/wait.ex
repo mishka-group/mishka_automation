@@ -17,8 +17,9 @@ defmodule MishkaAutomation.Wait do
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
   `expired` or `cancelled` after, or `taken_back` when the agent whose MCP hub call it is no longer
-  needs the answer. The card of such a call is `cancelled` when the outside server of its tool is
-  removed (`:server_removed`).
+  needs the answer. The card of such a call, or of a run's step that uses
+  such tools only, is `cancelled` when the outside server of its tools is removed
+  (`:server_removed`), and the run goes on without them.
 
   When its branch's gate closes it closes too, after commit (`:gate_closed`, delivered by
   `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
@@ -339,6 +340,7 @@ defmodule MishkaAutomation.Wait do
       accept [:remind_at]
       validate attribute_equals(:purpose, :share)
       validate attribute_equals(:state, :answered)
+      change filter(expr(state == :answered))
 
       change fn changeset, _context ->
         Ash.Changeset.force_change_attributes(
@@ -367,11 +369,14 @@ defmodule MishkaAutomation.Wait do
     end
 
     update :server_removed do
-      description "The outside server of its MCP hub call's tool was removed: the call can't happen any more, so its waiting card ends (`MishkaAutomation.Hub.AskedCard`)."
+      description "The outside server of the tools a yes would run was removed: they can't run any more, so the waiting card ends and its run, when it has one, goes on (`MishkaAutomation.Hub.AskedCard`)."
       require_atomic? false
       argument :server, :string, allow_nil?: false, constraints: [max_length: 160]
       change get_and_lock_for_update()
       change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :gone}
+      emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
+      emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
+      change MishkaAutomation.Resources.Changes.EmitWaitEnded
     end
 
     update :close do
@@ -395,9 +400,10 @@ defmodule MishkaAutomation.Wait do
     end
 
     update :expire do
-      description "Its time came: a timer ends, a decision times out; its run goes on. A run or branch that ended meanwhile is not woken (`Changes.Expire`)."
+      description "Its time came: a timer ends, a decision times out; its run goes on. A run or branch that ended meanwhile is not woken (`Changes.Expire`), and a card answered meanwhile keeps its answer."
       require_atomic? false
       validate attribute_equals(:state, :open)
+      change filter(expr(state in [:open, :cancelled]))
       change set_attribute(:state, :expired)
       change MishkaAutomation.Resources.Changes.Expire
       emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true

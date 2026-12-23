@@ -18,7 +18,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
 
   Who answers it is the step's `answered_by`, else the person who started the run. A rejection does
   not stop the run: the agent is told no, with the reason, and goes on without the tool
-  (`on_reject: "told"`); a card nobody answered in time tells it the same.
+  (`on_reject: "told"`); a card nobody answered in time tells it the same, and so does one whose
+  tools' server was removed (`outside`, `MishkaAutomation.Hub.AskedCard.server_removed/1`).
 
   `approvals/2` reads the answer the step woke with as the loop's decisions, by call id:
   approved runs every call of the card, rejected or ended refuses each.
@@ -28,6 +29,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.Handed
 
@@ -64,6 +66,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
         }
       ],
       card_class: "tool_review",
+      outside: tools |> Enum.map(& &1.id) |> Servers.only_prefix(),
       on_reject: "told",
       on_expire: "told",
       answered_by: answered_by(settings.answered_by, context[:actor]),
@@ -221,7 +224,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
   @doc """
   The loop's decisions for the `pending` calls, from the answer the step woke with (`resume`):
   `%{id => :approve}` when approved, `%{id => {:deny, reason}}` when rejected (the person's
-  note, else a sentence) or when nobody answered in time.
+  note, else a sentence), when nobody answered in time or when their server was removed.
   """
   @spec approvals([map()], map()) :: %{String.t() => :approve | {:deny, String.t()}}
   def approvals(pending, resume) do
@@ -235,5 +238,15 @@ defmodule MishkaAutomation.AI.StepType.Agent.Review do
     do: {:deny, note}
 
   defp decided(%{"timeout" => true}), do: {:deny, gettext("Nobody answered in time.")}
+
+  defp decided(%{"gone" => server}),
+    do:
+      {:deny,
+       plain(
+         "default",
+         gettext_noop("The server \"{$server}\" was removed, so this tool can't run any more."),
+         server: server
+       )}
+
   defp decided(_rejected), do: {:deny, gettext("A person said no.")}
 end

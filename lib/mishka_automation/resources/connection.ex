@@ -513,10 +513,10 @@ defmodule MishkaAutomation.Connection do
     end
 
     update :used do
-      description "The engine writes the last use, and whether the other side refused it."
+      description "The engine writes the last use, and whether the other side refused it (nil: the answer says nothing about it, so that stays as it was)."
       require_atomic? false
 
-      argument :refused, :boolean, allow_nil?: false, default: false
+      argument :refused, :boolean, default: false
 
       argument :at, :utc_datetime_usec do
         description "When it was used: now when not given; a memory run's uses are written later."
@@ -529,6 +529,7 @@ defmodule MishkaAutomation.Connection do
         case Ash.Changeset.get_argument(changeset, :refused) do
           true -> Ash.Changeset.change_attribute(changeset, :refused_at, at)
           false -> Ash.Changeset.change_attribute(changeset, :refused_at, nil)
+          nil -> changeset
         end
       end
     end

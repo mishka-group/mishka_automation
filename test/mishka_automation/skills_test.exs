@@ -142,13 +142,15 @@ defmodule MishkaAutomation.SkillsTest do
                  Skills.folder(%{files: files(@skill_md, [%{"path" => path, "text" => "x"}])}),
                path
 
-        assert Enum.any?(said, &(unmarked(&1) =~ "leaves the skill's folder")), path
+        assert [one] = said, path
+        assert unmarked(one) =~ "leaves the skill's folder", path
       end
     end
 
     test "refuses no SKILL.md, two files on one path, too many files and too many bytes" do
       assert {:error, [said]} = Skills.folder(%{files: [%{"path" => "a.md", "text" => "x"}]})
       assert unmarked(said) =~ "one SKILL.md"
+      assert Skills.folder(%{}) == {:error, [said]}
 
       twice = files(@skill_md, [%{"path" => "notes/unnamed.md", "text" => "again"}])
       assert {:error, [said]} = Skills.folder(%{files: twice})
@@ -488,7 +490,7 @@ defmodule MishkaAutomation.SkillsTest do
                Skills.live(ctx.site.id, ["refund-rules"])
 
       assert %{source: :plugin, cat: "support"} =
-               Enum.find(Skills.library(ctx.site.id), &(&1.id == "refund-rules"))
+               Enum.find(Skills.library(ctx.site.id).cards, &(&1.id == "refund-rules"))
     end
   end
 
@@ -521,7 +523,7 @@ defmodule MishkaAutomation.SkillsTest do
       assert unmarked(said) =~ "not on this site"
       assert {:ok, [%{slug: "global-style"}]} = Skills.live(other.id, ["global-style"])
 
-      assert Enum.map(Skills.library(other.id), & &1.id) == [
+      assert Enum.map(Skills.library(other.id).cards, & &1.id) == [
                "global-style",
                "writing-a-blog-post"
              ]
@@ -551,7 +553,7 @@ defmodule MishkaAutomation.SkillsTest do
   end
 
   describe "a draft" do
-    test "is written over while it waits, and refused from an older reading", ctx do
+    test "is written over only by who names it, and refused from an older reading", ctx do
       skill = skill!(ctx) |> then(&live!(ctx, &1))
       [first] = versions(ctx, skill)
 
@@ -572,7 +574,16 @@ defmodule MishkaAutomation.SkillsTest do
       assert [said] = messages(error)
       assert said =~ "Version 2 was saved since you opened this."
 
-      MishkaAutomation.new_skill_version!(skill, %{files: files(), note: "Two"}, opts(ctx))
+      [draft, _live] = versions(ctx, skill)
+      two = %{files: files(), note: "Two"}
+
+      assert {:error, error} = MishkaAutomation.new_skill_version(skill, two, opts(ctx))
+      assert [said] = messages(error)
+      assert said =~ "Version 2 is a draft that waits."
+      assert said =~ draft.id
+
+      two = Map.put(two, :opened, draft.id)
+      MishkaAutomation.new_skill_version!(skill, two, opts(ctx))
 
       assert [%{number: 2, state: :draft, note: "Two"}, %{number: 1, state: :live}] =
                versions(ctx, skill)

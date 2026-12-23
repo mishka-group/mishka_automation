@@ -244,6 +244,7 @@ defmodule MishkaAutomationWeb.Components do
       .mk-pop{display:inline-block;animation:mk-pop .24s ease-out}
       .mk-new{animation:mk-new 2.4s}
       @keyframes mk-stale{to{height:0;overflow:hidden;visibility:hidden}}
+      @keyframes mk-gone{to{visibility:hidden}}
       .mk-late{opacity:0;animation:mk-in .2s .2s forwards}
       .mk-stale{animation:mk-stale 0s .2s forwards}
       .mk-caret{animation:mk-caret 1s step-end infinite}

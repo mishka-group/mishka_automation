@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   and to a look's card (`purpose: :review`) as `%{"review" => answer}`, so the engine tells them
   from the step's own (`MishkaAutomation.Engine.Walk`). A card that kept a mark of what it showed
   (`handed`, `MishkaAutomation.Decisions.Card`) hands it back beside the answer, or beside the
-  timeout, with no read of the card. `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
+  timeout, with no read of the card. A card whose tools' server was removed
+  (`MishkaAutomation.Wait :server_removed`) is handed as `%{"gone" => server}`. `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
   transaction. A budget wait that found room is handed as `%{"budget" => "room"}`. A person's card
   then gives its run back the time it waited, when the run does not
   count waiting (`MishkaAutomation.Run :spare_waiting`); a budget wait always does, so its run has
@@ -25,7 +26,8 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   ## Telemetry
 
   `[:mishka_cms, :automation_wait, :ended]` once the signal is delivered, with `:site_id`,
-  `:run_id`, `:step_id`, `:kind` and how it ended (`:state`: `:answered` or `:expired`);
+  `:run_id`, `:step_id`, `:kind` and how it ended (`:state`: `:answered`, `:expired`, or
+  `:cancelled` when its tools' server was removed);
   measurement `:waited_ms`.
   """
 
@@ -47,7 +49,15 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
        when purpose in [:level, :alert, :hub, :share, :cap, :extension],
        do: {:ok, wait}
 
-  defp emit(changeset, %{state: state} = wait) when state in [:answered, :expired] do
+  defp emit(changeset, %{state: state} = wait) when state in [:answered, :expired],
+    do: wake(changeset, wait)
+
+  defp emit(changeset, %{state: :cancelled, decision: %{"gone" => _server}} = wait),
+    do: wake(changeset, wait)
+
+  defp emit(_changeset, wait), do: {:ok, wait}
+
+  defp wake(changeset, wait) do
     {signal, fields} = ended(wait)
 
     with :ok <- Ash.Signals.emit(changeset, Signals, signal, fields),
@@ -56,8 +66,6 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
       {:ok, wait}
     end
   end
-
-  defp emit(_changeset, wait), do: {:ok, wait}
 
   defp ended(%{branch_id: nil} = wait),
     do:
@@ -125,6 +133,9 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
 
   defp payload(%{purpose: :review} = wait),
     do: %{"review" => payload(%{wait | purpose: :step})}
+
+  defp payload(%{state: :cancelled, decision: %{"gone" => %{"server" => server}}}),
+    do: %{"gone" => server}
 
   defp payload(%{state: :answered, answer: %{} = answer, decision: %{"handed" => mark}})
        when is_binary(mark),

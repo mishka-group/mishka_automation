@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Library.SkillFiles do
 
   alias Ash.Changeset
   alias MishkaAutomation.Skills
+  alias MishkaAutomationWeb.{FormState, Pickers}
 
   @doc "The categories of a skill as a form's options."
   @spec categories() :: [{String.t(), String.t()}]
@@ -22,6 +23,30 @@ defmodule MishkaAutomation.Library.SkillFiles do
       {dgettext_noop("mishka_gervaz", "Support"), "support"}
     ]
   end
+
+  @doc ~s(The choices of "Who may use it": every workflow of the site, those of some projects, or the person's own.)
+  @spec who_options() :: [{String.t(), String.t()}]
+  def who_options do
+    [
+      {dgettext_noop("mishka_gervaz", "Every project of this site"), "site"},
+      {dgettext_noop("mishka_gervaz", "Only these projects"), "projects"},
+      {dgettext_noop("mishka_gervaz", "Only workflows I own"), "owner"}
+    ]
+  end
+
+  @doc "Whether the form's skill is one site's: a global one is for every workflow."
+  @spec one_site?(map()) :: boolean()
+  def one_site?(state), do: is_binary(Pickers.site_id(state))
+
+  @doc ~s(Whether "Who may use it" names projects in the form, so their picker shows.)
+  @spec names_projects?(map()) :: boolean()
+  def names_projects?(state),
+    do: one_site?(state) and to_string(FormState.value(state, :who, "site")) == "projects"
+
+  @doc "The projects a `form` keeps the skill for: none unless it names projects."
+  @spec project_ids(map()) :: [String.t()]
+  def project_ids(%{who: "projects", project_ids: ids}), do: List.wrap(ids)
+  def project_ids(_form), do: []
 
   @doc "The files beside `SKILL.md` of `files`, as the rows of a form's Other files."
   @spec rows([map()]) :: [map()]

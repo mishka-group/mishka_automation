@@ -136,7 +136,7 @@ defmodule MishkaAutomation.API do
         })
 
   It waits until a person answers or the extension withdraws it (`withdraw/3`). A key that already
-  waits opens no second card. The answer comes to a hook of the extension on
+  waits opens no second card, however many processes ask at once. The answer comes to a hook of the extension on
   `"automation:decision:answered"`, which reads it with `answer/2`.
   """
   @spec ask_person(map()) ::

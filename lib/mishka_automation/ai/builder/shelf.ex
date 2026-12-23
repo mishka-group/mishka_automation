@@ -16,7 +16,8 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   `held` says that the site's rules decide for a tool whatever its step asks
   (`MishkaAutomation.Hub.Rules.cap/2`): `:never` and `:person` keep it from every agent, `:ask` asks
   a person at every call; `:blocked`, that the site never allows it in a workflow
-  (`MishkaAutomation.Hub.Rules.never_allowed/2`).
+  (`MishkaAutomation.Hub.Rules.never_allowed/2`). For a skill, `:kept` says that it is kept for
+  other workflows (`MishkaAutomation.Skills.Access`). `shut?/1` is whether it cannot be picked.
 
   `owner?` is false for a tool the workflow's owner may not use
   (`MishkaAutomation.AI.Builder.OwnerReach`): a run nobody starts by hand goes on without it.
@@ -29,6 +30,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   alias MishkaAutomation.AI.Builder.OwnerReach
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.{Skills, Tools}
+  alias MishkaAutomation.Skills.Access
 
   @typedoc "One entry of a picker."
   @type entry :: %{
@@ -38,7 +40,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
           source: String.t() | nil,
           group: :cms | :web | :outside | :site | :every | :package,
           risk: atom() | nil,
-          held: :blocked | :never | :person | :ask | nil,
+          held: :blocked | :never | :person | :ask | :kept | nil,
           owner?: boolean(),
           tokens: non_neg_integer() | nil,
           more: non_neg_integer() | nil
@@ -48,8 +50,9 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   The entries of `kind` on `site_id` for `viewer`, by name. Tools come from the hub's catalogue and
   its rules, both in memory (`MishkaAutomation.Hub.Rules.Kept` reads the rules once on a node), and
   one read of the site's outside servers; skills from one read of the site's and the
-  global rows, those with a live version, and the plugins' skills. For the tools `about` may say
-  `workflow_id:` (nil for one not saved yet): then its owner is read too, for `owner?`.
+  global rows, those with a live version, and the plugins' skills. `about` may say `workflow_id:`
+  (nil for one not saved yet): then its owner is read too, for a tool's `owner?`, and its project
+  and owner when a skill is kept for some workflows.
   """
   @spec read(:tools | :skills, String.t(), map(), keyword()) :: [entry()]
   def read(kind, site_id, viewer, about \\ [])
@@ -77,22 +80,40 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
     |> Enum.sort_by(& &1.name)
   end
 
-  def read(:skills, site_id, viewer, _about) do
-    rows =
+  def read(:skills, site_id, viewer, about) do
+    listed =
       %{site_id: site_id}
       |> MishkaAutomation.list_site_skills!(
         actor: viewer,
         tenant: site_id,
         query: [
-          select: [:slug, :title, :summary, :site_id, :live_version, :off_at],
+          select: [
+            :slug,
+            :title,
+            :summary,
+            :site_id,
+            :live_version,
+            :off_at,
+            :who,
+            :project_ids,
+            :owner_id
+          ],
           load: [:tokens, :call_tokens]
         ]
       )
       |> listed()
       |> Enum.filter(& &1.live_version)
-      |> Enum.map(
-        &skill(&1, (&1.site_id && :site) || :every, &1.call_tokens || 0, &1.tokens || 0)
-      )
+
+    shut = kept(listed, site_id, viewer, about)
+
+    rows =
+      Enum.map(listed, fn row ->
+        group = if row.site_id, do: :site, else: :every
+
+        row
+        |> skill(group, row.call_tokens || 0, row.tokens || 0)
+        |> Map.put(:held, if(row.slug in shut, do: :kept))
+      end)
 
     taken = MapSet.new(rows, & &1.name)
 
@@ -114,6 +135,24 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
     do: tools |> Enum.map(& &1.name) |> OwnerReach.not_for_owner(id, site_id, viewer)
 
   defp beyond(_tools, _site_id, _viewer, _no_workflow), do: MapSet.new()
+
+  # The skills kept for other workflows than this one, which is read only when one is kept at all.
+  defp kept(rows, site_id, viewer, workflow_id: id) do
+    case Enum.reject(rows, &(&1.who == :site)) do
+      [] ->
+        []
+
+      some ->
+        of = Access.of(id, site_id, viewer)
+        for row <- some, not Access.open?(row, of), do: row.slug
+    end
+  end
+
+  defp kept(_rows, _site_id, _viewer, _no_workflow), do: []
+
+  @doc "Whether `entry` cannot be put on a step: a rule keeps it from every agent, or it is kept for others."
+  @spec shut?(entry()) :: boolean()
+  def shut?(%{held: held}), do: held in [:never, :person, :blocked, :kept]
 
   defp listed(%{results: rows}), do: rows
   defp listed(rows), do: rows

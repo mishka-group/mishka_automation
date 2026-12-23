@@ -207,7 +207,8 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
       filter expr(
                kind == :decision and
-                 (state in [:expired, :taken_back] or (state == :cancelled and purpose == :hub))
+                 (state in [:expired, :taken_back] or
+                    (state == :cancelled and fragment("(? -> 'gone') IS NOT NULL", decision)))
              )
 
       prepare MishkaAutomation.Resources.Preparations.MayAnswer

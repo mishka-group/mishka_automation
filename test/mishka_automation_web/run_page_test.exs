@@ -459,6 +459,8 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=pause&tab=config")
 
+    # The step is named as its author wrote it.
+    assert unmarked(render(view)) =~ "Waits until its time: Pause"
     assert has_element?(view, "[data-testid=run-config-row] dt", "Wait for (seconds)")
     assert has_element?(view, "[data-testid=run-config-row] dd", "60")
     refute has_element?(view, "[data-testid=run-config] dt", ~r/^\s*seconds\s*$/)
