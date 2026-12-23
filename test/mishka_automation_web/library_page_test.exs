@@ -950,10 +950,12 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert length(asked) == 6
     end
 
-    test "the evals say they come later", ctx do
+    test "the evals button counts the real suites, and is a link to Evals for who may open it",
+         ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
-      view |> element("[data-testid=library-evals]") |> render_click()
-      assert render(view) =~ "Eval suites come with the AI steps."
+      render_async(view)
+      evals = "a[data-testid=library-evals][href='#{MishkaAutomationWeb.Routes.evals_path()}']"
+      assert view |> element(evals) |> render() =~ "Evals: not run yet"
     end
   end
 

@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.People.Heard do
   @moduledoc """
   What the changes People heard move, gathered (`add/2`) until the page reads again
-  (`MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers`), so it reads only that (`read/2`):
+  (`MishkaAutomationWeb.Live.Refresh`), so it reads only that (`read/2`):
 
   | A change of | Moves |
   |---|---|

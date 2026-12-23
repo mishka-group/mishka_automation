@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Knowledge.{Capture, NoteForm, Numbers, PageReads, Spaces, Systems}
+  alias MishkaAutomation.Knowledge.{Capture, Eval, NoteForm, Numbers, PageReads, Spaces, Systems}
   alias MishkaAutomation.Knowledge.Page.{CaptureForm, CapturePlaceForm}
 
   alias MishkaAutomation.{
@@ -105,6 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     Topics
   }
 
+  alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -148,7 +149,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(page_title: gettext("Knowledge"), reader: user, filters: %{}, started?: false)
       |> assign(numbers: AsyncResult.loading(), kinds: AsyncResult.loading())
       |> assign(trail: AsyncResult.loading(), find: AsyncResult.ok(nil))
-      |> assign(evals: AsyncResult.loading())
+      |> assign(evals: AsyncResult.loading(), evals_on?: Features.on?(:evals))
       |> assign(notes_state: nil, memories_state: nil, drawer: nil, drawer_memories: [])
       |> assign(drawer_size: AsyncResult.loading())
       |> assign(form_round: 0)
@@ -248,7 +249,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp read_evals(socket) do
     user = socket.assigns.reader
     site_id = site_id(socket)
-    Panel.read(socket, :evals, fn -> MishkaAutomation.Knowledge.Eval.last_run(user, site_id) end)
+
+    case socket.assigns.evals_on? do
+      true -> Panel.read(socket, :evals, fn -> Eval.last_run(user, site_id) end)
+      false -> socket
+    end
   end
 
   defp read_kinds(%{assigns: %{started?: true}} = socket, true) do
@@ -859,7 +864,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           )}
         </:sub>
         <:actions>
-          <.evals_pill :if={is_binary(@current_user.site_id)} evals={@evals} />
+          <.evals_pill :if={@evals_on? and is_binary(@current_user.site_id)} evals={@evals} />
           <Components.action_button
             :for={part <- @header_parts}
             :if={is_binary(@current_user.site_id) and not read_only?(part, @context.memory)}
@@ -1466,7 +1471,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       <Components.glyph name="check" size={14} />
       <span :if={@evals.loading} class="mk-skel h-3 w-20 rounded"></span>
       <span :if={!@evals.loading && @run}>
-        {gettext("Evals: {$passing} of {$cases} pass", passing: @run.passing, cases: @run.cases)}
+        {gettext("Evals: {$passing} of {$cases} pass",
+          passing: @run.passing,
+          cases: @run.cases - @run.no_result
+        )}
       </span>
       <span :if={!@evals.loading && !@run}>{gettext("Evals: not run yet")}</span>
     </.link>

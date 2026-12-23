@@ -374,6 +374,17 @@ defmodule MishkaAutomation.Topics do
         site(site_id, "automation:eval_run", ~w(changed))
 
   @doc """
+  What the Evals page follows (#329): the suites, cases and runs of `eval/1`, the runs of every
+  suite (`automation:eval_full_run:<site>:changed`) and the site's workflows, each of which with an
+  AI step has a suite. `nil` is every site's.
+  """
+  @spec evals(String.t() | nil) :: [String.t()]
+  def evals(site_id),
+    do:
+      eval(site_id) ++
+        site(site_id, "automation:eval_full_run", ~w(changed)) ++ workflows(site_id)
+
+  @doc """
   The eval runs of a site (#242), started, moved or ended: `automation:eval_run:<site>:changed`.
   What Knowledge's Evals button follows. `nil` is every site's.
   """

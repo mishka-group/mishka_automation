@@ -28,7 +28,11 @@ defmodule MishkaAutomation.EvalRun do
   only when it reaches the bar whatever they would have given; `passing` ones passed on every try,
   and `unsteady` ones on some only. Beside the run it is compared with,
   `worse` broke and `better` were fixed. `reused` ones did not change and kept a verdict of a run
-  before, the oldest of `reused_from`.
+  before, the oldest of `reused_from`. `under_bar` says that the examples it could judge are under
+  the bar, which a run with no result at all never is.
+
+  A run that a full run of the site asked names it in `full_run_id` (`MishkaAutomation.EvalFullRun`),
+  whose numbers are the sums of its runs.
 
   Written only by the suite's run (`MishkaAutomation.Evals.Runner`), but for `:stop`, a person's.
   Whoever reads the suite reads its runs; whoever changes the suite stops one. Changes are
@@ -44,10 +48,12 @@ defmodule MishkaAutomation.EvalRun do
     fragments: [MishkaAutomation.Resources.Fragments.EvalRunAdmin]
 
   alias MishkaAutomation.Evals
-  alias MishkaAutomation.Resources.Checks.{EvalReach, Master}
+  alias MishkaAutomation.Resources.Checks.{EvalReach, Master, ProjectRole}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
   @numbers [:cases, :passing, :worse, :better, :unsteady, :no_result, :reused, :reused_from]
 
   postgres do
@@ -60,6 +66,7 @@ defmodule MishkaAutomation.EvalRun do
       reference :by, on_delete: :nilify
       reference :reader, on_delete: :nilify
       reference :against, on_delete: :nilify
+      reference :full_run, on_delete: :nilify
     end
 
     custom_indexes do
@@ -72,6 +79,7 @@ defmodule MishkaAutomation.EvalRun do
         name: "mishka_automation_eval_runs_running_index"
 
       index [:against_id], where: "against_id IS NOT NULL", all_tenants?: true
+      index [:full_run_id], where: "full_run_id IS NOT NULL", all_tenants?: true
       index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
       index [:reader_id], where: "reader_id IS NOT NULL", all_tenants?: true
     end
@@ -82,6 +90,12 @@ defmodule MishkaAutomation.EvalRun do
       description "The runs of the suites of the person's own site."
       primary? true
       pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :everywhere do
+      description "The runs a person may read, of every site for a master on All sites: what the Evals page counts."
+      multitenancy :allow_global
+      pagination offset?: true, required?: false
     end
 
     read :of_suite do
@@ -107,7 +121,8 @@ defmodule MishkaAutomation.EvalRun do
         :against_id,
         :tries,
         :bar,
-        :cases
+        :cases,
+        :full_run_id
       ]
 
       change set_attribute(:state, :running)
@@ -172,8 +187,22 @@ defmodule MishkaAutomation.EvalRun do
       authorize_if {EvalReach, of: :run}
     end
 
+    policy action_type(:read) do
+      authorize_if expr(is_nil(suite.workflow_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer, through: [:suite, :workflow]}
+    end
+
     policy action([:stop, :master_stop]) do
       authorize_if {EvalReach, of: :run, write: true}
+    end
+
+    policy action([:stop, :master_stop]) do
+      authorize_if expr(is_nil(suite.workflow_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :editor, through: [:suite, :workflow]}
     end
 
     policy always() do
@@ -330,7 +359,11 @@ defmodule MishkaAutomation.EvalRun do
       public? true
     end
 
-    belongs_to :suite, MishkaAutomation.EvalSuite, allow_nil?: false, public?: true
+    belongs_to :suite, MishkaAutomation.EvalSuite do
+      allow_nil? false
+      public? true
+      read_action :everywhere
+    end
 
     belongs_to :by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
@@ -352,6 +385,11 @@ defmodule MishkaAutomation.EvalRun do
       description "The run it is compared with: the newest one of its suite that was done when it began."
     end
 
+    belongs_to :full_run, MishkaAutomation.EvalFullRun do
+      public? true
+      description "The full run of the site it is one of, nil for a run of its own."
+    end
+
     has_many :results, MishkaAutomation.EvalResult do
       public? true
       destination_attribute :run_id
@@ -359,6 +397,13 @@ defmodule MishkaAutomation.EvalRun do
   end
 
   calculations do
+    calculate :under_bar,
+              :boolean,
+              expr(cases > no_result and passing * 100 < bar * (cases - no_result)) do
+      public? true
+      description "Whether the examples that gave a result are under its bar."
+    end
+
     calculate :subject, :string, expr(suite.subject) do
       public? true
       description "What its suite tests: the key of a `MishkaAutomation.Evals.Subject`."

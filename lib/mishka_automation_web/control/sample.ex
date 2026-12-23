@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.Control.Sample do
   end
 
   @doc "The guards no part of Automation records yet: checks and evals."
-  # TODO: read the checks' findings and the eval suites once the checks plugin records them
+  # TODO: read the checks' findings once the checks plugin records them, and the evals from MishkaAutomation.Evals.Overview.sums/2
   @spec guards() :: %{checks: map(), evals: map()}
   def guards,
     do: %{
@@ -66,5 +66,6 @@ defmodule MishkaAutomationWeb.Control.Sample do
   def why(:bots), do: OverviewSample.why(:bots)
 
   def why(:guards),
-    do: gettext("Checks and evals come with the checks plugin. These boxes are samples.")
+    do:
+      gettext("These two boxes are samples. The real numbers of the evals are on the Evals page.")
 end

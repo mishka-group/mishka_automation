@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Evals.Stop do
   @moduledoc """
   The `:stop` change of a `MishkaAutomation.EvalRun`: a person ends a run that still runs. The
   examples that ran keep their result, no gate opens (each says how far the run came), and the
-  suite keeps the verdict of its last full run. Its job stops at its next write. A run that ended
+  suite keeps the verdict of its last finished run; a full run it is one of goes on with the next
+  suite. Its job stops at its next write. A run that ended
   before the press is refused as stale.
   """
 
@@ -15,7 +16,7 @@ defmodule MishkaAutomation.Evals.Stop do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Evals.Gates
+  alias MishkaAutomation.Evals.{FullRuns, Gates}
   alias MishkaAutomation.EvalSuite
 
   @impl true
@@ -26,6 +27,7 @@ defmodule MishkaAutomation.Evals.Stop do
     |> Ash.Changeset.after_transaction(fn
       changeset, {:ok, run} ->
         Gates.settle(run, changeset.context[:eval_subject])
+        FullRuns.next(run.full_run_id, run.site_id)
         {:ok, run}
 
       _changeset, error ->

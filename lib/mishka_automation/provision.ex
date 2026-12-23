@@ -35,9 +35,8 @@ defmodule MishkaAutomation.Provision do
       (`MishkaAutomation.Resources.Checks.KnowledgeReach`); `…:knowledge:write` adds, edits and
       archives notes, `…:knowledge:memory` manages the memories, `…:knowledge:share` approves a
       note that waits for a person.
-    * `…:evals`: every eval suite and how its runs went; the examples and their results only with
-      the permission of the part a suite belongs to
-      (`MishkaAutomation.Resources.Checks.EvalReach`). `…:evals:write` changes the suites of the
+    * `…:evals`: the Evals page with the eval suites of the parts one may read, a workflow's by
+      its project role (`MishkaAutomation.Resources.Checks.EvalReach`). `…:evals:write` changes the suites of the
       parts one may read, their examples, and runs and stops them.
     * `…:<permission>` of every other script language (`MishkaAutomation.ScriptLanguage`), such
       as `…:script_elixir`: writing code in that language, on top of `…:workflow`.
@@ -94,7 +93,7 @@ defmodule MishkaAutomation.Provision do
     {"admin:dashboard:automation:knowledge:share",
      "Approving a note that waits for a person, or sharing one wider, on the dashboard."},
     {"admin:dashboard:automation:evals",
-     "The eval suites and how their runs went, on the dashboard; the examples with the part's own permission."},
+     "The Evals page with the eval suites of the parts one may read, on the dashboard."},
     {"admin:dashboard:automation:evals:write",
      "Changing, running and stopping the eval suites of the parts one may read, on the dashboard."},
     {"admin:api:automation:*", "All of Automation over the admin API."},
@@ -122,7 +121,7 @@ defmodule MishkaAutomation.Provision do
     {"admin:api:automation:knowledge:share",
      "Approving a note that waits for a person, or sharing one wider, over the admin API."},
     {"admin:api:automation:evals",
-     "The eval suites and how their runs went, over the admin API; the examples with the part's own permission."},
+     "The eval suites of the parts one may read and how their runs went, over the admin API."},
     {"admin:api:automation:evals:write",
      "Changing, running and stopping the eval suites of the parts one may read, over the admin API."}
   ]

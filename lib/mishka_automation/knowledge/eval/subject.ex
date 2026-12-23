@@ -50,6 +50,9 @@ defmodule MishkaAutomation.Knowledge.Eval.Subject do
       "admin:dashboard:automation:knowledge:memory",
       "admin:api:automation:knowledge:memory"
     ],
+    stops: [:space],
+    changes: "new notes",
+    case_form: MishkaAutomation.Knowledge.Eval.CaseForm,
     span: [:mishka_cms, :automation_knowledge, :eval]
 
   use Gettext, backend: MishkaCmsCore.Gettext

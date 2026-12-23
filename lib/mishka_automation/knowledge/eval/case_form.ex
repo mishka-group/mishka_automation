@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
+defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
   @moduledoc """
   "Add a case" and "Edit the case" on the page of Knowledge's eval suite (#242, design board
   Suite): its name, its question, the memory it asks (every memory the suite's reader reads when
@@ -11,14 +11,15 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
   `MishkaAutomation.EvalCase :add` or `:edit` (`:master_add`, `:master_edit` for a master), as
   the person on the page, so the case's own rules and policies decide.
 
-  The page opens it with the suite's `suite_id` and `site_id` in its `defaults`, and a case's
-  `case_id` and values to edit it; the answer is the case, its `kept`.
+  It is the `case_form` of `MishkaAutomation.Knowledge.Eval.Subject`: a suite's page opens it with the
+  suite's `suite_id` and `site_id` and with `defaults/1` of the case it edits; the answer is the
+  case, its `kept`.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.Page.EvalCaseForm
+  alias MishkaAutomation.Knowledge.Eval.CaseForm
   alias MishkaAutomationWeb.Pickers
 
   mishka_gervaz do
@@ -70,7 +71,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
         end
 
         field :memory_id, :select do
-          options &EvalCaseForm.memory_options/1
+          options &CaseForm.memory_options/1
 
           ui do
             span 2
@@ -82,7 +83,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
         field :note_ids, :relation do
           required true
           mode :search_multi
-          options &EvalCaseForm.note_options/1
+          options &CaseForm.note_options/1
 
           ui do
             span 2
@@ -98,7 +99,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
 
         field :within, :select do
           default "3"
-          options &EvalCaseForm.within_options/0
+          options &CaseForm.within_options/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Found within") end
@@ -143,7 +144,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
         :held
       ]
 
-      manual EvalCaseForm.Save
+      manual CaseForm.Save
     end
   end
 
@@ -178,6 +179,35 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
       public?: true,
       constraints: [instance_of: MishkaAutomation.EvalCase]
   end
+
+  @doc "What the form starts with for the case it edits, or for a new one."
+  @spec defaults(MishkaAutomation.EvalCase.t() | nil) :: map()
+  def defaults(nil), do: %{within: "3", held: false}
+
+  def defaults(kase) do
+    options = found_within(kase.expect)
+
+    %{
+      case_id: kase.id,
+      name: kase.name,
+      question: kase.input["question"],
+      memory_id: kase.input["memory_id"],
+      note_ids: for(%{"note_id" => id} <- options["any_of"] || [], do: id),
+      within: to_string(options["within"] || 3),
+      held: kase.held
+    }
+  end
+
+  # The options of the check a question's form edits, `MishkaAutomation.Knowledge.Eval.FoundWithin`.
+  defp found_within(expect) do
+    Enum.find_value(expect, %{}, fn expected ->
+      expected["check"] == "knowledge.found_within" && expected["options"]
+    end)
+  end
+
+  @doc "The line under the window's title."
+  @spec says() :: String.t()
+  def says, do: dgettext("mishka_gervaz", "A question, and the note that must come back for it.")
 
   @doc "The memories of the form's site the person may read, by name. One read."
   @spec memory_options(map()) :: [{String.t(), String.t()}]
@@ -246,9 +276,9 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm do
     ]
 end
 
-defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm.Save do
+defmodule MishkaAutomation.Knowledge.Eval.CaseForm.Save do
   @moduledoc """
-  Saves `MishkaAutomation.Knowledge.Page.EvalCaseForm`: a new case through
+  Saves `MishkaAutomation.Knowledge.Eval.CaseForm`: a new case through
   `MishkaAutomation.EvalCase :add` (`:master_add` for a master), or the case of `case_id` through
   `:edit` (`:master_edit`), as the person on the page. What a case expects beside its notes is kept
   as it is: a title or a slug its notes may also be found by, and its other checks.

@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   room under it (`automation.control_room`, gated by the run area), Workflows
   (`automation.workflows`, with the number of the site's workflows that are not archived,
   `MishkaAutomation.Resources.Notifiers.CountWorkflows`) with Runs and Templates under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
-  and budgets, People, Projects and Settings, last. The MCP hub (`automation.hub`, gated by the hub
+  and budgets, Evals (`MishkaAutomation.Settings.Features`, `:evals`, takes it out), People, Projects and Settings, last. The MCP hub (`automation.hub`, gated by the hub
   area) sits under the Library, and the list of its clients (`automation.hub.clients`) and One client of the hub (`automation.hub.client`) keep it marked. Each is gated by its own area and, but for Settings,
   the workflow area too; One workflow, One run, One step type and One person are `nav: false` pages that
   keep Workflows, Runs, Workflows and People marked, and a Connection, a Model provider and a Plugin keep
@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   use MishkaInstaller.Event.Hook, event: "sidebar:menus", initial: %{priority: 50}
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Settings.Features
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Sidebar
   alias MishkaCmsCore.Sidebar.Item
@@ -47,8 +48,15 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   @settings_area ["admin:dashboard:automation:settings"]
   @project_area ["admin:dashboard:automation:project"]
   @people_area ["admin:dashboard:automation:project" | @workflow_area]
-  @hub_area [{:under, "admin:dashboard:automation:hub"}]
-  @knowledge_area [{:under, "admin:dashboard:automation:knowledge"}]
+  @hub_area ["admin:dashboard:automation:hub", {:under, "admin:dashboard:automation:hub"}]
+  @knowledge_area [
+    "admin:dashboard:automation:knowledge",
+    {:under, "admin:dashboard:automation:knowledge"}
+  ]
+  @evals_area [
+    "admin:dashboard:automation:evals",
+    {:under, "admin:dashboard:automation:evals"}
+  ]
 
   @items Sidebar.items!([
            %{
@@ -207,8 +215,8 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              path: "/admin/dashboard/automation/evals",
              module: MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite,
              nav: false,
-             mark: "automation.knowledge",
-             permissions: @knowledge_area
+             mark: "automation.evals",
+             permissions: @evals_area ++ @knowledge_area ++ @workflow_area
            },
            %{
              extension: :mishka_automation,
@@ -264,6 +272,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              parent: "automation",
              order: 40,
              permissions: @workflow_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.evals",
+             label: gettext_noop("Evals"),
+             icon: "hero-beaker",
+             path: "/admin/dashboard/automation/evals",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index,
+             parent: "automation",
+             order: 45,
+             permissions: @evals_area
            },
            %{
              extension: :mishka_automation,
@@ -387,14 +406,22 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            }
          ])
 
-  @doc "This extension's sidebar entry plus every admin page it owns."
+  @doc "This extension's sidebar entry plus every admin page it owns; one switched off is not in the menu."
   @spec items() :: [Item.t()]
-  def items, do: @items
+  def items do
+    case Features.on?(:evals) do
+      true -> @items
+      false -> Enum.map(@items, &off/1)
+    end
+  end
+
+  defp off(%{key: "automation.evals"} = item), do: %{item | nav: false}
+  defp off(item), do: item
 
   @doc "The permissions declared for one of this extension's pages. See `MishkaCmsCore.Sidebar.permissions/2`."
   @spec permissions(String.t()) :: [AccessPermissions.requirement()]
   def permissions(key), do: Sidebar.permissions(@items, key)
 
   @impl true
-  def call(%{items: items} = data), do: {:reply, %{data | items: items ++ @items}}
+  def call(%{items: items} = data), do: {:reply, %{data | items: items ++ items()}}
 end

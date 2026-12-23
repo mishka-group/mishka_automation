@@ -25,7 +25,8 @@ defmodule MishkaAutomation.Evals.Runner do
        run's progress in the same transaction. That write is also where a run learns that a person
        stopped it: a run that does not run any more takes no result.
     5. **Finish.** One read of the results gives the counts, the reports and the gates, kept in one
-       update; then the gates act.
+       update; then the gates act, and the full run it is one of (`MishkaAutomation.EvalFullRun`)
+       asks its next suite.
 
   ## It goes on
 
@@ -69,6 +70,7 @@ defmodule MishkaAutomation.Evals.Runner do
   alias MishkaAutomation.Evals.{
     Comparison,
     Example,
+    FullRuns,
     Gate,
     Gates,
     Grader,
@@ -142,12 +144,20 @@ defmodule MishkaAutomation.Evals.Runner do
       by_id: if(why == "hand", do: suite.asked_by_id),
       for: suite.asked_for || %{},
       at: suite.asked_at,
-      changes: suite.changes_since
+      changes: suite.changes_since,
+      full_run_id: suite.full_run_id
     }
   end
 
   defp ask(_suite, run),
-    do: %{why: run.why, by_id: run.by_id, for: run.asked_for, at: nil, changes: 0}
+    do: %{
+      why: run.why,
+      by_id: run.by_id,
+      for: run.asked_for,
+      at: nil,
+      changes: 0,
+      full_run_id: run.full_run_id
+    }
 
   defp spanned(suite, run, ask) do
     subject = subject(suite)
@@ -263,7 +273,8 @@ defmodule MishkaAutomation.Evals.Runner do
               against_id: last_done(suite),
               tries: (subject && Plugins.values(subject).tries) || 1,
               bar: suite.bar,
-              cases: count
+              cases: count,
+              full_run_id: ask.full_run_id
             },
             action: :begin,
             tenant: suite.site_id,
@@ -275,6 +286,7 @@ defmodule MishkaAutomation.Evals.Runner do
           %{
             at: ask.at,
             changes: ask.changes,
+            full_run_id: ask.full_run_id,
             settings_key: (subject && Evals.settings_key(subject)) || suite.settings_key
           },
           action: :begun,
@@ -884,6 +896,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   defp settled({:moved, run}, suite) do
     Gates.settle(run, suite.subject)
+    FullRuns.next(run.full_run_id, run.site_id)
     run
   end
 

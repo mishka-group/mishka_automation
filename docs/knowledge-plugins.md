@@ -736,8 +736,8 @@ again as the reader in Postgres. A runnable store is `test/support/knowledge_ref
 
 ## Eval cases
 
-A plugin ships the questions its records must answer, so every site's Knowledge suite measures
-them. A case passes when an expected record is within its `within` (3) hits. **Tested:**
+A plugin ships the questions its records must answer, so every site's Knowledge suite, the row
+"Knowledge search" of the Evals page, measures them. A case passes when an expected record is within its `within` (3) hits. **Tested:**
 
 ```elixir
 defmodule OutsideNotes.Knowledge.EvalCases do

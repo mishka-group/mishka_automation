@@ -1181,8 +1181,20 @@ path (#245); Strength, Background and Score (#236, ranking).
 **Eval suite**:
 The examples that measure one thing a site relies on (`EvalSuite`, its `subject`); Knowledge's is
 "Knowledge search", one per site (#242, #328). It passes when its bar (a share of examples)
-passes, and says what a failure stops (a new space, a model going live).
+passes, and says what a failure stops (a new space, a model going live). Its `kind` says where it
+comes from: a part's own, a workflow's (one for each workflow with an AI step) or one a person made
+with "New suite" (#329).
 _Avoid_: test suite, benchmark
+
+**Full run**:
+"Run every suite" and the night (`EvalFullRun`, #329): the suites of a site that have an example and
+can be checked, one after the other. Its numbers are the sums of its runs, never kept twice.
+_Avoid_: batch, global run
+
+**Not checked**:
+What the page says of a suite whose examples cannot run now, with why ("no model"), and of a run
+with no result at all. Never a pass, never a failure, and left out of every share.
+_Avoid_: skipped, error, passed
 
 **Eval case**, in code **Example**:
 One example of a suite, its `input` and the checks its outcome must pass (`EvalCase`, `expect`);

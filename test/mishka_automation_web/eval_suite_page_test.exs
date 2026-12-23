@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
   Knowledge's eval suite page (#242): a master and a site admin open it before it ran, add a
   case, run it now, and the suite's pill and Knowledge's "Evals: n of m pass" button say what its
   last run says; a case's drawer holds it back and removes it; a person who only reads Knowledge
-  sees it with no button to change it; another part's id is "not here".
+  sees it with no button to change it; another site's suite is "not here" (#329).
   """
 
   use MishkaAutomation.Test.KnowledgePageCase
@@ -19,8 +19,9 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
   import MishkaAutomation.Test.KnowledgeEval,
     only: [drain!: 0, last_run: 1, suite!: 2, case!: 3, run!: 1]
 
-  alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite}
+  alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite, Scope}
   alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
 
   defp open(conn, path \\ Routes.eval_suite_path("knowledge")) do
     {:ok, view, _html} = live(conn, path)
@@ -211,6 +212,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
   test "a master who ran it is its reader: named to the master, a master's account to the site",
        ctx do
     {view, _html} = open(ctx.master_conn)
+    add_case!(view, note!(ctx, title: "Refund policy", text: "Refunds take fourteen days."))
     view |> element("[data-testid=eval-suite-run]") |> render_click()
     drain!()
     assert suite(ctx).reader_id == ctx.master.id
@@ -287,7 +289,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     seen = note!(ctx, title: "Everyone's", text: "For the site.")
 
     options =
-      MishkaAutomation.Knowledge.Page.EvalCaseForm.note_options(%{
+      MishkaAutomation.Knowledge.Eval.CaseForm.note_options(%{
         current_user: other,
         defaults: %{site_id: ctx.site.id, note_ids: [hidden.id, seen.id]},
         field_values: %{}
@@ -314,8 +316,64 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert has_element?(settings, "[data-testid=eval-settings-read]")
   end
 
-  test "another part's suite is not here", ctx do
-    {view, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path("bots"))
-    assert has_element?(view, "[data-testid=eval-suite-not-here]")
+  test "a part with no suite, another site's suite and no id at all are not here", ctx do
+    other = automation_site(%{})
+    there = suite!(other.site, ctx.site_admin)
+
+    for id <- ["bots", there.id, "nothing"] do
+      {view, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path(id))
+      assert has_element?(view, "[data-testid=eval-suite-not-here]")
+    end
   end
+
+  test "a master on All sites opens a suite by its id, and a part asks for the site first",
+       ctx do
+    suite = suite!(ctx.site, ctx.master)
+    AdminSite.keep(ctx.master, AdminSite.all())
+
+    {view, _html} = open(ctx.master_conn, Routes.eval_suite_path(suite.id))
+    assert text(view, "h1") =~ "Knowledge search"
+    assert text(view, "[data-testid=eval-suite]") =~ ctx.site.name
+
+    {view, _html} = open(ctx.master_conn)
+    assert has_element?(view, "[data-testid=eval-suite-pick-site]")
+  end
+
+  test "it belongs to Evals: its crumbs lead there for who may open it, and the menu marks it",
+       ctx do
+    {view, _html} = open(ctx.master_conn)
+    assert has_element?(view, "a[href='#{Routes.evals_path()}']")
+    assert %{mark: "automation.evals"} = item("automation.eval_suite")
+
+    {view, _html} = open(ctx.site_admin_conn)
+    refute has_element?(view, "[data-testid=eval-suite] a[href='#{Routes.evals_path()}']")
+    assert text(view, "[data-testid=eval-suite]") =~ "Evals"
+  end
+
+  test "a suite a person made is deleted from its settings, asking first; a part's stays", ctx do
+    {settings, _html} =
+      open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "settings"))
+
+    assert text(settings, "[data-testid=eval-settings-delete]") =~ "cannot be deleted"
+    refute has_element?(settings, "[data-testid=eval-suite-delete]")
+
+    {:ok, made} =
+      Scope.create(
+        EvalSuite,
+        :make,
+        %{name: "Refunds", proves: "It finds the policy.", subject: "knowledge.search"},
+        ctx.site_admin,
+        ctx.site.id
+      )
+
+    {settings, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path(made.id, "settings"))
+    settings |> element("[data-testid=eval-suite-delete]") |> render_click()
+    assert {:ok, _still} = Ash.get(EvalSuite, made.id, tenant: ctx.site.id, authorize?: false)
+    render_click(settings, "question_confirm", %{})
+    assert_redirect(settings, Routes.overview_path())
+    assert {:error, _gone} = Ash.get(EvalSuite, made.id, tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp item(key),
+    do: Enum.find(MishkaAutomationWeb.SidebarMenu.items(), &(&1.key == key))
 end

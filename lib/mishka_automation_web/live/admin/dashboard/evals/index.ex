@@ -1,0 +1,827 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
+  @moduledoc """
+  Evals (#43, #329, design board Evals) at `/admin/dashboard/automation/evals?filter=&q=`: every
+  suite of the site, one for each AI part and each workflow with an AI step and the ones a person
+  made, with how each did; the five numbers over them; the run of every suite; what got worse; when
+  they run.
+
+  Everything is read as the person on the page, so a part they may not read has no row here and is in
+  no number (`MishkaAutomation.Resources.Checks.EvalReach`). A site admin reads their site, a master
+  the picked one, or every site on All sites, each row with its site; a run of every suite is one
+  site's, so there it asks to pick one. The page opens with Evals' own permission.
+
+    * The numbers (`MishkaAutomation.Evals.Overview.numbers/1`) and the newest run of every suite
+      (`full/1`) are read off the first paint, each on its own (`start_async/3`). The suites that are
+      not there yet are made first (`MishkaAutomation.Evals.Provide`), so a part and a workflow have
+      their row the first time a person looks.
+    * The table is a gervaz table (`MishkaAutomation.EvalSuite`, `:eval_suites`), a stream read twenty
+      at a time, its words and its view (`filter`: `parts`, `failing`, `plugins`, `workflows`) in the
+      address.
+    * **New suite** makes one of the person's own (`MishkaAutomation.Evals.Page.SuiteForm`);
+      **Run every suite** asks first and starts a `MishkaAutomation.EvalFullRun`, whose strip has
+      **Stop the run**; a row's button runs that suite alone, and its end is a toast here.
+    * **Change** under "When they run" keeps the site's night (`MishkaAutomation.Evals.Page.WhenForm`)
+      for a person with Automation's settings.
+
+  `MishkaAutomation.Settings.Features` (`:evals`) hides the page.
+
+  Live: it follows the site's suites, cases, runs, full runs and workflows
+  (`MishkaAutomation.Topics.evals/1`). Each change says what it moves
+  (`MishkaAutomationWeb.Evals.Heard`), read again a burst together, at most once every two seconds
+  (`MishkaAutomationWeb.Live.Refresh`).
+
+  ## Test ids
+
+  `automation-evals-page`, `evals-new`, `evals-run-all`, `evals-error`, `evals-new-window`,
+  `evals-new-save`, `evals-when-window`, `evals-when-save`; the blocks' own in
+  `MishkaAutomationWeb.Evals.Parts` and the rows' in `MishkaAutomationWeb.Templates.EvalSuites`.
+  """
+
+  use MishkaCmsCore.ExtensionLiveView
+
+  on_mount(
+    {MishkaCmsCore.LiveUserAuth,
+     {:require_permission, MishkaAutomationWeb.SidebarMenu.permissions("automation.evals")}}
+  )
+
+  on_mount(MishkaCmsCore.Accounts.AdminSite)
+
+  alias MishkaAutomation.{EvalFullRun, Evals, EvalSuite, Plugins, Scope, Topics}
+  alias MishkaAutomation.Evals.{FullRuns, Night, Overview, Provide}
+  alias MishkaAutomation.Evals.Page.{SuiteForm, WhenForm}
+  alias MishkaAutomation.Settings.Features
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Evals.{Heard, Parts, Words}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.Live.Refresh
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
+  alias MishkaGervaz.Table.Web.Live, as: Table
+  alias MishkaGervaz.Toast
+
+  @table "evals-suites"
+  @names [prefix: "es", filters: [:view, :q]]
+  @views ~w(parts failing plugins workflows)
+  @new_window "evals-new-window"
+  @when_window "evals-when-window"
+  @drawer "evals-drawer"
+  @settings ["admin:dashboard:automation:settings"]
+
+  @impl true
+  def mount(_params, _session, socket) do
+    case Features.on?(:evals) do
+      true -> {:ok, mounted(socket)}
+      false -> {:ok, push_navigate(socket, to: Routes.overview_path())}
+    end
+  end
+
+  defp mounted(socket) do
+    user = AccessPermissions.with_permissions(socket.assigns.current_user)
+
+    socket
+    |> assign(page_title: gettext("Evals"), reader: user, view: "parts", q: nil, url_state: nil)
+    |> assign(numbers: nil, full: nil, failed?: false, closed: nil, drawer: nil, asked: %{})
+    |> assign(window: nil, form_round: 0, night: Night.of(user.site_id))
+    |> assign(may_make?: SuiteForm.subjects(user) != [], may_all?: may_all?(user))
+    |> assign(may_change?: AccessPermissions.match?(user, %{}, permissions: @settings))
+    |> assign(heard: Heard.none(), none_heard: Heard.none())
+    |> Ask.attach()
+    |> Windows.attach(start_over: :form_round)
+    |> Toast.attach()
+    |> LivePage.follow(&Topics.evals/1)
+    |> read()
+  end
+
+  defp may_all?(user), do: Ash.can?({EvalFullRun, :start}, user, tenant: user.site_id)
+
+  @impl true
+  def handle_params(params, uri, socket) do
+    new_socket =
+      socket
+      |> assign(q: Helpers.search_text(params["q"]))
+      |> assign(view: Helpers.pick(params["filter"], @views, "parts"))
+      |> url_state(uri)
+
+    {:noreply, new_socket}
+  end
+
+  defp url_state(%{assigns: %{q: q, view: view}} = socket, uri) do
+    kept = Map.reject(%{"view" => view, "q" => q}, fn {_name, value} -> is_nil(value) end)
+    assign(socket, :url_state, UrlNames.decode(kept, uri, EvalSuite, @names))
+  end
+
+  defp go(%{assigns: %{q: q, view: view}} = socket, changes) do
+    %{"filter" => view, "q" => q}
+    |> Map.merge(changes)
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", "parts"] end)
+    |> Enum.sort()
+    |> Routes.evals_path()
+    |> then(&push_patch(socket, to: &1, replace: true))
+  end
+
+  ## Reading
+
+  defp read(%{assigns: %{reader: user}} = socket) do
+    socket
+    |> assign(:failed?, false)
+    |> MishkaGervaz.Messages.start_async(:numbers, fn ->
+      made = Provide.missing(user.site_id)
+      {made, Overview.numbers(user)}
+    end)
+    |> MishkaGervaz.Messages.start_async(:full, fn -> Overview.full(user) end)
+  end
+
+  @impl true
+  def handle_async(:numbers, {:ok, {made, numbers}}, socket) do
+    if made != [], do: Table.touch(@table, made, slide_in: true)
+    {:noreply, assign(socket, :numbers, numbers)}
+  end
+
+  def handle_async(:numbers, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, :failed?, true)}
+
+  def handle_async(:full, {:ok, full}, socket), do: {:noreply, assign(socket, :full, full)}
+  def handle_async(:full, {:exit, _reason}, socket), do: {:noreply, socket}
+
+  def handle_async(:refresh, {:ok, {heard, made, numbers, full}}, socket) do
+    table(heard, made)
+
+    new_socket =
+      socket
+      |> assign(numbers: numbers || socket.assigns.numbers, full: full)
+      |> Refresh.refreshed(&read_again/1)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:refresh, {:exit, _reason}, socket),
+    do: {:noreply, Refresh.refreshed(socket, &read_again/1)}
+
+  defp table(%{table?: true}, _made),
+    do: send_update(Table, id: @table, gervaz_refresh: true)
+
+  defp table(heard, made) do
+    Table.touch(@table, Enum.to_list(heard.rows))
+    Table.touch(@table, Enum.to_list(heard.come) ++ made, slide_in: true)
+  end
+
+  defp refresh(socket, opts \\ []), do: Refresh.refresh(socket, &read_again/1, opts)
+
+  # What the changes heard since the last read move, read off the page's process.
+  defp read_again(%{assigns: %{reader: user, heard: heard}}) do
+    fn ->
+      made = if(heard.table?, do: Provide.missing(user.site_id), else: [])
+      numbers = if(heard.numbers?, do: Overview.numbers(user))
+      {heard, made, numbers, Overview.full(user)}
+    end
+  end
+
+  ## What the person presses
+
+  @impl true
+  def handle_event("view", %{"view" => view}, socket) when view in @views,
+    do: {:noreply, go(socket, %{"filter" => view})}
+
+  def handle_event("clear", _params, socket),
+    do: {:noreply, push_patch(socket, to: Routes.evals_path())}
+
+  def handle_event("retry", _params, %{assigns: %{failed?: true}} = socket),
+    do: {:noreply, read(socket)}
+
+  def handle_event("retry", _params, socket) do
+    send_update(Table, id: @table, gervaz_refresh: true)
+    {:noreply, socket}
+  end
+
+  def handle_event("tile", %{"tile" => tile}, %{assigns: %{numbers: %{}}} = socket),
+    do: {:noreply, tile(socket, tile)}
+
+  def handle_event("show_worse", _params, %{assigns: %{numbers: %{}}} = socket),
+    do: {:noreply, tile(socket, "worse")}
+
+  def handle_event("close_note", %{"id" => id}, socket),
+    do: {:noreply, assign(socket, :closed, id)}
+
+  def handle_event("broke", %{"id" => id}, %{assigns: %{numbers: %{broke: broke}}} = socket) do
+    new_socket =
+      case Enum.find(broke, &(&1.result.id == id)) do
+        nil -> socket
+        one -> drawer(socket, {:broke, one})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("new_suite", _params, %{assigns: %{may_make?: true}} = socket),
+    do: {:noreply, window(socket, :new, @new_window)}
+
+  def handle_event("edit_when", _params, %{assigns: %{may_change?: true}} = socket),
+    do: {:noreply, window(socket, :when, @when_window)}
+
+  def handle_event("run_suite", %{"id" => id}, socket) do
+    new_socket =
+      case shown(socket, Helpers.uuid(id)) do
+        nil -> socket |> Toast.push(:warn, gettext("This suite is gone.")) |> refresh(now: true)
+        suite -> run_suite(socket, suite)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("run_all", _params, %{assigns: %{full: %{state: :running}}} = socket) do
+    text = gettext("Every suite is running. See the bar under the numbers.")
+    {:noreply, Toast.push(socket, :info, text)}
+  end
+
+  def handle_event(
+        "run_all",
+        _params,
+        %{assigns: %{may_all?: true, reader: %{site_id: site_id} = user}} = socket
+      )
+      when is_binary(site_id) do
+    confirm = [
+      title: gettext("Run every suite now?"),
+      body: run_all_text(FullRuns.count(user, site_id), socket.assigns.full),
+      tone: :info,
+      confirm_label: gettext("Run them")
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, user, "run_all_yes")}
+  end
+
+  def handle_event("run_all_yes", _params, %{assigns: %{reader: user}} = socket) do
+    new_socket =
+      case Scope.create(EvalFullRun, :start, %{}, user, user.site_id) do
+        {:ok, _full} -> refresh(socket, now: true)
+        {:error, _error} -> not_started(socket)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("stop_all", _params, %{assigns: %{full: %{state: :running} = full}} = socket) do
+    confirm = [
+      title: gettext("Stop the run of every suite?"),
+      body:
+        gettext(
+          "Suites that finished keep their result. The others keep the result of their last run."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Stop it")
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, full, "stop_all_yes")}
+  end
+
+  def handle_event("stop_all_yes", _params, %{assigns: %{full: %{} = full}} = socket) do
+    %{reader: user} = socket.assigns
+
+    new_socket =
+      case Scope.update(full, :stop, user) do
+        {:ok, _full} ->
+          text =
+            gettext("The run was stopped after {$ran} of {$of} suites.",
+              ran: full.ran,
+              of: length(full.suite_ids)
+            )
+
+          Toast.push(socket, :ok, text)
+
+        {:error, _error} ->
+          Toast.push(socket, :warn, gettext("It could not be stopped. It may be over."))
+      end
+
+    {:noreply, refresh(new_socket, now: true)}
+  end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp tile(socket, "suites") do
+    count = socket.assigns.numbers.views.parts
+
+    text =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Showing the one suite.}}\n* {{Showing all {$count} suites.}}",
+        count: count
+      )
+
+    socket |> go(%{"filter" => "parts", "q" => nil}) |> Toast.push(:info, text)
+  end
+
+  defp tile(socket, "worse") do
+    %{worse: worse, views: %{failing: failing}} = socket.assigns.numbers
+
+    text =
+      gettext(
+        "Showing the suites under their bar: {$failing}. The cases that got worse are listed below: {$worse}.",
+        failing: failing,
+        worse: worse
+      )
+
+    socket |> go(%{"filter" => "failing", "q" => nil}) |> Toast.push(:info, text)
+  end
+
+  defp tile(socket, "cases"), do: drawer(socket, :cases)
+  defp tile(socket, "passing"), do: drawer(socket, :passing)
+
+  defp tile(%{assigns: %{full: %{} = full, reader: user}} = socket, "full"),
+    do: drawer(socket, {:full, full, Overview.full_run(user, full.id)})
+
+  defp tile(socket, "full"), do: drawer(socket, {:full, nil, []})
+  defp tile(socket, _other), do: socket
+
+  defp drawer(socket, what),
+    do: socket |> assign(:drawer, what) |> Windows.open(@drawer, :drawer)
+
+  defp window(socket, which, id) do
+    socket
+    |> assign(:window, which)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(id)
+  end
+
+  defp shown(_socket, nil), do: nil
+
+  defp shown(%{assigns: %{reader: user}}, id) do
+    opts = Overview.reader(user)
+    EvalSuite |> Ash.Query.for_read(:shown, %{id: id}, opts) |> Ash.read_one!(opts)
+  end
+
+  defp run_suite(socket, %{current_run: %{}}),
+    do: Toast.push(socket, :info, gettext("It is running already."))
+
+  defp run_suite(%{assigns: %{full: %{state: :running}}} = socket, %{asked_at: %DateTime{}}),
+    do: Toast.push(socket, :info, gettext("Every suite is running. This one has its turn."))
+
+  defp run_suite(socket, suite) do
+    case Scope.update(suite, :ask, socket.assigns.reader) do
+      {:ok, _asked} ->
+        text =
+          gettext(
+            ~s(.input {$count :number}\n.match $count\none {{"{$name}" started: 1 case.}}\n* {{"{$name}" started: {$count} cases.}}),
+            name: suite.shown_name,
+            count: suite.cases_count
+          )
+
+        socket
+        |> update(:asked, &Map.put(&1, suite.id, suite.shown_name))
+        |> Toast.push(:ok, text,
+          navigate: Routes.eval_suite_path(suite.id),
+          link_label: gettext("Follow it")
+        )
+
+      {:error, _error} ->
+        not_started(socket)
+    end
+  end
+
+  defp not_started(socket),
+    do: Toast.push(socket, :warn, gettext("It could not start. Try again."))
+
+  # What a run of every suite does, with how long the last one took, when there is one.
+  defp run_all_text(%{suites: suites, cases: cases}, last) do
+    [
+      gettext("{$cases} cases of {$suites} suites run on the models in use.",
+        cases: cases,
+        suites: suites
+      ),
+      took_text(last),
+      gettext("Nothing is published or changed by it.")
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  defp took_text(%{state: :done, ms: ms, cost: cost}) when ms > 0,
+    do:
+      gettext("The last run of them all took {$time} and cost {$cost}.",
+        time: Words.time(ms),
+        cost: Words.cost(cost)
+      )
+
+  defp took_text(_none), do: nil
+
+  ## What the page hears
+
+  @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
+    new_socket =
+      socket
+      |> update(:heard, &Heard.add(&1, message))
+      |> ended(message)
+      |> LivePage.heard_row(message, %{}, &refresh/1)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info(:refresh_due, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
+
+  def handle_info({:evals_q, text}, socket) do
+    new_socket =
+      case Helpers.search_text(text) == socket.assigns.q do
+        true -> socket
+        false -> go(socket, %{"q" => Helpers.search_text(text)})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %SuiteForm{kept: suite}}, socket) do
+    new_socket =
+      socket
+      |> closed(@new_window)
+      |> Toast.push(:ok, made_text(suite.name, cases(socket, suite)),
+        navigate: Routes.eval_suite_path(suite.id),
+        link_label: gettext("Open it")
+      )
+      |> refresh(now: true)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %WhenForm{night: on?, hour: hour}}, socket) do
+    text =
+      case on? do
+        true -> gettext("Saved. The night run starts at {$hour}.", hour: Night.clock(hour))
+        false -> gettext("Saved. The night run is off: slow drift will not show by itself.")
+      end
+
+    new_socket =
+      socket
+      |> closed(@when_window)
+      |> assign(:night, %{on?: on?, hour: hour})
+      |> Toast.push(:ok, text)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, SuiteForm}, socket),
+    do: {:noreply, closed(socket, @new_window)}
+
+  def handle_info({:form_cancelled, WhenForm}, socket),
+    do: {:noreply, closed(socket, @when_window)}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp closed(socket, window), do: socket |> Windows.close(window) |> assign(:window, nil)
+
+  defp cases(socket, suite) do
+    case shown(socket, suite.id) do
+      %{cases_count: count} -> count
+      nil -> 0
+    end
+  end
+
+  defp made_text(name, 0),
+    do: gettext("The suite \"{$name}\" was created. Add its first case.", name: name)
+
+  defp made_text(name, count),
+    do:
+      gettext(
+        ~s(.input {$count :number}\n.match $count\none {{The suite "{$name}" was created with 1 case. Run it once to see where it stands.}}\n* {{The suite "{$name}" was created with {$count} cases. Run it once to see where it stands.}}),
+        name: name,
+        count: count
+      )
+
+  # The end of a run this person started from a row.
+  defp ended(%{assigns: %{asked: asked}} = socket, %{
+         payload: %{resource: MishkaAutomation.EvalRun, data: %{suite_id: id, state: state} = run}
+       })
+       when is_map_key(asked, id) and state != :running do
+    text =
+      case state do
+        :failed ->
+          gettext("\"{$name}\" could not run.", name: asked[id])
+
+        _over ->
+          gettext("\"{$name}\" ran: {$result}.", name: asked[id], result: Words.result(run))
+      end
+
+    socket
+    |> update(:asked, &Map.delete(&1, id))
+    |> Toast.push(if(run.passed, do: :ok, else: :warn), text,
+      navigate: Routes.eval_suite_path(id, "runs"),
+      link_label: gettext("Open it")
+    )
+  end
+
+  defp ended(socket, _message), do: socket
+
+  ## The page
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="automation-evals-page">
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+        counts={assigns[:sidebar_counts]}
+      />
+
+      <Components.page_head
+        live_held={@live_held}
+        title={gettext("Evals")}
+        crumbs={[
+          %{label: gettext("Automation"), navigate: Routes.overview_path()},
+          %{label: gettext("Autonomy levels"), navigate: Routes.trust_path()},
+          %{label: gettext("Evals")}
+        ]}
+      >
+        <:sub>
+          {gettext(
+            "Every part that uses a model has a set of examples with what a good answer has. They run by themselves and when you press Run, so a change that makes things worse is caught early."
+          )}
+        </:sub>
+        <:actions>
+          <Components.action_button
+            icon="shield"
+            class="h-10!"
+            disabled
+            title={gettext("Comes with the checks")}
+            data-testid="evals-checks"
+          >
+            {gettext("Checks and lessons")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@may_make?}
+            icon="plus"
+            icon_stroke="2.2"
+            class="h-10!"
+            phx-click="new_suite"
+            data-testid="evals-new"
+          >
+            {gettext("New suite")}
+          </Components.action_button>
+          <.run_all :if={@may_all?} full={@full} numbers={@numbers} all_sites={@all_sites} />
+        </:actions>
+      </Components.page_head>
+
+      <div :if={@numbers} class="flex flex-col gap-4">
+        <Parts.tiles
+          numbers={@numbers}
+          full={@full}
+          night={@night}
+          all_sites={@all_sites}
+          user={@reader}
+        />
+        <Parts.strip
+          numbers={@numbers}
+          full={@full}
+          closed={@closed}
+          first={first(@reader)}
+          writer?={@may_all?}
+        />
+      </div>
+      <div
+        :if={is_nil(@numbers) and !@failed?}
+        class="flex flex-col gap-4"
+        aria-busy="true"
+        data-testid="evals-numbers-loading"
+      >
+        <div class="grid grid-cols-5 gap-3.5 max-[1100px]:grid-cols-3 max-[640px]:grid-cols-2">
+          <div :for={_ <- 1..5} class="mk-skel h-[74px] rounded-2xl"></div>
+        </div>
+        <div class="mk-skel h-[46px] rounded-2xl"></div>
+      </div>
+      <Components.list_state
+        :if={@failed?}
+        status={:error}
+        title={gettext("The numbers could not be read")}
+        text={gettext("The server took too long. Nothing was changed.")}
+        testid="evals-numbers-error"
+      >
+        <:action>
+          <Components.action_button phx-click="retry" data-testid="evals-numbers-retry">
+            {gettext("Try again")}
+          </Components.action_button>
+        </:action>
+      </Components.list_state>
+
+      <Parts.table url_state={@url_state} view={@view} q={@q} numbers={@numbers} user={@reader} />
+
+      <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-start gap-4 max-[1100px]:grid-cols-1">
+        <Parts.models />
+        <Parts.worse
+          :if={@numbers}
+          broke={@numbers.broke}
+          worse={@numbers.worse}
+          suites={@numbers.worse_suites}
+        />
+      </div>
+      <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
+        <Parts.whens
+          night={@night}
+          cases={(@numbers && @numbers.cases.all) || 0}
+          may_change?={@may_change?}
+        />
+        <Parts.developer :if={@numbers} cases={@numbers.cases} />
+      </div>
+
+      <.form_window
+        :if={@window == :new}
+        id="evals-new-window"
+        round={@form_round}
+        resource={SuiteForm}
+        user={@reader}
+        icon="beaker"
+        title={gettext("New suite")}
+        sub={gettext("A set of cases with known answers for one AI part.")}
+        width="sm:w-[min(780px,calc(100vw-48px))]"
+        note={
+          gettext("A new suite warns only. Look at what it says a few times before you trust it.")
+        }
+        submit={gettext("Create the suite")}
+        save="evals-new-save"
+        defaults={new_defaults(@reader)}
+      />
+      <.form_window
+        :if={@window == :when}
+        id="evals-when-window"
+        round={@form_round}
+        resource={WhenForm}
+        user={@reader}
+        icon="clock"
+        title={gettext("When evals run")}
+        sub={gettext("Which changes start them by themselves.")}
+        width="sm:w-[min(660px,calc(100vw-48px))]"
+        note={
+          gettext("Before a new model reads the notes they always run. That cannot be turned off.")
+        }
+        submit={gettext("Save")}
+        save="evals-when-save"
+        defaults={%{night: @night.on?, hour: to_string(@night.hour)}}
+      />
+
+      <Windows.drawer
+        id="evals-drawer"
+        title={drawer_title(@drawer, @numbers)}
+        sub={drawer_sub(@drawer, @numbers)}
+        icon="hero-beaker"
+      >
+        <Parts.cases_drawer :if={@drawer == :cases} cases={@numbers.cases} />
+        <Parts.suites_drawer :if={@drawer == :passing} runs={@numbers.runs} />
+        <Parts.full_drawer
+          :if={match?({:full, _, _}, @drawer)}
+          full={elem(@drawer, 1)}
+          runs={elem(@drawer, 2)}
+          night={@night}
+        />
+        <Parts.broke_drawer :if={match?({:broke, _}, @drawer)} one={elem(@drawer, 1)} />
+      </Windows.drawer>
+
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+    </div>
+    """
+  end
+
+  # Where the first example is written: the suite of the first part that takes them by hand.
+  defp first(%{site_id: nil}), do: nil
+
+  defp first(user) do
+    case SuiteForm.subjects(user) do
+      [subject | _more] -> Routes.eval_suite_path(to_string(Plugins.values(subject).part))
+      [] -> nil
+    end
+  end
+
+  # A site admin's own site, or the one a master picked; on All sites the form asks for it.
+  defp new_defaults(user) do
+    subject = user |> SuiteForm.subjects() |> hd() |> Plugins.key()
+    %{site_id: user.site_id, subject: subject, from: "empty", bar: "95", runs_on: "always"}
+  end
+
+  attr(:full, :map, default: nil)
+  attr(:numbers, :map, default: nil)
+  attr(:all_sites, :boolean, required: true)
+
+  defp run_all(%{full: %{state: :running} = full} = assigns) do
+    of = length(full.suite_ids)
+    assigns = assign(assigns, at: min(full.ran + 1, of), of: of)
+
+    ~H"""
+    <Components.action_button
+      variant={:primary}
+      icon="loop"
+      phx-click="run_all"
+      data-testid="evals-run-all"
+    >
+      {gettext("Running {$at} of {$of}", at: @at, of: @of)}
+    </Components.action_button>
+    """
+  end
+
+  defp run_all(assigns) do
+    assigns = assign(assigns, :cannot, cannot_all(assigns))
+
+    ~H"""
+    <span title={@cannot}>
+      <Components.action_button
+        variant={:primary}
+        icon="play"
+        phx-click="run_all"
+        disabled={is_nil(@numbers) or is_binary(@cannot)}
+        data-testid="evals-run-all"
+      >
+        {gettext("Run every suite")}
+      </Components.action_button>
+    </span>
+    """
+  end
+
+  defp cannot_all(%{all_sites: true}), do: gettext("Pick a site in the head to run its suites")
+  defp cannot_all(%{numbers: %{cases: %{all: 0}}}), do: gettext("No suite has a case to run")
+  defp cannot_all(_ready), do: nil
+
+  defp drawer_title(:cases, _numbers), do: gettext("Where the cases come from")
+
+  defp drawer_title(:passing, numbers),
+    do:
+      gettext("Passing: {$share}",
+        share: Words.floored(numbers.passing, numbers.counted) || gettext("n/a")
+      )
+
+  defp drawer_title({:full, _full, _runs}, _numbers), do: gettext("The last full run")
+  defp drawer_title({:broke, one}, _numbers), do: one.result.name
+  defp drawer_title(_none, _numbers), do: ""
+
+  defp drawer_sub(:cases, numbers),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 case with a known answer}}\n* {{{$count} cases with a known answer}}",
+        count: numbers.cases.all
+      )
+
+  defp drawer_sub(:passing, numbers),
+    do:
+      gettext("{$passing} of {$counted} cases, on the models in use",
+        passing: numbers.passing,
+        counted: numbers.counted
+      )
+
+  defp drawer_sub({:full, %{} = full, _runs}, _numbers), do: Evals.why("", full.why)
+
+  defp drawer_sub({:broke, one}, _numbers),
+    do: gettext("Got worse in {$suite}", suite: one.suite.shown_name)
+
+  defp drawer_sub(_none, _numbers), do: ""
+
+  attr(:id, :string, required: true)
+  attr(:round, :integer, required: true)
+  attr(:resource, :atom, required: true)
+  attr(:user, :map, required: true)
+  attr(:icon, :string, required: true)
+  attr(:title, :string, required: true)
+  attr(:sub, :string, required: true)
+  attr(:note, :string, required: true)
+  attr(:submit, :string, required: true)
+  attr(:save, :string, required: true)
+  attr(:width, :string, required: true)
+  attr(:defaults, :map, required: true)
+
+  defp form_window(assigns) do
+    assigns = assign(assigns, :form_id, "#{assigns.id}-form-#{assigns.round}")
+
+    ~H"""
+    <UIAdapter.window
+      id={@id}
+      icon={@icon}
+      title={@title}
+      sub={@sub}
+      request_close={Windows.ask_close(@id)}
+      class={@width}
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        submit={:external}
+        notify_dirty
+        defaults={@defaults}
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">{@note}</span>
+        <Components.action_button phx-click={Windows.ask_close(@id)}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          phx-disable-with={gettext("Saving…")}
+          data-testid={@save}
+        >
+          {@submit}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+end

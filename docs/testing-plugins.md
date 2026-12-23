@@ -1092,7 +1092,7 @@ but a store; `test/mishka_automation/knowledge/sdk_boundary_test.exs` keeps it t
 | `Test.KnowledgeRetrieverCase` | every piece it answers is readable by its reader, across two sites and two scopes, at most `limit` | its ranking |
 | `Test.KnowledgeRerankerCase` | it names itself and its model; places are among the documents and none twice; Knowledge answers each place once | that its order is better |
 | `Test.KnowledgeSystemCase` | Knowledge's whole search suite on your store: sites, projects, scopes, archived, not fresh, picked memories, the filter before the limit, an edit | how it ranks words or vectors |
-| `Test.Evals` | a suite of any subject, its examples, a run and each result (`suite!/3`, `example!/3`, `run!/2`, `verdict/1`, `assert_example/3`), and the contract of a source, a report or a gate (`assert_part/2`) | |
+| `Test.Evals` | a suite of any subject, its examples, a run and each result (`suite!/3`, `example!/3`, `run!/2`, `full_run!/2`, `verdict/1`, `assert_example/3`), and the contract of a source, a report or a gate (`assert_part/2`) | |
 | `Test.CheckCase` | one `use` line holds a check to its contract: its key and options, a pass, a fail, no result, and that it answers the same twice | the judge of #332 |
 | `Test.KnowledgeEval` | the same for Knowledge's questions (`suite!/3`, `case!/3`, `run!/2`, `assert_case/3`) | |
 | `Test.KnowledgePageCase` | a part of the Knowledge page drawn for a master and a site admin | the rest of the page |

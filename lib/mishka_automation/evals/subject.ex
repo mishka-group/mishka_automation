@@ -41,6 +41,15 @@ defmodule MishkaAutomation.Evals.Subject do
   `readers` and `managers` name the permissions of the part it belongs to
   (`MishkaAutomation.Resources.Checks.EvalReach`): an example and its result are read only by a
   person who holds one of `readers`. With none named, the permission of Evals is enough.
+
+  ## Its row on Evals
+
+  A subject has a suite on every site, one row of the Evals page. One that names `step_types/0` has
+  one for each workflow that holds such a step instead (`kind: :workflow`), as the core's
+  `workflow.steps` does: made while the workflow is there and gone with it. `unready/1` says in two
+  or three words what its examples wait for on a site ("no model"), so its row reads "Not checked:
+  no model" and no number. `case_form` is the form behind "Add a case"
+  (`t:case_form/0`); without one its examples come from its sources alone.
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -59,6 +68,14 @@ defmodule MishkaAutomation.Evals.Subject do
           optional(:model) => String.t() | nil,
           optional(:about) => map()
         }
+
+  @typedoc """
+  A gervaz form that writes one example: a resource whose `:save` answers the kept
+  `MishkaAutomation.EvalCase` as its `kept`. The page opens it with the suite's `suite_id` and
+  `site_id`, and with what its own `defaults/1` answers for the example it edits (nil for a new
+  one); `says/0` is the line under the window's title.
+  """
+  @type case_form :: module()
 
   @typedoc "What one try gave: the data the checks read, and what it cost when it cost something."
   @type outcome :: %{required(:data) => map(), optional(:cost) => Decimal.t() | nil}
@@ -106,6 +123,20 @@ defmodule MishkaAutomation.Evals.Subject do
       derives: "validate(list)",
       doc: "The permissions of its part that change a suite and its examples."
 
+    field :case_form, module(),
+      derives: "validate(atom)",
+      doc: "The form that writes one of its examples by hand (`t:case_form/0`)."
+
+    field :stops, list(atom()),
+      default: [],
+      derives: "validate(list)",
+      doc: "What a failure of its suite can stop, besides nothing: `:space`, `:publish`."
+
+    field :changes, String.t(),
+      translate: true,
+      doc:
+        "What `MishkaAutomation.Evals.changed/2` counts for it (\"new notes\"); a suite of a subject that counts nothing has no setting for it."
+
     field :span, list(atom()),
       default: [:mishka_cms, :automation_evals, :run],
       derives: "validate(list, not_empty)",
@@ -147,6 +178,16 @@ defmodule MishkaAutomation.Evals.Subject do
 
     callback :reason, [why :: String.t()], String.t() | nil,
       doc: "The words of a reason of its own that a run was asked for.",
+      optional: true
+
+    callback :step_types, [], [String.t()],
+      doc:
+        "The step types that give a workflow a suite of this subject; the subject has none of its own then.",
+      optional: true
+
+    callback :unready, [site_ids :: [String.t()]], %{optional(String.t()) => String.t()},
+      doc:
+        "The sites its examples cannot be checked on now, each with why in two or three words (\"no model\"), read for all of them at once.",
       optional: true
 
     callback :settings_key, [], String.t(),

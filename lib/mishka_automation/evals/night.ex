@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Evals.Night do
+  @moduledoc """
+  When a site's suites run each night (#329): whether they do, and at which hour of the site's own
+  time zone ("When they run" on the Evals page, `MishkaAutomation.Evals.Page.WhenForm`). On, at
+  02:00, unless the site says otherwise. Kept as one of Automation's settings
+  (`MishkaAutomation.Settings.Store`), read from memory.
+
+  `MishkaAutomation.EvalSuite :nightly` looks each hour which sites' night it is (`due?/2`) and starts
+  their full run (`MishkaAutomation.Evals.FullRuns.nights/1`).
+  """
+
+  alias MishkaAutomation.Settings.Store
+  alias MishkaAutomation.Triggers.Defaults
+
+  @key "automation.evals.night"
+  @hours 0..23
+  @shipped 2
+
+  @typedoc "A site's night: whether its suites run, and the hour they start at."
+  @type night :: %{on?: boolean(), hour: 0..23}
+
+  @doc "The settings key a site's night is kept under."
+  @spec key() :: String.t()
+  def key, do: @key
+
+  @doc "The night of `site_id`: its own, else All sites', else what Automation ships with."
+  @spec of(String.t() | nil) :: night()
+  def of(site_id) do
+    kept = Store.map(@key, site_id)
+    %{on?: kept["on"] != false, hour: hour(kept["hour"])}
+  end
+
+  defp hour(hour) when hour in @hours, do: hour
+  defp hour(_unset), do: @shipped
+
+  @doc "Keeps `night` for `site_id` as `actor`, who must hold Automation's settings area."
+  @spec put(map(), String.t() | nil, night()) :: {:ok, term()} | {:error, term()}
+  def put(actor, site_id, %{on?: on?, hour: hour}) when hour in @hours,
+    do: Store.put(actor, site_id, @key, %{"on" => on?, "hour" => hour})
+
+  @doc "The time zone the hour is said in: the site's own."
+  @spec zone(String.t() | nil) :: String.t()
+  def zone(site_id), do: Defaults.get("timezone", site_id)
+
+  @doc "Whether the night run of `site_id` starts in the hour of `now`."
+  @spec due?(String.t(), DateTime.t()) :: boolean()
+  def due?(site_id, now) do
+    case of(site_id) do
+      %{on?: true, hour: hour} -> local(now, zone(site_id)).hour == hour
+      _off -> false
+    end
+  end
+
+  defp local(now, zone) do
+    case DateTime.shift_zone(now, zone) do
+      {:ok, local} -> local
+      {:error, _unknown} -> now
+    end
+  end
+
+  @doc """
+  An hour as the page says it.
+
+      iex> MishkaAutomation.Evals.Night.clock(2)
+      "02:00"
+  """
+  @spec clock(0..23) :: String.t()
+  def clock(hour), do: "#{hour |> to_string() |> String.pad_leading(2, "0")}:00"
+end

@@ -89,6 +89,7 @@ defmodule MishkaAutomation.Plugins do
     BudgetGate,
     BudgetStart,
     CardClasses,
+    EvalSubjects,
     KeyCheck,
     KnowledgeEnrichers,
     KnowledgeParsers,
@@ -437,7 +438,8 @@ defmodule MishkaAutomation.Plugins do
   them needs before a publish (`"automation:workflow:to_do"`), the Tools and Skills tabs of its
   Library (`"builder:components"`), the templates with
   AI steps on `"automation:templates"`, the skills they use on `"automation:skills"` and who answers
-  `MishkaAutomation.ask/1` on `"automation:ask"` (#269), and the summary and tags of a captured
+  `MishkaAutomation.ask/1` on `"automation:ask"` (#269), the eval suite of a workflow's AI steps on
+  `"automation:eval:subjects"` (#329), and the summary and tags of a captured
   note on `"knowledge:enrichers"` (#312).
   """
   @spec ai_hooks() :: [module()]
@@ -456,6 +458,7 @@ defmodule MishkaAutomation.Plugins do
       Templates,
       Skills,
       Asks,
+      EvalSubjects,
       KnowledgeEnrichers,
       KnowledgeParsers,
       ToDo

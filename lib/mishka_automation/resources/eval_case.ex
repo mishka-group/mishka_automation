@@ -38,7 +38,8 @@ defmodule MishkaAutomation.EvalCase do
     fragments: [MishkaAutomation.Resources.Fragments.EvalCaseAdmin]
 
   alias MishkaAutomation.Resources.Changes.EvalCaseFits
-  alias MishkaAutomation.Resources.Checks.{EvalReach, Master}
+  alias MishkaAutomation.Resources.Checks.{EvalReach, Master, ProjectRole}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
@@ -64,6 +65,8 @@ defmodule MishkaAutomation.EvalCase do
   def shown("held"), do: :held
   def shown(_all), do: :all
 
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
   postgres do
     table "mishka_automation_eval_cases"
     repo Application.compile_env!(:mishka_cms_core, :repo)
@@ -83,6 +86,12 @@ defmodule MishkaAutomation.EvalCase do
       description "The cases of the suites of the person's own site."
       primary? true
       pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :everywhere do
+      description "The examples a person may read, of every site for a master on All sites: what the Evals page counts."
+      multitenancy :allow_global
+      pagination offset?: true, required?: false
     end
 
     read :of_suite do
@@ -110,6 +119,12 @@ defmodule MishkaAutomation.EvalCase do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change EvalCaseFits
+      change set_attribute(:origin, :hand)
+    end
+
+    create :copy do
+      description "Takes an example of another suite along into a new one, as one written by hand: the suite's making's own."
+      accept [:suite_id | @fields]
       change set_attribute(:origin, :hand)
     end
 
@@ -191,7 +206,7 @@ defmodule MishkaAutomation.EvalCase do
   end
 
   policies do
-    policy action([:ship, :unship]) do
+    policy action([:copy, :ship, :unship]) do
       forbid_if always()
     end
 
@@ -199,8 +214,22 @@ defmodule MishkaAutomation.EvalCase do
       authorize_if {EvalReach, of: :case}
     end
 
+    policy action_type(:read) do
+      authorize_if expr(is_nil(suite.workflow_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer, through: [:suite, :workflow]}
+    end
+
     policy action(@people) do
       authorize_if {EvalReach, of: :case, write: true}
+    end
+
+    policy action(@people) do
+      authorize_if expr(is_nil(suite.workflow_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :editor, through: [:suite, :workflow]}
     end
 
     policy always() do

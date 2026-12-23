@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
         change by themselves: an agent changes the open draft through `workflows.apply`
         (`MishkaAutomation.Builder.Agent`, #204), which runs each form's own action;
       * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`,
-        `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `People.Search`, `People.ProjectPick`,
+        `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `Evals.Page.Search`, `People.Search`, `People.ProjectPick`,
         `Template.Page.SiteForm`, `Hub.Page.ToolSiteForm`, `Workflow.Page.LowerManyForm`,
         `Workflow.Page.MoveForm`);
       * a check that keeps nothing (`Template.Page.AnswersForm`, `StepType.Page.TryForm`,
@@ -104,8 +104,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       vectors (`KnowledgeVector :keep`, `:drop`), its jobs' own (#236); a capture (#237,
       `KnowledgeCapture`), a person's own on the Knowledge page, with its steps and its note's
       place (`KnowledgeNote :place`), its job's and `Knowledge.Capture.place/4`'s own; an eval suite
-      (#242, #328) made once and asked by the system (`EvalSuite :provide`, `:asked`, `:changed`,
-      `:begun`, its jobs), a source's cases (`EvalCase :ship`, `:unship`) and a run's rows
+      (#242, #328, #329) made once and asked by the system (`EvalSuite :provide`,
+      `:provide_workflow`, `:asked`, `:unasked`, `:changed`, `:begun`, its jobs, and those of
+      `EvalFullRun`), a source's cases (`EvalCase :ship`, `:unship`), the ones a new suite takes
+      along (`:copy`) and a run's rows
       (`EvalRun`, `EvalResult`), its run's own; what a source that captures by itself remembers of its pages (`KnowledgeSourceEntry`, #238) and
       its run's captures (`KnowledgeCapture :from_source`); the triggers' read,
       `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
@@ -206,6 +208,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     DurableRecord,
     Effect,
     EvalCase,
+    EvalFullRun,
     EvalResult,
     EvalRun,
     EvalSuite,
@@ -322,6 +325,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.Trust.LedgerSearch,
     MishkaAutomation.Library.Search,
     MishkaAutomation.Library.SourcePick,
+    MishkaAutomation.Evals.Page.Search,
     MishkaAutomation.People.Search,
     MishkaAutomation.People.ProjectPick,
     MishkaAutomation.Template.Page.SiteForm,
@@ -364,8 +368,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Knowledge.Page.NoteMoveForm, "KnowledgeNote :move"},
     {MishkaAutomation.Knowledge.Page.CaptureForm, "KnowledgeCapture :start"},
     {MishkaAutomation.Knowledge.Page.CapturePlaceForm, "KnowledgeNote :place"},
-    {MishkaAutomation.Knowledge.Page.EvalCaseForm, "EvalCase :add and :edit"},
-    {MishkaAutomation.Knowledge.Page.EvalSettingsForm, "EvalSuite :configure"},
+    {MishkaAutomation.Knowledge.Eval.CaseForm, "EvalCase :add and :edit"},
+    {MishkaAutomation.Evals.Page.SettingsForm, "EvalSuite :configure"},
+    {MishkaAutomation.Evals.Page.SuiteForm, "EvalSuite :make"},
+    {MishkaAutomation.Evals.Page.WhenForm, "the site's night of the evals (Evals.Night.put/3)"},
     {MishkaAutomation.Knowledge.Page.EmbeddingForm,
      "KnowledgeSpace :start, after Settings shows what it costs"},
     {MishkaAutomation.Knowledge.Page.RerankerForm,
@@ -698,14 +704,22 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a vector, written only by its space's embed and purge jobs"},
           {EvalSuite, [:read], @primary},
           {EvalSuite, [:engine_read, :run, :run_failed, :nightly, :settings_changed], @engine},
-          {EvalSuite, [:provide, :asked, :changed, :begun],
-           "a suite's own: made once when first read, asked by what it tests, the settings or the night"},
+          {EvalSuite, [:provide, :provide_workflow, :asked, :unasked, :changed, :begun],
+           "a suite's own: made once when first read, asked by what it tests, the settings, the night or a full run"},
+          {EvalSuite, [:everywhere], @every_site},
+          {EvalSuite, [:to_run], "what a full run takes; an agent reads overview"},
+          {EvalFullRun, [:read], @primary},
+          {EvalFullRun, [:engine_read, :night, :advance], @engine},
           {EvalCase, [:read], @primary},
+          {EvalCase, [:everywhere], @every_site},
+          {EvalCase, [:copy], "an example a new suite takes along, written only by its make"},
           {EvalCase, [:ship, :unship], "a source's case, kept in step only by its suite's run"},
           {EvalRun, [:read], @primary},
+          {EvalRun, [:everywhere], @every_site},
           {EvalRun, [:begin, :progress, :finish, :fail, :halt],
            "a run, written only by its suite's run"},
           {EvalResult, [:read], @primary},
+          {EvalResult, [:everywhere], @every_site},
           {EvalResult, [:keep], "a case's result, written only by its suite's run"},
           {EvalResult, [:purge, :purged], @engine},
           {Skill, [:read],
@@ -795,7 +809,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeMemory, [:create, :update]},
     {KnowledgeNote, [:archive]},
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
-    {EvalSuite, [:configure, :master_configure]},
+    {EvalSuite, [:make, :master_make, :configure, :master_configure, :remove, :master_remove]},
+    {EvalFullRun, [:start, :master_start]},
     {EvalCase, [:remove, :master_remove]},
     {Skill,
      [

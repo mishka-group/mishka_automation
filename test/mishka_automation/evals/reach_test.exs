@@ -43,10 +43,10 @@ defmodule MishkaAutomation.Evals.ReachTest do
         do: name
   end
 
-  test "Evals reads the suite and its counts, Knowledge its questions too, nothing else reads any",
+  test "Knowledge reads its suite, its counts and its questions, and neither Evals alone nor anything else any",
        ctx do
-    assert seen(ctx, person(ctx, [@evals])) == [:suite, :run]
-    assert seen(ctx, person(ctx, [@write])) == [:suite, :run]
+    assert seen(ctx, person(ctx, [@evals])) == []
+    assert seen(ctx, person(ctx, [@write])) == []
     assert seen(ctx, person(ctx, [@knowledge])) == [:suite, :run, :case, :result]
     assert seen(ctx, person(ctx, [@evals, @knowledge])) == [:suite, :run, :case, :result]
     assert seen(ctx, person(ctx, ["admin:dashboard:automation:workflow"])) == []

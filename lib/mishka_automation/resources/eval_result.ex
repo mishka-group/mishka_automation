@@ -43,7 +43,10 @@ defmodule MishkaAutomation.EvalResult do
     extensions: [AshOban]
 
   alias MishkaAutomation.Evals.Comparison
-  alias MishkaAutomation.Resources.Checks.{EvalReach, Master}
+  alias MishkaAutomation.Resources.Checks.{EvalReach, Master, ProjectRole}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   postgres do
     table "mishka_automation_eval_results"
@@ -79,6 +82,12 @@ defmodule MishkaAutomation.EvalResult do
       description "The results of the runs of the suites of the person's own site."
       primary? true
       pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :everywhere do
+      description "The results a person may read, of every site for a master on All sites: what got worse on the Evals page."
+      multitenancy :allow_global
+      pagination offset?: true, required?: false
     end
 
     read :of_run do
@@ -134,6 +143,13 @@ defmodule MishkaAutomation.EvalResult do
 
     policy action_type(:read) do
       authorize_if {EvalReach, of: :result}
+    end
+
+    policy action_type(:read) do
+      authorize_if expr(is_nil(run.suite.workflow_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer, through: [:run, :suite, :workflow]}
     end
 
     policy action_type(:read) do
@@ -228,7 +244,7 @@ defmodule MishkaAutomation.EvalResult do
     end
 
     belongs_to :run, MishkaAutomation.EvalRun, allow_nil?: false, public?: true
-    belongs_to :case, MishkaAutomation.EvalCase, public?: true
+    belongs_to :case, MishkaAutomation.EvalCase, public?: true, read_action: :everywhere
   end
 
   identities do

@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Routes do
        :index},
       {:live, "/automation/knowledge/notes/:id",
        MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note, :show},
+      {:live, "/automation/evals", MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index, :index},
       {:live, "/automation/evals/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite,
        :show},
       {:live, "/automation/hub", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index, :index},
@@ -337,7 +338,13 @@ defmodule MishkaAutomationWeb.Routes do
   def knowledge_note_path(note_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/knowledge/notes/#{URI.encode(note_id)}", tab)
 
-  @doc ~s"The page of one eval suite, by its part (`\"knowledge\"`), on its tab when given (#69, #242)."
+  @doc "The Evals page (#43, #329), with its view (`filter`) and search (`q`) when given."
+  @spec evals_path(keyword() | [{String.t(), String.t()}]) :: String.t()
+  def evals_path(query \\ [])
+  def evals_path([]), do: "/admin/dashboard/automation/evals"
+  def evals_path(query), do: "/admin/dashboard/automation/evals?" <> URI.encode_query(query)
+
+  @doc ~s"The page of one eval suite, by its id or the part it is the suite of (`\"knowledge\"`), on its tab when given (#69, #242)."
   @spec eval_suite_path(String.t(), String.t() | nil) :: String.t()
   def eval_suite_path(part, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/evals/#{URI.encode(part)}", tab)

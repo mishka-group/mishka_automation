@@ -121,8 +121,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", words("n/a"))
 
-    assert unmarked(render(element(view, "[data-testid=workflows-evals]"))) =~
-             ~r/Evals: \d+ of \d+ pass/
+    render_async(view)
+
+    assert unmarked(render(element(view, "a[data-testid=workflows-evals]"))) =~
+             "Evals: not run yet"
 
     row = view |> element("[data-testid=workflow-row]", "Newer") |> render()
     assert unmarked(row) =~ Components.pinned_actions(:row)

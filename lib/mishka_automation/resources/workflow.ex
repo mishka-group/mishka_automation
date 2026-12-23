@@ -976,6 +976,11 @@ defmodule MishkaAutomation.Workflow do
       sort number: :desc
     end
 
+    has_many :eval_suites, MishkaAutomation.EvalSuite do
+      public? true
+      description "The eval suite of its AI steps, once it has one."
+    end
+
     belongs_to :created_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true

@@ -24,7 +24,8 @@ defmodule MishkaAutomation.Evals do
 
   ## A run
 
-  `MishkaAutomation.EvalSuite` holds what a site set, `ask/4`, `changed/2` and `ask_all/1` ask a run,
+  `MishkaAutomation.EvalSuite` holds what a site set, `ask/4`, `changed/2`, `ask_settings/0` and a full
+  run of the site (`MishkaAutomation.EvalFullRun`) ask a run,
   and `MishkaAutomation.Evals.Runner` runs it: every example as often as the subject says, its checks,
   one result an example, the comparison with the last run that finished, the reports, the gates.
   The numbers are `MishkaAutomation.Evals.Numbers`, their words `MishkaAutomation.Evals.Sentences`.
@@ -154,12 +155,16 @@ defmodule MishkaAutomation.Evals do
   end
 
   @doc """
-  Counts one change of what the suite of `subject` on `site_id` tests
-  (`MishkaAutomation.EvalSuite :changed`), and queues its run `debounce_seconds` later once they
-  reach its `after_changes`. One update, and nothing on a site with no suite.
+  Counts one change of what the suites of `subject` on `site_id` test, the ones people made too
+  (`MishkaAutomation.EvalSuite :changed`), and queues the run of each `debounce_seconds` later once
+  they reach its `after_changes`. One update, and nothing on a site with no suite.
   """
   @spec changed(String.t(), String.t()) :: :ok
-  def changed(subject, site_id), do: asked(subject, site_id, :changed, %{})
+  def changed(subject, site_id),
+    do:
+      EvalSuite
+      |> Ash.Query.filter(subject == ^subject)
+      |> asked(site_id, :changed, %{})
 
   @doc """
   Asks a run of the suite of `subject` on `site_id` for `why` (`hand`, `settings`, `night`, or a
@@ -168,13 +173,14 @@ defmodule MishkaAutomation.Evals do
   """
   @spec ask(String.t(), String.t(), String.t(), map() | nil) :: :ok
   def ask(subject, site_id, why, for \\ nil),
-    do: asked(subject, site_id, :asked, %{why: why, for: for})
-
-  defp asked(subject, site_id, action, input) do
-    %Ash.BulkResult{records: records} =
+    do:
       EvalSuite
       |> Ash.Query.filter(subject == ^subject and kind == :part)
-      |> Ash.bulk_update(action, input,
+      |> asked(site_id, :asked, %{why: why, for: for})
+
+  defp asked(query, site_id, action, input) do
+    %Ash.BulkResult{records: records} =
+      Ash.bulk_update(query, action, input,
         tenant: site_id,
         authorize?: false,
         strategy: :atomic,
@@ -201,15 +207,43 @@ defmodule MishkaAutomation.Evals do
   end
 
   @doc """
-  Asks a run of every suite of every site: `:night` asks the suites that run on every change and
-  each night; `:settings` asks those that run by themselves and whose last run read with other
-  settings than the ones in force (the subject's `settings_key/0`). One update, for `:settings` one
-  a subject that has a key; their job's scheduler starts them.
+  Asks the run of the suite `suite_id` whose turn it is in `full` (`MishkaAutomation.EvalFullRun`) and
+  queues it at once. It keeps the reason of a run asked before, reads as the person who started the
+  full run when it reads as nobody yet, and names the full run on the run it makes. One update.
   """
-  @spec ask_all(:night | :settings) :: :ok
-  def ask_all(:night), do: EvalSuite |> Ash.Query.filter(runs_on == :always) |> ask_each("night")
+  @spec ask_suite(String.t(), struct()) :: :ok
+  def ask_suite(suite_id, full) do
+    %Ash.BulkResult{records: records} =
+      EvalSuite
+      |> Ash.Query.filter(id == ^suite_id)
+      |> Ash.bulk_update(
+        :asked,
+        %{why: full.why, full_run_id: full.id, by_id: full.by_id},
+        tenant: full.site_id,
+        authorize?: false,
+        strategy: :atomic,
+        notify?: true,
+        return_records?: true,
+        return_errors?: true
+      )
 
-  def ask_all(:settings) do
+    for suite <- records || [] do
+      AshOban.run_trigger(suite, :run,
+        tenant: suite.site_id,
+        replace: [scheduled: [:scheduled_at]]
+      )
+    end
+
+    :ok
+  end
+
+  @doc """
+  Asks a run of every suite of every site that runs by itself and whose last run read with other
+  settings than the ones in force (the subject's `settings_key/0`). One update a subject that has
+  a key; their job's scheduler starts them.
+  """
+  @spec ask_settings() :: :ok
+  def ask_settings do
     for module <- Plugins.all(:eval_subjects),
         key = settings_key(module),
         subject = Plugins.key(module) do

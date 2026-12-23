@@ -896,18 +896,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def run_form_id(assigns), do: "run-form-#{assigns.form_round}"
 
   @doc false
-  def evals(%{loaded?: true, counts: counts}) do
-    case Enum.sum(Map.values(counts)) do
-      0 -> nil
-      active -> MishkaAutomationWeb.Workflow.Sample.evals(active)
-    end
-  end
-
-  def evals(_choices), do: nil
-
-  @doc false
-  # TODO: open the eval suites page once it exists (the failing workflows until then)
-  def evals_path, do: Routes.workflows_path() <> "?state=failing"
+  def some_workflow?(%{loaded?: true, counts: counts}), do: Enum.sum(Map.values(counts)) > 0
+  def some_workflow?(_choices), do: false
 
   @doc """
   Whether the page shows its first step, "Create your first workflow": what it offers is read, no

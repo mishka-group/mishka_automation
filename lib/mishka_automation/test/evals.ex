@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Test.Evals do
   @moduledoc """
   Eval suites in a test (#328), of Automation or of an extension that adds a part of its own
   (`MishkaAutomation.Evals`, `docs/evals-plugins.md`): a suite of any subject (`suite!/3`), its
-  examples (`example!/3`), a run asked and run at once through the real job (`run!/2`), and what
-  it gave (`results/1`, `assert_example/3`).
+  examples (`example!/3`), a run asked and run at once through the real job (`run!/2`), what
+  it gave (`results/1`, `assert_example/3`), and a run of every suite of a site (`full_run!/2`).
 
       use MishkaAutomation.Test.Case, async: false
 
@@ -39,7 +39,17 @@ defmodule MishkaAutomation.Test.Evals do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalCase, EvalResult, EvalRun, Evals, EvalSuite, Plugins}
+  alias MishkaAutomation.{
+    EvalCase,
+    EvalFullRun,
+    EvalResult,
+    EvalRun,
+    Evals,
+    EvalSuite,
+    Plugins,
+    Scope
+  }
+
   alias MishkaAutomation.Evals.{Example, Gates, Kept, Verdict}
 
   @doc """
@@ -105,6 +115,34 @@ defmodule MishkaAutomation.Test.Evals do
     :ok = Evals.ask(suite.subject, suite.site_id, Keyword.get(opts, :why, "hand"), opts[:for])
     drain!()
     last_run(suite)
+  end
+
+  @doc """
+  Runs every suite of `site` as `actor` ("Run every suite", `MishkaAutomation.EvalFullRun`) through
+  the real jobs, one suite after the other, to its end. Answers it with its sums loaded.
+  """
+  @spec full_run!(map(), map()) :: EvalFullRun.t()
+  def full_run!(site, actor) do
+    {:ok, full} = Scope.create(EvalFullRun, :start, %{}, actor, site.id)
+    ended!(full, length(full.suite_ids) + 1)
+  end
+
+  defp ended!(full, turns) do
+    Oban.drain_queue(queue: :automation, with_safety: false)
+    drain!()
+
+    case summed(full) do
+      %{state: :running} when turns > 0 -> ended!(full, turns - 1)
+      ended -> ended
+    end
+  end
+
+  defp summed(full) do
+    Ash.get!(EvalFullRun, full.id,
+      tenant: full.site_id,
+      authorize?: false,
+      load: [:ran, :cases, :passing, :no_result, :worse, :cost, :ms]
+    )
   end
 
   @doc "Runs every eval job that waits, its scheduled ones too."

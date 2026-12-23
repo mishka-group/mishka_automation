@@ -776,7 +776,8 @@ It runs when a person presses Run, after a memory gained a set number of notes (
 "Knowledge search ran after 12 notes were added"), before a new space goes live, when a chunker
 or search setting changes, and each night. Cases come from a person, from a source's plugin
 (`"knowledge:eval:cases"`, so the documentation extension ships questions for its own pages) and
-later from use. The Knowledge page's "Evals: n of m pass" button reads the last run.
+later from use. The suite is a row of the Evals page, and the Knowledge page's "Evals: n of m pass"
+button reads the last run and opens it.
 
 Only the rule grader is built here. The judge and verifier graders, the model table and the other
 suites belong to Stage 9 (#25); this stage builds the suite, case, run and result rows in the
@@ -808,10 +809,15 @@ MishkaAutomation.Evals, debounce_seconds: 30`); asks while one waits fold into i
 now (`hand`), `after_changes` new notes (`changes`, `Index.told/2` counts them), a new space
 waiting to go live (`Embedding.swap/1` asks and waits, `space`), a model that just went live
 (`model`), a change of the chunker, sizes or arms (`settings`, checked at boot), and each night at
-02:17 (`night`). A run works in slices and goes on after a restart where it was; a person stops it
-on the page. The span is `[:mishka_cms, :automation_knowledge, :eval]`. The suite page is
-`/automation/evals/knowledge` (Cases, Runs and Settings, `Hooks.EvalSuitePage`); the Knowledge
-page's button is one read. `MishkaAutomation.Test.KnowledgeEval` gives an outside developer
+the hour the site keeps on the Evals page (`night`, 02:00 unless changed), one suite after the
+other. A run works in slices and goes on after a restart where it was; a person stops it
+on the page. The span is `[:mishka_cms, :automation_knowledge, :eval]`.
+
+The suite lives on Evals, under Autonomy levels (#253, #329): the list is `/automation/evals`, its
+own page `/automation/evals/knowledge` (Cases, Runs and Settings, `Hooks.EvalSuitePage`). Evals has
+a permission of its own and shows Knowledge's row and numbers only to a person who may read
+Knowledge; who reads Knowledge opens the suite from the button without Evals' permission. The
+Knowledge page keeps that button and nothing else: one read of the last run. `MishkaAutomation.Test.KnowledgeEval` gives an outside developer
 `suite!/3`, `case!/3`, `run!/2`, `drain!/0`, `results/1` and `assert_case/3`. The dev seed keeps
 its cases over its notes (`Dev.EvalSamples`), and `dev_samples_test.exs` holds the place each of
 them came at before the suite moved.

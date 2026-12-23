@@ -2,27 +2,32 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
+defmodule MishkaAutomation.Evals.Page.SettingsForm do
   @moduledoc """
-  The Settings tab of Knowledge's eval suite (#242, design board Suite): its name, what it
+  The Settings tab of an eval suite's page (#242, #329, design board Suite): its name, what it
   proves, its bar (the share of cases that must pass), what a failure stops, when it runs by
-  itself, after how many new notes, and whether it reads as the person saving. Saved through
+  itself, after how many changes of what it tests, and whether it reads as the person saving. What a
+  failure can stop and what its changes are called come from its subject
+  (`MishkaAutomation.Evals.Subject`, `stops` and `changes`): a subject that counts no change has no
+  field for it, and a suite a person made only warns. A workflow's suite has its workflow's name,
+  so it asks for none. Saved through
   `MishkaAutomation.EvalSuite :configure` (`:master_configure` for a master), as the person on the
   page.
 
-  The page opens it with the suite's `suite_id`, `site_id` and settings in its `defaults`; the
+  The page opens it with the suite's `suite_id`, `site_id`, `subject`, `kind` and settings in its `defaults`; the
   answer is the suite, its `kept`.
   """
 
-  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource, AshLua.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.Page.EvalSettingsForm
+  alias MishkaAutomation.Evals.Page.SettingsForm
+  alias MishkaAutomation.Plugins
 
   mishka_gervaz do
     form do
       identity do
-        name :knowledge_eval_settings
+        name :eval_settings
       end
 
       source do
@@ -48,6 +53,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
         field :name, :text do
           required true
           max_length 80
+          visible &SettingsForm.names?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Name") end
@@ -63,7 +69,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
         end
 
         field :bar, :select do
-          options &EvalSettingsForm.bar_options/0
+          options &SettingsForm.bar_options/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "It passes when") end
@@ -71,7 +77,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
         end
 
         field :stops, :select do
-          options &EvalSettingsForm.stops_options/0
+          options &SettingsForm.stops_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "A failure stops") end
@@ -79,7 +85,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
         end
 
         field :runs_on, :select do
-          options &EvalSettingsForm.runs_options/0
+          options &SettingsForm.runs_options/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "It runs") end
@@ -87,8 +93,11 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
         end
 
         field :after_changes, :number do
+          visible &SettingsForm.counts?/1
+
           ui do
-            label fn -> dgettext("mishka_gervaz", "Run again after this many new notes") end
+            label fn -> dgettext("mishka_gervaz", "Run again after this many changes") end
+            description &SettingsForm.changes_text/1
           end
         end
 
@@ -115,6 +124,10 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
     end
   end
 
+  lua do
+    name "eval_settings_form"
+  end
+
   actions do
     defaults [:read]
 
@@ -131,7 +144,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
         :read_as_me
       ]
 
-      manual EvalSettingsForm.Save
+      manual SettingsForm.Save
     end
   end
 
@@ -150,8 +163,8 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
 
     attribute :stops, :atom,
       public?: true,
-      default: :space,
-      constraints: [one_of: [:nothing, :space]]
+      default: :nothing,
+      constraints: [one_of: [:nothing, :space, :publish, :level, :prompt, :everything]]
 
     attribute :runs_on, :atom,
       public?: true,
@@ -179,13 +192,50 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
         do: {dgettext("mishka_gervaz", "{$bar}% of its cases pass", bar: bar), to_string(bar)}
       )
 
-  @doc "What a failure of Knowledge's suite may stop."
-  @spec stops_options() :: [{String.t(), String.t()}]
-  def stops_options,
-    do: [
-      {dgettext("mishka_gervaz", "A new model going live"), "space"},
-      {dgettext("mishka_gervaz", "Nothing, it warns"), "nothing"}
-    ]
+  @doc "What a failure of the suite may stop: what its subject says, and nothing."
+  @spec stops_options(map()) :: [{String.t(), String.t()}]
+  def stops_options(state) do
+    stops = if(given(state, :kind) == :made, do: [], else: values(state, :stops, []))
+
+    for stop <- stops ++ [:nothing],
+        do: {MishkaAutomationWeb.Evals.Words.stops(stop), to_string(stop)}
+  end
+
+  @doc "Whether the suite has a name of its own to change: a workflow's has its workflow's."
+  @spec names?(map()) :: boolean()
+  def names?(state), do: given(state, :kind) != :workflow
+
+  @doc "Whether the suite's subject counts changes, so it can run again after some."
+  @spec counts?(map()) :: boolean()
+  def counts?(state), do: is_binary(values(state, :changes, nil))
+
+  @doc "What counts as a change, in the subject's words."
+  @spec changes_text(map()) :: String.t() | nil
+  def changes_text(state) do
+    case info(state) do
+      %{changes: changes} when is_binary(changes) ->
+        dgettext("mishka_gervaz", "It counts {$changes}.", changes: changes)
+
+      _none ->
+        nil
+    end
+  end
+
+  defp given(state, key), do: Map.get(state.defaults || %{}, key)
+
+  defp values(state, key, none) do
+    case Plugins.fetch(:eval_subjects, given(state, :subject) || "") do
+      {:ok, module} -> Map.get(Plugins.values(module), key)
+      :error -> none
+    end
+  end
+
+  defp info(state) do
+    case Plugins.fetch(:eval_subjects, given(state, :subject) || "") do
+      {:ok, module} -> module.info()
+      :error -> %{}
+    end
+  end
 
   @doc "When a suite runs by itself."
   @spec runs_options() :: [{String.t(), String.t()}]
@@ -193,13 +243,13 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
     do: [
       {dgettext("mishka_gervaz", "On every change and each night"), "always"},
       {dgettext("mishka_gervaz", "On every change"), "change"},
-      {dgettext("mishka_gervaz", "Only by hand, and before a new model goes live"), "hand"}
+      {dgettext("mishka_gervaz", "Only by hand, and when a change waits for it"), "hand"}
     ]
 end
 
-defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm.Save do
+defmodule MishkaAutomation.Evals.Page.SettingsForm.Save do
   @moduledoc """
-  Saves `MishkaAutomation.Knowledge.Page.EvalSettingsForm` through
+  Saves `MishkaAutomation.Evals.Page.SettingsForm` through
   `MishkaAutomation.EvalSuite :configure` (`:master_configure` for a master), as the person on
   the page.
   """

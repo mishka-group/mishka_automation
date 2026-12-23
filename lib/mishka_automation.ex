@@ -119,6 +119,10 @@ defmodule MishkaAutomation do
       define :ask_eval_run, action: :ask
     end
 
+    resource MishkaAutomation.EvalFullRun do
+      define :newest_full_run, action: :newest
+    end
+
     resource MishkaAutomation.EvalCase do
       define :eval_cases, action: :of_suite, args: [:suite_id]
       define :add_eval_case, action: :add
@@ -534,8 +538,11 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Knowledge.Page.NoteMoveForm
     resource MishkaAutomation.Knowledge.Page.CaptureForm
     resource MishkaAutomation.Knowledge.Page.CapturePlaceForm
-    resource MishkaAutomation.Knowledge.Page.EvalCaseForm
-    resource MishkaAutomation.Knowledge.Page.EvalSettingsForm
+    resource MishkaAutomation.Knowledge.Eval.CaseForm
+    resource MishkaAutomation.Evals.Page.SettingsForm
+    resource MishkaAutomation.Evals.Page.SuiteForm
+    resource MishkaAutomation.Evals.Page.WhenForm
+    resource MishkaAutomation.Evals.Page.Search
     resource MishkaAutomation.Knowledge.Page.EmbeddingForm
     resource MishkaAutomation.Knowledge.Page.RerankerForm
     resource MishkaAutomation.Knowledge.Page.VoiceForm

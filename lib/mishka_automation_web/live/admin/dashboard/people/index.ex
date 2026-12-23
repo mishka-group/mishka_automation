@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   (`MishkaAutomation.Topics.spend/1`, `budgets/1`). Each change says whose row it moves
   (`MishkaAutomationWeb.People.Heard`), and only those rows are read again
   (`MishkaGervaz.Table.Web.Live.touch/3`), a burst together, off the page's process and at most once every
-  two seconds (`MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers`), so "active now", the
+  two seconds (`MishkaAutomationWeb.Live.Refresh`), so "active now", the
   runs started and when a person was last seen move as their runs do. The projects, the scale of
   the run bars and the reader's right to give a role are read again only by a change of them. A waiting card's time left
   counts down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`).
@@ -58,7 +58,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
+  alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.People.{Heard, Page, Parts, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Table.Web.Live, as: Table
@@ -77,11 +78,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       |> assign(page_title: gettext("People"), context: %{actor: socket.assigns.current_user})
       |> assign(params: %{}, q: nil, project: nil, kind: "all", url_state: nil)
       |> assign(top: nil, numbers: nil, projects: [{gettext("All projects"), "all"}], max_runs: 1)
-      |> assign(manager?: false, failed?: false, form_round: 0, heard: Heard.none())
+      |> assign(manager?: false, failed?: false, form_round: 0)
+      |> assign(heard: Heard.none(), none_heard: Heard.none())
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> LivePage.follow(&Refresh.topics/1)
+      |> LivePage.follow(&Follows.topics/1)
       |> share_tiles()
 
     {:ok, new_socket}
@@ -244,7 +246,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
     do: {:noreply, socket |> gather(message) |> LivePage.heard_row(message, %{}, &refresh/1)}
 
-  def handle_info(:people_refresh, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
+  def handle_info(:refresh_due, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
 
   def handle_info({:people_tiles_compute, site_id}, socket) do
     new_socket = MishkaGervaz.Messages.start_async(socket, :tiles, fn -> Tiles.run(site_id) end)

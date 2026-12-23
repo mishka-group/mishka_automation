@@ -33,8 +33,7 @@ four new permission names are made the next time Automation is provisioned.
 
 ## For the next stages
 
-- #329: a list of suites reads `Evals.parts/2` and the subjects' `suite/0`; the page's gate is still
-  Knowledge's own permission until the Evals area exists.
+- #329 is built: [2026-12-23-evals-page.md](2026-12-23-evals-page.md).
 - #330: a workflow's subject answers `{:no_result, …}` or `{:stop, …}` for what could not run; its
   key is `EvalSuite.subject`, and `kind` tells a part's suite from a workflow's.
 - #332: `Evals.ask/4` takes what to try (`asked_for`) and a gate reads it; `must` is kept on each

@@ -1,0 +1,198 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Evals.Overview do
+  @moduledoc """
+  What the Evals page reads besides its table (#329), as the person on the page, so a part they may
+  not read gives none of its numbers. A master on All sites reads every site's.
+
+    * `numbers/1`, the tiles, the counts of the table's views, "Latest run" and "Got worse since the
+      last change": five reads, whatever the site holds.
+    * `full/1`, the newest full run of the site: one read, none on All sites, where a full run is
+      each site's own.
+    * `full_run/2`, the suites of one full run, when its drawer opens.
+
+  A share is counted from the newest finished run of each suite, over the examples that gave a
+  result, and leaves out a suite that cannot be checked now (`MishkaAutomation.EvalSuite`,
+  `unready`): what no model answers today is not "passing on the models in use".
+  """
+
+  require Ash.Query
+
+  alias MishkaAutomation.{EvalCase, EvalFullRun, EvalResult, EvalRun, EvalSuite}
+  alias MishkaAutomation.Resources.Preparations.EvalSuiteList
+
+  @worse 20
+  @suite [:id, :site_id, :subject, :part, :kind, :name, :stops, :workflow_id]
+  @run [:id, :site_id, :suite_id, :state, :why, :cases, :done, :passing, :no_result, :worse, :bar] ++
+         [:passed, :finished_at, :ms]
+
+  @typedoc "What `numbers/1` answers."
+  @type numbers :: %{
+          views: %{atom() => non_neg_integer()},
+          cases: %{atom() => non_neg_integer()},
+          runs: [EvalRun.t()],
+          latest: EvalRun.t() | nil,
+          passing: non_neg_integer(),
+          counted: non_neg_integer(),
+          worse: non_neg_integer(),
+          worse_suites: non_neg_integer(),
+          broke: [map()]
+        }
+
+  @doc "The numbers of the page for `user`."
+  @spec numbers(map()) :: numbers()
+  def numbers(user) do
+    opts = reader(user)
+    runs = newest(EvalRun, opts)
+    checked = checked(runs)
+    worse = Enum.filter(checked, &(&1.worse > 0))
+
+    %{
+      views: opts |> views() |> Map.put(:failing, Enum.count(runs, & &1.under_bar)),
+      cases: cases(opts),
+      runs: runs,
+      latest: latest(opts),
+      passing: passing(checked),
+      counted: counted(checked),
+      worse: Enum.sum_by(worse, & &1.worse),
+      worse_suites: length(worse),
+      broke: broke(worse, opts)
+    }
+  end
+
+  @doc """
+  How many cases pass of those checked, over the newest run of each suite `user` may read: every
+  suite for `:parts`, the workflows' alone for `:workflows` (`MishkaAutomationWeb.Evals.Pill`).
+  """
+  @spec sums(map(), :parts | :workflows) :: %{
+          passing: non_neg_integer(),
+          counted: non_neg_integer()
+        }
+  def sums(user, view) do
+    checked = view |> of_view() |> newest(reader(user)) |> checked()
+    %{passing: passing(checked), counted: counted(checked)}
+  end
+
+  defp of_view(:workflows), do: Ash.Query.filter(EvalRun, suite.kind == :workflow)
+  defp of_view(_every), do: Ash.Query.new(EvalRun)
+
+  defp checked(runs), do: Enum.filter(runs, &is_nil(&1.suite.unready))
+  defp passing(runs), do: Enum.sum_by(runs, & &1.passing)
+  defp counted(runs), do: Enum.sum_by(runs, &(&1.cases - &1.no_result))
+
+  @doc "The options a read of the page takes for `user`: their site, or every one of a master's."
+  @spec reader(map()) :: keyword()
+  def reader(%{site_id: site_id} = user), do: [actor: user, tenant: site_id]
+
+  defp views(opts) do
+    counts =
+      for view <- [:parts, :plugins, :workflows],
+          do: {view, :count, query: EvalSuiteList.kept(Ash.Query.new(EvalSuite), view)}
+
+    EvalSuite
+    |> Ash.Query.for_read(:overview, %{}, opts)
+    |> Ash.Query.unset([:load, :sort])
+    |> Ash.aggregate!(counts, opts)
+  end
+
+  defp cases(opts) do
+    counts =
+      for {key, query} <- [
+            all: Ash.Query.new(EvalCase),
+            hand: Ash.Query.filter(EvalCase, origin == :hand),
+            plugin: Ash.Query.filter(EvalCase, origin == :plugin),
+            run: Ash.Query.filter(EvalCase, origin == :run),
+            held: Ash.Query.filter(EvalCase, held)
+          ],
+          do: {key, :count, query: query}
+
+    EvalCase
+    |> Ash.Query.for_read(:everywhere, %{}, opts)
+    |> Ash.aggregate!(counts, opts)
+  end
+
+  # The newest finished run of each suite, the newest first, with its suite.
+  defp newest(query, opts) do
+    query
+    |> Ash.Query.for_read(:everywhere, %{}, opts)
+    |> Ash.Query.filter(state == :done)
+    |> Ash.Query.distinct(:suite_id)
+    |> Ash.Query.distinct_sort(finished_at: :desc)
+    |> Ash.Query.sort(finished_at: :desc)
+    |> Ash.Query.select(@run)
+    |> Ash.Query.load([:under_bar, suite: suite()])
+    |> Ash.read!(opts)
+    |> Enum.filter(& &1.suite)
+  end
+
+  # The newest run that ended, however it did.
+  defp latest(opts) do
+    EvalRun
+    |> Ash.Query.for_read(:everywhere, %{}, opts)
+    |> Ash.Query.filter(state != :running and not is_nil(finished_at))
+    |> Ash.Query.sort(finished_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.Query.select(@run)
+    |> Ash.Query.load(suite: suite())
+    |> Ash.read_one!(opts)
+    |> with_suite()
+  end
+
+  defp with_suite(%{suite: %{}} = run), do: run
+  defp with_suite(_none), do: nil
+
+  defp suite do
+    EvalSuite
+    |> Ash.Query.select(@suite)
+    |> Ash.Query.load([:shown_name, :unready])
+  end
+
+  # The examples that passed in the run before and do not in the newest one.
+  defp broke([], _opts), do: []
+
+  defp broke(runs, opts) do
+    by_id = Map.new(runs, &{&1.id, &1})
+
+    EvalResult
+    |> Ash.Query.for_read(:everywhere, %{}, opts)
+    |> Ash.Query.filter(run_id in ^Map.keys(by_id) and change == :broke)
+    |> Ash.Query.sort(inserted_at: :desc, name: :asc)
+    |> Ash.Query.select([:id, :run_id, :case_id, :name, :state, :change, :passed, :verdicts])
+    |> Ash.Query.limit(@worse)
+    |> Ash.Query.load(case: Ash.Query.select(EvalCase, [:id, :expect, :origin]))
+    |> Ash.read!(opts)
+    |> Enum.map(
+      &%{result: &1, run: by_id[&1.run_id], suite: by_id[&1.run_id].suite, kase: &1.case}
+    )
+  end
+
+  @doc "The newest full run of the person's site, running or over; nil on All sites and without Evals."
+  @spec full(map()) :: EvalFullRun.t() | nil
+  def full(%{site_id: nil}), do: nil
+
+  def full(user) do
+    opts = reader(user)
+
+    case Ash.can?({EvalFullRun, :newest}, user, tenant: user.site_id) do
+      true -> EvalFullRun |> Ash.Query.for_read(:newest, %{}, opts) |> Ash.read_one!(opts)
+      false -> nil
+    end
+  end
+
+  @doc "The runs of the full run `id` the person may read, in the order they ended, with their suites."
+  @spec full_run(map(), String.t()) :: [EvalRun.t()]
+  def full_run(user, id) do
+    opts = reader(user)
+
+    EvalRun
+    |> Ash.Query.for_read(:everywhere, %{}, opts)
+    |> Ash.Query.filter(full_run_id == ^id)
+    |> Ash.Query.sort(finished_at: :asc)
+    |> Ash.Query.select([:model | @run])
+    |> Ash.Query.load(suite: suite())
+    |> Ash.read!(opts)
+    |> Enum.filter(& &1.suite)
+  end
+end

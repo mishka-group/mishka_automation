@@ -35,8 +35,10 @@ defmodule MishkaAutomation.Evals.Shipped do
   @spec dropped_event() :: [atom()]
   def dropped_event, do: @dropped
 
-  @doc "Keeps the examples of every source of `suite` in step."
+  @doc "Keeps the examples of every source of `suite` in step; one a person made keeps its own alone."
   @spec in_step(struct()) :: :ok
+  def in_step(%{kind: :made}), do: :ok
+
   def in_step(suite) do
     case Evals.parts(:eval_sources, suite.subject) do
       [] -> :ok

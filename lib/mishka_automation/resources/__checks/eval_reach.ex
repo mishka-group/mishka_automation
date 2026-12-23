@@ -6,20 +6,20 @@ defmodule MishkaAutomation.Resources.Checks.EvalReach do
   @moduledoc """
   Which eval suites a person reaches, with their examples, runs and results (#328), as a filter.
 
-  Two permissions meet here. `…:automation:evals` reads every suite and how its runs went. What an
-  example asks and what it got belong to the part the suite is of: they are read only with that
-  part's own permission, the `readers` its subject names (`MishkaAutomation.Evals.Subject`), or
-  with the permission of Evals when it names none. And a person who reads a part reads its suite
-  with no permission of Evals. So a reader of Evals without Knowledge reads that its suite passed
-  37 of 40, and no question of it.
+  A suite is read with the permission of the part it belongs to: the `readers` its subject names
+  (`MishkaAutomation.Evals.Subject`), or the permission of Evals when it names none. The same holds
+  for its examples, its runs and their results, so a person who may not read a part sees no number
+  of it: a reader of Evals without Knowledge finds no row "Knowledge search", nor how it did.
+  `…:automation:evals` is what opens the Evals page.
 
-  | | A suite, a run | An example, a result |
-  |---|---|---|
-  | read | `evals`, or the part's readers | the part's readers |
-  | write | the part's managers, or `evals:write` with the part's readers | the same |
+  | | A suite, an example, a run, a result |
+  |---|---|
+  | read | the part's readers |
+  | write | the part's managers, or `evals:write` with the part's readers |
 
-  A suite whose subject is not installed shows its runs to a reader of Evals, its examples to
-  nobody.
+  A suite whose subject is not installed is listed to a reader of Evals, with its runs, and its
+  examples to nobody. A workflow's suite also needs the workflow itself
+  (`MishkaAutomation.Resources.Checks.ProjectRole`), which each resource's policies ask beside this.
 
       authorize_if {EvalReach, of: :result}
       authorize_if {EvalReach, of: :case, write: true}
@@ -42,16 +42,21 @@ defmodule MishkaAutomation.Resources.Checks.EvalReach do
 
   @impl true
   def filter(actor, _authorizer, opts) do
-    case opts[:of] in [:suite, :run] and opts[:write] != true and evals?(actor) do
-      true -> expr(true)
-      false -> of(opts[:of], subjects(actor, opts[:write] == true))
-    end
+    write? = opts[:write] == true
+    gone? = !write? and opts[:of] in [:suite, :run] and evals?(actor)
+    of(opts[:of], subjects(actor, write?), gone? && installed())
   end
 
-  defp of(_of, []), do: expr(false)
-  defp of(:suite, keys), do: expr(subject in ^keys)
-  defp of(of, keys) when of in [:case, :run], do: expr(suite.subject in ^keys)
-  defp of(:result, keys), do: expr(run.suite.subject in ^keys)
+  defp of(_of, [], false), do: expr(false)
+  defp of(:suite, keys, false), do: expr(subject in ^keys)
+  defp of(:suite, keys, installed), do: expr(subject in ^keys or subject not in ^installed)
+  defp of(:result, keys, _none), do: expr(run.suite.subject in ^keys)
+  defp of(_of, keys, false), do: expr(suite.subject in ^keys)
+
+  defp of(:run, keys, installed),
+    do: expr(suite.subject in ^keys or suite.subject not in ^installed)
+
+  defp installed, do: Enum.map(Plugins.all(:eval_subjects), &Plugins.key/1)
 
   @doc """
   The keys of the subjects whose examples and results `actor` reads or, with `write?`, whose

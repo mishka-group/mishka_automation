@@ -107,10 +107,26 @@ defmodule OutsideShop.Evals.Search do
   not asked again, and the page says how many kept their result and from when.
 - `tries:` runs each example more than once. It passes when every try passes, and is unsteady when
   only some do.
-- `readers:` and `managers:` name the permissions of your part. What an example asks and what it got
-  is read only by a person who holds one of `readers`, whoever else reads the suite's counts.
+- `readers:` and `managers:` name the permissions of your part. Only a person who holds one of
+  `readers` sees its suite at all, its row and its numbers on the Evals page included.
 - An outcome is kept with its secrets hidden and at most 32 kB of it, for as long as the site keeps
   eval results. Keep ids and titles in it rather than a person's text.
+
+### Its row on the Evals page
+
+The page (`/automation/evals`, #329) names no part. An installed subject has its row from the first
+time the page is opened, with no example yet, and a suite of your own needs no line there:
+
+- `part:` is the row's chip, one of `MishkaAutomation.EvalSuite.parts/0`; `suite/0` gives its name
+  and what it proves in one sentence.
+- `case_form:` is a gervaz form that writes one example. With it the suite has "Add a case", its
+  examples can be edited, and "New suite" offers your subject; without it the examples come from
+  your source and "Add a case" is pale with that reason.
+- `unready/1` is handed the ids of the sites on the page and answers a map of those where nothing
+  can be checked now to the reason, in a few words ("no model"). Their rows read "Not checked" with
+  it, they are left out of the share that passes, and "Run every suite" passes them by.
+- `step_types/0` gives a suite to each workflow that holds one of those steps, as
+  `workflow.steps` does, instead of one for the site.
 
 ## A gate
 

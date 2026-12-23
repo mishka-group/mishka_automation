@@ -171,35 +171,24 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
                Ash.get!(EvalSuite, suite.id, tenant: ctx.site.id, authorize?: false)
     end
 
-    test "a suite that runs only by hand is not asked by notes or the night", ctx do
+    test "a suite that runs only by hand is not asked by notes", ctx do
       suite = suite!(ctx.site, ctx.admin, after_changes: 1, runs_on: :hand)
       note!(ctx.memory, title: "One", text: "The first note.", actor: ctx.admin)
       index!(ctx.site)
-      Evals.ask_all(:night)
 
       assert %{asked_at: nil} =
                Ash.get!(EvalSuite, suite.id, tenant: ctx.site.id, authorize?: false)
     end
 
-    test "the night asks the suites of every site that run each night, the settings those read with others",
-         ctx do
+    test "a node that starts asks the suites read with other settings, and no other", ctx do
       suite = suite!(ctx.site, ctx.admin)
-      other = create_site!()
-      {:ok, elsewhere} = Eval.suite(other.id)
-      by_hand = create_site!()
-      suite!(by_hand, ctx.admin, runs_on: :hand)
       row = &Ash.get!(EvalSuite, &1.id, tenant: &1.site_id, authorize?: false)
 
-      Evals.ask_all(:night)
-      assert %{asked_why: "night"} = row.(suite)
-      assert %{asked_why: "night"} = row.(elsewhere)
-
-      suite |> row.() |> Evals.queue()
-      drain!()
+      run!(suite)
       assert %{asked_at: nil, settings_key: key} = row.(suite)
       assert key == Eval.settings_key()
 
-      Evals.ask_all(:settings)
+      Evals.ask_settings()
       assert %{asked_at: nil} = row.(suite)
 
       suite
@@ -207,9 +196,8 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
       |> Ash.Changeset.for_update(:begun, %{settings_key: "old"}, authorize?: false)
       |> Ash.update!()
 
-      Evals.ask_all(:settings)
+      Evals.ask_settings()
       assert %{asked_why: "settings"} = row.(suite)
-      assert %{asked_why: "night"} = row.(elsewhere)
     end
 
     test "Run it now asks a run as the person, who becomes its reader", ctx do

@@ -678,8 +678,8 @@ defmodule MishkaAutomationWeb.Control.Map do
           {gettext("Passing"), to_string(sample.evals.passing)}
         ],
         sample?: true,
-        href: Routes.settings_path(),
-        opens: gettext("the settings")
+        href: Routes.evals_path(),
+        opens: gettext("Evals")
       },
       %Box{
         id: "people",
