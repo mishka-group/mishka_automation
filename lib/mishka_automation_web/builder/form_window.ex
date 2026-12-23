@@ -809,7 +809,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           </p>
           <div :for={wait <- @waits} class={@refused && "mt-1.5"} data-testid="publish-wait">
             <p class="m-0">
-              <span class="font-bold">{wait.message}.</span>
+              <span class="font-bold">{String.trim_trailing(wait.message, ".")}.</span>
               {wait[:detail]}
             </p>
             <button

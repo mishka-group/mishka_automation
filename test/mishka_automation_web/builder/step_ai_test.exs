@@ -790,6 +790,14 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     row = "[data-testid=ai-pick-row][data-name='#{slug}']"
     assert text(view, row) =~ "Kept for other workflows"
     assert has_element?(view, row <> "[disabled]")
+
+    # The publish dialog says it in whole sentences.
+    using = Map.put(@settings["ai.generate"], "skills", [slug])
+    view = open(ctx.conns.admin, workflow!(ctx, "ai.generate", using))
+    render_hook(view, "stage_publish", %{})
+    waits = text(view, "[data-testid=publish-waits]")
+    assert waits =~ ~s("Shop voice" is kept for other workflows.)
+    refute waits =~ ".."
   end
 
   describe "Add notes and lessons, and Write memory" do
