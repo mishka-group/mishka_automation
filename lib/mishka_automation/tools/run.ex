@@ -232,7 +232,8 @@ defmodule MishkaAutomation.Tools.Run do
         actor: opts[:actor],
         site_id: opts[:tenant],
         subject_id: args["id"],
-        source: @source
+        source: @source,
+        context: opts[:context]
       ],
       fn shared ->
         tool.resource

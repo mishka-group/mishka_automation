@@ -56,11 +56,11 @@ defmodule MishkaAutomationWeb.Control.Page do
   require Ash.Query
 
   alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, People, ProjectMember, Run}
-  alias MishkaAutomation.Alert.Watch
+  alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.{Receipt, RunEvent, Scope, StepRun, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
-  alias MishkaAutomation.{RunEvent, Scope, StepRun, Wait, Workflow}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Design
@@ -703,7 +703,8 @@ defmodule MishkaAutomationWeb.Control.Page do
   The alerts on the log `user` reads at `now`, by name, at most 20: each `%{alert:, count:,
   hot?:}`, `count` the lines it matches in its window now (`MishkaAutomation.Alert.Watch`) and
   `hot?` whether that is over its line. Their read (with who made them, and on All sites their
-  sites) and one aggregate of every count; none when there is no alert.
+  sites) and one aggregate of every count, and one more of the receipts' when an alert counts those
+  (`MishkaAutomation.Alert.OnReceipts`), as `user` may read them; none when there is no alert.
   """
   @spec alerts(map(), DateTime.t()) :: [map()]
   def alerts(user, now \\ DateTime.utc_now()) do
@@ -726,25 +727,39 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   defp with_counts(alerts, user, now) do
     numbered = Enum.with_index(alerts)
-    longest = alerts |> Enum.map(& &1.within) |> Enum.max()
-    since = DateTime.add(now, -longest * 60, :second)
+    {of_receipts, of_lines} = Enum.split_with(numbered, &OnReceipts.on?(elem(&1, 0)))
 
-    aggregates =
-      for {alert, index} <- numbered,
-          do: {Reads.key(:alert, index), :count, query: Watch.matching(alert, now)}
+    lines = matches(of_lines, &log_query(user, &1), &Watch.matching/2, user, now)
 
-    counts =
-      user
-      |> log_query(%{since: since})
-      |> Ash.Query.unset([:sort])
-      |> Ash.aggregate(aggregates, Reads.reader(user))
-      |> Reads.counted()
+    receipts =
+      matches(of_receipts, &receipt_query(user, &1), &OnReceipts.matching/2, user, now)
+
+    counts = Map.merge(lines, receipts)
 
     for {alert, index} <- numbered do
       count = Map.get(counts, Reads.key(:alert, index)) || 0
       %{alert: alert, count: count, hot?: count > alert.more_than}
     end
   end
+
+  defp matches([], _query, _matching, _user, _now), do: %{}
+
+  defp matches(numbered, query, matching, user, now) do
+    longest = numbered |> Enum.map(&elem(&1, 0).within) |> Enum.max()
+
+    aggregates =
+      for {alert, index} <- numbered,
+          do: {Reads.key(:alert, index), :count, query: matching.(alert, now)}
+
+    %{since: DateTime.add(now, -longest * 60, :second)}
+    |> query.()
+    |> Ash.Query.unset([:sort])
+    |> Ash.aggregate(aggregates, Reads.reader(user))
+    |> Reads.counted()
+  end
+
+  defp receipt_query(user, args),
+    do: Ash.Query.for_read(Receipt, Scope.action(user, :log), args, Reads.reader(user))
 
   ## The log
 

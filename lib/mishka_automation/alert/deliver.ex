@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Alert.Deliver do
     * `"card"`: a decision card on Decisions for the alert's people
       (`MishkaAutomation.Wait :open_alert`), with the alert's words and the same link. It ends
       after the site's card time (`automation.cards.ends_after`) and is reminded as any card;
-      answering it closes it, and nothing else follows;
+      answering it closes it, and nothing else follows. A message with `:cards` (an alert on
+      receipts, `MishkaAutomation.Alert.OnReceipts`) opens each of those instead, with its
+      `:subject`, less one whose `:failure` already has a card open for the alert;
     * any other target: the installer event `"automation:alert:deliver"` (`event/0`), so a plugin
       adds a target (a chat, a pager) with no change here.
 
@@ -56,6 +58,7 @@ defmodule MishkaAutomation.Alert.Deliver do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
   require Logger
 
   alias MishkaAutomation.Decisions.Settings
@@ -154,6 +157,16 @@ defmodule MishkaAutomation.Alert.Deliver do
     :delivered
   end
 
+  defp send_to("card", alert, %{cards: cards}) do
+    open = open_failures(alert)
+    cards = Enum.reject(cards, &told_already?(&1, alert.people, open))
+
+    case Enum.uniq(for card <- cards, do: send_to("card", alert, card)) do
+      [:skipped] -> :skipped
+      _opened_or_open -> :delivered
+    end
+  end
+
   defp send_to("card", alert, message) do
     case open_card(alert, message) do
       {:ok, _card} ->
@@ -179,6 +192,25 @@ defmodule MishkaAutomation.Alert.Deliver do
 
         :skipped
     end
+  end
+
+  # A failure one of whose open cards already asks every one of `people`.
+  defp told_already?(%{failure: failure}, people, open),
+    do: Enum.all?(people, &MapSet.member?(open, {failure, "user:" <> &1}))
+
+  # The failures the alert's open cards are about, with whom each asks, one read.
+  defp open_failures(alert) do
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(
+      purpose == :alert and state == :open and
+        fragment("? ->> 'alert_id' = ?", decision, ^alert.id)
+    )
+    |> Ash.Query.select([:decision])
+    |> Ash.read!(authorize?: false, tenant: alert.site_id)
+    |> Enum.flat_map(fn %{decision: card} ->
+      for person <- card["answered_by"] || [], do: {card["failure"], person}
+    end)
+    |> MapSet.new()
   end
 
   defp severity(%{level: "warn"}), do: :warn
@@ -208,7 +240,7 @@ defmodule MishkaAutomation.Alert.Deliver do
       "kind" => "approval",
       "prompt" => message.body,
       "title" => String.slice(message.title, 0, 160),
-      "subject" => message.body,
+      "subject" => message[:subject] || message.body,
       "body" => message.body,
       "chips" => [gettext("Alert")],
       "next" => [],
@@ -221,6 +253,7 @@ defmodule MishkaAutomation.Alert.Deliver do
       "card_class" => "alert",
       "alert_id" => alert.id,
       "alert_name" => alert.name,
+      "failure" => message[:failure],
       "link" => message.link,
       "answered_by" => people,
       "expires_at" => until

@@ -18,10 +18,15 @@ defmodule MishkaAutomation.Receipts.ToolReceipt do
   The core's receipt never changes what the action answers, so a step or a call that went well
   stays well when the row could not be read back; its receipt says so.
 
+  The receipt keeps which run the change came from (`MishkaAutomation.Receipts.Finished.meta/1`),
+  read from the call's Ash context, for the event it fires and for nobody's eyes.
+
   `summary/2` is what an agent is told of a receipt beside the tool's answer: its id, its status and
   the stage that stopped it, only for a reader the core lets read it.
   """
 
+  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Receipts.Finished
   alias MishkaCmsCore.Agent.{Operation, Receipts}
 
   @ran {__MODULE__, :ran}
@@ -42,8 +47,8 @@ defmodule MishkaAutomation.Receipts.ToolReceipt do
         {run(changeset, opts), nil}
 
       operation ->
-        {outcome, value, receipt} =
-          Receipts.run(operation, changeset, Keyword.put(opts, :source, source))
+        given = Keyword.merge(opts, source: source, meta: meta(opts[:context]))
+        {outcome, value, receipt} = Receipts.run(operation, changeset, given)
 
         {{outcome, value}, id(receipt)}
     end
@@ -62,7 +67,7 @@ defmodule MishkaAutomation.Receipts.ToolReceipt do
   `work` answered as the core does: `:ok`, `{:ok, record}` or `{:error, reason}`.
 
   `opts` are the core's (`MishkaCmsCore.Agent.Receipts.track/3`): `:actor`, `:site_id`,
-  `:subject_id`, `:resource`, `:action` and `:source`.
+  `:subject_id`, `:resource`, `:action` and `:source`; and `:context`, the Ash context of the call.
   """
   @spec track(String.t(), keyword(), (map() -> answer), (answer -> term())) :: {answer, id()}
         when answer: term()
@@ -72,6 +77,9 @@ defmodule MishkaAutomation.Receipts.ToolReceipt do
         {work.(%{}), nil}
 
       operation ->
+        {context, opts} = Keyword.pop(opts, :context)
+        opts = Keyword.put(opts, :meta, meta(context))
+
         {_evidence, receipt} =
           Receipts.track(operation, opts, fn id ->
             ran = work.(shared(id))
@@ -82,6 +90,9 @@ defmodule MishkaAutomation.Receipts.ToolReceipt do
         {Process.delete(@ran), id(receipt)}
     end
   end
+
+  # The run the change came from, so the event of its receipt does not start that workflow again.
+  defp meta(context), do: context |> Origin.of_context() |> Finished.meta()
 
   defp shared(nil), do: %{}
   defp shared(id), do: %{receipt_id: id}

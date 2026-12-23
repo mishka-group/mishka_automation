@@ -172,6 +172,11 @@ defmodule MishkaAutomation.Engine.Origin do
   def of_meta(%{origin: origin}), do: from(origin)
   def of_meta(_meta), do: nil
 
+  @doc "The origin an Ash context carries in its shared part (`put/2`), or nil."
+  @spec of_context(map() | nil) :: t() | nil
+  def of_context(%{shared: %{@key => origin}}), do: from(origin)
+  def of_context(_context), do: nil
+
   @doc "The depth of the run an event with `origin` starts: one more than its own, 0 for none."
   @spec next_depth(t() | nil) :: non_neg_integer()
   def next_depth(nil), do: 0

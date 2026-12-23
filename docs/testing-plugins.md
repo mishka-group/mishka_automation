@@ -609,6 +609,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:tool_risks"` | `%{risks: %{tool_name => key}}` | the map, a class named for its own tools | `trust/risk_class_test.exs` |
 | `"automation:script_api"` | `%{site_id:, modules: []}` | `Lua.API` modules a script may call | `script_test.exs` |
 | `"automation:script_languages"` | `%{modules: [...]}` | `MishkaAutomation.ScriptLanguage` modules, a language a workflow's code is written in | `script_languages_test.exs` |
+| `"mishka_automation:receipt:finished"` | `%{id:, operation:, status:, source:, subject_id:, stopped_at:}`, ids and names, never evidence | nothing: it is told once a saved receipt has its answer (`MishkaAutomation.Receipts.Finished`), in a task of its own; a workflow starts on it as on any CMS event | `scenarios/receipt_reaches_person_test.exs` |
 | `"automation:receipt:links"` | `%{site_id:, operation:, resource:, action:, subject_id:, link: nil}` | `link: %{label:, path:}`, the page of the record, a path on the site | `receipts/links_test.exs` |
 | `"automation:event:write"` | `%{sources: []}` | sources of the Control room's log, each `%{key: :shop, label: "Shop"}` (with `word:` and `icon:` if wanted): the chip of the journal lines whose kind starts with `shop.` | `run/log_sources_test.exs` |
 | `"automation:people:tiles"` | `%{site_id:, numbers:, tiles: []}` | tiles for the top of People, each `%{key:, label:, value:}` (with `note:`, `icon:`, `tone:` if wanted), computed once a change for every reader | `people/tiles_test.exs` |

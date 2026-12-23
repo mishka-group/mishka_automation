@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Alert, Scope}
-  alias MishkaAutomation.Alert.Watch
+  alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Helpers
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
@@ -33,6 +33,9 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     :source,
     :level,
     :contains,
+    :operation,
+    :receipt_status,
+    :stage,
     :more_than,
     :within,
     :people,
@@ -395,23 +398,23 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="control-alert-drawer-body">
       <Components.drawer_section title={gettext("Its rule")}>
-        <Components.drawer_rows rows={[
-          {gettext("Watches"), Watch.source_label(@alert.source)},
-          {gettext("Level"), Watch.level_label(@alert.level)},
-          {gettext("Contains"),
-           (@alert.contains in [nil, ""] && gettext("anything")) || @alert.contains},
-          {gettext("Tells at"),
-           gettext("more than {$line} in {$minutes} min",
-             line: @alert.more_than,
-             minutes: @alert.within
-           )},
-          {gettext("Tells"),
-           gettext(".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
-             count: length(@alert.people)
-           )},
-          {gettext("How"), ways(@alert)},
-          {gettext("Quiet hours"), quiet_hours(@alert)}
-        ]} />
+        <Components.drawer_rows rows={
+          rule(@alert) ++
+            [
+              {gettext("Tells at"),
+               gettext("more than {$line} in {$minutes} min",
+                 line: @alert.more_than,
+                 minutes: @alert.within
+               )},
+              {gettext("Tells"),
+               gettext(
+                 ".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
+                 count: length(@alert.people)
+               )},
+              {gettext("How"), ways(@alert)},
+              {gettext("Quiet hours"), quiet_hours(@alert)}
+            ]
+        } />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Right now")}>
         <Components.drawer_rows rows={[
@@ -478,6 +481,22 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     </div>
     """
   end
+
+  defp rule(%{source: "receipt"} = alert),
+    do: [
+      {gettext("Watches"), Watch.source_label(alert.source)},
+      {gettext("Operation"), alert.operation || gettext("Any operation")},
+      {gettext("Status"), OnReceipts.status_label(alert.receipt_status)},
+      {gettext("Stage that did not pass"), OnReceipts.stage_label(alert.stage)}
+    ]
+
+  defp rule(alert),
+    do: [
+      {gettext("Watches"), Watch.source_label(alert.source)},
+      {gettext("Level"), Watch.level_label(alert.level)},
+      {gettext("Contains"),
+       (alert.contains in [nil, ""] && gettext("anything")) || alert.contains}
+    ]
 
   defp quiet_hours(%{quiet: false} = alert), do: Watch.quiet_words(alert)
 

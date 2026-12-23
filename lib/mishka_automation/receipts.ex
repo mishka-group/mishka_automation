@@ -262,6 +262,71 @@ defmodule MishkaAutomation.Receipts do
   defp iso(_none), do: nil
 
   @doc """
+  Where the saved receipt `id` of `site_id` stands, for a check that no person asked
+  (`MishkaAutomation.Receipts.Check`): `%{id:, status:, required:, stages:}`, each stage its
+  `"kind"`, `"name"` and `"status"` and nothing else, or nil. One query, read as the system.
+  """
+  @spec standing(String.t(), String.t()) :: map() | nil
+  def standing(id, site_id) do
+    Receipt
+    |> Ash.Query.filter(receipt_id == ^id)
+    |> Ash.Query.select([:receipt_id, :status, :required, :stages])
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> case do
+      nil ->
+        nil
+
+      receipt ->
+        %{
+          id: receipt.receipt_id,
+          status: to_string(receipt.status),
+          required: receipt.required,
+          stages: Enum.map(receipt.stages, &Map.take(&1, ["kind", "name", "status"]))
+        }
+    end
+  end
+
+  @doc """
+  How many receipts the runs of `workflow` left in the last 30 days, by status, as `actor` may read
+  them: `%{verified: 12, failed: 1, open: 0}`, `open` the partly verified and the not verified.
+  A sandbox run leaves none. One query. It is shown beside the evidence for the next level and
+  changes no level.
+  """
+  @spec counts(map(), map() | nil) :: %{
+          verified: non_neg_integer(),
+          failed: non_neg_integer(),
+          open: non_neg_integer()
+        }
+  def counts(workflow, actor) do
+    since = DateTime.add(DateTime.utc_now(), -30, :day)
+    of = fn statuses -> Ash.Query.filter(Receipt, status in ^statuses) end
+
+    Receipt
+    |> Ash.Query.filter(finished_at >= ^since)
+    |> Ash.Query.filter(
+      fragment(
+        "? IN (SELECT s.receipt_id FROM mishka_automation_step_runs AS s JOIN mishka_automation_runs AS r ON r.id = s.run_id WHERE r.workflow_id = ? AND s.receipt_id IS NOT NULL AND r.inserted_at >= ?)",
+        receipt_id,
+        type(^workflow.id, :uuid),
+        type(^since, :utc_datetime_usec)
+      )
+    )
+    |> Ash.aggregate(
+      [
+        {:verified, :count, query: of.([:verified])},
+        {:failed, :count, query: of.([:failed])},
+        {:open, :count, query: of.([:partial, :unverified])}
+      ],
+      actor: actor,
+      tenant: workflow.site_id
+    )
+    |> case do
+      {:ok, counts} -> Map.new(counts, fn {name, count} -> {name, count || 0} end)
+      {:error, _refused} -> %{verified: 0, failed: 0, open: 0}
+    end
+  end
+
+  @doc """
   The newest saved receipts, for a developer in IEx. `opts`: `:site_id` (one site; every site when
   left out), `:actor` (read as that person, through the receipts' reading rule; without one the
   read is the system's and sees every receipt, which is why this is for IEx only), and the filters
