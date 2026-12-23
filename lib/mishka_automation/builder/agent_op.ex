@@ -99,7 +99,8 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   @doc """
   The ops an agent may send, each with the keys it needs, the keys it may add, for one that takes a
-  `setup` what that may hold, and for one that names a part the most letters its form takes.
+  `setup` what that may hold, for one that takes `fields` what each holds, and for one that names a
+  part the most letters its form takes.
   """
   @spec ops() :: [
           %{
@@ -107,6 +108,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
             required(:needs) => [String.t()],
             required(:takes) => [String.t()],
             optional(:setup) => %{String.t() => String.t()},
+            optional(:fields) => %{String.t() => String.t()},
             optional(:name_most) => pos_integer()
           }
         ]
@@ -130,11 +132,29 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
     @takes
     |> Enum.map(fn {op, {needs, takes}} ->
-      %{op: op, needs: needs, takes: takes, setup: setups[op], name_most: @name_most[op]}
+      %{
+        op: op,
+        needs: needs,
+        takes: takes,
+        setup: setups[op],
+        fields: if(op == "set_inputs", do: input_keys()),
+        name_most: @name_most[op]
+      }
       |> Map.reject(fn {_key, value} -> is_nil(value) end)
     end)
     |> Enum.sort_by(& &1.op)
   end
+
+  # What each value a run asks for holds, as its form in the canvas does.
+  defp input_keys,
+    do: %{
+      "name" => "how a step reads it: {{input.<name>}}",
+      "label" => "what the person reads",
+      "type" =>
+        "string, text, integer, float, boolean, date, datetime, select, multi_select, group or list",
+      "required" => "true or false",
+      "default" => "its value when none is given"
+    }
 
   # The group's rules an agent sets most, their choices the plugins' own.
   defp group_keys,

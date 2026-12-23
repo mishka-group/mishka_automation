@@ -318,11 +318,15 @@ defmodule MishkaAutomation.Workflow.Trigger do
       field :event, String.t(),
         enforce: true,
         derives:
-          "sanitize(trim, downcase) validate(string, max_len=120, regex=^[a-z0-9_]+(:[a-z0-9_]+)+$)"
+          "sanitize(trim, downcase) validate(string, max_len=120, regex=^[a-z0-9_]+(:[a-z0-9_]+)+$)",
+        doc:
+          "The event, told of every such thing on the site; there is none for one form or one post."
 
       field :only_when, String.t(),
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=200])",
-        validator: {__MODULE__, :only_when}
+        validator: {__MODULE__, :only_when},
+        doc:
+          ~s(One condition on what the event hands, written language is "en" or status is not "draft"; empty: always.)
 
       field :own_changes, String.t(),
         derives: "sanitize(trim, downcase) validate(optional=[enum=String[skip::start]])"

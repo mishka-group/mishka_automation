@@ -15,6 +15,8 @@ config :mishka_automation, MishkaAutomation.Repo,
   port: "POSTGRES_PORT" |> System.get_env("5432") |> String.to_integer(),
   database: "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
+  # A run that records real answers waits for a real provider (`mix mishka_automation.ai.record`).
+  ownership_timeout: if(System.get_env("MISHKA_AI_RECORD") == "1", do: :infinity, else: 120_000),
   # A test that commits its rows (`Sandbox.mode(Repo, :auto)`) gives each process that queries a
   # connection of its own until the process ends: engine/queue_isolation_test.exs holds 10 before
   # its last jobs start, so the pool has at least 20, also on a machine with few cores. The scale

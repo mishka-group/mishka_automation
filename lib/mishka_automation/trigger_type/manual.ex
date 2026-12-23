@@ -16,6 +16,15 @@ defmodule MishkaAutomation.TriggerType.Manual do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
+  def gives,
+    do: [
+      %{
+        name: "<field>",
+        doc: gettext("Each value the workflow asks for as it starts, by its name (set_inputs).")
+      }
+    ]
+
+  @impl true
   def title(_settings), do: gettext("By hand")
   @impl true
   def code(_settings, _context), do: gettext("Run now, in the admin")

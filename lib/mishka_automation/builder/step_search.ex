@@ -236,13 +236,17 @@ defmodule MishkaAutomation.Builder.StepSearch do
       %{name: "<field>", doc: gettext("Of a tool that changes: each field of the record.")}
     ]
 
-  defp gives(module),
-    do:
-      for(
-        value <- List.wrap(Output.entries(module)),
-        value.name not in @bookkeeping,
-        do: Map.take(value, [:name, :doc])
-      )
+  defp gives(module) do
+    own =
+      for value <- List.wrap(Output.entries(module)),
+          value.name not in @bookkeeping,
+          do: Map.take(value, [:name, :doc])
+
+    case function_exported?(module, :outputs_of, 1) do
+      true -> own ++ [%{name: "<field>", doc: gettext("Each field its settings name.")}]
+      false -> own
+    end
+  end
 
   # Every way to start is told, whatever the words: "every Monday" names no word of one.
   defp starts(words, ctx) do

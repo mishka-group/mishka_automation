@@ -97,6 +97,19 @@ defmodule MishkaAutomation.Builder.StepSearchTest do
     end
   end
 
+  test "a start says how its condition is written and what a person started by hand gives", ctx do
+    %{starts: starts} = search(ctx, "ask a person for an address")
+    start = &Enum.find(starts, fn start -> start.type == &1 end)
+
+    assert %{help: help} = field(start.("event"), "only_when")
+    assert help =~ ~s(is "en")
+    assert %{gives: [%{name: "<field>", doc: doc}]} = start.("manual")
+    assert doc =~ "set_inputs"
+
+    assert %{gives: gives} = ctx |> search("question") |> type("question")
+    assert "<field>" in Enum.map(gives, & &1.name)
+  end
+
   test "of a record's events the ones for any way it is made come first", ctx do
     start =
       ctx

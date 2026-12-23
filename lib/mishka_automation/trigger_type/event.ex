@@ -23,7 +23,10 @@ defmodule MishkaAutomation.TriggerType.Event do
   @impl true
   def gives,
     do: [
-      %{name: "<field>", doc: gettext("Each public field of the record, such as id and title.")}
+      %{
+        name: "<field>",
+        doc: gettext("Each field the event hands, such as a record's id and title.")
+      }
     ]
 
   @impl true

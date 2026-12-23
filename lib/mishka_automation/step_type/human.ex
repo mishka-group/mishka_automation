@@ -98,7 +98,8 @@ defmodule MishkaAutomation.StepType.Human do
 
     field :form, struct(),
       struct: Schema,
-      doc: "The form a question asks: an admin-made shape. An approval has none."
+      doc:
+        ~s(The form a question asks, none for an approval: {"fields": [{"name": "answer", "label": "Answer", "type": "text", "required": true}]}.)
   end
 
   @doc """

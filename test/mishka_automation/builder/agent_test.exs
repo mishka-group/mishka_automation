@@ -117,6 +117,8 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert modes =~ "for_each"
       assert %{setup: %{"is" => compares}} = Enum.find(read.ops, &(&1.op == "add_pipe"))
       assert compares =~ "not_empty"
+      assert %{fields: %{"type" => types}} = Enum.find(read.ops, &(&1.op == "set_inputs"))
+      assert Enum.all?(~w(string integer select), &(types =~ &1))
     end
 
     test "read_graph tells a step and the trigger as the canvas draws them now, not as they were made",
