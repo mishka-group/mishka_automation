@@ -291,6 +291,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Beside the secret") end
+            description &ConnectionCells.option_note/1
           end
         end
 

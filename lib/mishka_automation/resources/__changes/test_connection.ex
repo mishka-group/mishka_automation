@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
     * A connection that is sent asks its own address once with `GET`, signed by its kind as a
       step's request would be (`MishkaAutomation.Resources.Actions.Sign.for_test/1`), through
-      `MishkaAutomation.StepType.Net` (the same address checks, no redirects).
+      `MishkaAutomation.StepType.Net` (the same address checks, no redirects). A kind with a check
+      of its own (`c:MishkaAutomation.ConnectionKind.check/2`) asks what it needs instead.
     * A connection that only checks what comes in (a webhook secret) sends nothing: its check is
       that its secret still opens.
 
@@ -59,7 +60,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidArgument
-  alias MishkaAutomation.{Connection, ConnectionCall}
+  alias MishkaAutomation.{Connection, ConnectionCall, Plugins}
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.StepType.Net
@@ -208,33 +209,48 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
            message: gettext("Its secret opens. It only checks what arrives, so nothing was sent.")
          }}
 
-      {:ok, %{url: url, attach: attach}} ->
+      {:ok, signed} ->
         started = System.monotonic_time(:millisecond)
-
-        answer =
-          Net.request(%{
-            method: "GET",
-            url: url,
-            attach: attach,
-            timeout_ms: 10_000,
-            site_id: connection.site_id
-          })
-
-        ms = System.monotonic_time(:millisecond) - started
-        {:ok, result(answer, ms)}
+        found = connection |> own_check() |> asked(connection, signed)
+        {:ok, Map.put(found, :ms, System.monotonic_time(:millisecond) - started)}
 
       {:error, _why, sentence} ->
         {:error, sentence}
     end
   end
 
-  defp result({:ok, %{status: status}}, ms) do
-    {outcome, message} = heard(Skips.verdict(status), status)
-    %{outcome: outcome, status: status, ms: ms, message: message}
+  # The kind, when it brings a check of its own.
+  defp own_check(%Connection{kind: key}) do
+    with {:ok, kind} <- Plugins.fetch(:connection_kinds, key),
+         true <- Code.ensure_loaded?(kind) and function_exported?(kind, :check, 2) do
+      kind
+    else
+      _one_request -> nil
+    end
   end
 
-  defp result({why, reason}, ms) when why in [:refused, :error],
-    do: %{outcome: :failed, status: nil, ms: ms, message: String.slice(reason, 0, 500)}
+  defp asked(nil, connection, %{url: url, attach: attach}) do
+    result(
+      Net.request(%{
+        method: "GET",
+        url: url,
+        attach: attach,
+        timeout_ms: 10_000,
+        site_id: connection.site_id
+      })
+    )
+  end
+
+  defp asked(kind, connection, %{attach: attach}),
+    do: kind.check(%{connection | sealed_secret: nil}, attach)
+
+  defp result({:ok, %{status: status}}) do
+    {outcome, message} = heard(Skips.verdict(status), status)
+    %{outcome: outcome, status: status, message: message}
+  end
+
+  defp result({why, reason}) when why in [:refused, :error],
+    do: %{outcome: :failed, status: nil, message: String.slice(reason, 0, 500)}
 
   defp heard(:taken, _status), do: {:answered, nil}
   defp heard(:refused, status), do: {:refused, refused_text(status)}

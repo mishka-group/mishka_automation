@@ -322,6 +322,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.Builder.ValuePick,
     MishkaAutomation.Builder.AddPipe,
     MishkaAutomation.Builder.StepSetup,
+    MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup,
     MishkaAutomation.Builder.ConditionSetup,
     MishkaAutomation.Builder.ScriptSetup,
     MishkaAutomation.Builder.ScriptTry,

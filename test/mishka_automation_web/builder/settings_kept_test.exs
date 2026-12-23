@@ -202,6 +202,17 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "order" => "oldest",
       "limit" => 20
     },
+    "github.pull_request" => %{
+      "connection" => "Gone service",
+      "repository" => "octo-org/site",
+      "branch" => "{{input.branch}}",
+      "tree" => "{{input.tree}}",
+      "base" => "next",
+      "title" => "The cart",
+      "body" => "It lost its lines.",
+      "issue" => "12",
+      "draft" => false
+    },
     "for_each" => %{"items" => "input.lines", "times" => 3},
     "join" => %{
       "join" => "count",
@@ -252,6 +263,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "signal" => {"settings", {"name", "order.sent"}},
     "flow.subflow" => {"settings", {"input", "{\"id\": 1}"}},
     "cms.tool_call" => {"settings", {"limit", "7"}},
+    "github.pull_request" => {"title", "Another title"},
     "for_each" => {"settings", {"items", "input.others"}},
     "join" => {"settings", {"max_items", "70"}},
     "data.transform" => :nothing

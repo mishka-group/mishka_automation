@@ -193,22 +193,44 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   @doc "The keys of the kind chosen in the form: what it keeps beside the secret."
   @spec option_keys(map()) :: [keyword()]
   def option_keys(state) do
-    with key when is_binary(key) <- MishkaAutomationWeb.FormState.value(state, :kind, "api_key"),
-         {:ok, module} <- Plugins.fetch(:connection_kinds, key),
+    with {:ok, module} <- chosen_kind(state),
          settings when not is_nil(settings) <- module.info().settings do
-      MishkaCmsCoreWeb.Forms.GuardedKeys.keys(settings)
+      labels = said(module, :labels, %{})
+
+      for key <- MishkaCmsCoreWeb.Forms.GuardedKeys.keys(settings),
+          do: Keyword.update!(key, :label, &Map.get(labels, key[:name], &1))
     else
       _none -> []
+    end
+  end
+
+  @doc "What the kind chosen in the form says under its keys (`c:MishkaAutomation.ConnectionKind.setup_note/0`)."
+  @spec option_note(map()) :: String.t() | nil
+  def option_note(state) do
+    case chosen_kind(state) do
+      {:ok, module} -> said(module, :setup_note, nil)
+      :error -> nil
+    end
+  end
+
+  defp chosen_kind(state),
+    do:
+      Plugins.fetch(
+        :connection_kinds,
+        MishkaAutomationWeb.FormState.value(state, :kind, "api_key")
+      )
+
+  defp said(module, words, default) do
+    case function_exported?(module, words, 0) do
+      true -> apply(module, words, [])
+      false -> default
     end
   end
 
   @doc "Whether the kind chosen in the form is sent with a request, so it needs an address."
   @spec sent?(map()) :: boolean()
   def sent?(state) do
-    case Plugins.fetch(
-           :connection_kinds,
-           MishkaAutomationWeb.FormState.value(state, :kind, "api_key")
-         ) do
+    case chosen_kind(state) do
       {:ok, module} -> module.info().sends?
       :error -> true
     end

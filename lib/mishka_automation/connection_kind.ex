@@ -42,6 +42,10 @@ defmodule MishkaAutomation.ConnectionKind do
   `attach/3` is called only while a step runs, with the built settings and the opened secret, and
   only for a connection whose kind `sends?`; what it adds goes on that one request and is never
   written anywhere. A kind that only checks what comes in (a webhook secret) does not define it.
+
+  A kind of one service may say more, each optional: `check/2` is its own "Test it", when one
+  `GET` to the address says too little; `labels/0` and `setup_note/0` are the words of its settings
+  in the New connection form.
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -61,6 +65,33 @@ defmodule MishkaAutomation.ConnectionKind do
              optional: true,
              doc:
                "The request a step is about to send, signed with the built settings and the opened secret."
+
+    callback :check,
+             [
+               connection :: MishkaAutomation.Connection.t(),
+               attach :: (Req.Request.t() -> Req.Request.t())
+             ],
+             %{
+               outcome: :answered | :refused | :failed,
+               status: pos_integer() | nil,
+               message: String.t() | nil
+             },
+             optional: true,
+             doc: """
+             What "Test it" found, asked through `MishkaAutomation.StepType.Net` with `attach`, which signs
+             each request. `:refused` says that the other side does not take the secret, `:failed` that the
+             connection cannot be used as it is or that nothing was learned; `message` is what a person
+             reads. Without it "Test it" sends one `GET` to the connection's address and reads its status.
+             """
+
+    callback :labels, [], %{atom() => String.t()},
+      optional: true,
+      doc:
+        "The words of its settings' fields, by name; a field it does not name is read from its name."
+
+    callback :setup_note, [], String.t(),
+      optional: true,
+      doc: "One sentence under its settings: what a person should know before they fill them in."
   end
 
   @doc "The keys of the kinds a step may send, after the kind's plugins had their say."

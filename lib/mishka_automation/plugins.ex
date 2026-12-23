@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Plugins do
   | `:platforms` | `"automation:channel:platforms"` | `MishkaAutomation.Channels.Platform` | none: a chat platform is always an extension's or a folder's own |
   | `:coding_agents` | `"automation:coding:agents"` | `MishkaAutomation.Coding.Agent` | `claude_code`, `codex`, `opencode` |
   | `:coding_boxes` | `"automation:coding:boxes"` | `MishkaAutomation.Coding.Box` | `container`, `gvisor`, `microvm` |
-  | `:coding_hosts` | `"automation:coding:hosts"` | `MishkaAutomation.Coding.Host` | none yet |
+  | `:coding_hosts` | `"automation:coding:hosts"` | `MishkaAutomation.Coding.Host` | `github` |
   | `:ai_conformance` | `"automation:ai:conformance"` | `MishkaAutomation.AI.Conformance.Check` | `text`, `usage`, `session_header`, `stream`, `typed_output`, `tool_call`, `thinking`, `prompt_cache`, `tool_search`, `refusal` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
@@ -109,6 +109,7 @@ defmodule MishkaAutomation.Plugins do
 
   alias MishkaAutomation.Channels.Platform
   alias MishkaAutomation.Coding.{Agent, Box, Host}
+  alias MishkaAutomation.Coding.Hosts.GitHub
   alias MishkaAutomation.Evals.{Gate, Grader, Report, Subject}
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
@@ -162,7 +163,8 @@ defmodule MishkaAutomation.Plugins do
         StepType.Transform,
         StepType.SendEmail,
         StepType.SendMessage,
-        StepType.ToolCall
+        StepType.ToolCall,
+        GitHub.PullRequest
       ]
     },
     group_modes: %{
@@ -221,7 +223,8 @@ defmodule MishkaAutomation.Plugins do
         ConnectionKind.ApiKey,
         ConnectionKind.Bearer,
         ConnectionKind.Basic,
-        ConnectionKind.WebhookSecret
+        ConnectionKind.WebhookSecret,
+        GitHub.Token
       ]
     },
     trigger_types: %{
@@ -411,7 +414,7 @@ defmodule MishkaAutomation.Plugins do
     coding_hosts: %{
       event: Events.coding_hosts(),
       behaviour: Host,
-      core: []
+      core: [GitHub]
     }
   }
 

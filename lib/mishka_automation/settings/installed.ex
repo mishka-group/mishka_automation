@@ -423,6 +423,7 @@ defmodule MishkaAutomation.Settings.Installed do
       gives: [
         {gettext("Coding agents"), labels(:coding_agents)},
         {gettext("Sandboxes"), labels(:coding_boxes)},
+        {gettext("Code hosts"), labels(:coding_hosts)},
         {gettext("Admin pages"), gettext("Coding agents, One task, One machine")}
       ],
       settings: PluginSettings.fields(@coding)

@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Coding.Host do
   starts no process and retries nothing.
 
   Every callback is handed the site's `connection` to the host
-  (`MishkaAutomation.Resources.Connection` of the kind `connection_kind` names) first. That
+  (`MishkaAutomation.Connection` of the kind `connection_kind` names) first. That
   connection reads code and opens pull requests, and cannot push: the push is the machine's, with a
   credential the site never has. So a host is asked for the `tree` of a pushed commit, and only a
   commit whose tree is the one the checks ran on gets a pull request.
@@ -32,13 +32,19 @@ defmodule MishkaAutomation.Coding.Host do
           outside?: boolean()
         }
 
-  @typedoc "What a pull request is opened with."
+  @typedoc """
+  What a pull request is opened with. `tree` is the tree the checks ran on, and `issue` the number
+  of the task's own issue, the only one the pull request may close. The host writes that line
+  itself: the title and the body are text that closes nothing and tells nobody.
+  """
   @type proposal :: %{
-          branch: String.t(),
-          base: String.t(),
-          title: String.t(),
-          body: String.t(),
-          draft?: boolean()
+          required(:branch) => String.t(),
+          required(:base) => String.t(),
+          required(:tree) => String.t(),
+          required(:title) => String.t(),
+          required(:body) => String.t(),
+          required(:draft?) => boolean(),
+          optional(:issue) => String.t() | nil
         }
 
   guardedstruct do
@@ -65,7 +71,8 @@ defmodule MishkaAutomation.Coding.Host do
     callback :propose,
              [connection :: struct(), repository :: String.t(), proposal :: proposal()],
              {:ok, %{number: pos_integer(), url: String.t()}} | {:error, String.t()},
-             doc: "Opens a pull request, or answers the open one the same branch already has."
+             doc:
+               "Opens a pull request when the branch holds `tree`, or answers the open one the same branch already has."
 
     callback :statuses,
              [connection :: struct(), repository :: String.t(), sha :: String.t()],
