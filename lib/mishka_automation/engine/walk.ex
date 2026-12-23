@@ -60,7 +60,9 @@ defmodule MishkaAutomation.Engine.Walk do
       the way covers it, or waits on its own Decisions card (a `MishkaAutomation.Wait` of purpose
       `:level_gate`). Approved, the step runs and is not asked again for its next attempts; refused or
       timed out, it never runs and the owner stops the cursor (`stopped/2`). Its step run keeps
-      what the gate did (`level_gate`). A sandbox run is never held: nothing in it reaches the world.
+      what the gate did (`level_gate`). Nobody is asked about a step that cannot run whatever they
+      answer (`MishkaAutomation.StepType`'s `cannot/2`: its tool is off, "Never" or gone): it fails
+      with why, and no card opens. A sandbox run is never held: nothing in it reaches the world.
     * When the step's type can say what the step will do (`MishkaAutomation.StepType`'s `card/2`,
       #310), that card is the step's own: it says the values, keeps a mark of them (`handed`), and
       its one yes is for both, so the step asks no second time. The plugins before the step are asked
@@ -114,8 +116,8 @@ defmodule MishkaAutomation.Engine.Walk do
 
   `[:mishka_cms, :automation_level_gate, :checked]` when the level gate decides about a step that
   acts, with `:site_id`, `:run_id`, `:step_id`, `:level`, `:kind`, `:risk_class` and `:way`
-  (`:alone`, `:covered`, `:asked` when a person already let it, `:ask`, `:refused`, or `:blocked`
-  by the site's blocklist).
+  (`:alone`, `:covered`, `:asked` when a person already let it, `:ask`, `:refused`, `:blocked`
+  by the site's blocklist, or `:cannot` when it would ask for a step that cannot run at all).
 
   `[:mishka_cms, :automation_wait, :opened]` when a cursor starts to wait, with `:site_id`,
   `:run_id`, `:branch_id` (nil for a run's own wait), `:step_id`, `:kind` and `:purpose`;
@@ -302,7 +304,7 @@ defmodule MishkaAutomation.Engine.Walk do
     place = owner.place(state)
     facts = Gate.of(step, state.run.site_id)
     state = state |> with_blocks() |> with_actor()
-    way = way(state, step, facts, answer, visit)
+    way = state |> way(step, facts, answer, visit) |> unless_cannot(state, step)
 
     piece = %{
       run_id: state.run.id,
@@ -348,6 +350,9 @@ defmodule MishkaAutomation.Engine.Walk do
     case way do
       :ask ->
         ask_person(step_run, piece, state, piece |> Piece.params() |> Step.card(state.run_actor))
+
+      {:cannot, reason} ->
+        answered({:final, reason}, step_run, piece, state)
 
       {:refused, reason} ->
         refused_to_run(step_run, piece, state, reason, answer)
@@ -464,6 +469,16 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
+  # Nobody is asked to let a step run that cannot run at all.
+  defp unless_cannot(:ask, state, step) do
+    case Step.cannot(step, state.run.site_id, state.run_actor) do
+      nil -> :ask
+      reason -> {:cannot, reason}
+    end
+  end
+
+  defp unless_cannot(way, _state, _step), do: way
+
   # "Before" asks a person whatever the level says; otherwise the level decides.
   defp before("before", _state, _step, _facts), do: :ask
 
@@ -515,6 +530,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp gated(:ask), do: :asked
   defp gated({:refused, _reason}), do: :asked
   defp gated({:blocked, _rule}), do: :blocked
+  defp gated({:cannot, _reason}), do: nil
   defp gated(way), do: way
 
   # A step a person let run keeps that answer for the attempts of this visit, with the mark of what
@@ -559,6 +575,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp gate_way({:refused, _reason}), do: :refused
   defp gate_way({:blocked, _rule}), do: :blocked
+  defp gate_way({:cannot, _reason}), do: :cannot
   defp gate_way(way), do: way
 
   # The level gate holds the step: a card for that step, under its own key, so the step's own

@@ -385,6 +385,16 @@ defmodule MishkaAutomation.StepType do
       names the step only.
       """
 
+    callback :cannot, [settings :: struct() | nil, context :: map()], String.t() | nil,
+      optional: true,
+      doc: """
+      Why a step cannot run now whoever lets it, as a sentence, or nil when it can: what it calls is
+      turned off, never allowed or gone. The engine asks it before it opens the card of the level
+      gate or of the step's Guard, and a step that cannot run fails with the sentence, so nobody is
+      asked for a yes that changes nothing. `context` holds `:site_id` and `:actor`. `run/2` still
+      checks the same, since it may change while the card waits.
+      """
+
     callback :sample, [settings :: struct() | nil, context :: map()], map(),
       optional: true,
       doc: """
@@ -658,6 +668,12 @@ defmodule MishkaAutomation.StepType do
       {:ok, module} -> repeat_of(module, Map.get(step, "settings") || %{})
       :error -> :unsafe
     end
+  end
+
+  @doc "Why a step of the type `module` cannot run now whoever lets it (`c:cannot/2`), or nil."
+  @spec cannot(module(), struct() | nil, map()) :: String.t() | nil
+  def cannot(module, settings, context) do
+    if function_exported?(module, :cannot, 2), do: module.cannot(settings, context)
   end
 
   @doc """

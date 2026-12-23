@@ -69,7 +69,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Decisions
 
-- [ ] **A tool the site never lets a workflow use is still asked about** when the level holds it: the card opens, and the step is refused after the yes. A blocked tool ("Never allowed") is refused before any card, and this one should be too. `engine/walk.ex` `way/5`, `step_type/tool_call.ex` `run/2`
 
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)

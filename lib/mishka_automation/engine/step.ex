@@ -163,6 +163,20 @@ defmodule MishkaAutomation.Engine.Step do
     end
   end
 
+  @doc """
+  Why `step`, as its run keeps it, cannot run on `site_id` whoever lets it, acting as `actor`
+  (`MishkaAutomation.StepType.cannot/3`), or nil: then a person may be asked.
+  """
+  @spec cannot(map(), String.t(), struct() | nil) :: String.t() | nil
+  def cannot(%{"type" => type} = step, site_id, actor) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         {:ok, settings} <- settings(Plugins.values(module).settings, step["settings"]) do
+      StepType.cannot(module, settings, %{site_id: site_id, actor: actor})
+    else
+      _its_run_says_why -> nil
+    end
+  end
+
   defp actor(%{actor_id: id, run_id: run_id}) when is_binary(id), do: Actor.lent(run_id, id)
   defp actor(_context), do: {:ok, nil}
 

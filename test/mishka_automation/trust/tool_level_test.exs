@@ -97,7 +97,10 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
         fields
       )
 
-  defp run!(ctx, actor, step, level) do
+  defp run!(ctx, actor, step, level),
+    do: ctx |> workflow!(actor, step, level) |> run_of!(ctx, actor)
+
+  defp workflow!(ctx, actor, step, level) do
     draft = %{
       "meta" => %{"name" => "Use a tool"},
       "triggers" => [%{"type" => "manual"}],
@@ -105,11 +108,12 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
       "steps" => [step]
     }
 
-    workflow =
-      %{project_id: ctx.project.id, draft: draft}
-      |> published_workflow!(opts(ctx, actor))
-      |> at_level!(level)
+    %{project_id: ctx.project.id, draft: draft}
+    |> published_workflow!(opts(ctx, actor))
+    |> at_level!(level)
+  end
 
+  defp run_of!(workflow, ctx, actor) do
     run = start_run!(%{workflow_id: workflow.id, input: %{}}, opts(ctx, actor))
     drain()
     read!(ctx, run)
@@ -125,6 +129,16 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
 
   # What an AI step at `level` does with a call of the tool `name`.
   defp agent(ctx, actor, name, level) do
+    {plan, call} = planned(ctx, actor, name, level)
+
+    case Agent.Tools.decide(call, plan) do
+      :ask -> :waiting
+      :approve -> :succeeded
+    end
+  end
+
+  # The tools of an AI step's turn, and a call of `name` in it (nil when it is not offered).
+  defp planned(ctx, actor, name, level) do
     {:ok, plan} =
       Agent.Tools.plan(
         %{tools: [name], ask_before: [], max_tool_calls: 9},
@@ -138,12 +152,11 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
         nil
       )
 
-    [{wire, _entry}] = Map.to_list(plan.tools)
+    call =
+      for {wire, _entry} <- plan.tools,
+          do: %{id: Ash.UUID.generate(), name: wire, arguments: args(name)}
 
-    case Agent.Tools.decide(%{id: Ash.UUID.generate(), name: wire, arguments: args(name)}, plan) do
-      :ask -> :waiting
-      :approve -> :succeeded
-    end
+    {plan, List.first(call)}
   end
 
   defp called?(name) do
@@ -205,6 +218,66 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
       refute called?(@writes)
     end
   end
+
+  for {name, change, why} <- [
+        {"set to Never", :never, "This tool never runs from a workflow on this site."},
+        {"that is off", :off, "This tool is off."},
+        {"that is gone", :gone, "No installed extension has the tool"}
+      ],
+      {fields, level} <- [{%{}, 1}, {%{"review" => "before"}, 4}] do
+    test "nobody is asked about a tool #{name}, at level #{level} with #{inspect(fields)}", ctx do
+      step = use_tool(@writes, unquote(Macro.escape(fields)))
+      workflow = workflow!(ctx, ctx.admin, step, unquote(level))
+      changed!(ctx, @writes, unquote(change))
+
+      run = run_of!(workflow, ctx, ctx.admin)
+
+      assert run.state == :failed
+      assert unmarked(run.error) =~ unquote(why)
+      assert cards(ctx, run) == []
+      refute called?(@writes)
+    end
+  end
+
+  test "a tool set to Never while its card waits is refused after the yes, and one yes is all",
+       ctx do
+    run = run!(ctx, ctx.admin, use_tool(@writes), 1)
+    assert [card] = cards(ctx, run)
+
+    policy!(ctx, @writes, :never)
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+    drain()
+
+    assert %{state: :failed, error: error} = read!(ctx, run)
+    assert error =~ "never runs from a workflow"
+    refute called?(@writes)
+  end
+
+  for change <- [:never, :off] do
+    test "an AI step asks nobody about a tool made #{change} after its turn began", ctx do
+      {plan, call} = planned(ctx, ctx.admin, @writes, 1)
+      assert Agent.Tools.decide(call, plan) == :ask
+
+      changed!(ctx, @writes, unquote(change))
+
+      refute Agent.Tools.decide(%{call | id: Ash.UUID.generate()}, plan) == :ask
+      assert {again, _call} = planned(ctx, ctx.admin, @writes, 1)
+      assert again.tools == %{}
+    end
+  end
+
+  defp changed!(ctx, name, :never), do: policy!(ctx, name, :never)
+
+  defp changed!(ctx, name, :off) do
+    {:ok, _off} =
+      StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of(name, ctx.site.id), false)
+  end
+
+  defp changed!(ctx, _name, :gone),
+    do:
+      HubServer
+      |> Ash.read_one!(opts(ctx))
+      |> Ash.update!(%{why: "Not used any more"}, opts(ctx) ++ [action: :remove])
 
   test "a read a person took back is held again", ctx do
     assert run!(ctx, ctx.admin, use_tool(@reads), 2).state == :succeeded

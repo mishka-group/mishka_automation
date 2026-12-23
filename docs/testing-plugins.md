@@ -212,7 +212,9 @@ end
 whose mark changed (a plugin before the step set it otherwise) does nothing and asks on a new card. A
 card with no `handed` is held to its words. `run/2` then sees the mark as `context.let`, so a type
 that asks by itself asks no second time. With no `card/2`, or a nil from it, the card names the step
-only. `test/mishka_automation/trust/level_gate_card_test.exs` has a small type and each order of
+only. A type whose step may be unable to run whoever lets it (what it calls is off or gone) says why
+with `cannot/2`: the engine then opens no card and the step fails with that sentence.
+`test/mishka_automation/trust/level_gate_card_test.exs` has a small type and each order of
 events.
 
 What a step hands on is `output/0`, and what its settings add to it `outputs_of/1` (the fields an

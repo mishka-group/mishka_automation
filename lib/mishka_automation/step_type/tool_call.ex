@@ -35,7 +35,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
   `MishkaAutomation.Trust.Gate.of/2`), as it holds an AI step's call of the same tool: "Without
   asking" is the site's choice, and a level still asks before an outside or a permanent tool. When
   the level or the step's Guard asks, that card is this one (`card/2`, #310): one yes is for both,
-  and "Ask first" opens no second card.
+  and "Ask first" opens no second card. A tool that no yes could let run (off, "Never", kept for a
+  person, or gone) opens no card at all: the step fails with why (`cannot/2`).
 
   A tool of an outside server (`outside:<prefix>:<tool>`, #183), or one only the MCP hub's plugins
   declare (`"hub:tools"`, such as `knowledge.save`), runs through the hub's door
@@ -193,31 +194,51 @@ defmodule MishkaAutomation.StepType.ToolCall do
     end
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Why no yes lets it run now: its tool is gone, off, never allowed here or a person's only."
+  def cannot(settings, context) do
+    case settings.tool |> Tools.of(context[:site_id]) |> usable(context) do
+      {:error, %{message: why}} -> why
+      {:ok, _verdict} -> nil
+    end
+  end
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
+    tool = Tools.of(settings.tool, context[:site_id])
+
+    with {:ok, verdict} <- usable(tool, context) do
+      case {verdict, context[:resume]} do
+        {%{cap: cap}, nil} when cap == :alone or is_map_key(context, :let) ->
+          call(tool, settings, data, context)
+
+        {_asks_or_answered, resume} ->
+          asked(tool, settings, data, context, resume)
+      end
+    end
+  end
+
+  # What the site and the hub's rules say of the tool now, or why no step may use it.
+  defp usable(tool, context) do
     site_id = context[:site_id]
-    tool = Tools.of(settings.tool, site_id)
 
     with :ok <- declared(tool), :ok <- on(tool, site_id) do
-      case {verdict(tool, site_id, context[:actor]), context[:resume]} do
-        {%{cap: :never, source: :blocked} = rule, _resume} ->
+      case verdict(tool, site_id, context[:actor]) do
+        %{cap: :never, source: :blocked} = rule ->
           refused(Call.blocked_text(tool, rule))
 
-        {%{cap: :never}, _resume} ->
+        %{cap: :never} ->
           refused(gettext("This tool never runs from a workflow on this site."))
 
-        {%{cap: :person, line: line}, _resume} ->
+        %{cap: :person, line: line} ->
           refused(
             plain("default", gettext_noop("Only a person may do this: {$what}."),
               what: line || tool.name
             )
           )
 
-        {%{cap: cap}, nil} when cap == :alone or is_map_key(context, :let) ->
-          call(tool, settings, data, context)
-
-        {_asks_or_answered, resume} ->
-          asked(tool, settings, data, context, resume)
+        verdict ->
+          {:ok, verdict}
       end
     end
   end
