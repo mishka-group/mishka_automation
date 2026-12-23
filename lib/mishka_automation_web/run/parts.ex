@@ -66,6 +66,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         kind: Page.panel(run),
         at: at,
         at_name: (at && at.name) || run.current_step_name || "",
+        begun?: Enum.any?(assigns.lane, & &1.step_run),
         card: Page.card(run),
         timer: Page.timer(run),
         made: Page.made(run),
@@ -338,12 +339,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </.panel_box>
 
       <.panel_box :if={@kind == :stopped} tone={:mute} icon="pause">
-        <:title>{gettext("Stopped at \"{$step}\"", step: @at_name)}</:title>
+        <:title>{stopped_title(@begun?, @at_name)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-stopped-text">
-          {gettext("{$reason} {$ago}. What ran before is kept, and nothing after it happened.",
-            reason: stopped_why(@run, @user),
-            ago: Page.ago(@run.finished_at)
-          )}
+          {stopped_text(@begun?, stopped_why(@run, @user), Page.ago(@run.finished_at))}
           <span :if={@run.error}>{gettext("Why: {$reason}", reason: Errors.readable(@run.error))}</span>
         </p>
         <p
@@ -491,6 +489,42 @@ defmodule MishkaAutomationWeb.Run.Parts do
     do:
       gettext(
         "The workflow runs as many as it may at once. This run starts by itself when one of them ends, oldest first."
+      )
+
+  defp stopped_title(false, _step), do: gettext("Stopped before it began")
+  defp stopped_title(true, step), do: gettext("Stopped at \"{$step}\"", step: step)
+
+  defp stopped_text(false, why, ago),
+    do: gettext("{$reason} {$ago}. Nothing of it ran.", reason: why, ago: ago)
+
+  defp stopped_text(true, why, ago),
+    do:
+      gettext("{$reason} {$ago}. What ran before is kept, and nothing after it happened.",
+        reason: why,
+        ago: ago
+      )
+
+  @doc """
+  What "Stop the run" does to `run`, as its window says it: a run that waits its turn never begins,
+  and one that waits for a person, a budget or a time has no step that runs now.
+  """
+  @spec stop_text(map()) :: String.t()
+  def stop_text(%{shown_state: :held}),
+    do:
+      gettext(
+        "It waits its turn, so nothing of it ran and nothing will. The run is marked as stopped by you."
+      )
+
+  def stop_text(%{shown_state: state}) when state in [:wait, :budget, :timer],
+    do:
+      gettext(
+        "It waits now, and does not go on. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
+      )
+
+  def stop_text(_run),
+    do:
+      gettext(
+        "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
       )
 
   @doc "Why a stopped run stopped, as the panel says it."

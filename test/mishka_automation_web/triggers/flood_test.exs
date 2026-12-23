@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Triggers.FloodTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.{Repo, Run, Signal, StartCount, Workflow}
+  alias MishkaAutomation.Test.Engine
   alias MishkaAutomation.Triggers.{Secret, TurnedAway}
   alias MishkaCmsCore.Settings
 
@@ -173,6 +174,38 @@ defmodule MishkaAutomationWeb.Triggers.FloodTest do
     again = Run |> all(ctx) |> Enum.filter(&(&1.input == old.input and &1.id != old.id))
     assert Enum.count(again) == 2
     assert Enum.all?(again, &(&1.started_by_kind != :webhook))
+  end
+
+  test "a workflow whose run waits says what it waits for, and stopping it says nothing ran",
+       ctx do
+    for number <- 1..3, do: call(ctx, number)
+    Engine.drain()
+    [begun, one, two] = Run |> all(ctx) |> Enum.sort_by(& &1.id)
+
+    # The first run still goes, so the workflow runs, though its newest run waits.
+    page = open(hd(ctx.conns), "#{@root}/#{ctx.workflow.id}")
+    assert has_element?(page, "[data-testid=workflow-banner][data-kind=held]")
+    assert page |> element("[data-testid=workflow-state]") |> render() =~ "Running"
+    MishkaAutomation.cancel_run!(begun, ctx.opts)
+
+    for {conn, run} <- Enum.zip(ctx.conns, [one, two]) do
+      page = open(conn, "#{@root}/#{ctx.workflow.id}")
+      banner = page |> element("[data-testid=workflow-banner]") |> render() |> unmarked()
+      assert banner =~ "waits its turn"
+      assert banner =~ "start at most 1 runs a minute"
+      refute has_element?(page, "[data-testid=workflow-progress]")
+      assert page |> element("[data-testid=workflow-state]") |> render() =~ "Waits its turn"
+      assert conn |> open(@root) |> render() |> unmarked() =~ "Its newest run waits its turn"
+
+      view = open(conn, "/admin/dashboard/automation/runs/#{run.id}")
+      view |> element("[data-testid=run-stop]") |> render_click()
+      assert view |> render() |> unmarked() =~ "It waits its turn, so nothing of it ran"
+      render_submit(view, "question_confirm", %{"reason" => ""})
+      render_async(view)
+      stopped = view |> element("[data-panel=stopped]") |> render() |> unmarked()
+      assert stopped =~ "Stopped before it began"
+      assert stopped =~ "Nothing of it ran."
+    end
   end
 
   test "a master and the site's admin set how many may wait and for how long", ctx do

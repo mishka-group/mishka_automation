@@ -690,7 +690,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         ]}
       >
         <:pill>
-          <Components.state_pill state={@workflow.shown_state} />
+          <Components.pill entry={Page.look(@workflow)} testid="workflow-state" />
           <Components.chip testid="workflow-level-chip">
             {gettext("Level {$level}", level: @workflow.level)}
           </Components.chip>

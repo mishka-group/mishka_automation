@@ -160,6 +160,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     gettext("Paused by {$who} {$when}", who: who, when: ago(workflow.paused_at, now))
   end
 
+  def latest_line(%{shown_state: :running, latest_run: %{state: :held}}, _viewer, _now),
+    do: gettext("Its newest run waits its turn")
+
   def latest_line(%{shown_state: :running, latest_run: run}, _viewer, _now),
     do: gettext("Running \"{$step}\"", step: step_name(run))
 

@@ -547,10 +547,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def handle_event("stop", _params, %{assigns: %{run: run}} = socket) do
     confirm = [
       title: gettext("Stop run {$number}?", number: Words.number(run)),
-      body:
-        gettext(
-          "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
-        ),
+      body: Parts.stop_text(run),
       tone: :danger,
       confirm_label: gettext("Stop the run"),
       reason: [

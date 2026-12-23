@@ -21,8 +21,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
   alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
   alias MishkaAutomationWeb.Workflow.Sample
@@ -108,6 +109,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :run_count,
       :live_run_count,
       :open_run_count,
+      :going_count,
       :runs_today,
       :well_share,
       :to_do,
@@ -723,6 +725,16 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp asking_run(%{latest_run: newest}), do: newest
 
+  @doc """
+  The design's entry of the state of `workflow`, for its page's pill: a workflow whose runs all wait
+  their turn (`going_count` is 0) says so, as nothing of it runs.
+  """
+  @spec look(Workflow.t()) :: Design.entry()
+  def look(%{shown_state: :running, going_count: 0, latest_run: %{state: :held}}),
+    do: Design.run_state(:held)
+
+  def look(%{shown_state: state}), do: Design.workflow_state(state || :paused)
+
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
   @spec banner(Workflow.t(), map()) :: map()
   def banner(%{state: :active, skipping_connection_id: id} = workflow, _viewer)
@@ -773,6 +785,16 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       text: card_text(card, step),
       until: card && card.until,
       card: card,
+      run: run
+    }
+  end
+
+  # Its newest run has not begun: it says what it waits for, not the step of a run that stands still.
+  def banner(%{shown_state: :running, latest_run: %{shown_state: :held} = run}, _viewer) do
+    %{
+      kind: :held,
+      title: gettext("Run {$number} waits its turn", number: Words.number(run)),
+      text: RunParts.held_text(run),
       run: run
     }
   end
@@ -879,7 +901,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp failed_step(lane, _run), do: Enum.find(lane, &(&1.state == :fail))
 
   defp detail(%{output: output, error: error}) do
-    case MishkaAutomationWeb.Run.Parts.json(output) || Errors.readable(error) do
+    case RunParts.json(output) || Errors.readable(error) do
       nil -> nil
       text -> text |> String.split("\n") |> Enum.take(@detail_lines) |> Enum.join("\n")
     end
