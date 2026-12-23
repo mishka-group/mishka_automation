@@ -31,9 +31,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `later_read`: a step reads one that has not run by then: it stands after it, or beside it in a group that runs together | warning | Steps | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`) or one no record of a read has (`c:MishkaAutomation.StepType.lists/1`); a step whose values are not known in advance is left alone | warning | Steps | — |
   | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
+  | `same_again`: a "Use a CMS tool" step makes a record whose own value (a post's slug) is the same words in every run, so the second run is refused there | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
+  | `trigger_value`: a start's "Only when" compares a field with a value it never has (`MishkaAutomation.Triggers.Events.field_values/2`) | warning | Before you publish | — |
+  | `no_role`: a step tells or asks a role no project has, which is read as publisher | warning | People | — |
   | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
   | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
   | `gather_unread`: a start gathers its events (`MishkaAutomation.Triggers.Gather`), and no For each goes through `input.items`, so the steps run once for all of them | warning | Before you publish | — |
@@ -88,6 +91,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias Ash.Resource.Info
   alias MishkaAutomation.{BlockRule, PipeColour, PipeKind, Plugins, Shapes, StepType}
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Connection.Missing
@@ -145,6 +149,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         no_connection(draft, Document.site_of(ctx)) ++
         tool_rights(draft, document, Document.site_of(ctx), ctx) ++
         tool_inputs(draft, document, Document.site_of(ctx)) ++
+        same_again(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
         paths(document) ++
@@ -525,6 +530,30 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           gettext(
             "Pick the event again in the trigger's Setup, or install the extension it comes from."
           ),
+        fixes: []
+      })
+
+  defp described(found, "trigger_value", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "The event comes, and its condition reads another value than the ones this field has: with is, no event ever starts a run; with is not, every one does."
+          ),
+        suggestion: gettext("Write one of its values in the trigger's Only when."),
+        fixes: []
+      })
+
+  defp described(found, "no_role", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: people_group(),
+        detail:
+          gettext(
+            "A role nobody knows is read as publisher, so others are told or asked than it says."
+          ),
+        suggestion: gettext("Pick the role again in the step's Setup, or name a person."),
         fixes: []
       })
 
@@ -1300,6 +1329,64 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         %{"step" => step["id"], "field" => "args"},
         places(document)
       )
+    end
+  end
+
+  # A record holds some values no other may have. One written with nothing of the run in it works once.
+  defp same_again(draft, document, site_id) do
+    for step <- List.wrap(draft["steps"]),
+        tool = Use.tool_of(step),
+        %{resource: resource, action: action} when resource != nil <- [Tools.of(tool, site_id)],
+        name = same_words(step, resource, action) do
+      focus(
+        %{
+          rule: "same_again",
+          level: :warning,
+          group: steps_group(),
+          node: step["id"],
+          message: gettext("Every run would make it with the same {$input}", input: name),
+          detail:
+            gettext(
+              "No two records may have the same {$input}, so the second run is refused here.",
+              input: name
+            ),
+          suggestion:
+            gettext("Put something of the run in it, such as its number: {$value}.",
+              value: "#{handed(step, name)}-{{run.number}}"
+            ),
+          fixes: []
+        },
+        %{"step" => step["id"], "field" => "args"},
+        places(document)
+      )
+    end
+  end
+
+  defp same_words(step, resource, action) do
+    case Info.action(resource, action) do
+      %{type: :create} ->
+        resource
+        |> Info.identities()
+        |> Enum.map(&Enum.map(&1.keys -- [:site_id], fn key -> to_string(key) end))
+        |> Enum.find_value(fn keys ->
+          keys != [] and Enum.all?(keys, &fixed?(handed(step, &1))) and hd(keys)
+        end)
+
+      _other ->
+        nil
+    end
+  end
+
+  defp fixed?(value) when is_binary(value),
+    do: String.trim(value) != "" and not String.contains?(value, "{{")
+
+  defp fixed?(_value), do: false
+
+  defp handed(step, name) do
+    case get_in(step, ["settings", "args"]) do
+      %{"input" => %{} = input} = args -> args[name] || input[name]
+      %{} = args -> args[name]
+      _none -> nil
     end
   end
 

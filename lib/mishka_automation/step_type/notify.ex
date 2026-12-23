@@ -74,7 +74,8 @@ defmodule MishkaAutomation.StepType.Notify do
         enforce: true,
         derives:
           "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])",
-        doc: "Who is told: a list of `user:<id>`, `role:<name>` or `permission:<name>`."
+        doc:
+          "Who is told: a list of `user:<id>`, `role:<name>` (viewer, runner, editor or publisher) or `permission:<name>`."
 
       field :title, String.t(),
         enforce: true,

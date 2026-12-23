@@ -278,6 +278,60 @@ defmodule MishkaAutomation.Triggers.Events do
     end
   end
 
+  @doc """
+  What the fields of event `key` hold, by name: the values a field may have ("images, videos,
+  documents"), else what its resource says of it. Only for text fields that say more than their name.
+  """
+  @spec field_words(String.t()) :: %{optional(String.t()) => String.t()}
+  def field_words(key) do
+    case fetch(key) do
+      {:ok, %{resource: resource, fields: [_one | _more] = fields}} when resource != nil ->
+        for %{name: name} = attribute <- visible(resource),
+            to_string(name) in fields,
+            words = field_words_of(attribute),
+            into: %{},
+            do: {to_string(name), words}
+
+      _no_record ->
+        %{}
+    end
+  end
+
+  defp field_words_of(attribute) do
+    case {values_of(attribute), attribute} do
+      {[_one | _more] = values, _attribute} -> Enum.join(values, ", ")
+      {[], %{type: Ash.Type.String, description: "" <> words}} -> words
+      _else -> nil
+    end
+  end
+
+  @doc """
+  The values field `field` of event `key` may have, as texts: `[]` when it may have any, or when
+  they are not known.
+  """
+  @spec field_values(String.t(), String.t()) :: [String.t()]
+  def field_values(key, field) do
+    with {:ok, %{resource: resource, fields: fields}} when resource != nil <- fetch(key),
+         true <- field in fields,
+         %{} = attribute <- Enum.find(visible(resource), &(to_string(&1.name) == field)) do
+      values_of(attribute)
+    else
+      _not_known -> []
+    end
+  end
+
+  defp values_of(%{type: Ash.Type.Atom, constraints: constraints}),
+    do: constraints |> Keyword.get(:one_of) |> List.wrap() |> Enum.map(&to_string/1)
+
+  defp values_of(%{type: type}) when is_atom(type) do
+    case Code.ensure_loaded?(type) and function_exported?(type, :values, 0) do
+      true -> Enum.map(type.values(), &to_string/1)
+      false -> []
+    end
+  end
+
+  defp values_of(_attribute), do: []
+
   defp described do
     added =
       case MishkaInstaller.Event.Hook.call(@event, %{events: []}) do
