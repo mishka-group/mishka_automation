@@ -77,15 +77,19 @@ defmodule MishkaAutomation.Workflow.StarterPermission do
 
   @doc "The permission `name` with what it lets a person do, as the CMS describes it. One read."
   @spec in_words(String.t()) :: String.t()
-  def in_words(name) do
-    Permission
-    |> Ash.Query.filter(name == ^name)
-    |> Ash.Query.select([:name, :description])
-    |> Ash.read_one(authorize?: false, tenant: nil)
-    |> case do
-      {:ok, %{} = permission} -> label(permission)
-      _gone -> name
-    end
+  def in_words(name), do: hd(all_in_words([name]))
+
+  @doc "Each permission of `names` as `in_words/1` says it, in their order. One read for all of them."
+  @spec all_in_words([String.t()]) :: [String.t()]
+  def all_in_words(names) do
+    labels =
+      Permission
+      |> Ash.Query.filter(name in ^names)
+      |> Ash.Query.select([:name, :description])
+      |> Ash.read!(authorize?: false, tenant: nil)
+      |> Map.new(&{&1.name, label(&1)})
+
+    Enum.map(names, &Map.get(labels, &1, &1))
   end
 
   @doc "A permission as a picker and a sentence show it: `admin:dashboard:blog:post (Writing posts)`."

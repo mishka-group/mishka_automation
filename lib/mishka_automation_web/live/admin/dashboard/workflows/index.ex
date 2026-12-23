@@ -376,7 +376,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     {runnable, idle, refused} = startable(socket, workflows)
 
     case {runnable, refused} do
-      {0, 0} ->
+      {0, []} ->
         text =
           gettext(
             "All {$total} are paused or drafts, so nothing can run. Turn them on or publish them first.",
@@ -515,24 +515,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           total: total
         )
 
-  # Of the picked workflows, how many a start of many starts, how many are paused or drafts, and how
-  # many ask a CMS permission the person does not hold: their permissions are read once.
+  # Of the picked workflows, how many a start of many starts, how many are paused or drafts, and which
+  # ask a CMS permission the person does not hold: their permissions are read once.
   defp startable(socket, workflows) do
     user = AccessPermissions.with_permissions(socket.assigns.current_user)
     {idle, live} = Enum.split_with(workflows, &(&1.shown_state in [:paused, :draft]))
-    refused = Enum.count(live, &(not StarterPermission.holds?(&1, user)))
-    {length(live) - refused, length(idle), refused}
+    {free, refused} = Enum.split_with(live, &StarterPermission.holds?(&1, user))
+    {length(free), length(idle), refused}
   end
 
-  defp refused_sentence(0, _total), do: ""
+  @named_at_once 3
 
-  defp refused_sentence(refused, total),
-    do:
-      " " <>
-        gettext("{$refused} of the {$total} need a CMS permission you do not hold.",
-          refused: refused,
-          total: total
-        )
+  # The permissions are named in words, as the refusal of one workflow names it: one read.
+  defp refused_sentence([], _total), do: ""
+
+  defp refused_sentence(refused, total) do
+    {named, more} =
+      refused |> Enum.map(& &1.starter_permission) |> Enum.uniq() |> Enum.split(@named_at_once)
+
+    permissions = named |> StarterPermission.all_in_words() |> Enum.join(", ")
+    " " <> need_text(refused, total, if(more == [], do: permissions, else: permissions <> ", …"))
+  end
+
+  defp need_text([_only], 1, permissions) do
+    gettext("It needs a CMS permission you do not hold: {$permissions}.",
+      permissions: permissions
+    )
+  end
+
+  defp need_text(refused, total, permissions) do
+    gettext(
+      ".input {$count :number}\n.match $count\none {{1 of the {$total} needs a CMS permission you do not hold: {$permissions}.}}\n* {{{$count} of the {$total} need a CMS permission you do not hold: {$permissions}.}}",
+      count: length(refused),
+      total: total,
+      permissions: permissions
+    )
+  end
 
   ## Doing it to many
 

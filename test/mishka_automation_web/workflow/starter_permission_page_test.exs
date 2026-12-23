@@ -141,12 +141,14 @@ defmodule MishkaAutomationWeb.Workflow.StarterPermissionPageTest do
     send(view.pid, {:workflows_picked, :run_now, Enum.map(workflows, &reread(&1, ctx))})
     asked = unmarked(render(view))
     assert asked =~ "Run 1 workflow now?"
-    assert asked =~ "1 of the 2 need a CMS permission you do not hold."
+
+    assert asked =~
+             "1 of the 2 needs a CMS permission you do not hold: #{@label}."
 
     send(view.pid, {:workflows_picked, :run_now, [reread(ctx.workflow, ctx)]})
 
     assert unmarked(render(view)) =~
-             "Nothing can run. 1 of the 1 need a CMS permission you do not hold."
+             "Nothing can run. It needs a CMS permission you do not hold: #{@label}."
   end
 
   defp reread(workflow, ctx),
