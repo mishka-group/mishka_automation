@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
+  | `no_connection`: a step names a connection the site does not have, so it would fail in every run and a publish is refused (`MishkaAutomation.Connection.Missing`) | error | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
   | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
@@ -79,6 +80,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   alias MishkaAutomation.{BlockRule, PipeColour, PipeKind, Plugins, Shapes, StepType}
   alias MishkaAutomation.Builder.{Publishing, Typed}
+  alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Strict
@@ -121,6 +123,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
+        no_connection(draft, Document.site_of(ctx)) ++
         no_right(draft, Document.site_of(ctx), ctx) ++
         tool_inputs(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
@@ -969,6 +972,26 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         gettext("Take the step out, or lift the rule under Autonomy levels, Never allowed."),
       fixes: []
     }
+  end
+
+  # A step whose connection was removed, renamed, or came with a draft from another site.
+  defp no_connection(draft, site_id) do
+    for %{id: id, message: message} <- Missing.steps(draft, site_id) do
+      %{
+        rule: "no_connection",
+        level: :error,
+        group: steps_group(),
+        node: id,
+        message: message,
+        detail:
+          gettext("Every run would fail at this step, so the workflow is not published with it."),
+        suggestion:
+          gettext(
+            "Pick a connection of this site in the step's Setup, or add one with this name in Settings, Connections."
+          ),
+        fixes: []
+      }
+    end
   end
 
   # A tool step whose tool the person the workflow runs as may not use: their rights are read once.

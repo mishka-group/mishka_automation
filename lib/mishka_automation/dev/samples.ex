@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Dev.Samples do
   ## Connections, rules and signals
 
   The site's sample connections (`MishkaAutomation.Dev.SampleWorkflows.connections/0`) are made
+  before the workflows, since a publish refuses a step whose connection the site does not have,
   with `:create` as the master, then used (`:used`) so each shows its state: in use, refused by the
   service, paused, or ending in a few days (one is left never used); the last use is moved back by
   the sample's age. The workflows that name a connection in an HTTP step are not run (a sample
@@ -143,6 +144,7 @@ defmodule MishkaAutomation.Dev.Samples do
     people_states(site_id, master, projects, people)
     block_rules(site_id, master)
     memory_on(site_id, master)
+    connections(site_id, master)
     there = names(site_id)
 
     made =
@@ -155,7 +157,6 @@ defmodule MishkaAutomation.Dev.Samples do
         spec.name
       end
 
-    connections(site_id, master)
     models(site_id, master)
     connection_calls(site_id, master)
     signals(site_id, made)

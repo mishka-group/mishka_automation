@@ -16,6 +16,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   workflow's draft becomes the draft it was compiled from (`MishkaAutomation.Workflow.Draft.of/1`). A first publish makes a draft
   workflow active; a paused one stays paused.
 
+  A step that names a connection the site does not have is refused too, by the step's name
+  (`MishkaAutomation.Connection.Missing`), for a draft and for a version published again.
+
   The workflow's `run_mode` is written into the version's `limits.run_mode` (a restored version
   keeps its own and the workflow takes it), and `live_mode` follows, so a version keeps the mode
   it was published with (ADR 0017). A memory version is refused, each finding an error on
@@ -42,6 +45,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.Resources.Changes.Draft
@@ -68,6 +72,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   defp run(changeset, source, context) do
     with {:ok, stored, note} <- source(source, changeset),
          {:ok, definition} <- build(source, stored, changeset),
+         :ok <- connections(stored, changeset),
          :ok <- memory(definition, stored, changeset) do
       publish(changeset, definition, note, context)
     else
@@ -142,6 +147,14 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   defp moded(stored, _mode), do: stored
 
+  # A step whose connection the site does not have would fail in every run, so it is not published.
+  defp connections(stored, changeset) do
+    case Missing.steps(stored, changeset.tenant || changeset.data.site_id) do
+      [] -> :ok
+      found -> {:error, refused(changeset, Enum.map(found, &finding/1))}
+    end
+  end
+
   # A memory version is published only on a site that runs them, and only when every step may
   # run in memory at the workflow's level (`MishkaAutomation.Memory.Plan.findings/3`, the
   # Audit's "Run mode" rules).
@@ -180,6 +193,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
       gettext(
         "Memory runs are off for this site: a master turns them on in Automation's Settings, Memory runs."
       )
+
+  defp finding(%{id: id, name: name, message: message}),
+    do: finding(%{step: name || id, message: message})
 
   defp finding(%{step: step, message: message}) when is_binary(step),
     do: plain("default", gettext_noop("Step {$step}: {$message}"), step: step, message: message)

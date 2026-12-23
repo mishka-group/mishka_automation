@@ -29,11 +29,13 @@ defmodule MishkaAutomation.ConnectionCallsTest do
     opts = [actor: admin, tenant: site.id]
     project = create_project!(%{name: "Shop"}, opts)
 
-    connection =
-      MishkaAutomation.create_connection!(
-        %{name: "Warehouse API", kind: "api_key", base_url: @base, secret: "wh-9f3c-secret"},
-        opts
-      )
+    [connection, _other] =
+      for name <- ["Warehouse API", "Mail desk"] do
+        MishkaAutomation.create_connection!(
+          %{name: name, kind: "api_key", base_url: @base, secret: "wh-9f3c-secret"},
+          opts
+        )
+      end
 
     %{site: site, admin: admin, opts: opts, project: project, connection: connection}
   end
@@ -109,7 +111,7 @@ defmodule MishkaAutomation.ConnectionCallsTest do
     test "finds the workflows whose steps name it, whatever the case, latest used first", ctx do
       quiet = workflow!(ctx, "Never ran", "WAREHOUSE api")
       busy = workflow!(ctx, "Ask the warehouse", "warehouse api")
-      _other = workflow!(ctx, "Another service", "Help desk")
+      _other = workflow!(ctx, "Another service", "Mail desk")
       run!(ctx, busy)
 
       %{workflows: workflows, count: 2} = Calls.used_by(ctx.connection)
