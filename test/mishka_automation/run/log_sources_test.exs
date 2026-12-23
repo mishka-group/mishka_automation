@@ -13,8 +13,6 @@ defmodule MishkaAutomation.Run.LogSourcesTest do
 
   import ExUnit.CaptureLog, only: [with_log: 1]
 
-  require Ash.Query
-
   alias MishkaAutomation.Engine.Journal
   alias MishkaAutomation.{Events, RunEvent}
   alias MishkaAutomation.Run.{Log, LogSources}
