@@ -543,7 +543,8 @@ defmodule MishkaAutomation.Dev.Generator do
   @doc """
   A chat channel a site made (`MishkaAutomation.Channel`, `:create`): sent with POST to
   `/messages` with a body that carries the text, through the connection named in `connection`,
-  which must be one of the site's that is sent.
+  which must be one of the site's that is sent. Its service honours no key unless `key_header`
+  names the header it reads one from.
   """
   @spec channel(keyword()) :: Ash.Generator.stream_data()
   def channel(opts \\ []) do
@@ -556,6 +557,7 @@ defmodule MishkaAutomation.Dev.Generator do
         method: :post,
         path: "/messages",
         body: ~s({"text": "{{text}}"}),
+        key_header: nil,
         note: nil,
         site_id: nil
       )
