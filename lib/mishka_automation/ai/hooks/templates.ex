@@ -21,7 +21,10 @@ defmodule MishkaAutomation.AI.Hooks.Templates do
     Template.SiteAudit,
     Template.TagTickets,
     Template.ReleaseNotes,
-    Template.ReviewPull
+    Template.ReviewPull,
+    Template.SaveArticle,
+    Template.MeetingNotes,
+    Template.AskNotes
   ]
 
   @doc "The templates it adds, in the order the gallery reads them."

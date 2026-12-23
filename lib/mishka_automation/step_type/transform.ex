@@ -19,6 +19,9 @@ defmodule MishkaAutomation.StepType.Transform do
       read tool's `count`) a list that holds fewer ends with "and N more". `"as"` writes each
       item its own way, a text with `{{path}}` read from the item (`"{{title}}: {{slug}}"`), and
       `"first_line" => true` keeps the first line of each;
+    * `%{"list" => path, "title" => title}`: a list's items written as a Markdown list, a line
+      each, under the heading `title` when one is given; an empty list gives nothing, so no heading
+      stands alone;
     * `%{"sort" => path, "by" => field}`: a list sorted, by a field of its items when given;
     * `%{"filter" => path, "where" => %{field => value}}`: the items of a list whose fields hold
       those values;
@@ -126,6 +129,8 @@ defmodule MishkaAutomation.StepType.Transform do
     |> more(size(list), read(data, rule["total"]), with)
   end
 
+  defp value(%{"list" => path} = rule, data), do: data |> read(path) |> listed(rule["title"])
+
   defp value(%{"sort" => path} = rule, data), do: data |> read(path) |> sorted(rule["by"])
 
   defp value(%{"filter" => path, "where" => where}, data) when is_map(where),
@@ -158,6 +163,13 @@ defmodule MishkaAutomation.StepType.Transform do
     do: Enum.map_join(list, with, &Helpers.written("{{v}}", %{"v" => &1}))
 
   defp joined(_none, _with), do: nil
+
+  defp listed([_ | _] = items, title) do
+    lines = joined(Enum.map(items, &"- #{&1}"), "\n")
+    if title in [nil, ""], do: lines, else: "## " <> title <> "\n\n" <> lines
+  end
+
+  defp listed(_none, _title), do: nil
 
   defp more(text, shown, total, with)
        when is_binary(text) and is_integer(shown) and is_integer(total) and total > shown,

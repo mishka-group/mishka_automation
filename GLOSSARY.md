@@ -40,6 +40,17 @@ site and the person, such as a template saved from a workflow (`MishkaAutomation
 ADR 0009).
 _Avoid_: blueprint, recipe, preset (a step preset is another thing)
 
+**Need** (of a template):
+What a site must have before a template's steps can run: a connection, an extension, or a set up,
+which a module answers for (`MishkaAutomation.Template.Need`), such as a model key. A missing
+extension refuses the making; the other two only warn.
+_Avoid_: requirement, dependency
+
+**Second brain**:
+The category of the three templates over Knowledge (#317): "Save an article to the second brain",
+"Keep meeting notes" and "Ask your notes".
+_Avoid_: notebook (that is a person's own memory)
+
 **Hook**:
 A `use MishkaInstaller.Event.Hook` module: it registers on a Mishka Installer event and adds or
 changes behaviour (a page's parts, a setting, a seed, a builder entry) without touching the code
@@ -1197,7 +1208,8 @@ _Avoid_: ACL, permission filter
 A step of the Knowledge shelf (#241): Search Knowledge (`knowledge.search`), which reads as the
 run's step, and Keep a note (`knowledge.save`), which keeps a note as the run's person, once by
 the step's key. The memories it reads and writes are the workflow's (`Definition.Knowledge`),
-narrowed by the step (`Knowledge.StepMemories`).
+narrowed by the step (`Knowledge.StepMemories`). Read a file (`knowledge.read_file`, #317) stands
+beside them: it hands on the text of one media file and keeps nothing.
 _Avoid_: memory step, RAG step, knowledge tool (that is the hub's)
 
 **Run reader**:

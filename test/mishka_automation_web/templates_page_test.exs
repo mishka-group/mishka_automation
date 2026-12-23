@@ -60,7 +60,8 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
              share_post moderate_comments),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "16")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "19")
+    assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "3")
     assert has_element?(view, "[data-testid=templates-chip-Engineering]", "2")
     refute has_element?(view, "[data-testid=template-card-review_pull]")

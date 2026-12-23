@@ -78,6 +78,18 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
            }
   end
 
+  test "a list is written a line each under its heading, and an empty one leaves no heading" do
+    list = &made(%{"t" => Map.put(&1, "list", &2)})["t"]
+
+    assert list.(%{"title" => "Tags"}, "input.tags") == "## Tags\n\n- b\n- a\n- c"
+    assert list.(%{}, "input.tags") == "- b\n- a\n- c"
+    assert list.(%{"title" => "Tags"}, "input.none") == nil
+    assert list.(%{"title" => "Tags"}, "input.title") == nil
+
+    assert Transform.made(%{set: %{"t" => %{"list" => "l", "title" => "L"}}}, %{"l" => []})["t"] ==
+             nil
+  end
+
   test "a join with a total larger than its list ends with how many more there are" do
     data = put_in(@data, ["input", "total"], 7)
     rule = %{"join" => "input.posts", "field" => "title", "total" => "input.total"}

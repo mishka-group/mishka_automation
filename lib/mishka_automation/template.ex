@@ -54,10 +54,12 @@ defmodule MishkaAutomation.Template do
   by its name, and `needs` lists that name, so the page asks the person to connect it.
 
   A need is `%{kind: :connection, name:, help:, connection_kind:}` (connected when the site has a
-  `MishkaAutomation.Connection` of that name) or `%{kind: :extension, app:, name:, help:}`
-  (connected when that OTP application is loaded). A template that needs an extension the CMS does
+  `MishkaAutomation.Connection` of that name), `%{kind: :extension, app:, name:, help:}`
+  (connected when that OTP application is loaded) or `%{kind: :setup, check:, name:, help:}`, a
+  thing set up on one of Automation's pages, such as a model key (connected when the module `check`
+  says so, `MishkaAutomation.Template.Need`). A template that needs an extension the CMS does
   not have is shown with that sentence and cannot be used (`MishkaAutomation.Template.Page.Entry`
-  `refused`): its steps could never run. A connection can be made later, so it only warns.
+  `refused`): its steps could never run. A connection can be made later, and so can a set up, so they only warn.
 
   An optional `budgets/1` gives the workflow made from it its own caps, a month's and a day's
   (`MishkaAutomation.Budget`), from the answers.
@@ -156,6 +158,18 @@ defmodule MishkaAutomation.Template do
         field :help, String.t(), enforce: true, translate: true
         field :app, atom(), enforce: true, doc: "Its OTP application."
       end
+
+      sub_field :needs, struct(),
+        validator: {__MODULE__, :setup_need},
+        doc: "A thing set up on one of Automation's pages, such as a model key." do
+        field :kind, atom(), enforce: true
+        field :name, String.t(), enforce: true, derives: "validate(string, not_empty)"
+        field :help, String.t(), enforce: true, translate: true
+
+        field :check, atom(),
+          enforce: true,
+          doc: "The module that says whether a site has it (`MishkaAutomation.Template.Need`)."
+      end
     end
 
     callback :draft, [answers :: struct() | nil], map(),
@@ -189,6 +203,10 @@ defmodule MishkaAutomation.Template do
   @doc false
   def extension_need(name, %{kind: :extension} = need), do: {:ok, name, need}
   def extension_need(name, need), do: {:error, name, need}
+
+  @doc false
+  def setup_need(name, %{kind: :setup} = need), do: {:ok, name, need}
+  def setup_need(name, need), do: {:error, name, need}
 
   require Ash.Query
   require Logger
@@ -448,7 +466,7 @@ defmodule MishkaAutomation.Template do
 
   @doc """
   What `entry` needs, each with `connected?` for the site `site_id`: a connection of that name of
-  the site (one query for them all), or an extension that is loaded. A master on All sites has no
+  the site (one query for them all), an extension that is loaded, or a set up its module finds. A master on All sites has no
   site, so no connection is connected.
 
   `answers` are the answers to its questions so far (text or atom keys, or nil). A saved template
@@ -514,7 +532,7 @@ defmodule MishkaAutomation.Template do
 
   defp connected(needs, site_id, actor) do
     names = connection_names(needs, site_id, actor)
-    Enum.map(needs, &Map.put(&1, :connected?, connected?(&1, names)))
+    Enum.map(needs, &Map.put(&1, :connected?, connected?(&1, names, site_id)))
   end
 
   defp connection_names(needs, site_id, actor) when is_binary(site_id) do
@@ -539,12 +557,15 @@ defmodule MishkaAutomation.Template do
     end
   end
 
-  defp connected?(%{kind: :connection, name: name}, names),
+  defp connected?(%{kind: :connection, name: name}, names, _site_id),
     do: String.downcase(name) in names
 
-  defp connected?(%{kind: :extension, app: app}, _names), do: installed?(app)
+  defp connected?(%{kind: :extension, app: app}, _names, _site_id), do: installed?(app)
 
-  defp connected?(_need, _names), do: false
+  defp connected?(%{kind: :setup, check: check}, _names, site_id) when is_binary(site_id),
+    do: check.connected?(site_id)
+
+  defp connected?(_need, _names, _site_id), do: false
 
   @doc "Whether the extension whose OTP application is `app` is installed."
   @spec installed?(atom()) :: boolean()

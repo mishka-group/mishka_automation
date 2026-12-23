@@ -525,8 +525,19 @@ defmodule MishkaAutomationWeb.Template.Parts do
       >
         {gettext("Connect")}
       </button>
+      <.link
+        :if={!@need.connected? and @need.kind == :setup}
+        navigate={@need.check.path()}
+        data-testid="template-need-setup"
+        class="mk-b2 inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-[#c3c1f0] bg-[#f2f1fc] px-[11px] py-[3px] text-[10.5px] font-bold text-[#4f4bcc] no-underline"
+      >
+        {gettext("Set it up")}
+      </.link>
       <span
-        :if={!@need.connected? and (@need.kind != :connection or !@may_connect)}
+        :if={
+          !@need.connected? and
+            (@need.kind == :extension or (@need.kind == :connection and !@may_connect))
+        }
         class="whitespace-nowrap text-[10.5px] font-bold text-[#8a5a00]"
       >
         {gettext("Missing")}

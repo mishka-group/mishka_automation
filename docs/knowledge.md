@@ -870,6 +870,17 @@ so no reads are kept); Keep a note does not, since a memory run has no outbox. R
 archived: a run-scope note is read by its own run alone. One workflow's "Knowledge it reads", a
 run's "What it read" and the Control room's Knowledge box read the real rows.
 
+**What Keep a note takes from the run (#317)**: beside its title and text, a `summary`, a `link` and
+`tags`, each typed or a value of the run; a value that is a list gives a tag for each. With a summary
+given, no model writes one when the note is indexed. The scope `site` goes to the Site memory, and the
+note waits for a person as any note that reaches wider than its project.
+
+**Read a file (`knowledge.read_file`, #317)**: hands on the text of one file of the site's media library
+(`{{input.file}}`, its id): a PDF, a text, a web page, or a recording that the site's model for voice
+notes writes out (`Capture.read/3` with `write_out:`, so it counts in the run's budgets). It keeps no
+note. A file of another site, one that is gone, a kind nobody reads and a recording with no model end
+the step with their sentence. In the sandbox it answers a sample.
+
 **In an AI step (#314)**: a step whose settings turn `notes` or `keep` on reads before it asks and
 keeps its answer after (`Knowledge.StepNotes`; [ai.md](ai.md), "Notes and lessons before"). Two hooks of
 the site's step pipeline do it, `Hooks.AddNotesAndLessons` ("Add notes and lessons") and
@@ -898,7 +909,9 @@ Knowledge's findings on `builder:audit:checks` (`MishkaAutomationWeb.Builder.Kno
 names what its searches read and a Keep a note step keeps its notes elsewhere (by default its
 project's memory), so a later run never finds them. A Lua `knowledge.save` in a sandbox run keeps
 nothing: it answers `{ state = "recorded", title, memory_id, scope }` and logs a line, as Keep a
-note writes down what it would keep. A note with no summary shows its own text on its Text tab.
+note writes down what it would keep. The Text tab shows a note's
+summary and, under a line, what its text says beside it; a note with no summary shows its text (the
+first 2,000 letters of either).
 
 One workflow, several databases (the owner's question, 2026-12-20): a step does not pick a
 database, it picks memories, and each memory names the system that keeps its notes (built in:

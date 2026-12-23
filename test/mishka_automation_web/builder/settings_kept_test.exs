@@ -264,7 +264,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "welcome_email" => %{},
     "daily_digest" => %{},
     "nightly_cve_check" => %{},
-    "save_article" => %{"reach" => "site"},
+    "save_article" => %{"reach" => "site", "voice" => "We sell mugs."},
     "meeting_notes" => %{"reach" => "workflow"},
     "ask_notes" => %{},
     "share_post" => %{"channel" => "gone-channel"},

@@ -433,7 +433,9 @@ the step added up) and `card`.
   the run, is the one user message. Words sent to a model carry no gettext bindings (no bidi
   marks).
 - **Typed output** goes as the output format. An extract step's fields become a JSON schema the
-  call sends as is (`AI.Call` takes a map as `schema` and hands the answer back as written); the
+  call sends as is (`AI.Call` takes a map as `schema` and hands the answer back as written), and the
+  task names each field too, with its kind, its help and its choices, since a provider may hold an
+  answer to its schema and not show the schema to the model; the
   answer is checked with guarded_struct (`GuardedStruct.Validate.run/2` with each kind's derive,
   or the shape module's `builder/1`). A classify step's label is an `enum` of its keys; its
   confidence is checked from 0 to 100 after the answer, since Anthropic's output format takes no
@@ -1082,6 +1084,35 @@ ends with `AI.Template.Parts`. The model never acts: what it writes reaches a fi
 - **Not offered yet:** Issue to pull request (a coding agent, #24), Support triage and Answer from the
   docs (a chat bot, #22), the four of a shop (no shop extension), Describe new images (no AI step reads a
   picture) and Find flaky tests (no step reads a build's results).
+
+## The three "Second brain" templates (#317)
+
+`MishkaAutomation.AI.Template.SaveArticle`, `.MeetingNotes` and `.AskNotes`, in the category "Second
+brain" of Templates, share `AI.Template.SecondBrain`. They are data over the steps above and the two
+Knowledge steps, so everything in them can be changed in the Builder.
+
+| Template | Starts with | Its steps | Ends early when |
+|---|---|---|---|
+| Save an article to the second brain | `url` | a GET, its words, `ai.extract` (title, summary, points, tags), Keep a note | the page is not reached or has no text; the model refused or its answer did not fit |
+| Keep meeting notes | `text`, or `file` (a media id) | Read a file when one came in, `ai.extract` (title, summary, decisions, open questions, who does what, tags), Keep a note | neither came in, or the file cannot be read; as above |
+| Ask your notes | `question` | Search Knowledge, `ai.answer` | nothing was found (no model is asked); the notes do not answer it |
+
+- **Starting one:** Run now, with the form of its inputs. A webhook is added on the workflow's Triggers
+  tab, and its body has the names of the form. A draft has one trigger, since a group takes one.
+- **What the setup asks:** who can read the note (its project, this workflow alone, or the whole site,
+  which waits for a person; "only me" is no answer in a run, ADR 0037), the memory to read for the
+  question, a budget a month and a day, and for the two that keep a note what the model keeps in mind.
+- **Their one need** is a model: `needs` of the kind `:setup` names a module that says whether the site
+  has it and where it is set (`MishkaAutomation.Template.Need`), and the gallery's card and the setup
+  window lead there.
+- **The model writes the summary and the tags once.** Keep a note takes them with the link from the run
+  (`docs/knowledge.md`), so the note is not summarized a second time when it is indexed.
+- **A page, a transcript and a note are data:** each stands between fences (`AI.Fence`) and no step
+  acts outside Knowledge.
+- **"Try it" needs no key:** the sandbox answers with sample data at each step.
+- **Tests:** `test/scenarios/second_brain_test.exs` (the gallery, the sandbox, the real engine on the
+  stand-in, every early end, two sites) and `test/mishka_automation/ai/second_brain_recorded_test.exs`
+  (one recorded answer of `deepseek-v4.1-flash` for each).
 
 ## Ask a model in one call (#269)
 
