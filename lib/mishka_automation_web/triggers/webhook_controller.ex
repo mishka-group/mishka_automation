@@ -45,18 +45,40 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   The trigger and its workflow are read from the node's cache
   (`MishkaAutomation.Memory.Triggers`), so a call reads no row until it starts a run.
 
+  ## With the run's answer
+
+  A trigger whose `respond` is `output` answers with what the workflow's "Answer the caller" step
+  hands out (#146, `MishkaAutomation.Run.Answer`), and never with anything else of the run: a run
+  that failed says so, not why. The call waits as long as its `prefer: wait=<seconds>` header asks
+  (RFC 7240), at most 30 seconds, and 10 when it asks nothing; `prefer: respond-async` waits not at
+  all. The body is `%{result: word, answer: map or null, run: number}`.
+
+  | Answer | When |
+  |---|---|
+  | `200` | `answered`, or `ended`: the run ended well and no Answer step was on its way |
+  | `202` | `running` or `waiting` (for a person, a time or another run): the answer is not there yet. `location`, and `location` in the body, is the address to ask later, `retry-after` when |
+  | `502` | `failed` or `stopped` |
+
+  `GET /webhooks/automation/answers/:token` is that address. It is signed for the run and its site,
+  good for seven days, answers the same words, and waits only when the call says `prefer: wait=`.
+  Anything else is `404`, another site's address too. Whoever holds the address reads the answer,
+  as whoever holds the webhook's secret starts the run.
+
+  The same event id again is told what the first call's run answers, except when the trigger checks
+  nothing (`verify: "none"`), where an id could be guessed: that is `repeated`, as before.
+
   ## A memory workflow
 
   A trigger of a workflow whose live version runs in memory (ADR 0017) starts a memory run
-  (`MishkaAutomation.Memory.Fire`) and stores no signal. Its `respond` says what the caller is
-  answered: `started` at once, or `output` once the run ended.
+  (`MishkaAutomation.Memory.Fire`) and stores no signal. Its answer is the same step's, given in the
+  call: a memory run is over within seconds and leaves nothing to ask later.
 
   | Answer | When |
   |---|---|
   | `202` | `respond: "started"`: the run started, `%{result: "started", run: key}` (the key is the event id when the call sent one) |
-  | `200` | `respond: "output"`: the run ended well, `%{result: "ok", output: the last step's output}`; or nothing started: `%{result: "skipped" or "repeated", note: sentence}` |
-  | `502` | `respond: "output"`: the run failed, `%{result: "failed", error: sentence}` |
-  | `504` | `respond: "output"`: the run ran past its time limit |
+  | `200` | `respond: "output"`: `%{result: "answered" or "ended", answer: map or null}`; or nothing started: `%{result: "skipped" or "repeated", note: sentence}` |
+  | `502` | `respond: "output"`: the run `failed` or was `stopped` |
+  | `504` | `respond: "output"`: the run ran past its time limit, `timeout` |
   | `429` | a limit of the workflow, the site or the node is full: `%{error: "busy", reason: "site_limit"}`, with `retry-after: 1`; when the workflow says `on_full: "spill"` the call is fired as a durable one instead |
   | `413` | the body is over the site's `memory.max_input_kb` |
   | `503` | memory runs are off for the site, or the version may not run in memory |
@@ -66,15 +88,30 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   use Gettext, backend: MishkaCmsCore.Gettext
   import Plug.Conn
 
+  require Ash.Query
   require Logger
 
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Memory.{Fire, Triggers}
+  alias MishkaAutomation.{Run, Signal}
+  alias MishkaAutomation.Run.Answer
+  alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Triggers.Secret
 
   @engine %{private: %{ash_oban?: true}}
   @window 300
   @busy [:rate_limit, :workflow_limit, :site_limit, :node_limit]
+
+  @doc false
+  def ask(conn, %{"token" => token}) do
+    with %{id: site_id} <- conn.assigns[:current_site],
+         {:ok, run_id} <- Answer.run_of(token, site_id),
+         true <- Switch.on?(site_id) do
+      told(conn, run_id, site_id, 0)
+    else
+      _not_here -> reply(conn, 404, %{error: "not_found"})
+    end
+  end
 
   @doc false
   def receive(conn, %{"id" => id, "token" => token}) do
@@ -128,11 +165,15 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
          payload,
          origin
        ) do
-    wait? = trigger.settings["respond"] == "output"
     event_id = event_id && String.slice(event_id, 0, 200)
     chain = [origin: origin, depth: origin && Origin.next_depth(origin)]
 
-    case Fire.fire(entry, event_id, payload, [wait: wait?, started_by_kind: :webhook] ++ chain) do
+    case Fire.fire(
+           entry,
+           event_id,
+           payload,
+           [wait: answers?(trigger), started_by_kind: :webhook] ++ chain
+         ) do
       :spill -> hear(conn, trigger, event_id, payload, origin)
       fired -> memory_reply(conn, fired)
     end
@@ -144,14 +185,20 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   defp memory_reply(conn, {:started, key}),
     do: reply(conn, 202, %{result: "started", run: key})
 
-  defp memory_reply(conn, {:answered, :ok, answer}),
-    do: reply(conn, 200, %{result: "ok", output: answer.output})
+  defp memory_reply(conn, {:answered, :answered, %{answer: answer}}),
+    do: reply(conn, 200, %{result: "answered", answer: answer})
 
-  defp memory_reply(conn, {:answered, :timeout, answer}),
-    do: reply(conn, 504, %{result: "timeout", error: answer.error})
+  defp memory_reply(conn, {:answered, :ok, _inner}),
+    do: reply(conn, 200, %{result: "ended", answer: nil})
 
-  defp memory_reply(conn, {:answered, outcome, answer}),
-    do: reply(conn, 502, %{result: to_string(outcome), error: answer.error})
+  defp memory_reply(conn, {:answered, :timeout, _inner}),
+    do: reply(conn, 504, %{result: "timeout", answer: nil})
+
+  defp memory_reply(conn, {:answered, :cancelled, _inner}),
+    do: reply(conn, 502, %{result: "stopped", answer: nil})
+
+  defp memory_reply(conn, {:answered, _failed, _inner}),
+    do: reply(conn, 502, %{result: "failed", answer: nil})
 
   defp memory_reply(conn, {kind, note}) when kind in [:skipped, :repeated],
     do: reply(conn, 200, %{result: to_string(kind), note: note})
@@ -232,13 +279,24 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
       context: @engine
     )
     |> Ash.update()
-    |> heard(conn)
+    |> heard(conn, trigger, event_id)
   end
 
-  defp heard({:ok, %{__metadata__: %{signal: %{outcome: outcome, run_id: run_id}}}}, conn)
-       when outcome in [:started, :queued] do
+  defp heard({:ok, %{__metadata__: %{signal: signal}}}, conn, trigger, event_id) do
+    case answers?(trigger) and answering(signal, trigger, event_id) do
+      run_id when is_binary(run_id) -> told(conn, run_id, trigger.site_id, Answer.usual())
+      _at_once -> started(conn, signal)
+    end
+  end
+
+  defp heard({:error, error}, conn, _trigger, _event_id) do
+    Logger.error("Automation webhook failed: #{Exception.message(error)}")
+    reply(conn, 500, %{error: "error"})
+  end
+
+  defp started(conn, %{outcome: outcome, run_id: run_id}) when outcome in [:started, :queued] do
     number =
-      case Ash.get(MishkaAutomation.Run, run_id, action: :read_any, authorize?: false) do
+      case Ash.get(Run, run_id, action: :read_any, authorize?: false) do
         {:ok, run} -> run.number
         _gone -> nil
       end
@@ -246,12 +304,69 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     reply(conn, 202, %{result: to_string(outcome), run: number})
   end
 
-  defp heard({:ok, %{__metadata__: %{signal: %{outcome: outcome, note: note}}}}, conn),
+  defp started(conn, %{outcome: outcome, note: note}),
     do: reply(conn, 200, %{result: to_string(outcome), note: note})
 
-  defp heard({:error, error}, conn) do
-    Logger.error("Automation webhook failed: #{Exception.message(error)}")
-    reply(conn, 500, %{error: "error"})
+  ## The run's answer
+
+  defp answers?(%{settings: settings}), do: settings["respond"] == "output"
+
+  # The run that answers this call: the one it started, or the one its event id started before. An
+  # id anyone could guess names no run.
+  defp answering(%{outcome: outcome, run_id: run_id}, _trigger, _event_id)
+       when outcome in [:started, :queued],
+       do: run_id
+
+  defp answering(_signal, %{settings: %{"verify" => "none"}}, _event_id), do: nil
+
+  defp answering(%{outcome: :repeated}, trigger, event_id) do
+    Signal
+    |> Ash.Query.filter(
+      trigger_id == ^trigger.id and event_id == ^event_id and outcome in [:started, :queued]
+    )
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.select([:id, :run_id])
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(tenant: trigger.site_id, authorize?: false)
+    |> case do
+      {:ok, %{run_id: run_id}} -> run_id
+      _none -> nil
+    end
+  end
+
+  defp answering(_signal, _trigger, _event_id), do: nil
+
+  defp told(conn, run_id, site_id, usual) do
+    case Answer.wait(site_id, run_id, patience(conn, usual)) do
+      {:ok, said} -> conn |> put_resp_header("cache-control", "no-store") |> say(said, site_id)
+      :error -> reply(conn, 404, %{error: "not_found"})
+    end
+  end
+
+  defp say(conn, %{result: result} = said, site_id) when result in [:running, :waiting] do
+    address = Answer.address(conn.assigns.current_site.host, site_id, said.run_id)
+
+    conn
+    |> put_resp_header("location", address)
+    |> put_resp_header("retry-after", if(result == :running, do: "5", else: "60"))
+    |> reply(202, said |> body() |> Map.put(:location, address))
+  end
+
+  defp say(conn, %{result: result} = said, _site_id) when result in [:failed, :stopped],
+    do: reply(conn, 502, body(said))
+
+  defp say(conn, said, _site_id), do: reply(conn, 200, body(said))
+
+  defp body(said), do: %{result: to_string(said.result), answer: said.answer, run: said.number}
+
+  # How long the caller waits, in milliseconds: its `prefer` header, or `usual`.
+  defp patience(conn, usual) do
+    asked = conn |> get_req_header("prefer") |> Enum.join(",") |> String.downcase()
+
+    case Regex.run(~r/(?:^|[,;\s])wait\s*=\s*"?(\d{1,6})/, asked) do
+      [_all, seconds] -> String.to_integer(seconds) * 1000
+      nil -> if asked =~ "respond-async", do: 0, else: usual
+    end
   end
 
   defp refuse(conn, trigger, note, payload) do

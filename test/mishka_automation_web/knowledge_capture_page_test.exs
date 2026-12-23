@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Knowledge.Capture
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeNote}
 
   @page """
@@ -91,6 +92,24 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
       refute has_element?(view, "[data-testid=knowledge-capture-ask]")
       assert has_element?(view, "[data-testid=knowledge-capture-save][data-busy=false]")
       assert has_element?(view, "[data-testid=knowledge-captured-row]", "Saved")
+    end
+  end
+
+  test "with no model and no embedder the question says so, for a plain text and a private one",
+       ctx do
+    for {conn, text} <- [
+          {ctx.master_conn, "Refunds take 14 days."},
+          {ctx.site_admin_conn, "Write to ada@example.com about the refund."}
+        ] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      save(view, %{"source" => "text", "text" => text})
+      run_captures!()
+      render_async(view)
+
+      told = view |> element("[data-testid=knowledge-capture-told]") |> render() |> unmarked()
+      assert told =~ "First lines kept, no model is set. Found by its words, no embedder is set."
+      refute unmarked(render(view)) =~ "It was summarized, tagged and embedded."
     end
   end
 
@@ -226,6 +245,45 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     refute has_element?(view, "[data-testid=knowledge-capture-error]")
   end
 
+  test "a failed capture leaves the list with Remove, only for the person whose it is", ctx do
+    serve_page("nothing", "application/zip")
+
+    for {conn, person} <- [{ctx.site_admin_conn, ctx.site_admin}, {ctx.master_conn, ctx.master}] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      save(view, %{"source" => "link", "url" => "https://ash-hq.org/files"})
+      run_captures!()
+      render_async(view)
+      row = "[data-testid=knowledge-captured-row][data-state=failed]"
+      assert has_element?(view, row)
+      [%{id: id}] = mine(ctx, person)
+
+      other = if person.id == ctx.master.id, do: ctx.site_admin, else: ctx.master
+      assert Capture.dismiss(id, other, ctx.site.id) == :ok
+      assert [%{id: ^id}] = mine(ctx, person)
+
+      view |> element("[data-testid=knowledge-captured-remove]") |> render_click()
+      render_async(view)
+      refute has_element?(view, row)
+      assert mine(ctx, person) == []
+    end
+  end
+
+  test "a kept capture has no Remove", ctx do
+    serve_page(@page)
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+    save(view, %{"source" => "link", "url" => @url})
+    run_captures!()
+    render_async(view)
+    assert has_element?(view, "[data-testid=knowledge-captured-row]")
+    refute has_element?(view, "[data-testid=knowledge-captured-remove]")
+    [%{id: id}] = mine(ctx, ctx.site_admin)
+    render_click(view, "knowledge_capture_remove", %{"id" => id})
+    assert [%{id: ^id}] = mine(ctx, ctx.site_admin)
+    assert render(view) =~ "Only a capture that failed or was cancelled can be removed."
+  end
+
   test "a pasted text placed in the project, and the whole site asks a person", ctx do
     project = create_project!([name: "Content"], actor: ctx.site_admin, tenant: ctx.site.id)
 
@@ -305,6 +363,37 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
 
     render_async(view)
     assert unmarked(render(view)) =~ "Shared with the whole site"
+  end
+
+  test "Captured today says Archived once its note is, and Saved again when it is back", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+
+    save(view, %{"source" => "text", "text" => "The office is closed on public holidays."})
+    run_captures!()
+    render_async(view)
+
+    view
+    |> element("[data-testid=knowledge-capture-place][data-place=personal]")
+    |> render_click()
+
+    render_async(view)
+    pill = &has_element?(view, "[data-testid=knowledge-captured-row][data-pill=#{&1}]")
+    assert pill.("Saved")
+
+    opts = [tenant: ctx.site.id, authorize?: false]
+    [note] = Ash.read!(MishkaAutomation.KnowledgeNote, opts)
+    :ok = Ash.destroy!(note, [action: :archive] ++ opts)
+    render_async(view)
+    assert pill.("Archived")
+
+    MishkaAutomation.KnowledgeNote
+    |> Ash.Query.for_read(:with_archived, %{id: note.id}, opts)
+    |> Ash.read_one!()
+    |> Ash.update!(%{}, [action: :bring_back] ++ opts)
+
+    render_async(view)
+    assert pill.("Saved")
   end
 
   test "This workflow asks which workflow in a window, then places it there", ctx do

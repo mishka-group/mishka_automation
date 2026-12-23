@@ -297,11 +297,81 @@ defmodule MishkaAutomation.Test.Knowledge do
     put_reranker(site, %{"reranker" => key, "model" => model, "settings" => settings})
   end
 
-  defp put_reranker(site, value) do
+  @doc """
+  Turns `site`'s model for voice notes on (`MishkaAutomation.Knowledge.VoiceModel`): `model` of the
+  provider `provider` (`on_provider!/2`), kept as Settings keeps a site's pick, with `opts`'
+  `price_minute:` in dollars (a string; not known unless given). A `provider` of `nil` turns it
+  off. Answers `:ok`.
+
+      stand_in = MishkaAutomation.Test.AIStandIn.start!([{:transcript, "We ship on Friday.", seconds: 30}])
+      openai = on_provider!(site, actor: admin, base_url: stand_in.url <> "/v1", keys: ["sk-test"])
+      voice_model!(site, openai, model: "gpt-transcribe", price_minute: "0.0045")
+  """
+  @spec voice_model!(map(), map() | nil, keyword()) :: :ok
+  def voice_model!(site, provider, opts \\ [])
+
+  def voice_model!(site, nil, _opts),
+    do: put(MishkaAutomation.Knowledge.VoiceModel.key(), site, %{})
+
+  def voice_model!(site, provider, opts) do
+    settings =
+      case opts[:price_minute] do
+        nil -> %{"provider" => provider.slug}
+        price -> %{"provider" => provider.slug, "price_minute" => price}
+      end
+
+    put(MishkaAutomation.Knowledge.VoiceModel.key(), site, %{
+      "model" => Keyword.get(opts, :model, "gpt-transcribe"),
+      "settings" => settings
+    })
+  end
+
+  @doc """
+  The bytes of a recording of `seconds` with no sound in it, a `wav`: what a test uploads or hands
+  a parser, whose words the stand-in provider answers.
+  """
+  @spec recording(pos_integer()) :: binary()
+  def recording(seconds) do
+    format = <<16::32-little, 1::16-little, 1::16-little, 8000::32-little, 8000::32-little>>
+    sound = :binary.copy(<<128>>, seconds * 8000)
+
+    <<"RIFF", 36 + byte_size(sound)::32-little, "WAVEfmt ", format::binary, 1::16-little,
+      8::16-little, "data", byte_size(sound)::32-little, sound::binary>>
+  end
+
+  @doc """
+  A file named `name` (its extension is its format) with `bytes` in it, in `site`'s media library
+  and in the place the site keeps its files, for a capture of a file; it is deleted with the test.
+  Answers its `MishkaCmsCore.Runtime.Media` row.
+
+      file = media_file!(site, "planning.m4a", recording(30))
+      capture!("file", %{media_id: file.id}, person)
+  """
+  @spec media_file!(map(), String.t(), binary()) :: Ash.Resource.Record.t()
+  # The test kit: the path is the one the core answers for a file the test names.
+  # sobelow_skip ["Traversal.FileModule"]
+  def media_file!(site, name, bytes) do
+    "." <> format = Path.extname(name)
+    relative = "/uploads/#{site.id}/media/#{System.unique_integer([:positive])}-#{name}"
+    {:ok, %{active: path}} = MishkaCmsCore.Runtime.Media.storage_paths(relative, site.id)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, bytes)
+    ExUnit.Callbacks.on_exit(fn -> File.rm(path) end)
+
+    MishkaCmsCore.Test.Factory.create_media!(
+      site_id: site.id,
+      name: name,
+      format: format,
+      size: byte_size(bytes),
+      relative_path: relative
+    )
+  end
+
+  defp put_reranker(site, value), do: put(MishkaAutomation.Knowledge.Reranker.key(), site, value)
+
+  defp put(key, site, value) do
     {:ok, _kept} =
-      MishkaCmsCore.Settings.put(MishkaAutomation.Knowledge.Reranker.key(), value,
-        site_id: site.id
-      )
+      MishkaCmsCore.Settings.put(key, value, site_id: site.id)
 
     :ok
   end

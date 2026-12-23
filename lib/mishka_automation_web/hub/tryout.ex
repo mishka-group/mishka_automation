@@ -12,16 +12,24 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       in the group `all`), the best first, at most three shown;
     * pressing one describes it (`MishkaAutomation.Hub.Catalog.describe/3`): what it takes, its
       risk and what this site lets it do alone;
-    * `call_tool` runs it through the hub's door (`MishkaAutomation.Hub.Call.run/3`) with no
-      arguments, as a read-only caller named "Try it": only a tool that reads can be found, and
-      the call is a line of the call log like an agent's. A tool that needs arguments answers
-      what it misses; its own page's Try it takes them.
+    * a tool that asks first opens a decision card, and the box shows the answer once it is
+      approved (`MishkaAutomationWeb.Hub.Tried`), here at once or through the card's own link
+      (`?try=<name>&card=<id>`);
+    * `call_tool` runs it through the hub's door (`MishkaAutomation.Hub.Call.run/3`) as a
+      read-only caller named "Try it": only a tool that reads can be found, and the call is a line
+      of the call log like an agent's. What the tool takes is a form drawn from its input schema
+      (`MishkaAutomation.Hub.Page.ToolArgs`, #321): the needed fields are marked, and a refused one
+      is said under it with nothing called. The page hands the checked form back (`called/1`).
 
   Its count ("You may find N tools here") is the page's facts' `findable`: the tools of `all` the
   person may find read only, as this caller does (`MishkaAutomation.Hub.Page.Facts`).
 
   A tool's own page opens the hub with `?try=<name>` (its Try it): the tool comes described, ready
-  to call. A tool the person may not call read only is not found, as in a search.
+  to call, and once the page's facts are drawn the search field, which holds its name, takes the
+  focus, so the page opens at this box. A tool that cannot be called here says why
+  (`why_not/1`): it is off, set to Never, a person's, changes things, or its server is paused or
+  wants the person's own sign-in. One the person could not use anyway is only "not a tool you may
+  use here", whether it exists or not.
 
   A master on All sites picks a site first: a call is always one site's. Under it, the ways in,
   each counted from the page's facts: Access keys (the Clients page), OAuth clients (#175),
@@ -31,42 +39,109 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   ## Test ids
 
   `hub-tryout`, `hub-tryout-query`, `hub-tryout-found` (each `hub-tryout-tool`),
-  `hub-tryout-none`, `hub-tryout-picked`, `hub-tryout-call`, `hub-tryout-result`,
+  `hub-tryout-none`, `hub-tryout-why`, `hub-tryout-way`, `hub-tryout-arrived`, `hub-tryout-picked`, `hub-tryout-call`, `hub-tryout-result`, `hub-tryout-card`,
   `hub-tryout-site`, `hub-tryout-count`, `hub-more-<keys|oauth|sign_ins|long>`.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error}
+  alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Hub.Tried
+  alias Phoenix.LiveView.JS
 
   @shown 3
   @group "all"
+  @id "hub-part-automation-hub-tryout"
+
+  @doc """
+  The page's answer to a saved form (`{:form_saved, :create, %ToolArgs{}}`): the tool it is of is
+  called with the checked arguments.
+  """
+  @spec called(ToolArgs.t()) :: :ok
+  def called(%ToolArgs{} = form) do
+    Phoenix.LiveView.send_update(__MODULE__, id: @id, form: form)
+    :ok
+  end
+
+  @doc "This component, for `MishkaAutomationWeb.Hub.Tried.changed/2`."
+  @spec component() :: {module(), String.t()}
+  def component, do: {__MODULE__, @id}
 
   @impl true
   def mount(socket) do
     {:ok,
-     assign(socket, q: "", found: [], picked: nil, result: nil, searched?: false, tried: nil)}
+     assign(socket,
+       card: nil,
+       q: "",
+       found: [],
+       picked: nil,
+       result: nil,
+       searched?: false,
+       tried: nil,
+       why: nil,
+       way: nil,
+       keys: [],
+       typed: %{}
+     )}
   end
 
   @impl true
+  def update(%{form: %ToolArgs{tool: name} = form}, socket) do
+    new_socket =
+      case socket.assigns.picked do
+        %{name: ^name} -> socket |> assign(:typed, form.args) |> call(form.checked)
+        _another -> socket
+      end
+
+    {:ok, new_socket}
+  end
+
+  def update(%{card_changed: id}, %{assigns: %{result: %{card: id}}} = socket),
+    do: {:ok, answered(socket, id)}
+
+  def update(%{card_changed: _another}, socket), do: {:ok, socket}
+
   def update(assigns, socket) do
     new_socket =
       socket
       |> assign(Map.take(assigns, [:id, :part, :record, :context]))
       |> try_named()
+      |> tried_card()
 
     {:ok, new_socket}
+  end
+
+  # A card's link names the card: its call's answer is shown once, when the page is live.
+  defp tried_card(%{assigns: %{context: %{card: id}, card: before}} = socket)
+       when is_binary(id) and id != before do
+    case connected?(socket) and is_map(socket.assigns.picked) do
+      true -> socket |> assign(:card, id) |> answered(id)
+      false -> socket
+    end
+  end
+
+  defp tried_card(socket), do: socket
+
+  defp answered(socket, card_id) do
+    case caller(socket) do
+      {:ok, caller} -> assign(socket, :result, Tried.answer(caller, card_id, &shown/1))
+      _no_site -> socket
+    end
   end
 
   # The page's `try` (a tool's own page sends its name): described once, as a press on it would.
   defp try_named(%{assigns: %{context: %{try: name}, tried: tried}} = socket)
        when is_binary(name) and name != tried do
-    picked = described(socket, name)
-    found = (picked && [picked]) || []
-    assign(socket, tried: name, q: name, searched?: true, found: found, picked: picked)
+    socket = assign(socket, tried: name, q: name, searched?: true)
+
+    case standing(socket, name) do
+      {:ok, tool, _rule} -> socket |> assign(:found, [tool]) |> picked(tool)
+      kept -> assign(socket, why: why_not(kept), way: way(kept))
+    end
   end
 
   defp try_named(socket), do: socket
@@ -76,23 +151,80 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
     q = String.slice(String.trim(q), 0, 120)
 
     {:noreply,
-     assign(socket, q: q, found: found(socket, q), picked: nil, result: nil, searched?: q != "")}
+     assign(socket,
+       q: q,
+       found: found(socket, q),
+       picked: nil,
+       result: nil,
+       why: nil,
+       way: nil,
+       searched?: q != ""
+     )}
   end
 
   def handle_event("pick", %{"name" => name}, socket),
-    do: {:noreply, assign(socket, picked: described(socket, name), result: nil)}
+    do: {:noreply, picked(socket, described(socket, name))}
 
-  def handle_event("call", _params, %{assigns: %{picked: %{name: name}}} = socket) do
+  def handle_event("call", _params, %{assigns: %{picked: %{}}} = socket),
+    do: {:noreply, call(socket, %{})}
+
+  def handle_event("call", _params, socket), do: {:noreply, socket}
+
+  defp picked(socket, tool) do
+    assign(socket,
+      picked: tool,
+      result: nil,
+      typed: %{},
+      keys: (tool && ToolInputs.keys(tool)) || []
+    )
+  end
+
+  defp call(%{assigns: %{picked: %{name: name}}} = socket, args) do
     result =
       case caller(socket) do
-        {:ok, caller} -> caller |> Call.run(name, %{}) |> shown()
+        {:ok, caller} -> caller |> Call.run(name, args, tried_on: :hub) |> shown()
         _no_site -> nil
       end
 
-    {:noreply, assign(socket, result: result)}
+    assign(socket, :result, result)
   end
 
-  def handle_event("call", _params, socket), do: {:noreply, socket}
+  defp standing(socket, name) do
+    case caller(socket) do
+      {:ok, caller} -> Catalog.standing(caller, @group, name)
+      _no_site -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Why a tool a person opened by its name cannot be called, in words, from
+  `MishkaAutomation.Hub.Catalog.standing/3` (also `MishkaAutomationWeb.Hub.ToolTry`).
+  """
+  @spec why_not(tuple()) :: String.t()
+  def why_not({:off, _tool}), do: gettext("It is turned off in the Library, so nobody calls it.")
+
+  def why_not({:sign_in, _tool, server}),
+    do:
+      gettext(
+        "\"{$server}\" wants your own sign-in, and you have none there. Sign in on the server's page, then try it.",
+        server: server
+      )
+
+  def why_not({:paused, _tool, server}),
+    do: gettext("\"{$server}\" is paused, so its tools wait.", server: server)
+
+  def why_not({:person, _tool, _rule}),
+    do: gettext("Only a person does this, in the admin. No agent may call it.")
+
+  def why_not({:hidden, _tool, %{source: source, id: id}})
+      when source == :hub or (source in [:key, :mcp] and is_nil(id)),
+      do:
+        gettext("It changes things, and this box only reads. Its own page has a Try it that can.")
+
+  def why_not({:hidden, _tool, _rule}),
+    do: gettext("It is set to Never on this site, so no agent may call it.")
+
+  def why_not({:error, :not_found}), do: gettext("It is not a tool you may use here.")
 
   defp found(socket, q) do
     case caller(socket) do
@@ -124,21 +256,49 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
   @doc """
   What the door answered, as the result panel draws it: `%{tone: :ok | :asked | :refused, title:,
-  body:}` (also the tool page's Try it, `MishkaAutomationWeb.Hub.ToolTry`).
+  body:}`, with the `card:` of a call that waits for a person (also the tool page's Try it, `MishkaAutomationWeb.Hub.ToolTry`).
   """
-  @spec shown(Call.answer()) :: %{tone: atom(), title: String.t(), body: String.t()}
+  @spec shown(Call.answer() | {:done, atom()}) :: %{
+          required(:tone) => atom(),
+          required(:title) => String.t(),
+          required(:body) => String.t(),
+          optional(:card) => String.t()
+        }
   def shown({:ok, answer}),
     do: %{tone: :ok, title: gettext("call_tool · answered"), body: pretty(answer)}
 
-  def shown({:asked, %{call: call}}),
+  def shown({:asked, %{call: call, card: card}}),
     do: %{
       tone: :asked,
+      card: card,
       title: gettext("call_tool · it waits for a person"),
       body:
         gettext(
-          "A decision card went to you in Decisions. The call {$id} goes on when it is approved.",
+          "A decision card went to you in Decisions. Once it is approved, the call {$id} runs once and its answer shows here.",
           id: call
         )
+    }
+
+  def shown({:done, :ok}),
+    do: %{
+      tone: :ok,
+      title: gettext("call_tool · it ran already"),
+      body: gettext("A yes runs it once. Its line is in the calls of the tool.")
+    }
+
+  def shown({:done, _refused_or_failed}),
+    do: %{
+      tone: :refused,
+      title: gettext("call_tool · it ended already"),
+      body: gettext("It does not run any more. Its line is in the calls of the tool.")
+    }
+
+  def shown({:refused, :call_not_found}),
+    do: %{
+      tone: :refused,
+      title: gettext("call_tool · no such call"),
+      body:
+        gettext("This card's call is not yours on this site. Pick its site, then open it again.")
     }
 
   def shown({:refused, reason}),
@@ -161,7 +321,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   defp refused({:slow_down, ms}),
     do: gettext("Too many calls a minute. Try again in {$s} s.", s: div(ms, 1000) + 1)
 
-  defp refused(other), do: inspect(other)
+  defp refused(other), do: {:refused, other} |> Error.of() |> Error.sentence_of()
 
   defp pretty(answer) do
     answer
@@ -169,8 +329,27 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
     |> String.slice(0, 1200)
   end
 
-  @doc "What a tool takes: the names of its action's arguments and accepted fields."
+  # The page where the person can do something about it; none for a tool they are told nothing of.
+  defp way({why, tool, _server}) when why in [:sign_in, :paused],
+    do: {gettext("Open the server"), Routes.hub_server_path(tool.server_id)}
+
+  defp way({:error, :not_found}), do: nil
+
+  defp way(kept),
+    do: {gettext("Open the tool"), kept |> elem(1) |> Map.fetch!(:name) |> Routes.tool_path()}
+
+  @doc """
+  What a tool takes: the names of its action's arguments and accepted fields, or what an outside
+  server's schema names.
+  """
   @spec takes(MishkaAutomation.Hub.Tool.t()) :: String.t()
+  def takes(%{server_id: server_id} = tool) when is_binary(server_id) do
+    case ToolInputs.of(tool) do
+      [] -> gettext("nothing")
+      inputs -> Enum.map_join(inputs, ", ", & &1.name)
+    end
+  end
+
   def takes(%{resource: resource, action: name}) do
     case Ash.Resource.Info.action(resource, name) do
       nil ->
@@ -253,6 +432,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
             find_tools
           </span>
           <input
+            id={@id <> "-q"}
             type="text"
             name="q"
             value={@q}
@@ -264,6 +444,13 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
             data-testid="hub-tryout-query"
           />
         </label>
+        <span
+          :if={@tried && @record.ok?}
+          id={@id <> "-arrived"}
+          class="hidden"
+          phx-mounted={JS.focus(to: "#" <> @id <> "-q")}
+          data-testid="hub-tryout-arrived"
+        ></span>
       </form>
 
       <div :if={@site?} class="mt-2 flex flex-col gap-1.5" data-testid="hub-tryout-found">
@@ -293,14 +480,27 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3 text-center"
           data-testid="hub-tryout-none"
         >
-          <div class="text-[12.5px] font-bold text-[#17161a]">
-            {(@searched? && gettext("No tool fits \"{$q}\"", q: @q)) ||
+          <div class="text-[12.5px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
+            {(@why && gettext("\"{$name}\" cannot be tried here", name: @tried)) ||
+              (@searched? && gettext("No tool fits \"{$q}\"", q: @q)) ||
               gettext("Say what you want to do")}
           </div>
-          <div class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]">
-            {(@searched? && gettext("An agent would try other words, or ask you.")) ||
+          <div
+            class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]"
+            data-testid={(@why && "hub-tryout-why") || nil}
+          >
+            {@why ||
+              (@searched? && gettext("An agent would try other words, or ask you.")) ||
               gettext("For example: list workflows, read a run, find a post.")}
           </div>
+          <.link
+            :if={@why && @way}
+            navigate={elem(@way, 1)}
+            class="mt-1.5 inline-block text-xs font-extrabold text-[#4f4bcc] no-underline"
+            data-testid="hub-tryout-way"
+          >
+            {elem(@way, 0)}
+          </.link>
         </div>
       </div>
 
@@ -329,11 +529,31 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           <span class="font-medium text-[#6f6d68]">{gettext("From")}</span>
           <span class="font-semibold text-[#3a382f]">{@picked.source || "—"}</span>
         </div>
+        <div :if={@keys != []} class="mt-2.5" data-testid="hub-tryout-args">
+          <.args_form
+            id={args_id(@picked)}
+            tool={@picked.name}
+            site_id={@context.site_id}
+            user={@context.actor}
+            keys={@keys}
+            typed={@typed}
+          />
+        </div>
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
           <Components.action_button
+            :if={@keys == []}
             variant={:primary}
             phx-click="call"
             phx-target={@myself}
+            data-testid="hub-tryout-call"
+          >
+            call_tool
+          </Components.action_button>
+          <Components.action_button
+            :if={@keys != []}
+            variant={:primary}
+            type="submit"
+            form={args_id(@picked) <> "-form"}
             data-testid="hub-tryout-call"
           >
             call_tool
@@ -364,6 +584,14 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           ]}>
             {@result.body}
           </div>
+          <.link
+            :if={@result[:card]}
+            navigate={Routes.decisions_path(@result.card)}
+            class="mt-1.5 inline-block text-xs font-extrabold text-[#b9b6ff] no-underline"
+            data-testid="hub-tryout-card"
+          >
+            {gettext("Open its card")}
+          </.link>
         </div>
       </div>
 
@@ -381,6 +609,37 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
         </button>
       </div>
     </section>
+    """
+  end
+
+  # One form per tool, so the fields of one never keep what was typed for another.
+  defp args_id(%{name: name}), do: "hub-tryout-args-" <> String.replace(name, ~r/[^\w-]/, "-")
+
+  attr(:id, :string, required: true)
+  attr(:tool, :string, required: true)
+  attr(:site_id, :string, required: true)
+  attr(:user, :map, required: true)
+  attr(:keys, :list, required: true)
+  attr(:typed, :map, default: %{})
+  attr(:key, :string, default: nil, doc: "The kind of key to call with, when the page asks.")
+
+  @doc """
+  The fields of what `tool` takes (`MishkaAutomation.Hub.Page.ToolArgs`). Its buttons stand
+  outside it, as `<id>-form`'s submits.
+  """
+  def args_form(assigns) do
+    ~H"""
+    <.live_component
+      module={MishkaGervaz.Form.Web.Live}
+      id={@id}
+      resource={ToolArgs}
+      current_user={@user}
+      submit={:external}
+      defaults={
+        %{tool: @tool, site_id: @site_id, keys: @keys, args: @typed}
+        |> Map.merge((@key && %{key: @key}) || %{})
+      }
+    />
     """
   end
 

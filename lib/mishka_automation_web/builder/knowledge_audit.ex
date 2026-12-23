@@ -10,12 +10,14 @@ defmodule MishkaAutomationWeb.Builder.KnowledgeAudit do
   | Rule | Level | Group | About |
   |---|---|---|---|
   | `knowledge_write` | error | Steps | a Keep a note step, or the workflow's "Knowledge it writes", names a memory the person may not keep notes in, or one of a linked system, which keeps no notes; a run fails that step with the same reason (`MishkaAutomation.StepType.KnowledgeSave`) |
+  | `knowledge_notes` | warning | Steps | a step adds notes before it asks (`notes.on`) and the person may read none of the memories it would look in, so it is given none |
   | `knowledge_unread` | warning | Steps | the workflow names the memories its searches read, and a Keep a note step keeps its notes in one they do not read, so a later run's Search knowledge never finds them |
 
   The person is the editor's (`ctx.actor`) on the editor's site: the memories they may keep notes
   in (`MishkaAutomation.Builder.KnowledgeSetup.writable_choices/1`) and the names of the memories
   the draft names, two reads, and one more for the project's memory when a step keeps in it by
-  default and the workflow names what it reads. A draft with no Knowledge step reads nothing.
+  default and the workflow names what it reads. A step that adds notes costs one read of the
+  memories the person may read (`readable/1`). A draft with neither reads nothing.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -35,10 +37,51 @@ defmodule MishkaAutomationWeb.Builder.KnowledgeAudit do
     knowledge = draft["knowledge"] || %{}
     writes = blank(knowledge["writes"])
 
-    {saves, writes, Document.site_of(ctx), ctx[:actor]}
-    |> checked(steps, knowledge, ctx)
+    kept =
+      checked({saves, writes, Document.site_of(ctx), ctx[:actor]}, steps, knowledge, ctx)
+
+    steps
+    |> Enum.filter(&match?(%{"settings" => %{"notes" => %{"on" => true}}}, &1))
+    |> given(knowledge, %{site_id: Document.site_of(ctx), actor: ctx[:actor]})
+    |> Enum.concat(kept)
     |> Enum.map(&Map.merge(&1, %{editors: [WorkflowKind.key()], priority: 200}))
   end
+
+  # The steps that add notes and look in no memory the person may read.
+  defp given([], _knowledge, _person), do: []
+
+  defp given(steps, knowledge, %{site_id: site_id, actor: actor} = person)
+       when is_binary(site_id) and is_map(actor) do
+    may = person |> KnowledgeSetup.readable() |> Enum.map(& &1.id)
+
+    for step <- steps, not looks?(step, knowledge, may), do: given_finding(step)
+  end
+
+  defp given(_steps, _knowledge, _no_person), do: []
+
+  defp looks?(step, knowledge, may) do
+    case StepMemories.reads(step["settings"]["notes"]["memory_ids"], knowledge["reads"]) do
+      nil -> may != []
+      named -> Enum.any?(named, &(&1 in may))
+    end
+  end
+
+  defp given_finding(step),
+    do: %{
+      key: "knowledge-notes-#{step["id"]}",
+      rule: "knowledge_notes",
+      level: :warning,
+      group: gettext("Steps"),
+      node: step["id"],
+      message: gettext("It reads notes before it asks, and there is no memory it may read"),
+      detail:
+        gettext(
+          "A run reads what its person may read. You may read none of the memories this step looks in, so it would be given no note and no lesson."
+        ),
+      suggestion:
+        gettext("Pick a memory you may read under Add notes and lessons, or turn the switch off."),
+      fixes: []
+    }
 
   defp checked({[], nil, _site_id, _actor}, _steps, _knowledge, _ctx), do: []
 

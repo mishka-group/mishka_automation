@@ -22,15 +22,18 @@ defmodule MishkaAutomationWeb.Run.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Decisions.People, as: Answerers
   alias MishkaAutomation.Engine.{Errors, Lines}
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Schema.Field
+  alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Helpers
-  alias MishkaAutomationWeb.Run.{Costs, Page}
+  alias MishkaAutomationWeb.Run.{Costs, Page, StepWords}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
@@ -76,7 +79,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <.panel_box :if={@kind == :running} tone={:info} icon="play">
         <:title>
           {gettext("Step {$n} of {$total}: {$step}",
-            n: min(@run.steps_done + 1, max(@run.steps_total, 1)),
+            n: (@at && @at.number) || min(@run.steps_done + 1, max(@run.steps_total, 1)),
             total: @run.steps_total,
             step: @at_name
           )}
@@ -217,7 +220,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <:title>
           {gettext("Waits until its time: {$step}", step: Helpers.lower_first(@at_name))}
         </:title>
-        <div class="mt-1 text-[12px] font-semibold" data-testid="run-timer">
+        <div :if={@timer} class="mt-1 text-[12px] font-semibold" data-testid="run-timer">
           {gettext("It goes on by itself in")}
           <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown
             id={"run-timer-left-" <> @timer.id}
@@ -245,9 +248,17 @@ defmodule MishkaAutomationWeb.Run.Parts do
               Components.mono_font()
             ]}
             data-testid="run-error-detail"
-          >{@at.step_run.error}</pre>
+          >{Errors.readable(@at.step_run.error)}</pre>
         </:below>
         <:actions>
+          <Components.action_button
+            :if={@held_by}
+            icon="arrow"
+            navigate={@held_by.path}
+            data-testid="run-open-budget"
+          >
+            {gettext("Open the budget")}
+          </Components.action_button>
           <Components.action_button
             :if={@may.edit and @at != nil and MishkaAutomation.Application.builder?()}
             icon="edit"
@@ -335,6 +346,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
             ago: Page.ago(@run.finished_at)
           )}
           <span :if={@run.error}>{gettext("Why: {$reason}", reason: Errors.readable(@run.error))}</span>
+        </p>
+        <p
+          :if={@run.cut_at_work == true}
+          class="m-0 mt-1 text-[12.5px] font-medium"
+          data-testid="run-stopped-at-work"
+        >
+          {at_work_text(@lane)}
         </p>
         <:actions :if={@may.run}>
           <Components.action_button icon="play" phx-click="run_again" data-testid="run-again-panel">
@@ -470,23 +488,37 @@ defmodule MishkaAutomationWeb.Run.Parts do
       )
 
   @doc "Why a stopped run stopped, as the panel says it."
-  @spec stopped_why(map(), map()) :: String.t()
-  def stopped_why(%{stopped_by_id: id}, %{id: id}) when is_binary(id),
+  @spec stopped_why(map(), map(), String.t() | nil) :: String.t()
+  def stopped_why(run, user, name \\ nil)
+
+  def stopped_why(%{stopped_by_id: id}, %{id: id}, _name) when is_binary(id),
     do: gettext("You stopped it")
 
-  def stopped_why(%{stopped_by: %{email: email} = person}, _user) when not is_nil(email),
+  def stopped_why(_run, _user, name) when is_binary(name),
+    do: gettext("Stopped by {$name}", name: name)
+
+  def stopped_why(%{stopped_by: %{email: email} = person}, _user, _name) when not is_nil(email),
     do: gettext("Stopped by {$name}", name: MishkaAutomation.People.display(person))
 
-  def stopped_why(_run, _user), do: gettext("It was stopped")
+  def stopped_why(_run, _user, _name), do: gettext("It was stopped")
 
   defp approve_label(%{card_class: "pub"}), do: gettext("Approve and publish")
   defp approve_label(_card), do: gettext("Approve")
 
   # What answering yes leads to, or why a person decides: "If you approve, \"Publish it\" makes it
   # public." The time left follows it, counting down in the browser.
+  # A whole sentence: the time the card has left follows it on the same line.
   defp risk_or_why(%{decision: decision}) do
-    MishkaAutomationWeb.Decisions.Parts.risk(decision) || why(decision)
+    said = MishkaAutomationWeb.Decisions.Parts.risk(decision) || why(decision)
+
+    case said && String.ends_with?(unmarked(said), [".", "?", "!"]) do
+      false -> said <> "."
+      _whole_or_none -> said
+    end
   end
+
+  # A stored sentence may close with the isolate of its last value.
+  defp unmarked(said), do: said |> MishkaCmsCore.Localized.unmark() |> String.trim_trailing()
 
   defp why(%{"why" => why}) when is_binary(why) and why != "", do: why
   defp why(_decision), do: nil
@@ -495,6 +527,25 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp card_title(%{decision: %{"title" => title}}) when is_binary(title), do: title
   defp card_title(%{decision: %{"prompt" => prompt}}) when is_binary(prompt), do: prompt
   defp card_title(_card), do: gettext("A decision waits")
+
+  # What a stop that came while a step worked may have left behind: nothing takes a call back.
+  defp at_work_text(lane) do
+    case Enum.any?(lane, &Costs.cut_call?/1) do
+      true ->
+        gettext("A step was asking its model when it was stopped.") <> " " <> cut_call_text()
+
+      false ->
+        gettext(
+          "A step was at work when it was stopped. If it was calling an outside service, that service may still have got the call."
+        )
+    end
+  end
+
+  defp cut_call_text,
+    do:
+      gettext(
+        "The model may still have got the call. If it did, your provider may charge for it, and the cost here is only what is known of it."
+      )
 
   ## The step record
 
@@ -512,7 +563,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <Components.kind_tile kind={@kind} size={38} />
       <div class="min-w-0 flex-[1_1_240px]">
         <div class="text-[11px] font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("Step {$n} of {$total}", n: @step.number, total: @total)}
+          <span :if={@step.number}>
+            {gettext("Step {$n} of {$total}", n: @step.number, total: @total)}
+          </span>
           <span :if={!@picked}>· {gettext("follows the run")}</span>
           <span :if={@picked}>· {gettext("you picked this step")}</span>
         </div>
@@ -571,7 +624,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   @doc """
   The Log tab: the step's lines, oldest first, as they arrive (`record.log`, a stream), each at
-  its time in `record.zone`; a step that works shows its spinner row; a step not reached says so.
+  its time in `record.zone`; a step that works shows its spinner row; a step nothing ran says why
+  (`not_run` of `MishkaAutomationWeb.Run.Page.lane/1`), or that the run has not come to it yet.
   """
   attr(:part, :any, default: nil)
   attr(:record, :map, required: true)
@@ -585,7 +639,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
         data-testid="run-log-none"
       >
-        {gettext("Not reached yet. Its log starts when the run gets here.")}
+        {@record.step.not_run || gettext("Not reached yet. Its log starts when the run gets here.")}
       </p>
       <ol
         :if={@record.step.step_run}
@@ -622,6 +676,17 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <span class="size-3 animate-spin rounded-full border-2 border-[#dcdaf7] border-t-[#6d69e6]" />
         {gettext("working on \"{$step}\"", step: @record.step.name)}<span class="mk-caret">▍</span>
       </div>
+      <p
+        :if={@record.step.step_run && @record.step.state in [:wait, :stopped]}
+        class="m-0 mt-2 text-[12.5px] font-semibold text-[#6f6d68]"
+        data-testid="run-log-stands"
+        data-state={@record.step.state}
+      >
+        {StepWords.long(@record.step.at) || gettext("Stopped")}
+        <span :if={Costs.cut_call?(@record.step)} data-testid="run-log-cut-call">
+          {cut_call_text()}
+        </span>
+      </p>
     </div>
     """
   end
@@ -632,8 +697,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp line_fg(kind, _plain) when kind in ["wait_opened", "step_waiting"], do: "text-[#8a5a00]"
   defp line_fg(_kind, plain), do: plain
 
-  # A run that ended with a warning ends its journal amber, not green.
-  defp kind(%{kind: "run_finished", meta: %{"warned" => true}}), do: "run_warned"
+  # A run that ended with a warning, or a step that did not go well, reads amber, not green.
+  defp kind(%{kind: kind, meta: %{"warned" => true}}) when kind in ["run_finished", "step_done"],
+    do: "run_warned"
+
   defp kind(%{kind: kind}), do: kind
 
   @doc "The colour of a line of a log or the journal, by its kind."
@@ -641,8 +708,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def dot(kind) when kind in ["step_done", "run_finished", "gate_closed"], do: "bg-[#1f9d6b]"
   def dot(kind) when kind in ["step_failed", "run_failed"], do: "bg-[#c8546d]"
 
-  def dot(kind) when kind in ["step_retried", "run_resumed", "run_cancelled", "run_warned"],
-    do: "bg-[#e0a23a]"
+  def dot(kind)
+      when kind in ["step_retried", "step_late", "run_resumed", "run_cancelled", "run_warned"],
+      do: "bg-[#e0a23a]"
 
   def dot(kind) when kind in ["wait_opened", "card_answered", "step_waiting"],
     do: "bg-[#8b6bd6]"
@@ -806,15 +874,18 @@ defmodule MishkaAutomationWeb.Run.Parts do
   the draft a sandbox run kept), never from a later edit, as a read-only list of names and values.
   A step whose type is installed names each setting with its Setup form's words
   (`MishkaAutomation.Builder.Typed.setup_keys/1`, a choice by its option's words) and leaves out
-  the ones left empty; a step whose type is missing shows its settings by their own names. Its
-  tries and time limit follow.
+  the ones left empty, and what the form builds row by row (a card's evidence, a condition's rules)
+  is one line per row; a step whose type is missing shows its settings by their own names. Who
+  answers a card is said by name (`record.named`, `MishkaAutomation.People.by_id/2`), and a form as
+  one line per field. Its tries and time limit follow.
   """
   attr(:part, :any, default: nil)
   attr(:record, :map, required: true)
   attr(:context, :map, default: %{})
 
   def config(assigns) do
-    assigns = assign(assigns, :rows, config_rows(assigns.record.definition, assigns.context))
+    context = Map.put(assigns.context, :named, assigns.record.named)
+    assigns = assign(assigns, :rows, config_rows(assigns.record.definition, context))
 
     ~H"""
     <div data-testid="run-config">
@@ -834,7 +905,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         >
           <dt class="text-[11px] font-bold text-[#6f6d68]">{name}</dt>
           <dd class={["m-0 break-words text-[12.5px] text-[#17161a]", Components.mono_font()]}>
-            {value}
+            <div :for={line <- List.wrap(value)}>{line}</div>
           </dd>
         </div>
       </dl>
@@ -873,10 +944,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
           |> Map.merge(%{site_id: context[:site_id], actor: context[:actor]})
           |> Typed.setup_keys()
 
-        for key <- keys,
+        for key <- keys ++ built_keys(defaults, keys),
             value = settings[to_string(key[:name])],
             value not in [nil, "", [], %{}] do
-          {key[:label] || to_string(key[:name]), chosen(value, key[:options])}
+          {key[:label] || to_string(key[:name]), shown(value, key, context)}
         end
 
       _missing_or_none ->
@@ -886,11 +957,59 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   defp setting_rows(_type, settings, _context), do: raw_rows(settings)
 
+  # The settings a Setup form builds row by row (a card's evidence, a condition's rules) are none of
+  # its keys, so the settings module names them, in the step type's words.
+  defp built_keys(%{step_type: type, settings_module: module}, keys) do
+    labels = if function_exported?(type, :labels, 0), do: type.labels(), else: %{}
+    listed = MapSet.new(keys, &to_string(&1[:name]))
+
+    for name <- module.keys(), to_string(name) not in listed do
+      [name: name, label: labels[name] || Phoenix.Naming.humanize(name)]
+    end
+  end
+
   defp raw_rows(settings) do
     for {name, value} <- Enum.sort(settings), value not in [nil, "", [], %{}] do
       {name, plain(value)}
     end
   end
+
+  defp shown([%{"label" => _label} | _more] = rows, _key, _context),
+    do: for(row <- rows, do: Enum.join([row["label"], row["value"] || ""], ": "))
+
+  defp shown([%{"path" => _path, "op" => _op} | _more] = rules, _key, _context),
+    do: Enum.map(rules, &rule/1)
+
+  defp shown([_one | _more] = asked, [{_key, _value} | _rest] = key, context) do
+    case key[:name] in [:answered_by, "answered_by"] and Answerers.who(asked, context.named) do
+      who when who in [false, ""] -> chosen(asked, key[:options])
+      who -> who
+    end
+  end
+
+  defp shown(%{"fields" => [_one | _more] = fields}, _key, _context) do
+    for field <- fields do
+      [field["label"] || field["name"], Field.type_words(field["type"]), needed(field)]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" · ")
+    end
+  end
+
+  defp shown(value, key, _context), do: chosen(value, key[:options])
+
+  # One line of a condition: `input.topic is equal to garden`.
+  defp rule(rule) do
+    op =
+      Enum.find_value(Condition.operators(), rule["op"], fn {label, op} ->
+        op == rule["op"] && Gettext.dgettext(MishkaCmsCore.Gettext, "mishka_gervaz", label)
+      end)
+
+    value = if Condition.valued?(rule["op"]), do: plain(rule["value"])
+    [rule["path"], op, value] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+  end
+
+  defp needed(%{"required" => true}), do: gettext("needed")
+  defp needed(_field), do: nil
 
   defp chosen(value, options) when is_list(options) do
     Enum.find_value(options, plain(value), fn
@@ -1007,12 +1126,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
             phx-click="pick_step"
             phx-value-step={row.step_id}
             data-testid="run-step-row"
-            class={row_bg(row, @selected)}
+            class={row_bg(row, stands(row, @newest, @names), @selected)}
           >
             <span class="flex min-w-0 items-center gap-2">
               <span class={[
                 "size-2 flex-none rounded-full",
-                row_dot(row, MapSet.member?(@newest, row.id))
+                row_dot(row, stands(row, @newest, @names))
               ]} />
               <span class="truncate text-[12.5px] font-bold text-[#17161a]">
                 {name(@names, row.step_id)}
@@ -1038,11 +1157,15 @@ defmodule MishkaAutomationWeb.Run.Parts do
               {row_cost(row)}
             </span>
             <span
-              class={["min-w-0 truncate text-[12px] font-semibold", result_tone(row)]}
+              class={[
+                "min-w-0 truncate text-[12px] font-semibold",
+                result_tone(row, stands(row, @newest, @names))
+              ]}
               data-testid="run-step-result"
               data-tone={answer_tone(row)}
+              title={result(row, stands(row, @newest, @names))}
             >
-              {result(row, MapSet.member?(@newest, row.id), @names[row.step_id])}
+              {result(row, stands(row, @newest, @names))}
             </span>
           </Components.list_row>
         </div>
@@ -1053,9 +1176,19 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   defp cols, do: "grid-cols-[minmax(0,2fr)_110px_70px_70px_minmax(0,1.5fr)]"
 
-  defp row_bg(%{step_id: id}, id), do: "bg-[#f6f5fd]"
-  defp row_bg(%{state: :failed}, _selected), do: "bg-[#fdf4f6]"
-  defp row_bg(_row, _selected), do: nil
+  defp row_bg(%{step_id: id}, _stands, id), do: "bg-[#f6f5fd]"
+  defp row_bg(%{state: :failed}, {:try, _next, _most}, _selected), do: nil
+  defp row_bg(%{state: :failed}, _stands, _selected), do: "bg-[#fdf4f6]"
+  defp row_bg(_row, _stands, _selected), do: nil
+
+  # Where the step stands (`StepWords.at/2`), for the row it stands at: its newest one. nil for a
+  # row the step went on from.
+  defp stands(row, newest, names) do
+    case MapSet.member?(newest, row.id) do
+      true -> names[row.step_id].at
+      false -> nil
+    end
+  end
 
   # What a try that ended cost; one that still works or waits, once it called a model.
   defp row_cost(%{state: state} = row) when state in [:succeeded, :failed], do: Costs.text(row)
@@ -1113,25 +1246,30 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  defp row_dot(%{state: state}, false) when state in [:waiting, :running], do: "bg-[#a8a5a0]"
+  defp row_dot(%{state: state}, nil) when state in [:waiting, :running], do: "bg-[#a8a5a0]"
 
-  defp row_dot(row, _newest?) do
+  defp row_dot(row, stands) do
     case answer_tone(row) do
-      nil -> state_dot(row.state)
+      nil -> state_dot(row, StepWords.state(stands || row.state))
       tone -> Design.tone(tone).dot
     end
   end
 
-  defp state_dot(:succeeded), do: "bg-[#1f9d6b]"
+  # A run stopped at a try that failed: the try still did.
+  defp state_dot(%{state: :failed}, :stopped), do: state_dot(:fail)
+  defp state_dot(_row, state), do: state_dot(state)
+
+  defp state_dot(:done), do: "bg-[#1f9d6b]"
   defp state_dot(:kept), do: "bg-[#9fd3b8]"
-  defp state_dot(:running), do: "bg-[#6d69e6] mk-pulse-i"
-  defp state_dot(:waiting), do: "bg-[#e0a23a] mk-pulse-a"
-  defp state_dot(:failed), do: "bg-[#c8546d]"
+  defp state_dot(:run), do: "bg-[#6d69e6] mk-pulse-i"
+  defp state_dot(:wait), do: "bg-[#e0a23a] mk-pulse-a"
+  defp state_dot(:fail), do: "bg-[#c8546d]"
   defp state_dot(_state), do: "bg-[#a8a5a0]"
 
-  defp result_tone(%{state: :failed}), do: "text-[#a23a52]"
+  defp result_tone(%{state: :failed}, {:try, _next, _most}), do: "text-[#8a5a00]"
+  defp result_tone(%{state: :failed}, _stands), do: "text-[#a23a52]"
 
-  defp result_tone(row) do
+  defp result_tone(row, _stands) do
     case answer_tone(row) do
       nil -> "text-[#3a382f]"
       tone -> Design.tone(tone).fg
@@ -1139,7 +1277,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   # A person's answer comes first, so a sandbox approval reads "Approved (sandbox)".
-  defp result(%{state: :succeeded} = row, _newest?, _step) do
+  defp result(%{state: :succeeded} = row, _stands) do
     case {Page.answer(row), Map.get(row, :recorded) == true} do
       {%{label: label}, true} -> gettext("{$answer} (sandbox)", answer: label)
       {%{label: label}, false} -> label
@@ -1148,28 +1286,23 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  defp result(%{state: :kept}, _newest?, _step), do: gettext("Kept from the run before")
-  defp result(%{state: :running}, true, _step), do: gettext("Working…")
-
-  defp result(%{state: :waiting, branches_total: total} = gate, _newest?, _step) when total > 0,
-    do: Page.gate_counts(gate)
-
-  defp result(%{state: :waiting}, true, %{asks?: true}), do: gettext("Waits for a person")
-
-  defp result(%{state: :waiting}, true, %{held?: true}),
-    do: gettext("Waits for room in a budget")
-
-  defp result(%{state: :waiting}, true, _step), do: gettext("Waits for its time")
+  defp result(%{state: :kept}, _stands), do: gettext("Kept from the run before")
+  defp result(gate, :branches), do: Page.gate_counts(gate)
 
   # A step that wakes goes on in a step run of its own (ADR 0043), so the one that waited keeps
   # `waiting` as its last state and says where its result is.
-  defp result(%{state: state}, false, _step) when state in [:waiting, :running],
+  defp result(%{state: state}, nil) when state in [:waiting, :running],
     do: gettext("Waited, went on below")
 
-  defp result(%{state: :failed, error: error}, _newest?, _step) when is_binary(error), do: error
-  defp result(%{state: :failed}, _newest?, _step), do: gettext("Failed")
-  defp result(%{state: :skipped}, _newest?, _step), do: gettext("Skipped")
-  defp result(_row, _newest?, _step), do: gettext("Stopped")
+  defp result(%{state: :failed} = row, {:try, _next, _most} = stands),
+    do: "#{StepWords.long(stands)}: #{error(row)}"
+
+  defp result(%{state: :failed} = row, _stands), do: error(row)
+  defp result(%{state: :skipped}, _stands), do: gettext("Skipped")
+  defp result(_row, stands), do: StepWords.long(stands || :cancelled)
+
+  defp error(%{error: error}) when is_binary(error), do: Errors.readable(error)
+  defp error(_row), do: gettext("Failed")
 
   ## The right column
 
@@ -1302,6 +1435,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp journal_tone(kind)
        when kind in [
               "step_failed",
+              "step_late",
               "run_failed",
               "step_retried",
               "run_resumed",

@@ -19,8 +19,9 @@ defmodule MishkaAutomation.HubServer do
       person signs in once, `MishkaAutomation.HubSignIn`; a person without a sign-in sees none of
       its tools).
     * `prefix`, `group` and `first_rule`: the tools' names, their tool group, and what a tool may
-      do until the site sets its policy in the Library: `by_risk` (reads run alone, the rest ask
-      first), `ask` (everything asks first) or `off` (everything is Never).
+      do until the site sets its policy in the Library: `by_risk` (a tool a person confirmed as
+      only reading runs alone, the rest ask first, ADR 0046), `ask` (everything asks first) or
+      `off` (everything is Never).
     * The limits: `calls_a_minute` per caller, `give_up_after` seconds, `stop_after` failures in a
       row before the circuit breaker opens, `try_again_after` seconds before it is tried again,
       `shorten_after` tokens of an answer a model gets.
@@ -290,6 +291,7 @@ defmodule MishkaAutomation.HubServer do
 
       validate {TenantContext, require_master: false}
       validate attribute_equals(:removed_at, nil), message: "A removed server cannot be paused."
+      change filter(expr(health != :paused and is_nil(removed_at)))
       change set_attribute(:health, :paused)
       change set_attribute(:paused_why, arg(:why))
     end
@@ -300,6 +302,7 @@ defmodule MishkaAutomation.HubServer do
       accept []
       validate {TenantContext, require_master: false}
       validate attribute_equals(:health, :paused), message: "This server is not paused."
+      change filter(expr(health == :paused))
       change set_attribute(:paused_why, nil)
       change HubServerHealth
     end
@@ -311,6 +314,7 @@ defmodule MishkaAutomation.HubServer do
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:removed_at, nil), message: "This server is already removed."
+      change filter(expr(is_nil(removed_at)))
       change set_attribute(:removed_at, &DateTime.utc_now/0)
       change set_attribute(:removed_why, arg(:why))
       change HubServerRemove

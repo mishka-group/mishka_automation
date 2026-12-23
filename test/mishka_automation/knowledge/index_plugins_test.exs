@@ -101,6 +101,26 @@ defmodule MishkaAutomation.Knowledge.IndexPluginsTest do
     def call(%{modules: modules} = data), do: {:reply, %{data | modules: modules ++ [Glossary]}}
   end
 
+  defmodule Recording do
+    @moduledoc false
+    use MishkaAutomation.Knowledge.Source,
+      key: "test.recording",
+      label: "A recording",
+      summary: "Hands on a recording.",
+      mode: :capture,
+      kind: :file
+
+    @impl true
+    def fetch(_input, _context),
+      do: {:ok, %{text: "ID3" <> <<4, 0, 0>>, media_type: "audio/aiff"}}
+  end
+
+  defmodule Recordings do
+    @moduledoc false
+    def call(%{modules: modules} = data),
+      do: {:reply, %{data | modules: modules ++ [Recording]}}
+  end
+
   defmodule Heard do
     @moduledoc false
     def call(data) do
@@ -138,6 +158,17 @@ defmodule MishkaAutomation.Knowledge.IndexPluginsTest do
     index!(ctx.site)
 
     assert [%{text: "One.", heading_path: ["Lines"]}, %{text: "Two."}] = pieces(note)
+  end
+
+  test "a recording no parser names is refused with a plain sentence, never read as a text",
+       ctx do
+    :ok = plug_in(:knowledge_sources, Recordings)
+    capture = capture!("test.recording", %{}, ctx.admin)
+
+    assert {capture.state, capture.note_id} == {:failed, nil}
+
+    assert capture.failure ==
+             "A recording cannot be kept yet. Paste what is said in it as a text."
   end
 
   test "an enricher added in a test adds its tags to the item, after the person's own", ctx do

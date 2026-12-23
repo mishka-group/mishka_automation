@@ -8,8 +8,9 @@ defmodule MishkaAutomation.Template.Page.Entry do
   (`MishkaAutomation.Template`): what its card shows, its questions, what it needs, and the steps
   of the draft it makes with its default answers.
 
-    * `steps`: `%{id:, name:, type:, kind:, effect:}` in the draft's order, `kind` the step type's
-      (`MishkaAutomation.StepType`), `:auto` for a type no plugin brings;
+    * `steps`: `%{id:, name:, type:, kind:, effect:, tool:}` in the draft's order, `kind` the step
+      type's (`MishkaAutomation.StepType`), `:auto` for a type no plugin brings, and `tool` the tool a
+      "Use a CMS tool" step calls, nil for any other;
     * `trigger`: how the draft starts (`"manual"`, `"schedule"`, …);
     * `mix`: one entry per bar of the card, the trigger first (`:trigger`), then `:ai`, `:human`
       or `:other` per step;
@@ -35,6 +36,7 @@ defmodule MishkaAutomation.Template.Page.Entry do
 
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Questions
+  alias MishkaAutomation.Tools.Use
 
   @enforce_keys [:key, :name, :origin]
   defstruct [
@@ -230,7 +232,12 @@ defmodule MishkaAutomation.Template.Page.Entry do
       type: type,
       group: get(step, "group"),
       kind: kind,
-      effect: effect
+      effect: effect,
+      tool:
+        Use.tool_of(%{
+          "type" => type,
+          "settings" => %{"tool" => step |> get("settings") |> get("tool")}
+        })
     }
   end
 

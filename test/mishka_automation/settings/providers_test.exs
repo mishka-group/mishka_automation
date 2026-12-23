@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Settings.ProvidersTest do
+defmodule MishkaAutomation.Settings.ProvidersFoundTest do
   @moduledoc "The search over a provider's models (`MishkaAutomation.Settings.Providers.found/3`)."
   use ExUnit.Case, async: true
 

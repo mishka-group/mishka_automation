@@ -9,12 +9,18 @@ defmodule MishkaAutomation.Trust.Gate do
 
   ## Facts
 
-  `facts/2` reads a step with its step type's values (`MishkaAutomation.StepType`): its `effect`
+  `of/2` reads a step of a site with its step type (`MishkaAutomation.StepType`): its `effect`
   (`:none` when the step's settings are among its type's `reads_when`, an HTTP GET), whether it
-  `publishes`, and its `risk_class` (`MishkaAutomation.RiskClass`). A step may be
-  stricter than its type and never looser (`MishkaAutomation.Workflow.Step`): its own `effect`
-  counts only when it is stronger, its own `publishes` only adds, and the type's risk class wins
-  over the step's.
+  `publishes`, and its `risk_class` (`MishkaAutomation.RiskClass`). A step that calls something
+  does what that does: its type answers it (`c:MishkaAutomation.StepType.effect_of/2`), so a "Use a
+  CMS tool" step is read by the tool it picked, and a type that says nothing by its own `effect`.
+  `of_tool/1` reads one tool, for every place that calls it: that step, an AI step's calls and the
+  Library's page of the tool. A tool of an outside server is a change that leaves the site until a
+  person confirms that it only reads (ADR 0046). `facts/2` reads a step with values at hand.
+
+  A step may be stricter than its type and never looser (`MishkaAutomation.Workflow.Step`): its own
+  `effect` counts only when it is stronger, its own `publishes` only adds, and the type's risk class
+  wins over the step's.
 
   ## Kinds of step
 
@@ -72,6 +78,8 @@ defmodule MishkaAutomation.Trust.Gate do
   alias MishkaAutomation.Events
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.StepType
+  alias MishkaAutomation.Tools
 
   @order %{none: 0, undoable: 1, outside: 2, permanent: 3}
   @effects %{"undoable" => :undoable, "outside" => :outside, "permanent" => :permanent}
@@ -108,14 +116,35 @@ defmodule MishkaAutomation.Trust.Gate do
     }
   end
 
-  @doc "The facts of `step`, its step type found by its `type` among the installed ones."
-  @spec of(map()) :: facts()
-  def of(step) do
+  @doc """
+  The facts of `step` on `site_id`, its step type found by its `type` among the installed ones and
+  its effect as what it calls says it (`MishkaAutomation.StepType.effect/3`). No query, but one for
+  a step that calls a tool of an outside server.
+  """
+  @spec of(map(), String.t() | nil) :: facts()
+  def of(step, site_id) do
     case Plugins.fetch(:step_types, field(step, :type)) do
-      {:ok, module} -> facts(step, Plugins.values(module))
-      :error -> facts(step, nil)
+      {:ok, module} ->
+        facts(step, %{Plugins.values(module) | effect: StepType.effect(module, step, site_id)})
+
+      :error ->
+        facts(step, nil)
     end
   end
+
+  @doc """
+  The facts of one call of `tool` (`MishkaAutomation.Tools` or `MishkaAutomation.Hub.Tool`), whoever
+  makes it: its effect (`MishkaAutomation.Tools.effect/1`) and nothing else.
+  """
+  @spec of_tool(map()) :: facts()
+  def of_tool(tool),
+    do: %{
+      type: nil,
+      kind: :tool,
+      effect: Tools.effect(tool),
+      publishes: false,
+      risk_class: nil
+    }
 
   @doc "The kind of step of `facts`, or nil for a step that only steers the run."
   @spec kind(facts()) :: String.t() | nil

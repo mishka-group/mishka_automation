@@ -80,6 +80,11 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
           events ["changed"]
           rows &MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin.share_captures/1
         end
+
+        also MishkaAutomation.KnowledgeNote do
+          events ["changed"]
+          rows &MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin.note_captures/1
+        end
       end
 
       pagination do
@@ -105,13 +110,26 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin do
   captures of the request's note, in one read of their ids.
   """
   @spec share_captures(Ash.Notifier.Notification.t()) :: [String.t()]
-  def share_captures(%{data: %{note_id: note_id, site_id: site_id}}) when is_binary(note_id) do
+  def share_captures(%{data: %{note_id: note_id, site_id: site_id}}) when is_binary(note_id),
+    do: captures_of(note_id, site_id)
+
+  def share_captures(_notification), do: []
+
+  @life [:archive, :master_archive, :bring_back, :master_bring_back]
+
+  @doc "The captures of a note that was archived or brought back, as `share_captures/1`; no read for another change."
+  @spec note_captures(Ash.Notifier.Notification.t()) :: [String.t()]
+  def note_captures(%{action: %{name: name}, data: %{id: note_id, site_id: site_id}})
+      when name in @life,
+      do: captures_of(note_id, site_id)
+
+  def note_captures(_notification), do: []
+
+  defp captures_of(note_id, site_id) do
     MishkaAutomation.KnowledgeCapture
     |> Ash.Query.filter(note_id == ^note_id)
     |> Ash.Query.select([:id])
     |> Ash.read!(tenant: site_id, authorize?: false)
     |> Enum.map(& &1.id)
   end
-
-  def share_captures(_notification), do: []
 end

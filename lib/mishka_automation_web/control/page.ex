@@ -26,6 +26,8 @@ defmodule MishkaAutomationWeb.Control.Page do
       (`month/3`).
     * the servers behind the MCP hub (`hub_servers/1`): one read of the site's outside servers;
       the CMS's own sources of tools come from memory.
+    * the model providers (`models/2`): the site's providers with their models, two queries, and
+      their calls of today, one (none on All sites); the skills, one read.
     * Knowledge: the notes the site's runs read today, one count (none on All sites).
     * the cards (`cards/2`): the reader's deck as the Overview counts it
       (`MishkaAutomation.Run.List.cards/3`), and one aggregate read of the site's cards: those
@@ -59,6 +61,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.{RunEvent, Scope, StepRun, Wait, Workflow}
+  alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
@@ -81,7 +84,8 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   @doc """
   The vital signs and the map for `user` at `now`: `%{runs:, pulse:, tool_calls:, model_calls:,
-  spend:, hub_servers:, cards:, work:, connections:, asks:, step_types:, people:, knowledge:}`,
+  spend:, hub_servers:, cards:, work:, connections:, asks:, step_types:, people:, knowledge:,
+  models:, skills:}`,
   `model_calls` and `spend` nil for a reader who may not read usage. See the moduledoc for its
   queries.
   """
@@ -101,6 +105,8 @@ defmodule MishkaAutomationWeb.Control.Page do
       step_types: length(MishkaAutomation.StepType.usable(user.site_id)),
       people: people(user),
       knowledge: knowledge(user),
+      models: models(user, now),
+      skills: MishkaAutomation.Skills.count(user.site_id),
       alerts: alerts(user, now)
     }
   end
@@ -118,6 +124,40 @@ defmodule MishkaAutomationWeb.Control.Page do
     do: MishkaAutomation.Knowledge.Numbers.reads(user, site_id)
 
   defp knowledge(_user), do: nil
+
+  @doc """
+  The model providers of the site that are connected and on, as the map's Uses column draws them,
+  the ones with the most calls today first: `%{id:, name:, sub:, kind:, models:, calls:}`, `calls`
+  nil for a reader who may not read usage. Nil on All sites, where a provider is one site's. The
+  providers' two queries (`MishkaAutomation.Settings.Providers.connected/1`) and one for their calls.
+  """
+  @spec models(map(), DateTime.t()) :: [map()] | nil
+  def models(user, now \\ DateTime.utc_now())
+  def models(%{site_id: nil}, _now), do: nil
+
+  def models(%{site_id: site_id} = user, now) do
+    providers =
+      for provider <- Providers.connected(site_id) do
+        %{
+          id: provider.id,
+          name: provider.name,
+          sub: Providers.sub(provider),
+          kind: provider.kind,
+          models: Enum.map(provider.models, & &1.id)
+        }
+      end
+
+    calls =
+      spend(
+        user,
+        fn site_id, user, now -> SpendPage.provider_calls(site_id, providers, user, now) end,
+        now
+      )
+
+    providers
+    |> Enum.map(&Map.put(&1, :calls, calls && Map.fetch!(calls, &1.id)))
+    |> Enum.sort_by(&(&1.calls || 0), :desc)
+  end
 
   ## The runs of the last two minutes
 

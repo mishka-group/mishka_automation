@@ -24,9 +24,7 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
     env!(:resolver, fn host, family ->
       send(test, {:resolved, to_string(host), family})
 
-      literal = with({:ok, address} <- :inet.parse_ipv4strict_address(host), do: [address])
-
-      case {family, names[to_string(host)] || literal} do
+      case {family, names[to_string(host)]} do
         {:inet, addresses} when is_list(addresses) -> {:ok, addresses}
         _none -> {:error, :nxdomain}
       end
@@ -111,6 +109,37 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
       {:ok, port} = :inet.port(socket)
       :gen_tcp.close(socket)
       assert {:error, "connection refused"} = get("http://shop.example:#{port}/")
+    end
+  end
+
+  describe "an IP address in the URL" do
+    # Knows no name, as a system whose lookup does not read these spellings.
+    setup do: resolve!(%{})
+
+    test "inside this network is refused in any spelling, and never looked up" do
+      for host <- ~w(127.0.0.1 127.1 0x7f.1 0x7f000001 0177.0.0.1 2130706433 0xa9fea9fe 10.5
+            [::1] [::ffff:7f00:1] [fe80::1] [64:ff9b::a9fe:a9fe]) do
+        assert {:refused, sentence} = get("http://#{host}/"), host
+        assert sentence =~ "inside this network", host
+      end
+
+      refute_received {:resolved, _host, _family}
+    end
+
+    test "is the address connected to, never looked up" do
+      assert Net.checked_address("http://0x5d.184.215.14/") == {:ok, @public}
+      assert Net.checked_address("http://93.184.215.14/") == {:ok, @public}
+
+      assert Net.checked_address("https://[2606:4700::6810:84e5]/") ==
+               {:ok, {0x2606, 0x4700, 0, 0, 0, 0, 0x6810, 0x84E5}}
+
+      refute_received {:resolved, _host, _family}
+    end
+
+    test "that is not one is a name, looked up and not found" do
+      assert {:error, sentence} = get("http://127.0.0.1.5/")
+      assert unmarked(sentence) == "The host 127.0.0.1.5 could not be found."
+      assert_received {:resolved, "127.0.0.1.5", :inet}
     end
   end
 

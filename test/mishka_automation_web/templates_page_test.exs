@@ -814,6 +814,60 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert workflow.template_key == "step.http"
   end
 
+  describe "a template that does what the person may not (#318)" do
+    @may_not "The person this runs as may not create a post."
+
+    defp taken(conn, query) do
+      {:ok, view, _html} = live(conn, @root <> "?template=url_to_draft" <> query)
+      render_async(view)
+      view
+    end
+
+    test "says so in its window and in the panel, to the one without the right only", ctx do
+      MishkaAutomation.Test.BlogDesk.install!()
+      may = ["admin:dashboard:automation:*", "admin:dashboard:blog:post"]
+      box = "[data-testid=template-lacking]"
+
+      for query <- ["&use=1", "&step=1"] do
+        assert has_element?(taken(ctx.site_conn, query), box, @may_not)
+        refute has_element?(taken(narrow_conn(ctx.site, may), query), box)
+        refute has_element?(taken(ctx.conn, query <> "&site=" <> ctx.site.id), box)
+      end
+
+      refute has_element?(taken(ctx.site_conn, "&step=2"), box)
+    end
+  end
+
+  describe "an answer the template refuses" do
+    defp under?(view, field, sentence),
+      do: has_element?(view, ~s|div:has(> [data-invalid] [name="form#{field}"])|, words(sentence))
+
+    test "is said under its own question in a plain sentence, for a site admin and a master",
+         ctx do
+      MishkaAutomation.Test.BlogDesk.install!()
+
+      for {conn, site} <- [{ctx.site_conn, ""}, {ctx.conn, "&site=#{ctx.site.id}"}] do
+        {:ok, view, _html} = live(conn, @root <> "?template=url_to_draft&step=3" <> site)
+        render_async(view)
+
+        view
+        |> element("[data-testid=template-questions] form")
+        |> render_submit(%{
+          "form" => %{
+            "answers" => %{"approver" => "role:editor", "budget" => "abc", "day_limit" => "0.5"},
+            "more" => %{"words" => "20"}
+          }
+        })
+
+        assert under?(view, "[answers][day_limit]", "This must be from 1 to 500.")
+        assert under?(view, "[answers][budget]", "This must be a whole number.")
+        assert under?(view, "[more][words]", "This must be from 100 to 2,000.")
+        refute unmarked(render(view)) =~ "day_limit:"
+        refute unmarked(render(view)) =~ "The minimum number"
+      end
+    end
+  end
+
   describe "every option in the setup" do
     test "Fill in holds the name, the project and More options; each reaches the workflow", ctx do
       stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))

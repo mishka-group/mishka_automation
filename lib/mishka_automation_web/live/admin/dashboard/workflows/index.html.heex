@@ -190,6 +190,7 @@ SPDX-License-Identifier: Apache-2.0
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
     <div :if={@run_workflow}>
+      <MishkaAutomationWeb.Workflow.Parts.start_refusal refusal={@run_refusal} />
       <MishkaAutomationWeb.Workflow.Parts.models_note workflow={@run_workflow} />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
@@ -198,7 +199,7 @@ SPDX-License-Identifier: Apache-2.0
         current_user={@current_user}
         submit={:external}
         notify_dirty
-        defaults={run_defaults(@run_workflow)}
+        defaults={run_defaults(@run_workflow, @run_refusal != nil)}
       />
     </div>
     <:footer>

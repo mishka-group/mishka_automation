@@ -106,13 +106,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.{Auth, Call, Catalog, Numbers, RuleForm, Rules}
-  alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Page.{Facts, ToolArgs}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Settings, as: HubSettings
-  alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics}
+  alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, Calls, KeyWindow, McpWindow, RuleWindow, Sections}
+
+  alias MishkaAutomationWeb.Hub.{
+    Actions,
+    Calls,
+    KeyWindow,
+    McpWindow,
+    RuleWindow,
+    Sections,
+    Tried,
+    Tryout
+  }
+
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
@@ -168,6 +179,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def hub_topics(site_id),
     do:
       Topics.hub(site_id) ++
+        Topics.cards(site_id) ++
         Topics.hub_mcps(site_id) ++ Topics.hub_rules(site_id) ++ StandIns.topics(site_id)
 
   @doc """
@@ -195,7 +207,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(origin: Facts.origin(socket.assigns.current_user.site_id))
       |> assign(servers: Helpers.pick(params["servers"], ~w(all in out), "all"))
       |> assign(clients: Helpers.pick(params["clients"], ~w(connected all), "connected"))
-      |> assign(try: tried(params["try"]))
+      |> assign(try: tried(params["try"]), tried_card: Helpers.uuid(params["card"]))
       |> read_first()
       |> asked_to_add(params["add"])
 
@@ -433,8 +445,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_server_retry", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, Actions.check_listed(socket, id)}
 
+  # Opens the Coding agents page once it is built (#24).
+  def handle_event("hub_coding_later", _params, socket),
+    do:
+      {:noreply,
+       Toast.push(
+         socket,
+         :info,
+         gettext(
+           "Coding agents come in a later version. Then your own agent can take a step of a workflow here."
+         )
+       )}
+
   def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, Calls.open(socket, id)}
+
+  # Escape reaches every window of the page, the hidden ones too: a drawer with no key closes nothing.
+  def handle_event("hub_key_done", _params, %{assigns: %{new_key: nil}} = socket),
+    do: {:noreply, socket}
 
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
@@ -489,6 +517,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(:mcp_form, nil)
 
     {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %ToolArgs{} = form}, socket) do
+    :ok = Tryout.called(form)
+    {:noreply, socket}
   end
 
   def handle_info({:form_saved, :create, %RuleForm{}}, socket) do
@@ -604,6 +637,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:noreply, new_socket}
   end
 
+  # The card a tried call waits for was answered: Try it shows the answer.
+  def handle_info(%Phoenix.Socket.Broadcast{payload: %{data: %Wait{id: id}}}, socket) do
+    :ok = Tried.changed(Tryout.component(), id)
+    {:noreply, socket}
+  end
+
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_soon/1)}
 
@@ -660,6 +699,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         servers: assigns.servers,
         clients: assigns.clients,
         try: assigns[:try],
+        card: assigns[:tried_card],
         live_held: assigns[:live_held],
         agent: %{source: assigns.agent_source, shown: assigns.agent_shown}
       })

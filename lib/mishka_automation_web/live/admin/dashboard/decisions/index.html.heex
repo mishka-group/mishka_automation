@@ -255,7 +255,7 @@ SPDX-License-Identifier: Apache-2.0
               id={settled_id(@settling, @held, deck.chosen)}
               settled={@settling[settled_id(@settling, @held, deck.chosen)]}
             />
-          <% deck.chosen && deck.chosen.state != :expired -> %>
+          <% deck.chosen && !Parts.unanswered?(deck.chosen) -> %>
             <.arrived_note
               :if={@arrived != nil and @arrived != :empty and @arrived.id == deck.chosen.id}
               arrived={@arrived}
@@ -309,7 +309,7 @@ SPDX-License-Identifier: Apache-2.0
                 ]}>
                   {if @arrived == :empty,
                     do: gettext("Nothing waiting"),
-                    else: none_title(@tab, deck, @picks)}
+                    else: none_title(@tab, deck, @picks, @card_id)}
                 </div>
                 <div class="max-w-[420px] text-[12px] font-medium text-[#6f6d68]">
                   {if @arrived == :empty,
@@ -317,8 +317,16 @@ SPDX-License-Identifier: Apache-2.0
                       gettext(
                         "That was the last card. A new one shows here the moment a run asks."
                       ),
-                    else: none_text(@tab, deck, @picks)}
+                    else: none_text(@tab, deck, @picks, @card_id, @current_user)}
                 </div>
+                <Components.action_button
+                  :if={deck.ended && deck.ended.run}
+                  class="mt-2"
+                  navigate={Routes.run_path(deck.ended.run.id)}
+                  data-testid="card-none-run"
+                >
+                  {gettext("Open the run")}
+                </Components.action_button>
                 <Components.action_button
                   :if={deck.cards == [] and @picks != %{}}
                   class="mt-2"
@@ -539,7 +547,7 @@ SPDX-License-Identifier: Apache-2.0
       current_user={@current_user}
       submit={:external}
       notify_dirty
-      defaults={%{card_id: card.id, reason_kind: "wrong", lesson?: Card.lesson?(card.decision)}}
+      defaults={%{card_id: card.id, reason_kind: "wrong", lesson?: Card.lesson?(card)}}
     />
     <:footer>
       <span class="flex-auto"></span>

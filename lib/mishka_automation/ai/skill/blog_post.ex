@@ -7,7 +7,7 @@ defmodule MishkaAutomation.AI.Skill.BlogPost do
   The skill `writing-a-blog-post`, shipped on `"automation:skills"`
   (`MishkaAutomation.AI.Hooks.Skills`): how a draft of the template "A URL to a draft blog post,
   with approval" is written. A site that keeps a skill of the same name uses its own instead
-  (`MishkaAutomation.Skills.live/2`).
+  (`MishkaAutomation.Skills.live/3`).
   """
 
   @slug "writing-a-blog-post"
@@ -26,7 +26,8 @@ defmodule MishkaAutomation.AI.Skill.BlogPost do
     not answer.
   - Keep names, numbers and dates exactly as the facts give them. Leave out what they do not say.
   - Link the page the facts come from, once, at the end.
-  - When you change a draft, do what the note asks and leave the rest as it was.
+  - When you change a draft, do what the note asks, also when the facts do not hold it, and leave the
+    rest as it was.
   """
 
   @doc "Its name, as a step names it in its `skills`."

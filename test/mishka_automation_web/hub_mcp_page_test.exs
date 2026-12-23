@@ -346,6 +346,8 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       assert Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false) == []
 
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      # Undo is a message the toast sends to the page; the next render follows it.
+      render(view)
       assert [%HubMcpPerson{}] = Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false)
     end
 

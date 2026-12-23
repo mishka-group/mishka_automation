@@ -115,7 +115,7 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
         %{
           "name" => name,
           "kind" => kind(row["kind"]),
-          "needed" => row["needed"] in [true, "true", "on"],
+          "needed" => needed?(row),
           "help" => help
         }
         |> most(row["most"])
@@ -123,6 +123,13 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
   end
 
   def field(_row), do: nil
+
+  @doc """
+  Whether a field's `row` is needed: a row that does not say is, as its step's settings take it
+  (`MishkaAutomation.AI.StepType.Extract`), and one whose box a browser sends unchecked is not.
+  """
+  @spec needed?(map()) :: boolean()
+  def needed?(row), do: Map.get(row, "needed") in [nil, true, "true", "on"]
 
   # The most letters of a text, only when the row names one; what is no number is left for the
   # settings to refuse.

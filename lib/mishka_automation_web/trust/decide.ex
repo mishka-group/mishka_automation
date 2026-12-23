@@ -792,7 +792,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
             :if={@request.workflow_id}
             navigate={Routes.workflow_path(@request.workflow_id, "trust")}
             class={[
-              "block truncate text-base font-semibold text-[#17161a] no-underline",
+              "block text-base font-semibold text-[#17161a] no-underline [overflow-wrap:anywhere]",
               Components.space_font()
             ]}
             data-testid="trust-request-panel-name"

@@ -26,6 +26,13 @@ is not right. The template's real run: two calls, about $0.001 at list price.
 
 - The writing step uses the job `default`, not `writing`: `writing` never moves to its cheaper model
   at a budget's warning line, and the issue asks that it does.
+- The writing step is an `ai.extract` that gives `title` and `text`, so "Ask for changes" may change
+  either. Its `heading` setting takes a repeated title off the text (`Extract.once/2`), and a text that
+  holds only the title is asked again. A real model (`deepseek-v4.1-flash`) changes the title, the text
+  or both on a note and keeps the rest (`ai/template_recorded_test.exs`).
+- A note goes before "use only the facts" in the writing step's instructions, and a round that gives back
+  the last draft is asked once more, then said on the card (`Extract`, `sent_back/3` and `changed/2`).
+- A refused answer of any template's questions is worded by `Template.Questions.refused/2`.
 - `ask/1` asks no Automation permission of the person: the extension checks its own button.
 - `StartRun` reads the workflow as its caller asked (`authorize?: false` stays so), which `ask/1`
   needs for a person with no Automation permission.

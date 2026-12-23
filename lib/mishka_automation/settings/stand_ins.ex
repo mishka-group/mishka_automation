@@ -15,13 +15,15 @@ defmodule MishkaAutomation.Settings.StandIns do
   | `automation.plugin.<id>` | one plugin's own settings | that plugin; the Autonomy levels' (`mishka_automation_trust`) by `MishkaAutomation.Workflow.Trust.rule/1` |
   | `automation.tools.policy` | what each tool may do alone (`alone`, `ask`, `never`) | the AI steps, bots and the MCP hub |
   | `automation.tools.off` | the tools turned off (`true`) | the AI steps, bots and the MCP hub |
+  | `automation.tools.reads` | the outside tools a person confirmed as only reading, each with who, when and a mark of the tool they saw | `MishkaAutomation.Hub.Servers` |
 
   Each is kept through `MishkaAutomation.Settings.Store`, as the person, so a person without the
   settings area is refused, and announced on the site's own topic (`topics/1`), which the Library
   and a tool's page follow.
 
-  The two tool keys are read key by key: a site's own value for a tool wins, and All sites' value
-  holds for every tool the site did not set (`tool_policies/1`, `tools_off/1`).
+  The first two tool keys are read key by key: a site's own value for a tool wins, and All sites'
+  value holds for every tool the site did not set (`tool_policies/1`, `tools_off/1`). The third is
+  only ever a site's own, as an outside server is (`tool_reads/1`).
 
   A save emits `MishkaAutomation.Settings.Store.saved_event/0`.
   """
@@ -33,6 +35,7 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   @tool_policy "automation.tools.policy"
   @tools_off "automation.tools.off"
+  @tool_reads "automation.tools.reads"
   @policies ~w(alone ask never)
 
   @doc """
@@ -166,6 +169,15 @@ defmodule MishkaAutomation.Settings.StandIns do
   end
 
   @doc """
+  What `site_id` kept about its outside tools a person confirmed as only reading, by name:
+  `%{"by" => person's id, "at" => ISO 8601, "mark" => %{part => hash}}`. Whether one still holds is
+  `MishkaAutomation.Hub.Servers.ReadClaim`'s to say. The site's own only; none for All sites.
+  """
+  @spec tool_reads(String.t() | nil) :: %{String.t() => map()}
+  def tool_reads(site_id) when is_binary(site_id), do: own(@tool_reads, site_id)
+  def tool_reads(_all_sites), do: %{}
+
+  @doc """
   Sets what the tool `tool` (a `MishkaAutomation.Tools` entry) may do alone on `site_id`, as
   `actor`; nil takes the site's own value away, so it follows All sites again. A locked tool
   stays as it is. The choice is the act's, so it is kept for every name of it
@@ -193,13 +205,14 @@ defmodule MishkaAutomation.Settings.StandIns do
   The setting a change of the tool `tool` on `site_id` writes, without writing it:
   `{:ok, key, own}`, the key and the site's own map after the change, for
   `MishkaAutomation.Settings.Store.write/4`. `change` is `{:policy, policy}` (as
-  `set_tool_policy/4`) or `{:switch, on?}` (as `set_tool/4`). A locked tool's policy answers
-  `{:error, :locked}`; a tool not installed, or a value it cannot take, `{:error, :refused}`.
+  `set_tool_policy/4`), `{:switch, on?}` (as `set_tool/4`) or `{:reads, kept}`, a confirmation that
+  a site's outside tool only reads (`tool_reads/1`), nil to take it back. A locked tool's policy
+  answers `{:error, :locked}`; a tool not installed, or a value it cannot take, `{:error, :refused}`.
   """
   @spec tool_setting(
           String.t() | nil,
           map(),
-          {:policy, atom() | nil} | {:switch, boolean() | nil}
+          {:policy, atom() | nil} | {:switch, boolean() | nil} | {:reads, map() | nil}
         ) ::
           {:ok, String.t(), map()} | {:error, :locked | :refused}
   def tool_setting(_site_id, %{locked?: true}, {:policy, _policy}), do: {:error, :locked}
@@ -216,6 +229,11 @@ defmodule MishkaAutomation.Settings.StandIns do
 
   def tool_setting(site_id, %{name: name, missing?: false}, {:switch, nil}),
     do: {:ok, @tools_off, own_after(@tools_off, site_id, name, nil)}
+
+  def tool_setting(site_id, %{name: name, server_id: server_id, claim: claim}, {:reads, kept})
+      when is_binary(site_id) and is_binary(server_id) and
+             (is_nil(kept) or (claim.says == :reads and is_map(:erlang.map_get("mark", kept)))),
+      do: {:ok, @tool_reads, own_after(@tool_reads, site_id, name, kept)}
 
   def tool_setting(_site_id, _tool, _change), do: {:error, :refused}
 

@@ -50,6 +50,15 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapesTest do
     assert PrivateShapes.shapes("ada@example.com and alice@x.io") == [:email]
   end
 
+  test "reads the title and the headings too, not the pieces alone" do
+    piece = %{text: "They take 14 days.", overlap: 0, heading_path: ["Refunds"]}
+    enrich = &PrivateShapes.enrich(&1, &2, %{}).private
+
+    assert enrich.(@facts, [piece]) == []
+    assert enrich.(%{@facts | title: "Ask desk@shop.co"}, [piece]) == [:email]
+    assert enrich.(@facts, [%{piece | heading_path: ["Call 050 123 4567"]}]) == [:phone]
+  end
+
   test "finds nothing in dates, times, prices, versions and one run of digits" do
     for text <- [
           "Refunds take 14 days.",

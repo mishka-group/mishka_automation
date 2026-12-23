@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Plugins do
 
   | Kind | Event | Behaviour | Core keys |
   |---|---|---|---|
-  | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover`, `signal`, `script.lua`, `flow.log`, `cms.notify` |
+  | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover`, `signal`, `script.lua`, `flow.log`, `flow.answer`, `cms.notify` |
   | `:group_modes` | `"automation:group_modes"` | `MishkaAutomation.GroupMode` | `in_order`, `together`, `for_each` |
   | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count`, `approvals`, `script` |
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Plugins do
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
   | `:knowledge_sources` | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | the capturing `text`, `link`, `file`, `chat_message`; an extension links its records or adds a capturing source (a plain map in `maps` for a package that must not depend on Automation) |
-  | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf` |
+  | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
   | `:knowledge_chunkers` | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure`, `fixed` |
   | `:knowledge_enrichers` | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
   | `:knowledge_retrievers` | `"knowledge:retrievers"` | `MishkaAutomation.Knowledge.Retriever` | `words`, `meaning` |
@@ -85,6 +85,8 @@ defmodule MishkaAutomation.Plugins do
     BudgetStart,
     CardClasses,
     KeyCheck,
+    KnowledgeEnrichers,
+    KnowledgeParsers,
     Library,
     ProviderTest,
     RunPage,
@@ -130,6 +132,7 @@ defmodule MishkaAutomation.Plugins do
         StepType.Signal,
         StepType.Script,
         StepType.Log,
+        StepType.Answer,
         StepType.Subflow,
         StepType.Notify,
         StepType.Transform,
@@ -183,6 +186,7 @@ defmodule MishkaAutomation.Plugins do
         CardClass.Alert,
         CardClass.Hub,
         CardClass.Share,
+        CardClass.Extension,
         CardClass.Cap
       ]
     },
@@ -387,7 +391,8 @@ defmodule MishkaAutomation.Plugins do
   them needs before a publish (`"automation:workflow:to_do"`), the Tools and Skills tabs of its
   Library (`"builder:components"`), the templates with
   AI steps on `"automation:templates"`, the skills they use on `"automation:skills"` and who answers
-  `MishkaAutomation.ask/1` on `"automation:ask"` (#269).
+  `MishkaAutomation.ask/1` on `"automation:ask"` (#269), and the summary and tags of a captured
+  note on `"knowledge:enrichers"` (#312).
   """
   @spec ai_hooks() :: [module()]
   def ai_hooks,
@@ -405,6 +410,8 @@ defmodule MishkaAutomation.Plugins do
       Templates,
       Skills,
       Asks,
+      KnowledgeEnrichers,
+      KnowledgeParsers,
       ToDo
     ]
 

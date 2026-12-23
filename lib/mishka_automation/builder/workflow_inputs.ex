@@ -180,14 +180,16 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
   defp shaped(fields, %{} = stored), do: Map.put(stored, "fields", fields)
   defp shaped(fields, _none), do: %{"fields" => fields}
 
-  defp listed(%{} = rows),
+  @doc "The rows of a nested field as the browser sends them, in their order: a map by index, or a list."
+  @spec listed(map() | list() | nil) :: [map()]
+  def listed(%{} = rows),
     do:
       rows
       |> Enum.sort_by(fn {index, _row} -> String.to_integer(index) end)
       |> Enum.map(&elem(&1, 1))
 
-  defp listed(rows) when is_list(rows), do: rows
-  defp listed(_none), do: []
+  def listed(rows) when is_list(rows), do: rows
+  def listed(_none), do: []
 
   defp named?(%{"name" => name}) when is_binary(name), do: String.trim(name) != ""
   defp named?(_row), do: false
@@ -224,8 +226,17 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
       "type" => type,
       "required" => row["required"] in [true, "true", "on"]
     })
-    |> with_default(blank(row["default"]), type)
+    |> default(row, stored, type)
   end
+
+  # Rows with no column for a default (a question's form) leave the field's own as it was.
+  defp default(field, %{"default" => typed}, _stored, type),
+    do: with_default(field, blank(typed), type)
+
+  defp default(field, _row, %{"type" => type, "default" => kept}, type),
+    do: Map.put(field, "default", kept)
+
+  defp default(field, _row, _stored, _type), do: field
 
   # A field keeps what it holds beyond the form's columns while its type stays; a new type keeps
   # only its help.

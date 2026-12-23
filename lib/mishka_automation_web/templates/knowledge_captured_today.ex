@@ -9,12 +9,13 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
   the person today, with its kind's tile, its title, what it is ("Link · summary and 2 tags",
   "Chat message · Telegram · Newsroom"), a pill of how far it got ("Embedding 6 of 9", "Saved to
   Project", "Asks: share with the site?") and its time. A row with a note opens it. A new
-  capture slides in at the top.
+  capture slides in at the top. One that failed or was cancelled has Remove, which takes the row
+  away and no note with it.
 
   ## Test ids
 
   `knowledge-captured`, `knowledge-captured-row` (with `data-state` and `data-pill`),
-  `knowledge-captured-skeleton`, `knowledge-captured-empty`, `knowledge-captured-more`.
+  `knowledge-captured-remove`, `knowledge-captured-skeleton`, `knowledge-captured-empty`, `knowledge-captured-more`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -33,7 +34,8 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
     ok: "bg-[#edf7f1] text-[#177a53]",
     run: "bg-[#f2f1fc] text-[#4f4bcc]",
     ask: "bg-[#fdf3dc] text-[#8a5a00]",
-    bad: "bg-[#fbeef1] text-[#a23a52]"
+    bad: "bg-[#fbeef1] text-[#a23a52]",
+    gone: "bg-[#f2f1ec] text-[#5c5a54]"
   }
 
   @impl true
@@ -113,51 +115,65 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
       |> assign(:sub, sub(capture))
 
     ~H"""
-    <.link
-      id={@id}
-      navigate={@record.note_id && Routes.knowledge_note_path(@record.note_id)}
-      class={[
-        "mk-card flex items-center gap-2.5 rounded-xl border border-[#e4e2f7] bg-white px-3 py-[9px] text-inherit no-underline",
-        is_nil(@record.note_id) && "pointer-events-none",
-        @new? && "[animation:mk-in_.3s]"
-      ]}
-      data-testid="knowledge-captured-row"
-      data-state={@record.state}
-      data-pill={@pill}
-    >
-      <span class={[
-        "flex size-7 flex-none items-center justify-center rounded-lg",
-        @kind.tile
-      ]}>
-        <Components.glyph name={@kind.icon} size={14} />
-      </span>
-      <span class="min-w-0 flex-auto">
-        <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
-          {title(@record)}
+    <div id={@id} class="flex items-center gap-1.5">
+      <.link
+        navigate={@record.note_id && Routes.knowledge_note_path(@record.note_id)}
+        class={[
+          "mk-card flex min-w-0 flex-auto items-center gap-2.5 rounded-xl border border-[#e4e2f7] bg-white px-3 py-[9px] text-inherit no-underline",
+          is_nil(@record.note_id) && "pointer-events-none",
+          @new? && "[animation:mk-in_.3s]"
+        ]}
+        data-testid="knowledge-captured-row"
+        data-state={@record.state}
+        data-pill={@pill}
+      >
+        <span class={[
+          "flex size-7 flex-none items-center justify-center rounded-lg",
+          @kind.tile
+        ]}>
+          <Components.glyph name={@kind.icon} size={14} />
         </span>
-        <span class="block truncate text-[11px] font-medium text-[#6f6d68]">{@sub}</span>
-      </span>
-      <span class={[
-        "flex-none whitespace-nowrap rounded-full px-2 py-[3px] text-[10.5px] font-bold",
-        @tone
-      ]}>
-        {@pill}
-      </span>
-      <span class={["flex-none text-[11px] text-[#6f6d68]", Components.mono_font()]}>
-        {Calendar.strftime(@record.inserted_at, "%H:%M")}
-      </span>
-    </.link>
+        <span class="min-w-0 flex-auto">
+          <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
+            {title(@record)}
+          </span>
+          <span class="block truncate text-[11px] font-medium text-[#6f6d68]">{@sub}</span>
+        </span>
+        <span class={[
+          "flex-none whitespace-nowrap rounded-full px-2 py-[3px] text-[10.5px] font-bold",
+          @tone
+        ]}>
+          {@pill}
+        </span>
+        <span class={["flex-none text-[11px] text-[#6f6d68]", Components.mono_font()]}>
+          {Calendar.strftime(@record.inserted_at, "%H:%M")}
+        </span>
+      </.link>
+      <button
+        :if={@record.state in [:failed, :cancelled]}
+        type="button"
+        phx-click="knowledge_capture_remove"
+        phx-value-id={@record.id}
+        aria-label={gettext("Remove \"{$title}\" from this list", title: title(@record))}
+        title={gettext("Remove from this list")}
+        class="mk-b2 flex size-8 flex-none cursor-pointer items-center justify-center rounded-[9px] border-0 bg-[#f2f1ec] text-[#5c5a54]"
+        data-testid="knowledge-captured-remove"
+      >
+        <Components.glyph name="x" size={13} />
+      </button>
+    </div>
     """
   end
 
   @doc """
-  The pill of a capture and its tone (`:ok`, `:run`, `:ask`, `:bad`): how far it got, with the
-  embedding counted up while it lasts.
+  The pill of a capture and its tone (`:ok`, `:run`, `:ask`, `:bad`, `:gone`): how far it got,
+  with the embedding counted up while it lasts, and "Archived" once its note is.
   """
   @spec pill(map()) :: {atom(), String.t()}
   def pill(%{state: :running} = capture), do: {:run, running(capture)}
   def pill(%{state: :failed}), do: {:bad, gettext("Could not be captured")}
   def pill(%{state: :cancelled}), do: {:bad, gettext("Cancelled")}
+  def pill(%{progress: %{state: :archived}}), do: {:gone, gettext("Archived")}
 
   def pill(%{progress: %{state: :embedding} = progress}),
     do:
@@ -209,7 +225,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
   end
 
   defp findings(found) do
-    summary? = get_in(found, ["summarize", "said"]) == "first_lines"
+    summary? = get_in(found, ["summarize", "said"]) in ["first_lines", "model_summary", "summary"]
 
     tags =
       case get_in(found, ["tag", "values", "tags"]) do

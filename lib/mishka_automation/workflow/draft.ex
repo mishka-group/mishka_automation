@@ -1541,6 +1541,17 @@ defmodule MishkaAutomation.Workflow.Draft do
   def made?(%{id: id}) when is_binary(id), do: String.contains?(id, @made)
   def made?(_step), do: false
 
+  @doc """
+  The ids of the steps a person made on the line of the start `key` (`nil` is the main one's), in
+  the definition's order: the steps a run of it counts and its cards number, as the publish window
+  and the lane count them. The ones a group or a pipe compiled to are not among them.
+  """
+  @spec own_steps(Definition.t(), String.t() | nil) :: [String.t()]
+  def own_steps(definition, key) do
+    line = Definition.line(definition, key)
+    for %{id: id} = step <- definition.steps, id in line, not made?(step), do: id
+  end
+
   defp compiled(draft, site_id) do
     {:ok, limits} = Definition.part(draft, :limits, Definition.Limits)
     defaults = Defaults.get(site_id)

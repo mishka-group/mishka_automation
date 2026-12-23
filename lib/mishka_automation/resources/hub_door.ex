@@ -7,7 +7,7 @@ defmodule MishkaAutomation.HubDoor do
   The MCP hub's fixed tools (#174, ADR 0021): a resource with no table whose generic actions are
   what an agent sees at `/mcp/<group>`, listed in the domain's `tools` for Ash AI's MCP server
   (`MishkaAutomation.Hub.Protocol.AshAi`). Search mode: an agent finds a tool, reads its inputs and
-  calls it by name, so a group of a hundred tools costs its context six.
+  calls it by name, so a group of a hundred tools costs its context eight.
 
     * `find_tools(text)`: the tools of the caller's group whose name and summary hold the words
       (`MishkaAutomation.Hub.Catalog.find/3`); search by meaning waits for the AI line;
@@ -15,6 +15,8 @@ defmodule MishkaAutomation.HubDoor do
     * `call_tool(name, arguments)`: runs it through the door (`MishkaAutomation.Hub.Call.run/3`);
     * `decision_status(call)`: how a call that asked a person first stands; approved, it runs now
       (`MishkaAutomation.Hub.Call.status/2`);
+    * `decision_add_line(call, line)` and `decision_take_back(call, why)`: what the agent does with
+      its own question while it waits (`MishkaAutomation.Hub.AskedCard`);
     * `lua_docs(name or search)` and `lua_eval(script)`: code mode (#184, `MishkaAutomation.Hub.Lua`): one
       Lua script calls several tools in one round trip, each through the door.
 
@@ -57,6 +59,28 @@ defmodule MishkaAutomation.HubDoor do
       description "How a call that asked a person first stands, by the call id call_tool answered. Once it is approved, the call runs now and this answers its result."
       argument :call, :string, allow_nil?: false
       run {Door, op: :status}
+    end
+
+    action :decision_add_line, :map do
+      description "Adds a line to your own question while it waits for a person, by the call id call_tool answered: something they should know before they answer. It never changes what runs after a yes. At most five lines."
+      argument :call, :string, allow_nil?: false
+
+      argument :line, :string,
+        allow_nil?: false,
+        description: "One plain sentence or two, up to 500 letters."
+
+      run {Door, op: :add_line}
+    end
+
+    action :decision_take_back, :map do
+      description "Takes your own question back while it waits for a person, by the call id call_tool answered, when its answer is no longer needed: the card ends with your reason and the call never runs. An answer given first stands; read it with decision_status."
+      argument :call, :string, allow_nil?: false
+
+      argument :why, :string,
+        allow_nil?: false,
+        description: "Why it is no longer needed, up to 500 letters."
+
+      run {Door, op: :take_back}
     end
 
     action :lua_docs, :map do

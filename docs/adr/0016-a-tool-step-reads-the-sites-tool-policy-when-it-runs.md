@@ -31,6 +31,15 @@ Two places could hold the rule: the publish (refuse a workflow whose tool is off
 ## Not done
 
 A tool step does not feed the tool page's call log (the Calls and Used by numbers stay samples,
-a `TODO.md` line). Every tool counts as a change (`effect: :undoable`), a read too, since
-`reads_when` matches settings and not the tool's action: the sandbox writes a read down and hands
-on no records (`sample/2`).
+a `TODO.md` line). In the sandbox every tool counts as a change (`effect: :undoable`), a read too,
+since `reads_when` matches settings and not the tool's action: a read is written down and hands on
+no records (`sample/2`).
+
+## Added on 2026-12-23: the level reads the tool
+
+The site's policy says whether a tool asks. The workflow's level holds the step besides, by what the
+picked tool does (`effect_of/2`, `Trust.Gate.of/2`): a read or an undoable change waits at level 1,
+a tool that reaches outside or that nothing takes back waits at levels 1 to 3. An AI step's call of
+the same tool is held the same, through the same function (`Trust.Gate.of_tool/1`), and one card and
+one yes serve both the level and "Ask first" (#310). A step type of a plugin says what its step does
+the same way, with `effect_of/2`, or is held by its own `effect`.

@@ -9,7 +9,9 @@ defmodule MishkaAutomation.StepType.Net do
     * Only `http` and `https`, and never an address inside this network (loopback, private,
       link-local, carrier NAT). A host that runs its own services on purpose sets
       `config :mishka_automation, allow_private_hosts: true`.
-    * The name is resolved once and the connection made to the address that was checked, never
+    * An IP address in the URL is read as it is written, in any spelling (`0x7f.1` is 127.0.0.1),
+      and never looked up, so every system answers the same.
+    * A name is resolved once and the connection made to the address that was checked, never
       resolved again, so a name that answers a public address to the check and a private one to the
       connection (DNS rebinding) reaches nothing. The name still names the server for TLS (SNI and
       the certificate check) and in `Host`. The core's `MishkaCmsCore.Runtime.SafeFetch.request/2`
@@ -333,26 +335,31 @@ defmodule MishkaAutomation.StepType.Net do
   defp url_setting(_attrs, {:error, reason}),
     do: {:error, %{field: :url, action: :url, message: refusal(reason)}}
 
+  # An IP address is read here, never looked up: whether the system's lookup knows a short or
+  # hexadecimal spelling of one (`127.1`, `0x7f.1`) depends on the system.
   defp resolve(host) do
     name = host |> String.trim_leading("[") |> String.trim_trailing("]") |> String.to_charlist()
 
-    getaddrs = Application.get_env(:mishka_automation, :resolver, &:inet.getaddrs/2)
-
-    addresses =
-      for family <- [:inet, :inet6],
-          {:ok, found} <- [getaddrs.(name, family)],
-          address <- found,
-          do: address
-
-    case addresses do
-      [] ->
-        {:error,
-         plain("default", gettext_noop("The host {$host} could not be found."), host: host)}
-
-      found ->
-        {:ok, found}
+    case :inet.parse_address(name) do
+      {:ok, address} -> {:ok, [address]}
+      {:error, _name} -> name |> lookup() |> found(host)
     end
   end
+
+  defp lookup(name) do
+    getaddrs = Application.get_env(:mishka_automation, :resolver, &:inet.getaddrs/2)
+
+    for family <- [:inet, :inet6],
+        {:ok, found} <- [getaddrs.(name, family)],
+        address <- found,
+        do: address
+  end
+
+  defp found([], host) do
+    {:error, plain("default", gettext_noop("The host {$host} could not be found."), host: host)}
+  end
+
+  defp found(addresses, _host), do: {:ok, addresses}
 
   @doc """
   Whether an IP address is inside a network: loopback, private, link-local and the like. An IPv6

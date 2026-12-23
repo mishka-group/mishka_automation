@@ -178,12 +178,14 @@ sent.
   a call that names its model (a compared model, "Test it") or a job that must not share a model
   with another (writing and the judge).
 - **Usage.** One `MishkaAutomation.Usage` row a call (refused calls too), its cost the
-  provider's own when it sends one, else the model's prices: a model row's own price in and out,
-  and every kind of token the row has no price for (cache reads and writes always, since a row
-  keeps no cache price) at the price `llm_db` lists for the model. A kind used that neither
-  prices counts 0 and the row says `cost_from: :partial` (a model added by hand that `llm_db`
-  does not know, with cache tokens); a row with no price of its own is priced by
-  `Spend.record/1` from `llm_db` the same way.
+  provider's own when it sends one, else the model's prices: a model row's own four (`price_in`,
+  `price_out`, `price_cache_read`, `price_cache_write`), and every kind of token the row has no
+  price for at the price `llm_db` lists for the model. Cached tokens read, with neither, cost the
+  row's price in, which they never pass. Tokens written to the cache, with neither, are not
+  guessed: a provider may bill them above its price in, so they count 0 and the row says
+  `cost_from: :partial`, the "+" beside an amount, until a price is typed or listed. So does any
+  other kind used that neither prices. A row with all four empty is priced by `Spend.record/1`
+  from `llm_db` alone. A row already written keeps its cost when a price changes.
 - **Plugin points.** `"automation:ai:before_call"` may stop or change a call, or send it to the
   job's fallback (`fall_back: %{why:, said:}`; the budget gate below); the changed request is what
   is sent, and when the plugin changed its site, job, model, `attended?` or effort, the model, its
@@ -192,12 +194,14 @@ sent.
 - **Telemetry.** The span `[:mishka_cms, :automation_ai, :call]`, and `:refused`, `:fell_back`,
   `:key_refused`. Never a prompt, an answer or a key.
 
-Knowledge's `req_llm` embedder and reranker call the site's providers through
-`MishkaAutomation.AI.OnProvider` (#271, #294): the same keys in order, address, limits a minute,
+Knowledge's `req_llm` embedder and reranker, and its parser of recordings, call the site's providers
+through `MishkaAutomation.AI.OnProvider` (#271, #294, #316): the same keys in order, address, limits a minute,
 sentences, `before_call` and `after_call` plugins, budget gate, holds, provider's monthly cap and
 usage rows. The call it makes is a request of kind `:embed` or `:rerank` whose messages are the
-texts, one each. Its row is of kind `:knowledge`, with the job `knowledge.embed`,
-`knowledge.query` or `knowledge.rerank`, so the pages of spend show Knowledge on its own line and
+texts, one each, or `:transcribe`, whose one text is the recording's name and whose `seconds` are the
+most it may hold. Its row is of kind `:knowledge`, with the job `knowledge.embed`,
+`knowledge.query`, `knowledge.rerank` or `knowledge.transcribe` (which keeps its `seconds`, billed at
+the site's typed price for a minute), so the pages of spend show Knowledge on its own line and
 never among the models' answers. A held batch waits and a held search answers by words: see
 [knowledge.md](knowledge.md), "What it costs".
 
@@ -207,7 +211,7 @@ authorization is sent.
 ### The budget gate (#258)
 
 `MishkaAutomation.AI.Hooks.BudgetGate` is a plugin on `"automation:ai:before_call"`, so every
-model call, Knowledge's embeds and reranks among them, is checked before it is sent and no other step pays for it. For one call:
+model call, Knowledge's embeds, reranks and recordings among them, is checked before it is sent and no other step pays for it. For one call:
 
 1. In one short transaction, **four queries** for a call that goes (one when no budget applies),
    and one more to let its hold go once it ended (`ai/budget_gate_test.exs` counts them):
@@ -218,7 +222,7 @@ model call, Knowledge's embeds and reranks among them, is checked before it is s
    call's own hold.
 2. What the call holds is its worst case:
    - its prompt, a token for every four bytes of its system prompt, its messages and its tools'
-     definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
+     definitions, at the model's input price, or at its cache-write price when that is
      higher (a call with the prompt cache writes its prompt at it);
    - its `max_tokens` at its output price, with the room a model that thinks gets
      (`AI.Provider.most_tokens/4`, the number the call sends); with no `max_tokens`, the model's own output limit in
@@ -240,7 +244,8 @@ model call, Knowledge's embeds and reranks among them, is checked before it is s
    it, `stop` is "Held: … is spent." and nothing reaches the provider. A budget may also hold one
    run: `per_run` dollars (what the run spent, one more query only when a budget sets it, with
    what its calls in flight hold and this call's worst case) and `per_loop`, how many times a
-   loop may go around (the step's `visit`). `stop` then says which limit it was.
+   loop may go around (the step's `visit`). `stop` then says which limit it was and what to do
+   about it: raise that field of the budget, or use a cheaper model.
 
 Calls sent at once near a cap never pass it together, on any number of nodes: the lock of their
 budget (`FOR NO KEY UPDATE`, always taken in the order of the budgets' ids) lets them read and hold
@@ -273,7 +278,8 @@ kind: a site may have two providers of one kind. At the cap, `at_cap` says what 
 - `fallback` (the default): the call moves to the job's fallback, when that fits its own
   provider's cap and the budgets; the answer's `fell_back` is `why: :provider_cap` with the
   sentence for the step's log. With no such fallback it stops;
-- `stop`: "Held: Anthropic's cap of the month is reached.", and the step fails;
+- `stop`: "Held: Anthropic's cap of the month is reached. Raise the cap in the provider's Limits, or
+  wait for the next month.", and the step fails;
 - `ask`: a step of a run waits for room (below), any other call stops, and a card asks for a higher
   cap.
 
@@ -322,7 +328,9 @@ finds no room waits again. A new day or month is found by the minute's pass.
 These still fail at once, since waiting would not help: a run's own `per_run` and `per_loop`, a
 provider whose cap stops its steps, a plugin that failed, a sandbox run (`MishkaAutomation.ask/1`
 among them), and a call that may cost more than the whole cap ("Stopped: this call could cost
-$10.24, more than the site's budget of the month holds in all ($1.00).").
+$10.24, more than the site's budget of the month holds in all ($1.00). …"). Such a step is not tried
+again, whatever its retry policy says (`MishkaAutomation.Spend.Gate.refusal?/1`), and One run links the
+budget or the provider's Limits that refused it, for a person who may read them.
 
 A waiting run takes one of its workflow's runs at once, as one that waits for a person does. It ends
 when a person stops it, or when its group's own time limit passes. One run names what holds it and
@@ -391,7 +399,7 @@ ReqLLM, so a stream falls back on the job's fallback only:
 
 ## The steps (#259)
 
-Three step types come from the AI folder on `"automation:step_types"`
+Four one-call step types come from the AI folder on `"automation:step_types"`
 (`MishkaAutomation.AI.Hooks.StepTypes`), on the AI shelf (family `ai`). Each makes one model
 call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `waits: true`,
 `memory: false`.
@@ -399,12 +407,15 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | Step | Settings | Outcomes | Output |
 |---|---|---|---|
 | `ai.generate` (Generate) | the shared ones below | `ok`, `refused` | `text` |
-| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
 | `ai.classify` (Classify) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
+| `ai.answer` (Answer from notes, #313) | the shared ones without `prompt`, `question` and `sources` (one `{{path}}`: the hits of a Search Knowledge step) | `answered`, `no_answer`, `refused` | `answer`, `text`, `sentences`, `cited`, `removed`, `why` |
 
-The shared settings (`AI.StepType.CallFields`): `job` (`default`) or `model_id`, `effort`,
-`instructions`, `prompt` (`{{path}}` placeholders), `max_tokens` (1024, also the budget gate's
-worst case for the call) and `skills`. Every output also holds `model`,
+The shared settings: `job` (`default`) or `model_id`, `effort`, `instructions`, `max_tokens` (1024,
+also the budget gate's worst case for the call) and `skills` (`AI.StepType.CallFields`), and
+`prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Beside a
+`prompt` stand `notes` and `keep`, both off unless set ("Notes and lessons before, a note after"
+below). Every output also holds `model`,
 `fell_back` (nil or `%{"from", "why", "said"}`), `usage` (tokens and the cost in dollars, every call of
 the step added up) and `card`.
 
@@ -455,13 +466,20 @@ the step added up) and `card`.
   (`model`, `usage`, `card`, …) is refused when the workflow is published, with a sentence.
 - **A crash** between the call and the engine's settle reads the step's saved Durable answer: the
   model is asked once.
+- **A round that was sent back** (#12): a step a loop or a person sent back is asked again with
+  why, with nothing written for it in its prompt. `AI.Prompt.messages/3` adds two fenced parts
+  after the prompt, "Why you are asked again" (what the check or the person said) and "Your answer
+  before", from the step's context (`:sent_back`, `Engine.Step.sent_back/2`, which any step type
+  reads). A part the prompt already reads itself (`{{steps.<id>.…}}`) is not said twice. The text
+  between the fences is data, since it may come from outside.
 - **The sandbox** writes an AI step down with its sample (and what it would send) unless its
   author picked "Run it for real"; `sandbox_warnings/2` says a run for real spends.
 - **A card** after an AI step shows the step's chips, evidence and "Look at it"
   (`AI.Step.card/4`, read by `Decisions.Card` from the nearest step before it). "Look at it" draws a
   draft with HTML as it will look, cleaned (`MishkaAutomationWeb.Decisions.Draft`): no script,
   style, loaded picture or link into the site, since a stranger's page may have written it, with
-  the text as written under it.
+  the text as written under it. How the text begins stands on the card itself (`Draft.opening/1`),
+  under the title.
 - **The budget gate** (#258) checks each call: the step hands `AI.Call` its `max_tokens` and the
   run, workflow, project and person, so the budgets can match. A held call
   waits for room ("A run held midway"); one stopped for good (`{:error, "Held: …"}`) fails the step
@@ -480,12 +498,23 @@ holds at most 4 KB, nested at most 16 deep, checked before the YAML parser reads
 section and write another skill's heading.
 
 - **Rows**: `Skill` (a site's, or global with no `site_id`: every site reads it, a master
-  writes it), `SkillVersion` (draft, live, replaced; `:go_live` makes one live and asks
-  `confirm` until eval suites exist, #43), `SkillFile` (path, kind, text, tokens, `always` for
+  writes it), `SkillVersion` (draft, live, replaced; see Versions below), `SkillFile` (path, kind, text, tokens, `always` for
   `SKILL.md`, `when_asked` for the rest) and `SkillUse` (one a run, step, visit and skill:
-  loaded, the files read, the tokens). A plugin on `"automation:skills"` adds global, read-only
+  loaded or off, the files read, the tokens). A plugin on `"automation:skills"` adds global, read-only
   skills that have no rows.
-- **Sent**: an AI step's `skills` setting names skills; `AI.Skills.put/2` reads their live
+- **Versions**: `:new_version` keeps one draft at most, a waiting one is written over; with
+  `opened`, the version the writer started from, it is refused when a newer one was saved since.
+  `:go_live` makes the draft live and asks `confirm` until eval suites exist (#43); a version is
+  live once. `:go_back` makes a copy of a replaced one live at once as a new version, with the
+  reason as its note. `:discard_draft` drops the draft of a skill that has a live version.
+- **A run keeps its version**: a step reads the version that was live when its run started
+  (`Skills.live/3` with `Skills.started_at/1`, the moment in the run's id, no query), so a new
+  version changes the next run and never the one that has started.
+- **Off**: `:turn_off` (with a reason) and `:turn_on`. A skill that is off is sent to no call, in
+  runs that have started too: the step goes on without its rules and its use row says `off`.
+- **Removed**: `:destroy` is refused while a workflow that is not archived names it, in its live
+  version or its draft, with up to three of them named and how many there are.
+- **Sent**: an AI step's `skills` setting names skills; `AI.Skills.put/2` reads their
   versions in one query and `AI.Prompt.with_skills/2` adds each `SKILL.md` to the system prompt,
   sorted by name, after the task and instructions, each fenced (`Skills.fenced/1`: the same bytes
   every run, so the prompt cache reads them). A skill whose `SKILL.md` names another file's whole
@@ -506,9 +535,14 @@ section and write another skill's heading.
   its judge sees none.
 - **Shown**: the Library's cards (`Skills.library/1`, one query for the rows): files, tokens,
   the steps that used it and the share of their runs that loaded it, a draft marked.
-- **Added**: `mix mishka_automation.skill.import <folder> --site <host or id> [--live]` (or
-  `--global`), which prints each file with its kind and tokens. The skill's page and its forms
-  are #65.
+- **One skill's page** (#65, `/automation/library/skills/:slug`, `Skills.Page` its reads,
+  `Library.SkillForm` and `SkillVersionForm` its forms): what it is and how it stands beside a
+  step's own words, its files, its versions with what may be done with each, the steps that name it
+  with the share of their runs that loaded it, and its latest uses. A plugin's skill is read only
+  and names its package. A site admin writes their site's; a global one is written by a master on
+  All sites, who opens a site's skill as that site's admin (`?site=`).
+- **Added**: New skill in the Library, or `mix mishka_automation.skill.import <folder> --site
+  <host or id> [--live]` (or `--global`), which prints each file with its kind and tokens.
 
 ### Not through `Jido.Joi`
 
@@ -666,9 +700,10 @@ the design; the parts:
   the workflow's owner), through `Hub.Call`: a tool the person may not
   use is refused and the model is told. A tool waits on a **Tool review** card when it is in
   `ask_before`, when the Library's policy asks first, or when the workflow's level says so
-  (`Trust.Gate.cell/2`: at level 1 every tool asks, reads and changes that undo run alone from
-  level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure). Approved, the calls run; rejected or expired, the model is told the person's reason
-  (the card's `on_reject: "told"`) and goes on; a denied call ends the step `stopped`.
+  (`Trust.Gate.of_tool/1`: at level 1 every tool asks, reads and changes that undo run alone from
+  level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure; a "Use a CMS
+  tool" step of the same tool is held the same). Approved, the calls run; rejected or expired, the
+  model is told the person's reason (the card's `on_reject: "told"`) and goes on; a denied call ends the step `stopped`.
 - **What the card says** (`Agent.Review.decision/5`): each call in words, the tool's name
   (`Tools.readable/2`) and its main arguments, at most eight calls and eight arguments a call. What
   is left out, or cut, says so and names "The calls", where each call's exact JSON stands (a secret
@@ -677,6 +712,11 @@ the design; the parts:
   cap allows (rounds, time, cost) the card says that the agent then stops, and only the steps its
   `capped` line leads to follow. An approved card says how its run stands (`WaitCard`'s `run_state`,
   read with the card).
+- **The words are shared**: `MishkaAutomation.Tools.Handed` says what a call hands its tool, for this
+  card and for the one of a "Use a CMS tool" step (`StepType.ToolCall`), which names "What it hands
+  the tool". That card also keeps a mark of its values (`Handed.seal/1`, `handed`), given back with
+  the answer: a step whose values changed while it waited runs nothing and asks again. An agent's
+  calls need none, since the loop runs the calls its turn kept.
 - **A call that cannot work asks nobody**: before a card is made each call that would ask is put to
   its action (`Hub.Call.askable/3`, or the hub's door when the hub asks; `Hub.DryRun.check/3`), so a
   value the action does not take, or a record not on the site, is refused and the model is told why.
@@ -711,6 +751,9 @@ the design; the parts:
   it (`Agent.Wire.rebuilt/2`), so an Anthropic fallback's signed blocks go back in
   their order in the next round's request. The turn also keeps why the job's own model did not
   answer (`fell_back`), which the step's output, its log and One run's Facts say.
+- **A stopped run makes no further call** (ADR 0047): the call under way is closed, what it held of a
+  budget is given back, and an answer that came all the same is followed by no tool and no turn. A call
+  that is cut leaves no usage row, so what the provider charges for it is not counted.
 - **Rounds:** the smaller of the step's `rounds` and the site's "Rounds in one AI agent step"
   (Settings, Limits; 1 to 20, 12 when unset) stops it, asked before each turn from the settings kept
   in memory. `capped` is then `rounds` or `site_rounds`, and the log says which. The Prompt chip says
@@ -723,6 +766,11 @@ the design; the parts:
   the step ends `no_tools` before the first call, so nothing is spent. A run nobody starts by hand
   acts as the workflow's owner, so the tool's card in the Builder and the Audit
   (`ai_not_for_owner`) say which tools the owner may not use (`AI.Builder.OwnerReach`).
+- **A "Use a CMS tool" step after the models** (#318): a run whose person may not use the tool of a step
+  it will surely reach is refused at its start, before a model is paid
+  (`Engine.BeforeStart.rights/3`, `Tools.Rights`, `Workflow.Ways`). A step on a branch only warns, in the
+  Audit (`no_right`). The way of a template that ends at once ("It has none") does not make the steps
+  after its models a branch.
 - Outcomes: `ok`, and its failures `capped` (rounds, tool calls, minutes or cost), `stopped`,
   `no_tools` and `refused` (the budget gate). In a sandbox run only read tools run, and nothing asks.
 - **No outcome ends a run unseen.** A step whose outcome no path follows ends its run. When that
@@ -756,8 +804,8 @@ another extension's step type may name one too):
 - Each form writes only its own settings, one `set_data` op a setting, so one chip never puts
   back what another changed; a chip opened again opens on the settings as they are then.
 - `PromptSetup` shows a field when the type's settings struct holds its key, so an extension's AI
-  step type that takes `AI.StepType.CallFields` names `setup_form/0` and `inspector/0` and gets
-  the shared fields.
+  step type that takes `AI.StepType.CallFields` (and `AI.StepType.PromptFields` for a prompt) names
+  `setup_form/0` and `inspector/0` and gets the shared fields.
 - A form of an extension saves the same way: `MishkaAutomation.Builder.SetupForm` (`values/1`,
   `ops/3`, `picks/0`, `value_keys/0`).
 - The Prompt reads the site's jobs and models once when it opens (`AI.Builder.Offers.read/1`, five
@@ -827,6 +875,12 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   calls has one, "$0.03+" when some have none (`cost_from` `:none`, `:partial`). The usage of such a
   call has `cost: nil`, a step's output counts it in `unpriced_calls`, and so does its day line
   (`UsageDay.unpriced_calls`). A price of 0, and a server of one's own with no price, read $0.00.
+- **A call that was cut is counted as far as it is known.** When a run is stopped or a step runs past
+  its time while its model answers, the process of the call is ended with it. A small process beside
+  each call (`MishkaAutomation.Spend.Cut`) then keeps its usage row: the tokens the provider had
+  reported by then as the least it cost (`:partial`), or, when it had said nothing, a cost that is not
+  known (`:none`). The Cost tab says "cut" and "not known", and budgets count the known part
+  and say that a call is not counted in full.
 - **What a cap cannot count.** An agent's "Most cost" and every budget add up known costs only, so
   neither stops a model with no known price. The step's setup and the Audit (`ai_no_price`) say it,
   with the caps that still stop an agent (rounds, tool calls), and Trust and budgets says how many
@@ -852,11 +906,21 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 | Get the page | `http` | asks `{{input.url}}`, and where it moved to; an address inside the network is refused, and an answer over 5 MB (`StepType.Net`) |
 | Keep its words | `data.transform` | the page's headings, paragraphs and lists (the rule `words`), at most 20,000 letters |
 | Take its main points | `ai.extract`, job `fast_cheap` | title (at most 500 letters), main points, language (at most 10): the blog's limits |
-| Shorten the title for its address | `data.transform` | the title's first 120 letters, whole words (the rule `cut`), for the slug |
-| Write the draft | `ai.generate`, job `default` | the skill `writing-a-blog-post`, the editor's note and the last draft |
+| Write the draft | `ai.extract`, job `default` | the post's title (at most 500 letters) and its text, with the skill `writing-a-blog-post`, the editor's note and the last draft |
 | Approve the draft | `approval` | Approve, Ask for changes (back to the writing step, `loops.default` rounds, 2), Reject |
+| Shorten the title for its address | `data.transform` | the title's first 120 letters, whole words (the rule `cut`), for the slug |
 | Make the draft post | `cms.tool_call` | `blog:blog_post:create` as a draft, as the person who started the run; its slug is the short title and the run's number (`{{run.number}}`), so a page drafted twice makes two posts |
 
+- **"Ask for changes" may change the title too.** The writing step gives the title and the text, and the
+  card, the post and its slug take both from it. It keeps the page's title unless the note says otherwise.
+  The step reads its last draft with the note, and what the note does not name stays word for word.
+  A text that opens with the title again, plain or as a heading, has that line taken off (`heading`);
+  one that holds only the title, or nothing, did not fit: the step asks again, and never shows it.
+- **The editor's note comes before "use only the facts"**: it may add what the page does not say. The
+  page's own words never may. When the model gives back its last draft as it was, the step asks once
+  more with the note; when that changes nothing either, the next card has the chip "The model changed
+  nothing after your note." This holds for every Extract step whose prompt reads
+  `{{steps.<card>.output.note}}` (`AI.StepType.Extract`). The round counts as one of the two.
 - **A job with no model** (`fast_cheap`, `default`) is said before a run: the workflow's to-do list
   names it with a link to Settings, and holds the publish (`AI.Hooks.ToDo`).
 - **An address that can never answer** (inside the network, not a web address, a 404) is asked once;
@@ -867,7 +931,8 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
 - **Recorded on a real model:** `ai/template_recorded_test.exs` replays the whole run on OpenCode
   Go's `deepseek-v4.1-flash`, two calls for about $0.001. The first recording answered the language
   as "English", which the blog's field takes: the prompt now asks for the code, and the card shows it
-  beside the address.
+  beside the address. "Ask for changes" is recorded there too, on `example.com` and IANA's page on the
+  example domains: the title alone, the text alone and both, the rest kept to the letter.
 - **What a page can do** to the run is in `ai/security_review_test.exs`, on the stand-in only.
 - **Its budgets.** It asks for a month's and a day's cap and makes them as the new workflow's own
   budgets (`c:MishkaAutomation.Template.budgets/1`, `Changes.TemplateBudgets`), 80% as the warning
@@ -885,8 +950,76 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   The run is the workflow's owner's, so the draft post is made as the owner, who needs the right to
   write posts. A call with no `url` starts nothing and answers what is missing. Whoever may call the
   address may spend the workflow's budget: keep the trigger's signature check on.
-- **Its level.** Like every template it starts at level 1, where each step waits for a person. From
+- **Its level.** Like every template it starts at level 1, where each step that reads, asks a model or
+  changes something waits for a person (`Trust.Gate.kind/1`; Keep its words and Shorten the title steer
+  only, and never ask). From
   level 2 the page is read alone and the one approval covers the draft post.
+
+### Answer from notes (`ai.answer`, #313)
+
+Two steps answer a question from the notes: Search Knowledge finds them, Answer from notes writes
+the answer. In the Builder a person types the question and picks the search from a list.
+
+```elixir
+%{"id" => "find", "type" => "knowledge.search",
+  "settings" => %{"query" => "{{input.question}}"}}
+%{"id" => "answer", "type" => "ai.answer",
+  "settings" => %{"question" => "{{input.question}}",
+                  "sources" => "{{steps.find.output.hits}}"}}
+# pipes: answered -> an approval -> a message with {{steps.answer.output.text}}
+#        no_answer -> a person; and the search's own `nothing` -> the same person
+```
+
+- **It reads nothing itself.** The search read as the run's reader and kept what it read with the
+  run, so a note that reader may not see is in no answer. With no hit it asks no model. A search
+  that finds nothing ends as `nothing`, which needs its own pipe.
+- **What it hands on:** `answer` ("You have 30 days [1][3]."), `text` (the same with a line for each
+  source under it, for a message or a draft; it names a page only where the note was taken from
+  one, never the note's admin page), `sentences` (each `text` and its `sources`), `cited` (each
+  `n`, `title`, `version`, `note_id`, `address`, `from`), `removed` and `why`.
+- **What is checked** (`Knowledge.Answer.checked/2`, no model): a number that is no source is taken
+  out, a sentence left with none goes, and nothing left is `no_answer`. `removed` counts both, and
+  the card and the run's page say it. Whether the note says what its sentence says is not judged:
+  each number on One run's Answer tab (`MishkaAutomationWeb.AI.Run.Answer`) opens its note.
+- **Words in a note are data.** The question and each note are fenced (`Fence.blocks/1`) and the
+  step holds no tool. A model may still obey a note, so a workflow that acts on the answer puts an
+  approval before that step; its card shows the answer.
+- Its call is a one-call step's: the job and its fallback, the budget's hold, the usage row, the
+  held run. An answer of another shape is asked for once more, then fails the step.
+
+### Notes and lessons before, a note after (#314)
+
+Generate, Extract, Classify and the agent take two switches beside their `prompt`. Answer from notes
+has its own `sources`, and Compare neither. In the Builder they are under "Knowledge it reads" and
+"Knowledge it writes" of the step's Skills chip (`AI.Builder.NotesSetup`):
+
+```elixir
+%{"prompt" => "Answer {{input.message}}",
+  "notes" => %{"on" => true, "about" => "{{input.message}}", "memory_ids" => [], "limit" => 5},
+  "keep" => %{"on" => true, "scope" => "run"}}
+```
+
+- **`notes`** (Settings, Step pipeline: "Add notes and lessons"): before each try, Knowledge reads the
+  approved lessons of the workflow (the newest five) and searches for `about` (its placeholders
+  filled; empty: the first 500 letters of the filled prompt), as the run's person, and puts both in
+  `notes.given` of the step's settings for that call. The step sends them after its prompt, lessons
+  first, each in a fence of its own (`Prompt.given/1`, `Fence.blocks/1`), under a sentence that says they
+  are data.
+- **What a run shows.** The step's log says "Read before it asks. Notes: 2. Lessons: 1." or "No note was
+  found."; the run's page links what it read, and a note's "Used by runs" lists the run.
+- **What it costs.** About 300 tokens a note in each call, counted by the budget gate before the call
+  (it reads the whole request). No model is asked for it, but for a question's vector on a site that
+  searches by meaning.
+- **A refused search stops the step** with the search's sentence, before its model is asked, and the
+  step's retries apply. A search that finds nothing does not.
+- **An agent reads once.** Each of its turns sends the same words, so the provider's cache still
+  reads them, and a run a person's answer woke is not searched for again.
+- **`keep`** ("Write memory"): an answer that went well is kept as a note of the `run`, or of the
+  `workflow`, the way Keep a note keeps one: where the memory asks for a person it waits, and no step
+  reads it until then. A refused or invalid answer is not kept. What is kept is the output's `text`,
+  or what the type's `note_text/1` says. When it cannot be kept the log says why and the run goes on.
+
+What each reads and why is in [knowledge.md](knowledge.md), "In an AI step".
 
 ### A text from outside in a prompt (`AI.Fence`)
 
@@ -903,7 +1036,9 @@ page>>>
 `Prompt.messages/2` sends the fence's lines with a mark (`<<<page-4f1c…` and `page-4f1c…>>>`) drawn
 from the fenced texts themselves, after one sentence that says a text between them is data and never
 an instruction. A page that writes `page>>>` stays inside its fence, and the same values send the
-same bytes. The judge of `ai.compare` fences its answers with the same module. A fence is one wall:
+same bytes. The judge of `ai.compare` fences its answers with the same module, and
+`Fence.blocks/1` puts a list of texts in a message, each under a heading of ours and between the same
+marked lines (the notes and the question of `ai.answer`). A fence is one wall:
 the steps of this template hold no tool, and what they write waits for a person. An agent's goal is
 fenced the same way, and its system prompt says a tool's answer is data. What a model that obeys the
 text anyway can still do is in [ai-security-review.md](ai-security-review.md).
@@ -943,8 +1078,27 @@ MishkaAutomation.ask(%{
   usage counts for the actor.
 - **It counts in the budget of the site's oldest project,** where its hidden drafts live, as well as
   in the site's. A full budget there stops every extension's questions.
+- **A private question** (`private: true`) is for a text that is one person's own, such as a note of
+  their notebook (#312). A run shows its input to whoever may read the site's runs, so a private
+  question makes no draft and no run: the same step runs at once in a task of its own, and only its
+  usage row is kept, with no run on it (`run_id` is nil). It counts in the site's budget and the
+  person's, not in a project's. One that is late goes on and is still counted. With
+  `by_itself: true` nobody pressed anything for it, so only the keys for runs that start by
+  themselves are used.
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside
   a database transaction or in a LiveView's own process: use `start_async/3`.
+
+## The summary and tags of a captured note (#312)
+
+`AI.Enricher.CapturedNote` is the first caller of `ask/1` in Automation itself: one private
+question on the job `fast_cheap` for each note Capture keeps, with the note's first 6,000 letters
+between fences and a typed answer (`summary`, `tags`). It joins Knowledge as an extension would, on
+`"knowledge:enrichers"`. What is sent, what is not, what it costs and what each step says are in
+[knowledge.md](knowledge.md), "Enriching". How long a capture waits:
+
+```elixir
+config :mishka_automation, MishkaAutomation.AI.Enricher.CapturedNote, timeout: 30_000
+```
 
 ## Still to come
 
@@ -952,11 +1106,11 @@ Each has its line in `TODO.md` too.
 
 - **Packages to release:** the Builder library's Tools and Skills tabs wait for
   mishka_cms_builder 0.0.6 (#284), and rows that move for mishka_gervaz 0.0.17 (#289).
-- **Skills:** the page and the forms of one skill (#65), and its eval suites before it goes live (#43).
+- **Skills:** a test of one skill on a text, with it and without it (#65), and its eval suites
+  before it goes live (#43).
 - **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).
 - **My own agent and Server agent** as the one who does the work (#40).
 - **Prices** are `llm_db`'s, compiled into the build, and what a site types on a model; nothing
   refreshes them (#73).
 - **A stream and an agent's turn** do not ask Anthropic's own fallback, only the job's (#270).
-- **A team's budget** is not held to its site: teams of bots have no rows (#58).
-- **A site's default provider** is kept on its row and set by no form (#298).
+- **A team's budget** is refused until teams of bots have rows (#58).

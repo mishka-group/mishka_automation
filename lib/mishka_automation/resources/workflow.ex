@@ -49,8 +49,10 @@ defmodule MishkaAutomation.Workflow do
 
   `draft` (never published), `active`, `paused` (starts nothing; keeps why, who and when),
   `archived` (hidden from the list, and the only state a workflow can be deleted from). Which
-  action moves it from which state to which is its `state_machine` (AshStateMachine); a refused
-  move reads as a sentence through `MishkaAutomation.Workflow.States.message/1`.
+  action moves it from which state to which is its `state_machine` (AshStateMachine), held in the
+  move's own `UPDATE` too (`MishkaAutomation.Resources.Changes.StillThere`), so a move another
+  person made since the workflow was read is not made twice; a refused move reads as a sentence
+  through `MishkaAutomation.Workflow.States.message/1`.
 
   The pages show one of the state words of #75 (`shown_state`): `draft` and `paused` as they are,
   and an active workflow by its newest run: `running` (queued or running, or waiting for its own
@@ -804,6 +806,10 @@ defmodule MishkaAutomation.Workflow do
     publish_all :destroy, [[nil, :site_id], "destroyed"]
     publish_all :update, [:id]
     publish_all :destroy, [:id]
+  end
+
+  changes do
+    change Changes.StillThere, on: [:update]
   end
 
   multitenancy do

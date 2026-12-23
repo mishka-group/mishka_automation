@@ -264,9 +264,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
             data-testid="trust-budget-every-site"
           >
             {gettext(
-              "Budgets are set for each site. This shows every site together: {$spent} of {$cap} this month. Pick a site in the top bar to change one site's budgets.",
-              spent: Words.cost(@month.spent, @month.unpriced_calls),
-              cap: (@month.cap && Money.dollars(@month.cap)) || gettext("no limit")
+              "Budgets are set for each site. This shows every site together this month: {$spent}. Pick a site in the top bar to change one site's budgets.",
+              spent: every_site(@month)
             )}
           </p>
         </div>
@@ -392,6 +391,12 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
       bar(date, {cost, unpriced}, day_cap, scale, Date.compare(date, today))
     end)
   end
+
+  defp every_site(%{spent: spent, unpriced_calls: unpriced, cap: nil}),
+    do: gettext("{$spent}, no limit", spent: Words.cost(spent, unpriced))
+
+  defp every_site(%{spent: spent, unpriced_calls: unpriced, cap: cap}),
+    do: Words.of(spent, unpriced, Money.dollars(cap))
 
   defp bar(date, {nil, _unpriced}, _cap, _scale, _ahead),
     do: %{h: 6, class: "bg-[#ecebe6]", tone: "ahead", tip: day(date)}

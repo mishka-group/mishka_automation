@@ -8,11 +8,14 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
   MCP hub's door (`MishkaAutomation.Hub.Call.run/4`) as the person reading the page, so the door
   decides as it does for an agent and the call is a row of the hub's call log.
 
-    * **Arguments**: one JSON object, as `describe_tool` names them (`"input"`, a record's `"id"`).
-      Anything else is refused under the field and nothing is called.
+    * **What it takes**: one field for each thing the tool's own input schema names, the needed
+      ones marked (`MishkaAutomation.Hub.Page.ToolArgs`, #321). A missing or wrong value is
+      refused under its field and nothing is called.
     * **Call it as**: a key that may change things, or a read-only key. A read-only key, a person
       without the tool's permission, Never on this site or a check is refused by the door; Ask
-      first opens a decision card for the person and the call waits for it.
+      first opens a decision card for the person and the call waits for it. Once it is approved
+      the call runs and its answer shows here, at once while the window is open, or when the
+      card's own link opens it (`?card=<id>`, `MishkaAutomationWeb.Hub.Tried`).
 
   **Dry run** sends the same arguments to `MishkaAutomation.Hub.Call.dry_run/3` instead: the
   door's checks hold as for the call, then the action's inputs, validations and policies are
@@ -24,94 +27,128 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
   calls as the person, read only. The call goes through a hub group that holds the tool
   and may change things (`MishkaAutomation.Hub.Catalog.groups/0`); a master picks a site first.
 
-  The form is a plain LiveView form, like the hub's Try it: what it sends is not a record of any
-  resource, and the door is the one place that decides.
+  The page hands the checked form back (`called/1`); the door is the one place that decides. A
+  tool it does not find for the person says why, as the hub's Try it does.
 
   ## Test ids
 
-  `tool-try-window` (the window's id), `tool-try-form` (the form's id), `tool-try-args-error`,
+  `tool-try-window` (the window's id), `tool-try-args-form` (the form's id),
   `tool-try-result` with `data-tone` `ok`, `asked`, `refused` or `dry` (a dry run that would
-  run), `tool-try-no-site`, `tool-try-call`, `tool-try-dry-run`.
+  run), `tool-try-card`, `tool-try-no-site`, `tool-try-call`, `tool-try-dry-run`.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group}
-  alias MishkaAutomationWeb.{Components, UIAdapter}
-  alias MishkaAutomationWeb.Hub.Tryout
+  alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Hub.{Tried, Tryout}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @id "tool-try-window"
+  @part "tool-try"
 
   @doc "The window's id, for `MishkaCmsCoreWeb.Live.Admin.Windows.open/2`."
   @spec id() :: String.t()
   def id, do: @id
 
-  @impl true
-  def mount(socket),
-    do: {:ok, assign(socket, args: "{}", as: "change", args_error: nil, result: nil)}
-
-  @impl true
-  def handle_event("call", %{"try" => %{"args" => args, "as" => as} = form}, socket) do
-    read_only? = as == "read_only"
-    dry? = form["run"] == "dry"
-    base = assign(socket, args: args, as: as)
-
-    new_socket =
-      case decoded(args) do
-        {:ok, decoded} ->
-          assign(base,
-            args_error: nil,
-            result: called(socket.assigns, decoded, read_only?, dry?)
-          )
-
-        :error ->
-          assign(base,
-            args_error: gettext("Write the arguments as one JSON object."),
-            result: nil
-          )
-      end
-
-    {:noreply, new_socket}
+  @doc """
+  The page's answer to a saved form (`{:form_saved, :create, %ToolArgs{}}`): the tool is called, or
+  only checked, with the checked arguments.
+  """
+  @spec called(ToolArgs.t()) :: :ok
+  def called(%ToolArgs{} = form) do
+    Phoenix.LiveView.send_update(__MODULE__, id: @part, form: form)
+    :ok
   end
 
-  def handle_event("edit", %{"try" => %{"args" => args, "as" => as}}, socket),
-    do: {:noreply, assign(socket, args: args, as: as)}
+  @doc "This component, for `MishkaAutomationWeb.Hub.Tried.changed/2`."
+  @spec component() :: {module(), String.t()}
+  def component, do: {__MODULE__, @part}
 
-  def handle_event(_event, _params, socket), do: {:noreply, socket}
+  @impl true
+  def mount(socket) do
+    {:ok,
+     assign(socket,
+       typed: %{},
+       key: "change",
+       result: nil,
+       tool: nil,
+       held: nil,
+       keys: [],
+       looked: nil
+     )}
+  end
 
-  defp decoded(text) do
-    case JSON.decode(String.trim(text)) do
-      {:ok, %{} = args} -> {:ok, args}
-      _not_an_object -> :error
+  @impl true
+  def update(%{form: %ToolArgs{tool: name} = form}, %{assigns: %{tool: %{name: name}}} = socket) do
+    read_only? = form.key == :read_only
+    result = called(socket.assigns, form.checked, read_only?, form.run == :dry)
+    key = Atom.to_string(form.key)
+    {:ok, assign(socket, typed: form.args, key: key, result: result)}
+  end
+
+  def update(%{form: %ToolArgs{}}, socket), do: {:ok, socket}
+
+  def update(%{card_changed: id}, %{assigns: %{result: %{card: id}}} = socket),
+    do: {:ok, answered(socket, id)}
+
+  def update(%{card_changed: _another}, socket), do: {:ok, socket}
+
+  def update(%{tool: tool, site_id: site_id} = assigns, socket) do
+    asked = {socket.assigns.tool && socket.assigns.tool.name, socket.assigns[:site_id]}
+
+    new_socket =
+      socket |> assign(assigns) |> held(asked == {tool.name, site_id}) |> tried_card()
+
+    {:ok, new_socket}
+  end
+
+  # A card's link names the card: its call's answer is shown once.
+  defp tried_card(%{assigns: %{card: id, looked: looked}} = socket)
+       when is_binary(id) and id != looked,
+       do: socket |> assign(:looked, id) |> answered(id)
+
+  defp tried_card(socket), do: socket
+
+  defp answered(%{assigns: assigns} = socket, card_id) do
+    case caller(assigns, false) do
+      {:ok, caller} -> assign(socket, :result, Tried.answer(caller, card_id, &Tryout.shown/1))
+      _no_site_or_group -> socket
     end
   end
 
-  defp called(%{tool: tool, actor: actor, site_id: site_id}, args, read_only?, dry?) do
-    with %Group{key: group} <- group(tool.name),
-         {:ok, caller} <-
-           Caller.builder(%{
-             user: actor,
-             site_id: site_id,
-             client_name: Localized.plain("default", gettext_noop("Try it")),
-             group: group,
-             read_only: read_only?
-           }) do
-      case dry? do
-        true -> caller |> Call.dry_run(tool.name, args) |> dry_shown(read_only?)
-        false -> caller |> Call.run(tool.name, args) |> shown(read_only?)
-      end
-    else
-      nil ->
+  # The tool as the hub holds it and its fields, read once for a tool of a site.
+  defp held(socket, true), do: socket
+
+  defp held(%{assigns: %{tool: tool, site_id: site_id}} = socket, false) do
+    held = site_id && Enum.find(Catalog.site_known(site_id), &(&1.name == tool.name))
+    assign(socket, held: held, keys: (held && ToolInputs.keys(held)) || [])
+  end
+
+  defp called(assigns, args, read_only?, dry?) do
+    tool = assigns.tool
+
+    case {caller(assigns, read_only?), dry?} do
+      {{:ok, caller}, true} ->
+        caller |> Call.dry_run(tool.name, args) |> told(caller, tool) |> dry_shown(read_only?)
+
+      {{:ok, caller}, false} ->
+        caller
+        |> Call.run(tool.name, args, tried_on: :tool)
+        |> told(caller, tool)
+        |> shown(read_only?)
+
+      {nil, _dry?} ->
         %{
           tone: :refused,
           title: gettext("Not on the hub"),
           body: gettext("No group of the MCP hub holds this tool.")
         }
 
-      _invalid ->
+      {_invalid, _dry?} ->
         %{
           tone: :refused,
           title: gettext("Not called"),
@@ -120,14 +157,41 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
     end
   end
 
-  # The first group of the hub that holds the tool and may change things: a reads-only group never
-  # offers a change, whoever calls.
-  defp group(name) do
-    case Enum.find(Catalog.tools(), &(&1.name == name)) do
-      nil -> nil
-      tool -> Enum.find(Catalog.groups(), &(Group.holds?(&1, tool) and not &1.reads_only))
+  # The person of the page as the hub's caller; nil when no group of the hub holds the tool.
+  defp caller(assigns, read_only?) do
+    with %Group{key: group} <- group(assigns.held) do
+      Caller.builder(%{
+        user: assigns.actor,
+        site_id: assigns.site_id,
+        client_name: Localized.plain("default", gettext_noop("Try it")),
+        group: group,
+        read_only: read_only?
+      })
     end
   end
+
+  # The first group of the hub that holds the tool and may change things: a reads-only group never
+  # offers a change, whoever calls.
+  defp group(nil), do: nil
+
+  defp group(tool),
+    do: Enum.find(Catalog.groups(), &(Group.holds?(&1, tool) and not &1.reads_only))
+
+  # Why the door did not find the tool for the person, as far as they may know.
+  defp told({:refused, :not_found}, %Caller{read_only: false} = caller, tool) do
+    case Catalog.standing(caller, caller.group, tool.name) do
+      {:off, _tool} = kept ->
+        {:refused, {:check, Tryout.why_not(kept)}}
+
+      {why, _tool, _server} = kept when why in [:sign_in, :paused] ->
+        {:refused, {:check, Tryout.why_not(kept)}}
+
+      _no_word ->
+        {:refused, :not_found}
+    end
+  end
+
+  defp told(answer, _caller, _tool), do: answer
 
   # The door answers a read-only caller's change with "not found", as it answers a forged name;
   # here the reader picked read only, so the page names why.
@@ -188,58 +252,21 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
         >
           {gettext("Pick a site first: a call runs on one site.")}
         </p>
-        <form
+        <Tryout.args_form
           :if={@site_id}
-          id="tool-try-form"
-          phx-change="edit"
-          phx-submit="call"
-          phx-target={@myself}
-          class="flex flex-col gap-3"
-        >
-          <div class="flex flex-col gap-1">
-            <label for="tool-try-args" class="text-[12.5px] font-semibold text-[#17161a]">
-              {gettext("Arguments")}
-            </label>
-            <textarea
-              id="tool-try-args"
-              name="try[args]"
-              rows="6"
-              aria-invalid={(@args_error && "true") || nil}
-              aria-describedby={(@args_error && "tool-try-args-error") || nil}
-              class="rounded-[10px] border border-[#ecebe6] p-3 font-mono text-[12.5px]"
-            >{@args}</textarea>
-            <span
-              :if={@args_error}
-              id="tool-try-args-error"
-              class="text-[12px] font-medium text-[#a1261d]"
-              data-testid="tool-try-args-error"
-            >
-              {@args_error}
-            </span>
-          </div>
-          <p class="m-0 text-[12px] font-medium text-[#6f6d68]">
-            {gettext(
-              "Dry run checks the arguments, the action's rules and your permissions, and shows what it would set. Nothing is saved, and Ask first does not ask."
-            )}
-          </p>
-          <div class="flex flex-col gap-1">
-            <label for="tool-try-as" class="text-[12.5px] font-semibold text-[#17161a]">
-              {gettext("Call it as")}
-            </label>
-            <select
-              id="tool-try-as"
-              name="try[as]"
-              class="h-10 rounded-[10px] border border-[#ecebe6] px-3 text-[13px]"
-            >
-              <option value="change" selected={@as == "change"}>
-                {gettext("A key that may change things")}
-              </option>
-              <option value="read_only" selected={@as == "read_only"}>
-                {gettext("A read-only key")}
-              </option>
-            </select>
-          </div>
-        </form>
+          id="tool-try-args"
+          tool={@tool.name}
+          site_id={@site_id}
+          user={@actor}
+          keys={@keys}
+          typed={@typed}
+          key={@key}
+        />
+        <p :if={@site_id} class="m-0 mt-3 text-[12px] font-medium text-[#6f6d68]">
+          {gettext(
+            "Dry run checks the arguments, the action's rules and your permissions, and shows what it would set. Nothing is saved, and Ask first does not ask."
+          )}
+        </p>
         <div
           :if={@result}
           class="mt-3 flex flex-col gap-1 rounded-[10px] border border-[#ecebe6] p-3"
@@ -248,6 +275,14 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
         >
           <span class="text-[12.5px] font-bold text-[#17161a]">{@result.title}</span>
           <pre class="m-0 whitespace-pre-wrap break-all text-[12px] text-[#5c5a54]">{@result.body}</pre>
+          <.link
+            :if={@result[:card]}
+            navigate={Routes.decisions_path(@result.card)}
+            class="text-xs font-extrabold text-[#4f4bcc] no-underline"
+            data-testid="tool-try-card"
+          >
+            {gettext("Open its card")}
+          </.link>
         </div>
         <:footer>
           <span class="flex-auto"></span>
@@ -257,8 +292,8 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
           <Components.action_button
             :if={@site_id}
             type="submit"
-            form="tool-try-form"
-            name="try[run]"
+            form="tool-try-args-form"
+            name="form[run]"
             value="dry"
             data-testid="tool-try-dry-run"
           >
@@ -268,8 +303,8 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
             :if={@site_id}
             variant={:primary}
             type="submit"
-            form="tool-try-form"
-            name="try[run]"
+            form="tool-try-args-form"
+            name="form[run]"
             value="call"
             data-testid="tool-try-call"
           >

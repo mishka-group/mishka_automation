@@ -20,7 +20,8 @@ defmodule MishkaAutomationWeb.Hub.Connect do
       place of the environment variable;
     * `registration?`: whether the site lets agents register themselves, which Cursor's browser
       sign-in needs;
-    * `more`: where the dark card's "Coding agents" link goes (no link without it).
+    * `more`: the page's event the dark card's "Coding agents" sends (no button without it); the
+      hub page answers that they come later.
 
   The dark look is one compact box of a fixed height on a screen wider than a phone: the agent
   chips and the way toggle above and in it, the commands (each with its Copy) and the notes folded
@@ -179,14 +180,15 @@ defmodule MishkaAutomationWeb.Hub.Connect do
             tab_class={chip_class()}
           />
         </div>
-        <.link
+        <button
           :if={@more}
-          navigate={@more}
-          class="inline-flex items-center text-[12px] font-bold text-[#a5a1ff] no-underline max-[640px]:min-h-11"
+          type="button"
+          phx-click={@more}
+          class="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-[12px] font-bold text-[#a5a1ff] max-[640px]:min-h-11"
           data-testid="hub-connect-more"
         >
           {gettext("Coding agents")}
-        </.link>
+        </button>
       </div>
       <div
         id={@id <> "-panel"}

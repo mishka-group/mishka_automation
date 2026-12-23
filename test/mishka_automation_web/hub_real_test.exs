@@ -533,7 +533,9 @@ defmodule MishkaAutomationWeb.HubRealTest do
       view = open_group(ctx.master_conn, "all")
       door = Facts.door()
 
-      assert door == ~w(find_tools describe_tool call_tool decision_status lua_docs lua_eval)
+      assert door ==
+               ~w(find_tools describe_tool call_tool decision_status decision_add_line decision_take_back lua_docs lua_eval)
+
       assert row(view, "sees") =~ "#{length(door)} fixed tools (#{Enum.join(door, ", ")})"
 
       for source <- all.sources do

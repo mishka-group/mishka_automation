@@ -440,7 +440,9 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
         "model_id" => "stand-in-new",
         "name" => "Stand-in new",
         "price_in" => "2",
-        "price_out" => "3"
+        "price_out" => "3",
+        "price_cache_read" => "0.2",
+        "price_cache_write" => "2.5"
       }
 
       view |> form("#provider-model-1-form") |> render_submit(%{"form" => typed})
@@ -651,7 +653,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       assert {Decimal.to_string(opus.price_in), Decimal.to_string(opus.price_out)} == {"4", "20"}
     end
 
-    test "its two prices share one row, and a model with nothing it is good at has one chip",
+    test "its prices stand two in a row, and a model with nothing it is good at has one chip",
          ctx do
       view = open(ctx.site_conn, "anthropic")
       view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
@@ -669,6 +671,104 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       view = open(ctx.site_conn, "openai")
       view |> element("[data-testid='provider-model-open-gpt-5.5']") |> render_click()
       assert ["On"] = chips(view)
+    end
+
+    for person <- [:site_admin, :master] do
+      test "as a #{person}: the prices for cached tokens are typed, kept, shown and emptied",
+           ctx do
+        view = ctx |> conn_of(unquote(person)) |> open("anthropic")
+        view |> element("[data-testid=provider-model-open-claude-opus-5-5]") |> render_click()
+        price_form = "[data-testid=provider-model-drawer] form[id^=provider-price-]"
+        {:ok, %{cost: listed}} = LLMDB.model(:anthropic, "claude-opus-5-5")
+
+        drawer = text(view, "[data-testid=provider-model-drawer]")
+        read = MishkaAutomationWeb.Settings.CatalogCells.dollars(listed.cache_read)
+        written = MishkaAutomationWeb.Settings.CatalogCells.dollars(listed.cache_write)
+        assert drawer =~ "Price for 1M cached tokens in " <> read
+        assert drawer =~ "Price for 1M tokens written to the cache " <> written
+
+        assert drawer =~
+                 "USD, 0 to 1,000. Empty: the listed price, else the price for tokens in."
+
+        assert drawer =~
+                 "USD, 0 to 1,000. Empty: the listed price. With none, an amount keeps its &quot;+&quot; when a call writes to the cache."
+
+        for {field, typed} <- [{"price_cache_read", "-1"}, {"price_cache_write", "1001"}] do
+          view |> form(price_form) |> render_submit(%{"form" => %{field => typed}})
+          cell = ~s|#{price_form} .grid > div:has(input[name="form[#{field}]"])|
+          said = "A price from 0 to 1,000 dollars is needed."
+          assert has_element?(view, cell, said)
+
+          assert text(view, "[data-testid=provider-model-drawer]")
+                 |> String.split(said)
+                 |> length() == 2
+
+          assert %{price_cache_read: nil, price_cache_write: nil} =
+                   reread(ctx.anthropic.models["claude-opus-5-5"], ctx.site)
+
+          view |> form(price_form) |> render_change(%{"form" => %{field => ""}})
+        end
+
+        view
+        |> form(price_form)
+        |> render_submit(%{"form" => %{"price_cache_read" => "0.25", "price_cache_write" => "7"}})
+
+        settled(view)
+        drawer = text(view, "[data-testid=provider-model-drawer]")
+        assert drawer =~ "Price for 1M cached tokens in $0.25"
+        assert drawer =~ "Price for 1M tokens written to the cache $7"
+        saved = reread(ctx.anthropic.models["claude-opus-5-5"], ctx.site)
+
+        assert {Decimal.to_string(saved.price_cache_read),
+                Decimal.to_string(saved.price_cache_write)} ==
+                 {"0.25", "7"}
+
+        view
+        |> form(price_form)
+        |> render_submit(%{"form" => %{"price_cache_read" => "", "price_cache_write" => ""}})
+
+        settled(view)
+
+        assert %{price_cache_read: nil, price_cache_write: nil} =
+                 reread(ctx.anthropic.models["claude-opus-5-5"], ctx.site)
+
+        assert text(view, "[data-testid=provider-model-drawer]") =~
+                 "Price for 1M cached tokens in " <> read
+      end
+
+      test "as a #{person}: a model is added with its prices for cached tokens", ctx do
+        %{provider: provider} = stand_in!(ctx)
+        view = ctx |> conn_of(unquote(person)) |> open(provider.slug)
+        view |> element("[data-testid=provider-add-model]") |> render_click()
+
+        typed = %{
+          "model_id" => "stand-in-new",
+          "name" => "Stand-in new",
+          "price_in" => "2",
+          "price_cache_read" => "0.2",
+          "price_cache_write" => "2.5"
+        }
+
+        for {field, wrong} <- [{"price_cache_read", "1000.01"}, {"price_cache_write", "-0.1"}] do
+          html =
+            view
+            |> form("#provider-model-1-form")
+            |> render_submit(%{"form" => Map.put(typed, field, wrong)})
+
+          assert unmarked(html) =~ "A price from 0 to 1,000 dollars is needed."
+        end
+
+        view |> form("#provider-model-1-form") |> render_submit(%{"form" => typed})
+        settled(view)
+
+        assert [%Model{} = model] =
+                 Model
+                 |> Ash.Query.filter(model_id == "stand-in-new")
+                 |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+        assert Decimal.equal?(model.price_cache_read, "0.2")
+        assert Decimal.equal?(model.price_cache_write, "2.5")
+      end
     end
 
     test "two saves in a row keep the corrected prices, and the toast names the model", ctx do

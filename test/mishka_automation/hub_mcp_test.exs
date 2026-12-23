@@ -38,6 +38,21 @@ defmodule MishkaAutomation.HubMcpTest do
     |> Ash.create()
   end
 
+  test "an MCP another tab removed since it was read is not removed again", ctx do
+    {:ok, mcp} = add(%{key: "shop"}, ctx.admin, ctx.site.id)
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    remove =
+      &(mcp |> Ash.Changeset.for_destroy(:remove, %{why: &1}, opts) |> Ash.destroy())
+
+    archived_at = fn -> Ash.get!(HubMcp, mcp.id, [action: :archived] ++ opts).archived_at end
+
+    assert :ok = remove.("First")
+    first = archived_at.()
+    assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} = remove.("Again")
+    assert archived_at.() == first
+  end
+
   defp errors(%{errors: errors}),
     do: Enum.map(errors, &{Map.get(&1, :field), Map.get(&1, :message)})
 

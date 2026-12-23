@@ -111,6 +111,24 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a Use a CMS tool step says who sees what it hands the tool, and another step nothing", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    note = "they see what this step hands the tool."
+
+    for {type, id, said?} <- [{"cms.tool_call", "tool_call", true}, {"delay", "delay", false}] do
+      view
+      |> element("#pb-graph")
+      |> render_hook("graph_drop", %{"entry" => "steps:" <> type, "container" => "main"})
+
+      view |> element("#pb-graph-node-#{id}") |> render_click()
+      assert has_element?(view, "#step-setup-#{id}-form")
+      assert has_element?(view, "#step-setup-#{id}-form", note) == said?
+    end
+  end
+
   test "a Write to the log step offers its level, info first, and keeps the text typed",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
@@ -477,6 +495,27 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     assert view |> element("[data-testid=publish-refused][role=alert]") |> render() |> unmarked() =~
              "Fix 1 thing first: Try it once in the sandbox."
+
+    # The reason stands at the head of a window that scrolls, so each press puts it in view and in
+    # focus: it is drawn anew under its own id, and focused as it is mounted.
+    refused = fn ->
+      [refused] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=publish-refused][tabindex='-1']")
+        |> LazyHTML.attributes()
+
+      Map.new(refused)
+    end
+
+    first = refused.()
+    assert first["phx-mounted"] =~ "focus"
+
+    view |> form("[data-testid=builder-publish-window] form") |> render_submit()
+
+    assert refused.()["phx-mounted"] =~ "focus"
+    assert refused.()["id"] != first["id"]
 
     view |> element("[data-testid=publish-wait-fix]") |> render_click()
     refute has_element?(view, "[data-testid=builder-publish-window]")

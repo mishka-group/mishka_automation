@@ -65,7 +65,7 @@ defmodule MishkaAutomation.AI.SecurityReviewTest do
   defp fetched!(ctx, more, facts \\ nil, text \\ "<p>In stock.</p>") do
     page!(page(more))
     if facts, do: facts!(ctx, facts), else: facts!(ctx)
-    writes!(ctx, text)
+    writes!(ctx, text, (facts || %{})["title"] || "Blue mugs are back")
     run = run!(ctx, made!(ctx))
     {run, [AI.assert_asked(ctx.stand_in), AI.assert_asked(ctx.stand_in)]}
   end
@@ -197,7 +197,7 @@ defmodule MishkaAutomation.AI.SecurityReviewTest do
       max_tokens: 64
     }
 
-    writes!(ctx, "Hello there")
+    AI.expect_call(ctx.stand_in, {:text, "Hello there"})
     assert {:ok, _answer} = Call.text(request)
     _asked = AI.assert_asked(ctx.stand_in)
 
@@ -225,7 +225,7 @@ defmodule MishkaAutomation.AI.SecurityReviewTest do
         max_tokens: 64
       }
 
-      writes!(ctx, "Hello there")
+      AI.expect_call(ctx.stand_in, {:text, "Hello there"})
       assert {:ok, %{text: "Hello there"}} = Call.text(request)
       _here = AI.assert_asked(ctx.stand_in)
 

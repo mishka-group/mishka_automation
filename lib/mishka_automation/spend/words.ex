@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Spend.Words do
   @moduledoc """
   How every page, log line and card says what some calls cost, from their cost in US dollars and
   how many of them have no full price (`cost_from` `:none` or `:partial` of their usage rows, the
-  `unpriced_calls` of a day line). A cost nobody knows is never shown as free: "no price" when
+  `unpriced_calls` of a day line): their model has none, or the call was cut before it answered
+  (`MishkaAutomation.Spend.Cut`). A cost nobody knows is never shown as free: "no price" when
   none of the calls has one, "$0.03+" when some have none, and an amount that rounds to nothing
   reads "<$0.01". Only calls that really cost nothing read "$0.00".
   """
@@ -71,6 +72,29 @@ defmodule MishkaAutomation.Spend.Words do
     end
   end
 
+  @doc """
+  What `cost` reads as against `cap`, a text; a cost nobody knows is told apart from its limit,
+  since "no price of $60" says nothing:
+
+      iex> alias MishkaAutomation.Spend.Words
+      iex> MishkaCmsCore.Localized.unmark(Words.of(Decimal.new("0.03"), 2, "$60"))
+      "$0.03+ of $60"
+      iex> MishkaCmsCore.Localized.unmark(Words.of(Decimal.new(0), 2, "$60"))
+      "no price, limit $60"
+  """
+  @spec of(Decimal.t(), non_neg_integer(), String.t()) :: String.t()
+  def of(cost, unpriced, cap) do
+    case unknown?(cost, unpriced) do
+      true -> gettext("no price, limit {$cap}", cap: cap)
+      false -> gettext("{$spent} of {$cap}", spent: cost(cost, unpriced), cap: cap)
+    end
+  end
+
+  @doc "That a budget counts no call whose price is not known, a whole sentence."
+  @spec not_counted() :: String.t()
+  def not_counted,
+    do: gettext("Calls whose cost is not known do not count towards the budget.")
+
   @doc ~s(A cost no price is known for: "no price".)
   @spec none() :: String.t()
   def none, do: gettext("no price")
@@ -86,7 +110,7 @@ defmodule MishkaAutomation.Spend.Words do
   def title(unpriced),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{{$count} call used a model with no full price in the price list, so what it cost is not all counted.}}\n* {{{$count} calls used a model with no full price in the price list, so what they cost is not all counted.}}",
+        ".input {$count :number}\n.match $count\none {{{$count} call has no full cost: its model has no full price in the price list, or the call was cut before it ended.}}\n* {{{$count} calls have no full cost: their model has no full price in the price list, or they were cut before they ended.}}",
         count: unpriced
       )
 end

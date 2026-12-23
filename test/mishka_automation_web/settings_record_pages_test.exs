@@ -167,6 +167,136 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
              )
     end
 
+    test "Replace the secret says when the new one ends, so an ended connection works again",
+         ctx do
+      ended =
+        Ash.Seed.update!(ctx.connection, %{ends_at: DateTime.add(DateTime.utc_now(), -1, :day)})
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ended))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+      ends = "#connection-secret-form-1-form select[name='form[ends_in]']"
+
+      assert has_element?(view, ends <> " option[value='never'][selected]")
+      refute has_element?(view, ends <> " option[value='keep']")
+
+      view
+      |> form("#connection-secret-form-1-form")
+      |> render_submit(%{
+        "form" => %{
+          "secret" => "wh-new-secret-for-the-page",
+          "ends_in" => "90",
+          "check" => "false"
+        }
+      })
+
+      assert unmarked(settled(view)) =~ "is sealed."
+
+      sealed = MishkaAutomation.get_connection!(ended.id, [load: [:health]] ++ ctx.opts)
+      assert sealed.health == :ok
+      assert DateTime.diff(sealed.ends_at, DateTime.utc_now(), :day) in 89..90
+    end
+
+    test "Replace the secret keeps an end that is still far away, unless another is picked",
+         ctx do
+      ends_at = DateTime.add(DateTime.utc_now(), 60, :day)
+      far = Ash.Seed.update!(ctx.connection, %{ends_at: ends_at})
+      {:ok, view, _html} = live(ctx.site_conn, path(far))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+
+      view
+      |> form("#connection-secret-form-1-form")
+      |> render_submit(%{
+        "form" => %{
+          "secret" => "wh-new-secret-for-the-page",
+          "reason" => "Rotated",
+          "check" => "false"
+        }
+      })
+
+      assert unmarked(settled(view)) =~ "is sealed."
+      assert MishkaAutomation.get_connection!(far.id, ctx.opts).ends_at == far.ends_at
+    end
+
+    test "a new connection says it was saved just now, until it is used or no longer new", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      assert has_element?(view, "[data-testid=connection-band]", "Saved just now")
+
+      old = %{inserted_at: DateTime.add(DateTime.utc_now(), -1, :hour)}
+      Ash.Seed.update!(ctx.connection, old)
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      refute has_element?(view, "[data-testid=connection-band]")
+    end
+
+    test "Test it is a use: Saved just now goes, after a reload too, and Last used says so",
+         ctx do
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      shop =
+        MishkaAutomation.create_connection!(
+          %{name: "Shop desk", kind: "webhook_secret", secret: @secret},
+          ctx.opts
+        )
+
+      for {conn, connection} <- [
+            {ctx.site_conn, ctx.connection},
+            {log_in(build_conn_for_host(), master), shop}
+          ] do
+        {:ok, view, _html} = live(conn, path(connection))
+        assert has_element?(view, "[data-testid=connection-band]", "Saved just now")
+        assert has_element?(view, "[data-testid=connection-stats]", "never yet")
+
+        view |> element("[data-testid=connection-test]") |> render_click()
+        render_async(view)
+        settled(view)
+
+        {:ok, again, _html} = live(conn, path(connection))
+
+        for page <- [view, again] do
+          refute has_element?(page, "[data-testid=connection-band]", "Saved just now")
+          refute has_element?(page, "[data-testid=connection-stats]", "never yet")
+        end
+      end
+    end
+
+    test "a connection tested as it was saved is still new", ctx do
+      saved =
+        MishkaAutomation.create_connection!(
+          %{name: "Checked", kind: "webhook_secret", secret: @secret, test_after_save: true},
+          ctx.opts
+        )
+
+      assert saved.last_used_at
+      {:ok, view, _html} = live(ctx.site_conn, path(saved))
+      assert has_element?(view, "[data-testid=connection-band]", "Saved just now")
+    end
+
+    test "one workflow that uses it is said in the singular", ctx do
+      project = create_project!(%{name: "Desk"}, ctx.opts)
+
+      step = %{
+        "id" => "call",
+        "group" => "g",
+        "type" => "http",
+        "name" => "Call",
+        "settings" => %{"url" => "/ping", "connection" => "Help desk"}
+      }
+
+      draft = %{
+        "meta" => %{"name" => "Calls the desk"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "g", "name" => "g"}],
+        "steps" => [step]
+      }
+
+      create_workflow!(%{project_id: project.id, draft: draft}, ctx.opts)
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      render_async(view)
+
+      view |> element("[data-testid=connection-pause]") |> render_click()
+      assert unmarked(settled(view)) =~ "1 workflow uses it: it waits at its step"
+    end
+
     test "Pause asks first, and Undo turns it on again", ctx do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
 

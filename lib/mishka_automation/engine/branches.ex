@@ -71,6 +71,7 @@ defmodule MishkaAutomation.Engine.Branches do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomation.Engine.Helpers, only: [moved: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Branch
@@ -118,8 +119,20 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp opened(starts, step, join, rules, visit, state) do
     kept = kept(state, step, join, rules, starts, visit)
-    gate = open_gate!(state, step, join, rules, visit, count(starts), map_size(kept))
-    branches = open_branches!(state, gate, starts, kept)
+
+    [StepRun, Branch]
+    |> Ash.transact(fn ->
+      with {:ok, gate} <-
+             open_gate(state, step, join, rules, visit, count(starts), map_size(kept)),
+           do: {gate, open_branches!(state, gate, starts, kept)}
+    end)
+    |> moved()
+    |> going(step, join, starts, visit, state)
+  end
+
+  defp going(:stale, _step, _join, _starts, _visit, state), do: state.owner.over(state)
+
+  defp going({:ok, {gate, branches}}, step, join, starts, visit, state) do
     report_opened(gate)
     :ok = Lines.gate_opened(state.run, step, gate)
 
@@ -381,7 +394,9 @@ defmodule MishkaAutomation.Engine.Branches do
   defp some_left(kept, total) when map_size(kept) < total, do: kept
   defp some_left(_every_branch, _total), do: %{}
 
-  defp open_gate!(state, step, join, rules, visit, total, kept) do
+  # The gate and its branches are written together, while the run they belong to is held open
+  # (`MishkaAutomation.Resources.Changes.StillGoing`): a stop comes before both or closes both.
+  defp open_gate(state, step, join, rules, visit, total, kept) do
     scope = state.owner.place(state).scope
     piece = %{run_id: state.run.id, scope: scope, step: step, visit: visit, attempt: 1}
 
@@ -408,7 +423,7 @@ defmodule MishkaAutomation.Engine.Branches do
       },
       state.opts
     )
-    |> Ash.create!(upsert?: true, upsert_identity: :one_per_execution)
+    |> Ash.create(upsert?: true, upsert_identity: :one_per_execution)
   end
 
   defp needed(%{join: join, count: count}, total) when is_integer(count) do
@@ -550,28 +565,31 @@ defmodule MishkaAutomation.Engine.Branches do
   defp answered(_for_each, _state), do: %{}
 
   defp joined(:succeeded, gate, output, %{current: id} = state) do
-    joined = Walk.record_step!(state, %{state: :succeeded, outcome: "ok", output: output})
-    :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
+    attributes = %{state: :succeeded, outcome: "ok", output: output}
 
-    state
-    |> Walk.put_step(id, "ok", output)
-    |> Walk.follow("ok")
+    Walk.record_step(state, attributes, fn joined ->
+      :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
+
+      state
+      |> Walk.put_step(id, "ok", output)
+      |> Walk.follow("ok")
+    end)
   end
 
   defp joined(_failed, gate, output, %{current: id} = state) do
     message = failure(gate, state)
+    attributes = %{state: :failed, outcome: "error", output: output, error: message}
 
-    joined =
-      Walk.record_step!(state, %{state: :failed, outcome: "error", output: output, error: message})
+    Walk.record_step(state, attributes, fn joined ->
+      :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
+      state = Walk.put_step(state, id, "error", output)
 
-    :ok = Lines.gate_closed(state.run, state.steps[id], joined, gate)
-    state = Walk.put_step(state, id, "error", output)
-
-    case {Walk.edge(state, id, "error"), gate.closed_reason} do
-      {nil, _reason} -> Walk.fail(state, message)
-      {edge, :timed_out} -> past_retries(state, edge)
-      {_edge, _reason} -> Walk.follow(state, "error")
-    end
+      case {Walk.edge(state, id, "error"), gate.closed_reason} do
+        {nil, _reason} -> Walk.fail(state, message)
+        {edge, :timed_out} -> past_retries(state, edge)
+        {_edge, _reason} -> Walk.follow(state, "error")
+      end
+    end)
   end
 
   # A group that ran out of time is not tried again: running it again would only spend the same
@@ -625,26 +643,10 @@ defmodule MishkaAutomation.Engine.Branches do
 
     :telemetry.span([:mishka_cms, :automation_branch], metadata, fn ->
       answer = walk(branch, opts)
-      :ok = late(answer, branch, opts)
+      if answer == :skipped, do: Advance.forget_again(branch.run_id, opts)
       {answer, Map.put(metadata, :answer, answer)}
     end)
   end
-
-  # A branch that stopped because its run had ended may have run a piece after the run's Durable
-  # records were deleted; the run deletes them once more.
-  defp late(:skipped, branch, opts) do
-    case MishkaAutomation.get_run(branch.run_id, opts) do
-      {:ok, %{state: state, pieces_forgotten_at: %DateTime{}} = run}
-      when state in [:succeeded, :failed, :cancelled] ->
-        run |> Ash.Changeset.for_update(:forget_again, %{}, opts) |> Ash.update!()
-        :ok
-
-      _going ->
-        :ok
-    end
-  end
-
-  defp late(_answer, _branch, _opts), do: :ok
 
   defp walk(branch, opts) do
     :ok = Advance.safe!()
@@ -839,6 +841,9 @@ defmodule MishkaAutomation.Engine.Branches do
   end
 
   @impl Walk
+  def over(_state), do: :skipped
+
+  @impl Walk
   def ended(state, nil), do: finish(marked(state), :succeeded, state.last, nil)
   def ended(state, message), do: finish(state, :failed, nil, message)
 
@@ -878,17 +883,6 @@ defmodule MishkaAutomation.Engine.Branches do
   defp wrap(nil), do: nil
   defp wrap(output) when is_map(output), do: output
   defp wrap(output), do: %{"value" => output}
-
-  defp moved({:ok, branch}), do: {:ok, branch}
-
-  defp moved({:error, %Ash.Error.Invalid{errors: errors} = error}) do
-    case Enum.all?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do
-      true -> :stale
-      false -> raise error
-    end
-  end
-
-  defp moved({:error, error}), do: raise(Ash.Error.to_error_class(error))
 
   # a branch that opened a gate of its own queues its children only once it waits
   defp parked({:ok, branch}, state) do

@@ -12,6 +12,12 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
   no network. A recording run (`mix mishka_automation.ai.record`) forwards the two calls, one for
   the page's facts and one for the draft, and writes them again, scrubbed; it stops at $0.05. A
   third call finds no turn left.
+
+  "Ask for changes" is recorded the same way on two public pages, `example.com` and IANA's page on
+  the example domains: a note about the title alone, then one about the text alone, and one about
+  both. A note that asks for a sentence the page does not hold is recorded in a second round, and once
+  more after an answer that changed nothing (that answer is a replay of the last draft in every run).
+  A recording run reads the page itself; a replay needs none of its words.
   """
   # Recording runs share one budget of real calls; the blog and the net's stub are the node's.
   use MishkaAutomation.Test.Case, async: false
@@ -55,7 +61,7 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
 
   setup :set_req_test_to_shared
 
-  setup do
+  setup ctx do
     BlogDesk.install!()
     plug_in("automation:models", GoGateway.Models)
     site = create_site!()
@@ -70,10 +76,9 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
     key = (AI.recording?() && AI.real_env()["OPENCODE_API_KEY"]) || "sk-test-recorded"
 
     stand_in =
-      ["url_to_draft_facts.json", "url_to_draft_write.json"]
-      |> Enum.map(
-        &AI.recorded("OPENCODE_OPENAI_BASE_URL", "OPENCODE_API_KEY", Path.join(@fixtures, &1))
-      )
+      ctx
+      |> Map.get(:calls, ["facts", "write"])
+      |> Enum.map(&turn/1)
       |> AI.stand_in!()
 
     %{models: models} =
@@ -99,6 +104,13 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
     %{site: site, admin: admin, project: create_project!(base), stand_in: stand_in}
   end
 
+  defp turn({:replayed, call}), do: {:recorded, fixture(call)}
+
+  defp turn(call),
+    do: AI.recorded("OPENCODE_OPENAI_BASE_URL", "OPENCODE_API_KEY", fixture(call))
+
+  defp fixture(call), do: Path.join(@fixtures, "url_to_draft_#{call}.json")
+
   test "a page of product news becomes a draft post, on a real model's answers", ctx do
     page!(@page)
     run = run!(ctx, made!(ctx))
@@ -109,6 +121,7 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
     assert facts["language"] == "en"
     assert Enum.any?(facts["points"], &(&1 =~ "79"))
     assert {facts["model"], written["model"]} == {@model, @model}
+    assert written["title"] == facts["title"]
 
     draft = card!(ctx, run).decision["look"]["text"]
     assert draft == written["text"]
@@ -116,10 +129,98 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
     assert draft =~ "79"
     assert draft =~ url()
     refute draft =~ "```"
+    assert String.starts_with?(draft, "<p>")
 
     run = answer!(ctx, run, %{"answer" => "approved"})
     assert run.state == :succeeded
 
-    assert [%{status: :draft, language: "en", content: ^draft}] = BlogDesk.posts(ctx.site.id)
+    assert [%{status: :draft, language: "en", content: ^draft, title: title}] =
+             BlogDesk.posts(ctx.site.id)
+
+    assert title == written["title"]
+  end
+
+  describe "a note on a real page's draft changes what it names and keeps the rest:" do
+    # The page's own words in a recording run; the recorded facts hold what a replay needs of it.
+    defp public_page!(address) do
+      case AI.recording?() do
+        true -> address |> Req.get!() |> Map.fetch!(:body) |> page!()
+        false -> page!("<p>A page about the example domains.</p>")
+      end
+    end
+
+    # The title and the text the run's open card shows a person.
+    defp shown(ctx, run) do
+      card = card!(ctx, run)
+      {card.title, card.decision["look"]["text"]}
+    end
+
+    @tag calls: ["iana_facts", "iana_write", "iana_title", "iana_text"]
+    test "the title alone, then the text alone", ctx do
+      public_page!("https://www.iana.org/help/example-domains")
+      run = run!(ctx, made!(ctx), "https://www.iana.org/help/example-domains")
+      {first, text} = shown(ctx, run)
+
+      run = answer!(ctx, run, changes("Change the title to: Example Domains, explained"))
+      assert shown(ctx, run) == {"Example Domains, explained", text}
+      assert first != "Example Domains, explained"
+
+      note = "End the text with one more sentence: Thank you for reading."
+      run = answer!(ctx, run, changes(note))
+      assert {"Example Domains, explained", longer} = shown(ctx, run)
+      assert longer =~ "Thank you for reading."
+      assert String.jaro_distance(longer, text) > 0.8
+
+      assert answer!(ctx, run, %{"answer" => "approved"}).state == :succeeded
+
+      assert [%{title: "Example Domains, explained", content: ^longer}] =
+               BlogDesk.posts(ctx.site.id)
+    end
+
+    @line_note "add one last sentence that says this page is a test"
+    @line "<p>This page is a test.</p>"
+
+    @tag calls: ["iana_facts", "iana_write", "iana_title", "iana_line"]
+    test "a last sentence the page does not hold, in the second round", ctx do
+      public_page!("https://www.iana.org/help/example-domains")
+      run = run!(ctx, made!(ctx), "https://www.iana.org/help/example-domains")
+      run = answer!(ctx, run, changes("Change the title to: Example Domains, explained"))
+      {title, text} = shown(ctx, run)
+
+      run = answer!(ctx, run, changes(@line_note))
+      assert {^title, longer} = shown(ctx, run)
+      assert longer =~ @line
+      assert longer |> String.replace(@line, "") |> plain_text() == plain_text(text)
+    end
+
+    @tag calls: ["iana_facts", "iana_write", {:replayed, "iana_write"}, "iana_again"]
+    test "the same sentence, asked for again after an answer that changed nothing", ctx do
+      public_page!("https://www.iana.org/help/example-domains")
+      run = run!(ctx, made!(ctx), "https://www.iana.org/help/example-domains")
+      {title, text} = shown(ctx, run)
+
+      run = answer!(ctx, run, changes(@line_note))
+      assert {^title, longer} = shown(ctx, run)
+      assert longer =~ @line
+      assert longer |> String.replace(@line, "") |> plain_text() == plain_text(text)
+    end
+
+    defp plain_text(html),
+      do: html |> String.replace(~r/<[^>]*>/, " ") |> String.split() |> Enum.join(" ")
+
+    @tag calls: ["example_facts", "example_write", "example_both"]
+    test "the title and the text at once", ctx do
+      public_page!("https://example.com/")
+      run = run!(ctx, made!(ctx), "https://example.com/")
+      {_first, text} = shown(ctx, run)
+
+      note =
+        "Change the title to: A domain for your examples. And end the text with: Thank you for reading."
+
+      run = answer!(ctx, run, changes(note))
+      assert {"A domain for your examples" <> _dot, longer} = shown(ctx, run)
+      assert longer =~ "Thank you for reading."
+      assert String.jaro_distance(longer, text) > 0.8
+    end
   end
 end

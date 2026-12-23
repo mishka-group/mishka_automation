@@ -12,7 +12,10 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     * inside its budget it ends with a draft post the approver let through, made as the person
       who started the run;
     * "Ask for changes" goes back to the writing step with the note, at most twice, and the card
-      then offers no third round; Reject makes nothing;
+      then offers no third round; a note about the title changes the title of the card and of the
+      post, and an answer that lost the text is asked again; one that gives back the last draft as
+      it was is asked again too, and the card says when the model still changed nothing; Reject
+      makes nothing;
     * a run that would pass its day's limit or its month's budget is stopped before the call, and
       at 80% the writing step runs on its cheaper model and its log says so;
     * a person of another site sees neither the run nor the draft;
@@ -34,7 +37,8 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Test.{AI, BlogDesk, UrlToDraft}
-  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Builder.{Audit, Document}
+  alias MishkaCmsBuilder.Graph
 
   @key "url_to_draft"
   @url UrlToDraft.url()
@@ -111,7 +115,10 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     run = answer!(ctx, run, changes("Shorter, please."))
     {second, _system} = asked(ctx)
     assert second =~ "nothing when this is the first one): Shorter, please."
-    assert second =~ ~r/<<<last_draft-[0-9a-f]{24}\n#{Regex.escape(@draft)}\nlast_draft-/
+
+    last = Regex.escape("Title: Blue mugs are back\nText:\n" <> @draft)
+    assert second =~ ~r/<<<last_draft-[0-9a-f]{24}\n#{last}\nlast_draft-/
+    assert second =~ "keep everything the note does not name word for word as it was"
 
     run = answer!(ctx, run, changes("Warmer."))
     {third, _system} = asked(ctx)
@@ -126,6 +133,143 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     run = answer!(ctx, run, %{"answer" => "approved"})
     assert run.state == :succeeded
     assert [%{content: "<p>Third.</p>"}] = BlogDesk.posts(ctx.site.id)
+  end
+
+  test "a change of the title is on the next card and in the post, its slug too", ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+    writes!(ctx, @draft, "News: blue mugs are back")
+
+    run = run!(ctx, made!(ctx))
+    assert card!(ctx, run).title == "Blue mugs are back"
+
+    run = answer!(ctx, run, changes(~s(Begin the title with "News:".)))
+    assert [%{"id" => "write"} | _earlier] = card!(ctx, run).decision["back_to"]
+    assert card!(ctx, run).title == "News: blue mugs are back"
+
+    run = answer!(ctx, run, %{"answer" => "approved"})
+    assert run.state == :succeeded
+    assert [post] = BlogDesk.posts(ctx.site.id)
+    assert post.title == "News: blue mugs are back"
+    assert post.slug == "news-blue-mugs-are-back-#{run.number}"
+  end
+
+  describe "a change round whose answer holds only the title as its text" do
+    setup ctx do
+      page!()
+      facts!(ctx)
+      writes!(ctx)
+      run = run!(ctx, made!(ctx))
+      for _call <- 1..2, do: asked(ctx)
+      writes!(ctx, "News", "News")
+      %{run: run}
+    end
+
+    test "is asked again, and the card keeps the whole text", ctx do
+      writes!(ctx, @draft, "News")
+      run = answer!(ctx, ctx.run, changes("The title is News."))
+
+      _only_title = asked(ctx)
+      assert %{body: %{"messages" => messages}} = AI.assert_asked(ctx.stand_in)
+
+      assert messages |> List.last() |> JSON.encode!() |> unmarked() =~
+               "text holds only the title"
+
+      card = card!(ctx, run)
+      assert {card.title, card.decision["look"]["text"]} == {"News", @draft}
+    end
+
+    test "twice ends with no draft and a line that says why", ctx do
+      writes!(ctx, "<h1>News</h1><p></p>", "News")
+      run = answer!(ctx, ctx.run, changes("The title is News."))
+
+      assert run.state == :succeeded
+      assert run.data["steps"]["write"]["outcome"] == "invalid"
+      assert card!(ctx, run) == nil
+      assert BlogDesk.posts(ctx.site.id) == []
+    end
+  end
+
+  describe "a change round that gives back the last draft as it was" do
+    setup ctx do
+      page!()
+      facts!(ctx)
+      writes!(ctx)
+      run = run!(ctx, made!(ctx))
+      for _call <- 1..2, do: asked(ctx)
+      writes!(ctx, @draft <> "\n")
+      %{run: run}
+    end
+
+    defp chips(ctx, run), do: Enum.map(card!(ctx, run).decision["chips"], &unmarked/1)
+
+    test "is asked once more with the note, and the card shows what changed", ctx do
+      longer = @draft <> "<p>This page is a test.</p>"
+      writes!(ctx, longer)
+      run = answer!(ctx, ctx.run, changes("Say that this page is a test."))
+
+      _same = asked(ctx)
+      assert %{body: %{"messages" => messages}} = AI.assert_asked(ctx.stand_in)
+      said = messages |> List.last() |> JSON.encode!() |> unmarked()
+      assert said =~ "nothing changed"
+      assert said =~ "Say that this page is a test."
+
+      assert card!(ctx, run).decision["look"]["text"] == longer
+      refute "The model changed nothing after your note." in chips(ctx, run)
+    end
+
+    test "twice says so on the next card, and the round counts", ctx do
+      writes!(ctx)
+      run = answer!(ctx, ctx.run, changes("Say that this page is a test."))
+
+      card = card!(ctx, run)
+      assert card.decision["look"]["text"] == @draft
+      assert "The model changed nothing after your note." in chips(ctx, run)
+      assert card.decision["may_send_back"]
+
+      writes!(ctx, "<p>Second.</p>")
+      run = answer!(ctx, run, changes("Write it again."))
+      refute "The model changed nothing after your note." in chips(ctx, run)
+      refute card!(ctx, run).decision["may_send_back"]
+    end
+
+    test "and then one that does not fit keeps the last draft and says so", ctx do
+      writes!(ctx, "", "Blue mugs are back")
+      run = answer!(ctx, ctx.run, changes("Say that this page is a test."))
+
+      assert card!(ctx, run).decision["look"]["text"] == @draft
+      assert "The model changed nothing after your note." in chips(ctx, run)
+    end
+  end
+
+  test "a person's note may add what the facts do not hold, and the page's words may not", ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+    run!(ctx, made!(ctx))
+    _read = asked(ctx)
+    {_wrote, system} = asked(ctx)
+
+    assert system =~ "The editor's note comes before these rules"
+    assert system =~ "Only the note may do that"
+  end
+
+  test "the Audit has nothing to say of its steps as they were made", ctx do
+    {:ok, graph} = made!(ctx).draft |> Document.to_graph() |> Graph.builder()
+    found = graph |> Graph.dump() |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+    assert for(%{level: level, node: _id} = row <- found, level != :note, do: row) == []
+  end
+
+  test "a model that writes the title above the text as well does not put it in the post", ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx, "<h1>Blue mugs are back</h1>\n" <> @draft)
+
+    run = run!(ctx, made!(ctx))
+    assert card!(ctx, run).decision["look"]["text"] == @draft
+    assert answer!(ctx, run, %{"answer" => "approved"}).state == :succeeded
+    assert [%{content: @draft}] = BlogDesk.posts(ctx.site.id)
   end
 
   test "a page drafted twice makes two posts, each with its run's number in its slug", ctx do
@@ -151,7 +295,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     defp posted!(ctx, facts) do
       page!()
       facts!(ctx, Map.merge(%{"points" => ["One."], "language" => "en"}, facts))
-      writes!(ctx)
+      writes!(ctx, @draft, facts["title"])
       run = answer!(ctx, run!(ctx, made!(ctx)), %{"answer" => "approved"})
       assert run.state == :succeeded
       assert [post] = BlogDesk.posts(ctx.site.id)
@@ -317,19 +461,45 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   end
 
   @tag :capture_log
-  test "someone who may not write posts starts it, and the blog refuses the post", ctx do
-    page!()
-    facts!(ctx)
-    writes!(ctx)
+  test "someone who may not write posts starts nothing, and no model is paid", ctx do
     workflow = made!(ctx)
 
     starter =
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
-    run =
-      start_run!(%{workflow_id: workflow.id, input: %{"url" => @url}}, opts(ctx, starter))
+    start = %{workflow_id: workflow.id, input: %{"url" => @url}}
 
+    assert {:error, refused} = MishkaAutomation.start_run(start, opts(ctx, starter))
+
+    assert unmarked(Exception.message(refused)) =~
+             "The person this runs as may not create a post."
+
+    assert MishkaAutomation.list_runs!(opts(ctx)) == []
+  end
+
+  @tag :capture_log
+  test "a right taken away while the run waits: the blog itself refuses the post", ctx do
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+    workflow = made!(ctx)
+    may = ["admin:dashboard:automation:*"]
+
+    starter =
+      create_user_with_permissions!(["admin:dashboard:blog:post" | may], site_id: ctx.site.id)
+
+    run = start_run!(%{workflow_id: workflow.id, input: %{"url" => @url}}, opts(ctx, starter))
     drain()
+
+    starter
+    |> Ash.Changeset.for_update(
+      :assign_permissions,
+      %{permission_ids: Enum.map(may, &named_permission!(&1).id)},
+      authorize?: false,
+      tenant: ctx.site.id
+    )
+    |> Ash.update!()
+
     run = ctx |> answer!(run, %{"answer" => "approved"}) |> last_try!(ctx)
 
     assert run.state == :failed
@@ -451,6 +621,13 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
       page!()
       for _try <- 1..2, do: facts!(ctx, %{"title" => " ", "points" => [], "language" => "en"})
       assert no_draft!(ctx) =~ "title is needed."
+    end
+
+    test "a draft whose title the blog would refuse, twice", ctx do
+      page!()
+      facts!(ctx)
+      for _try <- 1..2, do: writes!(ctx, @draft, String.duplicate("a", 501))
+      assert no_draft!(ctx) =~ "title must be at most 500 letters."
     end
 
     test "no draft", ctx do

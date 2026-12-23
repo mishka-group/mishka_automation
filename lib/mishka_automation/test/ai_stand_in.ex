@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Test.AIStandIn do
   @moduledoc """
   A model provider for a test, on a free port of `127.0.0.1`: it speaks the Anthropic Messages
-  wire (`POST …/v1/messages`) and the OpenAI chat-completions wire (`POST …/chat/completions`),
+  wire (`POST …/v1/messages`), the OpenAI chat-completions wire (`POST …/chat/completions`) and
+  its wire of recordings (`POST …/audio/transcriptions`),
   as JSON or as a stream of server-sent events when the request asks for one, so a model call
   goes through ReqLLM itself, over TCP, with its real headers and its real stream (ReqLLM streams
   through Finch, which `Req.Test` does not reach). `MishkaAutomation.Test.AI` builds on it.
@@ -22,6 +23,10 @@ defmodule MishkaAutomation.Test.AIStandIn do
     * `{:text, text}` or `{:text, text, opts}`: an answer; `opts` `usage: %{in:, out:,
       cache_read:, cache_write:, reasoning:}`, `cost:` (the provider's own cost, in dollars, as a
       gateway sends it), `thinking:` (a thinking block before the text);
+    * `{:transcript, text}` or `{:transcript, text, seconds: n}`: what a recording says and the
+      seconds the provider bills, in OpenAI's documented shape (`usage` of the type `duration`).
+      The request's `body` holds the fields of its form, the recording as
+      `%{filename:, content_type:, data:}` under `"file"`;
     * `{:object, map}`: typed output, the JSON of `map` as the answer's text;
     * `{:tool_call, name, arguments}`: the model asks for one tool, and
       `{:tool_calls, [{name, arguments}, …]}` for several at once (`{:text, text}` first in the
@@ -42,6 +47,8 @@ defmodule MishkaAutomation.Test.AIStandIn do
     * `{:hold, turn}`: the request waits, told to the test as `{:ai_stand_in_held, port, pid}`,
       until the test lets it go (`release/1`), then answers `turn`: calls a test holds in flight
       at once;
+    * `{:hold_after, turn, events}`: the stream of `turn` stops after its first `events` server-sent
+      events (counted as for `:broken`), told and let go as a `:hold`: a call a test cuts midway;
     * `{:recorded, path}`: an answer recorded from a real provider, a fixture file of
       `test/fixtures/ai/` (`%{"status", "content_type", "retry_after", "body"}`, its keys,
       session ids and account ids cut out by `scrubbed/2`);
@@ -82,7 +89,7 @@ defmodule MishkaAutomation.Test.AIStandIn do
   def add!(%{state: state}, turns) when is_list(turns), do: Agent.update(state, &(&1 ++ turns))
 
   defp answer(request, state, owner) do
-    body = decoded(request.body)
+    body = decoded(request.body, request.headers["content-type"])
     wire = wire(request.path)
     seen = %{wire: wire, path: request.path, headers: request.headers, body: body}
     send(owner, {:ai_stand_in, request.port, seen})
@@ -94,20 +101,41 @@ defmodule MishkaAutomation.Test.AIStandIn do
     end)
     |> held(owner, request.port)
     |> case do
-      {:forward, address, path} -> forwarded(address, path, wire, request)
-      turn -> reply(turn, wire, body)
+      {:forward, address, path} ->
+        forwarded(address, path, wire, request)
+
+      {:hold_after, turn, events} ->
+        turn |> reply(wire, body) |> held_after(events, owner, request)
+
+      turn ->
+        reply(turn, wire, body)
     end
   end
 
   defp held({:hold, turn}, owner, port) do
-    send(owner, {:ai_stand_in_held, port, self()})
-
-    receive do
-      :ai_stand_in_release -> turn
-    end
+    wait(owner, port)
+    turn
   end
 
   defp held(turn, _owner, _port), do: turn
+
+  defp held_after({:chunked, status, headers, chunks}, events, owner, %{port: port}) do
+    chunks =
+      chunks
+      |> Stream.with_index()
+      |> Stream.each(fn {_chunk, index} -> if index == events, do: wait(owner, port) end)
+      |> Stream.map(&elem(&1, 0))
+
+    {:chunked, status, headers, chunks}
+  end
+
+  defp wait(owner, port) do
+    send(owner, {:ai_stand_in_held, port, self()})
+
+    receive do
+      :ai_stand_in_release -> :ok
+    end
+  end
 
   @doc """
   Lets a request held by a `{:hold, turn}` go on (`pid`, from its
@@ -119,19 +147,51 @@ defmodule MishkaAutomation.Test.AIStandIn do
     :ok
   end
 
-  defp decoded(""), do: %{}
+  defp decoded("", _type), do: %{}
 
-  defp decoded(body) do
+  defp decoded(body, "multipart/form-data;" <> given) do
+    [_before, boundary] = String.split(given, "boundary=")
+
+    body
+    |> :binary.split("--" <> String.trim(boundary, ~s(")), [:global])
+    |> Enum.flat_map(&field/1)
+    |> Map.new()
+  end
+
+  defp decoded(body, _json) do
     case JSON.decode(body) do
       {:ok, decoded} -> decoded
       {:error, _not_json} -> %{}
     end
   end
 
+  # One field of a form: its name and its value, a file with its own name and type.
+  defp field(part) do
+    with [head, value] <- :binary.split(part, "\r\n\r\n"),
+         [_all, name] <- Regex.run(~r/ name="([^"]*)"/, head) do
+      data = binary_part(value, 0, byte_size(value) - 2)
+
+      case Regex.run(~r/filename="([^"]*)"/, head) do
+        nil -> [{name, data}]
+        [_all, file] -> [{name, %{filename: file, content_type: type(head), data: data}}]
+      end
+    else
+      _border -> []
+    end
+  end
+
+  defp type(head) do
+    case Regex.run(~r/content-type: ([^\r\n]+)/i, head) do
+      [_all, type] -> type
+      nil -> nil
+    end
+  end
+
   defp wire(path) do
-    case String.ends_with?(path, "/messages") do
-      true -> :anthropic
-      false -> :openai_chat
+    cond do
+      String.ends_with?(path, "/messages") -> :anthropic
+      String.ends_with?(path, "/audio/transcriptions") -> :openai_audio
+      true -> :openai_chat
     end
   end
 
@@ -186,7 +246,7 @@ defmodule MishkaAutomation.Test.AIStandIn do
   defp error(:anthropic, status, message),
     do: %{"type" => "error", "error" => %{"type" => error_type(status), "message" => message}}
 
-  defp error(:openai_chat, status, message),
+  defp error(_openai, status, message),
     do: %{"error" => %{"type" => error_type(status), "message" => message}}
 
   defp error_type(429), do: "rate_limit_error"
@@ -252,6 +312,16 @@ defmodule MishkaAutomation.Test.AIStandIn do
       "choices" => [%{"index" => 0, "message" => message, "finish_reason" => finish}],
       "usage" => openai_usage(turn)
     }
+  end
+
+  defp message(:openai_audio, {:transcript, text}, model),
+    do: message(:openai_audio, {:transcript, text, []}, model)
+
+  defp message(:openai_audio, {:transcript, text, opts}, _model) do
+    case opts[:seconds] do
+      nil -> %{"text" => text}
+      seconds -> %{"text" => text, "usage" => %{"type" => "duration", "seconds" => seconds}}
+    end
   end
 
   defp blocks({:text, text}), do: blocks({:text, text, []})

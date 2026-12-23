@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.AI.Step do
   @moduledoc """
-  What the one-call AI steps share (`ai.generate`, `ai.extract`, `ai.classify`, #259): the
+  What the one-call AI steps share (`ai.generate`, `ai.extract`, `ai.classify`, `ai.answer`): the
   request a step sends through `MishkaAutomation.AI.Call`, what its answer becomes for the engine,
   and the sandbox's written-down answer.
 
@@ -33,8 +33,9 @@ defmodule MishkaAutomation.AI.Step do
         `MishkaAutomation.Resources.Fragments.WaitBudget`) with the same things kept as over a
         slow-down, and waits again when it is held again. In a sandbox run, which a person is
         watching (`MishkaAutomation.ask/1` runs one too), it fails at once with the hold's sentence;
-      * a call stopped for good (`{:error, "Held: …"}`, such as a provider whose cap stops its
-        steps): the step's failure at once, with no retry (`retryable: false`);
+      * a call refused before it was sent (`MishkaAutomation.Spend.Gate.refusal?/1`: "Held: …", such
+        as a provider whose cap stops its steps, or "Stopped: …", such as what one run may spend):
+        the step's failure at once, with no retry (`retryable: false`);
       * anything else: the step's failure, tried again by its policy.
     * `sandbox/5`: in a sandbox run the step answers its sample with what it would have sent,
       unless its author picked "Run it for real" (`MishkaAutomation.Engine.Sandbox`): an AI step
@@ -54,10 +55,13 @@ defmodule MishkaAutomation.AI.Step do
   require Ash.Query
 
   alias Jido.Durable
-  alias MishkaAutomation.AI.{Call, Fence, Prompt, Skills}
+  alias MishkaAutomation.AI.{Call, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
-  alias MishkaAutomation.Spend.Words
+  alias MishkaAutomation.Events
+  alias MishkaAutomation.Hooks.AddNotesAndLessons
+  alias MishkaAutomation.Settings.Pipeline
+  alias MishkaAutomation.Spend.{Gate, Words}
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
   @nothing %{answers: [], so_far: nil}
@@ -71,6 +75,9 @@ defmodule MishkaAutomation.AI.Step do
     "cost" => nil,
     "unpriced_calls" => 0
   }
+
+  # What `finish/2` puts beside a step's own values.
+  @meta ~w(model fell_back usage card)
 
   @typedoc "What a step has once its model answered: its outcome, its output, the answers, its card."
   @type done :: {:done, String.t(), map(), [Answer.t()], map()}
@@ -94,8 +101,9 @@ defmodule MishkaAutomation.AI.Step do
   @doc """
   The call `MishkaAutomation.AI.Call` is asked for a step with `settings`, the run's `data`, the
   engine's `context` and the stable `system` prompt (`MishkaAutomation.AI.Prompt.system/2`);
-  `extra` adds to it (a `schema`, a `turn`, more `messages`). The step's skills end the system
-  prompt (`MishkaAutomation.AI.Skills.put/2`).
+  `extra` adds to it (a `schema`, a `turn`), and its `messages` take the place of the step's `prompt`
+  for a step that has none. The step's skills end the system prompt
+  (`MishkaAutomation.AI.Skills.put/2`).
   """
   @spec request(struct(), map(), map(), String.t(), keyword()) :: map()
   def request(settings, data, context, system, extra \\ []) do
@@ -107,7 +115,7 @@ defmodule MishkaAutomation.AI.Step do
     |> Map.merge(%{
       site_id: context[:site_id],
       system: system,
-      messages: Prompt.messages(settings, data),
+      messages: extra[:messages] || Prompt.messages(settings, data, context),
       max_tokens: settings.max_tokens,
       effort: Map.get(@efforts, settings.effort),
       run_id: context[:run_id],
@@ -169,8 +177,14 @@ defmodule MishkaAutomation.AI.Step do
   `outcome` given, its `c:MishkaAutomation.StepType.sample/2` with `"recorded"`, `"would"` (its
   `c:MishkaAutomation.StepType.preview/2`) and `"sample"`, as the sandbox writes down a step with
   an effect. `:call` otherwise: the step calls its model.
+
+  A step that is to read notes first (`notes.on`, `MishkaAutomation.AI.StepType.PromptFields`) and was
+  handed none, though the site's step pipeline has "Add notes and lessons" on, is not asked: the
+  pipeline's plugins could not run at that moment, and an answer written without its notes looks
+  right and is wrong. The step fails with that said, and its retry rule applies.
   """
-  @spec sandbox(module(), struct(), map(), map(), String.t()) :: :call | {:ok, map()}
+  @spec sandbox(module(), struct(), map(), map(), String.t()) ::
+          :call | {:ok, map()} | {:error, map()}
   def sandbox(module, settings, data, %{sandbox: true} = context, outcome) do
     case context[:stand_in] do
       %{"mode" => "run"} ->
@@ -199,7 +213,31 @@ defmodule MishkaAutomation.AI.Step do
     end
   end
 
-  def sandbox(_module, _settings, _data, _context, _outcome), do: :call
+  def sandbox(_module, settings, _data, context, _outcome) do
+    case unread?(settings, context) do
+      true ->
+        {:error,
+         %{
+           message:
+             gettext(
+               "The notes it reads first could not be read just now. Try again in a moment."
+             ),
+           retryable: true
+         }}
+
+      false ->
+        :call
+    end
+  end
+
+  # A step that goes on (from a wait or a checkpoint) keeps what it read before.
+  defp unread?(%{notes: %{on: true, given: nil}}, %{run_id: run_id, site_id: site_id} = context)
+       when is_binary(run_id) do
+    is_nil(context[:resume]) and is_nil(context[:checkpoint]) and
+      Pipeline.on?(Events.step_before_run(), AddNotesAndLessons, site_id)
+  end
+
+  defp unread?(_settings, _context), do: false
 
   @doc "The words of the Setup fields every AI step shares (`MishkaAutomation.AI.StepType.CallFields`)."
   @spec labels() :: %{atom() => String.t()}
@@ -244,16 +282,40 @@ defmodule MishkaAutomation.AI.Step do
   def sandbox_warnings(_context), do: []
 
   @doc """
-  What a step's sandbox preview shows: the model it names, the system prompt and the prompt as
-  they would be sent, and its output cap. No key is in any of them.
+  What a note keeps of the values `named` a step answered (`c:MishkaAutomation.StepType.note_text/1`), a line
+  each by its name; nil for none.
+
+      iex> MishkaAutomation.AI.Step.note_lines(%{"total" => 12, "shop" => "Kiln"})
+      "shop: Kiln\\ntotal: 12"
   """
-  @spec preview(struct(), map(), String.t()) :: map()
-  def preview(settings, context, system) do
+  @spec note_lines(map() | nil) :: String.t() | nil
+  def note_lines(named) when is_map(named) and named != %{},
+    do:
+      named
+      |> Enum.sort()
+      |> Enum.map_join("\n", fn {name, value} -> "#{name}: #{told(value)}" end)
+
+  def note_lines(_none), do: nil
+
+  defp told(value) when is_binary(value), do: value
+  defp told(value), do: JSON.encode!(value)
+
+  @doc "The values of `output` a step's own fields hold, without what every AI step adds to it."
+  @spec own_values(map()) :: map()
+  def own_values(output), do: Map.drop(output, @meta)
+
+  @doc """
+  What a step's sandbox preview shows: the model it names, the system prompt and the prompt as
+  they would be sent, and its output cap. No key is in any of them. A step with no `prompt` of its
+  own hands on what it would send (`prompt`).
+  """
+  @spec preview(struct(), map(), String.t(), String.t() | nil) :: map()
+  def preview(settings, context, system, prompt \\ nil) do
     %{
       "model" => settings.model_id || settings.job,
       "effort" => settings.effort,
       "system" => system,
-      "prompt" => Fence.filled(settings.prompt, context[:data] || %{}),
+      "prompt" => prompt || Prompt.asked(settings, context[:data] || %{}, context),
       "skills" => settings.skills,
       "max_tokens" => settings.max_tokens
     }
@@ -390,10 +452,11 @@ defmodule MishkaAutomation.AI.Step do
 
   def finish({:held, hold, kept}, _context), do: {:ok, %{wait: %{budget: hold}, kept: kept}}
 
-  def finish({:error, "Held: " <> _rest = sentence}, _context),
-    do: {:error, %{message: sentence, retryable: false}}
-
-  def finish({:error, sentence}, _context), do: {:error, sentence}
+  def finish({:error, sentence}, _context) do
+    if Gate.refusal?(sentence),
+      do: {:error, %{message: sentence, retryable: false}},
+      else: {:error, sentence}
+  end
 
   defp meta(answers, card) do
     %{

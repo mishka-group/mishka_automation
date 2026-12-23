@@ -20,10 +20,12 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Request
   alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.{Budget, ModelProvider, Spend}
   alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Trust.BudgetForm
   alias MishkaAutomationWeb.Trust.Budgets.{Form, Parts}
   alias MishkaCmsCore.Accounts.AdminSite
@@ -126,7 +128,8 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       model: %{
         model_id: "one",
         price_in: Decimal.new(0),
-        price_out: Decimal.new(dollars * 10_000)
+        price_out: Decimal.new(dollars * 10_000),
+        price_cache_write: nil
       },
       effort: nil,
       fallback: nil,
@@ -336,7 +339,9 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       for user <- [ctx.admin, ctx.master] do
         if is_nil(user.site_id), do: MishkaCmsCore.Accounts.AdminSite.keep(user, ctx.site.id)
         view = open(user, @path <> "?tab=budgets")
-        told = "2 calls used a model with no known price, so a budget cannot count them all."
+
+        told =
+          "2 calls have no full cost (their model has no known price, or they were cut), so a budget cannot count them all."
 
         assert text(view, "[data-testid=trust-budget-spent]") == "no price"
         assert text(view, "[data-testid=trust-budget-projection]") =~ "cannot be projected"
@@ -346,6 +351,25 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
 
         assert [tip] = attrs(view, "[data-testid=trust-budget-day][data-tone^=today]", "title")
         assert unmarked(tip) == "Today, so far: no price"
+
+        uncounted = "Calls whose cost is not known do not count towards the budget."
+
+        [_day, month] =
+          Budget
+          |> Ash.Query.filter(scope == :site)
+          |> Ash.Query.sort(period: :asc)
+          |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+        form = open(user, Form.path(budget: month.id))
+
+        assert window?(
+                 form,
+                 "It has counted nothing so far this month: the price of its calls is not known. " <>
+                   uncounted
+               )
+
+        assert window?(form, "Model and tool spend, from 1 to 5,000 US dollars. " <> uncounted)
+        refute window?(form, "An amount under")
 
         view |> element("[data-testid=trust-budget-view-today]") |> render_click()
         drawn(view)
@@ -379,7 +403,58 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       view = open(ctx.admin, @path <> "?tab=budgets")
       assert text(view, "[data-testid=trust-budget-amount]") == "$3.00+ / $60"
       assert text(view, "[data-testid=trust-budget-spent]") == "$3.00+"
-      assert text(view, "[data-testid=trust-budget-uncounted]") =~ "1 call used a model"
+      assert text(view, "[data-testid=trust-budget-uncounted]") =~ "1 call has no full cost"
+    end
+  end
+
+  describe "a model with every price typed" do
+    test "counts a call's cached tokens in full: its amounts, its budget and By model agree",
+         ctx do
+      usage = %{in: 100_000, out: 100_000, cache_read: 400_000, cache_write: 200_000}
+      stand_in = AI.stand_in!([{:text, "Hi", usage: usage}])
+
+      AI.provider!(stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        models: ["stand-in-small"],
+        prices: %{
+          "stand-in-small" => %{
+            price_in: 5,
+            price_out: 20,
+            price_cache_read: "0.5",
+            price_cache_write: 10
+          }
+        }
+      )
+
+      # 0.50 in, 2.00 out, 0.20 read from the cache and 2.00 written to it.
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 60)
+
+      assert {:ok, %{usage: %{cost_from: :price_list} = said}} =
+               Call.text(%{
+                 site_id: ctx.site.id,
+                 workflow_id: ctx.workflow.id,
+                 job: "default",
+                 messages: [%{role: "user", content: "Two words for hello."}],
+                 max_tokens: 100
+               })
+
+      assert_in_delta said.cost, 4.7, 1.0e-9
+      assert %{tokens_in: 100_000, cache_read: 400_000, cache_write: 200_000} = said
+
+      for user <- [ctx.admin, ctx.master] do
+        if is_nil(user.site_id), do: MishkaCmsCore.Accounts.AdminSite.keep(user, ctx.site.id)
+        view = open(user, @path <> "?tab=budgets")
+        assert text(view, "[data-testid=trust-budget-spent]") == "$4.70"
+        assert text(view, "[data-testid=trust-budget-amount]") == "$4.70 / $60"
+        refute has_element?(view, "[data-testid=trust-budget-uncounted]")
+
+        view |> element("[data-testid=trust-budget-view-model]") |> render_click()
+        drawn(view)
+        [row | _rest] = texts(view, "[data-testid=trust-model]")
+        assert row =~ "stand-in-small" and row =~ "1 call" and row =~ "$4.70" and row =~ "100%"
+        refute row =~ "+"
+      end
     end
   end
 
@@ -678,12 +753,10 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       refute has_element?(view, off)
     end
 
-    test "a team of bots is drawn and cannot be picked", ctx do
+    test "a team of bots is not offered until teams have rows", ctx do
       view = open(ctx.admin, Form.path(:new))
-      team = "[id^=trust-budget-form] [data-value=team]"
-      assert has_element?(view, team, "A team of bots")
-      assert has_element?(view, team, "Automation has no bots yet.")
-      assert has_element?(view, team <> " input[disabled]")
+      assert has_element?(view, "[id^=trust-budget-form] [data-value=person]")
+      refute has_element?(view, "[id^=trust-budget-form] [data-value=team]")
       assert has_element?(view, "[role=radiogroup].grid-cols-1", "A person")
     end
 
@@ -790,6 +863,47 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         assert text(card, "[data-testid=trust-budget-warn]") == "Warn the owner at70%"
         refute has_element?(card, "[data-testid=trust-budget-uncounted]")
       end
+    end
+
+    test "with only a day budget shows that one against today's spend, on both tabs", ctx do
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, period: :day, cap: 2)
+      today = Spend.today(ctx.site.id)
+      usage!(ctx.site, workflow_id: ctx.workflow.id, cost: "0.50")
+
+      if today.day > 1,
+        do:
+          usage!(ctx.site,
+            workflow_id: ctx.workflow.id,
+            cost: "4.00",
+            day: Date.beginning_of_month(today)
+          )
+
+      month = if today.day > 1, do: Decimal.new("4.50"), else: Decimal.new("0.50")
+      projected = month |> Spend.projection(today) |> Spend.Page.money()
+
+      for user <- [ctx.admin, ctx.master] do
+        card = trust(user, ctx)
+        assert text(card, "[data-testid=trust-budget-used]") == "$0.50"
+        assert text(card, "[data-testid=trust-budget-of]") == "of $2.00 today"
+        assert has_element?(card, ~s([data-testid=trust-budget-bar] div[style="width: 25.0%"]))
+
+        assert text(card, "[data-testid=trust-budget-projected]") ==
+                 "Projected for the month#{projected}"
+
+        overview = open(user, MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id))
+        render_async(overview)
+        assert text(overview, "[data-testid=fact-budget]") == "Budget today $0.50 of $2.00"
+      end
+
+      budget!(ctx.site, scope: :workflow, scope_id: ctx.workflow.id, cap: 20)
+
+      {{:ok, of}, asked} =
+        queries(fn -> Spend.Page.workflow_month(ctx.workflow, ctx.admin) end)
+
+      assert [_, _] = asked
+
+      assert of.period == :month and Decimal.equal?(of.cap, 20) and
+               Decimal.equal?(of.spent, month)
     end
 
     test "with no budget says so, and one that cannot count a model says that", ctx do

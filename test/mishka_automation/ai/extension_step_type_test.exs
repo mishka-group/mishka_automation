@@ -24,7 +24,11 @@ defmodule MishkaAutomation.AI.ExtensionStepTypeTest.Meta do
 
   defmodule Settings do
     @moduledoc false
-    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+    use GuardedStruct,
+      fragments: [
+        MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.PromptFields
+      ]
 
     guardedstruct authorized_fields: true do
     end

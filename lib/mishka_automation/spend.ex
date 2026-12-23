@@ -154,7 +154,9 @@ defmodule MishkaAutomation.Spend do
   that names its provider). When the list has no price for a kind of token the call used (a
   cache read or write), the kinds it prices are counted and the row says the rest were not
   (`:partial`), so a budget never counts such a call as free; a model the list does not know
-  costs 0 (`:none`). `:day` defaults to the site's today (`today/2`); `:at` names another
+  costs 0 (`:none`). `cut: true` says the call was ended before it answered: its tokens are only those
+  the provider had reported, so their cost is the least it was (`:partial`), and with none reported
+  its cost is not known (`:none`). `:day` defaults to the site's today (`today/2`); `:at` names another
   moment.
 
   Answers `{:ok, usage}` for a row kept now, `{:ok, :duplicate}` for a key already kept (nothing
@@ -178,10 +180,10 @@ defmodule MishkaAutomation.Spend do
   end
 
   defp row(attrs, site_id) do
-    {cost, cost_from} = cost(attrs)
+    {cost, cost_from} = attrs |> cost() |> cut(attrs[:cut])
 
     attrs
-    |> Map.drop([:site_id, :at, :cost, :cost_from])
+    |> Map.drop([:site_id, :at, :cost, :cost_from, :cut])
     |> Map.put_new_lazy(:day, fn -> today(site_id, Map.get(attrs, :at, DateTime.utc_now())) end)
     |> Map.put_new_lazy(:person_id, fn -> starter(attrs) end)
     |> Map.merge(%{cost: cost, cost_from: cost_from})
@@ -247,6 +249,12 @@ defmodule MishkaAutomation.Spend do
       :error -> {Decimal.new(0), :none}
     end
   end
+
+  # Of a call that was cut only what the provider had reported is known.
+  defp cut(known, cut) when cut in [nil, false], do: known
+
+  defp cut({cost, _from}, true),
+    do: {cost, if(is_struct(cost, Decimal) and Decimal.gt?(cost, 0), do: :partial, else: :none)}
 
   defp prices(%{provider: provider, model: model}) when is_binary(provider) and is_binary(model),
     do: listed(LLMDB.model({provider, model}))
@@ -349,6 +357,28 @@ defmodule MishkaAutomation.Spend do
       %{sum: nil} -> Decimal.new(0)
       %{sum: sum} -> sum
     end
+  end
+
+  @doc """
+  What `scope` spent on `site_id` in `period` with its calls and tokens: `%{spent:, calls:,
+  unpriced_calls:, tokens_in:, tokens_out:}`. One read of the day lines.
+  """
+  @spec totals(String.t(), scope(), period()) :: map()
+  def totals(site_id, scope, period) do
+    %Date.Range{first: first, last: last} = days(site_id, period)
+    counts = [:calls, :unpriced_calls, :tokens_in, :tokens_out]
+
+    sums =
+      UsageDay
+      |> Ash.Query.filter(day >= ^first and day <= ^last)
+      |> of_scope(scope)
+      |> Ash.aggregate!(
+        [{:spent, :sum, field: :cost} | Enum.map(counts, &{&1, :sum, field: &1})],
+        tenant: site_id,
+        authorize?: false
+      )
+
+    for name <- counts, into: %{spent: or_zero(sums.spent)}, do: {name, sums[name] || 0}
   end
 
   @doc """

@@ -15,6 +15,8 @@ defmodule MishkaAutomationWeb.Trust.PageTest do
 
   alias MishkaAutomation.{LevelChange, Repo, Scope, Wait, Workflow}
   alias MishkaAutomation.Resources.Fragments.LevelRequestTable
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Trust.Checklist
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Trust.Page
 
@@ -181,6 +183,79 @@ defmodule MishkaAutomationWeb.Trust.PageTest do
       assert LevelRequestTable.move_counts(Ash.Query.new(Wait), context) == %{}
     end
 
+    test "the database tells a request's group as its panel does, whatever is missing", ctx do
+      far = DateTime.utc_now() |> DateTime.add(9, :day) |> DateTime.to_iso8601()
+      past = DateTime.utc_now() |> DateTime.add(-1, :day) |> DateTime.to_iso8601()
+      said = fn lines -> Map.new(lines, &{&1, %{"text" => "Seen."}}) end
+      three = said.(~w(scope failures undo))
+      four = said.(~w(scope failures silent undo))
+
+      for {evidence, to} <- [
+            {nil, 3},
+            {%{}, 2},
+            {said.(["scope"]), 2},
+            {said.(["scope"]), 3},
+            {%{three | "undo" => %{"text" => ""}}, 3},
+            {three, 3},
+            {four, 4},
+            {Map.put(four, "expiry", %{"until" => past}), 4},
+            {Map.put(four, "expiry", %{"until" => "soon"}), 4},
+            {Map.put(four, "expiry", %{"until" => far}), 4}
+          ],
+          workflow <- [ctx.checks.workflow_id, other_workflow!(ctx, "Runs #{to}").id] do
+        decision = %{"from" => to - 1, "to" => to, "prompt" => "Asked", "evidence" => evidence}
+
+        card =
+          seed_card!(%{id: workflow, site_id: ctx.site.id}, %{decision: decision})
+          |> Ash.load!([standing: %{rules: Checklist.rules(ctx.site.id)}, workflow: [:evidence]],
+            authorize?: false,
+            tenant: ctx.site.id
+          )
+
+        panel =
+          card.workflow.evidence
+          |> Checklist.standing(evidence, Trust.rule(ctx.site.id), to)
+          |> Checklist.group()
+
+        assert {evidence, to, card.standing} == {evidence, to, to_string(panel)}
+      end
+    end
+
+    test "a thousand requests are counted in one read, and a group's page reads its rows only",
+         ctx do
+      cards =
+        for number <- 1..1000 do
+          %{
+            site_id: ctx.site.id,
+            workflow_id: ctx.workflow.id,
+            step_id: "level-#{number}",
+            kind: :decision,
+            purpose: :level,
+            state: :open,
+            card_class: "level",
+            decision: %{"from" => 2, "to" => 3, "prompt" => "Asked"}
+          }
+        end
+
+      Ash.Seed.seed!(Wait, cards)
+
+      assert {%{"" => 1003, "checks" => 1001, "ready" => 1, "runs" => 1, "closing" => 1},
+              [_one_read]} = queries(fn -> counts(ctx.admin, :status) end)
+
+      {page, tables} =
+        queries(fn ->
+          Wait
+          |> Ash.Query.for_read(:request_rows, %{status: :checks},
+            actor: ctx.admin,
+            tenant: ctx.site.id
+          )
+          |> Ash.read!(page: [limit: 20])
+        end)
+
+      assert length(page.results) == 20
+      assert [_one, _two, _three] = tables
+    end
+
     test "a master on All sites reads every site's; a site admin only their own", ctx do
       other = create_site!(name: "shop")
       %{admin: there_admin, workflow: there} = live_workflow(%{"type" => "manual"}, site: other)
@@ -192,6 +267,26 @@ defmodule MishkaAutomationWeb.Trust.PageTest do
       assert %{"" => 1, "runs" => 1} = counts(there_admin, :status)
       assert %{"" => 4, "2" => 4} = counts(master, :move)
       assert length(names(master, %{status: :runs})) == 2
+
+      # The rule of each site is its own: enough runs for All sites are too few for this one. One
+      # read more, whatever the sites are.
+      {:ok, _saved} =
+        StandIns.save_plugin_settings(
+          there_admin,
+          other.id,
+          Trust.plugin(),
+          Trust.settings()
+          |> Map.new(&{&1[:name], &1[:default]})
+          |> Map.merge(%{"runs" => 5, "clean" => 1, "spread_days" => 1})
+        )
+
+      earned!(there)
+      assert %{"runs" => 2, "checks" => 1} = counts(master, :status)
+
+      earned!(there, 1000)
+
+      assert {%{"" => 4, "runs" => 1, "checks" => 2}, [_sites, _counts]} =
+               queries(fn -> counts(master, :status) end)
     end
   end
 

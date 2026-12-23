@@ -1,0 +1,269 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Knowledge.StepNotes do
+  @moduledoc """
+  What a step that asks a model takes from Knowledge before it asks and leaves in it after (#314),
+  for the two hooks of a site's step pipeline: "Add notes and lessons"
+  (`MishkaAutomation.Hooks.AddNotesAndLessons`) and "Write memory" (`MishkaAutomation.Hooks.WriteMemory`).
+  A step asks for them in its settings, so any step type whose settings hold `notes` and `keep` has
+  them; it holds no model and no prompt.
+
+  ## Before (`read/1`)
+
+  For a step with `notes.on`, as the run's own reader (`MishkaAutomation.Knowledge.RunReaders`: the
+  run's person, the site's and the project's memories, no personal note):
+
+    * the workflow's **lessons**: notes of the kind `lesson` that a person approved (`fresh`), of the
+      workflow, its project or the site, the newest first, five at most: one read;
+    * the **notes** `MishkaAutomation.Knowledge.Search` finds for `notes.about` (its `{{path}}`s filled
+      from the run), or, when it is empty, for the first 500 letters of the step's own filled
+      `prompt`, in the memories the step and its workflow name
+      (`MishkaAutomation.Knowledge.StepMemories.reads/2`), `notes.limit` at most.
+
+  A note that waits for a person is in neither. Both are answered as data, for the step's settings
+  (`notes.given`): the step type puts them in its request and says there that they are data. What
+  was read is kept as the run's reads (`MishkaAutomation.KnowledgeRead`): the search keeps its own,
+  one more insert keeps the lessons.
+
+  No note is not a failure: the step runs and its log says so. A search refused or failed is: the
+  step stops with the search's sentence and its retry rule applies, because an answer written without
+  the rules it was to follow looks right and is wrong.
+
+  A step a person's answer woke goes on from what it read before (an agent and its first turn), so
+  nothing is read for it again; one that is tried again, or woke with its model not asked yet, is.
+
+  ## After (`keep/1`)
+
+  For a step with `keep.on` that went well (none of its type's failures,
+  `MishkaAutomation.StepType.fell_short?/2`), one effect of Keep a note
+  (`MishkaAutomation.StepType.KnowledgeSave.asked/4`): what the answer says
+  (`MishkaAutomation.StepType.note_text/2`) as a note of the `run`, or of the `workflow` when
+  `keep.scope` says so, in the memory the workflow writes, else its project's. It is kept once a step
+  and visit, as the run's person, and waits for a person while its memory says so. It is an
+  article, never a lesson, and no wider scope is offered.
+
+  A note that cannot be kept (the person may not keep notes there) is said in the step's log and the
+  answer goes on: it was paid for. A sandbox run keeps nothing and its log says what it would keep.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  import Ash.Expr, only: [expr: 1]
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.Engine.Actor
+  alias MishkaAutomation.Knowledge.{Reader, RunReaders, Search, StepMemories}
+  alias MishkaAutomation.{KnowledgeNoteVersion, KnowledgeRead, Plugins, StepType}
+  alias MishkaAutomation.StepType.{Helpers, KnowledgeSave}
+
+  @lessons 5
+  @asked 500
+  @usual 5
+  @most 10
+  @title 80
+
+  @typedoc "What a step is given: its lessons and its notes, each `title`, `text`, `from`, `note_id`, `version`."
+  @type given :: %{String.t() => [%{String.t() => term()}]}
+
+  @doc """
+  What the step of a `"automation:step:before_run"` call (`MishkaAutomation.Engine.Hooks`) reads:
+  `{:ok, given, line}` with the line of its log, `{:error, sentence}`, or `:none` for a step that asks
+  for nothing. No query for `:none`.
+  """
+  @spec read(map()) :: {:ok, given(), map()} | {:error, String.t()} | :none
+  def read(%{context: %{resume: %{} = resume}})
+      when is_map_key(resume, "answer") or is_map_key(resume, "timeout"),
+      do: :none
+
+  def read(%{step: %{"settings" => %{"notes" => %{"on" => true} = notes}}} = data) do
+    with {:ok, made} <- made(data),
+         lessons = lessons(made.reader),
+         {:ok, found} <- found(notes, data, made, Enum.map(lessons, & &1["note_id"])) do
+      {:ok, %{"lessons" => lessons, "notes" => found}, said(length(found), length(lessons))}
+    else
+      {:refused, _why, sentence} -> {:error, sentence}
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
+  def read(_data), do: :none
+
+  # The person is lent as to the step itself, so what is read here and in the step shares one reader.
+  defp made(%{context: %{run_id: run_id, actor: actor} = context}),
+    do: Actor.lend(run_id, actor, fn -> RunReaders.for_step(context) end)
+
+  # A lesson it has already takes no place of a note.
+  defp found(notes, %{step: step, input: input}, made, lessons) do
+    notes["about"]
+    |> about(step["settings"]["prompt"], input)
+    |> Search.outcome(made.reader,
+      limit: limit(notes["limit"]),
+      passage: Search.whole_piece(),
+      without: lessons,
+      memories: StepMemories.reads(notes["memory_ids"], made.knowledge.reads)
+    )
+    |> case do
+      {:ok, found} -> {:ok, Enum.map(found.hits, &hit/1)}
+      refused -> refused
+    end
+  end
+
+  defp about(about, prompt, input) when about in [nil, ""], do: asked(prompt, input)
+  defp about(about, _prompt, input), do: asked(about, input)
+
+  defp asked(text, input), do: text |> Helpers.written(input) |> String.slice(0, @asked)
+
+  defp limit(limit) when is_integer(limit), do: limit |> max(1) |> min(@most)
+  defp limit(_unset), do: @usual
+
+  defp hit(hit),
+    do: %{
+      "title" => hit.title,
+      "text" => hit.cite.passage,
+      "from" => hit.cite.address || kept_for(hit.scope),
+      "note_id" => hit.note_id,
+      "version" => hit.cite.version
+    }
+
+  # A page has its address; a note is told by who it is for.
+  defp kept_for(:site), do: gettext("a note for the whole site")
+  defp kept_for(:project), do: gettext("a note for its project")
+  defp kept_for(:workflow), do: gettext("a note for this workflow")
+  defp kept_for(_run_or_step), do: gettext("a note of this run")
+
+  # The version is read, not the note, so the text comes with it in one read.
+  defp lessons(%Reader{memory_ids: []}), do: []
+
+  defp lessons(%Reader{} = reader) do
+    KnowledgeNoteVersion
+    |> Ash.Query.filter(
+      number == note.version_number and note.kind == :lesson and note.state == :fresh and
+        note.memory_id in ^reader.memory_ids
+    )
+    |> Ash.Query.filter(
+      note.scope == :site or
+        (note.scope == :workflow and note.workflow_id == ^reader.workflow_id) or
+        (note.scope == :project and note.project_id == ^reader.project_id)
+    )
+    |> Ash.Query.select([:id, :note_id, :number, :text])
+    |> Ash.Query.calculate(:title, :string, expr(note.title))
+    |> Ash.Query.calculate(:from, :string, expr(note.source))
+    |> Ash.Query.calculate(:scope, :atom, expr(note.scope))
+    |> Ash.Query.sort(note_id: :desc)
+    |> Ash.Query.limit(@lessons)
+    |> Ash.read!(actor: reader.actor, tenant: reader.site_id)
+    |> logged(reader)
+    |> Enum.map(&lesson/1)
+  end
+
+  defp lesson(version),
+    do: %{
+      "title" => version.calculations.title,
+      "text" => version.text,
+      "from" => version.calculations.from,
+      "note_id" => version.note_id,
+      "version" => version.number
+    }
+
+  defp logged([], _reader), do: []
+  defp logged(lessons, %Reader{run_id: nil}), do: lessons
+
+  defp logged(lessons, reader) do
+    %Ash.BulkResult{status: :success} =
+      lessons
+      |> Enum.map(
+        &%{
+          run_id: reader.run_id,
+          step_id: reader.step_id,
+          note_id: &1.note_id,
+          version_number: &1.number,
+          title: &1.calculations.title,
+          scope: &1.calculations.scope,
+          by_id: reader.actor.id
+        }
+      )
+      |> Ash.bulk_create(KnowledgeRead, :keep,
+        tenant: reader.site_id,
+        authorize?: false,
+        return_errors?: true
+      )
+
+    lessons
+  end
+
+  defp said(0, 0), do: line(gettext("No note was found."))
+
+  defp said(notes, lessons),
+    do:
+      line(
+        plain(
+          "default",
+          gettext_noop("Read before it asks. Notes: {$notes}. Lessons: {$lessons}."),
+          notes: notes,
+          lessons: lessons
+        )
+      )
+
+  defp line(sentence, level \\ "info"), do: %{level: level, message: sentence}
+
+  @doc """
+  What the step of a `"automation:step:after_run"` call leaves in Knowledge: `{:ok, effect}` the
+  engine writes with the step's settle, `{:said, line}` for its log when nothing is kept, or
+  `:none` for a step that asks for nothing, or did not go well. No query for `:none`.
+  """
+  @spec keep(map()) :: {:ok, map()} | {:said, map()} | :none
+  def keep(%{step: %{"settings" => %{"keep" => %{"on" => true} = keep}} = step} = data) do
+    case StepType.fell_short?(step["type"], data.outcome) do
+      true -> :none
+      false -> data |> text() |> kept(keep, data)
+    end
+  end
+
+  def keep(_data), do: :none
+
+  defp text(%{step: %{"type" => type}, output: output}) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> StepType.note_text(module, output)
+      :error -> nil
+    end
+  end
+
+  defp kept(nil, _keep, _data),
+    do: {:said, line(gettext("Its answer was not kept: it has no text."), "warn")}
+
+  defp kept(_text, _keep, %{context: %{sandbox: true}}),
+    do: {:said, line(gettext("In a real run its answer is kept as a note."))}
+
+  defp kept(text, keep, %{step: step, context: context} = data) do
+    with {:ok, made} <- made(data),
+         {:ok, _note, effect} <-
+           %{"title" => title(step, text), "text" => text, "scope" => scope(keep["scope"])}
+           |> Map.merge(%{"kind" => "article", "tags" => [], "source" => nil})
+           |> KnowledgeSave.asked(nil, made, context) do
+      {:ok, Map.put(effect, :kind, Plugins.key(KnowledgeSave))}
+    else
+      {:error, sentence} ->
+        {:said,
+         line(
+           plain("default", gettext_noop("Its answer was not kept: {$why}"), why: sentence),
+           "warn"
+         )}
+    end
+  end
+
+  defp scope("workflow"), do: "workflow"
+  defp scope(_run), do: "run"
+
+  # The step's own name, then how its answer starts.
+  defp title(step, text) do
+    starts = text |> String.split("\n", trim: true) |> List.first("") |> String.trim()
+
+    [String.slice(step["name"] || step["id"], 0, @title), String.slice(starts, 0, @title)]
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join(": ")
+  end
+end

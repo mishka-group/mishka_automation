@@ -16,8 +16,13 @@ defmodule MishkaAutomation.Hub.Servers do
     * **Who sees its tools.** A site's servers that are not removed or paused; one whose sign-in is
       each person's own (`oauth`) only for a person signed in there (`MishkaAutomation.HubSignIn`).
       A tool's policy is the site's choice in the Library, else the server's first-time rule:
-      `by_risk` lets a tool that says it only reads (`annotations.readOnlyHint`) run alone and asks
-      first for every other, `ask` asks first for all, `off` makes all Never.
+      `by_risk` lets a tool a person confirmed as only reading run alone and asks first for every
+      other, `ask` asks first for all, `off` makes all Never.
+    * **What it says about itself.** A server's `readOnlyHint` is a claim: its tool is a change
+      until a person of the site confirms it, and again once the server changes the tool
+      (`MishkaAutomation.Hub.Servers.ReadClaim`, ADR 0046, each tool's `claim`). A
+      `destructiveHint` makes it a permanent change. No query: the confirmations are in the
+      settings' memory.
     * **The address.** Only https, a host, no sign-in or fragment in it, and never inside the
       network (`AshAi.Mcp.NetworkPolicy`, checked as each connection is made, every address a name
       resolves to), unless the host is in the developer option for local work:
@@ -64,10 +69,14 @@ defmodule MishkaAutomation.Hub.Servers do
 
   alias MishkaAutomation.{Events, HubServer, HubSignIn, Tools}
   alias MishkaAutomation.Hub.{Caller, ServerAuth, ServerKind, Strict, Tool}
-  alias MishkaAutomation.Hub.Servers.Definition
+  alias MishkaAutomation.Hub.Page.ToolInputs
+  alias MishkaAutomation.Hub.Servers.{Definition, ReadClaim}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCore.Runtime.States.RateLimitState
   alias MishkaInstaller.Event.Hook
+
+  require Ash.Query
 
   @call [:mishka_cms, :automation_hub_server, :call]
   @read [:mishka_cms, :automation_hub_server, :read]
@@ -238,7 +247,7 @@ defmodule MishkaAutomation.Hub.Servers do
       |> String.trim("_")
       |> String.slice(0, 100)
 
-    "outside:" <> prefix <> ":" <> if(words == "", do: "tool", else: words)
+    tools_start(prefix) <> if(words == "", do: "tool", else: words)
   end
 
   @doc """
@@ -258,19 +267,26 @@ defmodule MishkaAutomation.Hub.Servers do
         do: tool
   end
 
-  @doc "The hub tools of one server row, built from the tools it last listed."
+  @doc """
+  The hub tools of one server row, built from the tools it last listed. A row read with a select
+  holds its `id`, `site_id`, `kind`, `url`, `name`, `prefix`, `group`, `first_rule` and `tools`.
+  """
   @spec hub_tools(struct()) :: [Tool.t()]
   def hub_tools(server) do
+    confirmed = StandIns.tool_reads(server.site_id)
+
     server.tools
-    |> Enum.flat_map(&hub_tool(server, &1))
+    |> Enum.flat_map(&hub_tool(server, &1, confirmed))
     |> Enum.uniq_by(& &1.name)
   end
 
-  defp hub_tool(server, %{"name" => remote} = definition) when is_binary(remote) do
-    risk = risk(definition)
+  defp hub_tool(server, %{"name" => remote} = definition, confirmed) when is_binary(remote) do
+    name = tool_name(server.prefix, remote)
+    claim = ReadClaim.of(server, definition, confirmed[name])
+    risk = ReadClaim.risk(claim)
 
     case Tool.builder(%{
-           name: tool_name(server.prefix, remote),
+           name: name,
            resource: HubServer,
            action: :call_tool,
            summary: summary(server, definition),
@@ -281,6 +297,7 @@ defmodule MishkaAutomation.Hub.Servers do
            source: source(server),
            server_id: server.id,
            remote: remote,
+           claim: claim,
            input_schema: schema(definition)
          }) do
       {:ok, tool} -> [tool]
@@ -288,7 +305,7 @@ defmodule MishkaAutomation.Hub.Servers do
     end
   end
 
-  defp hub_tool(_server, _definition), do: []
+  defp hub_tool(_server, _definition, _confirmed), do: []
 
   @doc """
   The Library's tools of `site_id`'s outside servers (`MishkaAutomation.Tools`), one source per
@@ -298,6 +315,65 @@ defmodule MishkaAutomation.Hub.Servers do
   def library(site_id), do: site_id |> site_tools() |> Enum.map(&library_tool/1)
 
   @doc """
+  The site a master on All sites means with the outside tool `name`: the one `asked` names when it
+  has a server of the tool's prefix, else the only site with one. `:several` when more have, nil
+  when none has. The site comes loaded. One query, two when `asked` has none.
+  """
+  @spec tool_site(String.t(), String.t() | nil) :: struct() | :several | nil
+  def tool_site(name, asked) do
+    prefix = prefix(name)
+
+    case asked && on_sites(prefix, asked) do
+      [%{site: site} | _rest] -> site
+      _not_there -> only(on_sites(prefix, nil))
+    end
+  end
+
+  defp only([%{site: site}]), do: site
+  defp only([]), do: nil
+  defp only(_several), do: :several
+
+  # Two rows tell one site from several: a site has one live server of a prefix.
+  defp on_sites(prefix, site_id) do
+    HubServer
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(prefix == ^prefix and is_nil(removed_at) and site.active == true)
+    |> Ash.Query.select([:id, :site_id])
+    |> Ash.Query.load(:site)
+    |> Ash.Query.limit(2)
+    |> Ash.read!(authorize?: false, tenant: site_id)
+  end
+
+  @doc "How the name of every tool of the server with `prefix` starts, and no other tool's."
+  @spec tools_start(String.t()) :: String.t()
+  def tools_start(prefix), do: "outside:" <> prefix <> ":"
+
+  @doc """
+  The server prefix in an outside tool's name, or nil for any other name and for a pattern over
+  every server.
+
+      iex> MishkaAutomation.Hub.Servers.prefix("outside:github:list_issues")
+      "github"
+      iex> MishkaAutomation.Hub.Servers.prefix("outside:*")
+      nil
+      iex> MishkaAutomation.Hub.Servers.prefix("blog:blog_post:publish")
+      nil
+  """
+  @spec prefix(String.t()) :: String.t() | nil
+  def prefix("outside:" <> rest) do
+    case String.split(rest, ":", parts: 2) do
+      [prefix, _tool] -> prefix
+      _every_server -> nil
+    end
+  end
+
+  def prefix(_name), do: nil
+
+  @doc "The prefixes of the servers of `site_id` that are not removed. One query."
+  @spec prefixes(String.t()) :: MapSet.t()
+  def prefixes(site_id), do: site_id |> live() |> MapSet.new(& &1.prefix)
+
+  @doc """
   The hub tools of every server of `site_id` that is not removed (`MishkaAutomation.Hub.Tool`),
   whoever asks: what the site offers, as `library/1` lists it. One query; none for All sites.
   """
@@ -305,9 +381,32 @@ defmodule MishkaAutomation.Hub.Servers do
   def site_tools(nil), do: []
   def site_tools(site_id), do: for(server <- live(site_id), tool <- hub_tools(server), do: tool)
 
-  @doc "The Library tool `name` of `site_id`'s outside servers, or nil."
+  @doc """
+  The Library tool `name` of `site_id`'s outside servers, or nil, with its `mark`, what a person
+  who reads it here confirms (`MishkaAutomation.Hub.Servers.ReadClaim.mark/2`), and `down` while
+  its server does not answer. One query.
+  """
   @spec library_tool(String.t() | nil, String.t()) :: Tools.t() | nil
-  def library_tool(site_id, name), do: Enum.find(library(site_id), &(&1.name == name))
+  def library_tool(site_id, name),
+    do: site_id |> live() |> Enum.find_value(&listed_tool(&1, name))
+
+  @doc "The Library tool `name` of the server row `server` with its `mark` and `down`, or nil. No query."
+  @spec listed_tool(struct(), String.t()) :: Tools.t() | nil
+  def listed_tool(server, name) do
+    case Enum.find(hub_tools(server), &(&1.name == name)) do
+      %Tool{remote: remote} = tool ->
+        definition = Enum.find(server.tools, &(&1["name"] == remote))
+        %{library_tool(tool) | mark: ReadClaim.mark(server, definition), down: down(server)}
+
+      nil ->
+        nil
+    end
+  end
+
+  defp down(%{health: :unreachable} = server),
+    do: %{server: server.name, since: server.down_since}
+
+  defp down(_answers), do: nil
 
   defp library_tool(%Tool{} = tool),
     do: %Tools{
@@ -320,14 +419,43 @@ defmodule MishkaAutomation.Hub.Servers do
       risk: tool.risk,
       default: tool.default,
       needs: tool.needs,
-      takes: [],
+      claim: tool.claim,
+      takes: takes(tool),
       gives: nil
     }
+
+  # The same things its Try it draws a field for, the needed ones first.
+  defp takes(tool), do: for(input <- ToolInputs.of(tool), do: Map.take(input, [:name, :needed?]))
 
   defp live(site_id) when is_binary(site_id),
     do: HubServer |> Ash.Query.for_read(:live) |> Ash.read!(authorize?: false, tenant: site_id)
 
   defp live(_site_id), do: []
+
+  @doc """
+  Why `tools/1` leaves out `tool`, one of an outside server of `caller`'s site: `{:paused, name}`,
+  or `{:sign_in, name}` when the server wants the caller's own sign-in and has none; nil for any
+  other tool. Two queries at most.
+  """
+  @spec held_up(Caller.t(), Tool.t()) :: {:paused | :sign_in, String.t()} | nil
+  def held_up(_caller, %Tool{server_id: nil}), do: nil
+
+  def held_up(%Caller{site_id: site_id, user: user}, %Tool{server_id: id}) do
+    case Enum.find(live(site_id), &(&1.id == id)) do
+      %{health: :paused, name: name} -> {:paused, name}
+      %{name: name} = server -> unsigned(per_person?(server.auth), server, user, name)
+      nil -> nil
+    end
+  end
+
+  defp unsigned(false, _server, _user, _name), do: nil
+
+  defp unsigned(true, server, user, name) do
+    case MapSet.member?(signed_in([server], user), server.id) do
+      true -> nil
+      false -> {:sign_in, name}
+    end
+  end
 
   defp signed_in(servers, user) do
     case for(server <- servers, per_person?(server.auth), do: server.id) do
@@ -341,9 +469,6 @@ defmodule MishkaAutomation.Hub.Servers do
         |> MapSet.new(& &1.server_id)
     end
   end
-
-  defp risk(%{"annotations" => %{"readOnlyHint" => true}}), do: :read
-  defp risk(_definition), do: :outside
 
   defp first(:off, _risk), do: :never
   defp first(:by_risk, :read), do: :alone
@@ -407,7 +532,8 @@ defmodule MishkaAutomation.Hub.Servers do
 
   @doc """
   Asks `server` whether it answers: `{:ok, ms}` or `{:error, reason}`. A server that answers
-  only that it wants a sign-in still answers.
+  only that it wants a person's sign-in still answers; one that refuses the hub's own key does not
+  count as answering.
   """
   @spec check(struct()) :: {:ok, non_neg_integer()} | {:error, term()}
   def check(server) do
@@ -434,7 +560,7 @@ defmodule MishkaAutomation.Hub.Servers do
   Calls the server's own tool `remote` with `arguments` as `user`, behind the breaker and the
   limits: `{:ok, answer}` (the outside answer as data, see the moduledoc) or `{:error, reason}`,
   which `sentence/2` says in words. A failure of the server counts toward its breaker; an answer
-  after failures closes it.
+  after failures, also one that refuses the call in the protocol's words, closes it.
   """
   @spec call(struct(), struct(), String.t(), map()) :: {:ok, map()} | {:error, term()}
   def call(server, user, remote, arguments) do
@@ -459,7 +585,7 @@ defmodule MishkaAutomation.Hub.Servers do
           {:ok, shaped(result, server)}
 
         {:error, reason} ->
-          counted(server, reason)
+          counted(server, reason, ms(started))
           {:error, reason}
       end
     end
@@ -516,7 +642,10 @@ defmodule MishkaAutomation.Hub.Servers do
       |> Ash.Changeset.for_update(:note_answer, %{ms: ms}, authorize?: false)
       |> Ash.update()
 
-  defp counted(server, reason) do
+  # An error in the protocol's own words is an answer: the server is there.
+  defp counted(server, {:jsonrpc_error, _code, _message, _data}, ms), do: answered(server, ms)
+
+  defp counted(server, reason, _ms) do
     case failure?(reason) do
       true ->
         server
@@ -530,7 +659,6 @@ defmodule MishkaAutomation.Hub.Servers do
     end
   end
 
-  defp failure?({:jsonrpc_error, _code, _message, _data}), do: false
   defp failure?({:input_required, _result}), do: false
   defp failure?({:authorization_required, _info}), do: false
   defp failure?({:insufficient_scope, _info}), do: false

@@ -44,10 +44,10 @@ aliases of `mix.exs`, in the two tasks and in `ci`: a new DSL is added there.
 
 ## Usage rules of a library
 
-Read `deps/<package>/usage-rules.md` and its `usage-rules/` folder before using the library. This repo
-keeps no generated list of them: it does not depend on `usage_rules` yet. When it is added (dev only,
-newest release, a `usage_rules:` entry in `project/0` as in the host's `mix.exs`), the list goes to
-a page of its own in this folder, `usage-rules.md`, never into `AGENTS.md`, which every session loads: set `file:` to it,
-run `mix usage_rules.sync --yes`, check that its links resolve from there and that no package is
-listed twice, and leave one pointer in `AGENTS.md`. Until then `mix usage_rules.search_docs` runs in
-the CMS host, which has it.
+Before using a library, read its rules: `docs/agents/usage-rules.md` links those of every dependency
+that ships them. After a dependency is added, removed or renamed, run `mix usage_rules.sync --yes` and
+commit what it writes between its markers; never edit those lines by hand. The list stays on that page,
+never in `AGENTS.md`, which every session loads.
+
+Automation's own rules, for the extensions that use it, are `usage-rules.md` at the root: a change to
+`MishkaAutomation.API` changes them too, and `api_test.exs` compiles the code they show.

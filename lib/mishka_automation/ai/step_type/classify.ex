@@ -44,7 +44,11 @@ defmodule MishkaAutomation.AI.StepType.Classify do
     (`MishkaAutomation.AI.StepType.CallFields`), its `labels` and whether the model may answer
     `unsure`.
     """
-    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+    use GuardedStruct,
+      fragments: [
+        MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.PromptFields
+      ]
 
     guardedstruct authorized_fields: true do
       sub_field :labels, list(struct()), structs: true, authorized_fields: true do
@@ -121,6 +125,11 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   @impl MishkaAutomation.StepType
   @doc "The label, why and how sure, and what the call cost."
   def output, do: Output
+
+  @impl MishkaAutomation.StepType
+  @doc "The label it picked, and why."
+  def note_text(output),
+    do: [output["label"], output["why"]] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join("\n")
 
   @impl MishkaAutomation.StepType
   @doc "One outcome per label, then `unsure` when it may answer so, then `refused`."
@@ -298,7 +307,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
     case {checked(object, settings), before, settings.unsure} do
       {{:ok, picked}, _first, _unsure} ->
-        {:done, picked["label"], picked, answers, card(answers, picked)}
+        {:done, picked["label"], picked, answers, answer_card(answers, picked)}
 
       {{:error, sentences}, [], _unsure} ->
         said = Enum.join([gettext("Your answer did not fit, answer again:") | sentences], " ")
@@ -310,7 +319,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
       {{:error, sentences}, _again, true} ->
         picked = %{"label" => "unsure", "why" => Enum.join(sentences, "; "), "confidence" => 0}
-        {:done, "unsure", picked, answers, card(answers, picked)}
+        {:done, "unsure", picked, answers, answer_card(answers, picked)}
 
       {{:error, sentences}, _again, false} ->
         {:error,
@@ -322,7 +331,7 @@ defmodule MishkaAutomation.AI.StepType.Classify do
 
   defp sorted(other, _request, _settings, _kept, _before), do: other
 
-  defp card(answers, picked) do
+  defp answer_card(answers, picked) do
     sure = gettext("{$n}% sure", n: picked["confidence"])
     tone = if picked["confidence"] >= 60, do: "ok", else: "warn"
 

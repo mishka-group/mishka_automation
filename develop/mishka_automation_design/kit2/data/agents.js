@@ -301,7 +301,7 @@
 
     // ---------- providers and model jobs ----------
     D.providers = [
-      { id: 'anthropic', name: 'Anthropic', a: 'A', tone: 'a', on: true, sub: '4 models · the default', conn: 'Anthropic key', spend: 271.40, calls: 14131, refusals: 3, cache: '71%', address: 'api.anthropic.com',
+      { id: 'anthropic', name: 'Anthropic', a: 'A', tone: 'a', on: true, sub: '4 models', conn: 'Anthropic key', spend: 271.40, calls: 14131, refusals: 3, cache: '71%', address: 'api.anthropic.com',
         models: [['claude-fable-5-2', 'Claude Fable 5.2', 'The hardest work', 'Hardest work', 15, 75, 96, true], ['claude-opus-5-5', 'Claude Opus 5.5', 'Strong and careful', 'Default, Judge', 5, 25, 1844, true], ['claude-sonnet-5-5', 'Claude Sonnet 5.5', 'Good writing at a fair price', 'Writing', 3, 15, 2311, true], ['claude-haiku-5-5', 'Claude Haiku 5.5', 'Fast and cheap', 'Fast and cheap', 1, 5, 9880, true]] },
       { id: 'openai', name: 'OpenAI', a: 'O', tone: 'g', on: true, sub: '2 models', conn: 'OpenAI key', spend: 26.70, calls: 212, refusals: 0, cache: '38%', address: 'api.openai.com',
         models: [['openai-large', 'GPT, the large model', 'A second opinion', 'no job, chosen on 2 steps', 2.5, 10, 64, true], ['openai-small', 'GPT, the small model', 'Cheap bulk work', 'no job, chosen on 1 step', 0.25, 1, 148, true]] },

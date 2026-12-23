@@ -32,9 +32,13 @@ defmodule MishkaAutomationWeb.Run.Page do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, ModelProvider, PipeKind, Plugins, Run, StepRun, StepType, Wait}
+  alias MishkaAutomation.Builder.PipeRule
   alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.Engine.Sandbox
+  alias MishkaAutomation.Spend.{Gate, ProviderCap}
+  alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Library
+  alias MishkaAutomationWeb.Run.StepWords
 
   # The runs its "Run another workflow" steps started that the page names, oldest first; the rest
   # are counted (`child_count`).
@@ -49,7 +53,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         is_nil(branch_id) or (is_nil(branch.parent_id) and branch.gate.type == "fan_out")
       )
       |> Ash.Query.sort(inserted_at: :asc)
-      |> Ash.Query.load([:cost, :model_calls, :unpriced_calls])
+      |> Ash.Query.load([:cost, :model_calls, :unpriced_calls, :cut_calls])
 
     waits = Ash.Query.filter(Wait, state == :open)
 
@@ -69,6 +73,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       :card_ends,
       :tool_card_ends,
       :allowed_refused,
+      :cut_at_work,
       :child_count,
       :cost,
       :model_calls,
@@ -90,15 +95,28 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc """
   The run `id` as `actor` may read it, with `loads/0`: `{:error, :not_found}` for a run that is
   gone, or one in a site or a project they cannot see.
+
+  Its row and what is worked out from it (`shown_state`, `ended_on`, the counts) come from one
+  query, so a run that ends meanwhile is never read half before and half after. Its step runs and
+  waits are read right after that one and may be newer: a run that waits may have no open wait left.
   """
   @spec read(String.t(), map()) :: {:ok, Run.t()} | {:error, :not_found}
   def read(id, actor) do
-    with {:ok, %Run{} = run} <- Ash.get(Run, id, action: :read_any, actor: actor),
-         {:ok, %Run{} = loaded} <- Ash.load(run, loads(), actor: actor, tenant: run.site_id) do
-      {:ok, loaded}
+    with {:ok, %Run{site_id: site_id}} <- one_run(id, select: [:site_id], actor: actor),
+         {:ok, %Run{} = run} <- one_run(id, load: loads(), actor: actor, tenant: site_id) do
+      {:ok, run}
     else
       _not_here -> {:error, :not_found}
     end
+  end
+
+  defp one_run(id, opts) do
+    {query, opts} = Keyword.split(opts, [:select, :load])
+
+    Run
+    |> Ash.Query.for_read(:read_any, %{}, opts)
+    |> Ash.Query.build([filter: [id: id]] ++ query)
+    |> Ash.read_one()
   end
 
   ## The steps
@@ -118,7 +136,8 @@ defmodule MishkaAutomationWeb.Run.Page do
   The lane, in the order the run went (`in_order/2`): each step of `steps/1` with its number, its
   kind and the kind's icon (the core `Stepper` draws it in the stop), its state in the run, the
   step run it shows (its newest attempt), its attempts and whether it waits for a person
-  (`asks?`) or for room in a budget (`held?`).
+  (`asks?`) or for room in a budget (`held?`). `not_run` says why a step nothing ran has no log: the
+  condition that sent the run another way, the outcome nothing follows, or the run's end before it.
   """
   @spec lane(Run.t()) :: [map()]
   def lane(run) do
@@ -128,10 +147,11 @@ defmodule MishkaAutomationWeb.Run.Page do
     ordered = in_order(run, &reached_at(&1, attempts, gates))
     ends = ends(run)
 
-    for {step, index} <- Enum.with_index(ordered, 1) do
+    for {step, {position, number}} <- numbered(ordered) do
       tries = Map.get(attempts, step["id"], [])
       last = List.last(tries) || Map.get(gates, step["group"])
-      state = state(run, step, last)
+      at = at(last, step, run)
+      state = state(run, step, at)
       kind = MishkaAutomationWeb.Workflow.Sample.kind(step)
       answer = answer(last)
 
@@ -139,22 +159,42 @@ defmodule MishkaAutomationWeb.Run.Page do
         id: step["id"],
         name: step["name"] || step["id"],
         type: step["type"],
+        notes?: match?(%{"settings" => %{"notes" => %{"on" => true}}}, step),
         group: step["group"],
         kind: kind,
         icon: MishkaAutomationWeb.Design.step_kind(kind).icon,
-        number: index,
+        position: position,
+        number: number,
         state: state,
+        at: at,
         step_run: last,
         attempts: tries,
         pill: answer,
-        asks?: state == :wait and asks?(last, run),
-        held?: state == :wait and held?(last, run),
+        asks?: at == :person,
+        held?: at == :budget,
+        not_run: not_run(state, last, step["id"], unreached, run),
         meta:
           waited(kind, answer, last, tries) ||
             skipped(state, last, step["id"], unreached) ||
-            ended_there(state, step, ends) || meta(state, last, run)
+            ended_there(state, step, ends) || meta(at || state, last)
       }
     end
+  end
+
+  # Each step with its place in the lane and its number among the steps a person made; a join or a
+  # check a pipe compiled to has a place and no number, so the numbers go as far as `steps_total`.
+  defp numbered(steps) do
+    {numbered, _last} =
+      steps
+      |> Enum.with_index()
+      |> Enum.map_reduce(0, fn {step, at}, last ->
+        case Draft.made?(step) do
+          true -> {{step, {at, nil}}, last}
+          false -> {{step, {at, last + 1}}, last + 1}
+        end
+      end)
+
+    numbered
   end
 
   # What a step of a group says of the branches that ended on an outcome nothing follows: its own
@@ -225,13 +265,13 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   # Why a finished run did not take a step: the outcome it ended on had no path to it, a condition
   # it passed was false, or it went another way (a failure path of a step that went well).
-  defp skipped(:skipped, nil, id, %{after_end: after_end, after_condition: after_condition} = why) do
+  defp skipped(:skipped, nil, id, %{after_end: after_end} = why) do
     cond do
       id in after_end ->
         gettext("\"{$outcome}\" led nowhere", outcome: PipeKind.name(why.outcome))
 
-      id in after_condition ->
-        nil
+      turn = turn(id, why) ->
+        if turn.outcome == "true", do: gettext("condition was true")
 
       true ->
         gettext("not on this run's path")
@@ -240,19 +280,88 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp skipped(_state, _step_run, _id, _why), do: nil
 
+  # The record's sentence for a step nothing ran, nil for one that ran or is still to come.
+  defp not_run(:skipped, nil, id, %{after_end: after_end} = why, run) do
+    cond do
+      id in after_end ->
+        gettext(
+          ~s(Skipped. "{$step}" ended with "{$outcome}", and no path follows that. The step did not run and cost nothing.),
+          step: step_name(run, run.current_step_id),
+          outcome: PipeKind.name(why.outcome)
+        )
+
+      turn = turn(id, why) ->
+        turned(turn)
+
+      true ->
+        gettext("Skipped. The run went another way. The step did not run and cost nothing.")
+    end
+  end
+
+  defp not_run(:stopped, nil, _id, _why, _run),
+    do: gettext("The run was stopped before this step ran. It cost nothing.")
+
+  defp not_run(:todo, nil, _id, _why, %{state: state}) when state in [:failed, :cancelled],
+    do: gettext("The run ended before this step. The step did not run and cost nothing.")
+
+  defp not_run(_state, _step_run, _id, _why, _run), do: nil
+
+  defp turned(%{outcome: "true", rule: rule}) do
+    gettext(
+      "Skipped. The condition {$rule} was true, so the run went another way. The step did not run and cost nothing.",
+      rule: rule
+    )
+  end
+
+  defp turned(%{rule: rule}) do
+    gettext(
+      "Skipped. The condition {$rule} was false. The step did not run and cost nothing.",
+      rule: rule
+    )
+  end
+
+  # The last condition the run answered on its way to the step: the one that sent it elsewhere.
+  defp turn(id, %{turns: turns}), do: Enum.find(turns, &(id in &1.after))
+
+  defp step_name(run, id),
+    do: Enum.find_value(steps(run), id, &(&1["id"] == id && &1["name"]))
+
   # What lies after the step the run ended on (`ended_on`), and after each condition that ran.
   defp unreached(%{state: :succeeded} = run) do
     next = Enum.group_by(edges(run), & &1["from"], & &1["to"])
-    conditions = for %{type: "condition", step_id: id} <- step_runs(run), do: id
+    rules = for %{"type" => "condition"} = step <- steps(run), into: %{}, do: {step["id"], step}
+
+    turns =
+      for %{step_id: id, outcome: outcome} <- run |> step_runs() |> Enum.reverse(),
+          step = rules[id],
+          do: %{outcome: outcome, rule: rule(step), after: after_steps([id], next)}
 
     %{
       outcome: run.ended_on,
       after_end: after_steps(run.ended_on && [run.current_step_id], next),
-      after_condition: after_steps(conditions, next)
+      turns: turns
     }
   end
 
   defp unreached(_run), do: nil
+
+  # A condition in the builder's words, `input.topic == "x"`; one written as a script by its name.
+  defp rule(%{"settings" => %{"rules" => [_one | _more] = rules} = settings}) do
+    between = if settings["match"] == "any", do: gettext("or"), else: gettext("and")
+
+    Enum.map_join(rules, " #{between} ", fn rule ->
+      PipeRule.text(%{
+        "value" => rule["path"],
+        "is" => rule["op"],
+        "compared_with" => compared(rule["value"])
+      })
+    end)
+  end
+
+  defp rule(step), do: ~s("#{step["name"] || step["id"]}")
+
+  defp compared(value) when is_binary(value) or is_nil(value), do: value
+  defp compared(value), do: JSON.encode!(value)
 
   @doc """
   The ids of the steps some path of `edges` leads to from the step `from`, each once: what did not
@@ -343,16 +452,56 @@ defmodule MishkaAutomationWeb.Run.Page do
         do: {group, gate}
   end
 
-  defp state(run, _step, %{state: state})
-       when run.state in [:failed, :cancelled] and state in [:running, :waiting],
-       do: :stopped
+  @doc """
+  Where `step` of `run` stands, from its newest step run (`MishkaAutomationWeb.Run.StepWords.at/2`),
+  nil when nothing ran it: a run stopped at a failed step stopped there. The run holds its open
+  waits. The lane here and the one of the workflow's page ask it.
+  """
+  @spec at(map() | nil, map(), map()) :: StepWords.at() | nil
+  def at(nil, _step, _run), do: nil
 
-  defp state(run, _step, %{state: state} = step_run),
-    do: stopped_at(run, step_run) || step_state(state)
+  def at(step_run, step, run) do
+    case stopped_at(run, step_run) do
+      :stopped -> :cancelled
+      nil -> StepWords.at(step_run, facts(step_run, step, run))
+    end
+  end
 
   defp state(%{state: :cancelled, current_step_id: id}, %{"id" => id}, nil), do: :stopped
   defp state(%{state: :succeeded}, _step, nil), do: :skipped
   defp state(_run, _step, nil), do: :todo
+  defp state(_run, _step, at), do: StepWords.state(at)
+
+  # What `StepWords.at/2` asks of the run.
+  defp facts(step_run, step, run) do
+    %{
+      over?: run.state in [:failed, :cancelled],
+      asks?: asks?(step_run, run),
+      held?: held?(step_run, run),
+      try: next_try(step_run, step["retry"], run)
+    }
+  end
+
+  # A failed try is followed by another one while its pause is open (the wait of the step the
+  # engine opens for it, whatever the step's settings say since), and in the moment after it, until
+  # the next one is recorded.
+  defp next_try(%{state: :failed, attempt: attempt} = step_run, retry, run) do
+    most = most_tries(retry)
+
+    cond do
+      waits?(run, step_run, :retry) -> {attempt + 1, max(most, attempt + 1)}
+      attempt < most and goes_on?(run, step_run) -> {attempt + 1, most}
+      true -> nil
+    end
+  end
+
+  defp next_try(_step_run, _retry, _run), do: nil
+
+  defp most_tries(%{"max_attempts" => most}) when is_integer(most), do: most
+  defp most_tries(_retry), do: 1
+
+  defp goes_on?(%{state: state, current_step_id: at}, %{step_id: id}),
+    do: state in [:queued, :running] and at == id
 
   @doc """
   `:stopped` for the step a stopped run stopped at though its record says failed, as when a person
@@ -364,45 +513,25 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   def stopped_at(_run, _step_run), do: nil
 
-  defp step_state(:succeeded), do: :done
-  defp step_state(:kept), do: :kept
-  defp step_state(:running), do: :run
-  defp step_state(:waiting), do: :wait
-  defp step_state(:failed), do: :fail
-  defp step_state(:skipped), do: :skipped
-  defp step_state(:cancelled), do: :stopped
+  @doc """
+  The meta line under a step of the lane that stands `at`, or in the lane's state for a step
+  nothing ran (#57's table of step states).
+  """
+  @spec meta(StepWords.at() | atom(), map() | nil) :: String.t() | nil
+  def meta(at, %{branches_total: total} = gate)
+      when total > 0 and at in [:succeeded, :running, :branches],
+      do: gate_counts(gate)
 
-  @doc "The meta line under a step of the lane (#57's table of step states)."
-  @spec meta(atom(), map() | nil, Run.t()) :: String.t() | nil
-  def meta(:done, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
-  def meta(:done, step_run, _run), do: took(step_run)
-  def meta(:kept, _step_run, _run), do: gettext("not run again")
-  def meta(:run, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
-  def meta(:run, _step_run, _run), do: gettext("working")
-  def meta(:wait, %{branches_total: total} = gate, _run) when total > 0, do: gate_counts(gate)
+  def meta(:succeeded, step_run), do: took(step_run)
+  def meta(at, _step_run), do: StepWords.short(at)
 
-  def meta(:wait, step_run, run) do
-    case asks?(step_run, run) do
-      true -> gettext("a person")
-      false -> waits_for(step_run, run)
-    end
-  end
+  defp held?(step_run, run), do: waits?(run, step_run, :budget)
 
-  def meta(:fail, _step_run, _run), do: gettext("stopped")
-  def meta(:skipped, _step_run, _run), do: gettext("condition was false")
-  def meta(_state, _step_run, _run), do: nil
+  # Whether an open wait of the run holds the step for `purpose`.
+  defp waits?(%{waits: waits}, %{step_id: id}, purpose) when is_list(waits),
+    do: Enum.any?(waits, &(&1.purpose == purpose and &1.step_id == id))
 
-  defp waits_for(step_run, run) do
-    case held?(step_run, run) do
-      true -> gettext("a budget")
-      false -> gettext("its time")
-    end
-  end
-
-  defp held?(%{step_id: id}, %{waits: waits}) when is_list(waits),
-    do: Enum.any?(waits, &(&1.purpose == :budget and &1.step_id == id))
-
-  defp held?(_step_run, _run), do: false
+  defp waits?(_run, _step_run, _purpose), do: false
 
   # A person's step that woke says, under its answer's pill, how long it waited for the answer:
   # from the try that sent the card to the one that woke.
@@ -430,6 +559,18 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   def answer(_step_run), do: nil
 
+  @doc """
+  The words of a step run that ended but did not go well (`answer/1`'s `:warn`: "Ended: no tools"),
+  nil for any other.
+  """
+  @spec fell_short(map() | nil) :: String.t() | nil
+  def fell_short(step_run) do
+    case answer(step_run) do
+      %{tone: :warn, label: label} -> label
+      _went_well -> nil
+    end
+  end
+
   defp answer_of(%{output: %{"timeout" => true}}), do: ended()
   defp answer_of(%{outcome: "timed_out"}), do: ended()
   defp answer_of(%{outcome: "approved"}), do: %{label: gettext("Approved"), tone: :ok}
@@ -440,21 +581,19 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp ended, do: %{label: gettext("Ended, no answer"), tone: :mute}
 
-  defp short_of(%{type: type, outcome: outcome}) when is_binary(outcome) do
-    with {:ok, module} <- Plugins.fetch(:step_types, type),
-         true <- outcome in StepType.failures(Plugins.values(module)) do
-      %{label: gettext("Ended: {$outcome}", outcome: PipeKind.name(outcome)), tone: :warn}
-    else
-      _went_well -> nil
-    end
+  defp short_of(step_run) do
+    outcome = Map.get(step_run, :outcome)
+
+    if StepType.fell_short?(step_run.type, outcome),
+      do: %{label: gettext("Ended: {$outcome}", outcome: PipeKind.name(outcome)), tone: :warn}
   end
 
-  defp short_of(_step_run), do: nil
-
-  # A person's step always waits for its answer; any other step does while its own card is open (an
-  # agent that asks before it uses a tool).
-  defp asks?(%{type: type, step_id: id}, run),
-    do: Library.kind(type) == :human or Enum.any?(cards(run), &(&1.step_id == id))
+  # A person's step that waits always waits for its answer; any other step does while its own card
+  # is open (an agent that asks before it uses a tool, a failed step a person looks at first).
+  defp asks?(%{type: type, step_id: id, state: state}, run),
+    do:
+      (state == :waiting and Library.kind(type) == :human) or
+        Enum.any?(cards(run), &(&1.step_id == id))
 
   @doc "A gate's counts: \"7 of 10 branches\"."
   @spec gate_counts(map()) :: String.t()
@@ -528,10 +667,10 @@ defmodule MishkaAutomationWeb.Run.Page do
   def panel(%{sandbox: true}), do: :sandbox
   def panel(_run), do: :finished
 
-  @doc "The share of the run's steps done, from 0 to 100."
+  @doc "The share of a going run's steps done, from 0 to under 100: the step it is at is not done."
   @spec percent(Run.t()) :: non_neg_integer()
   def percent(%{steps_total: total, steps_done: done}) when total > 0,
-    do: min(round(done / total * 100), 100)
+    do: round(min(done, total - 1) / total * 100)
 
   def percent(_run), do: 0
 
@@ -572,16 +711,18 @@ defmodule MishkaAutomationWeb.Run.Page do
   (`ended_on`), names the step and the outcome, says why (its type's
   `c:MishkaAutomation.StepType.ended_text/2`, or a refusal's own sentence) and how many steps after
   it did not run. Then each group with branches that ended so: which ones, or how many items and the
-  first few. Nil for any other end.
+  first few. Nil for any other end, and for a run that has not finished.
   """
   @spec ended_on(Run.t()) :: String.t() | nil
-  def ended_on(%{ended_on: outcome, current_step_id: id} = run) when is_binary(outcome) do
+  def ended_on(%{state: :succeeded, ended_on: outcome, current_step_id: id} = run)
+      when is_binary(outcome) do
     last = run |> own_step_runs() |> Enum.reverse() |> Enum.find(&(&1.step_id == id))
 
     said([named_end(run, outcome), why_ended(last, outcome), not_run(run) | groups_ended(run)])
   end
 
-  def ended_on(run), do: said([warned(run) | groups_ended(run)])
+  def ended_on(%{state: :succeeded} = run), do: said([warned(run) | groups_ended(run)])
+  def ended_on(_run), do: nil
 
   defp said(sentences) do
     case Enum.reject(sentences, &is_nil/1) do
@@ -804,49 +945,82 @@ defmodule MishkaAutomationWeb.Run.Page do
   def timer(_run), do: nil
 
   @doc """
-  What holds a run that waits for room (`shown_state` `:budget`), as `person` may read it: its
-  `title`, `goes_on` (when the run goes on) and its `path`. nil for any other run, and for someone
-  who may not read budgets or providers: the panel then says it in general words. One query for a
-  budget, two for a provider's cap, none for any other run.
+  What holds a run that waits for room (`shown_state` `:budget`), or what a failed run was stopped
+  by before its model was called (`MishkaAutomation.Spend.Gate.refusal?/1`), as `person` may read
+  it: its `title`, `goes_on` (when the run goes on) and its `path`, where it is set. nil for any
+  other run, and for someone who may not read budgets or providers: the panel then says it in
+  general words. One query for a budget, two for a provider's cap, none for any other run.
   """
   @spec held_by(Run.t(), map()) ::
           %{title: String.t(), goes_on: String.t(), path: String.t()} | nil
-  def held_by(%{shown_state: :budget, waits: waits, site_id: site_id}, person)
-      when is_list(waits) do
+  def held_by(%{shown_state: :budget, waits: waits} = run, person) when is_list(waits) do
     id = Enum.find_value(waits, &(&1.purpose == :budget && &1.held_by_id))
-    opts = [actor: person, tenant: site_id, error?: false]
+    opts = reads(run, person)
 
     one(Budget, id, opts) || one(ModelProvider, id, opts)
   end
 
-  def held_by(_run, _person), do: nil
-
-  defp one(resource, id, opts) do
-    case Ash.get(resource, id, opts) do
-      {:ok, %Budget{} = budget} ->
-        %{
-          title: gettext("Held by {$budget}", budget: MishkaAutomation.Spend.Gate.named(budget)),
-          goes_on: goes_on(budget.period),
-          path: MishkaAutomationWeb.Routes.trust_path(budget: budget.id)
-        }
-
-      {:ok, %ModelProvider{} = provider} ->
-        %{
-          title:
-            gettext("Held by {$budget}",
-              budget: MishkaAutomation.Spend.ProviderCap.named(provider)
-            ),
-          goes_on:
-            gettext(
-              "The run keeps its place. It goes on when the cap is raised or the month ends."
-            ),
-          path: MishkaAutomationWeb.Routes.provider_path(provider.slug, "limits")
-        }
-
-      _none ->
-        nil
+  def held_by(%{shown_state: :fail, error: error, step_runs: step_runs} = run, person)
+      when is_binary(error) and is_list(step_runs) do
+    case Enum.find(step_runs, &(Gate.refusal?(&1.error) and String.contains?(error, &1.error))) do
+      %{error: refusal} -> stopped_by(run, refusal, reads(run, person))
+      nil -> nil
     end
   end
+
+  def held_by(_run, _person), do: nil
+
+  defp reads(%{site_id: site_id}, person), do: [actor: person, tenant: site_id]
+
+  # The refusal names what refused the call: of the budgets a run counts against, one has that name.
+  defp stopped_by(run, refusal, opts) do
+    over = Enum.reject([run.workflow_id, run.workflow.project_id, run.started_by_id], &is_nil/1)
+    budgets = Ash.Query.filter(Budget, scope == :site or scope_id in ^over)
+
+    named_in(refusal, budgets, &Gate.named/1, opts) ||
+      named_in(refusal, ModelProvider, &ProviderCap.named/1, opts)
+  end
+
+  defp named_in(refusal, query, named, opts) do
+    with {:ok, rows} <- Ash.read(query, opts),
+         %{} = row <- Enum.find(rows, &String.contains?(refusal, " " <> named.(&1))) do
+      row |> holder() |> on_field(row, refusal)
+    else
+      _none -> nil
+    end
+  end
+
+  # The link opens the budget on the field the refusal says to raise.
+  defp on_field(held, %Budget{id: id}, refusal) do
+    case Gate.names_field(refusal) do
+      nil -> held
+      field -> %{held | path: MishkaAutomationWeb.Routes.trust_path(budget: id, field: field)}
+    end
+  end
+
+  defp on_field(held, _provider, _refusal), do: held
+
+  defp one(resource, id, opts) do
+    case Ash.get(resource, id, [error?: false] ++ opts) do
+      {:ok, %{} = found} -> holder(found)
+      _none -> nil
+    end
+  end
+
+  defp holder(%Budget{} = budget),
+    do: %{
+      title: gettext("Held by {$budget}", budget: Gate.named(budget)),
+      goes_on: goes_on(budget.period),
+      path: MishkaAutomationWeb.Routes.trust_path(budget: budget.id)
+    }
+
+  defp holder(%ModelProvider{} = provider),
+    do: %{
+      title: gettext("Held by {$budget}", budget: ProviderCap.named(provider)),
+      goes_on:
+        gettext("The run keeps its place. It goes on when the cap is raised or the month ends."),
+      path: MishkaAutomationWeb.Routes.provider_path(provider.slug, "limits")
+    }
 
   defp goes_on(:day),
     do: gettext("The run keeps its place. It goes on when the budget is raised or the day ends.")
@@ -873,7 +1047,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc "How many steps of the lane ran before `step`: the ones a run started again from it keeps."
   @spec done_before([map()], map()) :: non_neg_integer()
   def done_before(lane, step),
-    do: Enum.count(lane, &(&1.number < step.number and &1.state in [:done, :kept]))
+    do: Enum.count(lane, &(&1.position < step.position and &1.state in [:done, :kept]))
 
   @doc ~s(How long ago `at` was, in a few words: "just now", "5 min ago", "2 h ago".)
   @spec ago(DateTime.t() | nil) :: String.t()

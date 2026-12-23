@@ -6,17 +6,18 @@ defmodule MishkaAutomation.AI.PinnedCallTest do
   @moduledoc """
   A call to a model provider connects to the address that was checked (#291,
   `MishkaAutomation.AI.Auth.options/2`): the model call as text, as an object and as a stream, the
-  check of a typed key, and Knowledge's embeds and reranks, over real TCP and TLS to servers on
+  check of a typed key, and Knowledge's embeds, reranks and recordings, over real TCP and TLS to servers on
   this machine. Names are answered by a resolver of the test and end in `.example`, which no DNS
   knows, so a library that looked the name up again would reach nothing.
   """
   # The resolver, the private hosts and the ways out are the node's config.
   use MishkaAutomation.Test.Case, async: false
 
-  import MishkaAutomation.Test.Knowledge, only: [on_provider!: 2]
+  import MishkaAutomation.Test.Knowledge, only: [on_provider!: 2, recording: 1, voice_model!: 2]
 
   alias MishkaAutomation.AI.{Auth, Call, OnProvider}
   alias MishkaAutomation.AI.Hooks.KeyCheck
+  alias MishkaAutomation.AI.Parser.Recording
   alias MishkaAutomation.Knowledge.Embedder
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Test.Helpers.Http
@@ -176,7 +177,7 @@ defmodule MishkaAutomation.AI.PinnedCallTest do
     assert resolved() == ["models.example"]
   end
 
-  test "Knowledge's embeds and reranks go there too", ctx do
+  test "Knowledge's embeds, reranks and recordings go there too", ctx do
     test = self()
     env!(Embedder.ReqLlm, [])
 
@@ -185,7 +186,7 @@ defmodule MishkaAutomation.AI.PinnedCallTest do
         send(test, {:asked, request.path, request.headers["host"]})
 
         {200, @json,
-         ~s({"data":[{"index":0,"embedding":[0.1,0.2]}],"usage":{"prompt_tokens":2,"total_tokens":2},"results":[{"index":0,"relevance_score":0.9}]})}
+         ~s({"data":[{"index":0,"embedding":[0.1,0.2]}],"usage":{"prompt_tokens":2,"total_tokens":2},"results":[{"index":0,"relevance_score":0.9}],"text":"Hello."})}
       end)
 
     host = "models.example:#{port}"
@@ -220,6 +221,15 @@ defmodule MishkaAutomation.AI.PinnedCallTest do
              end)
 
     assert_received {:asked, _path, ^host}
+    assert resolved() == ["models.example"]
+
+    voice_model!(ctx.site, provider)
+    on_exit(fn -> voice_model!(ctx.site, nil) end)
+
+    assert {:ok, %{blocks: [%{text: "Hello."}]}} =
+             Recording.parse(recording(1), %{site_id: ctx.site.id, media_type: "audio/wav"})
+
+    assert_received {:asked, "/v1/audio/transcriptions", ^host}
     assert resolved() == ["models.example"]
   end
 

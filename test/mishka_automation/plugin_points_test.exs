@@ -45,6 +45,23 @@ defmodule MishkaAutomation.Test.Hooks.ProbeShareHeard do
   end
 end
 
+defmodule MishkaAutomation.Test.Hooks.ProbeAnswered do
+  @moduledoc false
+  def call(data) do
+    case Process.whereis(:plugin_points_answered) do
+      nil -> :ok
+      test -> send(test, {:answered, data})
+    end
+
+    {:reply, %{data | said: "The probe heard it."}}
+  end
+end
+
+defmodule MishkaAutomation.Test.Hooks.ProbeAnsweredRaises do
+  @moduledoc false
+  def call(_data), do: raise("the probe broke")
+end
+
 defmodule MishkaAutomation.PluginPointsTest do
   @moduledoc """
   Every plugin point of Automation, each event `MishkaAutomation.Events` names, has a probe: a
@@ -254,6 +271,7 @@ defmodule MishkaAutomation.PluginPointsTest do
     :risk_classes,
     :trigger_types,
     :trigger_events,
+    :decision_answered,
     :knowledge_share_asked,
     :knowledge_share_decided
   ]
@@ -461,5 +479,65 @@ defmodule MishkaAutomation.PluginPointsTest do
 
     assert_received {:share, :taken_back, %{note_id: ^note_id, site_id: site_id}}
     assert site_id == site.id
+  end
+
+  describe "automation:decision:answered" do
+    defp answered_card do
+      steps = [
+        %{
+          "id" => "ask",
+          "group" => "main",
+          "type" => "approval",
+          "name" => "Ask",
+          "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+        }
+      ]
+
+      %{admin: admin, site: site, project: project} = live_workflow()
+
+      draft =
+        %{"type" => "manual"}
+        |> MishkaAutomation.Test.Factory.trigger_draft()
+        |> Map.merge(%{"groups" => [%{"key" => "main", "name" => "Main"}], "steps" => steps})
+
+      workflow =
+        published_workflow!(project_id: project.id, draft: draft, actor: admin, tenant: site.id)
+
+      run = start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
+      drain()
+      {:ok, [card]} = MishkaAutomation.deck_waiting(actor: admin, tenant: site.id)
+
+      {:ok, answered} =
+        MishkaAutomation.answer_wait(
+          card,
+          %{"answer" => "rejected", "note" => "Too early.", "reason_kind" => "not_now"},
+          actor: admin,
+          tenant: site.id
+        )
+
+      %{answered: answered, admin: admin, run: run, site: site}
+    end
+
+    test "is told once an answer is kept, and what a plugin says ends the card's line" do
+      Process.register(self(), :plugin_points_answered)
+      :ok = plug_in(Events.decision_answered(), MishkaAutomation.Test.Hooks.ProbeAnswered)
+
+      %{answered: answered, admin: admin, run: run, site: site} = answered_card()
+
+      assert_received {:answered, told}
+      assert {told.run_id, told.site_id, told.actor.id} == {run.id, site.id, admin.id}
+      assert %{answer: %{"note" => "Too early."}, card: %{answer_kind: :rejected}} = told
+      refute_received {:answered, _again}
+      assert answered.then_text == "Stopped. The probe heard it"
+    end
+
+    test "a plugin that raises leaves the answer as it was" do
+      :ok = plug_in(Events.decision_answered(), MishkaAutomation.Test.Hooks.ProbeAnsweredRaises)
+
+      {%{answered: answered}, log} = ExUnit.CaptureLog.with_log(fn -> answered_card() end)
+
+      assert answered.then_text == "Stopped. The reason was kept"
+      assert log =~ "the probe broke"
+    end
   end
 end

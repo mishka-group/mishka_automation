@@ -5,7 +5,10 @@
 defmodule MishkaAutomation.Knowledge.Source.File do
   @moduledoc """
   The capturing source `file`: a file of the site's media library (`MishkaCmsCore.Runtime.Media`),
-  up to 20 MB: a PDF, a text, Markdown, CSV or a web page. Its input is `%{media_id: id}`.
+  up to 20 MB: a PDF, a text, Markdown, CSV, a web page or a recording. Its input is
+  `%{media_id: id}`. A recording (`recordings/0`; an mp4 or a webm is read for its sound) is written
+  out by the site's model for voice notes (`MishkaAutomation.Knowledge.VoiceModel`), so only a
+  capture a person starts takes one.
 
   The file's row is read as the person (the media library's own `:read` and policies, on the
   site), so a file they may not see is "not in the media library of this site"; its bytes come
@@ -17,7 +20,8 @@ defmodule MishkaAutomation.Knowledge.Source.File do
   use MishkaAutomation.Knowledge.Source,
     key: "file",
     label: "File",
-    summary: "Keeps a file of the media library: a PDF, a text, Markdown or a spreadsheet.",
+    summary:
+      "Keeps a file of the media library: a PDF, a text, Markdown, a spreadsheet or a recording.",
     mode: :capture,
     kind: :file
 
@@ -37,6 +41,14 @@ defmodule MishkaAutomation.Knowledge.Source.File do
     "html" => "text/html",
     "htm" => "text/html"
   }
+  @recordings %{
+    "mp3" => "audio/mpeg",
+    "m4a" => "audio/mp4",
+    "mp4" => "audio/mp4",
+    "wav" => "audio/wav",
+    "webm" => "audio/webm",
+    "ogg" => "audio/ogg"
+  }
 
   @doc "The most a file may be: 20 MB."
   @spec max_bytes() :: pos_integer()
@@ -44,7 +56,11 @@ defmodule MishkaAutomation.Knowledge.Source.File do
 
   @doc "The formats (a media row's `format`) a file may have to be read."
   @spec formats() :: [String.t()]
-  def formats, do: Map.keys(@types)
+  def formats, do: Map.keys(@types) ++ recordings()
+
+  @doc "The formats of `formats/0` that are recordings."
+  @spec recordings() :: [String.t()]
+  def recordings, do: Map.keys(@recordings)
 
   @impl true
   def check(%{media_id: id}) when is_binary(id) do
@@ -85,9 +101,13 @@ defmodule MishkaAutomation.Knowledge.Source.File do
   defp missing, do: {:error, gettext("This file is not in the media library of this site.")}
 
   defp type(%{format: format}) do
-    case Map.fetch(@types, String.downcase(to_string(format))) do
-      {:ok, type} -> {:ok, type}
-      :error -> {:error, gettext("A file can be a PDF, a text, Markdown, CSV or a web page.")}
+    case @types |> Map.merge(@recordings) |> Map.fetch(String.downcase(to_string(format))) do
+      {:ok, type} ->
+        {:ok, type}
+
+      :error ->
+        {:error,
+         gettext("A file can be a PDF, a text, Markdown, CSV, a web page or a recording.")}
     end
   end
 

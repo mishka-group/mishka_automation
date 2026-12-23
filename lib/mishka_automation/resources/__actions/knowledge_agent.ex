@@ -17,12 +17,16 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
   What a search embeds for an agent's step of a workflow is that run's: the call's origin
   (`MishkaAutomation.Engine.Origin`) names the run and its workflow on the usage row, so the
   workflow's and its project's budgets count it.
+
+  A search that is refused (a plugin's sentence, a plugin that failed, no site named) is an error on
+  `query` whose message is the sentence, so the agent reads it.
   """
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Knowledge
   alias MishkaAutomation.Knowledge.Reader
@@ -38,8 +42,12 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
              site_id: context.tenant,
              caller: caller(input.context),
              call: call(input.context)
-           ) do
-      opts[:step] |> asked(args.query, reader, search) |> shown()
+           ),
+         {:ok, _answer} = answered <-
+           opts[:step] |> asked(args.query, reader, search) |> shown() do
+      answered
+    else
+      {:error, sentence} -> {:error, InvalidArgument.exception(field: :query, message: sentence)}
     end
   end
 

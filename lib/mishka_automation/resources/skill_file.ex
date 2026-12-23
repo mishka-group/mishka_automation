@@ -13,7 +13,8 @@ defmodule MishkaAutomation.SkillFile do
 
   Written only by its version's `:write`; read by whoever reads its skill. `:live` is the
   system's read of the live files of the skills an AI step names, with their skill's name, title
-  and version number, in one query (`MishkaAutomation.Skills.live/2`).
+  and version number and whether the skill is off, and with those of the version that was live
+  `at` a run's start, in one query (`MishkaAutomation.Skills.live/3`).
   """
 
   use Ash.Resource,
@@ -56,12 +57,20 @@ defmodule MishkaAutomation.SkillFile do
       argument :site_id, :uuid, allow_nil?: false
       argument :slugs, {:array, :string}, allow_nil?: false
 
+      argument :at, :utc_datetime_usec,
+        description: "When the run that asks started: the version live then is read too."
+
       filter expr(
-               (site_id == ^arg(:site_id) or is_nil(site_id)) and version.state == :live and
-                 version.skill.slug in ^arg(:slugs)
+               (site_id == ^arg(:site_id) or is_nil(site_id)) and
+                 version.skill.slug in ^arg(:slugs) and
+                 (version.state == :live or
+                    (version.live_at <= ^arg(:at) and version.replaced_at > ^arg(:at)))
              )
 
-      prepare build(load: [:slug, :title, :skill_id, :version_number], sort: [path: :asc])
+      prepare build(
+                load: [:slug, :title, :skill_id, :version_number, :version_state, :off?],
+                sort: [path: :asc]
+              )
     end
 
     create :write do
@@ -172,6 +181,15 @@ defmodule MishkaAutomation.SkillFile do
 
     calculate :version_number, :integer, expr(version.number) do
       public? true
+    end
+
+    calculate :version_state, :atom, expr(version.state) do
+      public? true
+    end
+
+    calculate :off?, :boolean, expr(not is_nil(version.skill.off_at)) do
+      public? true
+      description "Whether its skill is turned off."
     end
   end
 

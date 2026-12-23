@@ -69,6 +69,16 @@ defmodule MishkaAutomation.HubClientTest do
       |> Ash.Query.filter(client_id == ^client_id)
       |> Ash.read!(authorize?: false)
 
+  test "a key another tab revoked since it was read keeps why", ctx do
+    client = issue!(ctx.maker, ctx.site)
+    assert {:ok, _revoked} = update(client, :revoke, %{why: "First"}, ctx.manager)
+
+    assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} =
+             update(client, :revoke, %{why: "Again"}, ctx.manager)
+
+    assert [%{revoked_why: "First"}] = read(ctx.manager, ctx.site)
+  end
+
   describe "a new key" do
     test "comes back once in clear; its own row keeps a hash, the client its first 12 letters",
          ctx do

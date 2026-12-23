@@ -120,10 +120,12 @@ defmodule MishkaAutomation.Test.UrlToDraft do
   def facts!(ctx, facts \\ @facts),
     do: AI.expect_call(ctx.stand_in, {:text, JSON.encode!(facts), usage: %{in: 100, out: 50}})
 
-  @doc "The model's next answer: the draft."
-  @spec writes!(map(), String.t()) :: :ok
-  def writes!(ctx, text \\ @draft),
-    do: AI.expect_call(ctx.stand_in, {:text, text, usage: %{in: 100, out: 50}})
+  @doc "The model's next answer: the draft, its text and its title."
+  @spec writes!(map(), String.t(), String.t()) :: :ok
+  def writes!(ctx, text \\ @draft, title \\ @facts["title"]) do
+    draft = JSON.encode!(%{"title" => title, "text" => text})
+    AI.expect_call(ctx.stand_in, {:text, draft, usage: %{in: 100, out: 50}})
+  end
 
   @doc "The run's open wait."
   @spec card!(map(), struct()) :: struct() | nil

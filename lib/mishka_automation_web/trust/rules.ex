@@ -49,8 +49,6 @@ defmodule MishkaAutomationWeb.Trust.Rules do
     "permanent" => {:permanent_calls, :permanent_asked, :permanent_refused}
   }
 
-  @tool_kinds %{read: "read", change: "undo", outside: "permanent", permanent: "permanent"}
-
   @doc """
   Each kind of step as How levels work draws it: `key`, `name`, `eg`, `icon`, `tone`, `cells`
   (levels 1 to 4), `doc` and `steps` (the keys of its step types and tools). Reads nothing.
@@ -216,11 +214,20 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
   defp month_text(0, _asked, _refused), do: gettext("No calls this month yet")
 
-  defp month_text(calls, 0, _refused),
+  defp month_text(calls, 0, 0),
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 call this month, none asked a person}}\n* {{{$n} calls this month, none asked a person}}",
         n: number(calls),
+        count: calls
+      )
+
+  defp month_text(calls, 0, refused),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call this month, none asked a person, {$refused} refused}}\n* {{{$n} calls this month, none asked a person, {$refused} refused}}",
+        n: number(calls),
+        refused: number(refused),
         count: calls
       )
 
@@ -257,9 +264,8 @@ defmodule MishkaAutomationWeb.Trust.Rules do
     tools =
       for tool <- Tools.all(),
           is_nil(tool.risk_class),
-          kind = Map.get(@tool_kinds, tool.risk),
-          kind != nil,
-          do: {kind, tool.name}
+          tool.risk in [:read, :change, :outside, :permanent],
+          do: {tool |> Gate.of_tool() |> Gate.kind(), tool.name}
 
     Enum.group_by(types ++ tools, &elem(&1, 0), &elem(&1, 1))
   end

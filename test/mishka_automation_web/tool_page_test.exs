@@ -284,6 +284,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       actor: ctx.admin,
       tenant: ctx.site.id
     )
+    |> at_level!(4)
   end
 
   defp run!(ctx, workflow) do
@@ -591,6 +592,14 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     assert [_one] = lines(view)
     assert tile(view, "calls") =~ "1"
+    fresh = "[data-testid=tool-call-line][data-fresh=true].mk-new"
+    assert has_element?(view, fresh)
+
+    # What was there when the page was opened is no new call.
+    {:ok, again, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+    render_async(again)
+    assert [_one] = lines(again)
+    refute has_element?(again, fresh)
   end
 
   test "a tool that may never be called counts each call refused", ctx do
@@ -745,6 +754,18 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read) <> "?tab=policy")
     assert has_element?(view, "[data-testid=tool-safe-read-only]", "A read-only key may call it")
     refute has_element?(view, "[data-testid=tool-safe-ask]")
+    safe = view |> element("[data-testid=tool-safe]") |> render() |> unmarked()
+    assert safe =~ "The caller needs:"
+    refute safe =~ "admin:dashboard"
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@read), :never)
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read) <> "?tab=policy")
+    assert has_element?(view, "[data-testid=tool-safe-read-only]", "No key may call it")
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@read), nil)
+    {:ok, _set} = StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of(@read), false)
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read) <> "?tab=policy")
+    assert has_element?(view, "[data-testid=tool-safe-read-only]", "No key may call it")
   end
 
   describe "Try it of a tool that changes things" do
@@ -764,7 +785,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       view |> element("[data-testid=tool-try]") |> render_click()
       assert has_element?(view, "#tool-try-window")
 
-      try_it(view, ~s({"input": {"name": "From Try it"}}), "change")
+      try_it(view, %{name: "From Try it"}, "change")
       assert has_element?(view, "[data-testid=tool-try-result][data-tone=ok]")
       assert [%{tool: @create, outcome: :ok}] = hub_calls(ctx)
 
@@ -775,7 +796,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       assert has_element?(calls, "[data-testid=tool-call]")
       refute has_element?(calls, "[data-testid=tool-call-run]")
 
-      try_it(view, ~s({"input": {"name": "Read only"}}), "read_only")
+      try_it(view, %{name: "Read only"}, "read_only")
 
       assert has_element?(
                view,
@@ -784,24 +805,20 @@ defmodule MishkaAutomationWeb.ToolPageTest do
              )
 
       {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :ask)
-      try_it(view, ~s({"input": {"name": "Asked"}}), "change")
+      try_it(view, %{name: "Asked"}, "change")
       assert has_element?(view, "[data-testid=tool-try-result][data-tone=asked]")
       assert :asked in Enum.map(hub_calls(ctx), & &1.outcome)
     end
 
-    test "arguments that are not a JSON object are refused under the field, and nothing is called",
-         ctx do
+    test "a needed field left empty is refused under it, and nothing is called", ctx do
       {:ok, view, _html} = live(ctx.boss_conn, Routes.tool_path(@create))
       view |> element("[data-testid=tool-try]") |> render_click()
+      assert has_element?(view, "#tool-try-args-form input[name='form[args][name]']")
 
-      try_it(view, "[1, 2", "change")
+      try_it(view, %{name: ""}, "change")
 
-      assert has_element?(
-               view,
-               "[data-testid=tool-try-args-error]",
-               words("Write the arguments as one JSON object")
-             )
-
+      assert render(view) =~ "name is required."
+      refute has_element?(view, "[data-testid=tool-try-result]")
       assert hub_calls(ctx) == []
     end
 
@@ -812,7 +829,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       view |> element("[data-testid=tool-try]") |> render_click()
       assert has_element?(view, "[data-testid=tool-try-dry-run]")
 
-      try_it(view, ~s({"input": {"name": "Only a dry run"}}), "change", "dry")
+      try_it(view, %{name: "Only a dry run"}, "change", "dry")
 
       assert has_element?(
                view,
@@ -820,15 +837,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
                words("Only a dry run")
              )
 
-      try_it(view, ~s({"input": {"name": ""}}), "change", "dry")
-
-      assert has_element?(
-               view,
-               "[data-testid=tool-try-result][data-tone=refused]",
-               words("Name is required")
-             )
-
-      try_it(view, ~s({"input": {"name": "Read only"}}), "read_only", "dry")
+      try_it(view, %{name: "Read only"}, "read_only", "dry")
 
       assert has_element?(
                view,
@@ -848,17 +857,19 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     test "a reader without the tool's permission is refused by the door", ctx do
       {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
       view |> element("[data-testid=tool-try]") |> render_click()
-      try_it(view, ~s({"input": {"name": "Nope"}}), "change")
+      try_it(view, %{name: "Nope"}, "change")
 
       assert has_element?(view, "[data-testid=tool-try-result][data-tone=refused]")
       assert Enum.all?(hub_calls(ctx), &(&1.outcome == :refused))
     end
   end
 
-  defp try_it(view, args, as, run \\ "call") do
+  defp try_it(view, args, key, run \\ "call") do
     view
-    |> form("#tool-try-form", try: %{args: args, as: as})
-    |> render_submit(%{try: %{run: run}})
+    |> form("#tool-try-args-form", form: %{args: args, key: key})
+    |> render_submit(%{form: %{run: run}})
+
+    render(view)
   end
 
   defp hub_calls(ctx) do

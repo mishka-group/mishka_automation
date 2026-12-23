@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
     ~H"""
     <div id={@static.id} data-testid="person-mcp-table">
       <div class={[
-        "grid gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold whitespace-nowrap uppercase tracking-[0.08em] text-[#8a877f] max-[640px]:hidden",
+        "grid gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold whitespace-nowrap uppercase tracking-[0.08em] text-[#8a877f] max-[1180px]:hidden",
         @grid
       ]}>
         <span>{gettext("MCP")}</span>
@@ -138,7 +138,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
     <div
       id={@id}
       class={[
-        "grid items-center gap-3 border-b border-[#f4f3ef] px-5 py-3 max-[640px]:grid-cols-2 max-[640px]:gap-y-1.5",
+        "grid items-center gap-3 border-b border-[#f4f3ef] px-5 py-3 max-[1180px]:grid-cols-4 max-[1180px]:gap-y-1.5 max-[640px]:grid-cols-2",
         @grid,
         @new? && "mk-in"
       ]}
@@ -147,7 +147,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
       data-how={@on.how}
       data-waits={to_string(not is_nil(@waits))}
     >
-      <.link navigate={@page} class="min-w-0 no-underline max-[640px]:col-span-2">
+      <.link navigate={@page} class="min-w-0 no-underline max-[1180px]:col-span-2">
         <span
           class="block truncate text-[13px] font-bold text-[#17161a]"
           title={@record.name}
@@ -171,7 +171,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
         </span>
         <Components.site_label :if={@site} name={@site} testid="person-mcp-site" />
       </.link>
-      <span class="min-w-0 max-[640px]:col-span-2">
+      <span class="min-w-0 max-[1180px]:col-span-2">
         <span
           class={[
             "inline-flex rounded-[7px] px-2 py-0.5 text-[11px] font-bold whitespace-nowrap",
@@ -190,28 +190,28 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
         </span>
       </span>
       <span
-        class="text-right text-[13px] font-semibold text-[#17161a] max-[640px]:text-left"
+        class="text-right text-[13px] font-semibold text-[#17161a] max-[1180px]:text-left"
         data-testid="person-mcp-keys"
       >
-        <span class="hidden text-[11px] font-medium text-[#6f6d68] max-[640px]:inline">
+        <span class="hidden text-[11px] font-medium text-[#6f6d68] max-[1180px]:inline">
           {gettext("Keys")}
         </span>
         {@on.keys}
       </span>
       <span
-        class="text-right text-[13px] font-semibold text-[#17161a] max-[640px]:text-left"
+        class="text-right text-[13px] font-semibold text-[#17161a] max-[1180px]:text-left"
         data-testid="person-mcp-agents"
       >
-        <span class="hidden text-[11px] font-medium text-[#6f6d68] max-[640px]:inline">
+        <span class="hidden text-[11px] font-medium text-[#6f6d68] max-[1180px]:inline">
           {gettext("Agents")}
         </span>
         {@on.agents}
       </span>
       <span
-        class="text-right text-[13px] font-semibold text-[#17161a] max-[640px]:text-left"
+        class="text-right text-[13px] font-semibold text-[#17161a] max-[1180px]:text-left"
         data-testid="person-mcp-calls"
       >
-        <span class="hidden text-[11px] font-medium text-[#6f6d68] max-[640px]:inline">
+        <span class="hidden text-[11px] font-medium text-[#6f6d68] max-[1180px]:inline">
           {gettext("Calls today")}
         </span>
         {@on.calls}
@@ -220,7 +220,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
         {(@on.last_used_at && ConnectionCells.last_used_text(@on.last_used_at)) ||
           gettext("never")}
       </span>
-      <span class="flex justify-end gap-1.5 max-[640px]:col-span-2 max-[640px]:justify-start">
+      <span class="flex justify-end gap-1.5 max-[1180px]:col-span-full max-[1180px]:justify-start">
         <PersonAccess.row_actions mcp={@record} on={@on} state={@state} />
       </span>
     </div>

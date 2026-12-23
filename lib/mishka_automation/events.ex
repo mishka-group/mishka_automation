@@ -55,9 +55,10 @@ defmodule MishkaAutomation.Events do
   | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
+  | `decision_answered/0` | `"automation:decision:answered"` | `MishkaAutomation.Decisions.Answered`: a person answered a card; react, and say on it what you did, never change the answer |
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
   | `ask/0` | `"automation:ask"` | `MishkaAutomation.Ask`: the module that answers `MishkaAutomation.ask/1` |
-  | `ai_before_call/0` | `"automation:ai:before_call"` | the model call, Knowledge's embeds and reranks too: a plugin stops or changes a call before it is sent |
+  | `ai_before_call/0` | `"automation:ai:before_call"` | the model call, Knowledge's embeds, reranks and recordings too: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period |
@@ -103,8 +104,8 @@ defmodule MishkaAutomation.Events do
   | `knowledge_rerankers/0` | `"knowledge:rerankers"` | `MishkaAutomation.Plugins`: the `:knowledge_rerankers` kind (#243) |
   | `memory_systems/0` | `"automation:memory"` | `MishkaAutomation.Plugins`: the `:memory_systems` kind, a store that keeps a memory's pieces (#243) |
   | `knowledge_space_before_swap/0` | `"knowledge:space:before_swap"` | `MishkaAutomation.Knowledge.Embedding`: hold a new space before it goes live |
-  | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it |
-  | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader |
+  | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it; a plugin that fails refuses the search, unless it exports `optional?/0` |
+  | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader; a plugin that fails refuses the search, unless it exports `optional?/0` |
   | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
   | `knowledge_share_asked/0` | `"knowledge:share:asked"` | `MishkaAutomation.Knowledge.Share`: a request to share a note wider was kept open; react, never change it (#235) |
   | `knowledge_share_decided/0` | `"knowledge:share:decided"` | `MishkaAutomation.Knowledge.Share`: a request was approved, kept narrow, taken back or undone; react, never change it (#235) |
@@ -307,6 +308,10 @@ defmodule MishkaAutomation.Events do
   @spec plugin_settings() :: String.t()
   def plugin_settings, do: "automation:plugin:settings"
 
+  @doc ~s(What a plugin hears once a person's answer of a card is kept: `"automation:decision:answered"`.)
+  @spec decision_answered() :: String.t()
+  def decision_answered, do: "automation:decision:answered"
+
   @doc ~s(Where an alert goes besides the bell and a decision card: `"automation:alert:deliver"`.)
   @spec alert_deliver() :: String.t()
   def alert_deliver, do: "automation:alert:deliver"
@@ -335,11 +340,17 @@ defmodule MishkaAutomation.Events do
   @spec run_before_start() :: String.t()
   def run_before_start, do: "automation:run:before_start"
 
-  @doc ~s(Before a step runs: `"automation:step:before_run"`.)
+  @doc ~s"""
+  Before a step runs: `"automation:step:before_run"`. "Add notes and lessons"
+  (`MishkaAutomation.Hooks.AddNotesAndLessons`) is the core's own hook on it.
+  """
   @spec step_before_run() :: String.t()
   def step_before_run, do: "automation:step:before_run"
 
-  @doc ~s(After a step answered: `"automation:step:after_run"`.)
+  @doc ~s"""
+  After a step answered: `"automation:step:after_run"`. "Write memory"
+  (`MishkaAutomation.Hooks.WriteMemory`) is the core's own hook on it.
+  """
   @spec step_after_run() :: String.t()
   def step_after_run, do: "automation:step:after_run"
 
@@ -523,11 +534,20 @@ defmodule MishkaAutomation.Events do
   @spec knowledge_space_before_swap() :: String.t()
   def knowledge_space_before_swap, do: "knowledge:space:before_swap"
 
-  @doc ~s(Where a plugin rewrites, narrows or refuses a search: `"knowledge:search:before"`.)
+  @doc """
+  Where a plugin rewrites, narrows or refuses a search: `"knowledge:search:before"`. A plugin that
+  fails refuses it, or is left out when its module exports `optional?/0` answering `true`; such a
+  one may only change the question (`MishkaAutomation.Knowledge.Search`).
+  """
   @spec knowledge_search_before() :: String.t()
   def knowledge_search_before, do: "knowledge:search:before"
 
-  @doc ~s(Where a plugin drops or annotates a search's hits: `"knowledge:search:after"`.)
+  @doc """
+  Where a plugin drops or annotates a search's hits: `"knowledge:search:after"`. A plugin that
+  fails refuses the search, or is left out when its module exports `optional?/0` answering `true`;
+  such a one may only order the hits and add keys of its own to them
+  (`MishkaAutomation.Knowledge.Search`).
+  """
   @spec knowledge_search_after() :: String.t()
   def knowledge_search_after, do: "knowledge:search:after"
 

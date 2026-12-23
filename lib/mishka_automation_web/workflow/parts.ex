@@ -20,8 +20,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample}
-  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
+  alias Phoenix.LiveView.JS
 
   @run_window "workflow-run-window"
   @publish_drawer "workflow-publish-drawer"
@@ -64,10 +65,12 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   The buttons right of the title (#56): Run now and Pause for a workflow that runs, Turn on again
   for a paused one, Open the builder and Publish for a draft, else Edit in the builder; an
   archived one has only Restore. `may` says what the person's role lets them do (`:run`, `:edit`,
-  `:publish`).
+  `:publish`); with a `refusal` (`MishkaAutomationWeb.Workflow.Actions.start_refusal/2`) Run now
+  cannot be pressed and says why.
   """
   attr(:workflow, :map, required: true)
   attr(:may, :map, required: true)
+  attr(:refusal, :string, default: nil)
 
   def actions(%{workflow: %{state: :archived}} = assigns) do
     ~H"""
@@ -89,6 +92,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       :if={@may.run and @workflow.shown_state not in [:draft, :paused]}
       icon="play"
       phx-click="run_now"
+      disabled={@refusal != nil}
+      title={@refusal}
       class={Components.wide_only()}
       data-testid="workflow-run-now"
     >
@@ -148,6 +153,79 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   ## On a phone
 
   @doc """
+  One workflow's tabs. Up to 640px wide they are the three of a phone (board "Mobile"): "The lane"
+  and "Facts", the two halves of Overview (`?view=facts` for the second), and "Runs"; every other
+  tab waits under "More", which carries the name of the one that is open. Wider, they are the
+  core's own row, and Overview shows both halves. `tabs`, `tab` and `guard` are those of
+  `MishkaCmsCoreWeb.Live.Admin.RecordPage.tabs/1`.
+  """
+  attr(:tabs, :list, required: true)
+  attr(:tab, :string, default: nil)
+  attr(:view, :string, default: nil, doc: "`facts`: the half of Overview a phone shows")
+  attr(:guard, :boolean, default: false)
+
+  def tabs(assigns) do
+    {first, rest} = Enum.split_with(assigns.tabs, &(&1.key in ["overview", "runs"]))
+
+    assigns =
+      assign(assigns,
+        first: Enum.flat_map(first, &phone_tab/1),
+        shown:
+          if(assigns.tab == "overview" and assigns.view == "facts",
+            do: "facts",
+            else: assigns.tab
+          ),
+        rest: rest,
+        open: Enum.find(rest, &(&1.key == assigns.tab))
+      )
+
+    ~H"""
+    <div class="max-[640px]:hidden">
+      <RecordPage.tabs tabs={@tabs} tab={@tab} guard={@guard} />
+    </div>
+    <div class="hidden items-center gap-2 max-[640px]:flex" data-testid="workflow-phone-tabs">
+      <div class="min-w-0 flex-auto [&_nav]:flex-nowrap [&_[role=tab]]:min-h-11 [&_nav]:[scrollbar-width:none]">
+        <RecordPage.tabs tabs={@first} tab={@shown} guard={@guard} testid="phone-tabs" />
+      </div>
+      <div
+        :if={@rest != []}
+        class="flex-none [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:py-3"
+      >
+        <RecordPage.more id="workflow-phone-more" label={(@open && @open.label) || gettext("More")}>
+          <button
+            :for={tab <- @rest}
+            type="button"
+            role="menuitem"
+            aria-current={tab.key == @tab && "page"}
+            phx-click={open_tab(tab.patch, @guard)}
+            data-testid={"phone-tab-#{tab.key}"}
+          >
+            {tab.label}
+            <span :if={tab.count not in [nil, 0]} class="ml-1 text-[#6f6d68]">{tab.count}</span>
+          </button>
+        </RecordPage.more>
+      </div>
+    </div>
+    """
+  end
+
+  defp phone_tab(%{key: "overview", patch: patch} = tab) do
+    [
+      %{tab | label: gettext("The lane")},
+      %{tab | key: "facts", label: gettext("Facts"), patch: patch <> "&view=facts"}
+    ]
+  end
+
+  defp phone_tab(tab), do: [tab]
+
+  # A typed form on the open tab is asked about first, as on the core's row.
+  defp open_tab(patch, true), do: "change_tab" |> JS.push(value: %{to: patch}) |> close_more()
+  defp open_tab(patch, false), do: patch |> JS.patch() |> close_more()
+
+  defp close_more(js),
+    do: JS.set_attribute(js, {"hidden", "hidden"}, to: "#workflow-phone-more-menu")
+
+  @doc """
   One workflow's status box on a phone (board "Mobile"): its state, its level and what it does
   now, the line the Workflows list shows. Wider than 640px the head says the same.
   """
@@ -183,6 +261,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   """
   attr(:workflow, :map, required: true)
   attr(:may, :map, required: true)
+  attr(:refusal, :string, default: nil)
 
   def phone_actions(assigns) do
     state = assigns.workflow.shown_state
@@ -212,7 +291,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         :if={@run?}
         type="button"
         phx-click="run_now"
-        class="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#17161a] text-[13px] font-extrabold text-white"
+        disabled={@refusal != nil}
+        class="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#17161a] text-[13px] font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-60"
         data-testid="workflow-phone-run-now"
       >
         <Components.glyph name="play" size={15} />
@@ -619,6 +699,25 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   ## The "Run now" window
 
   @doc """
+  Why the person may not start the workflow for real
+  (`MishkaAutomationWeb.Workflow.Actions.start_refusal/2`), under the head of its page and over a
+  "Run now" form; nothing when they may.
+  """
+  attr(:refusal, :string, default: nil)
+
+  def start_refusal(assigns) do
+    ~H"""
+    <p
+      :if={@refusal}
+      class="m-0 mb-3 rounded-[10px] border border-[#e8c674] bg-[#fdf8ec] px-3 py-2 text-[12px] font-semibold text-[#8a5a00] [overflow-wrap:anywhere]"
+      data-testid="run-refused"
+    >
+      {@refusal}
+    </p>
+    """
+  end
+
+  @doc """
   Over a "Run now" form, that the run's model calls cost money, and which steps make them
   (`MishkaAutomationWeb.Workflow.Actions.models_note/1`); nothing for a workflow that asks no model.
   """
@@ -648,6 +747,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   attr(:workflow, :map, default: nil)
   attr(:sandbox, :boolean, default: false)
   attr(:input, :map, default: %{}, doc: "an earlier run's input, to fill the boxes with")
+  attr(:refusal, :string, default: nil)
   attr(:form_id, :string, required: true)
   attr(:user, :map, required: true)
 
@@ -668,6 +768,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           :if={@sandbox or @workflow.state == :draft}
           lines={Actions.ready(@workflow)}
         />
+        <.start_refusal refusal={@refusal} />
         <.models_note workflow={@workflow} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
@@ -827,7 +928,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     >
       <div :if={@it} class="flex flex-col gap-4" data-testid="step-drawer">
         <div class="flex flex-wrap gap-1.5">
-          <Components.chip testid="step-drawer-state">{Page.lane_word(@it.state)}</Components.chip>
+          <Components.chip testid="step-drawer-state">
+            {Page.lane_word(@it)}
+          </Components.chip>
           <Components.chip :if={@it.note}>{@it.note}</Components.chip>
         </div>
         <section>
@@ -862,8 +965,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             </div>
             <div class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2">
               <dt class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Finished well")}</dt>
-              <dd class="m-0 mt-0.5 text-[14px] font-semibold">
-                {Page.share(@numbers && %{"finished" => @numbers["runs"], "well" => @numbers["well"]})}
+              <dd class="m-0 mt-0.5 text-[14px] font-semibold" data-testid="step-drawer-well">
+                {Page.share(@numbers)}
               </dd>
             </div>
             <div

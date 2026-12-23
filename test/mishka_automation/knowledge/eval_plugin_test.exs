@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Knowledge.EvalPluginTest do
   @moduledoc """
   Knowledge's eval suite (#242) with what plugs into node-wide events, so sync: a plugin's cases
   on `"knowledge:eval:cases"` run, can be held back, never changed or removed by hand, and go
-  when the plugin stops shipping them; a case that does not build is dropped and told; and a new
-  embedding space waits for a run on it and goes live only when it reaches the bar.
+  when the plugin stops shipping them; a case that does not build is dropped and told; a run
+  whose search plugin fails says so and grades nothing; and a new embedding space waits for a run on it and goes live only when it reaches the bar.
   """
 
   use MishkaAutomation.Test.Case, async: false
@@ -41,6 +41,11 @@ defmodule MishkaAutomation.Knowledge.EvalPluginTest do
 
       {:reply, %{data | cases: cases ++ shipped}}
     end
+  end
+
+  defmodule BrokenGate do
+    @moduledoc false
+    def call(_data), do: raise("broken gate")
   end
 
   setup :automation_site
@@ -105,6 +110,19 @@ defmodule MishkaAutomation.Knowledge.EvalPluginTest do
       assert [%{origin: :hand, input: %{"question" => "refunds"}}] =
                Ash.read!(EvalCase, opts(ctx))
     end
+  end
+
+  @tag :capture_log
+  test "a run whose search plugin fails stops with the sentence, never graded as found nothing",
+       ctx do
+    note = note!(ctx.memory, title: "Refund policy", text: "Refunds.", actor: ctx.admin)
+    index!(ctx.site)
+    suite = suite!(ctx.site, ctx.admin)
+    case!(suite, "refunds", question: "refunds", expect: [note])
+    :ok = plug_in(MishkaAutomation.Events.knowledge_search_after(), BrokenGate)
+
+    assert %{state: :failed, failure: failure} = run!(suite)
+    assert failure == "Refused: a plugin failed: #{inspect(BrokenGate)}."
   end
 
   describe "a new embedding space" do

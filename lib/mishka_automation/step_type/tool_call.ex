@@ -19,8 +19,24 @@ defmodule MishkaAutomation.StepType.ToolCall do
     * "Never", or a rule that caps it, fails it the same way; a rule that keeps it for a person
       fails it with the rule's line;
     * "Ask first" opens a card for the person the run acts as (or the people `answered_by`
-      names) and calls the tool only once it is approved; refused, the step ends `rejected`;
+      names) and calls the tool only once it is approved; refused, the step ends `rejected`, also
+      when the tool was set to run without asking while the card waited;
     * "Without asking" calls it at once.
+
+  Its card says what a yes lets through (#308): the tool's readable name, the values the step will
+  hand it in words, as the tool will save them (`MishkaAutomation.Tools.Run.saved/3`: the slug
+  `my-post`, not "My post"), and the whole behind the button "What it hands the tool"
+  (`MishkaAutomation.Tools.Handed`), a secret hidden in both while the tool gets the real one. The
+  card also keeps a mark of what the step hands on. After the yes the step fills the values again, and
+  when they are no longer the ones the card showed (a plugin before the step set it otherwise, say) it
+  runs nothing: it opens a new card that says so, with the values as they are now.
+
+  The workflow's level holds the step by what its tool does (`effect_of/2`,
+  `MishkaAutomation.Trust.Gate.of/2`), as it holds an AI step's call of the same tool: "Without
+  asking" is the site's choice, and a level still asks before an outside or a permanent tool. When
+  the level or the step's Guard asks, that card is this one (`card/2`, #310): one yes is for both,
+  and "Ask first" opens no second card. A tool that no yes could let run (off, "Never", kept for a
+  person, or gone) opens no card at all: the step fails with why (`cannot/2`).
 
   A tool of an outside server (`outside:<prefix>:<tool>`, #183), or one only the MCP hub's plugins
   declare (`"hub:tools"`, such as `knowledge.save`), runs through the hub's door
@@ -62,12 +78,14 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomation.Hub.{Call, Caller, Error, Rules, Servers}
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType.{Helpers, Human, Made}
   alias MishkaAutomation.Tools
-  alias MishkaAutomation.Tools.Run
+  alias MishkaAutomation.Tools.{Handed, Run}
   alias MishkaAutomation.Triggers.Events
   alias MishkaCmsCore.Agent.{Actions, Operation}
 
@@ -86,7 +104,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
       field :answered_by, list(String.t()),
         derives: "validate(optional=[list])",
-        doc: "Who answers its card when the tool asks first; empty: the person the run acts as."
+        doc:
+          "Who answers its card when the tool asks first, and sees what this step hands the tool; empty: the person the run acts as."
 
       field :since, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=200])",
@@ -111,6 +130,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
     }
 
   @impl MishkaAutomation.StepType
+  @doc "What its Setup says under its fields: who sees what the step hands the tool."
+  def setup_note,
+    do: gettext("Who answers when it asks first: they see what this step hands the tool.")
+
+  @impl MishkaAutomation.StepType
   @doc "The tool's resource, as `<app>:<resource>`, unless the tool only reads."
   def writes_for(%{tool: name}) when is_binary(name) do
     case {Tools.of(name), String.split(name, ":")} do
@@ -125,18 +149,37 @@ defmodule MishkaAutomation.StepType.ToolCall do
   @impl MishkaAutomation.StepType
   @doc "What its tool does (`MishkaAutomation.Tools.effect/1`), or nil when no extension or server has it."
   def effect_of(%{tool: name}, site_id) when is_binary(name) do
-    case Tools.of(name, site_id) do
+    case name |> String.trim() |> String.downcase() |> Tools.of(site_id) do
       %{missing?: true} -> nil
       tool -> Tools.effect(tool)
     end
   end
 
+  def effect_of(%{"tool" => name}, site_id), do: effect_of(%{tool: name}, site_id)
   def effect_of(_settings, _site_id), do: nil
 
   @impl MishkaAutomation.StepType
   @doc "What a sandbox run writes down: the tool and what it would be handed."
   def preview(settings, context),
     do: %{"tool" => settings.tool, "args" => Helpers.filled(settings.args, context[:data] || %{})}
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  The step's own card, when the workflow's level or the step's Guard asks before it (#310): what it
+  would ask when its tool asks first, for the people `answered_by` names. nil for a tool no
+  installed extension has.
+  """
+  def card(settings, context) do
+    case Tools.of(settings.tool, context[:site_id]) do
+      %{missing?: true} ->
+        nil
+
+      tool ->
+        tool
+        |> said(settings, context[:data] || %{}, context)
+        |> Map.put(:answered_by, settings.answered_by)
+    end
+  end
 
   @impl MishkaAutomation.StepType
   @doc """
@@ -151,31 +194,51 @@ defmodule MishkaAutomation.StepType.ToolCall do
     end
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Why no yes lets it run now: its tool is gone, off, never allowed here or a person's only."
+  def cannot(settings, context) do
+    case settings.tool |> Tools.of(context[:site_id]) |> usable(context) do
+      {:error, %{message: why}} -> why
+      {:ok, _verdict} -> nil
+    end
+  end
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
+    tool = Tools.of(settings.tool, context[:site_id])
+
+    with {:ok, verdict} <- usable(tool, context) do
+      case {verdict, context[:resume]} do
+        {%{cap: cap}, nil} when cap == :alone or is_map_key(context, :let) ->
+          call(tool, settings, data, context)
+
+        {_asks_or_answered, resume} ->
+          asked(tool, settings, data, context, resume)
+      end
+    end
+  end
+
+  # What the site and the hub's rules say of the tool now, or why no step may use it.
+  defp usable(tool, context) do
     site_id = context[:site_id]
-    tool = Tools.of(settings.tool, site_id)
 
     with :ok <- declared(tool), :ok <- on(tool, site_id) do
-      case {verdict(tool, site_id, context[:actor]), context[:resume]} do
-        {%{cap: :never, source: :blocked} = rule, _resume} ->
+      case verdict(tool, site_id, context[:actor]) do
+        %{cap: :never, source: :blocked} = rule ->
           refused(Call.blocked_text(tool, rule))
 
-        {%{cap: :never}, _resume} ->
+        %{cap: :never} ->
           refused(gettext("This tool never runs from a workflow on this site."))
 
-        {%{cap: :person, line: line}, _resume} ->
+        %{cap: :person, line: line} ->
           refused(
             plain("default", gettext_noop("Only a person may do this: {$what}."),
               what: line || tool.name
             )
           )
 
-        {%{cap: :ask}, resume} ->
-          asked(tool, settings, data, context, resume)
-
-        {%{cap: :alone}, _resume} ->
-          call(tool, settings, data, context)
+        verdict ->
+          {:ok, verdict}
       end
     end
   end
@@ -183,11 +246,26 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp asked(tool, settings, data, context, nil),
     do: {:ok, %{wait: %{decision: decision(tool, settings, data, context)}}}
 
-  defp asked(tool, settings, data, context, %{"answer" => "approved"}),
-    do: call(tool, settings, data, context)
+  defp asked(tool, settings, data, context, %{"answer" => "approved"} = answer) do
+    case Map.get(answer, "handed", :unsealed) in [:unsealed, seal(tool, settings, data)] do
+      true -> call(tool, settings, data, context)
+      false -> asks_again(decision(tool, settings, data, context))
+    end
+  end
 
   defp asked(_tool, _settings, _data, _context, resume),
     do: {:ok, %{outcome: "rejected", output: Map.take(resume, ["note", "by"])}}
+
+  defp asks_again(decision) do
+    changed =
+      gettext("What this step does changed since its card. It asks again.")
+
+    {:ok,
+     %{
+       wait: %{decision: Map.update!(decision, :body, &(changed <> "\n\n" <> &1))},
+       log: [%{level: "warn", message: changed}]
+     }}
+  end
 
   defp declared(%{missing?: true, name: name}),
     do:
@@ -214,10 +292,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
     Human.decision(
       "approval",
       %{
-        prompt:
-          plain("default", gettext_noop("May this workflow use the tool {$name}?"),
-            name: tool.name
-          ),
+        prompt: "",
         answered_by: answerers(settings.answered_by, context[:actor]),
         form: nil,
         timeout_hours: nil
@@ -225,7 +300,60 @@ defmodule MishkaAutomation.StepType.ToolCall do
       data,
       context
     )
+    |> Map.merge(said(tool, settings, data, context))
   end
+
+  # What its card says of the step, whoever asks: the step itself, or the level gate before it.
+  defp said(tool, settings, data, context) do
+    name = tool.name |> Tools.readable(tool.resource) |> Handed.clean() |> String.slice(0, 80)
+    shown = shown(tool, settings, data, context)
+
+    %{
+      title: plain("default", gettext_noop("Let this workflow use \"{$tool}\"?"), tool: name),
+      prompt: name,
+      body:
+        shown
+        |> Handed.lines(place())
+        |> Kernel.++(bounds_said(tool, settings, data))
+        |> Enum.join("\n"),
+      look: Handed.listed(shown, place()),
+      handed: seal(tool, settings, data)
+    }
+  end
+
+  # Filled from data whose secrets are hidden, so one stays hidden under any name it is handed by.
+  defp shown(tool, settings, data, context) do
+    args = settings.args |> Helpers.filled(Lines.received(data)) |> Shapes.to_data()
+
+    case by_door?(tool.name) do
+      true -> args
+      false -> Run.saved(tool, args, tenant: context[:site_id], actor: context[:actor])
+    end
+  end
+
+  defp bounds_said(%{risk: :read, name: name}, settings, data) do
+    case by_door?(name) do
+      true ->
+        []
+
+      false ->
+        %{since: since, limit: limit} = bounds(settings, Lines.received(data))
+
+        for {label, value} <- [
+              {gettext("Only records made since"), since},
+              {gettext("At most this many records"), limit}
+            ],
+            value != "",
+            do: Handed.line(label, value, place())
+    end
+  end
+
+  defp bounds_said(_change, _settings, _data), do: []
+
+  defp place, do: gettext("What it hands the tool")
+
+  defp seal(tool, settings, data),
+    do: Handed.seal([tool.name, Helpers.filled(settings.args, data), bounds(settings, data)])
 
   defp answerers([_one | _more] = names, _actor), do: names
   defp answerers(_none, %{id: id}), do: ["user:" <> id]
@@ -295,7 +423,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp answered({:ok, %{id: id} = record}, tool), do: ok(Events.fields(record), tool, id)
   defp answered({:ok, value}, tool), do: ok(%{"result" => plain(value)}, tool, nil)
   defp answered(:ok, tool), do: ok(%{}, tool, nil)
-  defp answered({:error, error}, _tool), do: refused(sentence(error))
+  defp answered({:error, error}, tool), do: refused(sentence(error, tool))
 
   defp told({:ok, answer}, tool), do: ok(%{"result" => answer}, tool, nil)
 
@@ -326,9 +454,9 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp plain(value) when is_map(value), do: Events.fields(value)
   defp plain(value), do: value
 
-  defp sentence(message) when is_binary(message), do: message
-  defp sentence(error) when is_exception(error), do: Exception.message(error)
-  defp sentence(_error), do: gettext("The tool could not run.")
+  defp sentence(message, _tool) when is_binary(message), do: message
+  defp sentence(error, tool) when is_exception(error), do: Raised.sentence(error, tool.name)
+  defp sentence(_error, _tool), do: gettext("The tool could not run.")
 
   defp refused(message), do: {:error, %{message: message, retryable: false}}
 end

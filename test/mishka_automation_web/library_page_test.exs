@@ -1029,8 +1029,10 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert_patch(view, @path <> "?cat=support")
       assert ids(view) -- packaged() == ["refund-rules"]
 
-      view |> element("[data-testid=library-new-skill]") |> render_click()
-      assert render(view) =~ "mix mishka_automation.skill.import"
+      assert has_element?(
+               view,
+               ~s(a[data-skill="refund-rules"][href="#{Routes.skill_path("refund-rules")}"])
+             )
     end
 
     test "a shelf with none says so, and never that a search found nothing" do

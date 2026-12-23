@@ -21,6 +21,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Settings.Frame
 
+  @cent Decimal.new("0.01")
+
   @typedoc "What was spent: its cost and how many of its calls have no known price."
   @type spent :: %{
           required(:cost) => Decimal.t(),
@@ -110,8 +112,25 @@ defmodule MishkaAutomationWeb.Run.Costs do
     end
   end
 
+  @doc """
+  Whether a call of the step's model (a step of the lane) was ended before it answered, by a stop or
+  the step's time limit: its usage row says what is known of it (`MishkaAutomation.Spend.Cut`).
+  """
+  @spec cut_call?(map()) :: boolean()
+  def cut_call?(%{attempts: [_one | _more] = tries}),
+    do: Enum.any?(tries, &(Map.get(&1, :cut_calls, 0) > 0))
+
+  def cut_call?(_step), do: false
+
   # A step that has not ended and spent nothing yet may still call its model: nothing is said of it.
-  defp so_far(%{state: state}, %{cost: cost, unpriced_calls: unpriced} = spent, places) do
+  defp so_far(step, spent, places) do
+    case cut_call?(step) and unknown?(spent) do
+      true -> gettext("cost not known")
+      false -> counted(step, spent, places)
+    end
+  end
+
+  defp counted(%{state: state}, %{cost: cost, unpriced_calls: unpriced} = spent, places) do
     case state in [:todo, :run, :wait] and unpriced == 0 and Decimal.eq?(cost, 0) do
       true -> gettext("no cost yet")
       false -> text(spent, places)
@@ -120,12 +139,19 @@ defmodule MishkaAutomationWeb.Run.Costs do
 
   # What the step's cost is of the run's, or why there is none to say: it called no model, or a
   # model with no known price, its own or another step's.
-  defp cost_note(%{state: state}, %{model_calls: 0}, _run) when state in [:todo, :run, :wait],
+  defp cost_note(step, sums, run) do
+    case cut_call?(step) do
+      true -> gettext("a call was cut, what it cost is not all known")
+      false -> counted_note(step, sums, run)
+    end
+  end
+
+  defp counted_note(%{state: state}, %{model_calls: 0}, _run) when state in [:todo, :run, :wait],
     do: gettext("no model was called yet")
 
-  defp cost_note(_step, %{model_calls: 0}, _run), do: gettext("no model was called")
+  defp counted_note(_step, %{model_calls: 0}, _run), do: gettext("no model was called")
 
-  defp cost_note(_step, sums, run) do
+  defp counted_note(_step, sums, run) do
     case {unknown?(sums), unknown?(run)} do
       {true, _run} -> gettext("its model has no known price")
       {false, true} -> gettext("another step's model has no known price")
@@ -159,7 +185,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
         key: "model",
         label: gettext("Model calls"),
         value: to_string(sums.model_calls),
-        note: tokens(sums),
+        note: call_tokens(step, sums),
         title: nil
       },
       %{
@@ -184,6 +210,13 @@ defmodule MishkaAutomationWeb.Run.Costs do
         title: title(sums)
       }
     ]
+  end
+
+  defp call_tokens(step, sums) do
+    case cut_call?(step) do
+      true -> gettext("a call was cut, its tokens are not all known")
+      false -> tokens(sums)
+    end
   end
 
   # A step that waited and went on (a person's answer, a pause of its provider) has a row for each
@@ -234,7 +267,8 @@ defmodule MishkaAutomationWeb.Run.Costs do
   @doc """
   The bar of "Budget for this run": what `run` cost, how far that is on the way to where its
   tightest budget stops it (`MishkaAutomation.Spend.Page.run_budget/2`), and the words on its
-  right: "stops at $0.50" (with the budget's own words as `named`), "no limit set" with no budget.
+  right: "stops at $0.50" (with the budget's own words as `named`), "no room left" once it is
+  there, "no limit set" with no budget.
   """
   @spec bar(map(), map() | nil) :: %{
           spent: String.t(),
@@ -248,7 +282,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
       spent: spent_words(run),
       title: title(run),
       pct: pct(run, budget),
-      limit: limit(budget),
+      limit: limit(run, budget),
       named: budget && Gate.named(budget)
     }
 
@@ -262,8 +296,15 @@ defmodule MishkaAutomationWeb.Run.Costs do
   defp pct(_run, nil), do: 0.0
   defp pct(run, %{stops_at: stops_at}), do: SpendPage.pct(run.cost, stops_at)
 
-  defp limit(nil), do: gettext("no limit set")
+  defp limit(_run, nil), do: gettext("no limit set")
 
-  defp limit(%{stops_at: stops_at}),
-    do: gettext("stops at {$cap}", cap: SpendPage.money(stops_at))
+  defp limit(run, %{stops_at: stops_at}) do
+    case Decimal.gt?(stops_at, run.cost) do
+      true -> gettext("stops at {$cap}", cap: SpendPage.money(stops_at, places(stops_at)))
+      false -> gettext("no room left")
+    end
+  end
+
+  # Below a cent two decimals would say "$0.00".
+  defp places(sum), do: if(Decimal.lt?(sum, @cent), do: 3, else: 2)
 end

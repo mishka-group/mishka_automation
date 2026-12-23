@@ -9,6 +9,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   and the cost of a run (none is recorded yet). One read per page.
   """
   use Phoenix.LiveComponent
+  alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -16,6 +17,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   require Ash.Query
 
   alias MishkaAutomation.{StepRun, Workflow}
+  alias MishkaAutomationWeb.Run.StepWords
 
   @page 10
 
@@ -63,7 +65,9 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
            StepRun
            |> Ash.Query.filter(run.workflow_id == ^workflow_id and step_id == ^step.id)
            |> Ash.Query.calculate(:asks, :boolean, asks())
-           |> Ash.Query.calculate(:held, :boolean, held())
+           |> Ash.Query.calculate(:held, :boolean, open_wait(:budget))
+           |> Ash.Query.calculate(:retried, :boolean, open_wait(:retry))
+           |> Ash.Query.calculate(:over, :boolean, over())
            |> Ash.Query.sort(inserted_at: :desc)
            |> Ash.Query.offset(offset)
            |> Ash.Query.limit(@page + 1)
@@ -87,17 +91,21 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     )
   end
 
-  # Whether the step waits for room in a budget, read with the rows.
-  defp held do
+  # Whether an open wait holds the step for `purpose` (room in a budget, its next try), read with
+  # the rows.
+  defp open_wait(purpose) do
     Ash.Expr.expr(
-      state == :waiting and
+      state in [:waiting, :failed] and
         exists(
           MishkaAutomation.Wait,
-          run_id == parent(run_id) and step_id == parent(step_id) and purpose == :budget and
-            state == :open
+          run_id == parent(run_id) and step_id == parent(step_id) and purpose == ^purpose and
+            visit == parent(visit) and state == :open
         )
     )
   end
+
+  # Whether the row's run ended: a step still said to wait in it goes on no more.
+  defp over, do: Ash.Expr.expr(run.state in [:failed, :cancelled])
 
   defp counts(rows) do
     finished = Enum.filter(rows, &(&1.state in [:succeeded, :failed]))
@@ -144,9 +152,11 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
           data-testid="step-log-row"
           class="flex items-start gap-2 rounded-[10px] border border-(--pb-border) bg-(--pb-float) px-2.5 py-2"
         >
-          <span class={["mt-1 size-2 flex-none rounded-full", dot(row)]} />
+          <span class={["mt-1 size-2 flex-none rounded-full", dot(row, at(row, @step))]} />
           <span class="min-w-0 flex-1">
-            <span class="block truncate text-[12px] font-bold text-(--pb-ink)">{what(row)}</span>
+            <span class="block truncate text-[12px] font-bold text-(--pb-ink)">
+              {what(row, at(row, @step))}
+            </span>
             <span class="block text-[11px] font-medium text-(--pb-text-hint)">
               {gettext("run {$id} · {$time} · attempt {$n}",
                 id: String.slice(row.run_id, 0, 8),
@@ -191,33 +201,47 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     """
   end
 
-  defp dot(%{state: :succeeded, attempt: 1}), do: "bg-(--pb-success-solid)"
-  defp dot(%{state: :succeeded}), do: "bg-(--pb-warning-solid-3)"
-  defp dot(%{state: state}) when state in [:running, :waiting], do: "bg-(--pb-focus-from)"
-  defp dot(_row), do: "bg-(--pb-danger-solid-2)"
+  # Where the row stands, in the words every page says it (`StepWords`). Only the newest try of a
+  # step has another one to come.
+  defp at(%{calculations: facts} = row, step) do
+    StepWords.at(row, %{
+      over?: facts.over,
+      asks?: facts.asks or (row.state == :waiting and kind(row.type) == :human),
+      held?: facts.held,
+      try: facts.retried && next_try(row, step)
+    })
+  end
 
-  defp what(%{state: :succeeded, outcome: outcome}),
-    do: gettext("Finished: {$outcome}", outcome: MishkaAutomation.PipeKind.name(outcome || "ok"))
-
-  defp what(%{state: :failed, error: error}) when is_binary(error),
-    do: gettext("Stopped: {$error}", error: error)
-
-  defp what(%{state: :running}), do: gettext("Running")
-
-  defp what(%{state: :waiting, calculations: %{asks: true}}), do: waits(:human)
-
-  defp what(%{state: :waiting, calculations: %{held: true}}),
-    do: gettext("Waits for room in a budget")
-
-  defp what(%{state: :waiting, type: type}) do
-    case MishkaAutomation.Plugins.fetch(:step_types, type) do
-      {:ok, module} -> waits(Plugins.values(module).kind)
-      :error -> waits(nil)
+  defp next_try(%{attempt: attempt}, step) do
+    case get_in(step.data, ["retry", "max_attempts"]) do
+      most when is_integer(most) and most > attempt -> {attempt + 1, most}
+      _changed -> {attempt + 1, attempt + 1}
     end
   end
 
-  defp what(%{state: state}), do: to_string(state)
+  defp kind(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind
+      :error -> nil
+    end
+  end
 
-  defp waits(:human), do: gettext("Waits for a person")
-  defp waits(_kind), do: gettext("Waits for its time")
+  defp dot(%{state: :succeeded, attempt: 1}, _at), do: "bg-(--pb-success-solid)"
+  defp dot(%{state: :succeeded}, _at), do: "bg-(--pb-warning-solid-3)"
+
+  defp dot(_row, at) do
+    case StepWords.state(at) do
+      going when going in [:run, :wait] -> "bg-(--pb-focus-from)"
+      _ended -> "bg-(--pb-danger-solid-2)"
+    end
+  end
+
+  defp what(%{state: :succeeded, outcome: outcome}, _at),
+    do: gettext("Finished: {$outcome}", outcome: MishkaAutomation.PipeKind.name(outcome || "ok"))
+
+  defp what(%{error: error}, :failed) when is_binary(error),
+    do: gettext("Stopped: {$error}", error: Errors.readable(error))
+
+  defp what(_row, :running), do: gettext("Running")
+  defp what(row, at), do: StepWords.long(at) || to_string(row.state)
 end

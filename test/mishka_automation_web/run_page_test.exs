@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   require Ash.Query
 
   alias MishkaAutomation.{RunEvent, StepRun}
-  alias MishkaAutomation.Test.{StaleVersion, Work}
+  alias MishkaAutomation.Test.{AtWork, StaleVersion, Work}
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show
@@ -382,6 +382,57 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-step-row]")
   end
 
+  test "Config lists a card's evidence and a condition's rules, one line for each", ctx do
+    evidence = [
+      %{"label" => "Checked by", "value" => "Sara"},
+      %{"label" => "Order", "value" => "{{input.order}}"}
+    ]
+
+    ask = %{"prompt" => "Go?", "answered_by" => ["role:publisher"], "evidence" => evidence}
+
+    rules = [
+      %{"path" => "input.topic", "op" => "eq", "value" => "garden"},
+      %{"path" => "input.note", "op" => "empty"}
+    ]
+
+    draft = %{
+      "meta" => %{"name" => "Ask and pick"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "pick",
+          "group" => "main",
+          "type" => "condition",
+          "name" => "Pick",
+          "settings" => %{"rules" => rules}
+        },
+        %{
+          "id" => "ask",
+          "group" => "main",
+          "type" => "approval",
+          "name" => "Ask",
+          "settings" => ask
+        }
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    row = "[data-testid=run-config-row]"
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=ask&tab=config")
+    assert has_element?(view, row <> " dt", "Evidence")
+    assert has_element?(view, row <> " dd div", "Checked by: Sara")
+    assert has_element?(view, row <> " dd div", "Order: {{input.order}}")
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=pick&tab=config")
+    assert has_element?(view, row <> " dt", "Rules")
+    assert has_element?(view, row <> " dd div", "input.topic is equal to garden")
+    assert has_element?(view, row <> " dd div", ~r/^\s*input.note is empty\s*$/)
+  end
+
   test "Config lists the settings the step ran with in its type's words, and draws no form",
        ctx do
     draft = %{
@@ -413,6 +464,65 @@ defmodule MishkaAutomationWeb.RunPageTest do
     refute has_element?(view, "[data-testid=run-config] dt", ~r/^\s*seconds\s*$/)
     refute has_element?(view, "[data-testid=run-config] form")
     refute has_element?(view, "[data-testid=run-config] input")
+  end
+
+  test "Config names who answers a question and lists its form's fields, with no id and no JSON",
+       ctx do
+    form = %{
+      "fields" => [
+        %{"name" => "amount", "label" => "How much", "type" => "integer", "required" => true},
+        %{"name" => "why", "label" => "Why", "type" => "text"}
+      ]
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Ask"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "ask",
+          "group" => "main",
+          "type" => "question",
+          "name" => "Ask",
+          "settings" => %{
+            "prompt" => "How much?",
+            "answered_by" => ["user:" <> ctx.admin.id, "role:editor"],
+            "form" => form
+          }
+        }
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=ask&tab=config")
+    config = view |> element("[data-testid=run-config]") |> render() |> unmarked()
+
+    assert config =~ MishkaAutomation.People.display(ctx.admin)
+    assert config =~ "Anyone in the project who is at least editor"
+    assert config =~ "How much · Whole number · needed"
+    assert config =~ "Why · Long text"
+    refute config =~ ctx.admin.id
+    refute config =~ "fields"
+  end
+
+  test "Run again starts the run and opens it", ctx do
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    view |> element("[data-testid=run-again]") |> render_click()
+    view |> form("#run-again-form-1-form") |> render_submit()
+
+    {path, _flash} = assert_redirect(view)
+
+    assert [again] =
+             MishkaAutomation.Run
+             |> Ash.Query.filter(workflow_id == ^run.workflow_id and id != ^run.id)
+             |> Ash.read!(ctx.opts)
+
+    assert path == @root <> again.id
   end
 
   test "the Cost tab shows a step's model calls, tool calls, attempts and cost", ctx do
@@ -737,6 +847,82 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-panel][data-panel=stopped]")
   end
 
+  describe "a run stopped while its step works" do
+    setup do
+      :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.AtWorkSteps)
+      AtWork.listen()
+    end
+
+    defp at_work!(ctx) do
+      step = %{"id" => "send", "group" => "main", "type" => "test.at_work", "name" => "Send"}
+
+      draft = %{
+        "meta" => %{"name" => "Send it"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [step, %{step | "id" => "next", "name" => "Next"}]
+      }
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> published_workflow!(ctx.opts)
+        |> at_level!(4)
+
+      run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+      jobs = Task.async(fn -> drain() end)
+      assert_receive {:at_work, "send", working}
+      {run, jobs, working}
+    end
+
+    test "both windows say it is stopped, before the step ends and after, and what may have left",
+         ctx do
+      {run, jobs, working} = at_work!(ctx)
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      {:ok, mine, _html} = live(ctx.conn, @root <> run.id)
+      {:ok, theirs, _html} = live(build_conn_for_host() |> log_in(master), @root <> run.id)
+
+      Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, MishkaAutomation.Topics.run_events(run.id))
+      mine |> element("[data-testid=run-stop]") |> render_click()
+      render_submit(mine, "question_confirm", %{})
+      assert_receive %Phoenix.Socket.Broadcast{payload: %{data: %{kind: "run_cancelled"}}}
+
+      stopped = fn view ->
+        render(view)
+        render_async(view)
+        assert has_element?(view, "[data-testid=run-panel][data-panel=stopped]")
+        assert has_element?(view, "[data-testid=run-lane-step-send][data-state=stopped]")
+        assert has_element?(view, "[data-testid=run-stopped-at-work]", "may still have got the")
+        refute has_element?(view, "[data-testid=run-stop]")
+      end
+
+      for view <- [mine, theirs], do: stopped.(view)
+
+      AtWork.finish(working, {:ok, %{outcome: "ok", output: %{"n" => 1}}})
+      Task.await(jobs)
+      drain(scheduled: true)
+      assert_receive %Phoenix.Socket.Broadcast{payload: %{data: %{kind: "step_late"}}}
+
+      for view <- [mine, theirs] do
+        stopped.(view)
+        assert has_element?(view, "[data-testid=run-journal-line]", "Nothing followed")
+      end
+    end
+
+    @tag :capture_log
+    test "a Stop that comes after the end says so", ctx do
+      {run, jobs, working} = at_work!(ctx)
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+      AtWork.finish(working, {:error, %{message: "Never.", retryable: false}})
+      Task.await(jobs)
+
+      render_hook(view, "do_stop", %{})
+      render(view)
+      assert has_element?(view, "[data-role=gervaz-toast][data-tone=error]", "had already ended")
+      assert has_element?(view, "[data-testid=run-panel][data-panel=failed]")
+      refute has_element?(view, "[data-testid=run-stopped-at-work]")
+    end
+  end
+
   test "a Stop the run refuses says the rule's sentence in the toast, never \"Validation failed\"",
        ctx do
     workflow = workflow!(ctx, ["a", "b"])
@@ -966,7 +1152,8 @@ defmodule MishkaAutomationWeb.RunPageTest do
                words(~s(If you approve, "After" reaches outside the site.))
              )
 
-      assert has_element?(view, "[data-testid=run-card-context]", words("23 h 59 min left."))
+      line = view |> element("[data-testid=run-card-context]") |> render() |> unmarked()
+      assert line =~ ~r/reaches outside the site\.\s*<time[^>]*>23 h 59 min<\/time> left\./
     end
 
     test "Reject needs a reason, then stops the run", ctx do

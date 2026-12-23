@@ -14,7 +14,11 @@ defmodule MishkaAutomation.Tools do
 
     * `name`, the operation's name (`"blog:blog_post:publish"`), and `source`, the OTP
       application of its resource, as its title ("Mishka Blog"), and `server_id`, the outside
-      server a tool of one comes from (`MishkaAutomation.Hub.Servers.library/1`), nil otherwise;
+      server a tool of one comes from (`MishkaAutomation.Hub.Servers.library/1`), nil otherwise,
+      with its `claim`, what the server says about it and whether a person confirmed that it only
+      reads (`MishkaAutomation.Hub.Servers.ReadClaim`), and, for one tool read by its name
+      (`of/2`), the `mark` a confirmation is kept with and, while its server does not answer,
+      `down` (`%{server:, since:}`);
     * `risk`, its class (#201): `:read` for a read action (or a generic action named `read_…`
       or `list_…`); for a removal, `:change` when its resource archives (`AshArchival`) and has
       an `unarchive` action, which is its `undo`, `:person` ("Always a person") for
@@ -59,6 +63,8 @@ defmodule MishkaAutomation.Tools do
 
   alias Ash.Resource.Info
   alias MishkaAutomation.{Events, RiskClass}
+  alias MishkaAutomation.Hub.{Catalog, Servers}
+  alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaCmsCore.Agent.Operation
 
   @enforce_keys [:name]
@@ -75,6 +81,9 @@ defmodule MishkaAutomation.Tools do
     :undo,
     :risk_class,
     :server_id,
+    :claim,
+    :mark,
+    :down,
     :rule,
     :rule_when,
     missing?: false,
@@ -129,7 +138,7 @@ defmodule MishkaAutomation.Tools do
 
   def all(site_id),
     do:
-      (all() ++ MishkaAutomation.Hub.Servers.library(site_id))
+      (all() ++ Servers.library(site_id))
       |> Enum.sort_by(&{&1.source, &1.name})
 
   @doc """
@@ -139,13 +148,31 @@ defmodule MishkaAutomation.Tools do
   """
   @spec of(String.t(), String.t() | nil) :: t()
   def of("outside:" <> _rest = name, site_id) do
-    case MishkaAutomation.Hub.Servers.library_tool(site_id, name) do
+    case Servers.library_tool(site_id, name) do
       %__MODULE__{} = tool -> tool
       nil -> %__MODULE__{name: name, missing?: true, summary: missing_summary()}
     end
   end
 
   def of(name, _site_id), do: of(name)
+
+  @doc """
+  The inputs the tool named `name` refuses a call without, as `describe_tool` lists them
+  (`MishkaAutomation.Hub.Tool.needed/1`): the record's `id` first, then its own. None for a tool
+  nobody has. A tool of an outside server reads `site_id`'s servers (one query), any other none.
+  """
+  @spec needed(String.t(), String.t() | nil) :: [String.t()]
+  def needed(name, site_id) do
+    case name |> hub_tools(site_id) |> Enum.find(&(&1.name == name)) do
+      nil -> []
+      tool -> HubTool.needed(tool)
+    end
+  end
+
+  defp hub_tools("outside:" <> _rest, site_id),
+    do: Servers.site_tools(site_id)
+
+  defp hub_tools(_name, _site_id), do: Catalog.tools()
 
   @doc """
   The tool named `name`, a tool only the MCP hub's plugins declare among them
@@ -157,7 +184,7 @@ defmodule MishkaAutomation.Tools do
 
     case Enum.find(operations, &(&1.name == name)) do
       nil ->
-        Enum.find(MishkaAutomation.Hub.Catalog.library(nil), &(&1.name == name)) ||
+        Enum.find(Catalog.library(nil), &(&1.name == name)) ||
           %__MODULE__{name: name, missing?: true, summary: missing_summary()}
 
       operation ->
@@ -323,6 +350,29 @@ defmodule MishkaAutomation.Tools do
     end
   end
 
+  @doc """
+  What the tool `name` does to its `resource`, inside a sentence: `{:does, "create a blog post"}` for
+  an action said in one word, else `{:named, readable}`, its readable name (`readable/2`).
+
+      iex> MishkaAutomation.Tools.act("blog:blog_post:publish", nil)
+      {:does, "publish a blog post"}
+
+      iex> MishkaAutomation.Tools.act("knowledge.save", nil)
+      {:named, "Knowledge: save"}
+  """
+  @spec act(String.t(), module() | nil) :: {:does | :named, String.t()}
+  def act(name, resource) do
+    readable = readable(name, resource)
+
+    with [_app, _thing, action] <- String.split(name, ":"),
+         verb = spaced(action),
+         false <- String.contains?(verb, " ") do
+      {:does, String.replace_prefix(readable, String.capitalize(verb), verb)}
+    else
+      _more_than_a_verb -> {:named, readable}
+    end
+  end
+
   defp of_action(action, thing) do
     case String.contains?(action, " ") do
       true -> String.capitalize(action) <> ": " <> thing
@@ -421,8 +471,8 @@ defmodule MishkaAutomation.Tools do
   What `tool` does, as a step type's `:effect` says it: `:none` for one that only reads, and
   `:permanent` for one always kept for a person.
   """
-  @spec effect(t()) :: :none | :undoable | :outside | :permanent
-  def effect(%__MODULE__{risk: risk}), do: Map.get(@effects, risk, :permanent)
+  @spec effect(t() | HubTool.t()) :: :none | :undoable | :outside | :permanent
+  def effect(%{risk: risk}), do: Map.get(@effects, risk, :permanent)
 
   @doc "The risk class of a tool in words, as the Library's pill says it."
   @spec risk_label(atom() | nil) :: String.t()
@@ -439,6 +489,47 @@ defmodule MishkaAutomation.Tools do
   def risk_name(:outside), do: gettext("Outside action")
   def risk_name(:permanent), do: gettext("Permanent change")
   def risk_name(risk), do: risk_label(risk)
+
+  @doc """
+  The permissions a tool asks for (`needs`, any one of them is enough) in words, for a person: each
+  area once, the dashboard's and the API's being one. An area of Automation has its own words,
+  another extension's is read from the permission's name.
+
+      iex> hub = "automation:hub:keys"
+      iex> MishkaAutomation.Tools.needs_words(["admin:dashboard:" <> hub, "admin:api:" <> hub])
+      "MCP access keys"
+      iex> MishkaAutomation.Tools.needs_words(["admin:dashboard:blog:blog_post"])
+      "blog, blog post"
+  """
+  @spec needs_words([String.t()]) :: String.t()
+  def needs_words(needs), do: needs |> Enum.map(&area_words/1) |> Enum.uniq() |> Enum.join(" / ")
+
+  defp area_words(name) do
+    case String.split(name, ":", trim: true) do
+      ["admin", surface | [_ | _] = area] when surface in ["dashboard", "api"] -> area_name(area)
+      _another -> name
+    end
+  end
+
+  defp area_name(["automation", "*"]), do: gettext("All of Automation")
+  defp area_name(["automation", "workflow"]), do: gettext("Workflows")
+  defp area_name(["automation", "run"]), do: gettext("Runs")
+  defp area_name(["automation", "decision"]), do: gettext("Decisions")
+  defp area_name(["automation", "template"]), do: gettext("Templates")
+  defp area_name(["automation", "library"]), do: gettext("Library")
+  defp area_name(["automation", "project"]), do: gettext("Projects")
+  defp area_name(["automation", "settings"]), do: gettext("Automation settings")
+  defp area_name(["automation", "hub"]), do: gettext("MCP hub")
+  defp area_name(["automation", "hub", "keys"]), do: gettext("MCP access keys")
+  defp area_name(["automation", "hub", "manage"]), do: gettext("Manage the MCP hub")
+  defp area_name(["automation", "knowledge"]), do: gettext("Knowledge")
+  defp area_name(["automation", "knowledge", "write"]), do: gettext("Write notes in Knowledge")
+
+  defp area_name(area) do
+    area
+    |> Enum.reject(&(&1 == "*"))
+    |> Enum.map_join(", ", &String.replace(&1, "_", " "))
+  end
 
   @doc "What a tool may do by default, in words."
   @spec default_label(atom()) :: String.t()

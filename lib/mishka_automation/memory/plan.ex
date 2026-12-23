@@ -29,7 +29,8 @@ defmodule MishkaAutomation.Memory.Plan do
 
   The Audit adds one warning of its own beside these, `memory_pipeline`, when the site has a
   plugin on a step event (`MishkaAutomation.Settings.Pipeline.plugged?/1`): a memory run calls
-  none of them.
+  none of them. A plugin that says a memory run loses nothing without it (`missed_in_memory?/0`
+  answering `false`) is not counted.
 
   `memory_retry` reads a step's own `retry` as the builder's draft keeps it (`retry:` in `opts`);
   a version keeps every step's retry filled, so a plan tries a failed step again at once, at most
@@ -164,7 +165,7 @@ defmodule MishkaAutomation.Memory.Plan do
 
       true ->
         typed(StepType.memory(step), step) ++
-          asks(step, level) ++
+          asks(step, level, site_id) ++
           script(step, site_id) ++
           number(step) ++
           retry(step, retries[step["id"]], limits)
@@ -201,8 +202,8 @@ defmodule MishkaAutomation.Memory.Plan do
   defp typed(true, _step), do: []
   defp typed({false, why}, step), do: [found("memory_step_type", step, why)]
 
-  defp asks(step, level) do
-    case Gate.decide(level, Gate.of(step), false) do
+  defp asks(step, level, site_id) do
+    case Gate.decide(level, Gate.of(step, site_id), false) do
       :ask ->
         [
           found(
@@ -346,7 +347,7 @@ defmodule MishkaAutomation.Memory.Plan do
       knowledge: definition["knowledge"] || %{},
       types: steps |> Map.values() |> Enum.map(& &1.type) |> Enum.uniq(),
       lua?: Enum.any?(Map.values(steps), &(&1.module == MishkaAutomation.StepType.Script)),
-      min_level: min_level(Map.values(steps))
+      min_level: min_level(Map.values(steps), site_id)
     }
   end
 
@@ -407,9 +408,11 @@ defmodule MishkaAutomation.Memory.Plan do
 
   defp options(_none), do: options(%{})
 
-  defp min_level(steps) do
+  defp min_level(steps, site_id) do
+    facts = Enum.map(steps, &Gate.of(&1.step, site_id))
+
     Enum.find(1..4, 4, fn level ->
-      Enum.all?(steps, &(Gate.decide(level, Gate.of(&1.step), false) != :ask))
+      Enum.all?(facts, &(Gate.decide(level, &1, false) != :ask))
     end)
   end
 

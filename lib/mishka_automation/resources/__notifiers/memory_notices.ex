@@ -10,9 +10,9 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
     * on `MishkaAutomation.Trigger`: one made or deleted, or one whose `type`, `settings`, switch,
       `dedupe`, secret or `removed_at` changed; a fire, which moves only its times, tells nothing;
     * on `MishkaAutomation.Workflow`: one deleted, or one whose `state`, `level`, `live_mode`,
-      live version, `memory_at_once`, `memory_state` or `skipping_connection_id` changed (a
-      publish, a pause, a level, a cap, a memory control, a connection refused too often,
-      ADR 0020).
+      live version, `memory_at_once`, `memory_state`, `skipping_connection_id`,
+      `starter_permission` or owner changed (a publish, a pause, a level, a cap, a memory control,
+      a connection refused too often, ADR 0020, who may start it).
 
   A connection (`MishkaAutomation.Connection`) deleted, or whose name, kind, options, address,
   secret, end, pause, "Who may use it", `refused_at` or `skipping_since` changed, and a workflow moved to another project or
@@ -60,7 +60,9 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
       :live_version_id,
       :memory_at_once,
       :memory_state,
-      :skipping_connection_id
+      :skipping_connection_id,
+      :starter_permission,
+      :owner_id
     ]
   }
 

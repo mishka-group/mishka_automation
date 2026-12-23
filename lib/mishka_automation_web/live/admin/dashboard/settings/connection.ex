@@ -21,7 +21,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   them in that connection's site's zone.
 
   The head says the connection's health and kind, with All connections, Test it, Pause or Resume,
-  Remove and Replace the secret. A band under it says what needs a look: refused, ended, ending
+  Remove and Replace the secret. A band under it says that it was saved just now (while no step uses
+  it), or what needs a look: refused, ended, ending
   soon or paused. Four numbers follow, then the tabs:
 
     * **Overview**: the facts (kind, where it may be sent, when it was last used), the calls of
@@ -105,6 +106,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   @secret "connection-secret-window"
   @call "connection-call-drawer"
   @inline "connection-page-form"
+
+  # How long a connection no step uses yet is said to be saved just now, in seconds.
+  @new_for 600
 
   @impl true
   def mount(_params, _session, socket) do
@@ -419,8 +423,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       title: gettext("Pause \"{$name}\"?", name: to_string(connection.name)),
       body:
         gettext(
-          "No step and no bot can use it until you resume it. {$used} workflows use it: each one waits at its step and asks a person. The secret stays sealed, nothing is deleted.",
-          used: used.count
+          ".input {$count :number}\n.match $count\none {{No step and no bot can use it until you resume it. 1 workflow uses it: it waits at its step and asks a person. The secret stays sealed, nothing is deleted.}}\n* {{No step and no bot can use it until you resume it. {$count} workflows use it: each one waits at its step and asks a person. The secret stays sealed, nothing is deleted.}}",
+          count: used.count
         ),
       tone: :warn,
       confirm_label: gettext("Pause it"),
@@ -445,8 +449,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       title: gettext("Remove \"{$name}\"?", name: to_string(connection.name)),
       body:
         gettext(
-          "Its secret is destroyed and cannot be brought back. {$used} workflows use it. Each one stops at its step and asks, until you give it another connection.",
-          used: used.count
+          ".input {$count :number}\n.match $count\none {{Its secret is destroyed and cannot be brought back. 1 workflow uses it. It stops at its step and asks, until you give it another connection.}}\n* {{Its secret is destroyed and cannot be brought back. {$count} workflows use it. Each one stops at its step and asks, until you give it another connection.}}",
+          count: used.count
         ),
       tone: :danger,
       confirm_label: gettext("Remove it"),
@@ -827,7 +831,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <.testing :if={@testing?} />
       <.tested :if={@tested && !@testing?} test={@tested} />
       <.replaced :if={@replaced && !@testing?} test={@replaced} />
-      <.band :if={!@testing?} connection={@connection} gone?={@gone?} zone={@zone} />
+      <.band
+        :if={!@testing?}
+        connection={@connection}
+        used={@used.count}
+        gone?={@gone?}
+        zone={@zone}
+      />
 
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="connection-stats">
         <Frame.stat
@@ -908,13 +918,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           current_user={@current_user}
           submit={:external}
           notify_dirty
-          defaults={%{connection_id: @connection.id, reason: replace_reason(@connection.health)}}
+          defaults={
+            %{
+              connection_id: @connection.id,
+              ends_in: replace_ends(@connection),
+              reason: replace_reason(@connection.health)
+            }
+          }
         />
         <:footer>
           <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
             {gettext(
-              "{$used} workflows use this connection. They go on with the new secret from their next step.",
-              used: @used.count
+              ".input {$count :number}\n.match $count\none {{1 workflow uses this connection. It goes on with the new secret from its next step.}}\n* {{{$count} workflows use this connection. They go on with the new secret from their next step.}}",
+              count: @used.count
             )}
           </p>
           <span class="flex-auto"></span>
@@ -1107,6 +1123,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   attr(:connection, Connection, required: true)
+  attr(:used, :integer, required: true, doc: "how many workflows use it")
   attr(:gone?, :boolean, required: true)
   attr(:zone, :string, required: true)
 
@@ -1227,7 +1244,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     """
   end
 
+  defp band(%{used: 0, connection: connection} = assigns) do
+    assigns = assign(assigns, :new?, new?(connection))
+
+    ~H"""
+    <.plain
+      :if={@new?}
+      tone={:info}
+      icon="key"
+      title={gettext("Saved just now")}
+      text={
+        gettext(
+          "No step uses it yet. Pick it on a step in the builder, or on a trigger of a workflow."
+        )
+      }
+    />
+    """
+  end
+
   defp band(assigns), do: ~H""
+
+  # New until something uses it: a test made as it was saved has the row's own time, so it is none.
+  defp new?(%{inserted_at: at, last_used_at: used_at}) do
+    fresh? = DateTime.diff(DateTime.utc_now(), at) < @new_for
+    fresh? and (is_nil(used_at) or DateTime.compare(used_at, at) != :gt)
+  end
 
   attr(:tone, :atom, required: true)
   attr(:icon, :string, required: true)
@@ -1264,6 +1305,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp look(:ok),
     do: %{box: "border-[#cfe8da] bg-[#f3faf6]", tile: "bg-[#e3f3ea] text-[#1f7a52]"}
+
+  defp look(:info),
+    do: %{box: "border-[#dcdafa] bg-[#f6f5fe]", tile: "bg-[#e9e8fc] text-[#4f4bcc]"}
 
   defp look(:mute),
     do: %{box: "border-[#e4e2dc] bg-[#f7f6f3]", tile: "bg-[#eceae4] text-[#5c5a54]"}
@@ -1762,6 +1806,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp replace_reason(:ended), do: gettext("The old secret ended.")
   defp replace_reason(:ends_soon), do: gettext("The old secret ends soon.")
   defp replace_reason(_health), do: nil
+
+  # A new secret has an end of its own; the old date is offered only while it is still far away.
+  defp replace_ends(%{ends_at: %DateTime{}, health: health})
+       when health not in [:ended, :ends_soon],
+       do: "keep"
+
+  defp replace_ends(_connection), do: "never"
 
   defp change_text(%{kind: :added}), do: gettext("Added")
   defp change_text(%{kind: :secret_replaced}), do: gettext("Secret replaced")

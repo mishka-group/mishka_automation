@@ -241,7 +241,13 @@ defmodule MishkaAutomationWeb.Knowledge.ShareActions do
           tenant: socket.assigns.current_user.site_id
         )
         |> Ash.Query.filter(id == ^id)
-        |> Ash.Query.load([:note_title, :note_scope, :to_memory_name, :decider_text])
+        |> Ash.Query.load([
+          :note_title,
+          :note_scope,
+          :note_project_name,
+          :to_memory_name,
+          :decider_text
+        ])
         |> Ash.read_one()
         |> case do
           {:ok, %KnowledgeShareRequest{} = request} -> fun.(socket, request)

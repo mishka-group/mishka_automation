@@ -35,7 +35,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       each one read of `MishkaAutomation.Spend.Budgets`. **New budget** in the head, a row, and
       **Change the site budget** open the form `MishkaAutomation.Trust.BudgetForm`
       (`MishkaAutomationWeb.Trust.Budgets.Form`); other pages open it through the address
-      (`?budget=new` with `workflows`, `person` or `project`, or `?budget=<id>`), which the page
+      (`?budget=new` with `workflows`, `person` or `project`, or `?budget=<id>`, with
+      `field=per_run` or `per_loop` to stand on that field), which the page
       clears once the form is open; one workflow, person or project that has a budget already
       opens that budget instead. The form reads the site's month budget itself (its hints), and
       a master on All sites gets that site's once they pick it (`{:site_picked, ...}`). A By model row opens its drawer, where it went by project.
@@ -447,7 +448,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   defp budget_asked(socket, _params), do: socket
 
   defp asked(socket, "new", params), do: params |> picked() |> budget_for(socket)
-  defp asked(socket, id, _params), do: budget_change(socket, id)
+  defp asked(socket, id, params), do: budget_change(socket, id, focus(params["field"]))
+
+  # The field a link names for the window to open on; nil opens it on its first one.
+  defp focus(field) when field in ["per_run", "per_loop"], do: field
+  defp focus(_field), do: nil
 
   # A link that names one workflow, person or project ("Change the budget", a person's "Change")
   # opens its budget when it has one, its month's before its day's: one read. Several workflows,
@@ -512,11 +517,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     open_budget_form(socket, form)
   end
 
-  defp budget_change(socket, id) do
+  defp budget_change(socket, id, focus \\ nil) do
     user = socket.assigns.current_user
 
     case budget_row(user, Ash.Query.filter(Budget, id == ^id)) do
-      %Budget{} = budget -> open_budget_form(socket, change_form(budget))
+      %Budget{} = budget -> open_budget_form(socket, Map.put(change_form(budget), :focus, focus))
       nil -> Toast.push(socket, :error, gettext("This budget is not here any more."))
     end
   end
@@ -534,11 +539,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     %{
       title:
         gettext("Budget of {$name}", name: Budgets.Cells.short_name(budget) |> capitalized()),
-      sub:
-        gettext("It has spent {$spent} so far this {$period}.",
-          spent: Budgets.Cells.spent_text(budget),
-          period: period_word(budget.period)
-        ),
+      sub: Budgets.Cells.spent_sentence(budget),
       defaults: Budgets.Form.change_defaults(budget)
     }
   end
@@ -547,9 +548,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     do: %{kind: :model, provider: provider, model: model}
 
   defp model_part(kind), do: %{kind: kind}
-
-  defp period_word(:day), do: gettext("day")
-  defp period_word(_month), do: gettext("month")
 
   defp capitalized(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
   defp capitalized(name), do: name

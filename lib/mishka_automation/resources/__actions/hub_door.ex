@@ -39,7 +39,18 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DoorInput, Group, Hints, Open, Tool}
+  alias MishkaAutomation.Hub.{
+    AskedCard,
+    Call,
+    Caller,
+    Catalog,
+    DoorInput,
+    Group,
+    Hints,
+    Open,
+    Tool
+  }
+
   alias MishkaAutomation.Hub.Lua, as: CodeMode
   alias MishkaAutomation.Hub.Lua.Docs
   alias MishkaAutomation.Hub.Protocol.Full
@@ -50,6 +61,8 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     find: "find_tools",
     describe: "describe_tool",
     status: "decision_status",
+    add_line: "decision_add_line",
+    take_back: "decision_take_back",
     lua_docs: "lua_docs"
   }
 
@@ -123,6 +136,42 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   end
 
   defp answer(:status, caller, %{call: call_id}), do: caller |> Call.status(call_id) |> said()
+
+  defp answer(:add_line, caller, %{call: call_id, line: line}) do
+    case AskedCard.add_line(caller, call_id, line) do
+      {:ok, %{lines: lines, left: left}} ->
+        %{
+          "status" => "waiting",
+          "call" => call_id,
+          "lines" => lines,
+          "message" =>
+            plain(
+              "default",
+              gettext_noop(
+                "The person reads your line under the request. It holds {$left} more. Ask decision_status with this call once they answer."
+              ),
+              left: left
+            )
+        }
+
+      refused ->
+        said(refused)
+    end
+  end
+
+  defp answer(:take_back, caller, %{call: call_id, why: why}) do
+    case AskedCard.take_back(caller, call_id, why) do
+      {:ok, _taken_back} ->
+        %{
+          "status" => "taken_back",
+          "call" => call_id,
+          "message" => gettext("The question is taken back, and the call never runs.")
+        }
+
+      refused ->
+        said(refused)
+    end
+  end
 
   defp answer(:lua_docs, caller, arguments) do
     asked =

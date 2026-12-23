@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
   when), in the note's own action, with no read but a move's one read of the memory it goes to.
 
     * `step: :old`, "Mark it old": the note turns old with the reason (`old_reason`, `old_at`);
-    * `step: :fresh`, "Mark it fresh": an old note is fresh again, its reason cleared;
+    * `step: :fresh`, "Mark it fresh": an old note is fresh again, its reason cleared; one that
+      waited for a person when it was marked old waits again, so nobody gets round their yes;
     * `step: :archived`, "Archive": the reason goes into the history (the archive itself is the
       destroy's `AshArchival`), and its open share request ends with its card;
     * `step: :back`, "Bring it back": an archived note returns to the state it had: old with its
@@ -49,7 +50,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
 
   defp stepped(changeset, :fresh, _actor) do
     changeset
-    |> AshStateMachine.transition_state(:fresh)
+    |> AshStateMachine.transition_state(back_to(%{changeset.data | old_at: nil}))
     |> Changeset.force_change_attribute(:old_reason, nil)
     |> Changeset.force_change_attribute(:old_at, nil)
   end

@@ -180,8 +180,8 @@ SPDX-License-Identifier: Apache-2.0
 </figure>
 <ol>
   <li><strong>Fetch</strong> (a link) or <strong>Read</strong>: a link is fetched once, never from an address inside your own network.</li>
-  <li><strong>Summarize</strong>: with no AI key, the first lines.</li>
-  <li><strong>Tag</strong>: the tags its source gives (a link its site, a file its type) and any an enricher plugin adds.</li>
+  <li><strong>Summarize</strong>: the model of your site writes one to three sentences. With no model, the note keeps its first lines.</li>
+  <li><strong>Tag</strong>: the tags its source gives (a link its site, a file its type) and up to five from the model.</li>
   <li><strong>Embed</strong>: by meaning when a model is set, by words until then.</li>
   <li><strong>Ask where it belongs</strong>.</li>
 </ol>
@@ -189,6 +189,8 @@ SPDX-License-Identifier: Apache-2.0
   <img src="images/04-capture-asks.webp" loading="lazy" alt="The five steps done and the question: This workflow, The project, Only me, or The whole site (asks a person).">
   <figcaption>The question. <strong>The whole site</strong> keeps the note for you alone and asks a person to share it. <strong>Cancel</strong> keeps nothing.</figcaption>
 </figure>
+<p>Hold the pointer over a step to read what it did: <em>Summary by the model</em>, or <em>First lines kept</em> with the reason. The model is asked once for each note you capture, on the job <strong>Fast and cheap</strong> in Settings, and what it costs counts in your site's budget. A text that looks private (a key, a phone number, an email address) is never sent to it. When the budget is spent or the model does not answer, the capture goes on with the first lines.</p>
+<p>A recording cannot be kept yet. Paste what is said in it as a text.</p>
 <p>Captured today lists your captures of the day with where each one got to. A capture that asked for the whole site says <em>Asks: share with the site?</em> until someone answers, then <em>Shared with the whole site</em> or <em>Kept for you alone</em>, live.</p>
 <figure>
   <img src="images/05-capture-captured-today.webp" loading="lazy" alt="Captured today: one capture asking to be shared with the site, one kept for its person alone after the answer, one saved.">
@@ -231,6 +233,7 @@ SPDX-License-Identifier: Apache-2.0
 <!-- 9 -->
 <h2 id="share">9. Asking to be shared wider</h2>
 <p>A note that asks for more readers waits here for a person who may share notes. <strong>Approve</strong> picks how far it reaches, never wider than asked, and when to look at it again. <strong>Keep narrow</strong> asks for a reason, which the asker is told. Both have Undo for ten minutes. The same request is a card in Decisions.</p>
+<p>A <strong>lesson</strong> waits here too. When you reject a draft in Decisions, or send it back, with <strong>Keep this as a lesson</strong> on, your reason becomes a note: "Reviewer said: …", with the run it came from. No step reads it until a person approves it, for its workflow alone or for every workflow of the project. Press <strong>Lessons</strong> to see them all.</p>
 <figure>
   <img src="images/11-asking.webp" loading="lazy" alt="One request: a site admin's note asks to go from Yours alone to the Site, with Approve and Keep narrow.">
 </figure>
@@ -291,7 +294,7 @@ SPDX-License-Identifier: Apache-2.0
 <p>Each was checked against the app on 2026-12-20 and has a line in <code>TODO.md</code>.</p>
 <div class="gap"><b>1. A memory with a model of its own.</b> "A smaller one" in Add a memory needs an embedding space per memory; the field says so. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/236">#236</a>.</div>
 <div class="gap"><b>2. A chat room source.</b> It needs a chat channel plugin; the form says so. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/46">#46</a>.</div>
-<div class="gap"><b>3. AI-written summaries and tags.</b> Without AI the capture keeps the first lines and the words. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/247">#247</a>.</div>
+<div class="gap"><b>3. Recordings.</b> A voice note cannot be captured yet: nothing writes out what is said in it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/316">#316</a>.</div>
 <div class="gap"><b>4. Hybrid search on a very large site.</b> On 200,000 pieces of one site an admin's hybrid search answers in about 220 ms on a laptop, against a 150 ms mark. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/248">#248</a>.</div>
 </main>
 </div>

@@ -26,6 +26,9 @@ defmodule MishkaAutomation.Hub.RuleRows do
   rule of its own.
   `q` keeps the rules whose tool or line holds its words.
 
+  A rule for the tools of an outside server that was removed is not listed: it names nothing. It is
+  kept, so a server added again under the same prefix has it, and lists it, again.
+
   The site's and All sites' rules come from `MishkaAutomation.Hub.Rules.of/1` (no query), an
   MCP's from its group (one read of a made MCP's row), a key's from memory after one read of its
   row (`MishkaAutomation.Hub.Rules.Kept.of_row/1`); the taken-away rules are one query, read only
@@ -33,7 +36,7 @@ defmodule MishkaAutomation.Hub.RuleRows do
   another site, reads none.
   """
 
-  alias MishkaAutomation.Hub.{Catalog, Group, Rules}
+  alias MishkaAutomation.Hub.{Catalog, Group, Rules, Servers}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.{HubClient, HubRule}
   alias MishkaAutomationWeb.Hub.McpWindow
@@ -120,10 +123,29 @@ defmodule MishkaAutomation.Hub.RuleRows do
 
   defp every(scope, actor, gone?) do
     case readable?(scope, actor) do
-      true -> scope |> held(actor) |> then(&(live(&1, actor) ++ gone(&1, actor, gone?)))
+      true -> scope |> held(actor) |> then(&(listed(&1, actor) ++ gone(&1, actor, gone?)))
       false -> []
     end
   end
+
+  # The rules in force without those of a removed server: one query, only when a rule names a
+  # server's tools. On All sites a rule may be for any site's server, so each is listed.
+  defp listed(scope, actor) do
+    rows = live(scope, actor)
+
+    case {Enum.any?(rows, &Servers.prefix(&1.tool)), home(scope)} do
+      {true, site_id} when is_binary(site_id) ->
+        there = Servers.prefixes(site_id)
+        Enum.filter(rows, &(is_nil(Servers.prefix(&1.tool)) or Servers.prefix(&1.tool) in there))
+
+      _none_to_ask_of ->
+        rows
+    end
+  end
+
+  defp home({:key, %HubClient{site_id: site_id}}), do: site_id
+  defp home({:key, nil}), do: nil
+  defp home(scope), do: site_of(scope)
 
   # The scope with the row it names, read once: an MCP's group, a key's record.
   defp held({:mcp, site_id, key}, _actor), do: {:mcp, site_id, Catalog.group(site_id, key)}

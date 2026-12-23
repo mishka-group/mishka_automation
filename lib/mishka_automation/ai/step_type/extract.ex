@@ -20,6 +20,17 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   with what was wrong as a message; a second one that does not fit takes `invalid`, with its
   `errors` and the `answer` in the output.
 
+  With `heading`, the name of a text field that heads the others (a title beside a text), another
+  text that opens with that same line, plain or as a heading, has the line taken off: a model
+  repeats a title now and then, whatever its prompt says.
+
+  A step a person sent back with "Ask for changes", whose prompt reads their note
+  (`{{steps.<card>.output.note}}`), is asked once more when it answers what it answered before,
+  with the note again; blanks do not count as a change. When that changes nothing either, or does
+  not fit, it hands on its last answer and its `card` has the chip "The model changed nothing after
+  your note.", so the next card says it. It asks at most twice in all, and the round counts as any
+  other the person asked for.
+
   Its output is the object's fields, each by its name, beside `model`, `fell_back`, `usage` and
   `card` (`MishkaAutomation.AI.Step`), so a later step reads `{{steps.<id>.output.<field>}}` and
   a Lua script `input().steps.<id>.output.<field>`. A field may not take one of those names, a
@@ -64,7 +75,11 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     (`MishkaAutomation.AI.StepType.CallFields`), and its shape: the `fields` a person adds, or
     the `shape` module an extension names.
     """
-    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+    use GuardedStruct,
+      fragments: [
+        MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.PromptFields
+      ]
 
     guardedstruct authorized_fields: true do
       sub_field :fields, list(struct()), structs: true, authorized_fields: true do
@@ -93,6 +108,11 @@ defmodule MishkaAutomation.AI.StepType.Extract do
           "sanitize(trim) validate(optional=[string, max_len=200, regex=^[A-Z][A-Za-z0-9_]*(\\.[A-Z][A-Za-z0-9_]*)*$])",
         doc:
           "The name of a guarded_struct module an extension offers (`shapes/0`), instead of the fields."
+
+      field :heading, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=60])",
+        doc:
+          "The text field whose line no other text of the answer opens with, or is: a needed text that holds only it is asked again."
     end
   end
 
@@ -147,6 +167,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   def output, do: Output
 
   @impl MishkaAutomation.StepType
+  @doc "The fields it read, a line each."
+  def note_text(output), do: output |> Step.own_values() |> Step.note_lines()
+
+  @impl MishkaAutomation.StepType
   @doc "The fields it reads, or those of the shape it names; unknown for a shape nobody offers."
   def outputs_of(%{"shape" => name}) when is_binary(name) and name != "" do
     case shaped(%{shape: name}) do
@@ -196,7 +220,8 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     do:
       Map.merge(Step.labels(), %{
         fields: gettext("The fields it reads"),
-        shape: gettext("Or the shape of an extension")
+        shape: gettext("Or the shape of an extension"),
+        heading: gettext("The field that heads the others")
       })
 
   @impl MishkaAutomation.StepType
@@ -469,52 +494,200 @@ defmodule MishkaAutomation.AI.StepType.Extract do
 
       kept = Step.kept(context)
 
+      judged = fn object ->
+        object |> fit(shape, settings.heading) |> changed(sent_back(settings, data, context))
+      end
+
       request
       |> Step.ask(&Call.object/1, kept, [])
-      |> read(request, shape, kept, [])
+      |> read(request, judged, kept, [])
       |> Step.finish(context)
     end
   end
+
+  # The note of the person who sent the run back, when the step's prompt reads it, with what the
+  # step answered before; nil in any other round.
+  defp sent_back(settings, data, context) do
+    steps = data["steps"] || %{}
+
+    with %{"output" => %{} = last} <- steps[context[:step_id]],
+         note when is_binary(note) <- Enum.find_value(steps, &note(&1, settings.prompt)) do
+      {last, note}
+    else
+      _first_round -> nil
+    end
+  end
+
+  defp note({id, %{"outcome" => "changes", "output" => %{"note" => note}}}, prompt)
+       when is_binary(note) and is_binary(prompt),
+       do:
+         if(String.trim(note) != "" and String.contains?(prompt, "steps.#{id}.output.note"),
+           do: note
+         )
+
+  defp note(_step, _prompt), do: nil
+
+  defp changed({:ok, object}, {last, note}) do
+    case fields_of(object) == fields_of(last) do
+      true -> {:same, object, note}
+      false -> {:ok, object}
+    end
+  end
+
+  defp changed(fitted, _first_round), do: fitted
+
+  # What an answer says in its fields, a blank one as one left out.
+  defp fields_of(output),
+    do:
+      output
+      |> Map.drop(@reserved)
+      |> Map.new(fn {name, value} -> {name, level(value)} end)
+      |> Map.reject(fn {_name, value} -> value in [nil, ""] end)
+
+  defp level(text) when is_binary(text), do: text |> String.split() |> Enum.join(" ")
+  defp level(value), do: value
 
   defp shape({:ok, shape}), do: {:ok, shape}
 
   defp shape(:error),
     do: {:error, %{message: gettext("The step's shape can no longer be read."), retryable: false}}
 
-  defp read({:ok, answer}, request, shape, kept, before) do
-    answers = before ++ [answer]
-    object = Step.object_of(answer)
+  defp fit(object, shape, heading) do
+    with {:ok, data} <- checked(object, shape), do: data |> once(heading) |> whole(shape, heading)
+  end
 
-    case {checked(object, shape), before} do
-      {{:ok, object}, _first} ->
-        {:done, "ok", object, answers, card(answers, object)}
+  # A text that is needed holds more than the heading: an answer with none, or with the heading
+  # alone in its place, lost what a person is to read, so it is asked again.
+  defp whole(data, {:fields, fields, _json}, heading) when is_binary(heading) do
+    case for %{kind: "text", needed: true, name: name} <- fields,
+             name != heading,
+             bare?(data[name], data[heading]),
+             do: name do
+      [] ->
+        {:ok, data}
 
-      {{:error, sentences}, []} ->
-        said =
-          Enum.join(
-            [
-              gettext("Your answer did not fit its shape, answer again with the whole object:")
-              | sentences
-            ],
-            " "
-          )
-
-        request
-        |> Step.again(object, said)
-        |> Step.ask(&Call.object/1, kept, answers)
-        |> read(request, shape, kept, answers)
-
-      {{:error, sentences}, _again} ->
-        output = %{"errors" => sentences, "answer" => object}
-        {:done, "invalid", output, answers, card(answers, output["answer"])}
+      names ->
+        {:error,
+         Enum.map(
+           names,
+           &(&1 <>
+               " " <>
+               gettext("holds only the {$heading}: write the whole text.", heading: heading))
+         )}
     end
   end
 
-  defp read(other, _request, _shape, _kept, _before), do: other
+  defp whole(data, _shape, _heading), do: {:ok, data}
 
-  defp card(answers, object),
+  defp bare?(text, line) when is_binary(text) and is_binary(line),
+    do: text |> String.replace(~r/<[^>]*>/, "") |> plain_line() == "" or same?(text, line)
+
+  defp bare?(_text, _line), do: false
+
+  @doc """
+  `data` with the line of its field `heading` taken off the start of every other text that opens
+  with it, plain or as a heading. A text that only begins like it, or holds nothing else, stays;
+  the step asks again for a needed one that holds nothing else.
+
+      iex> once(%{"title" => "New mugs", "text" => "<h1>New mugs</h1><p>In blue.</p>"}, "title")
+      %{"title" => "New mugs", "text" => "<p>In blue.</p>"}
+
+      iex> once(%{"title" => "New mugs", "text" => "New mugs in blue"}, "title")
+      %{"title" => "New mugs", "text" => "New mugs in blue"}
+  """
+  @spec once(map(), String.t() | nil) :: map()
+  def once(data, heading) do
+    case data[heading] do
+      line when is_binary(line) and line != "" ->
+        Map.new(data, fn {name, value} -> {name, value_once(name, value, heading, line)} end)
+
+      _none ->
+        data
+    end
+  end
+
+  defp value_once(name, value, heading, line) when is_binary(value) and name != heading do
+    case opening(value) do
+      {first, rest} when rest != "" -> if same?(first, line), do: rest, else: value
+      _one_line -> value
+    end
+  end
+
+  defp value_once(_name, value, _heading, _line), do: value
+
+  # A text's first heading or paragraph, or its first line, and what follows it.
+  defp opening(text) do
+    with nil <- Regex.run(~r/\A\s*<(h[1-6]|p)\b[^>]*>(.*?)<\/\1>\s*(.*)\z/is, text),
+         nil <- Regex.run(~r/\A\s*(\#{1,6}\s+)?([^\n]+)\s*(.*)\z/s, text) do
+      nil
+    else
+      [_text, _mark, first, rest] -> {first, rest}
+    end
+  end
+
+  defp same?(first, line) do
+    said = first |> String.replace(~r/<[^>]*>/, "") |> plain_line()
+    said in [plain_line(line), line |> Plug.HTML.html_escape() |> plain_line()]
+  end
+
+  defp plain_line(text), do: text |> String.split() |> Enum.join(" ") |> String.downcase()
+
+  defp read({:ok, answer}, request, judged, kept, before) do
+    answers = before ++ [answer]
+    object = Step.object_of(answer)
+
+    case {judged.(object), before} do
+      {{:ok, object}, _before} ->
+        {:done, "ok", object, answers, answer_card(answers, object)}
+
+      {{:same, object, _note}, [_first]} ->
+        unchanged(object, answers)
+
+      {wrong, []} ->
+        request
+        |> Step.again(object, ask_again(wrong))
+        |> Step.ask(&Call.object/1, kept, answers)
+        |> read(request, judged, kept, answers)
+
+      {{:error, sentences}, [first]} ->
+        case first |> Step.object_of() |> judged.() do
+          {:same, last, _note} -> unchanged(last, answers)
+          _wrong -> invalid(sentences, object, answers)
+        end
+    end
+  end
+
+  defp read(other, _request, _judged, _kept, _before), do: other
+
+  defp ask_again({:error, sentences}),
     do:
-      Step.card(answers, [], [], %{
+      Enum.join(
+        [
+          gettext("Your answer did not fit its shape, answer again with the whole object:")
+          | sentences
+        ],
+        " "
+      )
+
+  defp ask_again({:same, _object, note}),
+    do:
+      gettext(
+        "Your answer is the same as your last one: nothing changed. Make the change the person asked for, also when it adds what your facts do not hold, and answer again with the whole object. They asked:"
+      ) <> "\n\n" <> note
+
+  defp unchanged(object, answers),
+    do:
+      {:done, "ok", object, answers,
+       answer_card(answers, object, [gettext("The model changed nothing after your note.")])}
+
+  defp invalid(sentences, object, answers),
+    do:
+      {:done, "invalid", %{"errors" => sentences, "answer" => object}, answers,
+       answer_card(answers, object)}
+
+  defp answer_card(answers, object, chips \\ []),
+    do:
+      Step.card(answers, chips, [], %{
         "label" => gettext("What it read"),
         "code" => object |> Lines.received() |> JSON.encode!() |> String.slice(0, 20_000)
       })

@@ -186,6 +186,37 @@ mail service) helps its users try it there with these, each optional (the "In th
 | `sandbox_warnings/2` | the Builder says what to set up before a try ("No test chat is set."), once, with the names of the steps it is about |
 | `sandbox_runs: true` | its author may pick "Run it for real", and its `run/2` sees `sandbox: true` to go to its test place |
 
+### On the card before it
+
+At level 1 a person lets each step run, and at levels 2 and 3 one that sends something out or cannot
+be undone (`MishkaAutomation.Trust.Gate`). The gate reads the type's `effect`; a type whose steps
+differ, by what each one calls, answers it for one step with `effect_of/2`. A step type that gives `card/2` says on that card what its
+step will do, with its values, so the person's yes is for what they saw:
+
+```elixir
+@impl MishkaAutomation.StepType
+def card(settings, context) do
+  data = context[:data] || %{}
+  shown = [{"Chat", settings.chat}, {"Text", Helpers.written(settings.text, Lines.received(data))}]
+
+  %{
+    body: shown |> Handed.lines("What it sends") |> Enum.join("\n"),
+    look: Handed.listed(shown, "What it sends"),
+    handed: Handed.seal([settings.chat, Helpers.written(settings.text, data)])
+  }
+end
+```
+
+`Lines.received/1` hides the run's secrets, and `Handed` hides a value under a secret's name.
+`handed` is the mark of the real values: after the yes the engine asks `card/2` again, and a step
+whose mark changed (a plugin before the step set it otherwise) does nothing and asks on a new card. A
+card with no `handed` is held to its words. `run/2` then sees the mark as `context.let`, so a type
+that asks by itself asks no second time. With no `card/2`, or a nil from it, the card names the step
+only. A type whose step may be unable to run whoever lets it (what it calls is off or gone) says why
+with `cannot/2`: the engine then opens no card and the step fails with that sentence.
+`test/mishka_automation/trust/level_gate_card_test.exs` has a small type and each order of
+events.
+
 What a step hands on is `output/0`, and what its settings add to it `outputs_of/1` (the fields an
 Extract step names): "+ Value from a step" offers both, and the Audit warns about a path neither
 names, so a type names every value, or answers `:unknown`.
@@ -227,7 +258,7 @@ A test that calls a Library tool registers a test extension's tools on the core'
 
 A step type that asks a model is a step type like any other. It takes the settings every AI step
 shares (`MishkaAutomation.AI.StepType.CallFields`: the job or model, the effort, the instructions,
-the prompt, the longest answer, the skills), and lets `MishkaAutomation.AI.Step` turn them into a call
+the longest answer, the skills; and `MishkaAutomation.AI.StepType.PromptFields`: the prompt), and lets `MishkaAutomation.AI.Step` turn them into a call
 and the call's answer into the step's. That is all it needs for the site's provider and keys, the
 fallback, the budgets, the usage row, the log line, the card, the wait when a provider says "slow
 down" or a budget has no room, and the Prompt and Skills chips in the Builder.
@@ -250,7 +281,11 @@ defmodule MyExtension.StepType.Meta do
   alias MishkaAutomation.AI.{Call, Prompt, Step}
 
   defmodule Settings do
-    use GuardedStruct, fragments: [MishkaAutomation.AI.StepType.CallFields]
+    use GuardedStruct,
+      fragments: [
+        MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.PromptFields
+      ]
 
     guardedstruct authorized_fields: true do
     end
@@ -316,9 +351,16 @@ For typed output, give `Step.request/5` a `schema:` and ask with `Step.object/1`
 `MishkaAutomation.AI.StepType.Classify` does. A text nobody on the site wrote belongs between
 `<<<name` and `name>>>` lines of the prompt (`docs/ai.md`, "A text from outside in a prompt").
 
+A step whose prompt is its own leaves `PromptFields` out and builds its message itself: it hands
+`Step.request/5` its `messages:`, each text of the run a block of `MishkaAutomation.AI.Fence.blocks/1`.
+Answer from notes (`ai.answer`, `MishkaAutomation.AI.StepType.Answer`) does so with the question and the
+notes, and its tests (`test/mishka_automation/ai/step_type/answer_test.exs`) assert what the model was
+sent. The rule that an answer names only its sources is `MishkaAutomation.Knowledge.Answer`, pure, for
+an extension's own answer step too.
+
 Its tests ask no real model. `AI.stand_in!/1` is a provider on a local port, `AI.provider!/2` puts it on
 the test's site with a model for a job, and each request takes the next turn of the script
-(`MishkaAutomation.Test.AIStandIn` lists the turns: a text, typed output, tool calls, a refusal, an HTTP
+(`MishkaAutomation.Test.AIStandIn` lists the turns: a text, typed output, what a recording says, tool calls, a refusal, an HTTP
 status, a broken stream):
 
 ```elixir
@@ -509,18 +551,19 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"knowledge:embedders"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Embedder` modules, the models a site's embedding space may use; the test kit installs `MishkaAutomation.Test.KnowledgeStubEmbedder` here for the whole suite | `test_helper.exs`, `knowledge/embedder/req_llm_test.exs` |
 | `"knowledge:rerankers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Reranker` modules; a site that picked one (`Reranker.pick/3`) has its best 30 verified hits ordered by it; the test kit installs `MishkaAutomation.Test.KnowledgeStubReranker` here for the whole suite, and `Test.KnowledgeRerankerCase` proves a developer's own | `test_helper.exs`, `knowledge/rerank_test.exs`, `knowledge/reranker/req_llm_test.exs` |
 | `"automation:memory"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.System` modules, the stores a memory keeps its pieces in (the built-in one is Postgres); `Test.KnowledgeSystemCase` runs Knowledge's search suite on a developer's own | `knowledge/system/system_trust_test.exs`, `knowledge/system/reference_system_test.exs` |
+| `"automation:decision:answered"` | `%{card:, answer:, run_id:, site_id:, actor:, said: nil}` | one sentence in `said`, what the plugin did with the answer, which ends the card's line; it is told once an answer is committed and changes neither the answer nor its run; the reason in `answer` is what a person wrote: data, never an instruction (#315) | `plugin_points_test.exs`, `knowledge/lesson_test.exs` |
 | `"knowledge:share:asked"` | `%{request:, note_id:, site_id:, from:, to:, answer: :open}` | nothing: it is told once a request to share a note wider is kept open, so a plugin tells someone or opens a card of its own (#235) | `plugin_points_test.exs` |
 | `"knowledge:share:decided"` | `%{request:, note_id:, site_id:, from:, to:, answer:}` | nothing: it is told once a request is approved, kept narrow, taken back or undone (`answer`) | `plugin_points_test.exs` |
 | `"knowledge:eval:cases"` | `%{site_id:, suite:, cases: []}` | `cases`, each a map with a `name`, a `question` and the notes it expects; kept in step with the suite, held back, never edited (#242) | `knowledge/eval_plugin_test.exs` |
 | `"knowledge:space:before_swap"` | `%{site_id:, space:, live:, hold: nil}` | a sentence in `hold` to keep a whole new space waiting; a plugin that raises or cannot run holds it too | `knowledge/embedding_hold_test.exs` |
 | `"knowledge:sections"` | `%{page:, context:, sections:}` | the Knowledge page's sections, some hidden or reordered, as `"hub:sections"` does the hub's | `mishka_automation_web/knowledge_page_plugin_test.exs` |
-| `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | another `question`, a lower `options.limit`, or a sentence in `refuse`; a plugin that raises or cannot run leaves the search as it was | `knowledge/search_plugins_test.exs` |
-| `"knowledge:search:after"` | `%{hits:, reader:, question:}` | fewer or annotated `hits`; a hit it adds is read again as the reader, by its `cite.piece_id`, and dropped when the reader may not read it | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | another `question`, a lower `options.limit`, or a sentence in `refuse`; a plugin that fails or cannot run refuses the search, and one that exports `optional?/0` is left out and said | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:after"` | `%{hits:, reader:, question:}` | fewer or annotated `hits`; a hit it adds is read again as the reader, by its `cite.piece_id`, and dropped when the reader may not read it; a plugin that fails or cannot run refuses the search, and one that exports `optional?/0` is left out and said | `knowledge/search_plugins_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
 | `"automation:runs:filters"` | `%{query:, values:}` | the query, filtered | `runs_parts_test.exs` |
 | `"automation:run:before_start"` | `%{workflow:, site_id:, actor:, sandbox:, started_by_kind:, input:, refuse: nil}` | a sentence in `refuse` to stop the start | `engine/before_start_test.exs` |
-| `"automation:step:before_run"` | `%{run:, step:, step_run:, item:, stop: nil}` | a sentence in `stop`, or new step settings | `engine/step_hooks_test.exs` |
-| `"automation:step:after_run"` | `%{run:, step:, step_run:, item:, outcome:, output:}` | the output, maybe changed | `engine/step_hooks_test.exs` |
+| `"automation:step:before_run"` | `%{run:, step:, step_run:, item:, input:, context:, log: [], stop: nil}` | a sentence in `stop`; new step settings, for this call only; lines for the step's log in `log` (`%{level:, message:}`). `input` is the run's data and `context` the step's own, its `actor` the run's person. The core's "Add notes and lessons" (`Hooks.AddNotesAndLessons`) is one | `engine/step_hooks_test.exs`, `knowledge/step_notes_test.exs` |
+| `"automation:step:after_run"` | `%{run:, step:, step_run:, item:, outcome:, output:, input:, context:, log: [], effects: []}` | the output, maybe changed; lines in `log`; effects in `effects` (`%{kind: step_type, payload:}`), written with the step and delivered once by that step type. The core's "Write memory" (`Hooks.WriteMemory`) is one. A plugin on either that a memory run may miss answers `false` to `missed_in_memory?/0`, and the Audit says nothing of it | `engine/step_hooks_test.exs`, `knowledge/step_notes_test.exs` |
 | `"automation:step:on_error"` | `%{run:, step:, step_run:, item:, error:}` | the data as handed (it only reads) | `engine/step_hooks_test.exs` |
 | `"automation:step:confidence"` | `%{step:, facts:, level:, site_id:, run_id:, workflow_id:, sure: false}` | `sure: true` when the step a level-3 gate holds (outside or permanent) is sure, so it runs alone; nothing plugged in, it waits for a person | `trust/level_gate_test.exs` |
 | `"automation:tool_risks"` | `%{risks: %{tool_name => key}}` | the map, a class named for its own tools | `trust/risk_class_test.exs` |
@@ -845,6 +888,26 @@ test "the button gets a title", ctx do
 end
 ```
 
+### A person asked by your extension
+
+`MishkaAutomation.API.ask_person/1` opens a card, and answering it calls your hook in the same
+process, so a test needs no wait:
+
+```elixir
+test "the refund is sent once a person approves it", ctx do
+  :ok = plug_in("automation:decision:answered", MyShop.RefundAnswered, %{extension: :my_shop})
+
+  {:ok, card} = MyShop.Automation.ask_refund(ctx.site.id, order)
+  MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+
+  assert MyShop.refunded?(order)
+end
+```
+
+`test/mishka_automation/api_test.exs` does it with the extension of `usage-rules.md`, and with a site
+that switched Automation off: every call of `MishkaAutomation.API` then answers
+`{:error, :not_available}`.
+
 ## Knowledge's rows
 
 A plugin of Knowledge, or a test that reads what it keeps, starts from
@@ -937,6 +1000,42 @@ defmodule MyExtension.TitlesSearchTest do
 end
 ```
 
+### A plugin around a search
+
+A hook on `"knowledge:search:before"` or `"knowledge:search:after"` that fails refuses the search,
+and one that exports `optional?/0` is left out and named in `said` (`docs/knowledge-plugins.md`, "A
+plugin around a search"). An optional plugin that does what only a gate may is left out the same
+way, so asserting that `said` is nil proves it is used:
+
+```elixir
+defmodule MyExtension.AroundASearchTest do
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Knowledge
+
+  setup :automation_site
+
+  setup ctx do
+    {:ok, memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+    note = note!(memory, title: "Sizes", text: "Each t-shirt has three sizes.", actor: ctx.admin)
+    prices = note!(memory, title: "Supplier prices", text: "A t-shirt is 4.", actor: ctx.admin)
+    index!(ctx.site)
+    %{note: note, prices: prices}
+  end
+
+  test "a synonym finds the note, and nothing was left out", ctx do
+    :ok = plug_in("knowledge:search:before", MyExtension.Knowledge.Synonyms)
+    found = ctx.admin |> search("tee") |> assert_found(ctx.note)
+    assert found.said == nil
+  end
+
+  test "a supplier's prices are hidden from who is no buyer", ctx do
+    :ok = plug_in("knowledge:search:after", MyExtension.Knowledge.HidePrices)
+    ctx.admin |> search("t-shirt") |> assert_found(ctx.note) |> refute_found(ctx.prices)
+  end
+end
+```
+
 ### The whole Knowledge kit
 
 Every Knowledge plugin kind has its case (`docs/knowledge-plugins.md` shows each with the code
@@ -946,7 +1045,7 @@ but a store; `test/mishka_automation/knowledge/sdk_boundary_test.exs` keeps it t
 
 | Kit | What it asserts | What it does not prove |
 |---|---|---|
-| `Test.Knowledge` | rows through their own actions (`memory!/2`, `linked_memory!/3`, `note!/2`, `reader/2`), the jobs run now (`index!/1`, `sweep!/1`, `embed!/2`, `capture!/4`, `run_source!/2`), a site on an embedder (`space!/3`, `stub_embedder/3`) or a reranker (`reranker!/3`, `stub_reranker/2`), search as a reader (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`) | the pages; a real provider's answers |
+| `Test.Knowledge` | rows through their own actions (`memory!/2`, `linked_memory!/3`, `note!/2`, `reader/2`), the jobs run now (`index!/1`, `sweep!/1`, `embed!/2`, `capture!/4`, `run_source!/2`), a site on an embedder (`space!/3`, `stub_embedder/3`) or a reranker (`reranker!/3`, `stub_reranker/2`), its model for voice notes (`voice_model!/3`, with `media_file!/3` and `recording/1` for a file of silence), search as a reader (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`) | the pages; a real provider's answers |
 | `Test.KnowledgeSourceCase` | a linked source builds against its resource, reads published records as the system and each as its reader (`assert_indexed/3`, `assert_readable/4`, `assert_reach/3`); a capturing one has `fetch/2`, its `check/1` refuses empty input, `assert_captured/3` | that its reach tags are as narrow as its policy: the read as the reader has the last word |
 | `Test.KnowledgeParserCase` | blocks of known shapes or a sentence for any input (empty, long, Arabic, Hebrew, broken bytes), no query, your `samples:` | that blocks follow the file's real structure beyond your samples |
 | `Test.KnowledgeChunkerCase` | no piece empty, over `max`, dropped or missing a word, on headings, tables, code and Arabic, at two sizes; no query | how well its pieces rank |
@@ -1032,7 +1131,9 @@ Its address names `localhost`, which the suite allows with
 other address inside the network stays refused, as in production. `bearer:` makes it ask for a
 token, `status:` makes every request fail, `answer` returning `:hang` never answers, and `set!/3`
 changes any of them while the test runs. Each request it reads is sent to the test, so it waits on
-what the server got. `open_hub(conn, :server, server)` of `MishkaAutomation.Test.HubPageCase` opens
+what the server got. A tool with `read: true` only says that it reads, so it is a change until
+`OutsideServer.confirm!("outside:shop:list_orders", admin, site.id)` confirms it as a person would
+(ADR 0046). `open_hub(conn, :server, server)` of `MishkaAutomation.Test.HubPageCase` opens
 One server. The hub's own tests use it: `test/mishka_automation/hub/servers_test.exs`.
 
 `oauth: true` also makes the port the server's authorization server, so a person's OAuth sign-in

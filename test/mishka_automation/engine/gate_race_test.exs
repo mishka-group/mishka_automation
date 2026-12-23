@@ -218,13 +218,6 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
       open!(ctx, 2, "fail") |> then(fn {gate, branches} -> {gate, Enum.take(branches, 2)} end)
 
     for parent <- parents do
-      Repo.query!(
-        "UPDATE mishka_automation_branches SET state = 'waiting', current_step_id = 'inner_join' WHERE id = $1",
-        [
-          Ecto.UUID.dump!(parent.id)
-        ]
-      )
-
       gate =
         StepRun
         |> Ash.Changeset.for_create(
@@ -247,6 +240,13 @@ defmodule MishkaAutomation.Engine.GateRaceTest do
           ctx.engine
         )
         |> Ash.create!()
+
+      Repo.query!(
+        "UPDATE mishka_automation_branches SET state = 'waiting', current_step_id = 'inner_join' WHERE id = $1",
+        [
+          Ecto.UUID.dump!(parent.id)
+        ]
+      )
 
       %{records: children} =
         0..(@n - 1)

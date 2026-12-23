@@ -134,7 +134,8 @@ defmodule MishkaAutomation.Test.AI do
     * `keys`: the secrets of its keys, in order, each `secret` or `{secret, use}`
       (`["sk-test-stand-in"]` by default);
     * `models`: the model ids (`["stand-in-small", "stand-in-large"]` by default), conformed;
-      `prices`: `%{id => {price_in, price_out}}` in dollars a million tokens;
+      `prices`: `%{id => {price_in, price_out}}` in dollars a million tokens, or a map of the
+      model's own `price_*` fields for each id;
     * `job` (`"default"`): set to the first model with the second as its fallback (`fallback:
       false` for none) and `effort` (`:medium`); `conformed: false` leaves the models untested,
       as a model added by hand is, and sets no job (an untested model may not take one);
@@ -209,21 +210,22 @@ defmodule MishkaAutomation.Test.AI do
   end
 
   defp model!(id, provider, opts, base) do
-    {price_in, price_out} = opts |> Keyword.get(:prices, %{}) |> Map.get(id, {nil, nil})
-
     [
       provider_id: provider.id,
       model_id: id,
       name: id,
-      added_by_hand?: true,
-      price_in: price_in,
-      price_out: price_out
+      added_by_hand?: true
     ]
+    |> Kernel.++(opts |> Keyword.get(:prices, %{}) |> Map.get(id) |> prices())
     |> Kernel.++(base)
     |> Generator.model()
     |> Generator.generate()
     |> then(&if(Keyword.get(opts, :conformed, true), do: Generator.conformed(&1), else: &1))
   end
+
+  defp prices(nil), do: []
+  defp prices({price_in, price_out}), do: [price_in: price_in, price_out: price_out]
+  defp prices(%{} = prices), do: Map.to_list(prices)
 
   defp job!(opts, models, base) do
     [first | rest] = Keyword.get(opts, :models, ["stand-in-small", "stand-in-large"])

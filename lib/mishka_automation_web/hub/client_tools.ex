@@ -152,7 +152,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
       <div :if={@tools.ok?} class="mt-3 divide-y divide-[#f0efea]">
         <.link
           :for={tool <- @shown}
-          navigate={Routes.tool_path(tool.name)}
+          navigate={Routes.tool_path(tool.name, nil, @record.site_id)}
           class="flex items-center justify-between gap-3 py-2 no-underline"
           data-testid="hub-client-tool"
           data-risk={tool.risk}

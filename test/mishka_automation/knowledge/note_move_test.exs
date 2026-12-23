@@ -70,6 +70,31 @@ defmodule MishkaAutomation.Knowledge.NoteMoveTest do
     assert steps(fresh) == ["old", "fresh"]
   end
 
+  test "a note nobody approved waits again after it was old, marked fresh or edited", ctx do
+    note =
+      note!(ctx.site_memory, title: "Held", text: "Mail ada@example.com.", actor: ctx.admin)
+      |> Ash.Changeset.for_update(
+        :reach,
+        %{state: :needs_approval},
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.Changeset.force_change_attribute(:held_reason, "It holds an address.")
+      |> Ash.update!()
+
+    {:ok, old} = life(note, :make_old, %{why: "Not now"}, ctx.admin)
+
+    {:ok, marked} = life(old, :make_fresh, %{}, ctx.admin)
+    assert {marked.state, marked.held_reason} == {:needs_approval, "It holds an address."}
+
+    {:ok, old} = life(marked, :make_old, %{why: "Not now"}, ctx.admin)
+    {:ok, edited} = life(old, :edit, %{text: "Write to the desk."}, ctx.admin)
+    assert edited.state == :needs_approval
+
+    index!(ctx.site)
+    ctx.admin |> search("held desk", site_id: ctx.site.id) |> refute_found(note)
+  end
+
   test "Archive keeps its reason, and Bring it back returns the note in the state it had", ctx do
     note =
       note!(ctx.site_memory, title: "Old rule", text: "Comments wait a day.", actor: ctx.admin)

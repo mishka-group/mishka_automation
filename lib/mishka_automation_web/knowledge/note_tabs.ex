@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{Embedder, NoteForm, Share, Spaces}
+  alias MishkaAutomation.Spend.Words, as: CostWords
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias Phoenix.LiveView.{AsyncResult, JS}
@@ -238,9 +239,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   end
 
   defp tiles_of(note, numbers) do
-    gone? = note.state == :archived
     quiet? = note.state in [:old, :archived]
-    runs = if gone?, do: 0, else: note.runs_read_month || 0
+    runs = note.runs_read_month || 0
     found = if quiet?, do: 0, else: Enum.sum(note.finds || [])
 
     [
@@ -328,6 +328,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     assigns =
       assign(assigns,
         note: note,
+        written: (ok(assigns.context.numbers) || %{})[:written],
         pieces: assigns.context.blocks[:pieces],
         space: Spaces.live(note.site_id)
       )
@@ -349,9 +350,14 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
         <.card_head title={gettext("About it")} />
         <div class="px-5 pb-3.5" data-testid="knowledge-note-facts">
-          <.fact label={gettext("Source")} value={Words.source(@note)} />
+          <.fact
+            label={gettext("Source")}
+            value={Words.source(@note)}
+            navigate={source_path(@note)}
+          />
           <.fact label={gettext("Kind")} value={Words.kind(@note.kind).label} />
           <.fact label={gettext("Tags")} value={tags(@note.tags)} />
+          <.fact :if={@written} label={gettext("Written by")} value={written(@written, @note)} />
           <.fact
             label={gettext("Memory")}
             value={memory_line(@note.memory)}
@@ -439,6 +445,38 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     """
   end
 
+  @doc """
+  Who wrote a captured note's summary and tags, with the model and, for who reads usage, what the
+  question cost: "Summary and tags by claude-haiku, $0.0002", or "no price" where none is known. A
+  note edited since says so.
+  """
+  @spec written(map(), map()) :: String.t()
+  def written(written, %{version_number: number}) when is_integer(number) and number > 1,
+    do: gettext("{$written}, edited since", written: written(written))
+
+  def written(written, _note), do: written(written)
+
+  defp written(%{by: :first_lines}), do: gettext("Its first lines, no model wrote a summary")
+
+  defp written(%{by: :model, wrote: wrote} = written) do
+    model = written.model || gettext("a model")
+
+    by =
+      case wrote do
+        [:summary, :tags] -> gettext("Summary and tags by {$model}", model: model)
+        [:summary] -> gettext("Summary by {$model}", model: model)
+        [:tags] -> gettext("Tags by {$model}", model: model)
+      end
+
+    case written do
+      %{model: model, cost: cost, unpriced: unpriced} when is_binary(model) ->
+        by <> ", " <> CostWords.cost(Decimal.new(cost || "0"), unpriced, 4)
+
+      _not_kept ->
+        by
+    end
+  end
+
   @doc "The id of a note's pieces table, which the page reads again when a piece moves."
   @spec pieces_table(map()) :: String.t()
   def pieces_table(%{id: id}), do: "knowledge-note-pieces-" <> id
@@ -468,7 +506,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     end
   end
 
+  # A lesson's source is the run whose draft was judged.
+  defp source_path(%{added_through: :person, added_in_run_id: run_id}) when is_binary(run_id),
+    do: Routes.run_path(run_id)
+
+  defp source_path(_note), do: nil
+
   # A note that a run kept, by a step or by its agent, opens the run; anyone else's the person.
+  defp added_by_path(%{added_through: :person, added_by_id: id}) when is_binary(id),
+    do: Routes.person_path(id)
+
   defp added_by_path(%{added_in_run_id: run_id}) when is_binary(run_id),
     do: Routes.run_path(run_id)
 

@@ -135,6 +135,19 @@ defmodule MishkaAutomation.RunTest do
     assert {:error, _} = MishkaAutomation.cancel_run(cancelled, opts(ctx, ctx.people.publisher))
   end
 
+  test "a run that ended since it was read is not cancelled again, by its site or a master",
+       ctx do
+    {:ok, run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
+    cancel = &MishkaAutomation.Scope.update(run, :cancel, %{reason: &1}, &2)
+    assert {:ok, _cancelled} = cancel.("First", ctx.admin)
+
+    for actor <- [ctx.admin, create_user_with_permissions!(["admin:dashboard:*"])] do
+      assert {:error, error} = cancel.("Again", actor)
+      assert Exception.message(error) =~ "This run had already ended"
+      assert %{error: "First"} = MishkaAutomation.get_run!(run.id, opts(ctx, ctx.admin))
+    end
+  end
+
   test "another site's Automation admin reads none of this site's runs, by any read", ctx do
     {:ok, run} = start(ctx, ctx.live, %{input: %{"topic" => "x"}}, ctx.people.runner)
     other = create_site!()

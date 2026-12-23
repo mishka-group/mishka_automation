@@ -660,7 +660,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   since the live version, by name (`MishkaAutomation.Builder.Publishing.changes/1`; every step is
   new before the first publish), the Audit's warnings of the open draft (an error stops the
   builder before the window opens), what it still waits for (the first try in the sandbox, with
-  "Try it now", and why the last press was refused), the note of what changed
+  "Try it now", and why the last press was refused, which each press brings into view and into
+  focus), the note of what changed
   (`MishkaAutomation.Builder.PublishNote`), and at its foot whether a run is in flight, which
   finishes on the live version (a sandbox run tries the draft, so it is not counted). When the form saves, the note goes to the builder
   (`MishkaCmsBuilderWeb.Live.KindHost.publish/1`), which runs its gates and publishes. The form
@@ -679,11 +680,12 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.{KindAudit, KindHost}
+  alias Phoenix.LiveView.JS
 
   @impl true
   def update(%{saved: record}, socket) do
     KindHost.publish(%{"note" => record.note})
-    {:ok, assign(socket, :note, record.note)}
+    {:ok, socket |> assign(:note, record.note) |> update(:press, &(&1 + 1))}
   end
 
   def update(assigns, socket) do
@@ -693,6 +695,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       socket
       |> assign(assigns)
       |> assign_new(:note, fn -> nil end)
+      |> assign_new(:press, fn -> 0 end)
       |> assign_new(:read, fn -> Publishing.read(ctx) end)
       |> assign_new(:audit, fn -> audit(assigns.session, assigns.current_user) end)
 
@@ -792,7 +795,16 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           class="mb-3 rounded-[10px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) px-3 py-2.5 text-[11.5px] font-medium text-(--pb-danger)"
           data-testid="publish-waits"
         >
-          <p :if={@refused} role="alert" class="m-0 font-bold" data-testid="publish-refused">
+          <%!-- A new id for each press: focused as it is mounted, it scrolls into view. --%>
+          <p
+            :if={@refused}
+            id={"#{@id}-refused-#{@press}"}
+            role="alert"
+            tabindex="-1"
+            phx-mounted={JS.focus()}
+            class="m-0 font-bold outline-none"
+            data-testid="publish-refused"
+          >
             {@refused}
           </p>
           <div :for={wait <- @waits} class={@refused && "mt-1.5"} data-testid="publish-wait">

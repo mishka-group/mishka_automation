@@ -40,8 +40,9 @@ moves `updated_at`), the per-minute limit only slowed the loop, and held runs wa
 - A person's edit carries no origin and goes on exactly as before.
 - A hop refused for depth stores no signal: the tap reads no trigger. It is counted instead, and the
   Triggers tab says how often today (Amendment, "Refused hops on the Triggers tab").
-- An origin crosses HTTP only to the site's own webhook, signed (Amendment below); a call to the
-  site's API or pages starts a new chain at depth 0, and the Audit warns about it (`own_address`).
+- An origin crosses HTTP only to the site's own address, signed (Amendments below): its webhook, its
+  hub and its API read it. The Audit warns about a call to another address of the site
+  (`own_address`).
 - A step type that writes through Ash without `Origin.opts/2` starts its own workflow again up to
   the depth only, never for ever: the depth still stops the chain once the run's next event carries
   an origin. A write that carries none is a person's to the guard.
@@ -90,3 +91,21 @@ line still say each hop.
 
 Tests: `test/mishka_automation/triggers/loop_guard_test.exs`,
 `test/mishka_automation_web/triggers/tab_test.exs`.
+
+## Amendment (2026-12-23, #147): the site's API reads the origin too
+
+A change a run made through the site's own API fired its CMS event as a person's edit, so a loop
+through the API was seen by nothing but the starts-a-minute limit.
+
+1. **One plugin, no change in the core.** `MishkaAutomation.Hooks.ApiOrigin` listens on
+   `"api:request:after_tenant_resolve"`, which every JSON:API and GraphQL request fires once its site
+   is known. A header that checks out for that site puts the origin in the request's shared Ash
+   context, which both libraries hand to every action, so the event's `meta` names the run as it does
+   for a step's own write. The rules after that are the ones above.
+2. **The Audit warns only where the chain is lost** (`Origin.keeps_chain?/1`): an address of the site
+   that is not its webhook, hub or API.
+3. **Code inside a step hands the origin on.** `API.start_run/5` and `API.signal/4` take
+   `origin: context.origin`, and `Run :start` holds to the loop rules whenever its context names a run,
+   not only when the hub started it.
+4. **What stays unseen:** a call that comes back through another server. The header is for the site's
+   own host alone, and a redirect to another host drops it.

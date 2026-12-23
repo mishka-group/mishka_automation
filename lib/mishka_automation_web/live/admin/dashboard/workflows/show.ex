@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   @moduledoc """
   One workflow's page (#56) at `/admin/dashboard/automation/workflows/:id`, its tab in the address
-  (`?tab=`): its head (trail, name, state pill, level and version chips, the buttons of its state
+  (`?tab=`; on a phone three of them, `MishkaAutomationWeb.Workflow.Parts.tabs/1`): its head (trail, name, state pill, level and version chips, the buttons of its state
   and "More actions"), the one banner of its state, which stays when the tab changes, and its tabs.
 
   The page is thin. The workflow, its newest run, that run's step records and the card it waits
@@ -85,6 +85,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         origin: nil,
         tabs: [],
         tab: nil,
+        view: nil,
         menu: [],
         header_parts: [],
         banners: [],
@@ -114,7 +115,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_params(%{"id" => id} = params, _uri, socket) do
     new_socket =
       socket
-      |> assign(:params, Map.take(params, ["tab", "run"]))
+      |> assign(params: Map.take(params, ["tab", "run"]), view: params["view"])
       |> load(id)
 
     {:noreply, new_socket}
@@ -132,7 +133,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   defp put_workflow(socket, newest) do
     user = socket.assigns.current_user
     workflow = Page.pick_run(newest, socket.assigns.params["run"], user)
-    context = %{actor: user, site_id: workflow.site_id, record: workflow}
+    view = socket.assigns.view
+    context = %{actor: user, site_id: workflow.site_id, record: workflow, view: view}
     tabs = PageParts.all(@page, :tab, context)
 
     socket
@@ -144,6 +146,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       workflow: workflow,
       context: context,
       may: may(workflow, user),
+      start_refusal: Actions.start_refusal(workflow, user),
       banner: Page.banner(newest, user),
       tabs: tabs,
       tab: RecordPage.tab(tabs, socket.assigns.params),
@@ -700,7 +703,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
           >
             {gettext("Back to Workflows")}
           </Components.action_button>
-          <Parts.actions workflow={@workflow} may={@may} />
+          <Parts.actions workflow={@workflow} may={@may} refusal={@start_refusal} />
           <Components.action_button
             :for={part <- @header_parts}
             :if={@workflow.state != :archived}
@@ -738,6 +741,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       <Parts.phone_status workflow={@workflow} user={@current_user} />
       <Components.phone_builder_note :if={@may.edit} />
       <Origin.line origin={@origin} />
+      <Parts.start_refusal
+        :if={@may.run and @workflow.state == :active}
+        refusal={@start_refusal}
+      />
       <Parts.banner banner={@banner} workflow={@workflow} may={@may} />
       <PageParts.part
         :for={part <- @banners}
@@ -747,20 +754,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         context={@context}
       />
 
-      <div class="max-[640px]:[&>nav]:flex-nowrap max-[640px]:[&>nav]:[scrollbar-width:none]">
-        <RecordPage.tabs
-          tabs={
-            RecordPage.tab_links(
-              @tabs,
-              @workflow,
-              MishkaAutomationWeb.Routes.workflow_path(@workflow.id),
-              @params
-            )
-          }
-          tab={@tab && @tab.key}
-          guard={Windows.inline_dirty?(assigns)}
-        />
-      </div>
+      <Parts.tabs
+        tabs={
+          RecordPage.tab_links(
+            @tabs,
+            @workflow,
+            MishkaAutomationWeb.Routes.workflow_path(@workflow.id),
+            @params
+          )
+        }
+        tab={@tab && @tab.key}
+        view={@view}
+        guard={Windows.inline_dirty?(assigns)}
+      />
       <PageParts.part
         :if={@tab}
         part={@tab}
@@ -769,11 +775,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         context={@context}
       />
 
-      <Parts.phone_actions workflow={@workflow} may={@may} />
+      <Parts.phone_actions workflow={@workflow} may={@may} refusal={@start_refusal} />
       <Parts.run_window
         workflow={@workflow}
         sandbox={@run_sandbox}
         input={@run_input}
+        refusal={@start_refusal}
         form_id={"workflow-run-form-#{@form_round}"}
         user={@current_user}
       />

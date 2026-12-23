@@ -259,7 +259,7 @@ defmodule MishkaAutomation.Memory.Stats do
 
   @doc """
   Keeps a start of `workflow` (the trigger cache's, `MishkaAutomation.Memory.Triggers`) skipped
-  while a connection is refused (ADR 0020) as a `skipped` run whose error is `note`, when it is
+  while a connection is refused (ADR 0020), or because its own person may not start it, as a `skipped` run whose error is `note`, when it is
   one of the first #{@failed_samples} failures of its minute: buffered, written by
   `flush_samples/0`. `meta` holds `:input`, `:start_key` and `:started_by_kind`.
   """

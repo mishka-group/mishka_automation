@@ -28,8 +28,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
        step's outbox), else `repeated`;
     7. the workflow was not started more than the site's `per_minute` times by its triggers in
        the last minute, else `skipped`;
-    8. someone to run as: the workflow's owner, else the person who added the trigger, else
-       `failed`;
+    8. someone to run as: the workflow's owner, else the person who made it, else `failed`
+       (`runs_as/1`);
     9. the workflow does not skip its runs while a connection is refused (its
        `skipping_connection_id`, ADR 0020, `MishkaAutomation.Connection.Skips`), else the start
        is kept as a run in the state `skipped`, already ended, whose error and the signal's note
@@ -51,7 +51,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   trigger's type says started it (`started_by/0`), the trigger's title and its `start_key`, so the
   run begins at that start's entry and walks its line (a row added on the Triggers tab starts the
   main one); the run's own checks
-  (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins such as a budget) and the
+  (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins such as a budget, the CMS
+  permission the workflow asks of that person) and the
   workflow's input shape still hold, and their sentence is the signal's note (`failed`). A start
   refused so (a live version that no longer builds among them) does not roll back the fire's
   transaction (`rollback_on_error?: false`), so the failed signal is kept and the event's job ends
@@ -90,6 +91,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, Run, Signal}
   alias MishkaAutomation.Settings.{Defaults, Switch}
   alias MishkaAutomation.Triggers.Defaults, as: TriggerDefaults
@@ -127,7 +129,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
              :ok <- Origin.not_too_deep(trigger, workflow.id, Origin.from(given[:origin])),
              :ok <- not_repeated(trigger, given[:event_id], given[:once]),
              :ok <- not_too_often(workflow),
-             {:ok, actor} <- runs_as(workflow, trigger) do
+             {:ok, actor} <- runs_as(workflow) do
           start(workflow, trigger, module, actor, turn(given, workflow))
         end
 
@@ -342,10 +344,15 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   defp turn(given, workflow), do: Map.put(given, :skipped, Skips.note(workflow))
 
-  defp runs_as(%{owner_id: id}, _trigger) when is_binary(id), do: person(id)
-  defp runs_as(_workflow, %{created_by_id: id}) when is_binary(id), do: person(id)
+  @doc """
+  The person a run of `workflow` nobody starts by hand acts as: its owner, with their permissions,
+  else who made it; `{:failed, sentence}` when there is none.
+  """
+  @spec runs_as(map()) :: {:ok, map()} | {:failed, String.t()}
+  def runs_as(%{owner_id: id}) when is_binary(id), do: person(id)
+  def runs_as(%{created_by_id: id}) when is_binary(id), do: person(id)
 
-  defp runs_as(_workflow, _trigger),
+  def runs_as(_workflow),
     do: {:failed, gettext("This workflow has no owner to run as.")}
 
   defp person(id) do
@@ -412,9 +419,12 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   defp started_by(_module, %{sandbox: true}), do: :person
   defp started_by(module, _given), do: module.info().started_by
 
-  defp sentence(%{errors: [_ | _] = errors}), do: Enum.map_join(errors, " ", &Exception.message/1)
-  defp sentence(error) when is_exception(error), do: Exception.message(error)
+  defp sentence(%{errors: [_ | _] = errors}), do: Enum.map_join(errors, " ", &worded/1)
+  defp sentence(error) when is_exception(error), do: worded(error)
   defp sentence(_error), do: gettext("The run could not start.")
+
+  defp worded(%{message: message}) when is_binary(message), do: message
+  defp worded(error), do: Raised.sentence(error, "the start of a run")
 
   defp said({outcome, _note, _run} = said) when outcome in [:started, :queued, :skipped],
     do: said

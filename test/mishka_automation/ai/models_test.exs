@@ -14,9 +14,13 @@ defmodule MishkaAutomation.AI.ModelsTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Dev.Generator
+  import MishkaAutomation.Test.HubLua, only: [caller: 3]
 
   alias MishkaAutomation.AI.{Models, Provider}
-  alias MishkaAutomation.{ModelJob, ModelProvider, Plugins}
+  alias MishkaAutomation.Hub.Call, as: HubDoor
+  alias MishkaAutomation.Hub.{Catalog, Tool}
+  alias MishkaAutomation.{ModelJob, ModelProvider, Plugins, Scope}
+  alias MishkaCmsCore.Install.Extensions
 
   defmodule Gateway do
     @moduledoc false
@@ -214,6 +218,43 @@ defmodule MishkaAutomation.AI.ModelsTest do
       assert gateway.headers == %{"x-region" => "eu", "x-max-tokens" => "9"}
     end
 
+    test "keeps no mark of a default one: a create or an update that sends it is refused", ctx do
+      provider =
+        generate(model_provider(kind: "anthropic", actor: ctx.admin, tenant: ctx.site.id))
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      for actor <- [ctx.admin, master] do
+        sent = %{"kind" => "openai", "default?" => true}
+
+        assert {:error, %{errors: [%Ash.Error.Invalid.NoSuchInput{input: "default?"}]}} =
+                 Scope.create(ModelProvider, :create, sent, actor, ctx.site.id)
+
+        assert {:error, %{errors: [%Ash.Error.Invalid.NoSuchInput{input: "default?"}]}} =
+                 Scope.update(provider, :update, %{"default?" => true}, actor)
+      end
+    end
+
+    test "no tool of the hub names a default one, and a read that asks for it is refused", ctx do
+      :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      tools =
+        for %{name: "automation:model_provider:" <> _action} = tool <- Catalog.tools(),
+            do: {tool.name, tool |> Tool.schema() |> JSON.encode!()}
+
+      assert "automation:model_provider:update" in Enum.map(tools, &elem(&1, 0))
+      for {name, schema} <- tools, do: refute(schema =~ "default?", name)
+
+      for user <- [ctx.admin, master] do
+        hub = caller(user, ctx.site.id, group: "dev", read_only: false)
+        asked = %{"fields" => ["name", "default?"]}
+
+        assert {:refused, {:invalid, _said, %{"errors" => [%{"code" => "unknown_field"}]}}} =
+                 HubDoor.run(hub, "automation:model_provider:read", asked)
+      end
+    end
+
     test "is connected once it has what its kind needs, and off when turned off", ctx do
       provider = anthropic!(ctx)
       state = fn -> Ash.load!(provider, :state, ctx.opts).state end
@@ -300,6 +341,29 @@ defmodule MishkaAutomation.AI.ModelsTest do
 
         MishkaAutomation.update_connection!(connection, %{who: :site}, ctx.opts)
         assert {:ok, _key} = MishkaAutomation.add_model_provider_key(link, ctx.opts)
+      end
+    end
+
+    test "a model's prices for cached tokens are 0 to 1,000 dollars, for an admin and a master",
+         ctx do
+      provider =
+        generate(model_provider(kind: "anthropic", actor: ctx.admin, tenant: ctx.site.id))
+
+      model = model!(ctx, provider, "claude-opus-5-5")
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      assert {nil, nil} == {model.price_cache_read, model.price_cache_write}
+
+      for actor <- [ctx.admin, master] do
+        change = &Scope.update(model, :update, &1, actor)
+
+        assert {:ok, saved} = change.(%{price_cache_read: 0, price_cache_write: 1000})
+        assert Decimal.equal?(saved.price_cache_read, 0)
+        assert Decimal.equal?(saved.price_cache_write, 1000)
+
+        for {field, wrong} <- [price_cache_read: -1, price_cache_write: 1001] do
+          assert {:error, error} = change.(%{field => wrong})
+          assert message(error, field)
+        end
       end
     end
 

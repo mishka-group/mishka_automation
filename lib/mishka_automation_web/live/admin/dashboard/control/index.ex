@@ -178,7 +178,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         Topics.connections(site_id) ++
         Topics.members(site_id) ++
         Topics.projects(site_id) ++
-        Topics.step_type_switches(site_id) ++ Topics.spend(site_id)
+        Topics.step_type_switches(site_id) ++
+        Topics.spend(site_id) ++ Topics.models(site_id) ++ Topics.skills(site_id)
 
   defp sites(%{all_sites: true}),
     do:

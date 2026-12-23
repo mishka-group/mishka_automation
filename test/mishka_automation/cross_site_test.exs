@@ -617,6 +617,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       rule: rule,
       site_memory: site_memory,
       note: note,
+      skill: Ash.load!(skill, :live, authorize?: false),
       eval_suite: eval_suite,
       eval_case: eval_case,
       eval_run: eval_run,
@@ -956,6 +957,23 @@ defmodule MishkaAutomation.CrossSiteTest do
   # so a refusal is known to be about the site and not about the input.
   defp references do
     [
+      {MishkaAutomation.Skill, [:new_version, :master_new_version],
+       "writes a skill's draft from another site's version",
+       fn actor, home, there ->
+         files = [
+           %{
+             path: "SKILL.md",
+             text: "---\nname: house-style\ndescription: How we write.\n---\nBe kind."
+           }
+         ]
+
+         Scope.update(
+           home.skill,
+           :new_version,
+           %{files: files, opened: there.skill.live.id},
+           actor
+         )
+       end},
       {ProjectMember, [:add, :master_add], "adds to a project of another site",
        fn actor, home, there ->
          Scope.create(
@@ -1641,6 +1659,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Branch, :park},
     {Branch, :finish},
     {Wait, :open},
+    {Wait, :say_then},
     {Wait, :open_level},
     {Version, :create},
     {RunEvent, :write},
@@ -1667,7 +1686,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.Usage, :record},
     {MishkaAutomation.UsageDay, :add},
     # A step's use of a skill and an agent's turns are the step's own; a skill's versions are
-    # written only by the skill's create and new version.
+    # written only by the skill's own actions.
     {MishkaAutomation.SkillUse, :record},
     {MishkaAutomation.AgentTurn, :save},
     {MishkaAutomation.SkillVersion, :write},
@@ -1710,6 +1729,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.KnowledgeShareRequest, :open_for},
     {MishkaAutomation.KnowledgeShareRequest, :decide},
     {KnowledgeNote, :reach},
+    # A lesson is an answered card's own (`MishkaAutomation.Knowledge.Lesson`).
+    {KnowledgeNote, :learn},
     {MishkaAutomation.KnowledgeItem, :restamp},
     # An eval suite asks its own runs, a run keeps itself and its results, and a plugin's cases
     # are kept in step by the suite's run (`MishkaAutomation.Knowledge.Eval`).

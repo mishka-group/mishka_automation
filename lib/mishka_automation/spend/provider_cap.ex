@@ -87,10 +87,20 @@ defmodule MishkaAutomation.Spend.ProviderCap do
     end
   end
 
-  @doc ~s(What a call stopped at the cap says: "Held: Anthropic's cap of the month is reached.")
+  @doc """
+  What a call stopped at the cap says, and what a person can do: "Held: Anthropic's cap of the
+  month is reached. Raise the cap in the provider's Limits, or wait for the next month."
+  """
   @spec said(ModelProvider.t()) :: String.t()
   def said(%{name: name}),
-    do: plain("default", gettext_noop("Held: {$name}'s cap of the month is reached."), name: name)
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "Held: {$name}'s cap of the month is reached. Raise the cap in the provider's Limits, or wait for the next month."
+        ),
+        name: name
+      )
 
   @doc ~s(The cap of `provider` as a sentence names it: "Anthropic's cap of the month".)
   @spec named(ModelProvider.t()) :: String.t()

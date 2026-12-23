@@ -23,7 +23,8 @@ defmodule MishkaAutomation.Hub.Error do
   | `{:slow_down, ms}` | `forbidden` | `slow_down`, with `wait_ms` | |
   | `{:person, line}`, `{:never, sentence}`, `{:blocked, sentence}`, `{:check, sentence}`, `{:uncertain, sentence}` | `forbidden` | `person`, `never`, `blocked`, `check`, `uncertain` | |
   | `:site` | `forbidden` | `site` | `site` |
-  | `:rejected`, `:expired` | `forbidden` | the reason | |
+  | `:rejected`, `:expired`, `:taken_back`, `:server_removed` | `forbidden` | the reason | |
+  | `{:not_waiting, sentence}` | `forbidden` | `not_waiting` | |
   | `{:invalid, sentence, table}` | `invalid` | as the door's check named it | the keys |
   | `{:invalid, sentence}` | `invalid` | `invalid_input` | |
   | `{:failed, text}` | by its errors, see below | by each line | by each line |
@@ -36,6 +37,7 @@ defmodule MishkaAutomation.Hub.Error do
   a field and `failed` for none), its `fields` the field, and its `message` one sentence
   ("Title is required."). The `class` is `forbidden`, `not_found` or `unknown` when an error
   says so, else `invalid`; a failure of the code itself says only the id the server log names.
+  A failure that comes as the error itself is read by `MishkaAutomation.Hub.Error.Raised`.
   A record the action did not find says so as a record ("No record of this id is here…", code
   `not_found`), never as a tool, and an id that is not an id at all ("Invalid value for identity
   argument id") is `invalid_input` naming that field.
@@ -63,6 +65,7 @@ defmodule MishkaAutomation.Hub.Error do
   @unexpected gettext_noop(
                 "The tool failed with an error in its own code, not in what you sent; the server log names it by the id {$id}. Try again without the fields it computes, or tell a person."
               )
+  @forbidden gettext_noop("The person this runs as may not do this.")
   @no_id gettext_noop(
            "{$field} is not an id of this tool's records. Send the id as a read of them answers it."
          )
@@ -114,6 +117,9 @@ defmodule MishkaAutomation.Hub.Error do
   def of({:refused, {:blocked, sentence}}), do: table("forbidden", [entry("blocked", sentence)])
   def of({:refused, {:check, sentence}}), do: table("forbidden", [entry("check", sentence)])
 
+  def of({:refused, {:not_waiting, sentence}}),
+    do: table("forbidden", [entry("not_waiting", sentence)])
+
   def of({:refused, {:uncertain, sentence}}),
     do: table("forbidden", [entry("uncertain", sentence)])
 
@@ -134,10 +140,18 @@ defmodule MishkaAutomation.Hub.Error do
     do: table("invalid", [entry("invalid_input", sentence)])
 
   def of({:refused, reason}) when is_atom(reason),
-    do:
-      table("forbidden", [
-        entry(Atom.to_string(reason), said(gettext_noop("The call was not run.")))
-      ])
+    do: table("forbidden", [entry(Atom.to_string(reason), said(not_run(reason)))])
+
+  defp not_run(:rejected), do: gettext_noop("A person said no, so the call was not run.")
+  defp not_run(:expired), do: gettext_noop("Nobody answered in time, so the call was not run.")
+
+  defp not_run(:taken_back),
+    do: gettext_noop("The question was taken back, so the call was not run.")
+
+  defp not_run(:server_removed),
+    do: gettext_noop("The server of this tool was removed, so the call can't happen any more.")
+
+  defp not_run(_reason), do: gettext_noop("The call was not run.")
 
   @doc """
   The error table of an action's own failure, Ash AI's `text` (see the moduledoc):
@@ -185,6 +199,7 @@ defmodule MishkaAutomation.Hub.Error do
 
   defp unfielded("not_found", _line), do: entry("not_found", not_there())
   defp unfielded("unknown", line), do: entry("unknown", unexpected(line))
+  defp unfielded("forbidden", _line), do: entry("forbidden", said(@forbidden))
   defp unfielded(code, line), do: entry(code, sentence(line))
 
   # Ash AI's words for each Ash error (`AshAi.ToToolError`), by the code `AshLua.Error` gives it,

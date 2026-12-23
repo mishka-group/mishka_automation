@@ -1414,9 +1414,18 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
                repeat_findings(ctx, post(%{}))
 
       assert suggestion =~ MishkaAutomation.StepType.repeat_guide()
+    end
 
+    test "a step the engine tries once, since a repeat may do its work twice, is no warning",
+         ctx do
       ignores = put_in(post(%{})["settings"]["receiver"], "ignores")
-      assert [%{node: "send"}] = repeat_findings(ctx, ignores)
+      assert MishkaAutomation.StepType.repeat(ignores) == :unsafe
+      assert repeat_findings(ctx, ignores) == []
+
+      tool = %{"tool" => "automation:project:destroy", "args" => %{"id" => "{{input.id}}"}}
+      call = Map.merge(post(%{}), %{"type" => "cms.tool_call", "settings" => tool})
+      assert MishkaAutomation.StepType.repeat(call) == :unsafe
+      assert repeat_findings(ctx, call) == []
     end
 
     test "a step that asks a model has no receiver, so its second try is no warning", ctx do
@@ -1456,6 +1465,67 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       send = Enum.find(fixed.nodes, &(&1.id == "send"))
       assert send.data["retry"] == %{"max_attempts" => 1, "backoff_seconds" => 5}
       assert ruled(Audit.findings(fixed, ctx(ctx)), "repeat_unsafe") == []
+    end
+  end
+
+  describe "a tool step that hands its tool too little" do
+    setup do
+      MishkaAutomation.Test.BlogDesk.install!()
+    end
+
+    defp input_findings(ctx, tool, args) do
+      call = %{
+        "id" => "make",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Make the post",
+        "settings" => %{"tool" => tool, "args" => args}
+      }
+
+      [call, Enum.at(@draft["steps"], 1)]
+      |> with_steps()
+      |> document()
+      |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+      |> ruled("tool_input")
+    end
+
+    test "is a warning that names what the tool needs, and not what it fills itself", ctx do
+      args = %{"slug" => "{{input.title}}", "content" => "  "}
+
+      assert [
+               %{
+                 level: :warning,
+                 node: "make",
+                 field: "settings",
+                 message: message,
+                 detail: detail
+               }
+             ] =
+               input_findings(ctx, "blog:blog_post:create", args)
+
+      assert message == "Its tool is not given what it needs: title, content"
+      assert detail =~ "blog:blog_post:create"
+
+      given = %{"title" => "{{input.title}}", "slug" => "a", "content" => "b"}
+      assert input_findings(ctx, "blog:blog_post:create", given) == []
+    end
+
+    test "what the tool fills itself is not asked for, and `input` is read too", ctx do
+      assert [%{message: "Its tool is not given what it needs: query"}] =
+               input_findings(ctx, "knowledge.search", %{})
+
+      assert input_findings(ctx, "knowledge.search", %{"input" => %{"query" => "mugs"}}) == []
+
+      assert [%{message: "Its tool is not given what it needs: id"}] =
+               input_findings(ctx, "runtime:layout:destroy", %{})
+    end
+
+    test "a removal needs the record's id, and a tool nobody has says nothing here", ctx do
+      assert [%{message: "Its tool is not given what it needs: id"}] =
+               input_findings(ctx, "blog:blog_post:destroy", nil)
+
+      assert input_findings(ctx, "blog:blog_post:destroy", %{"id" => "{{input.id}}"}) == []
+      assert input_findings(ctx, "blog:gone:create", %{}) == []
     end
   end
 

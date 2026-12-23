@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.undo)
+               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search runs.answer runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
@@ -84,6 +84,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
                 {MishkaAutomation.Builder.Agent, :undo},
                 {MishkaAutomation.Builder.Agent, :read_problems},
                 {Run, :read},
+                {MishkaAutomation.Run.Agent, :read_answer},
                 {Run, :start},
                 {MishkaAutomation.Knowledge.Agent, :read_hits},
                 {MishkaAutomation.Knowledge.Agent, :read_answer},
@@ -97,14 +98,14 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
       in_group = fn key -> admin |> hub(site.id) |> Catalog.for(key) |> Enum.map(& &1.name) end
 
       for name <-
-            ~w(workflows.list workflows.read runs.read workflows.draft workflows.dry_run runs.start
+            ~w(workflows.list workflows.read runs.read runs.answer workflows.draft workflows.dry_run runs.start
                workflows.read_graph workflows.apply workflows.undo workflows.check) do
         assert name in in_group.("dev")
         assert name in in_group.("all")
         refute name in in_group.("content")
       end
 
-      assert ~w(runs.read workflows.check workflows.list workflows.read workflows.read_graph) ==
+      assert ~w(runs.answer runs.read workflows.check workflows.list workflows.read workflows.read_graph) ==
                "read"
                |> in_group.()
                |> Enum.filter(&(&1 =~ ~r/^(workflows|runs)\./))
@@ -307,6 +308,77 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
         assert sentence =~ "describe_tool"
         refute sentence =~ "sandbox"
       end
+    end
+  end
+
+  describe "runs.answer" do
+    setup ctx do
+      steps = [
+        %{
+          "id" => "told",
+          "type" => "flow.answer",
+          "name" => "Told",
+          "group" => "main",
+          "settings" => %{"values" => %{"total" => "{{input.total}}"}}
+        }
+      ]
+
+      draft = %{
+        "meta" => %{"name" => "Answers"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => steps
+      }
+
+      mine =
+        MishkaAutomation.get_workflow!(ctx.runnable.id, actor: ctx.admin, tenant: ctx.site.id)
+
+      workflow =
+        published_workflow!(
+          project_id: mine.project_id,
+          draft: draft,
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      run =
+        start_run!(%{workflow_id: workflow.id, input: %{"total" => 12, "note" => "inner"}},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      %{run: run}
+    end
+
+    defp answer_of(user, site_id, run, args \\ %{}, opts \\ []),
+      do:
+        user
+        |> hub(site_id, opts)
+        |> call_tool("runs.answer", %{"input" => Map.put(args, "id", run.id)})
+
+    test "a site admin, a runner and a master hear it, a read-only key too; it never tells the run's data",
+         ctx do
+      assert %{"result" => "running", "answer" => nil} =
+               ctx.admin |> answer_of(ctx.site.id, ctx.run) |> assert_allowed()
+
+      drain()
+
+      for user <- [ctx.admin, ctx.runner, ctx.master] do
+        told =
+          user
+          |> answer_of(ctx.site.id, ctx.run, %{"wait_seconds" => 5}, read_only: true)
+          |> assert_allowed()
+
+        assert %{"result" => "answered", "answer" => %{"total" => 12}} = told
+        refute inspect(told) =~ "inner"
+      end
+    end
+
+    test "nobody hears it on another site, nor without the right to read the run", ctx do
+      ctx.stranger |> answer_of(ctx.other.id, ctx.run) |> assert_denied()
+      ctx.master |> answer_of(ctx.other.id, ctx.run) |> assert_denied()
+      outsider = create_user_with_permissions!([@area], site_id: ctx.site.id)
+      outsider |> answer_of(ctx.site.id, ctx.run) |> assert_denied()
     end
   end
 

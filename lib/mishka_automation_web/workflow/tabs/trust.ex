@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   groups that have a level of their own (`group_levels/1`), its open request to go up, what each
   kind of step does at each level (the engine's own rule, `MishkaAutomationWeb.Trust.Rules`), and
   its own level history. Its Budget card (#266) reads `MishkaAutomation.Spend.Page.workflow_month/2`
-  after the tab opened: what it spent of its own month budget, and what the budget says of one run,
+  after the tab opened: what it spent of its own month budget, else of its day one, and what the budget says of one run,
   of its limit and of its warning line; "Change" opens the budget form of Trust and budgets for
   this workflow (#267).
 
@@ -342,7 +342,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
         {Words.cost(@month.spent, @month.unpriced_calls)}
       </span>
       <span class="text-[13px] font-semibold text-[#5c5a54]" data-testid="trust-budget-of">
-        {of_month(@month.cap)}
+        {of_period(@month.cap, @month.period)}
       </span>
     </div>
     <div
@@ -376,8 +376,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     """
   end
 
-  defp of_month(nil), do: gettext("this month, no budget set")
-  defp of_month(cap), do: gettext("of {$cap} this month", cap: SpendPage.money(cap))
+  defp of_period(nil, _period), do: gettext("this month, no budget set")
+  defp of_period(cap, :day), do: gettext("of {$cap} today", cap: SpendPage.money(cap))
+  defp of_period(cap, :month), do: gettext("of {$cap} this month", cap: SpendPage.money(cap))
 
   defp budget_lines(%{budget: nil} = month), do: [projected(month)]
 
@@ -393,7 +394,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   defp per_run(nil), do: gettext("no limit set")
   defp per_run(most), do: SpendPage.money(most)
 
-  defp projected(%{spent: spent, unpriced_calls: unpriced, projected: projected}) do
+  defp projected(%{month: %{spent: spent, unpriced_calls: unpriced, projected: projected}}) do
     value =
       case Words.unknown?(spent, unpriced) do
         true -> gettext("n/a")

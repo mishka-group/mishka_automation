@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Memory.Connections do
   (`MishkaAutomation.Connection.Skips`, ADR 0020): rows are read and written only on a refusal
   and on the first answer after one.
 
-  A model call (`MishkaAutomation.AI.Call`, and Knowledge's embeds and reranks) notes the use of
+  A model call (`MishkaAutomation.AI.Call`, and Knowledge's embeds, reranks and recordings) notes the use of
   its key in the same table (`noted/2`), so "Last used" of a key is at most a minute late and no
   call writes a row for it.
 

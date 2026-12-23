@@ -462,6 +462,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     end
   end
 
+  def handle_event("knowledge_capture_remove", %{"id" => id}, socket) do
+    case Capture.dismiss(id, socket.assigns.reader, socket.assigns.current_user.site_id) do
+      :ok -> {:noreply, socket}
+      {:error, sentence} -> {:noreply, Toast.push(socket, :warn, sentence)}
+    end
+  end
+
   def handle_event("knowledge_capture_cancel", %{"id" => id}, socket) do
     case under_way(socket) do
       %{id: ^id} = capture -> {:noreply, cancel(socket, capture)}

@@ -196,6 +196,7 @@ defmodule MishkaAutomation.Template do
   alias MishkaAutomation.{Plugins, SavedTemplate}
   alias MishkaAutomation.Template.Page.Entry
   alias MishkaAutomation.Template.Questions
+  alias MishkaAutomation.Tools.Rights
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
   @listed [:mishka_cms, :automation_templates, :listed]
@@ -384,7 +385,7 @@ defmodule MishkaAutomation.Template do
   def answers(%Entry{questions: module}, params) do
     case module.builder(GuardedKeys.cast(params || %{}, module)) do
       {:ok, built} -> {:ok, built}
-      {:error, errors} -> {:error, Enum.flat_map(List.wrap(errors), &Questions.error/1)}
+      {:error, errors} -> {:error, Questions.refused(module, errors)}
     end
   end
 
@@ -456,6 +457,21 @@ defmodule MishkaAutomation.Template do
   @spec needs(Entry.t(), String.t() | nil, map() | nil, map() | nil) :: [map()]
   def needs(entry, site_id, actor, answers \\ nil) do
     entry |> wanted(answers) |> connected(site_id, actor)
+  end
+
+  @doc """
+  What `actor` may not do on `site_id` that a step of `entry` does, a sentence for each tool
+  (`MishkaAutomation.Tools.Rights`): the workflow they make from it runs as them, so that step
+  could not work. None on All sites, where no site's tools are known. One read of the person's permissions,
+  none when they are loaded.
+  """
+  @spec lacking(Entry.t(), String.t() | nil, map() | nil) :: [String.t()]
+  def lacking(_entry, nil, _actor), do: []
+
+  def lacking(%Entry{steps: steps}, site_id, actor) do
+    names = for %{tool: name} when is_binary(name) <- steps, uniq: true, do: name
+    lacking = Rights.lacking(names, actor, site_id)
+    for name <- names, sentence = lacking[name], do: sentence
   end
 
   @doc """

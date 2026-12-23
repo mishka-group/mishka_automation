@@ -14,6 +14,7 @@ whether it is current.
 | [agents/working.md](agents/working.md) | the CMS host, working beside other agents, a browser check, which shipped code to copy, how a gap is kept | current |
 | [agents/words.md](agents/words.md) | every word a person reads: gettext the CMS's way | current |
 | [agents/generators.md](agents/generators.md) | which Igniter task makes what, macros and Spark DSLs, a library's usage rules | current |
+| [agents/usage-rules.md](agents/usage-rules.md) | a link to the usage rules of every library, written by `mix usage_rules.sync` | generated |
 | [agents/admin-pages.md](agents/admin-pages.md) | how an admin page, its table, its form and its live topics are built | current |
 | [agents/ash.md](agents/ash.md) | what we use of the Ash ecosystem, and why not yet | current |
 | [agents/insider.md](agents/insider.md) | watching a running dev node: slow requests, stalled runs, error signatures | current |

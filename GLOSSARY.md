@@ -89,12 +89,19 @@ signal shape. A workflow keeps a list of them (`triggers`); the first is its mai
 other one names the group it starts in.
 _Avoid_: hook, starter, event (when meaning the trigger)
 
+**Answer the caller**:
+What a run tells whoever started it, a webhook's caller, an extension or an agent: the values its
+first finished step "Answer the caller" (`flow.answer`) hands out, and one word for how the run
+stands (`MishkaAutomation.Run.Answer`, ADR 0048). Asked for later at a signed address, or by the
+run's id.
+_Avoid_: result, output (a step's), response, reply
+
 **Origin**:
 Where a write came from: the workflow and run that made it and its depth in a chain
 (`MishkaAutomation.Engine.Origin`), carried in the write's Ash context and handed on in an event's
 `meta.origin`. A person's own edit has none. A call to the site's own address carries it in a
-signed **origin header** (`x-mishka-origin`), which only the site's webhook trusts, and only when
-its signature checks out.
+signed **origin header** (`x-mishka-origin`), which the site's webhook, hub and API trust, and only
+when its signature checks out.
 _Avoid_: source (a signal's `source` is the trigger kind), cause, parent
 
 **Chain depth**:
@@ -110,6 +117,13 @@ A start a trigger made while its workflow skips its runs because a connection is
 kept as a run in the state `skipped`, already ended, whose error names the connection; it calls
 nothing and can be run again from its page.
 _Avoid_: cancelled run, dropped start
+
+**Permission to start** (a workflow's, "Who starts it also needs"):
+One more CMS permission, beside the project role, for everyone and everything that starts the
+workflow (`MishkaAutomation.Workflow.StarterPermission`, `starter_permission`): a person by hand or
+through an agent, the owner for a schedule or an event, the person a parent's run acts as. None
+unless set; a try in the sandbox that runs nothing for real does not ask it.
+_Avoid_: guard, start role
 
 **Refused streak**:
 How many times in a row one connection was refused to one workflow's runs (401 or 403, or "Who may
@@ -297,6 +311,11 @@ _Avoid_: inputs/outputs (a workflow's inputs are another thing), variables, bind
 **Run**:
 One execution of one workflow version; every step run is a row written before and after the step.
 _Avoid_: execution, job, instance
+
+**Late answer**:
+What a step brings back after its run was stopped, or its group ended without it (ADR 0047): kept on
+its step run and told in its log, and followed by nothing.
+_Avoid_: ignored result, orphan step, zombie
 
 **Run mode**:
 How a workflow's live version runs, chosen in its Settings and frozen in the version
@@ -595,7 +614,9 @@ _Avoid_: thresholds, promotion rule
 **Permanent change** (a tool's risk class):
 A tool that changes something no declared operation takes back (`MishkaAutomation.Tools`, risk
 `:permanent`): its page says "Can be undone: No", it asks first by default and Trust counts it
-with the permanent steps. A change one operation undoes stays "Change it can undo".
+with the permanent steps. A change one operation undoes stays "Change it can undo". A workflow's
+level holds a tool by this class, so levels 2 and 3 ask before a permanent tool even when the site
+lets it run alone (`MishkaAutomation.Trust.Gate.of_tool/1`).
 _Avoid_: irreversible tool, one-way change
 
 **Usage row**:
@@ -938,9 +959,9 @@ as the person on the page, read only, logged like an agent's call under the clie
 _Avoid_: playground, sandbox (a sandbox is a run's dry run)
 
 **Fixed tools**:
-The six MCP tools an agent sees at `/mcp/<group>` in search mode (`MishkaAutomation.HubDoor`):
-`find_tools`, `describe_tool`, `call_tool`, `decision_status`, `lua_docs`, `lua_eval` (the last
-two only on a site with Lua on).
+The eight MCP tools an agent sees at `/mcp/<group>` in search mode (`MishkaAutomation.HubDoor`):
+`find_tools`, `describe_tool`, `call_tool`, `decision_status`, `decision_add_line`,
+`decision_take_back`, `lua_docs`, `lua_eval` (the last two only on a site with Lua on).
 _Avoid_: meta-tools, built-ins
 
 **Full mode**:
@@ -974,6 +995,11 @@ An MCP server elsewhere on the internet that a site connects to its hub
 (`MishkaAutomation.HubServer`): its tools are hub tools named `outside:<prefix>:<tool>`, run
 through the door as the caller, and their answers reach a model as data.
 _Avoid_: remote tool, connector, integration
+
+**Read claim** (`MishkaAutomation.Hub.Servers.ReadClaim`, ADR 0046):
+What an outside server says of its own tool (`readOnlyHint`). The tool is a change until a person of
+the site confirms that it only reads, and again once the server changes it.
+_Avoid_: trusted tool, safe tool
 
 **Server kind**:
 What an outside server speaks, a plugin on `"hub:server_kinds"` (`MishkaAutomation.Hub.ServerKind`):
@@ -1137,6 +1163,11 @@ A model that orders a search's best 30 verified hits (`Knowledge.Reranker`, on
 keeps the fused order.
 _Avoid_: re-ranker, cross-encoder (in the UI)
 
+**Model for voice notes**:
+The model a site picks in Settings, Knowledge to write recordings out (`Knowledge.VoiceModel`); with
+none, a recording is refused. The step then reads "Written out, 12 minutes".
+_Avoid_: transcription model, speech-to-text, transcriber (in the UI)
+
 **Memory system**:
 Where a memory's pieces are kept and searched (`Knowledge.System`, on `"automation:memory"`):
 built in, Postgres with pgvector; a plugin adds a store such as a vector database. A linked system
@@ -1276,7 +1307,9 @@ _Avoid_: breadcrumb, section path
 **Parser**, **Chunker**, **Enricher**:
 The three plugin kinds of the index job (`MishkaAutomation.Knowledge.Parser`, `.Chunker`,
 `.Enricher`): what reads a media type into blocks, what cuts blocks into pieces, and what adds
-facts (summary, language, tags, private shapes). "Cut" in UI text, never "chunk".
+facts (summary, language, tags, private shapes). "Cut" in UI text, never "chunk". The AI part's
+enricher asks the site's model for a captured note's summary and tags ("Summary by the model");
+without an answer the note has its first lines ("First lines kept").
 _Avoid_: loader, splitter, extractor
 
 **Held back (an item)**:
@@ -1382,6 +1415,12 @@ A note asking for a wider scope; a person approves it, as far as asked or narrow
 narrow.
 _Avoid_: promotion, publish request, approval (that is a decision card's)
 
+**Lesson**:
+A note of the kind Lesson: a reviewer's reason, kept from a rejected or sent back draft when "Keep
+this as a lesson" was on (`Knowledge.Lesson`). It waits for a person, and until then no step reads it. An AI step
+with "Add notes and lessons" on reads the newest five approved ones (`Knowledge.StepNotes`).
+_Avoid_: feedback, learning, rule, instruction
+
 **Who can find it** (of a note):
 The Note page's answer, for each kind of reader (its own scope, its project's workflows, another
 project, a person in none of its projects, another site), whether a search of theirs returns the
@@ -1414,6 +1453,12 @@ _Avoid_: round trip, iteration, message
 The decision card an agent step opens when a tool asks first; rejected or expired, the agent is
 told no and goes on (`on_reject: "told"`).
 _Avoid_: tool approval, permission prompt
+
+**What it hands the tool**:
+The values a "Use a CMS tool" step gives its tool, filled from the run, as the tool will save them;
+the card of its question says them, also when the workflow's level asked, and a yes is for these
+values only (`MishkaAutomation.Tools.Handed`). A message or a web request says **What it sends**.
+_Avoid_: payload, parameters
 
 **Cap** (of an agent step):
 The limit that ends the step `capped`: its rounds, tool calls, minutes or cost.
@@ -1530,11 +1575,13 @@ _Avoid_: prompt template, macro, recipe, plugin (a plugin may ship skills)
 
 **Skill version**:
 One upload of a skill's folder: a draft, live (the one steps send) or replaced. Going live is one
-action, and the live version before it is replaced.
+action, and the live version before it is replaced. A run keeps the one live when it started; an
+older one comes back as a copy, a new version.
 _Avoid_: revision, release, draft (alone)
 
 **Skill use**:
-One step's visit in a run that loaded a skill: the version sent, the files it read and the tokens.
+One step's visit in a run that names a skill: whether it was loaded or off, the version sent, the
+files it read and the tokens.
 The Library's counts (the steps that used it, the share of their runs that loaded it) are read
 from them.
 _Avoid_: load count, hit, call

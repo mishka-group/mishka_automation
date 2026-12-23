@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Hub.Servers.Mcp do
     * `give_up_after` bounds a whole request, a streamed answer included, and an answer may carry
       at most 4 MiB;
     * the protocol version the server last agreed is reused (`protocol_version`), so a modern
-      server costs one request a call;
+      server costs one request a call. A read of its tools agrees it anew, so a server that moved
+      to another version is spoken to in that one from then on;
+    * a check asks in the way that version offers (`check/2`);
     * redirects are never followed, so a server cannot send the hub's sign-in elsewhere.
   """
 
@@ -25,13 +27,14 @@ defmodule MishkaAutomation.Hub.Servers.Mcp do
 
   @max_bytes 4 * 1024 * 1024
   @max_tools 200
+  @unknown_method -32_601
 
   @impl true
   def limits, do: %{max_bytes: @max_bytes, max_tools: @max_tools}
 
   @impl true
   def tools(server, auth) do
-    with {:ok, conn} <- connect(server, auth),
+    with {:ok, conn} <- connect(%{server | protocol_version: nil}, auth),
          {:ok, tools} <- Client.list_tools(conn) do
       {:ok, Enum.take(tools, @max_tools), %{protocol_version: conn.protocol_version}}
     end
@@ -46,13 +49,25 @@ defmodule MishkaAutomation.Hub.Servers.Mcp do
     end
   end
 
+  @doc """
+  Whether `server` answers. Revision `2026-07-28` has no `ping`: each of its servers answers
+  `server/discover`. The revisions before it are pinged once connected. A server that says it does
+  not know the method (JSON-RPC `-32601`) answered, so it is there; a refused sign-in, no answer
+  in time and an answer that is no MCP message are errors.
+  """
   @impl true
   def check(server, auth) do
     with {:ok, conn} <- connect(server, auth),
-         {:ok, _pong} <- Client.request(conn, "ping", %{}) do
+         {:ok, _answer} <- Client.request(conn, question(conn), %{}) do
       :ok
+    else
+      {:error, {:jsonrpc_error, @unknown_method, _message, _data}} -> :ok
+      {:error, reason} -> {:error, reason}
     end
   end
+
+  defp question(%{era: :modern}), do: "server/discover"
+  defp question(%{era: :legacy}), do: "ping"
 
   defp connect(server, auth) do
     server

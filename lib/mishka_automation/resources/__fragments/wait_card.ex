@@ -38,7 +38,9 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   An answer (`:answer`) keeps how it was given (`MishkaAutomation.Resources.Changes.KeepAnswer`),
   and must say what the card asks (`MishkaAutomation.Resources.Validations.AnswerShape`: a refusal
-  needs its reason in words).
+  needs its reason in words). Once it is committed plugins hear it on
+  `"automation:decision:answered"` (`MishkaAutomation.Decisions.Answered`), and `:say_then` writes
+  what one of them said on the card.
 
   `MishkaAutomation.Resources.Changes.PutCard` fills them when the wait opens.
 
@@ -76,6 +78,9 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     change MishkaAutomation.Resources.Changes.PutCard, on: [:create]
 
     change MishkaAutomation.Resources.Changes.KeepAnswer,
+      where: [action_is([:answer, :master_answer])]
+
+    change MishkaAutomation.Resources.Changes.TellAnswered,
       where: [action_is([:answer, :master_answer])]
   end
 
@@ -198,12 +203,24 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
         default: false,
         description: "Only the cards that name the actor, for someone who reads more."
 
-      description "The cards that ended with no answer, that the actor may answer, newest first."
-      filter expr(kind == :decision and state == :expired)
+      description "The cards that ended with no answer (nobody gave one in time, the agent that asked took its question back, or its call can't happen any more), that the actor may answer, newest first."
+
+      filter expr(
+               kind == :decision and
+                 (state in [:expired, :taken_back] or (state == :cancelled and purpose == :hub))
+             )
+
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
       prepare MishkaAutomation.Resources.Preparations.DeckPicks
       prepare build(sort: [until: :desc, id: :desc])
       pagination keyset?: true, offset?: true, required?: false, default_limit: 20
+    end
+
+    read :deck_stopped do
+      description "The cards a run closed with no answer (it was stopped, or it ended another way), that the actor could have answered: the Decisions page says so when one is opened by its address."
+      multitenancy :allow_global
+      filter expr(kind == :decision and state == :cancelled and not is_nil(run_id))
+      prepare MishkaAutomation.Resources.Preparations.MayAnswer
     end
 
     update :give do
@@ -232,6 +249,12 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       validate MishkaAutomation.Resources.Validations.MayAnswer
       validate MishkaAutomation.Resources.Validations.GivenMayAnswer
       change MishkaAutomation.Resources.Changes.GiveCard
+    end
+
+    update :say_then do
+      description "Writes what a plugin did with a card's answer into its line of what followed (`MishkaAutomation.Decisions.Answered`)."
+      accept [:then_text]
+      validate attribute_equals(:state, :answered)
     end
 
     update :remind do

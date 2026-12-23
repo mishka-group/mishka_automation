@@ -6,10 +6,11 @@ defmodule MishkaAutomation.AI.OnProvider do
   @moduledoc """
   A call that is no chat, on one of a site's model providers (`MishkaAutomation.ModelProvider`):
   how Knowledge's `req_llm` embedder and reranker (`MishkaAutomation.Knowledge.Embedder.ReqLlm`,
-  `MishkaAutomation.Knowledge.Reranker.ReqLlm`) offer a provider's models and call them.
+  `MishkaAutomation.Knowledge.Reranker.ReqLlm`) and its parser of recordings
+  (`MishkaAutomation.AI.Parser.Recording`) offer a provider's models and call them.
 
-    * `offers/2` answers the providers of the site that can embed (`:embeds`) or rerank
-      (`:reranks`), each with its models (`MishkaAutomation.AI.Provider.offers/3`). One turned off,
+    * `offers/2` answers the providers of the site that can embed (`:embeds`), rerank
+      (`:reranks`) or write out speech (`:transcribes`), each with its models (`MishkaAutomation.AI.Provider.offers/3`). One turned off,
       not connected, or with no key for work that starts by itself is left out.
     * `find/4` finds a model of the provider a space or a reranker names by its slug, with the keys
       to try, or says in a sentence what is wrong with it. A model the site also keeps as a row
@@ -34,11 +35,13 @@ defmodule MishkaAutomation.AI.OnProvider do
 
   ## What the plugins read
 
-  The same data as a model call's (`MishkaAutomation.AI.Call`), with `kind` `:embed` or
-  `:rerank`, no fallback, and a request whose `messages` are the texts, one each: a batch's
+  The same data as a model call's (`MishkaAutomation.AI.Call`), with `kind` `:embed`, `:rerank` or
+  `:transcribe`, no fallback, and a request whose `messages` are the texts, one each: a batch's
   pieces, a question, or a question and then the hits a reranker orders. A plugin may change
   their words, and what it answers is what is sent; it may not add or take one away. Its `job` is
-  `"knowledge.embed"`, `"knowledge.query"` or `"knowledge.rerank"`.
+  `"knowledge.embed"`, `"knowledge.query"`, `"knowledge.rerank"` or `"knowledge.transcribe"`. A
+  recording's one text is its file's name; its request also says the most `seconds` it may hold,
+  and `price_minute` stands beside the model. Its bytes are not handed to a plugin.
 
   ## Its usage row
 
@@ -47,6 +50,10 @@ defmodule MishkaAutomation.AI.OnProvider do
   model's price in (`find/4`); a model with no known price keeps its tokens and `cost_from: :none`,
   as elsewhere. Its key is the one the caller names (a batch's, the same on every try, so a batch
   run again counts once), else the step's of a run with the texts' hash, else a fresh one.
+
+  A recording's row keeps its `seconds` instead (the provider's, else the file's own) and costs
+  them at the model's `price_minute`, else what the provider said it cost; with neither, or with no
+  length known, its cost is not known.
 
   It costs what a model call does: the gate's four queries for a call that goes (one with no
   budget), the row's two, and one to let the hold go.
@@ -62,7 +69,7 @@ defmodule MishkaAutomation.AI.OnProvider do
   alias MishkaAutomation.AI.Call.{Answer, Request}
   alias MishkaAutomation.Knowledge.Tokens
   alias MishkaAutomation.{Model, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Spend.InFlight
+  alias MishkaAutomation.Spend.{Cut, InFlight}
 
   @zero Decimal.new(0)
   @who [
@@ -78,8 +85,8 @@ defmodule MishkaAutomation.AI.OnProvider do
     :started_by_kind
   ]
 
-  @typedoc "What a call is made for: vectors, or the order of a search's hits."
-  @type what :: :embeds | :reranks
+  @typedoc "What a call is made for: vectors, the order of a search's hits, or a recording's words."
+  @type what :: :embeds | :reranks | :transcribes
 
   @typedoc "A provider of the site and the models it offers."
   @type offer :: %{
@@ -160,6 +167,7 @@ defmodule MishkaAutomation.AI.OnProvider do
   # Where it is picked, by the name of its part: the sentence is read on that page too.
   defp part(:embeds), do: gettext("Model for embeddings")
   defp part(:reranks), do: gettext("Reranker")
+  defp part(:transcribes), do: gettext("Model for voice notes")
 
   defp provider(site_id, slug, id, what) do
     ModelProvider
@@ -193,16 +201,23 @@ defmodule MishkaAutomation.AI.OnProvider do
 
     case {Enum.find(models, &(&1.id == id)), any? and id != ""} do
       {%{} = model, _any} -> {:ok, model, true}
-      {nil, true} -> {:ok, %{id: id, name: id, spec: Provider.embedding_spec(id)}, false}
+      {nil, true} -> {:ok, %{id: id, name: id, spec: unlisted(id, what)}, false}
       {nil, false} -> {:error, not_offered(provider.name, id, what)}
     end
   end
+
+  defp unlisted(id, :transcribes), do: Provider.speech_spec(id)
+  defp unlisted(id, _embeds), do: Provider.embedding_spec(id)
 
   defp not_offered(name, id, :embeds),
     do: gettext("{$name} has no model \"{$model}\" that embeds.", name: name, model: id)
 
   defp not_offered(name, id, :reranks),
     do: gettext("{$name} has no model \"{$model}\" that reranks.", name: name, model: id)
+
+  defp not_offered(name, id, :transcribes),
+    do:
+      gettext("{$name} has no model \"{$model}\" that writes out speech.", name: name, model: id)
 
   # The site's own row of the model: its price counts, and a model turned off is not called.
   defp kept(_model, %{models: [%{off_at: %DateTime{}} | _rest]}),
@@ -211,7 +226,12 @@ defmodule MishkaAutomation.AI.OnProvider do
   defp kept(model, %{models: rows} = provider) do
     own = Enum.find_value(rows, &(&1.price_in && Decimal.to_float(&1.price_in)))
     free = if Models.free?(provider), do: 0
-    {:ok, Map.put(model, :price_in, own || model[:price_in] || free)}
+
+    {:ok,
+     Map.merge(model, %{
+       price_in: own || model[:price_in] || free,
+       price_minute: model[:price_minute] || free
+     })}
   end
 
   @doc """
@@ -219,13 +239,15 @@ defmodule MishkaAutomation.AI.OnProvider do
   texts and the ReqLLM options of the call (its key, its address and, in `req_http_options`, no
   retry, its time and its headers) and answers ReqLLM's own result.
 
-  Answers `{:ok, result, %{tokens:, cost:}}` (the cost nil when no price is known),
+  Answers `{:ok, result, %{tokens:, cost:}}` (the cost nil when no price is known; a recording's
+  `seconds:` too),
   `{:held, sentence}` when a budget, a cap or a plugin stopped it, `{:snooze, seconds}` when the
   provider, or its own limit a minute, asks to wait, or `{:error, sentence}`.
 
-  `opts`: `kind` (`:embed` or `:rerank`), `job` and `texts` (required); `who`
+  `opts`: `kind` (`:embed`, `:rerank` or `:transcribe`), `job` and `texts` (required); `who`
   (`t:who/0`); `counted` (a function of the result that answers `%{tokens:, cost:}`, what the
-  provider counted); `receive_timeout` (the most a call may take in milliseconds; the provider's
+  provider counted, and a recording's `seconds:`); a recording's `seconds` (its length when its file
+  says it) and `most_seconds`; `receive_timeout` (the most a call may take in milliseconds; the provider's
   own `timeout` when it is shorter), `slow_down` (seconds to wait when the provider names none),
   `could_not` (a function of a reason, the sentence of any other failure) and `req_http_options`.
   """
@@ -235,7 +257,12 @@ defmodule MishkaAutomation.AI.OnProvider do
           keyword(),
           ([String.t()], keyword() -> {:ok, term()} | {:error, term()})
         ) ::
-          {:ok, term(), %{tokens: non_neg_integer(), cost: number() | nil}}
+          {:ok, term(),
+           %{
+             required(:tokens) => non_neg_integer(),
+             required(:cost) => number() | nil,
+             optional(:seconds) => pos_integer() | nil
+           }}
           | {:held, String.t()}
           | {:snooze, pos_integer()}
           | {:error, String.t()}
@@ -248,10 +275,13 @@ defmodule MishkaAutomation.AI.OnProvider do
   defp made(site_id, found, opts, fun) do
     with {:ok, asked} <- request(site_id, opts),
          {:ok, texts, request} <- checked(opts[:kind], asked, found),
-         {:ok, result} <- sent(site_id, found, opts, &fun.(texts, &1)) do
+         {:ok, result} <-
+           Cut.watched(cut(found, request, opts), fn ->
+             sent(site_id, found, opts, &fun.(texts, &1))
+           end) do
       usage = result |> used(texts, found, opts) |> recorded(found, request, opts)
       Call.read({:ok, answer(found, usage)}, request)
-      {:ok, result, Map.take(usage, [:tokens, :cost])}
+      {:ok, result, Map.take(usage, [:tokens, :cost, :seconds])}
     end
   end
 
@@ -267,6 +297,7 @@ defmodule MishkaAutomation.AI.OnProvider do
       site_id: site_id,
       job: opts[:job],
       messages: Enum.map(opts[:texts], &%{role: "user", content: &1}),
+      seconds: opts[:most_seconds],
       attended?: false
     })
     |> Request.builder()
@@ -277,7 +308,12 @@ defmodule MishkaAutomation.AI.OnProvider do
   end
 
   defp checked(kind, asked, %{provider: provider, model: model}) do
-    chosen = %{provider: provider, model: row(model), effort: nil}
+    chosen = %{
+      provider: provider,
+      model: row(model),
+      effort: nil,
+      price_minute: price(model[:price_minute])
+    }
 
     case Call.checked(kind, asked, chosen, nil) do
       {:ok, %{messages: messages} = request, _data} -> kept_all(messages, asked, request)
@@ -309,6 +345,30 @@ defmodule MishkaAutomation.AI.OnProvider do
   defp used(result, texts, %{model: model}, opts) do
     said = if opts[:counted], do: opts[:counted].(result), else: %{}
 
+    if opts[:kind] == :transcribe,
+      do: heard_for(said, model, opts),
+      else: read(said, texts, model)
+  end
+
+  defp heard_for(said, model, opts) do
+    seconds = said[:seconds] || opts[:seconds]
+
+    {cost, from} =
+      case {seconds, model[:price_minute], said[:cost]} do
+        {seconds, price, _said} when is_integer(seconds) and is_number(price) ->
+          {Float.round(seconds * price / 60, 8), :price_list}
+
+        {_seconds, _price, said} when is_number(said) ->
+          {said, :provider}
+
+        _unknown ->
+          {nil, :none}
+      end
+
+    %{tokens: said[:tokens] || 0, seconds: seconds, cost: cost, cost_from: from}
+  end
+
+  defp read(said, texts, model) do
     tokens =
       case said[:tokens] do
         tokens when is_integer(tokens) and tokens > 0 -> tokens
@@ -323,7 +383,7 @@ defmodule MishkaAutomation.AI.OnProvider do
   defp cost(_tokens, _none, _said), do: nil
 
   defp recorded(
-         %{tokens: tokens, cost: cost} = usage,
+         %{tokens: tokens} = usage,
          %{provider: provider} = found,
          request,
          opts
@@ -344,9 +404,11 @@ defmodule MishkaAutomation.AI.OnProvider do
       provider_id: provider.id,
       model: found.model.id,
       job: request.job,
-      tokens_in: tokens
+      tokens_in: tokens,
+      seconds: usage[:seconds],
+      cut: Map.get(usage, :cut, false) and not Models.free?(provider)
     }
-    |> Map.merge(if cost, do: %{cost: cost, cost_from: :price_list}, else: %{})
+    |> Map.merge(priced(usage))
     |> Spend.record()
     |> case do
       {:ok, %{cost: cost, cost_from: from}} ->
@@ -363,6 +425,23 @@ defmodule MishkaAutomation.AI.OnProvider do
         usage
     end
   end
+
+  # Keeps the row of a call whose process was ended in it: these providers report what a call used
+  # only with its answer, so nothing of it is known.
+  defp cut(found, request, opts) do
+    request = %{request | messages: []}
+    opts = Keyword.take(opts, [:kind, :who, :texts])
+    key = key(opts[:who][:key], request, opts) <> Cut.new_suffix()
+    who = [kind: opts[:kind], who: %{key: key}]
+
+    fn _nothing_reported ->
+      recorded(%{tokens: 0, cost: nil, cost_from: :none, cut: true}, found, request, who)
+    end
+  end
+
+  defp priced(%{cost_from: from, cost: cost}), do: %{cost: cost || 0, cost_from: from}
+  defp priced(%{cost: nil}), do: %{}
+  defp priced(%{cost: cost}), do: %{cost: cost, cost_from: :price_list}
 
   defp key(key, _request, _opts) when is_binary(key), do: key
 

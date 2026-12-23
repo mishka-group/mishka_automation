@@ -4,9 +4,8 @@
 
 defmodule MishkaAutomationWeb.Control.Sample do
   @moduledoc """
-  What the Control room draws from samples, because it needs bots, coding agents, model
-  providers, skills, checks or evals, none of which Automation records yet: the map's boxes of
-  those parts. The tool calls a minute and the MCP hub's servers are real
+  What the Control room draws from samples, because it needs bots, coding agents, checks
+  or evals, none of which the map reads yet: its boxes of those parts. The tool calls a minute and the MCP hub's servers are real
   (`MishkaAutomationWeb.Control.Page.tool_calls/2` and `hub_servers/1`), and so are the model
   calls, the spend of the month, the Budgets box and a trace's tokens and cost
   (`MishkaAutomation.Spend.Page`). The teams of bots are the Overview's own samples
@@ -49,19 +48,6 @@ defmodule MishkaAutomationWeb.Control.Sample do
     }
   end
 
-  @doc "The model providers, and the library's skills."
-  # TODO: read the models from the usage rows and the skills from their rows
-  @spec uses() :: %{providers: [map()], skills: map()}
-  def uses do
-    %{
-      providers: [
-        %{key: "anthropic", name: "Anthropic", sub: gettext("4 models"), n: "14,131"},
-        %{key: "openai", name: "OpenAI", sub: gettext("2 models"), n: "212"}
-      ],
-      skills: %{n: "18"}
-    }
-  end
-
   @doc "The guards no part of Automation records yet: checks and evals."
   # TODO: read the checks' findings and the eval suites once the checks plugin records them
   @spec guards() :: %{checks: map(), evals: map()}
@@ -78,9 +64,6 @@ defmodule MishkaAutomationWeb.Control.Sample do
   @doc "What the Sample chip of a part says."
   @spec why(atom()) :: String.t()
   def why(:bots), do: OverviewSample.why(:bots)
-
-  def why(:uses),
-    do: gettext("Models and skills come with the AI plugins. These boxes are samples.")
 
   def why(:guards),
     do: gettext("Checks and evals come with the checks plugin. These boxes are samples.")

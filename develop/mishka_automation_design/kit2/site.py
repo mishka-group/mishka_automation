@@ -18,7 +18,7 @@ exec(compile(src[: src.rindex("\nmain()")], "build.py", "exec"), B)
 
 OUT = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else KIT.parent / "site"
 (OUT / "pages").mkdir(parents=True, exist_ok=True)
-LOGO = pathlib.Path("/Users/shahryar/Documents/Programming/Elixir/mishka_cms/priv/static/images/mishka-logo.svg")
+LOGO = KIT.parents[3] / "mishka_cms/priv/static/images/mishka-logo.svg"
 logo_uri = "data:image/svg+xml;base64," + base64.b64encode(LOGO.read_bytes()).decode()
 EVAL = {"Bots": "bots", "Agents": "coding", "Checks": "checks", "Hub": "hub", "Library": "tools", "Knowledge": "knowledge", "Workflows": "steps"}
 

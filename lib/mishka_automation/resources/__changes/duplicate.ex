@@ -34,7 +34,8 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
     :step_retries,
     :keep_days,
     :memory_at_once,
-    :refused_before_skip
+    :refused_before_skip,
+    :starter_permission
   ]
 
   @doc "The settings a copy takes from the workflow it copies."

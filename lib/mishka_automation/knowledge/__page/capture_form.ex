@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
       uploads do
         upload :upload do
           field :upload
-          accept ~w(.pdf .md .markdown .txt .csv .html .htm)
+          accept ~w(.pdf .md .markdown .txt .csv .html .htm .mp4 .webm)
           max_entries 1
           max_file_size 20_000_000
           auto_upload true
@@ -138,7 +138,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
             placeholder fn ->
               dgettext(
                 "mishka_gervaz",
-                "Choose a file from the media library (PDF, text, Markdown, CSV)"
+                "Choose a file from the media library (PDF, text, Markdown, CSV, a recording)"
               )
             end
           end
@@ -153,7 +153,7 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV or a web page, up to 20 MB."
+                "It is added to the media library of the site, then kept. PDF, text, Markdown, CSV, a web page or a recording (mp4 or webm), up to 20 MB."
               )
             end
           end

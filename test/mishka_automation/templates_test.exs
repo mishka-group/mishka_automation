@@ -6,6 +6,8 @@ defmodule MishkaAutomation.TemplatesTest do
   # `register!/2` rebuilds the global "automation:templates" event.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
   alias MishkaAutomation.{Events, Plugins, SavedTemplate, Scope}
   alias MishkaAutomation.Hooks.SavedTemplates
   alias MishkaAutomation.Template
@@ -260,9 +262,35 @@ defmodule MishkaAutomation.TemplatesTest do
     assert {:error, [%{field: :approver, message: message}]} =
              Template.answers(entry, %{"approver" => "anyone"})
 
-    assert byte_size(message) > 0
+    assert unmarked(message) == "This is not written the way it should be."
     assert %{"approver" => "role:editor", "seconds" => 1} = Template.default_answers(entry)
   end
+
+  test "a refused answer of any template is a plain sentence that never holds a name in code" do
+    :ok = plug_in(:templates, MishkaAutomation.Test.Hooks.Templates)
+    modules = for module <- Plugins.all(:templates), Plugins.values(module).settings, do: module
+    assert length(modules) > 6
+    wrong = ["", "-5", "0", "0.5", "1.5", "not one", "999999999", String.duplicate("a", 100_001)]
+
+    for module <- modules, field <- fields(module), answer <- wrong do
+      entry = Entry.of_module(module)
+
+      for %{message: message} <- refused(Template.answers(entry, %{field => answer})) do
+        said = unmarked(message)
+        assert said =~ ~r/^[A-Z].*\.$/, "#{inspect(module)} #{field}: #{said}"
+        refute said =~ "_" or said =~ "field", "#{inspect(module)} #{field}: #{said}"
+      end
+    end
+  end
+
+  defp fields(module) do
+    for %{name: name, kind: :field} <-
+          GuardedStruct.Info.describe(Plugins.values(module).settings).fields,
+        do: Atom.to_string(name)
+  end
+
+  defp refused({:error, refused}), do: refused
+  defp refused({:ok, _built}), do: []
 
   test "saved templates are an Automation installer plugin on the templates event" do
     assert SavedTemplates in MishkaAutomation.Application.plugins()

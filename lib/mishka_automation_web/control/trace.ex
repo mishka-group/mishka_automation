@@ -11,7 +11,8 @@ defmodule MishkaAutomationWeb.Control.Trace do
     * The time before its first step, when it waited for a free place (held by its workflow's or
       its site's runs at once) or for the engine, is its own span, "Waited its turn".
     * Each step of the lane (`MishkaAutomationWeb.Run.Page.lane/1`) is a span from its first try
-      to its last try's end, in its state's colour, with what it did under it: each try when it
+      to its last try's end, in its state's colour (a warning's when it ended but did not go well,
+      as "Ended: no tools", `MishkaAutomationWeb.Run.Page.fell_short/1`), with what it did under it: each try when it
       was tried more than once, each card it asked a person and each timer it waited on (a delay,
       or the pause before a retry), and each call of a connection it made.
     * The stats say when it started, how long it took (the steps' own run time, as One run's page
@@ -25,6 +26,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Spend.Words
@@ -126,6 +128,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
     from = tries |> Enum.map(& &1.inserted_at) |> Enum.min(DateTime, fn -> nil end)
     last = List.last(tries) || step.step_run
     to = step_end(step.state, last, finish)
+    short = RunPage.fell_short(step.step_run)
 
     bar =
       case from do
@@ -138,8 +141,8 @@ defmodule MishkaAutomationWeb.Control.Trace do
         name: "#{step.number}. #{step.name}",
         kind: step.kind,
         icon: step.icon,
-        state: step_state(step.state),
-        note: tries_note(step_note(step, last), length(tries)),
+        state: if(short, do: :warned, else: step_state(step.state)),
+        note: tries_note(ended_note(short, step_note(step, last)), length(tries)),
         href: RunPage.path(run.id, %{"step" => step.id}),
         child?: false
       })
@@ -157,6 +160,9 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp step_end(state, _last, finish) when state in [:run, :wait], do: finish
   defp step_end(_state, %{finished_at: %DateTime{} = at}, _finish), do: at
   defp step_end(_state, _last, _finish), do: nil
+
+  defp ended_note(nil, note), do: note
+  defp ended_note(short, note), do: gettext("{$ended} · {$note}", ended: short, note: note)
 
   defp tries_note(note, tries) when tries > 1,
     do: gettext("{$note} · {$count} tries", note: note, count: tries)
@@ -199,8 +205,8 @@ defmodule MishkaAutomationWeb.Control.Trace do
         name: gettext("Try {$try}", try: attempt.attempt),
         kind: :try,
         icon: "refresh",
-        state: try_state(attempt.state),
-        note: try_note(attempt),
+        state: if(RunPage.fell_short(attempt), do: :warned, else: try_state(attempt.state)),
+        note: attempt |> RunPage.fell_short() |> ended_note(try_note(attempt)),
         href: nil,
         child?: true
       })
@@ -213,7 +219,9 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp try_state(:waiting), do: :wait
   defp try_state(_other), do: :todo
 
-  defp try_note(%{state: :failed, error: error}) when is_binary(error), do: error
+  defp try_note(%{state: :failed, error: error}) when is_binary(error),
+    do: Errors.readable(error)
+
   defp try_note(%{state: :failed}), do: gettext("failed")
   defp try_note(%{state: :succeeded} = attempt), do: RunPage.took(attempt) || gettext("done")
   defp try_note(%{state: :running}), do: gettext("running")
@@ -325,6 +333,12 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   ## The stats
 
+  # A step a group or a pipe compiled to is done too, and is not one of the total.
+  defp steps(%{steps_done: done, steps_total: total}) when done > total,
+    do: "#{total} of #{total}"
+
+  defp steps(%{steps_done: done, steps_total: total}), do: "#{done} of #{total}"
+
   # The chips over the timeline, as the design has them: when it started, how long it took (while
   # it goes, "so far of about" the workflow's usual time over its last 20 runs), its steps and
   # calls, its tokens and cost (left out for a reader who may not read usage), its project and its
@@ -333,7 +347,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
     [
       stat(gettext("Started"), clock(run.inserted_at, zone)),
       stat(gettext("Took"), took(run, finish)),
-      stat(gettext("Steps"), "#{run.steps_done} of #{run.steps_total}"),
+      stat(gettext("Steps"), steps(run)),
       stat(gettext("Calls"), to_string(length(calls))),
       stat(gettext("Tokens"), spent && OverviewParts.number(spent.tokens)),
       stat(gettext("Cost"), spent && Words.cost(spent.cost, spent.unpriced_calls, 4)),
@@ -377,6 +391,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   def look(:kept), do: %{bg: "#a6d9c2", border: "none", moving?: false}
   def look(:run), do: %{bg: "#6d69e6", border: "none", moving?: true}
   def look(:wait), do: %{bg: "#e0a23a", border: "none", moving?: true}
+  def look(:warned), do: %{bg: "#e0a23a", border: "none", moving?: false}
   def look(:held), do: %{bg: "#efd6a6", border: "none", moving?: false}
   def look(:fail), do: %{bg: "#c8546d", border: "none", moving?: false}
   def look(:stopped), do: %{bg: "#a8a5a0", border: "none", moving?: false}

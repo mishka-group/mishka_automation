@@ -47,7 +47,9 @@ defmodule MishkaAutomation.StepType.SendMessage do
   require Ash.Query
 
   alias MishkaAutomation.Channel
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType.{Helpers, Http, Made}
+  alias MishkaAutomation.Tools.Handed
 
   @sent [:mishka_cms, :automation_channel, :sent]
 
@@ -164,6 +166,41 @@ defmodule MishkaAutomation.StepType.SendMessage do
     else
       _missing -> %{"channel" => settings.channel, "missing" => true}
     end
+  end
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  The message as the card a person lets the step run on says it (#310): the channel by its name, whom
+  it is for, its subject and its text, filled from the run, a secret hidden. Its mark covers the
+  channel's request too, so a channel changed while the card waited is asked about again. nil for
+  a channel the site does not have. One read, of the channel.
+  """
+  def card(settings, context) do
+    with %Channel{} = channel <- channel(context[:site_id], settings.channel),
+         {:ok, request} <- request(channel) do
+      data = context[:data] || %{}
+      place = gettext("What it sends")
+      message = said(channel, values(settings, Lines.received(data)))
+
+      %{
+        body: message |> Handed.lines(place) |> Enum.join("\n"),
+        look: Handed.listed(message, place),
+        handed: Handed.seal([settings.channel, Map.from_struct(request), values(settings, data)])
+      }
+    else
+      _missing -> nil
+    end
+  end
+
+  defp said(channel, values) do
+    for {name, value} <- [
+          {gettext("Channel"), to_string(channel.name)},
+          {gettext("To"), values["to"]},
+          {gettext("Subject"), values["subject"]},
+          {gettext("Text"), values["text"]}
+        ],
+        value != "",
+        do: {name, value}
   end
 
   @impl Jido.Action

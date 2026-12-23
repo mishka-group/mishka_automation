@@ -36,6 +36,7 @@ defmodule MishkaAutomation.RunExport do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Run.Export
 
   postgres do
     table "mishka_automation_run_exports"
@@ -153,7 +154,7 @@ defmodule MishkaAutomation.RunExport do
         end
 
         field :columns, :multi_select do
-          options &MishkaAutomation.Run.Export.options/0
+          options &Export.options/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "With") end
@@ -188,7 +189,7 @@ defmodule MishkaAutomation.RunExport do
       primary? true
       accept [:range, :format, :columns]
       change relate_actor(:user)
-      change set_attribute(:expires_at, &MishkaAutomation.Run.Export.expires_at/0)
+      change set_attribute(:expires_at, &Export.expires_at/0)
       change Changes.MakeExport
     end
 
@@ -249,7 +250,7 @@ defmodule MishkaAutomation.RunExport do
     attribute :columns, {:array, :string} do
       allow_nil? false
       public? true
-      default ["steps"]
+      default &Export.usual/0
 
       description "The column groups the file holds beside a run's own (`MishkaAutomation.Run.Export.groups/0`)."
     end

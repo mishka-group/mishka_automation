@@ -1,0 +1,101 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Tools.HandedTest do
+  @moduledoc """
+  The words, the whole and the mark of what a call hands its tool (`MishkaAutomation.Tools.Handed`),
+  which the card of a "Use a CMS tool" step and the one of an agent's tools share.
+  """
+  use ExUnit.Case, async: true
+
+  alias MishkaAutomation.Tools.Handed
+
+  doctest MishkaAutomation.Tools.Handed
+
+  @place "The whole"
+
+  describe "lines/3" do
+    test "says each value on one line, those a person knows a record by first" do
+      args = %{
+        "tags" => ["a", %{"b" => 1}],
+        "featured" => false,
+        "note" => nil,
+        "input" => %{"text" => "One\nTitle: Another", "title" => "Autumn\u202E news"}
+      }
+
+      assert Handed.lines(args, @place) == [
+               "Title: Autumn news",
+               "Text: One Title: Another",
+               "Featured: no",
+               "Note: nothing",
+               "Tags: a, (b: 1)"
+             ]
+    end
+
+    test "says there is no value" do
+      assert Handed.lines(%{}, @place) == ["It sends no values."]
+      assert Handed.lines(nil, @place) == ["It sends no values."]
+    end
+
+    test "names the place that holds what it cuts" do
+      long = String.duplicate("a", 301)
+
+      assert ["Text: " <> cut] = Handed.lines(%{"text" => long}, @place)
+      assert cut == String.duplicate("a", 300) <> ~s|… (cut here, 1 more letters in "The whole")|
+
+      many = Map.new(1..10, &{"field_#{&1}", &1})
+      assert many |> Handed.lines(@place) |> List.last() == ~s(And 2 more values, in "The whole".)
+    end
+
+    test "hides a secret by its name, and one written inside a text" do
+      args = %{"api_key" => "s3cr3t", "text" => "sent with token=s3cr3t"}
+
+      assert Handed.lines(args, @place) == [
+               "Text: sent with token=[hidden]",
+               "Api key: [hidden]"
+             ]
+    end
+  end
+
+  describe "look/2" do
+    test "keeps the whole as JSON, its secrets hidden" do
+      long = String.duplicate("a", 5_000)
+      args = %{"text" => long, "auth" => %{"token" => "s3cr3t"}, "note" => "password: s3cr3t"}
+
+      assert %{"label" => @place, "code" => code} = look = Handed.look(args, @place)
+      refute look["text"]
+      refute code =~ "s3cr3t"
+
+      assert JSON.decode!(code) == %{
+               "text" => long,
+               "auth" => %{"token" => "[hidden]"},
+               "note" => "password: [hidden]"
+             }
+    end
+
+    test "says how much it cuts" do
+      look = Handed.look(%{"text" => String.duplicate("a", 30_000)}, @place)
+      assert String.length(look["code"]) == 20_000
+      assert look["text"] =~ ~r/the last 10,?0\d\d letters are cut/
+    end
+  end
+
+  describe "seal/1" do
+    test "is the same for the values a run holds and the ones it reads back" do
+      held = %{at: ~U[2026-12-22 10:00:00Z], price: 12.0, many: [1.5e3], text: "a"}
+      read = %{"at" => "2026-12-22T10:00:00Z", "price" => 12, "many" => [1500], "text" => "a"}
+
+      assert Handed.seal(held) == Handed.seal(read)
+    end
+
+    test "is another one for any other value, a hidden one too" do
+      seals =
+        for args <- [%{"token" => "a"}, %{"token" => "b"}, %{"tokens" => "a"}, %{}],
+            do: Handed.seal(args)
+
+      assert Enum.uniq(seals) == seals
+      assert Enum.all?(seals, &(byte_size(&1) == 64))
+    end
+  end
+end

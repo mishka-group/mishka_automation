@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Engine.Step do
   `MishkaAutomation.Engine.Origin`), the level the step runs at (`:level`, 1 to 4, the run's or the
   step's own lower one; nil in a sandbox run), which a step that gates its own calls reads (an
   agent's tools), the piece's own Durable id (`:piece_id`: a job that runs again keeps it, a piece
-  woken by a wait has a new one), and `:resume` after a wait. Any other key with no value is left
+  woken by a wait has a new one), `:sent_back` in a round a loop or a person's "ask for changes" sent
+  it back for (`sent_back/2`), and `:resume` after a wait. Any other key with no value is left
   out, so a step that never waited sees no `:resume`.
 
   The Durable record keeps only the person's id (`:actor_id`); the user itself is the one the job
@@ -21,8 +22,16 @@ defmodule MishkaAutomation.Engine.Step do
   When the run names a person and no job lent them (they are gone), the step fails with a
   sentence that says so, and is not tried again: it never acts as nobody instead.
 
+  A step a person let run on a card that said what it does (`:let`, the card's mark, #310) runs only
+  while it still does that: its step type's `card/2` is asked again here, inside the piece, with the
+  settings the plugins before the step left. When the marks differ the step type is not called, and
+  the piece answers what it would do now (`asks_again`), for a new card.
+
   An item of a chunk a step plugin stopped (`:stop` in the context, the plugin's sentence) fails
   with that sentence and the step type is not called (`MishkaAutomation.Engine.Chunks`).
+
+  For a run marked as ended (`MishkaAutomation.Engine.Actor.ended/2`) nothing is called: the piece of
+  a run that ended while it worked is only finished, to be deleted.
 
   In a sandbox run (`:sandbox` in the context) `MishkaAutomation.Engine.Sandbox` answers first:
   a step with an outside effect, or one that asks a person, is written down instead of run, and a
@@ -34,18 +43,27 @@ defmodule MishkaAutomation.Engine.Step do
   """
 
   use Jido.Action, name: "automation_step", schema: Jido.Joi.map()
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, StepType}
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Actor, Sandbox}
 
   @impl true
-  def run(params, _context), do: params |> context() |> run_step(params)
+  def run(params, _context) do
+    context = context(params)
+
+    case Actor.ended?(context[:run_id]) do
+      false -> run_step(context, params)
+      true -> {:error, %{message: gettext("The run had ended."), retryable: false}}
+    end
+  end
 
   defp run_step(%{stop: stop}, _params) when is_binary(stop), do: {:error, stop}
 
   defp run_step(context, %{type: type} = params) do
+    context = with_sent_back(context, Map.get(params, :data))
+
     with {:ok, module} <- step_type(Plugins.fetch(:step_types, type), type),
          {:ok, settings} <- settings(Plugins.values(module).settings, Map.get(params, :settings)) do
       input = Map.get(params, :data) || %{}
@@ -57,14 +75,105 @@ defmodule MishkaAutomation.Engine.Step do
     end
   end
 
+  defp with_sent_back(context, data) do
+    case sent_back(context[:step_id], data) do
+      nil -> context
+      back -> Map.put(context, :sent_back, back)
+    end
+  end
+
+  @doc """
+  Why the step `id` runs once more, read from the run's `data` (#12): the step that sent the run back
+  to it (`:from`, `:name`), what that one ended on and said (`:outcome`, `:said`, its output: a
+  check's findings, a person's note), and what this step answered the round before (`:before`). nil
+  in a round nothing sent back.
+
+      iex> steps = %{"check" => %{"outcome" => "failed", "output" => "Too long."}, "write" => %{"output" => "Hi"}}
+      iex> data = %{"back" => %{"write" => %{"from" => "check", "name" => "Check"}}, "steps" => steps}
+      iex> MishkaAutomation.Engine.Step.sent_back("write", data)
+      %{from: "check", name: "Check", outcome: "failed", said: "Too long.", before: "Hi"}
+      iex> MishkaAutomation.Engine.Step.sent_back("check", data)
+      nil
+  """
+  @spec sent_back(String.t() | nil, map() | nil) :: map() | nil
+  def sent_back(id, %{"back" => back} = data) when is_map_key(back, id) do
+    %{"from" => from, "name" => name} = back[id]
+    said = get_in(data, ["steps", from]) || %{}
+
+    %{
+      from: from,
+      name: name,
+      outcome: said["outcome"],
+      said: said["output"],
+      before: get_in(data, ["steps", id, "output"])
+    }
+  end
+
+  def sent_back(_id, _data), do: nil
+
   defp run_as(module, params, context) do
     case actor(context) do
       {:ok, actor} ->
-        module.run(params, given(context, actor))
+        as_let(module, params, given(context, actor))
 
       :error ->
         {:error,
          %{message: gettext("The person who started this run is gone."), retryable: false}}
+    end
+  end
+
+  defp as_let(module, %{settings: settings, input: input} = params, %{let: mark} = context) do
+    case StepType.card(module, settings, Map.put(context, :data, input)) do
+      %{handed: ^mark} -> module.run(params, context)
+      other -> asks_again(other || %{})
+    end
+  end
+
+  defp as_let(module, params, context), do: module.run(params, context)
+
+  defp asks_again(card) do
+    changed =
+      plain(
+        "default",
+        gettext_noop("What this step does changed since its card. It asks again."),
+        []
+      )
+
+    body = [changed, card[:body]] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join("\n\n")
+
+    {:ok,
+     %{
+       wait: %{asks_again: Map.put(card, :body, body)},
+       log: [%{level: "warn", message: changed}]
+     }}
+  end
+
+  @doc """
+  What the step of `params` (`MishkaAutomation.Engine.Piece.params/1`) says on the card a person
+  lets it run on, acting as `actor` (`MishkaAutomation.StepType.card/3`), or nil when its type says
+  nothing, is not installed, or its settings do not build.
+  """
+  @spec card(map(), struct() | nil) :: map() | nil
+  def card(%{type: type, settings: stored, data: data} = params, actor) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         {:ok, settings} <- settings(Plugins.values(module).settings, stored) do
+      StepType.card(module, settings, params |> context() |> given(actor) |> Map.put(:data, data))
+    else
+      _nothing_to_say -> nil
+    end
+  end
+
+  @doc """
+  Why `step`, as its run keeps it, cannot run on `site_id` whoever lets it, acting as `actor`
+  (`MishkaAutomation.StepType.cannot/3`), or nil: then a person may be asked.
+  """
+  @spec cannot(map(), String.t(), struct() | nil) :: String.t() | nil
+  def cannot(%{"type" => type} = step, site_id, actor) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         {:ok, settings} <- settings(Plugins.values(module).settings, step["settings"]) do
+      StepType.cannot(module, settings, %{site_id: site_id, actor: actor})
+    else
+      _its_run_says_why -> nil
     end
   end
 
@@ -113,6 +222,7 @@ defmodule MishkaAutomation.Engine.Step do
               :attempt,
               :key,
               :resume,
+              :let,
               :checkpoint,
               :now,
               :sandbox,
@@ -141,6 +251,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("piece_id"), do: :piece_id
 
   defp context_key("checkpoint"), do: :checkpoint
+  defp context_key("let"), do: :let
   defp context_key("run_id"), do: :run_id
   defp context_key("step_id"), do: :step_id
   defp context_key("scope"), do: :scope

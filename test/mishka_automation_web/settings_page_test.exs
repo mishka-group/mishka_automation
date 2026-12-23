@@ -48,6 +48,17 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
+  defmodule LiveHook do
+    @moduledoc false
+    def call(data), do: {:reply, data}
+  end
+
+  defmodule OtherLiveHook do
+    @moduledoc false
+    def call(data), do: {:reply, data}
+  end
+
+  @before MishkaAutomation.Events.step_before_run()
   @path "/admin/dashboard/automation/settings"
   @limits @path <> "?section=limits"
 
@@ -63,6 +74,15 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     {:ok, view, _html} = live(conn, path)
     render_async(view)
     view
+  end
+
+  defp hook_at(html, name) do
+    html
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(
+      "[data-testid=settings-pipeline-before] [data-testid=settings-pipeline-hook]"
+    )
+    |> Enum.find_index(&(LazyHTML.text(&1) =~ name))
   end
 
   defp conn_of(ctx, :site_admin), do: ctx.site_conn
@@ -704,6 +724,71 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view = open(ctx.site_conn, @path <> "?section=plugins")
       view |> element(switch) |> render_click()
       assert unmarked(settled(view)) =~ "Turn off &quot;#{plugin.title}&quot; for this site?"
+    end
+
+    for person <- [:master, :site_admin] do
+      @person person
+      test "as a #{person}: Plugins and Pipeline follow the installer and another person's changes",
+           ctx do
+        conn = conn_of(ctx, @person)
+        plugins = open(conn, @path <> "?section=plugins")
+        pipeline = open(conn, @path <> "?section=pipeline")
+        card = "[data-testid=settings-plugin-live_hook_test]"
+        hook = "[data-testid=settings-pipeline-hook]"
+        dot = "[data-testid=settings-pipeline-flip][aria-pressed=true]"
+        name = MishkaAutomation.Settings.Installed.hook_name(LiveHook)
+        refute has_element?(plugins, card)
+        refute has_element?(pipeline, hook, name)
+
+        :ok = plug_in(@before, LiveHook, %{extension: :live_hook_test, priority: 100})
+        settled(plugins)
+        settled(pipeline)
+        assert has_element?(plugins, card)
+        assert has_element?(pipeline, hook, name)
+        assert has_element?(pipeline, hook <> ":has(" <> dot <> ")", name)
+
+        {:ok, _off} =
+          MishkaAutomation.Settings.Installed.set(ctx.admin, ctx.site.id, "live_hook_test", false)
+
+        settled(plugins)
+        settled(pipeline)
+        assert has_element?(plugins, card <> " [aria-pressed=false]")
+        assert has_element?(pipeline, hook, name)
+        refute has_element?(pipeline, hook <> ":has(" <> dot <> ")", name)
+
+        {:ok, _removed} = MishkaInstaller.Event.Event.unregister(:name, LiveHook, false)
+        settled(plugins)
+        settled(pipeline)
+        refute has_element?(plugins, card)
+        refute has_element?(pipeline, hook, name)
+      end
+    end
+
+    test "an order not saved yet keeps what was moved while a hook comes and goes", ctx do
+      :ok = plug_in(@before, LiveHook, %{extension: :live_hook_test, priority: 90})
+      view = open(ctx.site_conn, @path <> "?section=pipeline")
+      flip = "[data-testid=settings-pipeline-before] [data-testid=settings-pipeline-flip]"
+      dirty = "[data-testid=settings-pipeline-dirty]"
+      name = MishkaAutomation.Settings.Installed.hook_name(LiveHook)
+      other = MishkaAutomation.Settings.Installed.hook_name(OtherLiveHook)
+      hook = "[data-testid=settings-pipeline-hook]"
+      on = hook <> ":has([data-testid=settings-pipeline-flip][aria-pressed=true])"
+
+      at = view |> render() |> hook_at(name)
+      view |> element(flip <> "[phx-value-at='#{at}']") |> render_click()
+      assert has_element?(view, dirty)
+      refute has_element?(view, on, name)
+
+      :ok = plug_in(@before, OtherLiveHook, %{extension: :other_live_hook_test, priority: 100})
+      settled(view)
+      assert has_element?(view, on, other)
+      refute has_element?(view, on, name)
+      assert has_element?(view, dirty)
+
+      {:ok, _removed} = MishkaInstaller.Event.Event.unregister(:name, LiveHook, false)
+      settled(view)
+      refute has_element?(view, hook, name)
+      refute has_element?(view, dirty), "Nothing the person moved is left"
     end
 
     test "Budget is switched off for the site, and for every site by a master", ctx do

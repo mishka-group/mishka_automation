@@ -24,10 +24,23 @@ defmodule MishkaAutomation.Engine.BeforeStart do
        the site switched off on the Settings page is skipped there
        (`MishkaAutomation.Engine.Hooks.call/3`).
 
+  Once the version it will run is read, `rights/3` asks two things more, both of the person it runs
+  as:
+
+    5. **What the workflow asks**: the one more CMS permission set on it ("Who starts it also needs",
+       `MishkaAutomation.Workflow.StarterPermission`). A sandbox run is asked it only when a step
+       of it is set to run for real.
+    6. **Rights**: a "Use a CMS tool" step the run will surely reach
+       (`MishkaAutomation.Workflow.Ways`) calls a tool the person it runs as may not use: "The person
+       this runs as may not create a blog post." (`MishkaAutomation.Tools.Rights`, #318). So the run
+       ends before a model is paid or a person is asked for nothing. A step on a branch refuses no
+       start, since the run may never reach it; the Audit warns about both. A sandbox run calls no
+       tool, so it is never refused for one. The server log gets one warning.
+
   ## Telemetry
 
   `[:mishka_cms, :automation_run, :refused]` when a start is refused, with `:site_id`,
-  `:workflow_id` and `:check` (`:site_switch` or `:plugin`).
+  `:workflow_id` and `:check` (`:site_switch`, `:plugin`, `:permission` or `:rights`).
 
   How many runs of a workflow go at once is not a check here: a run over `max_parallel_runs` is
   held, not refused (`MishkaAutomation.Resources.Actions.Fire`,
@@ -35,6 +48,11 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
+
+  alias MishkaAutomation.Tools.{Rights, Use}
+  alias MishkaAutomation.Workflow.{Definition, StarterPermission, Ways}
 
   @event MishkaAutomation.Events.run_before_start()
 
@@ -46,6 +64,50 @@ defmodule MishkaAutomation.Engine.BeforeStart do
   @spec check(map(), map()) :: :ok | {:error, String.t()}
   def check(workflow, start) do
     with :ok <- site_switch(workflow), do: plugins(workflow, start)
+  end
+
+  @doc """
+  Whether the person `start` runs as (its `:actor`) holds what the workflow asks of whoever starts
+  it, and has the right to every tool its run of `definition` from `start`'s `:start_key` will
+  surely call, see the moduledoc; the sentences that say which not otherwise, at most three. `:who`
+  is `:you` when that person starts it themselves, else `:runs_as`.
+  """
+  @spec rights(map(), Definition.t(), map()) :: :ok | {:error, String.t()}
+  def rights(workflow, definition, start) do
+    with :ok <- permission(workflow, definition, start), do: tools(workflow, definition, start)
+  end
+
+  defp permission(workflow, definition, %{actor: actor, sandbox: sandbox} = start) do
+    with true <- not sandbox or Enum.any?(definition.steps, &for_real?/1),
+         "" <> sentence <- StarterPermission.refusal(workflow, actor, start[:who] || :you) do
+      refused(workflow, :permission, sentence)
+    else
+      _may -> :ok
+    end
+  end
+
+  defp for_real?(%{sandbox: %{mode: "run"}}), do: true
+  defp for_real?(_step), do: false
+
+  defp tools(_workflow, _definition, %{sandbox: true}), do: :ok
+
+  defp tools(workflow, definition, %{actor: actor, start_key: key}) do
+    with [_one | _more] = calls <- Enum.filter(definition.steps, &Use.tool_of/1),
+         sure = Ways.surely(definition, key),
+         [_first | _rest] = names <-
+           for(step <- calls, step.id in sure, do: Use.tool_of(step)),
+         lacking when lacking != %{} <- Rights.lacking(names, actor, workflow.site_id) do
+      tools = names |> Enum.uniq() |> Enum.filter(&is_map_key(lacking, &1))
+
+      Logger.warning(
+        "[mishka_automation] workflow #{workflow.id} started nothing: the person it runs as may not use " <>
+          Enum.join(tools, ", ")
+      )
+
+      refused(workflow, :rights, tools |> Enum.take(3) |> Enum.map_join(" ", &lacking[&1]))
+    else
+      _every_right -> :ok
+    end
   end
 
   defp site_switch(workflow) do

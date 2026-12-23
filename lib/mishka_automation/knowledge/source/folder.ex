@@ -7,8 +7,8 @@ defmodule MishkaAutomation.Knowledge.Source.Folder do
   The source `folder` (#238): the files of one folder of the site's media library (a
   `MishkaCmsCore.Runtime.MediaCategory`, the folder its `MishkaAutomation.KnowledgeSource` row
   names in `folder_id`), read again on the row's schedule. Each file a note can be made of (a
-  PDF, a text, Markdown, CSV or a web page, `MishkaAutomation.Knowledge.Source.File.formats/0`)
-  is one entry, keyed by the file's id; its hash is its size and when it last changed, so a file
+  PDF, a text, Markdown, CSV or a web page, `MishkaAutomation.Knowledge.Source.File.formats/0`; a
+  recording is left to a person, since writing one out costs) is one entry, keyed by the file's id; its hash is its size and when it last changed, so a file
   that is replaced is kept again and one that is not is not read at all. Each is captured
   through the source `file` (up to 20 MB, through the core's storage).
 
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Knowledge.Source.Folder do
   @impl true
   def entries(%{folder_id: id}, %{actor: actor, site_id: site_id}) when is_binary(id) do
     with {:ok, _folder} <- folder(id, actor, site_id) do
-      formats = FileSource.formats()
+      formats = FileSource.formats() -- FileSource.recordings()
 
       files =
         Media

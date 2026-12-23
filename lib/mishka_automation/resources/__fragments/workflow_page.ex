@@ -27,6 +27,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     * `refused_before_skip`: how many times in a row a connection may be refused to its runs
       before its triggers' starts are skipped, empty for the site's
       (`MishkaAutomation.Resources.Fragments.WorkflowSkips`, ADR 0020);
+    * `starter_permission`: the one more CMS permission whoever starts it needs, empty for none
+      (`MishkaAutomation.Workflow.StarterPermission`, #10);
     * `run_mode`: durable or memory (ADR 0017, `MishkaAutomation.Memory`). Unlike the others it
       holds from the next publish, which writes it into the version (`limits.run_mode`), so a
       version keeps the mode it was published with; `live_mode` is the live version's. Memory
@@ -89,7 +91,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :keep_days,
         :run_mode,
         :memory_at_once,
-        :refused_before_skip
+        :refused_before_skip,
+        :starter_permission
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -106,6 +109,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:keep_days, [30, 90, 365])
       validate one_of(:refused_before_skip, [1, 3, 5, 10])
       validate MishkaAutomation.Resources.Validations.MemoryOn
+      validate MishkaAutomation.Resources.Validations.StarterPermissionHeld
       change Changes.PutSettings
       change Changes.PutOwner
     end
@@ -128,7 +132,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :keep_days,
         :run_mode,
         :memory_at_once,
-        :refused_before_skip
+        :refused_before_skip,
+        :starter_permission
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -145,6 +150,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:keep_days, [30, 90, 365])
       validate one_of(:refused_before_skip, [1, 3, 5, 10])
       validate MishkaAutomation.Resources.Validations.MemoryOn
+      validate MishkaAutomation.Resources.Validations.StarterPermissionHeld
       change Changes.PutSettings
       change Changes.PutOwner
     end
@@ -313,14 +319,16 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
               expr(
                 fragment(
                   """
-                  (WITH s AS (SELECT sr.id, sr.run_id, sr.state, sr.attempt, sr.run_ms
+                  (WITH s AS (SELECT sr.id, sr.run_id, sr.state, sr.type, sr.outcome, sr.attempt, sr.run_ms
                               FROM mishka_automation_step_runs AS sr
                               JOIN mishka_automation_runs AS run ON run.id = sr.run_id
                               WHERE run.workflow_id = ? AND NOT run.sandbox AND sr.step_id = ?
                               ORDER BY sr.inserted_at DESC LIMIT 20)
                    SELECT jsonb_build_object(
                      'runs', count(*),
-                     'well', count(*) FILTER (WHERE s.state = 'succeeded'),
+                     'finished', count(*) FILTER (WHERE s.state IN ('succeeded', 'failed')),
+                     'ended', COALESCE(jsonb_agg(jsonb_build_object('type', s.type, 'outcome', s.outcome))
+                                       FILTER (WHERE s.state = 'succeeded'), '[]'),
                      'again', count(*) FILTER (WHERE s.attempt > 1),
                      'usual_ms', round(percentile_cont(0.5) WITHIN GROUP (ORDER BY s.run_ms)),
                      'cost_share', (SELECT round(100 * COALESCE(sum(u.cost) FILTER (WHERE u.step_run_id IN (SELECT id FROM s)), 0)
@@ -338,7 +346,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       public? true
       argument :step_id, :string, allow_nil?: false
 
-      description "One of its steps over its last 20 records outside the sandbox: `runs`, `well`, `again`, `usual_ms`, `cost_share`, the percent of what the runs of those records cost that it cost (nil when they cost nothing), and `unpriced`, its calls no full price is known for."
+      description "One of its steps over its last 20 records outside the sandbox: `runs`, `finished`, `ended` (the type and outcome of each that ended by itself, which `MishkaAutomation.StepType.fell_short?/2` reads), `again`, `usual_ms`, `cost_share`, the percent of what the runs of those records cost that it cost (nil when they cost nothing), and `unpriced`, its calls no full price is known for."
     end
   end
 
@@ -438,6 +446,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       default 90
       constraints min: 1, max: 365
       description "How long the records of its runs are kept."
+    end
+
+    attribute :starter_permission, :string do
+      public? true
+      constraints max_length: 200
+
+      description "The one more CMS permission whoever starts it needs, beside the role in its project; empty for none."
     end
   end
 end

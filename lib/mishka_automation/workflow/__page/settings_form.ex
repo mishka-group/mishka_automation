@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     :max_run_seconds,
     :keep_days,
     :refused_before_skip,
+    :starter_permission,
     :run_mode
   ]
 
@@ -73,6 +74,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             :max_run_seconds,
             :keep_days,
             :refused_before_skip,
+            :starter_permission,
             :run_mode
           ]
 
@@ -306,6 +308,30 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
           end
         end
 
+        field :starter_permission, :relation do
+          resource MishkaCmsCore.Accounts.Permission
+          display_field &MishkaAutomation.Workflow.StarterPermission.label/1
+          search_field :name
+          value_field :name
+          mode :search
+          load_action :read
+          load &Pickers.held_permissions/2
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Who starts it also needs") end
+            placeholder fn -> dgettext("mishka_gervaz", "Nothing more than their role") end
+            empty_text fn -> dgettext("mishka_gervaz", "No permission of yours matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "One more CMS permission, beside the role in its project, for everyone and everything that starts it. A schedule or an event starts it as its owner, so the owner needs it too. You pick from the permissions you hold."
+              )
+            end
+          end
+        end
+
         field :run_mode, :select do
           options &__MODULE__.run_modes/1
           required true
@@ -359,6 +385,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     attribute :max_run_seconds, :integer, public?: true
     attribute :keep_days, :integer, public?: true
     attribute :refused_before_skip, :integer, public?: true
+    attribute :starter_permission, :string, public?: true
     attribute :run_mode, :atom, public?: true, constraints: [one_of: [:durable, :memory]]
 
     attribute :changed?, :boolean do

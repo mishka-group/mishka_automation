@@ -68,6 +68,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @outside_fields [
     :id,
     :site_id,
+    :kind,
+    :url,
     :name,
     :prefix,
     :group,
@@ -77,7 +79,16 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     :down_since,
     :auth
   ]
-  @door [:find_tools, :describe_tool, :call_tool, :decision_status, :lua_docs, :lua_eval]
+  @door [
+    :find_tools,
+    :describe_tool,
+    :call_tool,
+    :decision_status,
+    :decision_add_line,
+    :decision_take_back,
+    :lua_docs,
+    :lua_eval
+  ]
 
   @typedoc "One tool group as the page draws it."
   @type group :: %{
@@ -677,7 +688,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         label: gettext("Ask first, except reading"),
         value: "by_risk",
         description:
-          gettext("A tool that says it only reads runs alone; every other asks a person first.")
+          gettext(
+            "A tool you confirmed as only reading runs alone; every other asks a person first."
+          )
       ],
       [
         label: gettext("Always ask first"),

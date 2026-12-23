@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias GuardedStruct.Derive.ValidationDerive
   alias MishkaAutomation.{Plugins, Shapes}
 
   @typed "typed:"
@@ -455,10 +456,12 @@ defmodule MishkaAutomation.Builder.Typed do
 
   # The settings of a form with a people picker: what its other keys typed, with the people under
   # `key`. Each one picked is `user:<id>`; a `role:` or `permission:` the step named is kept.
-  defp with_people(values, was, key, keys) do
+  defp with_people(values, key, keys, defaults) do
+    was = texts(defaults.settings)
+
     rest =
       case values["settings"] do
-        %{} = typed -> KeyMap.parse_params(typed, %{keys: keys})
+        %{} = typed -> read(typed, keys, defaults)
         _none -> Map.delete(was, key)
       end
 
@@ -481,7 +484,7 @@ defmodule MishkaAutomation.Builder.Typed do
     settings =
       case values["settings"] do
         %{} = typed when is_atom(module) and not is_nil(module) ->
-          typed |> KeyMap.parse_params(%{keys: setup_keys(defaults)}) |> listed(module)
+          typed |> read(setup_keys(defaults), defaults) |> listed(module)
 
         _none ->
           nil
@@ -495,15 +498,15 @@ defmodule MishkaAutomation.Builder.Typed do
 
     settings =
       values
-      |> with_people(was, "answered_by", ask_keys(defaults))
+      |> with_people("answered_by", ask_keys(defaults), defaults)
+      |> with_evidence(values, was)
       |> with_form(values, was)
 
     put(id, ["settings"], settings)
   end
 
-  def ops(MishkaAutomation.Builder.NotifySetup, id, values, %{settings: settings} = defaults) do
-    settings = with_people(values, texts(settings), "to", people_keys(defaults, :to))
-    put(id, ["settings"], settings)
+  def ops(MishkaAutomation.Builder.NotifySetup, id, values, %{settings: _settings} = defaults) do
+    put(id, ["settings"], with_people(values, "to", people_keys(defaults, :to), defaults))
   end
 
   def ops(MishkaAutomation.Builder.KnowledgeSetup, id, values, %{settings: settings} = defaults) do
@@ -511,7 +514,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
     rest =
       case values["settings"] do
-        %{} = typed -> KeyMap.parse_params(typed, %{keys: people_keys(defaults, :memory_ids)})
+        %{} = typed -> read(typed, people_keys(defaults, :memory_ids), defaults)
         _none -> Map.delete(was, "memory_ids")
       end
 
@@ -527,14 +530,23 @@ defmodule MishkaAutomation.Builder.Typed do
     put(id, ["settings"], Map.put(rest, "memory_ids", picked))
   end
 
-  def ops(MishkaAutomation.Builder.ConditionSetup, id, values, _defaults) do
+  def ops(MishkaAutomation.Builder.ConditionSetup, id, values, defaults) do
+    was = texts(defaults[:settings] || %{})
+    held = was["rules"] |> List.wrap() |> Enum.map(&texts/1)
+
     rules =
       values["rules"]
       |> rows()
-      |> Enum.reject(&(blank(&1["path"]) == nil))
-      |> Enum.map(&Map.take(&1, ~w(path op value)))
+      |> Enum.with_index()
+      |> Enum.reject(fn {rule, _at} -> blank(rule["path"]) == nil end)
+      |> Enum.map(fn {rule, at} -> rule |> Map.take(~w(path op value)) |> as_held(held, at) end)
 
-    put(id, ["settings"], %{"match" => blank(values["match"]) || "all", "rules" => rules})
+    settings =
+      was
+      |> Map.put("match", blank(values["match"]) || "all")
+      |> with_rules(rules, held)
+
+    put(id, ["settings"], settings)
   end
 
   def ops(MishkaAutomation.Builder.ScriptSetup, id, values, defaults) do
@@ -673,6 +685,60 @@ defmodule MishkaAutomation.Builder.Typed do
   def ops(form, id, values, defaults),
     do: SetupForm.ask(form, :ops, [id, values, defaults], [])
 
+  # What a key map's `typed` keys hold, with the settings of the type the form draws no key for (a
+  # group end's lane) as they are. gervaz leaves a switch turned off out, which for one that is on
+  # unless it says otherwise would turn it on again, so that one is written.
+  defp read(typed, keys, defaults) do
+    off =
+      for %{type: type, name: name, placeholder: "true"} <- Enum.map(keys, &Map.new/1),
+          type in [:toggle, :checkbox],
+          typed[to_string(name)] in [false, "false"],
+          into: %{},
+          do: {to_string(name), false}
+
+    defaults
+    |> undrawn(keys)
+    |> Map.merge(KeyMap.parse_params(typed, %{keys: keys}))
+    |> Map.merge(off)
+  end
+
+  defp undrawn(%{settings: %{} = settings, settings_module: module}, keys)
+       when is_atom(module) and not is_nil(module) do
+    drawn = MapSet.new(keys, &to_string(&1[:name]))
+    held = for %{name: name} <- GuardedStruct.Info.describe(module).fields, do: to_string(name)
+
+    settings |> texts() |> Map.take(held) |> Map.reject(fn {key, _} -> key in drawn end)
+  end
+
+  defp undrawn(_defaults, _keys), do: %{}
+
+  # A rule's value is drawn as a text: one left as it was drawn is the value it was, a number, a
+  # yes or no or a list, found by the rule's path or, when that is what changed, by its place.
+  defp as_held(%{"value" => typed} = rule, held, at) do
+    same? = &(rule_text(&1["value"]) == typed)
+    by_path = Enum.find(held, &(&1["path"] == rule["path"] and same?.(&1)))
+
+    case by_path || Enum.find([Enum.at(held, at) || %{}], same?) do
+      %{"value" => value} -> Map.put(rule, "value", value)
+      _typed_anew -> rule
+    end
+  end
+
+  defp as_held(rule, _held, _at), do: rule
+
+  defp rule_text(nil), do: nil
+  defp rule_text(list) when is_list(list), do: Enum.map_join(list, ", ", &rule_text/1)
+  defp rule_text(map) when is_map(map), do: JSON.encode!(map)
+  defp rule_text(value), do: to_string(value)
+
+  # An expression stands in place of the rules, so it stays until the form is given its first rule.
+  defp with_rules(%{"script" => _script} = was, [], []), do: was
+
+  defp with_rules(was, rules, []),
+    do: was |> Map.drop(~w(script language)) |> Map.put("rules", rules)
+
+  defp with_rules(was, rules, _held), do: Map.put(was, "rules", rules)
+
   # A for-each group goes through a list or runs a count: the one just typed clears the other.
   defp list_or_count("for_each", id, values, defaults) do
     items = blank(values["items"])
@@ -781,9 +847,10 @@ defmodule MishkaAutomation.Builder.Typed do
   # gives as the key's placeholder), so its select opens on it rather than on "Choose"; an option
   # may be a value or `{label, value}`.
   @doc """
-  `settings` with each choice it leaves empty set to its settings module's default
-  (`settings_module`'s select keys, read by `MishkaCmsCoreWeb.Forms.GuardedKeys`), so a Setup form
-  never shows "Choose" for a value the step or trigger already runs with.
+  `settings` with each choice it leaves empty, and each switch that is on unless turned off, set to
+  its settings module's default (`settings_module`'s keys, read by
+  `MishkaCmsCoreWeb.Forms.GuardedKeys`), so a Setup form never shows "Choose", or a switch off, for
+  a value the step or trigger already runs with.
   """
   @spec chosen(map(), module() | nil) :: map()
   def chosen(settings, nil), do: settings
@@ -791,15 +858,20 @@ defmodule MishkaAutomation.Builder.Typed do
   def chosen(settings, settings_module) do
     texts = texts(settings)
 
-    for %{type: :select, name: name, placeholder: default, options: options} <-
-          Enum.map(GuardedKeys.keys(settings_module), &Map.new/1),
-        is_list(options),
-        default in Enum.map(options, &option_value/1),
+    for %{name: name} = key <- Enum.map(GuardedKeys.keys(settings_module), &Map.new/1),
+        default = left_out(key),
         texts[to_string(name)] in [nil, ""],
         reduce: texts do
       acc -> Map.put(acc, to_string(name), default)
     end
   end
+
+  # What a choice or a switch left out of the settings is, when its type gives it a value.
+  defp left_out(%{type: :select, placeholder: default, options: options}) when is_list(options),
+    do: Enum.find(options, &(option_value(&1) == default)) && default
+
+  defp left_out(%{type: :toggle, placeholder: "true"}), do: true
+  defp left_out(_key), do: nil
 
   defp option_value({_label, value}), do: value
   defp option_value(value), do: value
@@ -811,7 +883,12 @@ defmodule MishkaAutomation.Builder.Typed do
   @spec setup_values(module(), map()) :: map()
   def setup_values(MishkaAutomation.Builder.ConditionSetup, settings) do
     settings = texts(settings)
-    %{match: settings["match"] || "all", rules: Enum.map(settings["rules"] || [], &texts/1)}
+
+    rules =
+      for rule <- settings["rules"] || [],
+          do: rule |> texts() |> Map.update("value", nil, &rule_text/1)
+
+    %{match: settings["match"] || "all", rules: rules}
   end
 
   def setup_values(MishkaAutomation.Builder.AskSetup, settings) do
@@ -819,7 +896,9 @@ defmodule MishkaAutomation.Builder.Typed do
     ids = for "user:" <> id <- List.wrap(settings["answered_by"]), do: id
     fields = settings |> Map.get("form") |> form_fields()
 
-    %{answered_by: ids, form_fields: Enum.map(fields, &form_row/1)}
+    evidence = for row <- List.wrap(settings["evidence"]), do: row |> texts() |> evidence_row()
+
+    %{answered_by: ids, evidence: evidence, form_fields: Enum.map(fields, &form_row/1)}
   end
 
   def setup_values(MishkaAutomation.Builder.NotifySetup, settings) do
@@ -845,12 +924,13 @@ defmodule MishkaAutomation.Builder.Typed do
 
   @doc """
   The keys of the Setup of a step that asks a person (`MishkaAutomation.Builder.AskSetup`): its
-  `setup_keys/1` but `answered_by`, which the form's people picker holds, and `form`, which a
-  question builds field by field (`form_fields`) and an approval never has.
+  `setup_keys/1` but `answered_by`, which the form's people picker holds, `evidence`, which it
+  builds row by row, and `form`, which a question builds field by field (`form_fields`) and an
+  approval never has.
   """
   @spec ask_keys(map()) :: [keyword()]
   def ask_keys(defaults),
-    do: defaults |> people_keys(:answered_by) |> Enum.reject(&(&1[:name] == :form))
+    do: defaults |> people_keys(:answered_by) |> Enum.reject(&(&1[:name] in [:form, :evidence]))
 
   @doc """
   The keys of a Setup with a people picker (`MishkaAutomation.Builder.AskSetup`,
@@ -868,7 +948,9 @@ defmodule MishkaAutomation.Builder.Typed do
   the keys `settings_module` gives itself (its own `setup_keys/1`, given the defaults, as a
   trigger's `MishkaAutomation.Workflow.Trigger.Event` does), else every field of
   `settings_module`. A step type names its fields' words (`labels/0`); the rest
-  keep the words read from the name.
+  keep the words read from the name. A choice the settings hold that the site does not offer the
+  person (a connection of another workflow, a channel that is gone) stays in its list and says so,
+  so a change of another key never takes it out.
   """
   @spec setup_keys(map()) :: [keyword()]
   def setup_keys(%{step_type: type} = defaults) when is_atom(type) and not is_nil(type) do
@@ -881,18 +963,57 @@ defmodule MishkaAutomation.Builder.Typed do
           setup_keys(Map.delete(defaults, :step_type))
       end
 
-    labelled(keys, type)
+    keys |> Enum.map(&listed_choices/1) |> labelled(type) |> with_held(defaults)
   end
 
   def setup_keys(%{settings_module: module} = defaults)
       when is_atom(module) and not is_nil(module) do
     case Code.ensure_loaded?(module) and function_exported?(module, :setup_keys, 1) do
-      true -> module.setup_keys(defaults)
-      false -> GuardedKeys.keys(module)
+      true -> defaults |> module.setup_keys() |> with_held(defaults)
+      false -> module |> GuardedKeys.keys() |> Enum.map(&listed_choices/1) |> with_held(defaults)
     end
   end
 
   def setup_keys(_defaults), do: []
+
+  @doc "Whether the step type of a Setup form's `state` has a note for it (`setup_note/0`)."
+  @spec setup_note?(map()) :: boolean()
+  def setup_note?(%{defaults: %{step_type: type}}) when is_atom(type) and not is_nil(type),
+    do: function_exported?(type, :setup_note, 0)
+
+  def setup_note?(_state), do: false
+
+  @doc "The step type's note for its Setup form."
+  @spec setup_note(map()) :: String.t()
+  def setup_note(%{defaults: %{step_type: type}}), do: type.setup_note()
+
+  # guarded_struct keeps the choices of an optional field as the text they were written in.
+  defp listed_choices(key) do
+    case key[:options] do
+      "String" <> choices -> Keyword.put(key, :options, ValidationDerive.convert_enum(choices))
+      _listed -> key
+    end
+  end
+
+  defp with_held(keys, %{settings: %{} = settings}) do
+    settings = texts(settings)
+    Enum.map(keys, &with_choice(&1, settings[to_string(&1[:name])]))
+  end
+
+  defp with_held(keys, _defaults), do: keys
+
+  defp with_choice(key, value) when is_binary(value) and value != "" do
+    options = List.wrap(key[:options])
+
+    case key[:type] == :select and value not in Enum.map(options, &option_value/1) do
+      true -> Keyword.put(key, :options, options ++ [{not_offered(value), value}])
+      false -> key
+    end
+  end
+
+  defp with_choice(key, _value), do: key
+
+  defp not_offered(value), do: gettext("{$value} (not one you may choose here)", value: value)
 
   defp labelled(keys, type) do
     labels = if function_exported?(type, :labels, 0), do: type.labels(), else: %{}
@@ -902,39 +1023,35 @@ defmodule MishkaAutomation.Builder.Typed do
     end)
   end
 
-  # A question's form from the rows of its field builder, each with a name; a step that sends no
-  # rows (an approval) keeps the form it had.
-  defp with_form(settings, %{"form_fields" => rows}, _was) do
-    fields =
-      rows
-      |> rows()
-      |> Enum.map(&form_field/1)
-      |> Enum.reject(&is_nil/1)
+  # A card's evidence from its rows, each with a name; one with no name yet is not kept.
+  defp with_evidence(settings, %{"evidence" => rows}, _was) do
+    case for %{"label" => label} = row <- WorkflowInputs.listed(rows),
+             blank(label),
+             do: evidence_row(row) do
+      [] -> Map.delete(settings, "evidence")
+      evidence -> Map.put(settings, "evidence", evidence)
+    end
+  end
 
-    Map.put(settings, "form", %{"fields" => fields})
+  defp with_evidence(settings, _values, %{"evidence" => [_one | _more] = evidence}),
+    do: Map.put(settings, "evidence", evidence)
+
+  defp with_evidence(settings, _values, _was), do: Map.delete(settings, "evidence")
+
+  defp evidence_row(row), do: Map.take(row, ["label", "value"])
+
+  # A question's form from the rows of its field builder, each with a name, what a field holds
+  # beyond the rows' columns kept as for the workflow's inputs; a step that sends no rows (an
+  # approval) keeps the form it had.
+  defp with_form(settings, %{"form_fields" => rows}, was) do
+    form = WorkflowInputs.from_rows(rows, Shapes.to_data(was["form"]))
+    Map.put(settings, "form", form || %{"fields" => []})
   end
 
   defp with_form(settings, _values, %{"form" => form}) when not is_nil(form),
     do: Map.put(settings, "form", form)
 
   defp with_form(settings, _values, _was), do: settings
-
-  defp form_field(%{} = row) do
-    case blank(row["name"]) do
-      nil ->
-        nil
-
-      name ->
-        %{
-          "name" => String.trim(name),
-          "label" => blank(row["label"]) || String.trim(name),
-          "type" => blank(row["type"]) || "string",
-          "required" => row["required"] in [true, "true", "on"]
-        }
-    end
-  end
-
-  defp form_field(_row), do: nil
 
   defp form_fields(%{} = form), do: form |> texts() |> Map.get("fields") |> List.wrap()
   defp form_fields(_none), do: []

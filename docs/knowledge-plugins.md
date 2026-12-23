@@ -16,7 +16,7 @@ when it names another, or when a tested snippet here no longer matches its code.
 |---|---|---|---|---|
 | a linked source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` (`mode: :linked`) | `Test.KnowledgeSourceCase` | `cms.pages` (core), `blog.posts`, `document.pages` from their own repos |
 | a capturing source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` (`mode: :capture`) | `Test.KnowledgeSourceCase` | `text`, `link`, `file`, `chat_message`; by itself `crawl`, `feed`, `folder` |
-| a parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `Test.KnowledgeParserCase` | `text`, `markdown`, `html`, `csv`, `pdf` |
+| a parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `Test.KnowledgeParserCase` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
 | a cut rule | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `Test.KnowledgeChunkerCase` | `structure`, `fixed` |
 | an enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `Test.Knowledge` (`note!/2`, `index!/1`, `item/1`) | `lead_summary`, `language`, `private_shapes` |
 | an embedder | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `Test.KnowledgeEmbedderCase` | `req_llm` |
@@ -42,10 +42,12 @@ cannot run:
 | `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | hold the note for a person, refuse it with a sentence | the note is held | `knowledge/before_save_test.exs` |
 | `"knowledge:item:before_index"` | `%{site_id:, item:, title:, language:, blocks:, skip: nil}` | change the blocks or title, skip with a reason | the item fails, "A plugin could not check this text." | `knowledge/index_plugins_test.exs` |
 | `"knowledge:item:indexed"` | `%{site_id:, item:, pieces:, written:, kept:}` | react; the answer changes nothing | nothing changes | `knowledge/index_plugins_test.exs` |
-| `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | rewrite the question, lower `options.limit`, refuse | the search runs | `knowledge/search_plugins_test.exs` |
-| `"knowledge:search:after"` | `%{hits:, reader:, question:}` | drop or annotate a hit; one it adds is read again as the reader | the hits stand | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:before"` | `%{question:, reader:, options:, refuse: nil}` | rewrite the question, lower `options.limit`, refuse | the search is refused, naming the plugin; an [optional](#a-plugin-around-a-search) one is left out and said | `knowledge/search_plugins_test.exs` |
+| `"knowledge:search:after"` | `%{hits:, reader:, question:}` | drop or annotate a hit; one it adds, a whole hit, is read again as the reader | the search is refused, naming the plugin; an [optional](#a-plugin-around-a-search) one is left out and said | `knowledge/search_plugins_test.exs` |
 | `"knowledge:space:before_swap"` | `%{site_id:, space:, live:, hold: nil}` | keep a new embedding space waiting with a sentence | the space waits | `knowledge/embedding_hold_test.exs` |
 | `"knowledge:share:asked"`, `"knowledge:share:decided"` | `%{request:, note_id:, site_id:, from:, to:, answer:}` | tell someone, open a ticket | nothing changes | `plugin_points_test.exs` |
+| `"automation:step:before_run"`, `"automation:step:after_run"` | what the step is, the run's data (`input`), the step's `context` with its person, `log`, and after it `output` and `effects` | read Knowledge for a step before it runs, or keep something after it, as Knowledge's own "Add notes and lessons" and "Write memory" do (#314, `Knowledge.StepNotes`); the data of each is in [testing-plugins.md](testing-plugins.md) | the step fails, naming the plugin | `knowledge/step_notes_test.exs` |
+| `"automation:decision:answered"` | `%{card:, answer:, run_id:, site_id:, actor:, said: nil}` | hear how a person answered a decision card, as Knowledge does for a lesson (#315); a sentence in `said` ends the card's line | nothing changes | `plugin_points_test.exs`, `knowledge/lesson_test.exs` |
 | `"knowledge:sections"` | `%{page:, context:, sections:}` | hide or reorder the Knowledge page's sections | the page's own order | `mishka_automation_web/knowledge_page_plugin_test.exs` |
 
 Whatever a plugin adds never widens what a reader finds: every piece is filtered by the reader
@@ -263,6 +265,11 @@ transaction.
   Knowledge, "Reading files", lists every parser as Read or Off and shows that sentence
   (`MishkaAutomation.Knowledge.Parser.states/0`). It runs at each read of that part: a `PATH`
   lookup, no query.
+- **A parser of recordings** names audio types (`audio/mpeg`) and may add `seconds:`, its length,
+  which the capture's step says. It is asked only in a capture a person starts, with `media_type`,
+  `name`, `site_id` and `who` in its options. One that also answers `offers/1` and `model/2` (as an
+  embedder does) is what "Model for voice notes" in Settings sets up; the first that names
+  `audio/mpeg` counts, so give yours a priority under 90 to stand before the AI part's.
 - **Telemetry:** `[:plugin, :dropped]` (`what: :block`) for a block of another shape;
   `[:item, :failed]` (`reason: :unreadable`) for an error.
 - **Prove it:** `use MishkaAutomation.Test.KnowledgeParserCase, module: ..., samples: [...]` reads a
@@ -384,8 +391,12 @@ defmodule OutsideNotes.Knowledge.Glossary do
 end
 ```
 
-It is handed `%{title:, summary:, language:, tags:, private: []}`, the pieces and `%{site_id:}`,
-and answers the facts.
+It is handed `%{title:, summary:, language:, tags:, private: []}`, the pieces and a context, and
+answers the facts, keeping any other key it finds in them. The context holds `site_id`, and
+`via: :capture` while a note is captured: one that costs something works only then, since a linked
+record and everything indexed again pass through here too. `private` takes `:key`, `:email` and
+`:phone`: a text with any of them is not sent to the site's model (the AI part's enricher runs last,
+priority 90). Tags given here stay, in the place of the model's.
 
 - **Telemetry:** `[:plugin, :dropped]` (`what: :facts`) for an answer that is not facts.
 - **Prove it:** there is no case of its own: an enricher is proved on a real index with
@@ -565,6 +576,61 @@ Its answer is fused with the other arms by reciprocal rank fusion (`k = 60`); `r
   may read, at most `limit`. **Tested:**
   `use MishkaAutomation.Test.KnowledgeRetrieverCase, async: true, module: OutsideNotes.Knowledge.Titles`.
 
+## A plugin around a search
+
+A hook on `"knowledge:search:before"` or `"knowledge:search:after"` is a **gate**: when it raises,
+throws, exits, or answers what its event does not take, the search is refused and the reader reads
+"Refused: a plugin failed: <plugin>.". The plugins after it do not run, and a step does not try
+again. Nothing is needed for that: it is what you get without asking. This one keeps supplier prices
+from everybody but the buyers, so on the day it breaks nobody sees a price:
+
+```elixir
+defmodule MyExtension.Knowledge.HidePrices do
+  use MishkaInstaller.Event.Hook, event: "knowledge:search:after", initial: %{priority: 50}
+
+  @impl true
+  def call(%{hits: hits, reader: reader} = data) do
+    case MyExtension.buyer?(reader.actor) do
+      true -> {:reply, data}
+      false -> {:reply, %{data | hits: Enum.reject(hits, &(&1.title =~ "Supplier"))}}
+    end
+  end
+end
+```
+
+A hook that only makes a search better says so with `optional?/0`. When it fails it is left out, the
+search goes on without it, and the answer's `said` tells the reader: "A plugin failed and was left
+out: <plugin>.":
+
+```elixir
+defmodule MyExtension.Knowledge.Synonyms do
+  use MishkaInstaller.Event.Hook, event: "knowledge:search:before", initial: %{priority: 20}
+
+  def optional?, do: true
+
+  @impl true
+  def call(%{question: question} = data),
+    do: {:reply, %{data | question: String.replace(question, ~r/\btee\b/u, "t-shirt")}}
+end
+```
+
+- **Right for** synonyms, a spelling fix, another order of the hits, a note of your own on each (a
+  new key; a hit's own fields stay as they are).
+- **Not for** anything a reader must not see, a rule of who may ask what, or a lower limit. An
+  optional plugin that refuses, lowers `options.limit`, halts the chain, empties the question, or
+  drops, adds or changes a hit fails each time: its answer is not used and it is said to be left
+  out, so its own test shows the mistake on the first run.
+- **The order counts:** a gate that judges the question's words gets a higher `priority` number than
+  the plugins that change them, so it judges the question that is searched.
+- **A slow one:** a call of your own that times out is a failure like any other. Give each call you
+  make a short timeout: Knowledge sets none around a plugin. The hook runs in the search's own
+  process, so start work of your own unlinked (`Task.Supervisor.async_nolink/2`): a linked process
+  that crashes ends the search with it, and nobody gets an answer.
+- **Telemetry:** `[:plugin, :failed]` (`event`, `plugin`, `optional`, `site_id`, `caller`). The
+  server log names the plugin and where in it the failure happened, never its message, the question
+  or a hit.
+- **Prove it:** `docs/testing-plugins.md`, "A plugin around a search".
+
 ## A reranker
 
 A reranker orders the best verified hits again (the best 30). It never widens what a reader finds:
@@ -742,5 +808,6 @@ end
 - It names no secret: a key lives in a site connection (`settings` names the connection), never in
   a hook, a telemetry event or a sentence.
 - A plugin that is slow or down never empties a search: an arm, a store or a reranker that fails
-  is left out and the rest answers.
+  is left out and the rest answers. A plugin around a search is a gate: one that fails refuses it,
+  unless it says it is optional.
 - Nothing a plugin answers is cached by Knowledge, so a plugin started or stopped is seen at once.

@@ -195,7 +195,10 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
     end
   end
 
-  @doc ~s(The choices of "It ends"; an edit adds "As it is now".)
+  @doc """
+  The choices of "It ends"; an edit adds "As it is now", and so does a form whose default is to keep
+  it (Replace the secret of a connection that still has a while to go).
+  """
   @spec ends_options(map()) :: [{String.t(), String.t()}]
   def ends_options(state) do
     base = [
@@ -207,6 +210,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
     case state do
       %{mode: :update} -> [{gettext("As it is now"), "keep"} | base]
+      %{defaults: %{ends_in: "keep"}} -> [{gettext("As it is now"), "keep"} | base]
       _create -> base
     end
   end

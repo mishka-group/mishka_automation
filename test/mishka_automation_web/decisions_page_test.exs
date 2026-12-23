@@ -36,10 +36,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Spend.CapCard
+  alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
@@ -397,7 +400,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert reload_run(ctx, first).state == :succeeded
 
       view |> element("[data-testid=phone-reject]") |> render_click()
-      reject(view, %{"reason_kind" => "not_now", "note" => "Not this week."})
+
+      reject(view, %{
+        "reason_kind" => "not_now",
+        "note" => "Not this week.",
+        "keep_lesson" => "false"
+      })
+
       assert_patch_kind(view, @path <> "?tab=waiting", :replace)
       render_async(view)
 
@@ -498,7 +507,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[id^=reject-form]", words("A refusal needs a reason"))
     assert reload_run(ctx, risky).state == :waiting
 
-    reject(view, %{"note" => "Too early.", "reason_kind" => "not_now"})
+    reject(view, %{"note" => "Too early.", "reason_kind" => "not_now", "keep_lesson" => "false"})
 
     assert unmarked(render(view)) =~ "Rejected. The run was stopped and the reason was kept."
 
@@ -1116,6 +1125,11 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
         view = open(conn)
+        opening = element(view, "[data-testid=chosen-look-opening]")
+
+        assert opening |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() =~
+                 "Teapot Holds one litre"
+
         view |> element("button[phx-click=look]") |> render_click()
         seen = "[data-testid=drawer-look-html]"
 
@@ -1124,6 +1138,84 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         refute has_element?(view, "#{seen} script")
         refute has_element?(view, "#{seen} [onclick]")
         assert has_element?(view, "[data-testid=drawer-look-source] pre", draft)
+      end
+    end
+
+    test "what a yes leads to, as its step says it, stands on the card before it is answered",
+         ctx do
+      says = %{
+        ask("one", "Pay it")
+        | "settings" => %{
+            "prompt" => "Pay it?",
+            "answered_by" => ["role:publisher"],
+            "risk" => "{{input.amount}} <b>leaves</b> the account."
+          }
+      }
+
+      run!(ctx, "Pays", [says])
+
+      for who <- [:site_admin, :master] do
+        view = ctx |> conn_of(who) |> open()
+        assert has_element?(view, "[data-testid=chosen-risk]", "What a yes leads to")
+        assert has_element?(view, "[data-testid=chosen-risk]", "<b>leaves</b> the account.")
+        refute has_element?(view, "[data-testid=chosen-risk] b")
+      end
+    end
+
+    test "a card whose step says nothing of it leaves it to the steps after it", ctx do
+      run!(ctx, "Plain", [ask("one", "Go on")])
+      view = open(ctx.conn)
+      assert has_element?(view, "[data-testid=chosen-title]")
+      refute has_element?(view, "[data-testid=chosen-risk]")
+    end
+
+    test "a tool step's card says what the tool is handed, and its button opens the whole as text",
+         ctx do
+      Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      save = Tools.of("knowledge.save", ctx.site.id)
+      {:ok, _policy} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :ask)
+
+      post =
+        "# Teapots\n<script>alert(1)</script><b>One</b>\n" <> String.duplicate("A litre. ", 200)
+
+      args = %{"title" => "Teapots", "text" => post, "token" => "s3cr3t"}
+
+      run!(ctx, "Notes", [
+        %{
+          "id" => "save",
+          "type" => "cms.tool_call",
+          "name" => "Save",
+          "settings" => %{"tool" => "knowledge.save", "args" => args}
+        }
+      ])
+
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
+        view = open(conn)
+        body = "[data-testid=chosen-body]"
+
+        assert has_element?(view, "[data-testid=chosen-title]", "Knowledge: save")
+        assert has_element?(view, body, "Title: Teapots")
+        assert has_element?(view, body, "<script>alert(1)</script><b>One</b> A litre.")
+        assert has_element?(view, body, ~s|more letters in "What it hands the tool"|)
+        assert has_element?(view, body, "Token: [hidden]")
+        refute has_element?(view, "#{body} b")
+        refute has_element?(view, "#{body} script")
+
+        button = element(view, "[data-testid=chosen-look]", "What it hands the tool")
+        render_click(button)
+        whole = "[data-testid=drawer-look]"
+
+        assert has_element?(view, whole, "<script>alert(1)</script><b>One</b>")
+
+        assert view |> element(whole) |> render() =~
+                 String.trim(String.duplicate("A litre. ", 200))
+
+        refute has_element?(view, "#{whole} b")
+        refute has_element?(view, "#{whole} script")
+        refute render(view) =~ "s3cr3t"
       end
     end
 
@@ -1435,6 +1527,38 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     assert Ash.get!(MishkaAutomation.Wait, card.id, ctx.opts).state == :answered
     assert render(view) =~ "Open the log"
+    refute render(view) =~ "The run goes on"
+  end
+
+  test "an extension's card shows what it asks and its page, and says the extension was told",
+       ctx do
+    link = "/admin/dashboard/my-shop/orders/1042"
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+    for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
+      {:ok, card} =
+        MishkaAutomation.API.ask_person(%{
+          site_id: ctx.site.id,
+          extension: "my_shop",
+          key: "refund:1042",
+          title: "Refund order 1042?",
+          question: "The buyer asks for $40 back.",
+          asks: ["permission:admin:dashboard:my_shop:refunds"],
+          link: link
+        })
+
+      {:ok, view, _html} = live(conn, @path)
+      render_async(view)
+      assert has_element?(view, "[data-testid=chosen-title]", "Refund order 1042?")
+      assert has_element?(view, ~s([data-testid=chosen-extension-page][href="#{link}"]))
+      refute has_element?(view, "[data-testid=chosen-run]")
+
+      approve(view)
+      assert Ash.get!(MishkaAutomation.Wait, card.id, ctx.opts).state == :answered
+      assert render(view) =~ "The extension that asked was told."
+      refute render(view) =~ "The run goes on"
+    end
   end
 
   # Answers the chosen card and lets its answer show long enough: the page moves on when the
@@ -2028,6 +2152,109 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
                view,
                ~s([data-testid=chosen-editor][href="#{link}"][target="_blank"][rel=noopener][aria-label="Open it in its editor, in a new tab"])
              )
+    end
+
+    defp agent_writes!(card, action, words) do
+      card
+      |> Ash.Changeset.for_update(action, Map.put(words, :agent, "Claude Code"),
+        tenant: card.site_id,
+        authorize?: false
+      )
+      |> Ash.update!()
+    end
+
+    test "shows a line its agent adds while it is read, and a press on what was read before is held",
+         ctx do
+      card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()})
+      {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+      render_async(view)
+      refute has_element?(view, "[data-testid=card-lines]")
+
+      agent_writes!(card, :agent_add_line, %{line: "It is due <b>today</b>."})
+      assert render(view) =~ "It is due &lt;b&gt;today&lt;/b&gt;."
+      assert has_element?(view, "[data-testid=card-lines] [data-testid=card-line]", "Claude Code")
+
+      # The version of the card before the line, as a button pressed in that moment sends it.
+      render_click(view, "approve", %{
+        "card" => card.id,
+        "version" => to_string(Press.version(card))
+      })
+
+      assert render(view) =~ Press.changed_text()
+      assert Ash.reload!(card, authorize?: false).state == :open
+
+      approve(view)
+      assert Ash.reload!(card, authorize?: false).state == :answered
+    end
+
+    test "leaves the deck when its agent takes it back, and Expired says who and why", ctx do
+      master = create_admin("m#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+      why = "The invoice was cancelled meanwhile."
+
+      for {conn, person} <- [
+            {ctx.conn, ctx.admin},
+            {log_in(build_conn_for_host(), master), master}
+          ] do
+        card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, person)
+        {:ok, view, _html} = live(conn, @path)
+        render_async(view)
+        assert has_element?(view, "#row-#{card.id}")
+
+        agent_writes!(card, :agent_take_back, %{why: why})
+        said = ~s(Claude Code took this question back: "The invoice was cancelled meanwhile".)
+        html = view |> render() |> unmarked() |> String.replace("&quot;", "\"")
+        assert html =~ said
+        refute has_element?(view, "#row-#{card.id}")
+        refute has_element?(view, "[data-testid=chosen-approve]")
+
+        {:ok, view, _html} = live(conn, @path <> "?tab=expired&card=" <> card.id)
+        render_async(view)
+        assert has_element?(view, "#row-#{card.id} [data-testid=card-kind]", "Taken back")
+        assert has_element?(view, "[data-testid=phone-expired] [data-testid=drawer-taken-back]")
+        refute has_element?(view, "[data-testid=chosen-card]")
+
+        view |> element("#lately-#{card.id}") |> render_click()
+
+        assert has_element?(
+                 view,
+                 "[data-testid=drawer-taken-back]",
+                 "nobody can answer it any more"
+               )
+      end
+    end
+
+    test "names the call, never a run, in its reject form and its answers", ctx do
+      master = create_admin("m#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+
+      for {conn, person} <- [
+            {ctx.conn, ctx.admin},
+            {log_in(build_conn_for_host(), master), master}
+          ] do
+        card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, person)
+        {:ok, view, _html} = live(conn, @path <> "?card=" <> card.id)
+        render_async(view)
+
+        view |> element("[data-testid=chosen-reject]") |> render_click()
+        assert has_element?(view, "[data-testid=reject-submit]", ~r/^\s*Reject\s*$/)
+        assert render(view) =~ "The call does not run, and the agent is told no."
+
+        reject(view, %{"note" => "Not today.", "reason_kind" => "not_now"})
+        html = unmarked(render(view))
+        assert html =~ "Rejected. The call does not run, and the agent is told no."
+        refute html =~ "The run was stopped"
+
+        {:ok, view, _html} = live(conn, @path <> "?tab=answered&card=" <> card.id)
+        render_async(view)
+        assert render(view) =~ "The call did not run, and the agent is told no."
+
+        card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, person)
+        {:ok, view, _html} = live(conn, @path <> "?card=" <> card.id)
+        render_async(view)
+        approve(view)
+        html = unmarked(render(view))
+        assert html =~ "Approved. The agent may make the call it asked for."
+        refute html =~ "The run goes on"
+      end
     end
 
     test "one that acts as a master is read, never answered, by the site's admin", ctx do

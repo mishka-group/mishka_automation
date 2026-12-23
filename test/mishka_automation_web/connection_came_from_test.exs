@@ -23,18 +23,7 @@ defmodule MishkaAutomationWeb.ConnectionCameFromTest do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
     opts = [actor: admin, tenant: site.id]
 
-    [warehouse, shop] =
-      for name <- ["Warehouse API", "Shop API"] do
-        MishkaAutomation.create_connection!(
-          %{
-            name: name,
-            kind: "api_key",
-            base_url: "http://93.184.215.14",
-            secret: "wh-9f3c-secret"
-          },
-          opts
-        )
-      end
+    [warehouse, shop] = connections!(opts)
 
     %{
       admin: admin,
@@ -43,6 +32,20 @@ defmodule MishkaAutomationWeb.ConnectionCameFromTest do
       warehouse: warehouse,
       shop: shop
     }
+  end
+
+  defp connections!(opts) do
+    for name <- ["Warehouse API", "Shop API"] do
+      MishkaAutomation.create_connection!(
+        %{
+          name: name,
+          kind: "api_key",
+          base_url: "http://93.184.215.14",
+          secret: "wh-9f3c-secret"
+        },
+        opts
+      )
+    end
   end
 
   defp workflow!(opts, connections) do
@@ -115,8 +118,9 @@ defmodule MishkaAutomationWeb.ConnectionCameFromTest do
     other_admin =
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other_site.id)
 
-    elsewhere =
-      workflow!([actor: other_admin, tenant: other_site.id], ["Warehouse API", "Shop API"])
+    other_opts = [actor: other_admin, tenant: other_site.id]
+    connections!(other_opts)
+    elsewhere = workflow!(other_opts, ["Warehouse API", "Shop API"])
 
     for from <- [
           nil,

@@ -266,6 +266,52 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
       end
     end
 
+    test "a step that ended with no tools says so in the log, the journal and the workflow's lane",
+         ctx do
+      input = %{"outcomes" => %{"look" => "no_tools"}}
+      run = looked!(ctx, %{"name" => "One"}, [{"look", "test.look"}], input)
+
+      for view <- seen(ctx, run) do
+        assert words_of(view, "[data-testid=run-journal]") =~ "Look: ended: no tools"
+
+        render_patch(view, @root <> run.id <> "?tab=log")
+        assert words_of(view, "[data-testid=run-log]") =~ "Look: ended: no tools"
+        refute render(view) =~ "Look: done"
+        refute has_element?(view, "[data-testid=run-log-line] .bg-\\[\\#1f9d6b\\]")
+      end
+
+      for user <- ctx.people do
+        conn = log_in(build_conn_for_host(), user)
+        {:ok, view, _html} = live(conn, MishkaAutomationWeb.Routes.workflow_path(run.workflow_id))
+        render_async(view)
+
+        assert words_of(view, "[data-testid=lane-step-look]") =~ "Ended: no tools"
+        assert has_element?(view, "[data-testid=lane-step-look][data-state=warned]")
+
+        view |> element("[data-testid=lane-step-look]") |> render_click()
+        assert words_of(view, "[data-testid=step-drawer-state]") =~ "Ended: no tools"
+        assert view |> words_of("[data-testid=step-drawer-well]") |> String.trim() == "0%"
+        assert words_of(view, "[data-testid=activity-well]") =~ "0%"
+      end
+    end
+
+    test "a step that ended with no tools is a warning in the Control room's trace", ctx do
+      input = %{"outcomes" => %{"look" => "no_tools"}}
+      steps = [{"look", "test.look"}, {"save", "test.work"}]
+      run = looked!(ctx, %{"name" => "One"}, steps, input)
+
+      for user <- ctx.people do
+        path = MishkaAutomationWeb.Routes.control_path(trace: run.id)
+        {:ok, view, _html} = build_conn_for_host() |> log_in(user) |> live(path)
+        render_async(view)
+
+        look = "[data-testid=control-trace] [data-testid=control-span]"
+        assert has_element?(view, look <> "[data-state=warned]", words("1. Look"))
+        assert has_element?(view, look <> "[data-state=skip]", words("2. Save"))
+        assert words_of(view, "[data-testid=control-trace]") =~ "Ended: no tools"
+      end
+    end
+
     test "a together group names each branch, on its own step too", ctx do
       group = %{"name" => "Checks", "mode" => "together"}
       steps = for id <- ~w(one two three), do: {id, "test.look"}
@@ -344,6 +390,47 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
              "not on this run&#39;s path"
 
     assert has_element?(view, "[data-testid=run-state]", "Finished well")
+
+    # The record of each says it whole, and that it cost nothing.
+    for {step, why} <- [
+          {"send", ~s(Skipped. The condition input.topic == "x" was false.)},
+          {"tell", "Skipped. The run went another way."}
+        ] do
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=" <> step)
+      said = words_of(view, "[data-testid=run-log-none]")
+      assert said =~ why
+      assert said =~ "The step did not run and cost nothing."
+    end
+  end
+
+  test "the way not taken names the condition that held", ctx do
+    line = fn id ->
+      settings = %{"level" => "info", "message" => id}
+      %{"id" => id, "group" => id, "type" => "flow.log", "name" => id, "settings" => settings}
+    end
+
+    condition = %{"value" => "input.topic", "is" => "not_empty"}
+
+    draft = %{
+      "meta" => %{"name" => "Two ways"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => for(key <- ~w(write send other), do: %{"key" => key, "name" => key}),
+      "steps" => Enum.map(~w(write send other), line),
+      "pipes" => [
+        %{"from" => "write", "to" => "send", "condition" => condition},
+        %{"from" => "write", "to" => "other"}
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id, input: %{"topic" => "x"}}, ctx.opts)
+    drain()
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=other")
+    assert words_of(view, "[data-testid=run-lane-step-other]") =~ "condition was true"
+
+    assert words_of(view, "[data-testid=run-log-none]") =~
+             "The condition input.topic is not empty was true, so the run went another way."
   end
 
   test "one step sent back twice counts its rounds, not two steps", ctx do

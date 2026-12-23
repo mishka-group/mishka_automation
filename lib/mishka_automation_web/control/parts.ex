@@ -442,7 +442,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
               {cap.text}
               <Components.sample_chip
                 :if={cap.sample?}
-                title={sample_why(cap.text)}
+                title={Sample.why(:bots)}
                 class="!py-0 !text-[9px] !leading-[12px]"
                 testid="control-group-sample"
               />
@@ -552,8 +552,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   defp line(""), do: "M0 0"
   defp line(path), do: path
-
-  defp sample_why(_caption), do: Sample.why(:uses)
 
   @doc "The Live pill: Live while the page follows its site, Paused while it is held."
   attr(:held, :any, default: nil)
@@ -952,10 +950,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp mini_title(:held), do: gettext("A bot: held")
   defp mini_title(_asleep), do: gettext("A bot: asleep")
 
-  defp sample_title(%{id: "team:" <> _rest}), do: Sample.why(:bots)
-  defp sample_title(%{id: "mach:" <> _rest}), do: Sample.why(:bots)
   defp sample_title(%{col: 4}), do: Sample.why(:guards)
-  defp sample_title(_node), do: Sample.why(:uses)
+  defp sample_title(_team_or_machine), do: Sample.why(:bots)
 
   defp state_text(%{held?: true}), do: gettext("Held")
   defp state_text(node), do: tone(node.state).label
@@ -2050,7 +2046,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   end
 
   defp note_ink(:fail), do: "#a23a52"
-  defp note_ink(:wait), do: "#8a5a00"
+  defp note_ink(state) when state in [:wait, :warned], do: "#8a5a00"
   defp note_ink(_state), do: "#5c5a54"
 
   defp trace_pill(:run),

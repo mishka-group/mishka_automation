@@ -23,18 +23,23 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
+  | `no_connection`: a step names a connection the site does not have, so it would fail in every run and a publish is refused (`MishkaAutomation.Connection.Missing`) | error | Steps | — |
+  | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
+  | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
+  | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
   | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
-  | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`): a workflow it starts through the site's webhook counts as the next in its chain, a change through the API or pages starts a new one | warning | Steps | — |
+  | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
+  | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`) at an address that does not keep the run's chain: not its webhooks, its hub or its API (`keeps_chain?/1`) | warning | Steps | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
-  | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed` or `:unsafe`, it sends something out: its `effect` is not `:none`, and its receiver is not marked as honouring its key) is tried more than once | warning | Steps | "Try it once" |
+  | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed`, it sends something out: its `effect` is not `:none`, and its receiver is not marked as honouring its key) is tried more than once; an `:unsafe` step is not one, since the engine tries it once whatever its retry says | warning | Steps | "Try it once" |
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it; for a group inside another, into the group on the canvas holding it) |
@@ -71,20 +76,25 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   The draft's own problems come from `MishkaAutomation.Workflow.Draft.definition/1`, which lists
   every one it can judge, not only the first. The `sandbox` row reads whether the workflow was
-  tried: one query when the editor has a workflow open (`ctx.id`).
+  tried, and `starter_permission` what it asks of whoever starts it: one query for both when the
+  editor has a workflow open (`ctx.id`).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{BlockRule, PipeColour, PipeKind, Plugins, Shapes, StepType}
   alias MishkaAutomation.Builder.{Publishing, Typed}
+  alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rules.Kept
+  alias MishkaAutomation.Hub.Strict
   alias MishkaAutomation.PipeKind.Always
+  alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Tools.Use
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.{Rights, Use}
+  alias MishkaAutomation.Workflow.{Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
 
   @doc """
@@ -107,6 +117,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Enum.reject(&(&1.rule == "empty_group" and MapSet.member?(flagged, &1[:container])))
       |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
 
+    workflow = workflow(ctx)
     to_do = Publishing.findings(draft, Map.put(ctx, :site_id, Document.site_of(ctx)))
 
     own =
@@ -117,11 +128,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
+        no_connection(draft, Document.site_of(ctx)) ++
+        no_right(draft, Document.site_of(ctx), ctx) ++
+        tool_inputs(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
         paths(document) ++
         memory(draft, ctx) ++
-        sandbox(ctx, draft)
+        starter_permission(workflow) ++
+        sandbox(workflow, draft)
 
     checklist(own) ++ own
   end
@@ -448,11 +463,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         group: steps_group(),
         detail:
           gettext(
-            "A call to this site's own webhook carries the run's place in a chain of workflows, so the site's limit stops a loop. A change made through its API or pages does not, so a workflow that change starts may start this one again."
+            "A call to this site's webhook, its hub or its API carries the run's place in a chain of workflows, so the site's limit stops a loop. Another address of the site does not, so a workflow its change starts may start this one again."
           ),
         suggestion:
           gettext(
-            "Call another workflow with a \"Run another workflow\" step or send a signal, or call the site's webhook."
+            "Call another workflow with a \"Run another workflow\" step or send a signal, or call the site's webhook or its API."
           ),
         fixes: []
       })
@@ -482,6 +497,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         suggestion:
           gettext(
             "Pick the event again in the trigger's Setup, or install the extension it comes from."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "no_answer", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "A caller is told only what an Answer the caller step hands out, never what the run read or did."
+          ),
+        suggestion:
+          gettext(
+            "Add the step Answer the caller where the answer is known, or let the webhook answer at once that the run started."
           ),
         fixes: []
       })
@@ -727,10 +757,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   # A step tried more than once (its retries; 3 when not set) whose repeat may reach its receiver
-  # twice: it sends a key the receiver may not honour, or it may do its effect twice.
+  # twice: it sends a key the receiver may not honour. The engine tries an `:unsafe` step once
+  # (`MishkaAutomation.Engine.Walk`), so it is none.
   defp repeat_unsafe(draft) do
     for step <- List.wrap(draft["steps"]),
-        StepType.repeat(step) in [:keyed, :unsafe],
+        StepType.repeat(step) == :keyed,
         sends?(step),
         get_in(step, ["settings", "receiver"]) != "honours",
         tries(step) > 1 do
@@ -963,6 +994,99 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       fixes: []
     }
   end
+
+  # A step whose connection was removed, renamed, or came with a draft from another site.
+  defp no_connection(draft, site_id) do
+    for %{id: id, message: message} <- Missing.steps(draft, site_id) do
+      %{
+        rule: "no_connection",
+        level: :error,
+        group: steps_group(),
+        node: id,
+        message: message,
+        detail:
+          gettext("Every run would fail at this step, so the workflow is not published with it."),
+        suggestion:
+          gettext(
+            "Pick a connection of this site in the step's Setup, or add one with this name in Settings, Connections."
+          ),
+        fixes: []
+      }
+    end
+  end
+
+  # A tool step whose tool the person the workflow runs as may not use: their rights are read once.
+  defp no_right(_draft, nil, _ctx), do: []
+
+  defp no_right(draft, site_id, ctx) do
+    calls =
+      for step <- List.wrap(draft["steps"]), tool = Use.tool_of(step), do: {step["id"], tool}
+
+    lacking = lacking(Enum.map(calls, &elem(&1, 1)), site_id, ctx)
+
+    for {id, tool} <- calls, sentence = lacking[tool] do
+      %{
+        rule: "no_right",
+        level: :warning,
+        group: steps_group(),
+        node: id,
+        message: sentence,
+        detail:
+          gettext(
+            "A schedule, an event or a webhook runs it as the workflow's owner. A run that will surely come to this step does not start; one that may take another way fails here. A run another person starts has that person's rights."
+          ),
+        suggestion: gettext("Give the owner the right to use the tool, or take the step out."),
+        fixes: []
+      }
+    end
+  end
+
+  defp lacking([], _site_id, _ctx), do: %{}
+
+  defp lacking(tools, site_id, ctx),
+    do: Rights.lacking(tools, Rights.runs_as(ctx[:id], site_id, ctx[:actor]), site_id)
+
+  # A tool step whose tool needs an input the step does not hand on: the run would fail there. An
+  # input with a `{{path}}` counts as handed, whatever the path gives, and so does one under
+  # `input`, the other shape the hub's door takes.
+  defp tool_inputs(draft, document, site_id) do
+    for step <- List.wrap(draft["steps"]),
+        tool = Use.tool_of(step),
+        [_one | _more] = missing <- [Enum.reject(Tools.needed(tool, site_id), &handed?(step, &1))] do
+      focus(
+        %{
+          rule: "tool_input",
+          level: :warning,
+          group: steps_group(),
+          node: step["id"],
+          message:
+            gettext("Its tool is not given what it needs: {$inputs}",
+              inputs: Strict.names(missing)
+            ),
+          detail:
+            gettext(
+              "The tool {$tool} refuses a call without them, so the run fails at this step.",
+              tool: tool
+            ),
+          suggestion:
+            gettext("Give each a value in the step's Setup, under What it hands the tool."),
+          fixes: []
+        },
+        %{"step" => step["id"], "field" => "args"},
+        places(document)
+      )
+    end
+  end
+
+  defp handed?(step, name) do
+    case get_in(step, ["settings", "args"]) do
+      %{} = args -> given?(args[name]) or (is_map(args["input"]) and given?(args["input"][name]))
+      _none -> false
+    end
+  end
+
+  defp given?(text) when is_binary(text), do: String.trim(text) != ""
+  defp given?(value), do: value != nil
 
   defp scripts(draft, ctx) do
     script = Plugins.key(MishkaAutomation.StepType.Script)
@@ -1364,17 +1488,51 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  defp sandbox(%{id: id, actor: actor}, draft) when is_binary(id) do
-    with true <- MishkaAutomation.Workflow.ToDo.sandbox_first?(draft),
-         {:ok, %{tried_in_sandbox: false}} <-
-           Publishing.workflow(id, actor, [:tried_in_sandbox]) do
-      [untried()]
-    else
-      _not_asked_tried_or_unread -> []
+  defp workflow(%{id: id, actor: actor}) when is_binary(id) do
+    case Publishing.workflow(id, actor, [:tried_in_sandbox]) do
+      {:ok, workflow} -> workflow
+      _unread -> nil
     end
   end
 
-  defp sandbox(_ctx, _draft), do: []
+  defp workflow(_not_saved_yet), do: nil
+
+  # What the workflow asks of whoever starts it, read against its own person.
+  defp starter_permission(%{starter_permission: "" <> _name} = workflow) do
+    with {:ok, person} <- Fire.runs_as(workflow),
+         "" <> sentence <- StarterPermission.refusal(workflow, person, :runs_as) do
+      [
+        %{
+          rule: "starter_permission",
+          level: :warning,
+          group: publish_group(),
+          message: sentence,
+          detail:
+            gettext(
+              "A schedule, an event or a webhook starts it as the workflow's owner, so none of them starts it."
+            ),
+          suggestion:
+            gettext(
+              "Give the owner the permission, or change \"Who starts it also needs\" in the workflow's Settings."
+            ),
+          fixes: []
+        }
+      ]
+    else
+      _held_or_nobody -> []
+    end
+  end
+
+  defp starter_permission(_asks_for_none), do: []
+
+  defp sandbox(%{tried_in_sandbox: false}, draft) do
+    case MishkaAutomation.Workflow.ToDo.sandbox_first?(draft) do
+      true -> [untried()]
+      false -> []
+    end
+  end
+
+  defp sandbox(_tried_or_unread, _draft), do: []
 
   # A warning, not an error: it does not stop the stage's button (the Preview it asks for refuses
   # the same errors), but `MishkaAutomation.Builder.Publishing.publish/3` waits for it, so the bar

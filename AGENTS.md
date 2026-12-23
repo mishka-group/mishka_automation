@@ -36,6 +36,7 @@ behind the pointers below: read the page when its row matches what you are about
 | meet a domain word or a past decision | `GLOSSARY.md`, `docs/adr/` (`docs/agents/domain.md`) |
 | file or label an issue | `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md` |
 | fix CI or release the package | the skills `mishka-ci`, `mishka-release` |
+| use a library of `mix.lock` | its rules, linked in `docs/agents/usage-rules.md` |
 | touch a UI kit | Mishka Chelekom's [usage rules](https://github.com/mishka-group/mishka_chelekom/blob/master/usage-rules.md) |
 
 ## Where a change goes

@@ -798,6 +798,7 @@ defmodule MishkaAutomation.Dev.Generator do
         cache_read: 0,
         cache_write: 0,
         reasoning: 0,
+        seconds: nil,
         cost: Decimal.new(0),
         cost_from: :provider,
         fell_back: false,
@@ -870,7 +871,6 @@ defmodule MishkaAutomation.Dev.Generator do
         base_url: nil,
         wire: nil,
         unattended: true,
-        default?: false,
         limits: %{},
         headers: %{},
         session_header: nil,
@@ -916,6 +916,8 @@ defmodule MishkaAutomation.Dev.Generator do
         good_at: nil,
         price_in: nil,
         price_out: nil,
+        price_cache_read: nil,
+        price_cache_write: nil,
         site_id: nil
       )
     )

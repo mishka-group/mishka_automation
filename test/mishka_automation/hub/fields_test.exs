@@ -237,6 +237,25 @@ defmodule MishkaAutomation.Hub.FieldsTest do
              }
     end
 
+    test "names the fields of a related record of the tool's own type too", ctx do
+      child =
+        Ash.Seed.seed!(Entry, %{site_id: ctx.site.id, title: "Child", parent_id: ctx.entry.id})
+
+      args = %{"include" => ["parent"], "filter" => %{"title" => %{"eq" => "Child"}}}
+      call = &(ctx.admin |> hub(ctx.site) |> call_tool(@read, &1) |> assert_allowed())
+
+      assert %{"records" => [entry]} =
+               call.(Map.put(args, "fields", %{"entry" => ["title"]}))
+
+      assert entry == %{
+               "id" => child.id,
+               "title" => "Child",
+               "parent" => %{"id" => ctx.entry.id, "title" => "Kept"}
+             }
+
+      assert %{"records" => [%{"parent" => %{"status" => "draft"}}]} = call.(args)
+    end
+
     test "refuses a type it does not answer, with the types it does", ctx do
       assert {:refused, {:invalid, sentence, table}} =
                ctx.admin

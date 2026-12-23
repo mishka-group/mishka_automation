@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Hub.Tried
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
@@ -111,14 +112,37 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @spec expired_entry() :: map()
   def expired_entry, do: entry(:mute, "clock", gettext("Expired"))
 
+  @doc "The look of a card the agent that asked took back."
+  @spec taken_back_entry() :: map()
+  def taken_back_entry, do: entry(:mute, "undo", gettext("Taken back"))
+
+  @doc "The look of a card whose call can't happen any more: its outside server was removed."
+  @spec gone_entry() :: map()
+  def gone_entry, do: entry(:mute, "x", gettext("Can't happen any more"))
+
+  @doc """
+  Whether `card` ended with no answer: nobody gave one in time, its agent took it back, or its
+  call can't happen any more.
+  """
+  @spec unanswered?(map()) :: boolean()
+  def unanswered?(%{state: state}), do: state in [:expired, :taken_back, :cancelled]
+
+  @doc ~s(Who left a card with no answer, in two words: "nobody answered", or its agent.)
+  @spec unanswered_text(map()) :: String.t()
+  def unanswered_text(%{state: :taken_back}), do: gettext("by the agent")
+  def unanswered_text(%{state: :cancelled}), do: gettext("its server is gone")
+  def unanswered_text(_expired), do: gettext("nobody answered")
+
   @doc "The look of a card that still waits for a person."
   @spec waiting_entry() :: map()
   def waiting_entry, do: entry(:warn, "user", gettext("Waiting"))
 
-  @doc "The look of a card in its state: waiting, expired, or the answer it got."
+  @doc "The look of a card in its state: waiting, expired, taken back, or the answer it got."
   @spec state_entry(map()) :: map()
   def state_entry(%{state: :open}), do: waiting_entry()
   def state_entry(%{state: :expired}), do: expired_entry()
+  def state_entry(%{state: :taken_back}), do: taken_back_entry()
+  def state_entry(%{state: :cancelled}), do: gone_entry()
   def state_entry(%{answer_kind: kind}), do: answer_entry(kind)
 
   @doc """
@@ -267,7 +291,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @doc """
   One card of the deck: its kind pill and the time left, its title and its from line ("Given to
   {name}" first when it was given). An answered card shows its answer in the pill, how long it
-  waited and who answered; an expired one "Expired" and "nobody answered". The chosen one has the
+  waited and who answered; an expired one "Expired" and "nobody answered", one its agent took back
+  "Taken back". The chosen one has the
   purple edge from 900px up (below it no card is open beside the list); one that just arrived is
   washed once. A master sees its site's name (`site`).
 
@@ -350,11 +375,11 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
             {gettext("waited {$time}", time: waited(@card.waited_seconds))}
           </span>
           <span
-            :if={@card.state == :expired}
+            :if={unanswered?(@card)}
             class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
             data-testid="card-left"
           >
-            {gettext("nobody answered")}
+            {unanswered_text(@card)}
           </span>
         </span>
         <span class="mt-[7px] block text-[13px] font-bold text-[#17161a]">{@card.title}</span>
@@ -438,6 +463,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   defp card_tag(%{state: :answered, answer_kind: kind}), do: answer_entry(kind)
   defp card_tag(%{state: :expired}), do: expired_entry()
+  defp card_tag(%{state: :taken_back}), do: taken_back_entry()
+  defp card_tag(%{state: :cancelled}), do: gone_entry()
   defp card_tag(card), do: class_entry(card.card_class)
 
   defp deck_from(%{state: :open, given_to_id: given} = card, _me) when not is_nil(given),
@@ -448,13 +475,46 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     workflow_name(card) <> " · " <> gettext("by {$name}", name: who)
   end
 
-  defp deck_from(%{state: :expired} = card, _me), do: workflow_name(card)
+  defp deck_from(%{state: state} = card, _me) when state in [:expired, :taken_back, :cancelled],
+    do: workflow_name(card)
+
   defp deck_from(card, _me), do: from(card)
 
   @doc "The name of the card's workflow, as the card keeps it."
   @spec workflow_name(map()) :: String.t()
   def workflow_name(%{decision: %{"workflow_name" => name}}) when is_binary(name), do: name
   def workflow_name(_card), do: ""
+
+  @doc """
+  The lines the agent added under its request while the card waits
+  (`MishkaAutomation.Decisions.Card.added_lines/1`), each with who wrote it and when: its own
+  words, so they are set apart from what the call does. Nothing when it added none.
+  """
+  attr(:card, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  def added_lines(assigns) do
+    assigns = assign(assigns, :lines, Card.added_lines(assigns.card.decision))
+
+    ~H"""
+    <div :if={@lines != []} class={@class} data-testid="card-lines">
+      <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Added by the agent")}</div>
+      <ul class="m-0 mt-2 flex list-none flex-col gap-2 p-0">
+        <li
+          :for={line <- @lines}
+          class="border-s-2 border-[#dcdbf5] ps-3 [overflow-wrap:anywhere]"
+          data-testid="card-line"
+        >
+          <div class="text-[12.5px] font-medium leading-[1.6] text-[#3a382f]">{line.text}</div>
+          <div class="text-[11px] font-medium text-[#6f6d68]">{line.by} · {ago(line.at)}</div>
+        </li>
+      </ul>
+      <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
+        {gettext("Its own words. A yes still runs the request above as it was asked.")}
+      </p>
+    </div>
+    """
+  end
 
   @doc "A pill with no dot, as the design draws a card's kind and an answer: words in a tone."
   attr(:entry, :map, required: true)
@@ -507,6 +567,14 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         <span :if={note(@card)} data-testid="result-words">{words(@card, note(@card), @me)}</span>
         {done_text(@card)}
       </div>
+      <.link
+        :if={path = Tried.answer_path(@card, @me)}
+        navigate={path}
+        class="mt-1.5 inline-block text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+        data-testid="result-tried"
+      >
+        {gettext("See its answer")}
+      </.link>
     </div>
     """
   end
@@ -545,7 +613,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   end
 
   defp done_text(%{answer_kind: :approved, purpose: purpose} = card)
-       when purpose in [:level, :share],
+       when purpose in [:level, :share, :alert, :extension],
        do: Card.answered_text(card, :approved)
 
   defp done_text(%{answer_kind: :approved, purpose: :hub}),
@@ -573,6 +641,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     do: gettext("The run went back. It asks again when it is ready.")
 
   defp done_text(%{purpose: :cap}), do: gettext("The cap was raised and model calls go on.")
+
+  defp done_text(%{purpose: :extension}),
+    do: gettext("The extension that asked was told the answer.")
+
   defp done_text(_card), do: gettext("The run went on with the answer.")
 
   # The state of the card's run, read with the deck (`MishkaAutomation.Wait`'s `run_state`).

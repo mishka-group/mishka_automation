@@ -368,6 +368,39 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert {mcp.key, mcp.tools, mcp.reads_only, mcp.access} == {"shop", [@tool], true, :staff}
     end
 
+    test "a master on All sites picks the site first, and the MCP is that site's", ctx do
+      other = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+
+      {:ok, view, _html} = open_hub(ctx.master_conn)
+      open_new(view)
+      # Its tools are the picked site's, so none can be ticked before one is picked.
+      refute has_element?(view, "[data-testid=tools-pick-row]")
+
+      view
+      |> element("[id^=search-select-hub-mcp-form][id$=-site_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "site_id",
+        "id" => other.id,
+        "label" => other.name
+      })
+
+      tick(view, @tool)
+      fields = %{"name" => "Shop helper", "key" => "shop", "access" => "staff"}
+      save(view, fields)
+      {to, _flash} = assert_redirect(view)
+      assert to =~ "/automation/hub/mcps/shop"
+
+      assert [%{key: "shop", tools: [@tool]}] =
+               Ash.read!(HubMcp, tenant: other.id, authorize?: false)
+
+      assert Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false) == []
+    end
+
     test "the picker finds by name and by what a tool does, narrows, pages and keeps its ticks",
          ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)

@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   A run begins at one start (`start_key`): the `start_key` argument (Preview, a run by hand), else
   the one its trigger fired (`MishkaAutomation.Resources.Changes.PutTriggerStart`), else the main
   one. Its cursor (`current_step_id`) is put on that start's entry, and `steps_total` counts the
-  steps of that start's line (`MishkaAutomation.Workflow.Definition.line/2`). A start the
+  steps a person made on that start's line (`MishkaAutomation.Workflow.Draft.own_steps/2`). A start the
   definition does not have is refused.
 
   A run a person starts outside the sandbox takes the site's start lock
@@ -75,6 +75,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
            stored |> build(version_id, workflow) |> built(stored, version_id, workflow),
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
+         :ok <- rights(workflow, definition, key, changeset, context, sandbox),
          {:ok, input} <-
            input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}),
          {:ok, stand_ins} <-
@@ -87,7 +88,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         level_at_start: workflow.level,
         start_key: key,
         current_step_id: entry.id,
-        steps_total: definition |> Definition.line(key) |> MapSet.size(),
+        steps_total: definition |> Draft.own_steps(key) |> length(),
         deadline_at: deadline(workflow.max_run_seconds, defaults),
         waiting_counts: defaults.runs.count_waiting,
         input: input,
@@ -160,6 +161,16 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     }
 
     case MishkaAutomation.Engine.BeforeStart.check(workflow, start) do
+      :ok -> :ok
+      {:error, sentence} -> {:error, :workflow_id, sentence}
+    end
+  end
+
+  defp rights(workflow, definition, key, changeset, context, sandbox) do
+    who = if changeset.context[:automation_trigger], do: :runs_as, else: :you
+    start = %{actor: context.actor, start_key: key, sandbox: sandbox, who: who}
+
+    case MishkaAutomation.Engine.BeforeStart.rights(workflow, definition, start) do
       :ok -> :ok
       {:error, sentence} -> {:error, :workflow_id, sentence}
     end

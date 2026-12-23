@@ -162,6 +162,8 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       assert %{scope: :personal} = reload(note)
 
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      # Undo is a message the toast sends to the page; the next render follows it.
+      render(view)
       assert %{state: :open} = share_request(note)
     end
 
@@ -350,6 +352,8 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
       |> render_submit(%{"form" => %{"to_scope" => "site", "again" => "never", "why" => ""}})
 
       assert %{state: :fresh} = reload(note)
+      # the page hears the save, then tells itself to read the note again: one message each
+      render(view)
       refute has_element?(view, "[data-testid=knowledge-note-banner]")
 
       {:ok, writer_view, _html} = open_knowledge(ctx.writer_conn, :note, note)

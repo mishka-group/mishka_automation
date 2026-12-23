@@ -216,6 +216,31 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       assert Ash.count!(SpendHold, tenant: ctx.site.id, authorize?: false) == 0
     end
 
+    test "whose process is ended while the provider works keeps one row of no known cost", ctx do
+      budget!(ctx.site, cap: 100)
+      on_vectors!(ctx)
+      written!(ctx, "Refunds")
+      index!(ctx.site)
+      test = self()
+
+      Req.Test.stub(Embedder.ReqLlm, fn conn ->
+        send(test, {:asked, self()})
+
+        receive do
+          :go_on -> conn
+        end
+      end)
+
+      kept = watch_telemetry([Spend.recorded_event()])
+      job = Task.async(fn -> embed!(ctx.site) end)
+      assert_receive {:asked, _provider}
+      Task.shutdown(job, :brutal_kill)
+
+      assert_receive {_event, ^kept, _nothing, %{kind: :knowledge, cost_from: :none}}
+      assert [%{tokens_in: 0, cost_from: :none, job: "knowledge.embed"} = row] = usages(ctx)
+      assert row.key =~ Spend.Cut.suffix()
+    end
+
     test "passes the gate once, whatever pieces it holds", ctx do
       budget!(ctx.site, cap: 1_000)
       on_vectors!(ctx)
@@ -316,7 +341,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       written!(ctx, "Refunds")
       index!(ctx.site)
       embed!(ctx.site)
-      assert space(ctx).batch_held == "Held: Vectors's cap of the month is reached."
+      assert space(ctx).batch_held =~ "Held: Vectors's cap of the month is reached."
 
       ModelProvider
       |> Ash.get!(ctx.provider.id, tenant: ctx.site.id, authorize?: false)

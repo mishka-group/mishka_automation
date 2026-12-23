@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.AI.StepsRecordedTest do
   @moduledoc """
   The one-call AI steps (#259) against answers recorded from real providers: each step once on
-  Anthropic's API (Claude Haiku 5.5), and Classify on OpenCode Go's
+  Anthropic's API (Claude Haiku 5.5), and Classify, Generate with notes and Answer from notes on OpenCode Go's
   `deepseek-v4.1-flash` on both its wires (Anthropic's and OpenAI's), its prompt and its typed
   output as a real model answers them, read back as the step's outcome and output.
 
@@ -13,7 +13,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
   `test/fixtures/ai/opencode_go/<wire>/step_*.json` through the stand-in provider, with no key
   and no network. A recording run (`MISHKA_AI_RECORD=1`, `MISHKA_AI_TEST_ENV` naming the env file
   outside the repository) forwards each step's one call to the real API and writes its fixture
-  again, scrubbed: one call a test, `max_tokens` 64, effort low, stopped at $0.05. A step that
+  again, scrubbed: one call a test, `max_tokens` 64 (300 for an answer), effort low, stopped at $0.05. A step that
   would ask a second time (an answer that did not fit) finds no turn left, so a recording run
   never makes more calls than it has tests.
 
@@ -25,7 +25,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
   # Recording runs share one budget of real calls.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.AI.StepType.{Classify, Extract, Generate}
+  alias MishkaAutomation.AI.StepType.{Answer, Classify, Extract, Generate}
   alias MishkaAutomation.Test.{AI, AIStandIn, GoGateway, StepTypeCase}
 
   @fixtures "test/fixtures/ai/anthropic"
@@ -105,7 +105,7 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
   defp run(ctx, module, settings, data) do
     {:ok, built} =
       MishkaAutomation.Plugins.values(module).settings.builder(
-        Map.put(settings, "max_tokens", 64)
+        Map.put_new(settings, "max_tokens", 64)
       )
 
     context = StepTypeCase.context(site_id: ctx.site.id, actor: ctx.admin, step_id: "recorded")
@@ -196,5 +196,115 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
     %{body: body} = AI.assert_asked(stand_in)
     assert body["reasoning_effort"] == "low"
     assert (body["max_tokens"] || body["max_completion_tokens"]) == 64 + 1024
+  end
+
+  describe "Generate with the notes and lessons it read (#314, recorded 2026-12-23), #{@gateway_model}" do
+    @given %{
+      "lessons" => [
+        %{
+          "title" => "Reviewer said: end every reply with the words The Mug Shop",
+          "text" => "End every reply with the words: The Mug Shop"
+        }
+      ],
+      "notes" => [
+        %{
+          "title" => "Refund rules",
+          "text" => "A mug may be sent back within 30 days of delivery.",
+          "from" => "a note for the whole site"
+        }
+      ]
+    }
+
+    for {wire, address} <- [
+          anthropic: "OPENCODE_BASE_URL",
+          openai_chat: "OPENCODE_OPENAI_BASE_URL"
+        ] do
+      test "answers from the note and as the lesson says, on the #{wire} wire", ctx do
+        gateway!(ctx, unquote(wire), unquote(address), ["step_generate_notes.json"])
+
+        settings = %{
+          "prompt" => "Write a reply of one or two sentences to: {{input.question}}",
+          "notes" => %{"on" => true, "given" => @given},
+          "max_tokens" => 200
+        }
+
+        assert {:ok, %{outcome: "ok", output: %{"text" => text}}} =
+                 run(ctx, Generate, settings, %{
+                   "input" => %{"question" => "How long do I have to send a mug back?"}
+                 })
+
+        assert text =~ "30 days"
+        assert text =~ "The Mug Shop"
+      end
+    end
+  end
+
+  describe "Answer from notes on OpenCode Go (#313, recorded 2026-12-22), #{@gateway_model}" do
+    @notes [
+      {"Refund rules",
+       "A mug may be sent back within 30 days of delivery. The refund is paid to the same card within five working days."},
+      {"Sales", "A mug sold in a sale can be exchanged, but its price is not paid back."},
+      {"Opening hours", "The shop answers the phone from Monday to Friday, nine to five."}
+    ]
+
+    defp answer(ctx, question) do
+      hits =
+        for {{title, passage}, at} <- Enum.with_index(@notes, 1),
+            do: %{
+              "title" => title,
+              "passage" => passage,
+              "note_id" => "note-#{at}",
+              "cite" => %{"version" => 1}
+            }
+
+      settings = %{
+        "question" => "{{input.question}}",
+        "sources" => "{{steps.find.output.hits}}",
+        "max_tokens" => 300
+      }
+
+      run(ctx, Answer, settings, %{
+        "input" => %{"question" => question},
+        "steps" => %{"find" => %{"output" => %{"hits" => hits}}}
+      })
+    end
+
+    for {wire, address} <- [
+          anthropic: "OPENCODE_BASE_URL",
+          openai_chat: "OPENCODE_OPENAI_BASE_URL"
+        ] do
+      test "each sentence names the notes that say it, on the #{wire} wire", ctx do
+        gateway!(ctx, unquote(wire), unquote(address), ["step_answer.json"])
+        question = "How long do I have to send a mug back, and what if I bought it in a sale?"
+
+        assert {:ok, %{outcome: "answered", output: output, log: [_one_call]}} =
+                 answer(ctx, question)
+
+        assert output["answer"] =~ "30 days"
+        assert Enum.map(output["cited"], & &1["n"]) == [1, 2]
+        assert output["removed"] == 0
+        for sentence <- output["sentences"], do: refute(sentence["text"] =~ ~r/\[\d/)
+      end
+
+      test "a question the notes do not hold is no answer, on the #{wire} wire", ctx do
+        gateway!(ctx, unquote(wire), unquote(address), ["step_answer_none.json"])
+
+        assert {:ok, %{outcome: "no_answer", output: output, log: [_one_call]}} =
+                 answer(ctx, "Do you also sell tea pots?")
+
+        assert output["cited"] == []
+      end
+    end
+
+    test "the answer is in the language of the question", ctx do
+      gateway!(ctx, :openai_chat, "OPENCODE_OPENAI_BASE_URL", ["step_answer_ar.json"])
+
+      assert {:ok, %{outcome: "answered", output: output}} =
+               answer(ctx, "كم يومًا لدي لإرجاع الكوب؟")
+
+      assert output["answer"] =~ ~r/\p{Arabic}/u
+      assert output["answer"] =~ ~r/30|٣٠/u
+      assert 1 in Enum.map(output["cited"], & &1["n"])
+    end
   end
 end

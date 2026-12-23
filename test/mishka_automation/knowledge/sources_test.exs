@@ -289,7 +289,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
   end
 
   describe "a folder" do
-    test "keeps the files it can read, once, and a changed file again", ctx do
+    test "keeps the files it can read, once, leaves a recording, and a changed file again", ctx do
       folder =
         MishkaCmsCore.Test.Factory.create_media_category!(site_id: ctx.site.id, name: "Policies")
 
@@ -300,7 +300,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
       File.write!(path, "# Refunds\n\nThey take 14 days.")
       on_exit(fn -> File.rm(path) end)
 
-      for {file, format} <- [{name, "md"}, {"logo.png", "png"}] do
+      for {file, format} <- [{name, "md"}, {"logo.png", "png"}, {"talk.mp4", "mp4"}] do
         MishkaCmsCore.Test.Factory.create_media!(
           site_id: ctx.site.id,
           name: file,
@@ -308,7 +308,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
           type: if(format == "md", do: :documents, else: :images),
           size: 30,
           relative_path:
-            if(format == "md", do: relative, else: "/uploads/#{ctx.site.id}/media/logo.png"),
+            if(format == "md", do: relative, else: "/uploads/#{ctx.site.id}/media/#{file}"),
           media_category_id: folder.id
         )
       end

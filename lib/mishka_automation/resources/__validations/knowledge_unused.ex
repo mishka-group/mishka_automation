@@ -6,13 +6,14 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeUnused do
   @moduledoc """
   Refuses to remove a `MishkaAutomation.ModelProvider`, or a `MishkaAutomation.Model` of one, that
   its site's Knowledge works with, naming what uses it: the space that is live or building
-  (`MishkaAutomation.KnowledgeSpace`, its settings' `provider` and its `model`) and the reranker the
-  site picked (`MishkaAutomation.Knowledge.Reranker`). Without it, search would quietly go back to
+  (`MishkaAutomation.KnowledgeSpace`, its settings' `provider` and its `model`), the reranker the
+  site picked (`MishkaAutomation.Knowledge.Reranker`) and its model for voice notes
+  (`MishkaAutomation.Knowledge.VoiceModel`). Without it, search would quietly go back to
   words alone.
 
   One read of the site's spaces (two at most), without authorization, since what a person may not
-  see still uses it, and one of the model's provider only when a space or the reranker names a
-  model of that id; the reranker is read from memory.
+  see still uses it, and one of the model's provider only when one of them names a
+  model of that id; the last two are read from memory.
   """
 
   use Ash.Resource.Validation
@@ -20,7 +21,7 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeUnused do
 
   require Ash.Query
 
-  alias MishkaAutomation.Knowledge.Reranker
+  alias MishkaAutomation.Knowledge.{Reranker, VoiceModel}
   alias MishkaAutomation.{KnowledgeSpace, Model, ModelProvider}
 
   @impl true
@@ -34,7 +35,8 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeUnused do
       {:ok, spaces} ->
         spaces
         |> Enum.map(&{:space, &1})
-        |> Kernel.++(reranker(site_id))
+        |> Kernel.++(picked(:reranker, Reranker.site(site_id)))
+        |> Kernel.++(picked(:voice, VoiceModel.site(site_id)))
         |> Enum.filter(fn {_kind, %{settings: settings}} -> is_binary(settings["provider"]) end)
         |> using(record)
         |> unused(record)
@@ -44,12 +46,8 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeUnused do
     end
   end
 
-  defp reranker(site_id) do
-    case Reranker.site(site_id) do
-      nil -> []
-      picked -> [{:reranker, picked}]
-    end
-  end
+  defp picked(_kind, nil), do: []
+  defp picked(kind, picked), do: [{kind, picked}]
 
   defp using(users, %ModelProvider{slug: slug}), do: on(users, slug)
 
@@ -85,9 +83,18 @@ defmodule MishkaAutomation.Resources.Validations.KnowledgeUnused do
   defp said({:reranker, %{model: model}}, %ModelProvider{}),
     do: gettext("Knowledge's reranker \"{$model}\" uses this provider.", model: model)
 
+  defp said({:voice, %{model: model}}, %ModelProvider{}),
+    do:
+      gettext("Knowledge writes voice notes out with \"{$model}\" of this provider.",
+        model: model
+      )
+
   defp said({:space, %{model: model}}, %Model{}),
     do: gettext("The Knowledge space \"{$model}\" embeds with this model.", model: model)
 
   defp said({:reranker, _picked}, %Model{}),
     do: gettext("Knowledge's reranker is this model.")
+
+  defp said({:voice, _picked}, %Model{}),
+    do: gettext("Knowledge writes voice notes out with this model.")
 end

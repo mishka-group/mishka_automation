@@ -191,8 +191,9 @@ defmodule MishkaAutomation.Spend.Gate do
 
   @doc """
   What a call says that alone could cost more than the whole `cap` of what `named` names, in US
-  dollars: "Stopped: this call could cost $12.00, more than the site's budget of the day holds in
-  all ($10.00)."
+  dollars, and what a person can do: "Stopped: this call could cost $12.00, more than the site's
+  budget of the day holds in all ($10.00). Raise that amount, make the longest answer shorter, or
+  use a cheaper model."
   """
   @spec too_big(String.t(), Decimal.t(), Decimal.t()) :: String.t()
   def too_big(named, worst, cap),
@@ -200,12 +201,39 @@ defmodule MishkaAutomation.Spend.Gate do
       plain(
         "default",
         gettext_noop(
-          "Stopped: this call could cost {$worst}, more than {$budget} holds in all ({$cap})."
+          "Stopped: this call could cost {$worst}, more than {$budget} holds in all ({$cap}). Raise that amount, make the longest answer shorter, or use a cheaper model."
         ),
         worst: Page.money(worst),
         budget: named,
         cap: Page.money(cap)
       )
+
+  @doc """
+  Whether `sentence`, the error of a step or a run, is a refusal of a budget, a cap or a plugin
+  before the model was called ("Held: …", "Stopped: …"): the same call would be refused again.
+  """
+  @spec refusal?(term()) :: boolean()
+  def refusal?("Held: " <> _what), do: true
+  def refusal?("Stopped: " <> _what), do: true
+  def refusal?(_sentence), do: false
+
+  @doc """
+  The field of a budget a refusal says to raise, when it is one of a run's own limits: `:per_run`
+  ("At most, for one run"), `:per_loop` ("A loop may go around at most"), else nil.
+
+      iex> MishkaAutomation.Spend.Gate.names_field(~s(Raise "At most, for one run" in that budget))
+      :per_run
+      iex> MishkaAutomation.Spend.Gate.names_field("Held: the site's budget of the day is spent.")
+      nil
+  """
+  @spec names_field(String.t()) :: :per_run | :per_loop | nil
+  def names_field(refusal) do
+    cond do
+      String.contains?(refusal, ~s("At most, for one run")) -> :per_run
+      String.contains?(refusal, ~s("A loop may go around at most")) -> :per_loop
+      true -> nil
+    end
+  end
 
   @doc ~s(A budget as a sentence names it: "this workflow's budget of the month".)
   @spec named(map()) :: String.t()

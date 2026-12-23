@@ -12,8 +12,10 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
     * `now: true` (`:refresh`, the job and "Refresh its tools"): its tools are read as the actor
       (`MishkaAutomation.Hub.Servers.read/2`) and kept, or the failure is counted;
     * `check: true` (`:check`, the minute's job and "Check now"): it is asked whether it answers
-      (`MishkaAutomation.Hub.Servers.check/1`); a server whose tools were never read is read
-      instead;
+      (`MishkaAutomation.Hub.Servers.check/1`); a server whose tools were never read, or were read
+      an hour ago or more, is read instead, so a tool the server changed is seen, and a person's
+      confirmation of the old one no longer holds (ADR 0046). One each person signs in to is read
+      again only when a person refreshes it: the job has no sign-in there;
     * `failed: true` (`:note_failure`, the door after a call that failed): one more failure;
     * `answered: true` (`:note_answer`, the door after an answer that followed failures).
 
@@ -43,6 +45,9 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
   alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.HubServer
 
+  # How old a tool list may be, in seconds, before a check reads it again.
+  @read_again 60 * 60
+
   @impl true
   def change(changeset, opts, context) do
     from = changeset.data && Map.get(changeset.data, :health)
@@ -63,10 +68,10 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
   end
 
   defp moved(changeset, %{check: true}, context) do
-    case {paused?(changeset), changeset.data.tools_read_at} do
-      {true, _read} -> paused(changeset, gettext("It is paused, so the hub did not call it."))
-      {false, nil} -> Changeset.before_action(changeset, &read(&1, context.actor))
-      {false, _read} -> Changeset.before_action(changeset, &check/1)
+    case {paused?(changeset), read_again?(changeset.data)} do
+      {true, _again?} -> paused(changeset, gettext("It is paused, so the hub did not call it."))
+      {false, true} -> Changeset.before_action(changeset, &read(&1, context.actor))
+      {false, false} -> Changeset.before_action(changeset, &check/1)
     end
   end
 
@@ -90,6 +95,11 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
       {:ok, server}
     end)
   end
+
+  defp read_again?(%{tools_read_at: nil}), do: true
+
+  defp read_again?(%{tools_read_at: at, auth: auth}),
+    do: DateTime.diff(DateTime.utc_now(), at) >= @read_again and not Servers.per_person?(auth)
 
   defp paused?(%{data: %{health: :paused}, action: %{name: name}}) when name != :resume,
     do: true

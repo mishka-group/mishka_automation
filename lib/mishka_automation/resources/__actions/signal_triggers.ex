@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   require Logger
 
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Memory.Fire, as: MemoryFire
   alias MishkaAutomation.Memory.Triggers, as: MemoryTriggers
   alias MishkaAutomation.Resources.Actions.Fire
@@ -48,13 +49,21 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   @doc """
   Sends the named signal `name` on `site_id`: every trigger of the site that listens on it gets a
   `:hear` job with `payload` and `event_id` (`opts`), and so starts its workflow. Answers how many
-  triggers were queued.
+  triggers were queued. An `:origin` (`MishkaAutomation.Engine.Origin`) makes what it starts the next
+  in that run's chain.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
   def signal(site_id, name, payload \\ %{}, opts \\ []) do
+    origin = Origin.from(opts[:origin])
+
     MishkaAutomation.signal_triggers!(
       name,
-      %{payload: payload, event_id: opts[:event_id], depth: opts[:depth]},
+      %{
+        payload: payload,
+        event_id: opts[:event_id],
+        depth: opts[:depth] || (origin && Origin.next_depth(origin)),
+        origin: origin
+      },
       tenant: site_id,
       context: @engine
     )

@@ -1,0 +1,360 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.HubToolTryTest do
+  @moduledoc """
+  Try it of an outside server's tools (#321), against a real MCP server on this machine
+  (`MishkaAutomation.Test.OutsideServer`): its fields come from the tool's own input schema, a
+  missing or wrong value is refused under its field with nothing called, and a tool that cannot be
+  tried says why, only as far as the person's rights reach. For a site admin and for a master on a
+  picked site.
+  """
+  use MishkaAutomation.Test.HubPageCase
+
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog}
+  alias MishkaAutomation.{HubCall, HubServer, Scope, Tools, Wait}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.OutsideServer
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  @ask "outside:docs:ask"
+  @write "outside:docs:write"
+  @fields "[data-testid=hub-tryout-args] form"
+
+  setup ctx do
+    schema = %{
+      "type" => "object",
+      "required" => ["question"],
+      "properties" => %{
+        "question" => %{"type" => "string", "description" => "What to ask."},
+        "limit" => %{"type" => "integer", "minimum" => 1},
+        "repo" => %{"anyOf" => [%{"type" => "string"}, %{"type" => "array"}]}
+      }
+    }
+
+    test = self()
+
+    outside =
+      OutsideServer.start!(
+        tools: [
+          OutsideServer.tool("ask", read: true, schema: schema),
+          OutsideServer.tool("write", schema: schema)
+        ],
+        answer: fn name, args, _headers ->
+          send(test, {:called, name, args})
+          {:ok, "the answer"}
+        end
+      )
+
+    server = docs!(outside, ctx.site_admin, ctx.site.id)
+    :ok = MishkaAutomation.Test.Engine.drain()
+    :ok = OutsideServer.confirm!(@ask, ctx.master, ctx.site.id)
+    :ok = AdminSite.keep(ctx.master, ctx.site.id)
+    %{server: server, outside: outside}
+  end
+
+  defp try_named(conn, name) do
+    {:ok, view, _html} = open_hub(conn, :hub, nil, try: name)
+    render_async(view)
+    view
+  end
+
+  test "a reading tool's fields are drawn, checked and sent, for a site admin and a master",
+       ctx do
+    for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+      view = try_named(conn, @ask)
+      assert has_element?(view, "[data-testid=hub-tryout-picked]", "question, limit, repo")
+      assert has_element?(view, "#{@fields} input[name='form[args][question]']")
+      assert has_element?(view, "#{@fields} input[name='form[args][limit]'][dir=ltr]")
+
+      view |> form(@fields, form: %{args: %{limit: "0"}}) |> render_submit()
+      said = render(view)
+      assert said =~ "question is required."
+      assert said =~ "limit is at least 1."
+      view |> form(@fields, form: %{args: %{question: "How?", limit: "many"}}) |> render_submit()
+      assert render(view) =~ "limit must be a whole number."
+      refute has_element?(view, "[data-testid=hub-tryout-result]")
+      refute_received {:called, _name, _args}
+
+      view
+      |> form(@fields, form: %{args: %{question: "How?", limit: "3", repo: ~s(["a/b"])}})
+      |> render_submit()
+
+      render(view)
+      assert has_element?(view, "[data-testid=hub-tryout-result][data-tone=ok]", "the answer")
+      assert_received {:called, "ask", %{"question" => "How?", "limit" => 3, "repo" => ["a/b"]}}
+      assert has_element?(view, "#{@fields} input[name='form[args][question]'][value='How?']")
+    end
+  end
+
+  test "a changing tool has the same fields on its own page, and its call asks first", ctx do
+    for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+      {:ok, view, _html} = open_hub(conn, :tool, @write)
+      assert has_element?(view, "[data-testid=tool-facts]", "question *, limit, repo")
+      view |> element("[data-testid=tool-try]") |> render_click()
+
+      try_it = fn args, run ->
+        view
+        |> form("#tool-try-args-form", form: %{args: args, key: "change"})
+        |> render_submit(%{form: %{run: run}})
+
+        render(view)
+      end
+
+      assert try_it.(%{}, "call") =~ "question is required."
+      refute has_element?(view, "[data-testid=tool-try-result]")
+
+      try_it.(%{question: "Now?"}, "dry")
+      assert has_element?(view, "[data-testid=tool-try-result]", "only the server knows")
+
+      try_it.(%{question: "Now?"}, "call")
+      assert has_element?(view, "[data-testid=tool-try-result][data-tone=asked]")
+      refute_received {:called, _name, _args}
+    end
+  end
+
+  test "a tried call that asks first shows its answer once its card is approved, here or through the card",
+       ctx do
+    {:ok, _set} = StandIns.set_tool_policy(ctx.master, ctx.site.id, tool(ctx, @ask), :ask)
+
+    admin = decider!(ctx)
+
+    for {conn, person} <- [
+          {log_in(build_conn_for_host(), admin), admin},
+          {ctx.master_conn, ctx.master}
+        ],
+        {name, open, result} <- [
+          {@ask, &on_hub/2, "[data-testid=hub-tryout-result]"},
+          {@write, &on_page/2, "[data-testid=tool-try-result]"}
+        ] do
+      # The box is still open: it shows the answer by itself.
+      view = open.(conn, name)
+      assert has_element?(view, "#{result}[data-tone=asked]", "it waits for a person")
+      card = waiting(ctx)
+      assert has_element?(view, "#{result} a[href='#{Routes.decisions_path(card.id)}']")
+      refute_received {:called, _name, _args}
+
+      answer!(card, "approved", person)
+      render(view)
+      assert has_element?(view, "#{result}[data-tone=ok]", "the answer")
+      assert_received {:called, _name, %{"question" => "Now?"}}
+
+      # The box was left: the approved card leads back to it, and the call runs once.
+      GenServer.stop(open.(conn, name).pid)
+      card = waiting(ctx)
+      answer!(card, "approved", person)
+      refute_received {:called, _name, _args}
+      {:ok, decisions, _html} = live(conn, Routes.decisions_path(card.id))
+      render_async(decisions)
+      [path] = decisions |> element("[data-testid=result-tried]") |> render() |> hrefs()
+
+      for {tone, said} <- [{"ok", "the answer"}, {"ok", "it ran already"}] do
+        {:ok, view, _html} = live(conn, path)
+        render_async(view)
+        assert has_element?(view, "#{result}[data-tone=#{tone}]", said)
+      end
+
+      assert_received {:called, _name, _args}
+      refute_received {:called, _name, _args}
+
+      # A no is said in words.
+      view = open.(conn, name)
+      ctx |> waiting() |> answer!("rejected", person)
+      render(view)
+      assert has_element?(view, "#{result}[data-tone=refused]", "A person said no")
+      refute_received {:called, _name, _args}
+    end
+  end
+
+  test "a card whose server is removed can't happen any more, says why and takes no answer",
+       ctx do
+    other = create_site!()
+    theirs = docs!(ctx.outside, ctx.master, other.id)
+    :ok = MishkaAutomation.Test.Engine.drain()
+
+    {:ok, caller} =
+      Caller.builder(%{user: ctx.master, site_id: other.id, group: "dev", read_only: false})
+
+    {:asked, %{card: their_card}} = Call.run(caller, @write, %{"question" => "Ours?"})
+
+    admin = decider!(ctx)
+
+    for {conn, person} <- [
+          {log_in(build_conn_for_host(), admin), admin},
+          {ctx.master_conn, ctx.master}
+        ] do
+      box = on_page(conn, @write)
+      card = waiting(ctx)
+      {:ok, deck, _html} = live(conn, Routes.decisions_path(card.id))
+      render_async(deck)
+      assert has_element?(deck, "[data-testid=chosen-approve]")
+
+      [server] =
+        for %{removed_at: nil} = row <-
+              Ash.read!(HubServer, authorize?: false, tenant: ctx.site.id),
+            do: row
+
+      server
+      |> Ash.Changeset.for_update(:remove, %{why: "Not used"},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      why = ~s(The call can't happen any more: its server "Docs" was removed)
+      send(deck.pid, :sync)
+      render_async(deck)
+      assert deck |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() |> unmarked() =~ why
+      refute has_element?(deck, "[data-testid=chosen-approve]")
+
+      assert {:error, _ended} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, person)
+
+      {:ok, ended, _html} = live(conn, Routes.decisions_path(card.id) <> "&tab=expired")
+      render_async(ended)
+
+      assert has_element?(
+               ended,
+               "#row-#{card.id} [data-testid=card-kind]",
+               "Can't happen any more"
+             )
+
+      assert has_element?(ended, "[data-testid=drawer-gone]", "nobody can answer it any more")
+
+      render(box)
+      result = "[data-testid=tool-try-result][data-tone=refused]"
+      assert has_element?(box, result, "The server of this tool was removed")
+
+      assert [%{outcome: :refused, reason: "server_removed", pending: nil}] =
+               for(row <- calls(ctx.site.id), row.card_id == card.id, do: row)
+
+      docs!(ctx.outside, ctx.site_admin, ctx.site.id)
+      :ok = MishkaAutomation.Test.Engine.drain()
+    end
+
+    # Another site's server of the same name keeps its card.
+    assert Ash.get!(Wait, their_card, authorize?: false, tenant: other.id).state == :open
+    assert Ash.reload!(theirs, authorize?: false).removed_at == nil
+    refute_received {:called, _name, _args}
+  end
+
+  defp calls(site_id), do: Ash.read!(HubCall, authorize?: false, tenant: site_id)
+
+  defp docs!(outside, actor, site_id) do
+    HubServer
+    |> Ash.Changeset.for_create(
+      :add,
+      %{name: "Docs", url: outside.url, auth: "none", prefix: "docs", group: "dev"},
+      actor: actor,
+      tenant: site_id
+    )
+    |> Ash.create!()
+  end
+
+  defp decider!(ctx) do
+    create_admin("d#{System.unique_integer([:positive])}@example.com", ctx.site.id, [
+      "admin:dashboard:automation:*"
+    ])
+  end
+
+  defp on_hub(conn, name) do
+    view = try_named(conn, name)
+    view |> form(@fields, form: %{args: %{question: "Now?"}}) |> render_submit()
+    render(view)
+    view
+  end
+
+  defp on_page(conn, name) do
+    {:ok, view, _html} = open_hub(conn, :tool, name)
+    view |> element("[data-testid=tool-try]") |> render_click()
+
+    view
+    |> form("#tool-try-args-form", form: %{args: %{question: "Now?"}, key: "change"})
+    |> render_submit(%{form: %{run: "call"}})
+
+    render(view)
+    view
+  end
+
+  defp waiting(ctx) do
+    [card] =
+      for %{state: :open} = card <- Ash.read!(Wait, authorize?: false, tenant: ctx.site.id),
+          do: card
+
+    card
+  end
+
+  defp answer!(card, answer, person) do
+    given =
+      Map.merge(
+        %{"answer" => answer},
+        if(answer == "rejected", do: %{"note" => "No."}, else: %{})
+      )
+
+    {:ok, card} = Scope.update(card, :answer, %{answer: given}, person)
+    card
+  end
+
+  defp hrefs(html), do: html |> LazyHTML.from_fragment() |> LazyHTML.attribute("href")
+
+  test "a tool that cannot be tried says why, and where to go on", ctx do
+    why = "[data-testid=hub-tryout-why]"
+    way = "[data-testid=hub-tryout-way]"
+
+    view = try_named(ctx.site_admin_conn, @write)
+    assert has_element?(view, why, "this box only reads")
+    assert has_element?(view, "#{way}[href='#{Routes.tool_path(@write)}']")
+    refute render(view) =~ "An agent would try other words"
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.master, ctx.site.id, tool(ctx, @ask), :never)
+    view = try_named(ctx.site_admin_conn, @ask)
+    assert has_element?(view, why, "It is set to Never on this site")
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.master, ctx.site.id, tool(ctx, @ask), nil)
+    {:ok, _set} = StandIns.set_tool(ctx.master, ctx.site.id, tool(ctx, @ask), false)
+    assert has_element?(try_named(ctx.site_admin_conn, @ask), why, "turned off in the Library")
+
+    {:ok, _set} = StandIns.set_tool(ctx.master, ctx.site.id, tool(ctx, @ask), nil)
+    Ash.Seed.update!(ctx.server, %{auth: "oauth"})
+    view = try_named(ctx.site_admin_conn, @ask)
+    assert has_element?(view, why, words(~s("Docs" wants your own sign-in)))
+    assert has_element?(view, "#{way}[href='#{Routes.hub_server_path(ctx.server.id)}']")
+
+    {:ok, page, _html} = open_hub(ctx.site_admin_conn, :tool, @write)
+    page |> element("[data-testid=tool-try]") |> render_click()
+
+    page
+    |> form("#tool-try-args-form", form: %{args: %{question: "Now?"}, key: "change"})
+    |> render_submit(%{form: %{run: "call"}})
+
+    render(page)
+    assert has_element?(page, "[data-testid=tool-try-result]", words("wants your own sign-in"))
+
+    Ash.Seed.update!(ctx.server, %{auth: "none", health: :paused})
+    assert has_element?(try_named(ctx.site_admin_conn, @ask), why, words(~s("Docs" is paused)))
+  end
+
+  test "a tool the person may not use is told as one that does not exist", ctx do
+    said = fn conn, name ->
+      view = try_named(conn, name)
+      refute has_element?(view, "[data-testid=hub-tryout-way]")
+
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=hub-tryout-why]")
+      |> LazyHTML.text()
+      |> String.trim()
+    end
+
+    all = Catalog.tools()
+    [%{name: master_only} | _more] = all -- Catalog.seen_by(all, ctx.site_admin)
+    nobody = said.(ctx.site_admin_conn, "outside:docs:no_such_tool")
+    assert nobody == "It is not a tool you may use here."
+    assert said.(ctx.site_admin_conn, master_only) == nobody
+  end
+
+  defp tool(ctx, name), do: Tools.of(name, ctx.site.id)
+end

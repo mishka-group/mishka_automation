@@ -98,7 +98,7 @@ defmodule MishkaAutomation.KnowledgeNote do
     :replaces_id
   ]
   @editable [:title, :source, :summary, :tags, :language, :ends_at]
-  @engine [:engine_read, :mark_old, :purge, :reach]
+  @engine [:engine_read, :mark_old, :purge, :reach, :learn]
   @place [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
   @life [
     :make_old,
@@ -127,6 +127,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       reference :added_by, on_delete: :nilify
       reference :replaces, on_delete: :nilify
       reference :added_in_run, on_delete: :nilify
+      reference :from_card, on_delete: :nilify
     end
 
     custom_indexes do
@@ -167,9 +168,9 @@ defmodule MishkaAutomation.KnowledgeNote do
       transition :mark_old, from: :fresh, to: :old
       transition :make_old, from: [:fresh, :needs_approval], to: :old
       transition :master_make_old, from: [:fresh, :needs_approval], to: :old
-      transition :make_fresh, from: :old, to: :fresh
+      transition :make_fresh, from: :old, to: [:fresh, :needs_approval]
       transition :reach, from: [:fresh, :old, :needs_approval], to: [:fresh, :needs_approval]
-      transition :master_make_fresh, from: :old, to: :fresh
+      transition :master_make_fresh, from: :old, to: [:fresh, :needs_approval]
     end
   end
 
@@ -309,6 +310,16 @@ defmodule MishkaAutomation.KnowledgeNote do
       change KnowledgeNoteItem
     end
 
+    create :learn do
+      description "Keeps a reviewer's reason as a lesson of its workflow that waits for a person, and asks to share it with the project: a decision card's answer's own (`MishkaAutomation.Knowledge.Lesson`)."
+      accept [:memory_id, :workflow_id, :title, :source, :added_in_run_id, :from_card_id]
+      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      change set_attribute(:kind, :lesson)
+      change set_attribute(:scope, :workflow)
+      change {KnowledgeNoteSave, lesson: true}
+      change KnowledgeNoteItem
+    end
+
     update :edit do
       description "Keeps a new version of a note of the person's own site; the older ones stay readable, each one old. With no text it keeps the current text; with `opened_version` it refuses when the note moved on since then."
       primary? true
@@ -372,6 +383,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       require_atomic? false
       argument :why, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: false}
+      change filter(expr(is_nil(archived_at)))
       change set_attribute(:state, :archived)
       change {KnowledgeNoteLife, step: :archived}
       change KnowledgeNoteItem
@@ -384,6 +396,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       argument :why, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      change filter(expr(is_nil(archived_at)))
       change set_attribute(:state, :archived)
       change {KnowledgeNoteLife, step: :archived}
       change KnowledgeNoteItem
@@ -494,6 +507,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       accept []
       validate {TenantContext, require_master: false}
       validate attribute_equals(:state, :archived)
+      change filter(expr(state == :archived))
       change {KnowledgeNoteLife, step: :back}
       change KnowledgeNoteItem
     end
@@ -506,6 +520,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       validate {TenantContext, require_master: true}
       validate attribute_equals(:state, :archived)
       change TenantFromSite
+      change filter(expr(state == :archived))
       change {KnowledgeNoteLife, step: :back}
       change KnowledgeNoteItem
     end
@@ -567,6 +582,10 @@ defmodule MishkaAutomation.KnowledgeNote do
     publish_all :create, [:site_id, "changed"]
     publish_all :update, [:site_id, "changed"]
     publish_all :destroy, [:site_id, "changed"]
+  end
+
+  changes do
+    change MishkaAutomation.Resources.Changes.StillThere, on: [:update]
   end
 
   multitenancy do
@@ -714,7 +733,13 @@ defmodule MishkaAutomation.KnowledgeNote do
 
     belongs_to :added_in_run, MishkaAutomation.Run do
       public? true
-      description "The run whose step kept it, for a note a workflow kept."
+
+      description "The run whose step kept it, for a note a workflow kept; the run whose draft was judged, for a lesson."
+    end
+
+    belongs_to :from_card, MishkaAutomation.Wait do
+      attribute_public? false
+      description "The decision card whose answer a lesson was kept from."
     end
 
     has_many :share_requests, MishkaAutomation.KnowledgeShareRequest,
@@ -782,5 +807,9 @@ defmodule MishkaAutomation.KnowledgeNote do
       filter expr(outcome == :read and inserted_at >= ago(30, :day))
       description "The runs that read it in the last 30 days."
     end
+  end
+
+  identities do
+    identity :one_of_card, [:from_card_id], all_tenants?: true
   end
 end

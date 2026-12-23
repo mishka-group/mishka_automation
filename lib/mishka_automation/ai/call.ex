@@ -141,6 +141,11 @@ defmodule MishkaAutomation.AI.Call do
   so a step run again after a crash counts once; a try that broke but was billed adds `:try:n`,
   and an attempt the provider's own fallback took over adds `:declined`.
 
+  A call whose process is ended before it answered (its run was stopped, its step ran past its time)
+  keeps a row too (`MishkaAutomation.Spend.Cut`, `:cut:<part>` at the end of its key): the tokens the
+  provider had reported by then, priced as the least it cost (`:partial`), or a cost that is not
+  known (`:none`), so no page and no budget reads it as free.
+
   ## The budget's hold
 
   When the call ends, however it ended (an answer, a refusal, an error, a snooze, a timeout or a
@@ -179,7 +184,7 @@ defmodule MishkaAutomation.AI.Call do
   alias MishkaAutomation.AI.{Auth, Limits, Models, Provider, Said}
   alias MishkaAutomation.AI.Call.{Answer, Request, Wire}
   alias MishkaAutomation.{Events, ModelJob, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Spend.InFlight
+  alias MishkaAutomation.Spend.{Cut, InFlight}
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
   alias ReqLLM.StreamResponse.MetadataHandle
@@ -384,8 +389,9 @@ defmodule MishkaAutomation.AI.Call do
 
   @doc """
   Runs the plugins of `before_event/0` on a call of `kind`, before it is sent: the one path every
-  call to a model provider passes, Knowledge's embeds and reranks among them
-  (`MishkaAutomation.AI.OnProvider`). `chosen` holds the `provider`, the `model` and the `effort`;
+  call to a model provider passes, Knowledge's embeds, reranks and recordings among them
+  (`MishkaAutomation.AI.OnProvider`). `chosen` holds the `provider`, the `model` and the `effort`
+  (for a recording, `price_minute` too);
   `fallback` is the model the call may move to, or nil.
 
   Answers the request as the plugins left it with what they said, or why the call is not sent:
@@ -404,6 +410,7 @@ defmodule MishkaAutomation.AI.Call do
       provider: chosen.provider,
       model: chosen.model,
       effort: chosen.effort,
+      price_minute: chosen[:price_minute],
       fallback: fallback,
       server_fallback: server_fallback(kind, request, chosen),
       fallback_server_fallback: fallback && server_fallback(kind, request, on_fallback(fallback)),
@@ -614,16 +621,20 @@ defmodule MishkaAutomation.AI.Call do
   defp keyed(sent, [name | others]) do
     case Auth.secret(sent.request.site_id, name, sent.base[:base_url]) do
       {:ok, secret, connection} ->
-        {waited, result} = Auth.timed(secret, fn -> sent(sent, secret) end)
-
-        result
-        |> answered(Map.put(sent, :waited, waited), secret)
+        sent
+        |> cut()
+        |> Cut.watched(fn -> with_key(sent, secret) end)
         |> tap(&Auth.noted(connection, &1))
         |> next(sent, name, others)
 
       {:error, sentence} ->
         next({:key_refused, sentence}, sent, name, others)
     end
+  end
+
+  defp with_key(sent, secret) do
+    {waited, result} = Auth.timed(secret, fn -> sent(sent, secret) end)
+    answered(result, Map.put(sent, :waited, waited), secret)
   end
 
   defp next({:key_refused, sentence}, sent, name, others) do
@@ -685,6 +696,7 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   defp kept_chunk(chunk, on_chunk) do
+    with %{usage: %{} = used} <- chunk.metadata, do: Cut.heard(used)
     Process.put(@chunks, [chunk | Process.get(@chunks, [])])
     told(chunk, on_chunk)
   end
@@ -927,6 +939,22 @@ defmodule MishkaAutomation.AI.Call do
     end
   end
 
+  # Keeps the row of a call that was cut, from what the provider had reported of it. The process beside
+  # the call is handed no prompt.
+  defp cut(sent) do
+    sent = %{
+      sent
+      | request: %{sent.request | system: "", messages: [], context: [], tools: []},
+        on_chunk: nil
+    }
+
+    fn used ->
+      (used || %{})
+      |> read_usage()
+      |> recorded(Map.put(sent, :cut, true), false, Cut.new_suffix())
+    end
+  end
+
   # The attempts of the provider's own fallback (`MishkaAutomation.AI.Call.Wire`): the last one
   # wrote the answer, so the answer, its price and its usage row are that model's; the ones before
   # it refused, and keep one row together.
@@ -966,7 +994,14 @@ defmodule MishkaAutomation.AI.Call do
   defp taken_over(%{model: model} = chosen, served),
     do:
       Map.merge(chosen, %{
-        model: %{model | model_id: served, price_in: nil, price_out: nil},
+        model: %{
+          model
+          | model_id: served,
+            price_in: nil,
+            price_out: nil,
+            price_cache_read: nil,
+            price_cache_write: nil
+        },
         fell_back: :refusal,
         from: model.model_id
       })
@@ -1089,7 +1124,8 @@ defmodule MishkaAutomation.AI.Call do
       cache_write: usage.cache_write,
       reasoning: usage.reasoning,
       fell_back: chosen.fell_back != nil,
-      refused: refused?
+      refused: refused?,
+      cut: Map.get(sent, :cut, false) and not Models.free?(chosen.provider)
     }
     |> Map.merge(cost(usage, sent))
     |> Spend.record()
@@ -1128,7 +1164,17 @@ defmodule MishkaAutomation.AI.Call do
 
   # A model row with no price of its own is priced by `Spend.record/1` from `llm_db`; one on a
   # server the site runs costs nothing.
-  defp cost(_usage, %{chosen: %{model: %{price_in: nil, price_out: nil}, provider: provider}}) do
+  defp cost(_usage, %{
+         chosen: %{
+           model: %{
+             price_in: nil,
+             price_out: nil,
+             price_cache_read: nil,
+             price_cache_write: nil
+           },
+           provider: provider
+         }
+       }) do
     case Models.free?(provider) do
       true -> %{cost: 0, cost_from: :price_list}
       false -> %{}
@@ -1136,7 +1182,8 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   # A kind of token used with no price anywhere counts 0 and marks the row `:partial`, as
-  # `Spend.record/1` marks one it prices from `llm_db`.
+  # `Spend.record/1` marks one it prices from `llm_db`. A read from the cache costs no more than
+  # the token would, so it falls back to the row's price in; a write may cost more, so it does not.
   defp cost(usage, %{chosen: %{model: model}, spec: spec}) do
     %{cost: listed} = Spend.listing(spec)
 
@@ -1145,8 +1192,8 @@ defmodule MishkaAutomation.AI.Call do
         [
           {usage.tokens_in, model.price_in || listed[:input]},
           {usage.tokens_out, model.price_out || listed[:output]},
-          {usage.cache_read, listed[:cache_read]},
-          {usage.cache_write, listed[:cache_write]}
+          {usage.cache_read, model.price_cache_read || listed[:cache_read] || model.price_in},
+          {usage.cache_write, model.price_cache_write || listed[:cache_write]}
         ],
         {Decimal.new(0), :price_list},
         fn

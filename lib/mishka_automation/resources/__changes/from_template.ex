@@ -112,10 +112,13 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
       {:error, refused} ->
         {:error,
          Enum.map(refused, fn %{field: field, message: message} ->
-           [field: :answers, message: message, vars: [question: field]]
+           [field: :answers, message: asked(field, message), vars: [question: field]]
          end)}
     end
   end
+
+  defp asked(nil, message), do: message
+  defp asked(field, message), do: "#{field}: #{message}"
 
   defp leveled(draft, entry, name) do
     meta =

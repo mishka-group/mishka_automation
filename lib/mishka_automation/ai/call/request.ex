@@ -30,6 +30,8 @@ defmodule MishkaAutomation.AI.Call.Request do
       (`MishkaAutomation.Spend.key/6`) with them;
     * `conversation`: for a call with no run, the caller's own stable name of its conversation
       (a test, a conformance check): its session id is a hash of it and the site;
+    * `seconds`: for a recording that is written out (`MishkaAutomation.AI.OnProvider`), the most
+      it may hold;
     * `actor_id` and `started_by_kind`: who the call counts against, and how its run started
       (`:person` unless the run started by itself); `attended?` false picks the keys for runs
       nobody watches (`MishkaAutomation.AI.Models.for_job/3`).
@@ -79,6 +81,7 @@ defmodule MishkaAutomation.AI.Call.Request do
     field :visit, integer(), default: 1, derives: "validate(integer, min_len=1)"
     field :attempt, integer(), default: 1, derives: "validate(integer, min_len=1)"
     field :turn, integer(), default: 0, derives: "validate(integer, min_len=0)"
+    field :seconds, integer(), derives: "validate(optional=[integer, min_len=1])"
 
     field :conversation, String.t(),
       derives: "validate(optional=[string, not_empty, max_len=200])"

@@ -85,6 +85,34 @@ defmodule MishkaAutomation.MemoryTest do
     assert %{started: 1, ok: 1, failed: 0} = Stats.counts(workflow_id)
   end
 
+  test "a caller that waits is answered by the first Answer step while the run goes on", ctx do
+    steps = [
+      %{
+        "id" => "told",
+        "type" => "flow.answer",
+        "settings" => %{"values" => %{"order" => "{{input.id}}", "key" => "{{input.api_key}}"}}
+      },
+      %{"id" => "t", "type" => "test.memory_tries"},
+      %{"id" => "again", "type" => "flow.answer", "settings" => %{"values" => %{"order" => 0}}}
+    ]
+
+    edges = [
+      %{"from" => "told", "to" => "t", "on" => "ok"},
+      %{"from" => "t", "to" => "again", "on" => "ok"}
+    ]
+
+    plan = plan!(steps, edges, site_id: ctx.one)
+    input = %{"id" => 7, "api_key" => "sk-run", "pid" => self()}
+    ref = watch_telemetry([@run ++ [:stop]])
+
+    assert Memory.call(plan, input) ==
+             {:answered, %{answer: %{"order" => 7, "key" => "[hidden]"}}}
+
+    assert_receive {:tried, "t", 1, _key}
+    assert_receive {[_, _, :run, :stop], ^ref, _, %{outcome: :ok, steps: 3}}
+    refute_received {_ref, _outcome, _answer}
+  end
+
   test "a site at its own limit is refused while another site still runs", ctx do
     {:ok, _two} = Settings.put("automation.memory.at_once", 2, site_id: ctx.one)
     gate_heard()

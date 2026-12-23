@@ -10,9 +10,10 @@ defmodule MishkaAutomation.Decisions.Card do
   (`MishkaAutomation.Resources.Changes.PutCard`) unless the step type said it itself:
 
     * `subject`, `body`, `chips` and `look`: what it wants to do, from the step type, else the
-      prompt;
+      prompt; the whole behind the card's button (`look`) is a `text`, `code`, or `rows`, a list of
+      names and values;
     * `proof`: the evidence the card shows beside it, each a check's `text`, its `value` and its
-      `tone` (`ok`, `warn` or `bad`);
+      `tone` (`ok`, `warn` or `bad`; none for a fact nobody judged);
     * `next`: what happens after an approval, each step (its `id`, its group and name) with the word of its
       effect, up to the next step that asks a person; a step that only a refusal, a request for
       changes or a failure of the card's step leads to is not one;
@@ -36,7 +37,9 @@ defmodule MishkaAutomation.Decisions.Card do
       of the group's join rule when the card is inside one. A card the level gate opened is
       refused when it ends, as when rejected;
     * `level_gate`: true on a card the level gate opened before a step (`MishkaAutomation.Engine.Walk`):
-      it covers that step only, so `next` is the step itself and its kind is read from it;
+      it covers that step only, so `next` is the step itself and its kind is read from it. With
+      `handed` it is the step's own card too (#310): a no takes the step's `rejected` pipe, when it
+      has one, else the run stops;
     * `review`: on a look's card (`purpose: :review`, a step's Guard "When a person looks at this
       step"), `before`, `result` or `error`. A refusal of `before` or `result` stops the run (or
       only its branch, and the group decides); one of `error` lets the failure go on (`on_reject`
@@ -47,12 +50,16 @@ defmodule MishkaAutomation.Decisions.Card do
       `rounds_text/1` says it where the button was;
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
-      workflow still reads where it comes from;
+      workflow still reads where it comes from. The steps are the ones a person made on the run's
+      line (`MishkaAutomation.Workflow.Draft.own_steps/2`), as the run counts them;
+    * `handed`: the mark of the values the step showed on the card, which it gets back with the
+      answer (`MishkaAutomation.Resources.Changes.EmitWaitEnded`), so it runs only what was shown;
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
       steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
       shows it to them alone and only they answer it.
 
-  An Approval or Question step says its card's `title`, `subject`, `body` and `look` itself, in
+  An Approval or Question step says its card's `title`, `subject`, `body`, `look`, `proof` and
+  `risk` itself, in
   its Setup, filled from the run (`MishkaAutomation.StepType.Human.decision/4`). The chips, the
   evidence (`proof`), the risk and the "Look at it" are read once, here, from the output of the
   nearest step before the card that wrote a `"card"` (an AI step does, `MishkaAutomation.AI.Step`),
@@ -79,6 +86,9 @@ defmodule MishkaAutomation.Decisions.Card do
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.Workflow.Draft
+
+  @no_run ~w(cap share level alert extension)
 
   @max_next 12
   @opens ["fan_out", "for_each"]
@@ -105,7 +115,17 @@ defmodule MishkaAutomation.Decisions.Card do
       field :title, String.t(), derives: "validate(optional=[string, max_len=160])"
       field :text, String.t(), derives: "validate(optional=[string, max_len=20000])"
       field :code, String.t(), derives: "validate(optional=[string, max_len=20000])"
+
+      sub_field :rows, list(struct()), structs: true do
+        field :name, String.t(), enforce: true, derives: "validate(string, max_len=60)"
+        field :value, String.t(), default: "", derives: "validate(string, max_len=20000)"
+      end
     end
+
+    field :handed, String.t(),
+      derives: "validate(optional=[string, max_len=64])",
+      doc:
+        "A mark of the values the card showed, given back to the step with the answer (`MishkaAutomation.Tools.Handed.seal/1`)."
 
     sub_field :next, list(struct()), structs: true do
       field :id, String.t(), derives: "validate(optional=[string, max_len=40])"
@@ -129,7 +149,7 @@ defmodule MishkaAutomation.Decisions.Card do
     sub_field :proof, list(struct()), structs: true do
       field :text, String.t(), enforce: true, derives: "validate(string, max_len=120)"
       field :value, String.t(), derives: "validate(optional=[string, max_len=80])"
-      field :tone, String.t(), derives: "validate(enum=String[ok::warn::bad])"
+      field :tone, String.t(), derives: "validate(optional=[enum=String[ok::warn::bad]])"
     end
 
     sub_field :back_to, list(struct()), structs: true do
@@ -204,7 +224,9 @@ defmodule MishkaAutomation.Decisions.Card do
       |> Map.put("then", then_words(finish, after_steps))
       |> Map.put("subject", given["prompt"])
       |> Map.put("why", why(gate?, class, run.level_at_start || 2))
-      |> Map.merge(ends(definition, step, step_id, {gate?, given["review"]}))
+      |> Map.merge(
+        ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
+      )
       |> Map.merge(input)
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
       |> Map.merge(%{
@@ -291,6 +313,7 @@ defmodule MishkaAutomation.Decisions.Card do
     done = Map.keys(get_in(run.data || %{}, ["steps"]) || %{})
     project = run.workflow.project
     may_send_back? = match?({:ok, _round}, Walk.sent_back(run, run.data || %{}))
+    own = Draft.own_steps(definition, run.start_key)
 
     %{
       "next" => Enum.map(after_steps, &next_item(&1, run.site_id)),
@@ -298,8 +321,8 @@ defmodule MishkaAutomation.Decisions.Card do
       "may_send_back" => may_send_back?,
       "rounds_used" => if(may_send_back?, do: nil, else: get_in(run.data || %{}, ["sent_back"])),
       "step_name" => step && step.name,
-      "step_number" => step_number(definition, step_id),
-      "steps_total" => length(definition.steps),
+      "step_number" => step_number(own, step_id),
+      "steps_total" => length(own),
       "workflow_id" => run.workflow_id,
       "workflow_name" => run.workflow.name,
       "project_name" => project && project.name,
@@ -322,9 +345,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp info(%{type: type} = step, site_id) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} ->
-        values = MishkaAutomation.Plugins.values(module)
-        known = %{values | effect: StepType.effect(module, step, site_id)}
-        module.info() |> Map.from_struct() |> Map.merge(Gate.facts(step, known))
+        module.info() |> Map.from_struct() |> Map.merge(Gate.of(step, site_id))
 
       :error ->
         nil
@@ -427,8 +448,8 @@ defmodule MishkaAutomation.Decisions.Card do
     ancestors(edges, queue ++ sources, Enum.into(sources, seen), found ++ sources)
   end
 
-  defp step_number(definition, step_id) do
-    case Enum.find_index(definition.steps, &(&1.id == step_id)) do
+  defp step_number(own, step_id) do
+    case Enum.find_index(own, &(&1 == step_id)) do
       nil -> nil
       index -> index + 1
     end
@@ -457,10 +478,11 @@ defmodule MishkaAutomation.Decisions.Card do
   # What a rejection and an expiry lead to, read with one walk to the step's join.
   # A look's card (`review`) never takes the step's own pipes for an answer: a refusal stops the
   # run, or lets the failure go on; an ended look is refused.
-  defp ends(definition, step, step_id, {gate?, review}) do
+  # A card before a step that says what the step will do is the step's own: a no is its answer.
+  defp ends(definition, step, step_id, {gate?, review, own?}) do
     by_id = Map.new(definition.steps, &{&1.id, &1})
     rule = definition.edges |> join_of(by_id, [step_id], MapSet.new([step_id])) |> rule_of()
-    gate? = gate? or review != nil
+    gate? = (gate? or review != nil) and not own?
 
     rejection =
       case review do
@@ -474,7 +496,8 @@ defmodule MishkaAutomation.Decisions.Card do
           rejection(definition.edges, by_id, step_id, gate?, rule)
       end
 
-    expiry = expiry(gate?, timeout_outcome(step), {definition.edges, by_id, step_id}, rule)
+    ended = if(own?, do: "rejected", else: timeout_outcome(step))
+    expiry = expiry(gate?, ended, {definition.edges, by_id, step_id}, rule)
 
     rejection
     |> Map.merge(expiry || expired_as(rejection))
@@ -614,8 +637,11 @@ defmodule MishkaAutomation.Decisions.Card do
 
   def reject_text(decision) do
     case on_reject(decision) do
-      {"cap", _to, _rule} ->
-        gettext("The cap stays as it is, with your reason.")
+      {class, nil, nil} when class in @no_run ->
+        no_run_reject(class)
+
+      {"call", _to, _rule} ->
+        gettext("The call does not run, and the agent is told no. Your reason is kept.")
 
       {"told", _to, _rule} ->
         gettext("The agent is told no, with your reason, and goes on without this tool.")
@@ -649,9 +675,30 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
-  @doc "Whether a refusal of the card `decision` may be kept as a lesson: never a cap's, which no step runs by."
-  @spec lesson?(map() | nil) :: boolean()
-  def lesson?(decision), do: not match?({"cap", _to, _rule}, on_reject(decision))
+  defp no_run_reject("cap"),
+    do: gettext("The cap stays as it is, with your reason.")
+
+  defp no_run_reject("share"),
+    do: gettext("The note stays where it is, with your reason.")
+
+  defp no_run_reject("level"),
+    do: gettext("The workflow stays at its level, and your reason is in the ledger.")
+
+  defp no_run_reject("alert"),
+    do: gettext("The alert's card is closed, with your reason. Nothing else follows.")
+
+  defp no_run_reject("extension"),
+    do: gettext("The extension that asked is told no, with your reason.")
+
+  @doc """
+  Whether the reason given on the card `wait` may be kept as a lesson: only a run's own card, whose
+  workflow would read it. Never a cap's, which no step runs by, nor a sandbox try's, which judges
+  no real draft, nor a card of no run (an MCP hub call, a share request, a level, an alert).
+  """
+  @spec lesson?(map()) :: boolean()
+  def lesson?(%{run_id: nil}), do: false
+  def lesson?(%{decision: %{"sandbox_for" => id}}) when is_binary(id), do: false
+  def lesson?(%{decision: decision}), do: not match?({"cap", _to, _rule}, on_reject(decision))
 
   @doc "The Reject button of the card `decision`: it names stopping the run only when it does."
   @spec reject_label(map() | nil) :: String.t()
@@ -666,8 +713,11 @@ defmodule MishkaAutomation.Decisions.Card do
   @spec rejected_text(map() | nil) :: String.t()
   def rejected_text(decision) do
     case on_reject(decision) do
-      {"cap", _to, _rule} ->
-        gettext("The cap stays as it is.")
+      {class, nil, nil} when class in @no_run ->
+        no_run_rejected(class)
+
+      {"call", _to, _rule} ->
+        gettext("The call did not run, and the agent is told no.")
 
       {"told", _to, _rule} ->
         gettext("The agent was told no, with the reason, and went on without this tool.")
@@ -701,13 +751,28 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
+  defp no_run_rejected("cap"),
+    do: gettext("The cap stays as it is.")
+
+  defp no_run_rejected("share"),
+    do: gettext("The note stays where it is.")
+
+  defp no_run_rejected("level"),
+    do: gettext("The workflow stayed at its level, and the reason is in the ledger.")
+
+  defp no_run_rejected("alert"),
+    do: gettext("The alert's card is closed. Nothing else followed.")
+
+  defp no_run_rejected("extension"),
+    do: gettext("The extension that asked was told no, with the reason.")
+
   @doc """
   The toast after a person answered `card` (a `MishkaAutomation.Wait`, or `nil` when it is gone)
   with `kind` (`:approved` or `:rejected`). A level card (`purpose: :level`) says what came of
   the workflow: raised to the level it asked for, or kept at its own with the reason in the
   ledger. A share card (`purpose: :share`) says where its note reaches now: the place it asked,
-  or where it was for a Keep narrow. Any other card says what came of its run: it goes on, stops,
-  takes its path for a rejection, or the group counts it.
+  or where it was for a Keep narrow. An alert's card is closed. Any other card says what came of
+  its run: it goes on, stops, takes its path for a rejection, or the group counts it.
   """
   @spec answered_text(map() | nil, :approved | :rejected) :: String.t()
   def answered_text(%{purpose: :share, decision: decision}, :approved),
@@ -732,6 +797,19 @@ defmodule MishkaAutomation.Decisions.Card do
   def answered_text(nil, kind), do: answered(on_reject(nil), kind)
 
   defp answered({"group", _to, _rule}, :approved), do: gettext("Approved. The group counts it.")
+
+  defp answered({"call", _to, _rule}, :approved),
+    do: gettext("Approved. The agent may make the call it asked for.")
+
+  defp answered({"alert", _to, _rule}, _kind),
+    do: gettext("The alert's card is closed. Nothing else follows.")
+
+  defp answered({"extension", _to, _rule}, :approved),
+    do: gettext("Approved. The extension that asked was told.")
+
+  defp answered({"extension", _to, _rule}, :rejected),
+    do: gettext("Rejected. The extension that asked was told no.")
+
   defp answered(_on_reject, :approved), do: gettext("Approved. The run goes on.")
 
   defp answered({"fail", to, _rule}, :rejected) when is_binary(to),
@@ -749,6 +827,9 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp answered({"cap", _to, _rule}, :rejected),
     do: gettext("Rejected. The cap stays as it is.")
+
+  defp answered({"call", _to, _rule}, :rejected),
+    do: gettext("Rejected. The call does not run, and the agent is told no.")
 
   defp answered({"told", _to, _rule}, :rejected),
     do: gettext("Rejected. The agent is told no and goes on without this tool.")
@@ -776,20 +857,20 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @doc """
   What followed an answer of `kind` (`:approved` or `:rejected`) on the card `decision`, as the
-  answered card's then line says it, without its last period; `lesson?` when the reason of a
-  rejection was kept as a lesson.
+  answered card's then line says it, without its last period; `said` is what a plugin did with the
+  reason of a rejection ("Kept as a lesson. It waits in Knowledge"), else it was kept.
   """
-  @spec then_text(map() | nil, :approved | :rejected, boolean()) :: String.t()
-  def then_text(decision, kind, lesson? \\ false) do
+  @spec then_text(map() | nil, :approved | :rejected, String.t() | nil) :: String.t()
+  def then_text(decision, kind, said \\ nil) do
     {on_reject, _to, _rule} = on_reject(decision)
-    then_line(on_reject, kind, lesson?)
+    then_line(on_reject, kind, said)
   end
 
-  defp then_line("group", :approved, _lesson?), do: gettext("Counted by the group")
-  defp then_line(_on_reject, :approved, _lesson?), do: gettext("The run went on")
+  defp then_line("group", :approved, _said), do: gettext("Counted by the group")
+  defp then_line(_on_reject, :approved, _said), do: gettext("The run went on")
 
-  defp then_line(on_reject, :rejected, lesson?),
-    do: rejected_then(on_reject) <> " " <> kept(lesson?)
+  defp then_line(on_reject, :rejected, said),
+    do: rejected_then(on_reject) <> " " <> (said || gettext("The reason was kept"))
 
   defp rejected_then("group"), do: gettext("Counted by the group.")
   defp rejected_then("fail"), do: gettext("The failure went on.")
@@ -797,8 +878,52 @@ defmodule MishkaAutomation.Decisions.Card do
   defp rejected_then("told"), do: gettext("The agent was told no.")
   defp rejected_then(_stop), do: gettext("Stopped.")
 
-  defp kept(true), do: gettext("The reason became a lesson to review")
-  defp kept(false), do: gettext("The reason was kept")
+  @doc """
+  Who took the MCP hub `card` back and why, without the last period: the agent by its name and its
+  own words (`MishkaAutomation.Hub.AskedCard.take_back/3`).
+  """
+  @spec taken_back_text(map()) :: String.t()
+  def taken_back_text(%{decision: decision}) do
+    back = (decision || %{})["taken_back"] || %{}
+
+    plain("default", gettext_noop("{$agent} took this question back: \"{$why}\""),
+      agent: agent_name(back["by"]),
+      why: String.trim_trailing(back["why"] || "", ".")
+    )
+  end
+
+  @doc """
+  Why the MCP hub `card` can't happen any more, without the last period: the outside server of its
+  tool was removed (`MishkaAutomation.Hub.AskedCard.server_removed/1`).
+  """
+  @spec gone_text(map()) :: String.t()
+  def gone_text(%{decision: decision}) do
+    plain(
+      "default",
+      gettext_noop("The call can't happen any more: its server \"{$server}\" was removed"),
+      server: get_in(decision || %{}, ["gone", "server"]) || "—"
+    )
+  end
+
+  @doc "The lines the agent that asked added under its request, oldest first, each with its writer and time."
+  @spec added_lines(map() | nil) :: [%{text: String.t(), by: String.t(), at: DateTime.t() | nil}]
+  def added_lines(%{"lines" => lines}) when is_list(lines),
+    do: for(%{"text" => text} = line <- lines, do: added_line(text, line))
+
+  def added_lines(_decision), do: []
+
+  defp added_line(text, line) do
+    at =
+      case DateTime.from_iso8601(line["at"] || "") do
+        {:ok, at, _offset} -> at
+        _bad -> nil
+      end
+
+    %{text: text, by: agent_name(line["by"]), at: at}
+  end
+
+  defp agent_name(name) when is_binary(name) and name != "", do: name
+  defp agent_name(_none), do: gettext("The agent")
 
   @doc """
   What followed the card `decision` when nobody answered it in time, as its then line says it,
@@ -812,6 +937,9 @@ defmodule MishkaAutomation.Decisions.Card do
         " " <> String.trim_trailing(rejected_text(decision), ".")
 
   def expired_text(decision), do: decision |> on_expire() |> expired_line()
+
+  defp expired_line({"call", _to, _rule}),
+    do: gettext("The call did not run, and the agent is told no")
 
   defp expired_line({"path", to, _rule}),
     do:
@@ -865,7 +993,7 @@ defmodule MishkaAutomation.Decisions.Card do
   @doc """
   What follows when nobody answers the card `decision` in time: `{kind, step, rule}` with `kind`
   one of `stop`, `path`, `group`, `approve`, `fail` and `told` (an agent's tool card: the agent is
-  told no and goes on), the name of the step its path leads to,
+  told no and goes on) and `call` (an MCP hub call's card), the name of the step its path leads to,
   and the label of its group's join rule when it is inside one. A card that does not say is
   `stop`.
   """
@@ -874,6 +1002,7 @@ defmodule MishkaAutomation.Decisions.Card do
       when kind in ["stop", "path", "group", "approve", "fail", "told"],
       do: {kind, d["expire_to"], d["expire_rule"] && rule_label(d["expire_rule"])}
 
+  def on_expire(%{"card_class" => "hub"}), do: {"call", nil, nil}
   def on_expire(_decision), do: {"stop", nil, nil}
 
   @doc """
@@ -881,7 +1010,10 @@ defmodule MishkaAutomation.Decisions.Card do
   with the name of the step its path for a rejection leads to, `{"group", nil, rule}` with the
   label of its group's join rule, or, on a look's card when its step failed, `{"fail", step, nil}`
   with the step its error path leads to (nil when the run fails), or `{"told", nil, nil}` on an
-  agent's tool card, whose agent is told no and goes on; `cap` on a cap's card, whose cap stays. A card that does not say is `stop`.
+  agent's tool card, whose agent is told no and goes on; `cap` on a cap's card, whose cap stays;
+  `call` on the card of an MCP hub call, which has no run: the call does not run; and `share`,
+  `level`, `alert` or `extension` on those cards, which have no run either. A card that does not
+  say is `stop`.
   """
   @spec on_reject(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
   def on_reject(%{"on_reject" => "path", "reject_to" => to}), do: {"path", to, nil}
@@ -889,6 +1021,11 @@ defmodule MishkaAutomation.Decisions.Card do
   def on_reject(%{"on_reject" => "fail"} = d), do: {"fail", d["reject_to"], nil}
   def on_reject(%{"on_reject" => "told"}), do: {"told", nil, nil}
   def on_reject(%{"on_reject" => "cap"}), do: {"cap", nil, nil}
+  def on_reject(%{"card_class" => "hub"}), do: {"call", nil, nil}
+
+  def on_reject(%{"card_class" => class}) when class in ["share", "level", "alert", "extension"],
+    do: {class, nil, nil}
+
   def on_reject(_decision), do: {"stop", nil, nil}
 
   @doc """

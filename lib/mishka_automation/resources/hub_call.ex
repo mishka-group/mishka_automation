@@ -14,7 +14,9 @@ defmodule MishkaAutomation.HubCall do
       as `rule:site` or `rule:plugin`), `check` (a `"hub:checks"` plugin), or `waiting` for the
       same call again while its card waits),
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
-      `rejected`, `expired`, `invalid` (it sent input the tool does not take), and of a keyed call
+      `rejected`, `expired`, `taken_back` (the agent took its question back), `server_removed`
+      (its outside server was removed while its card waited), `not_waiting` (it
+      wrote on a question that waits no more), `invalid` (it sent input the tool does not take), and of a keyed call
       (#273) `uncertain` (it was started before and may have run) or `key_reused`; and, for a known
       key or sign-in the door refused before any tool, `revoked`, `ended`, `not_allowed`, once a
       minute a client: `Hub.Call.refused_at_door/3`), `:failed` (the action answered an error:

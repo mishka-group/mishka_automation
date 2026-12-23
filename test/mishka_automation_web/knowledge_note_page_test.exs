@@ -104,6 +104,17 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     end
   end
 
+  test "an archived note keeps the runs that read it this month", ctx do
+    note = note!(ctx, title: "Winter prices", text: "Ten off every plan in winter.")
+    index!(ctx.site)
+    {_result, _run} = read_in_run(ctx, "winter prices")
+    :ok = Ash.destroy!(note, action: :archive, tenant: ctx.site.id, authorize?: false)
+
+    {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note)
+    assert has_element?(view, "[data-testid=knowledge-note-number-read_in]", "1 run")
+    assert has_element?(view, "[data-testid=record-tabs-runs-count]", "1")
+  end
+
   test "What was kept shows the summary, else the note's own text", ctx do
     plain =
       note!(ctx, title: "Support hours", text: "Support answers from nine to six.", summary: nil)
@@ -405,6 +416,28 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     view |> element("[data-testid=knowledge-note-head-back]") |> render_click()
     assert reload(note).state == :fresh
     assert toast?(view, "The note is back.")
+  end
+
+  test "Archive on a note another tab archived while it asked says so and keeps why", ctx do
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      note = note!(ctx, title: "Old rule", text: "Comments wait a day.")
+      {:ok, view, _html} = open_knowledge(conn, :note, note)
+      view |> element("[data-testid=knowledge-note-head-archive]") |> render_click()
+
+      note
+      |> Ash.Changeset.for_destroy(:archive, %{why: "First"},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.destroy!()
+
+      render_submit(view, "question_confirm", %{"reason" => "Again"})
+
+      assert toast?(view, "It was changed somewhere else before this. Nothing was done.")
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+      assert List.last(reload(note).history)["why"] == "First"
+      assert heads(view) == ["back"]
+    end
   end
 
   test "Move keeps a note where it is, or moves it to a narrower memory", ctx do

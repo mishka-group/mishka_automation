@@ -5,11 +5,11 @@
 defmodule MishkaAutomation.Resources.Validations.BudgetScope do
   @moduledoc """
   Holds a new `MishkaAutomation.Budget` to what it is for: the site's budget names nothing, every
-  other names its project, workflow, team or person (`scope_id`), and a project, a workflow or a
-  person must be one of the budget's own site. One of another site and one that does not exist
-  are refused with the same words, so the answer does not tell which ids exist elsewhere. One
-  read for a project, a workflow or a person; none for the site or a team (teams of bots have no
-  rows yet).
+  other names its project, workflow or person (`scope_id`), which must be one of the budget's own
+  site. One of another site and one that does not exist are refused with the same words, so the
+  answer does not tell which ids exist elsewhere. A team's budget is refused until teams of bots
+  have rows a site could be read from (#58). One read for a project, a workflow or a person; none
+  for the site or a team.
   """
 
   use Ash.Resource.Validation
@@ -34,11 +34,11 @@ defmodule MishkaAutomation.Resources.Validations.BudgetScope do
   defp check(:site, _id, _site_id),
     do: {:error, field: :scope_id, message: gettext("The site's budget is for no one thing.")}
 
+  defp check(:team, _id, _site_id),
+    do: {:error, field: :scope, message: gettext("Automation has no teams of bots yet.")}
+
   defp check(_scope, nil, _site_id),
     do: {:error, field: :scope_id, message: gettext("Pick what this budget is for.")}
-
-  # TODO: hold a team's budget to its site once teams of bots have rows (#58).
-  defp check(:team, _id, _site_id), do: :ok
 
   defp check(scope, id, site_id) when is_binary(site_id) do
     case found?(scope, id, site_id) do

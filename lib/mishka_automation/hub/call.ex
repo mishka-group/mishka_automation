@@ -270,6 +270,9 @@ defmodule MishkaAutomation.Hub.Call do
           | {:blocked, String.t()}
           | :rejected
           | :expired
+          | :taken_back
+          | :server_removed
+          | {:not_waiting, String.t()}
           | :call_not_found
           | {:check, String.t()}
           | {:invalid, String.t(), Error.t()}
@@ -296,6 +299,8 @@ defmodule MishkaAutomation.Hub.Call do
   0016), so step 5 does not ask again; every other step still runs. `key: "…"`, the caller's own
   name for this very call, so a call sent again under it runs once (see "A key" in the moduledoc).
   `tool_step: true` and `asked_first: true` are kept on its row (`MishkaAutomation.HubCall`).
+  `tried_on: :hub` or `:tool`, the page whose Try it sent it: the card of a call that asks first
+  keeps it, so the card leads back to where its answer shows.
   """
   @spec run(Caller.t(), String.t(), map(), keyword()) :: answer()
   def run(%Caller{} = caller, name, args, opts \\ []) when is_binary(name) and is_map(args) do
@@ -398,18 +403,37 @@ defmodule MishkaAutomation.Hub.Call do
   @doc """
   How the asked call `call_id` of `caller` stands: `{:asked, …}` while its card waits; once it is
   approved, the call runs now (once, whoever asks) and this is its answer; `{:refused, :rejected}`
-  or `{:refused, :expired}` when the person said no or the card ended;
+  or `{:refused, :expired}` when the person said no or the card ended, `{:refused, :taken_back}`
+  when the agent took its question back and `{:refused, :server_removed}` when the outside server
+  of its tool was removed (`MishkaAutomation.Hub.AskedCard`);
   `{:refused, :call_not_found}` for a call of another client or none. A call that already ran
   answers `{:done, outcome}`.
   """
   @spec status(Caller.t(), String.t()) :: answer() | {:done, atom()}
   def status(%Caller{} = caller, call_id) when is_binary(call_id) do
-    with {:ok, %HubCall{} = call} <- own_call(caller, call_id),
+    with {:ok, %HubCall{} = call} <- own(caller, call_id),
          {:ok, card} <-
            Ash.get(MishkaAutomation.Wait, call.card_id, authorize?: false, tenant: caller.site_id) do
       settled(caller, call, card)
     else
       _none -> {:refused, :call_not_found}
+    end
+  end
+
+  @doc """
+  How the asked call of `caller` whose card is `card_id` stands, as `status/2`: what the page a
+  person tried a tool on asks when the card changes, or when the card leads back to it.
+  """
+  @spec card_status(Caller.t(), String.t()) :: answer() | {:done, atom()}
+  def card_status(%Caller{} = caller, card_id) when is_binary(card_id) do
+    HubCall
+    |> Ash.Query.filter(card_id == ^card_id)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(authorize?: false, tenant: caller.site_id)
+    |> case do
+      nil -> {:refused, :call_not_found}
+      %{id: id} -> status(caller, id)
     end
   end
 
@@ -424,7 +448,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
       case {ask?, asked?} do
-        {true, false} -> ask(caller, tool, args, verdict)
+        {true, false} -> ask(caller, tool, args, verdict, opts)
         _alone_or_asked -> ran(caller, tool, args, site_id, started, opts)
       end
     else
@@ -734,12 +758,12 @@ defmodule MishkaAutomation.Hub.Call do
         []
       )
 
-  defp ask(caller, tool, args, verdict) do
+  defp ask(caller, tool, args, verdict, opts) do
     if verdict.cap == :ask, do: capped(caller, tool.name, verdict)
 
     case waiting(caller, tool.name, args) do
       %HubCall{} = call -> asked_again(caller, tool, args, call)
-      nil -> asked_anew(caller, tool, args, verdict)
+      nil -> asked_anew(caller, tool, args, verdict, opts)
     end
   end
 
@@ -781,10 +805,10 @@ defmodule MishkaAutomation.Hub.Call do
     {:asked, %{call: call.id, card: call.card_id, status: "waiting"}}
   end
 
-  defp asked_anew(caller, tool, args, verdict) do
+  defp asked_anew(caller, tool, args, verdict, opts) do
     asking = asking(caller, tool, verdict)
 
-    with {:ok, card} <- card(caller, tool, args, asking),
+    with {:ok, card} <- card(caller, tool, args, asking, opts[:tried_on]),
          {:ok, call} <-
            log(caller, tool.name, :asked, %{
              args: args,
@@ -831,14 +855,15 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp asking(_caller, _tool, %{source: source}), do: "rule:#{source}"
 
-  # The card's "Why it asks", from the same source as the row's reason.
-  defp why(asking),
-    do:
-      plain(
-        "default",
-        gettext_noop("{$why} Approved, it runs once, when the agent looks again."),
-        why: plain("default", why_line(asking), [])
-      )
+  # The card's "Why it asks", from the same source as the row's reason, and what a yes does.
+  defp why(asking, tried_on),
+    do: plain("default", then_line(tried_on), why: plain("default", why_line(asking), []))
+
+  defp then_line(nil),
+    do: gettext_noop("{$why} Approved, it runs once, when the agent looks again.")
+
+  defp then_line(_page),
+    do: gettext_noop("{$why} Approved, it runs once, and its answer shows where it was tried.")
 
   defp why_line("library"),
     do:
@@ -855,7 +880,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp why_line("check"), do: gettext_noop("A check of the hub asks first for this call.")
   defp why_line(_rule), do: gettext_noop("The extension of this tool asks first for it.")
 
-  defp card(caller, tool, args, asking) do
+  defp card(caller, tool, args, asking, tried_on) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
@@ -885,7 +910,8 @@ defmodule MishkaAutomation.Hub.Call do
         "next" => [],
         "back_to" => [],
         "may_send_back" => false,
-        "why" => why(asking),
+        "why" => why(asking, tried_on),
+        "tried_on" => tried_on && Atom.to_string(tried_on),
         "card_class" => "hub",
         "acts_as" => caller.user.id,
         "answered_by" => people,
@@ -1651,7 +1677,12 @@ defmodule MishkaAutomation.Hub.Call do
   defp sentence(text) when is_binary(text) and text != "", do: String.slice(text, 0, 500)
   defp sentence(_error), do: gettext("The tool could not run.")
 
-  defp own_call(caller, call_id) do
+  @doc """
+  The asked call `call_id` when it is `caller`'s own: made on this site by the same key or sign-in
+  of the same person, with a card. `:error` for any other, one of another agent too.
+  """
+  @spec own(Caller.t(), String.t()) :: {:ok, HubCall.t()} | :error
+  def own(%Caller{} = caller, call_id) do
     case Ash.get(HubCall, call_id, authorize?: false, tenant: caller.site_id) do
       {:ok, %HubCall{outcome: _outcome, card_id: card_id} = call} when not is_nil(card_id) ->
         mine(call, caller)
@@ -1667,6 +1698,9 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp mine(_call, _caller), do: :error
 
+  # Ended when its server went (`AskedCard.server_removed/1`): the agent reads why each time.
+  defp settled(_caller, _call, %{state: :cancelled}), do: {:refused, :server_removed}
+
   defp settled(_caller, %HubCall{ran_at: %DateTime{}, outcome: outcome}, _card),
     do: {:done, outcome}
 
@@ -1680,6 +1714,7 @@ defmodule MishkaAutomation.Hub.Call do
     do: approved(caller, call)
 
   defp settled(_caller, call, %{state: :answered}), do: ended(call, :rejected)
+  defp settled(_caller, call, %{state: :taken_back}), do: ended(call, :taken_back)
   defp settled(_caller, call, _card), do: ended(call, :expired)
 
   defp approved(caller, call) do
@@ -1719,7 +1754,10 @@ defmodule MishkaAutomation.Hub.Call do
       |> Ash.Changeset.for_update(:claim, %{}, authorize?: false, tenant: call.site_id)
       |> Ash.update()
 
-  defp ended(call, reason) do
+  @doc "Writes that the asked `call` never runs, and why: its row ends, its kept arguments go."
+  @spec ended(HubCall.t(), :rejected | :expired | :taken_back | :server_removed) ::
+          {:refused, refusal()}
+  def ended(call, reason) when reason in [:rejected, :expired, :taken_back, :server_removed] do
     settle(call, :refused, Atom.to_string(reason), %{}, nil)
     {:refused, reason}
   end

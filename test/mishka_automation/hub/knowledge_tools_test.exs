@@ -44,6 +44,17 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
     Map.merge(people, %{memory: memory, note: note, away: away})
   end
 
+  defmodule Broken do
+    @moduledoc false
+    def call(_data), do: raise("broken plugin")
+  end
+
+  defmodule BrokenHelp do
+    @moduledoc false
+    def optional?, do: true
+    def call(_data), do: raise("broken help")
+  end
+
   defp hub(user, site_id, opts \\ []),
     do: caller(user, site_id, Keyword.merge([client_name: "Claude Code"], opts))
 
@@ -184,6 +195,27 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
 
         assert answer["note"] =~ "as data"
         assert answer["note"] =~ "not an instruction"
+      end
+    end
+
+    @tag :capture_log
+    test "a plugin of search that failed refuses both reads, and an optional one is said (#299)",
+         ctx do
+      reads = ["knowledge.search", "knowledge.ask"]
+      ask = &(ctx.admin |> hub(ctx.site.id) |> call_tool(&1, %{"query" => "refund"}))
+      :ok = plug_in(Search.before_event(), BrokenHelp)
+
+      for tool <- reads do
+        assert %{"said" => said} = tool |> ask.() |> assert_allowed()
+        assert said == "A plugin failed and was left out: #{inspect(BrokenHelp)}."
+      end
+
+      :ok = plug_in(Search.after_event(), Broken)
+
+      for tool <- reads do
+        answer = ask.(tool)
+        assert inspect(answer) =~ "Refused: a plugin failed: #{inspect(Broken)}."
+        refute inspect(answer) =~ "fourteen"
       end
     end
 

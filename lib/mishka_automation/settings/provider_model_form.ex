@@ -10,11 +10,12 @@ defmodule MishkaAutomation.Settings.ProviderModelForm do
     * `"add"`: "Add a model of <provider> by its id", for a model the plugin does not list yet (or
       one it lists, picked from its list): the model's id (exactly as the provider writes it, 3 to
       80 letters, digits, dots, dashes, slashes or colons), the name shown to people (at most 40)
-      and both prices for 1M tokens (0 to 1,000 USD, empty: the price the plugin lists). "Add and
+      and its prices for 1M tokens in, out, cached and written to the cache (0 to 1,000 USD,
+      empty: the price the plugin lists). "Add and
       test it" adds the model and starts its conformance test on that model alone
       (`MishkaAutomation.Settings.Providers.add_model/4`); one that did not pass is tested again,
       and any other the provider has already answers "This model is already listed.";
-    * `"price"`: a model's two prices in its drawer, corrected in place
+    * `"price"`: a model's four prices in its drawer, corrected in place
       (`MishkaAutomation.Settings.Providers.price_model/4`); empty is the plugin's price again.
 
   A refusal is one sentence under its field, and nothing is saved. The row the form answers names
@@ -40,7 +41,17 @@ defmodule MishkaAutomation.Settings.ProviderModelForm do
       end
 
       fields do
-        field_order [:provider, :face, :model, :model_id, :name, :price_in, :price_out]
+        field_order [
+          :provider,
+          :face,
+          :model,
+          :model_id,
+          :name,
+          :price_in,
+          :price_out,
+          :price_cache_read,
+          :price_cache_write
+        ]
 
         field :provider, :hidden
         field :face, :hidden
@@ -86,6 +97,36 @@ defmodule MishkaAutomation.Settings.ProviderModelForm do
             description fn -> dgettext("mishka_gervaz", "USD, 0 to 1,000.") end
           end
         end
+
+        field :price_cache_read, :text do
+          live_errors true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Price for 1M cached tokens in") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "USD, 0 to 1,000. Empty: the listed price, else the price for tokens in."
+              )
+            end
+          end
+        end
+
+        field :price_cache_write, :text do
+          live_errors true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Price for 1M tokens written to the cache") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "USD, 0 to 1,000. Empty: the listed price. With none, an amount keeps its \"+\" when a call writes to the cache."
+              )
+            end
+          end
+        end
       end
 
       layout do
@@ -103,7 +144,19 @@ defmodule MishkaAutomation.Settings.ProviderModelForm do
 
     create :save do
       description "Adds a model to one model provider of the site by its id and starts its conformance test, or corrects a model's prices."
-      accept [:provider, :face, :model, :model_id, :name, :price_in, :price_out]
+
+      accept [
+        :provider,
+        :face,
+        :model,
+        :model_id,
+        :name,
+        :price_in,
+        :price_out,
+        :price_cache_read,
+        :price_cache_write
+      ]
+
       validate MishkaAutomation.Settings.ProviderModelForm.Prices
       manual MishkaAutomation.Settings.ProviderModelForm.Save
     end
@@ -124,6 +177,14 @@ defmodule MishkaAutomation.Settings.ProviderModelForm do
     attribute :price_in, :string, public?: true, constraints: [max_length: 20, trim?: true]
     attribute :price_out, :string, public?: true, constraints: [max_length: 20, trim?: true]
 
+    attribute :price_cache_read, :string,
+      public?: true,
+      constraints: [max_length: 20, trim?: true]
+
+    attribute :price_cache_write, :string,
+      public?: true,
+      constraints: [max_length: 20, trim?: true]
+
     attribute :model_key, :string do
       public? true
       description "The row id of the model that was added or priced."
@@ -141,9 +202,11 @@ defmodule MishkaAutomation.Settings.ProviderModelForm.Prices do
 
   alias Ash.Error.Changes.InvalidAttribute
 
+  @prices [:price_in, :price_out, :price_cache_read, :price_cache_write]
+
   @impl true
   def validate(changeset, _opts, _context) do
-    case Enum.reject([:price_in, :price_out], &price?(Ash.Changeset.get_attribute(changeset, &1))) do
+    case Enum.reject(@prices, &price?(Ash.Changeset.get_attribute(changeset, &1))) do
       [] ->
         :ok
 
@@ -185,7 +248,15 @@ defmodule MishkaAutomation.Settings.ProviderModelForm.Save do
   alias MishkaAutomation.Helpers.FormSite
   alias MishkaAutomation.Settings.Providers
 
-  @typed [:model, :model_id, :name, :price_in, :price_out]
+  @typed [
+    :model,
+    :model_id,
+    :name,
+    :price_in,
+    :price_out,
+    :price_cache_read,
+    :price_cache_write
+  ]
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
@@ -205,7 +276,9 @@ defmodule MishkaAutomation.Settings.ProviderModelForm.Save do
          model_key: model.id,
          name: typed["name"],
          price_in: typed["price_in"],
-         price_out: typed["price_out"]
+         price_out: typed["price_out"],
+         price_cache_read: typed["price_cache_read"],
+         price_cache_write: typed["price_cache_write"]
        })}
     else
       {:error, sentence} when is_binary(sentence) ->

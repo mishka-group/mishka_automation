@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Wait do
   `MishkaAutomation.Resources.Fragments.WaitBudget`), or the
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
-  `expired` or `cancelled` after.
+  `expired` or `cancelled` after, or `taken_back` when the agent whose MCP hub call it is no longer
+  needs the answer. The card of such a call is `cancelled` when the outside server of its tool is
+  removed (`:server_removed`).
 
   When its branch's gate closes it closes too, after commit (`:gate_closed`, delivered by
   `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
@@ -198,7 +200,7 @@ defmodule MishkaAutomation.Wait do
     end
 
     create :open do
-      description "The engine opens a wait when a step asks for one."
+      description "The engine opens a wait when a step asks for one; refused once its run or its branch ended."
 
       accept [
         :run_id,
@@ -215,6 +217,8 @@ defmodule MishkaAutomation.Wait do
         :held_amount,
         :run_left_ms
       ]
+
+      change MishkaAutomation.Resources.Changes.StillGoing
     end
 
     create :open_level do
@@ -260,6 +264,15 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:purpose, :cap)
       change set_attribute(:step_id, "cap")
       change set_attribute(:card_class, "cap")
+    end
+
+    create :open_extension do
+      description "Opens the card an extension asks a person with (`MishkaAutomation.API.ask_person/1`), with no run: the extension hears the answer."
+      accept [:decision, :title, :asked, :remind_at]
+      change set_attribute(:kind, :decision)
+      change set_attribute(:purpose, :extension)
+      change set_attribute(:step_id, "extension")
+      change set_attribute(:card_class, "extension")
     end
 
     update :answer do
@@ -335,6 +348,32 @@ defmodule MishkaAutomation.Wait do
       end
     end
 
+    update :agent_add_line do
+      description "The agent that asked adds a line under its waiting MCP hub card (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+      argument :line, :string, allow_nil?: false, constraints: [max_length: 500]
+      argument :agent, :string, constraints: [max_length: 160]
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :line}
+    end
+
+    update :agent_take_back do
+      description "The agent that asked takes its waiting MCP hub card back: it ends with its reason and nobody answers it any more (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+      argument :why, :string, allow_nil?: false, constraints: [max_length: 500]
+      argument :agent, :string, constraints: [max_length: 160]
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :back}
+    end
+
+    update :server_removed do
+      description "The outside server of its MCP hub call's tool was removed: the call can't happen any more, so its waiting card ends (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+      argument :server, :string, allow_nil?: false, constraints: [max_length: 160]
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :gone}
+    end
+
     update :close do
       description "Its run was cancelled (`:run_cancelled`): it ends without waking anything."
       validate attribute_equals(:state, :open)
@@ -390,6 +429,7 @@ defmodule MishkaAutomation.Wait do
              :deck_waiting,
              :deck_answered,
              :deck_expired,
+             :deck_stopped,
              :answer,
              :master_answer,
              :give,
@@ -445,12 +485,17 @@ defmodule MishkaAutomation.Wait do
              :open_hub,
              :open_share,
              :open_cap,
+             :open_extension,
              :reopen_share,
+             :agent_add_line,
+             :agent_take_back,
+             :server_removed,
              :expire,
              :release,
              :release_held,
              :close,
              :remind,
+             :say_then,
              :count_cards
            ]) do
       forbid_if always()
@@ -493,7 +538,7 @@ defmodule MishkaAutomation.Wait do
       allow_nil? false
       public? true
       default :open
-      constraints one_of: [:open, :answered, :expired, :cancelled]
+      constraints one_of: [:open, :answered, :expired, :cancelled, :taken_back]
     end
 
     attribute :purpose, :atom do
@@ -511,10 +556,11 @@ defmodule MishkaAutomation.Wait do
                     :hub,
                     :share,
                     :cap,
+                    :extension,
                     :budget
                   ]
 
-      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run; `cap`: a budget or a model provider asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run; `budget`: a step's model call waits for room in a budget (`held_by_id`)."
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run; `cap`: a budget or a model provider asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run; `extension`: an extension asks a person (`MishkaAutomation.API.Card`), with no run; `budget`: a step's model call waits for room in a budget (`held_by_id`)."
     end
 
     attribute :key, :string do

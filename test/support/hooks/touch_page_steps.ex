@@ -5,5 +5,11 @@
 defmodule MishkaAutomation.Test.Hooks.TouchPageSteps do
   @moduledoc false
   def call(%{modules: modules} = data),
-    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.Test.TouchPage]}}
+    do:
+      {:reply,
+       %{
+         data
+         | modules:
+             modules ++ [MishkaAutomation.Test.TouchPage, MishkaAutomation.Test.TouchPageInMemory]
+       }}
 end

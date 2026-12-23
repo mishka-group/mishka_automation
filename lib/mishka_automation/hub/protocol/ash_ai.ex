@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Hub.Protocol.AshAi do
   @moduledoc """
   Search mode, served by `AshAi.Mcp.Server.handle_post/4` (ADR 0021): an agent sees only
-  `MishkaAutomation.HubDoor`'s six fixed tools, however many tools its group holds, or four on a
+  `MishkaAutomation.HubDoor`'s eight fixed tools, however many tools its group holds, or six on a
   site that turned Lua off (no `lua_docs` and `lua_eval`, `MishkaAutomation.Script.enabled?/1`).
   The instructions start by naming the site the address acts on and where its pages are
   (`MishkaCmsCore.Helpers.site_url/2`, read from the site state, no query), so an agent needs no
@@ -27,7 +27,14 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   alias MishkaAutomation.Hub.{DoorInput, Strict}
   alias MishkaCmsCore.Runtime.States.SiteState
 
-  @tools [:find_tools, :describe_tool, :call_tool, :decision_status]
+  @tools [
+    :find_tools,
+    :describe_tool,
+    :call_tool,
+    :decision_status,
+    :decision_add_line,
+    :decision_take_back
+  ]
   @code_mode [:lua_docs, :lua_eval]
   @lua_hint "When an answer needs several calls, or one call per record, write one Lua script: read lua_docs, then run it with lua_eval."
 

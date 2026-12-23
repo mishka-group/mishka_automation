@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.HubMcpDoorTest do
   describe "an address of its own" do
     test "lists the fixed tools and only the picked ones its person may use", ctx do
       assert ctx.token |> list("shop") |> names() ==
-               ~w(call_tool decision_status describe_tool find_tools hub_test-my_projects hub_test__project__create hub_test__project__read lua_docs lua_eval)
+               ~w(call_tool decision_add_line decision_status decision_take_back describe_tool find_tools hub_test-my_projects hub_test__project__create hub_test__project__read lua_docs lua_eval)
     end
 
     test "a call runs through the door, with one log row whose group is the MCP's key", ctx do

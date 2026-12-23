@@ -79,6 +79,8 @@ defmodule MishkaAutomation.Hub.Tool do
     * `words`: the words of its name and summary a search scores it by, split once when the
       catalogue builds it (`MishkaAutomation.Hub.Catalog.find/4`); empty for an outside
       server's tool, whose words are split when it is searched;
+    * `claim`: what an outside server says of its tool and whether a person confirmed it
+      (`MishkaAutomation.Hub.Servers.ReadClaim`), nil for the CMS's own;
     * `server_id`, `remote` and `input_schema`: a tool of an outside server
       (`MishkaAutomation.Hub.Servers`), its row, its own name there and the input schema it
       listed; its action is `MishkaAutomation.HubServer`'s `:call_tool`, and `describe_tool`
@@ -254,6 +256,7 @@ defmodule MishkaAutomation.Hub.Tool do
     field :example, map(), derives: "validate(optional=[map])"
     field :server_id, String.t(), derives: "validate(optional=[string, uuid])"
     field :remote, String.t(), derives: "validate(optional=[string, max_len=200])"
+    field :claim, map(), derives: "validate(optional=[map])"
     field :input_schema, map(), derives: "validate(optional=[map])"
   end
 
@@ -662,17 +665,15 @@ defmodule MishkaAutomation.Hub.Tool do
 
   @doc """
   The fields of the related records among `fields`, a call's checked `fields` map, by resource,
-  as atoms (`%{Tag => [:name]}`); empty for a list, which names only the tool's own. No query.
+  as atoms (`%{Tag => [:name]}`), a related record of the tool's own type among them; empty for a
+  list, which names only the tool's own. No query.
   """
   @spec related_fields(t(), [String.t()] | map() | nil, map() | nil) ::
           %{module() => [atom() | {atom(), map()}]}
   def related_fields(tool, fields, inputs \\ nil)
 
   def related_fields(%__MODULE__{} = tool, %{} = fields, inputs) do
-    own = type_of(tool.resource)
-
     for {type, resource} <- field_types(tool),
-        type != own,
         names = fields[type],
         is_list(names),
         into: %{} do
@@ -893,6 +894,38 @@ defmodule MishkaAutomation.Hub.Tool do
     |> with_site(tool)
     |> optional_input()
   end
+
+  @doc """
+  The names of the inputs `tool` refuses a call without (`schema/1`): what its call needs beside
+  its arguments, such as a record's `id`, then its own needed arguments. The schema also marks
+  what the action fills itself, and that is left out: an argument with a default, and the
+  attributes a change or a removal takes from its record. No query.
+  """
+  @spec needed(t()) :: [String.t()]
+  def needed(%__MODULE__{input_schema: %{} = schema}) do
+    required = MishkaAutomation.Shapes.to_data(schema)["required"]
+    for name <- List.wrap(required), is_binary(name), do: name
+  end
+
+  def needed(%__MODULE__{} = tool) do
+    schema = schema(tool)
+    own = get_in(schema, ["properties", "input", "required"]) || []
+    action = Ash.Resource.Info.action(tool.resource, tool.action)
+    List.delete(schema["required"] || [], "input") ++ Enum.reject(own, &filled?(action, &1))
+  end
+
+  defp filled?(%{type: type} = action, name) do
+    case Enum.find(action.arguments, &(to_string(&1.name) == name)) do
+      %{default: default} ->
+        default != nil
+
+      nil ->
+        type in [:update, :destroy] and
+          name not in Enum.map(action.require_attributes, &to_string/1)
+    end
+  end
+
+  defp filled?(_no_action, _name), do: false
 
   defp optional_input(%{"properties" => %{"input" => %{"properties" => none}}} = schema)
        when map_size(none) == 0,

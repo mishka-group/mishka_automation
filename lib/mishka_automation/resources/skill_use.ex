@@ -7,7 +7,8 @@ defmodule MishkaAutomation.SkillUse do
   One use of a skill by a step's visit in a run (#262): the skill (its row, or only its name for
   a plugin's skill), the live version it sent, the run, the step and its run row, the workflow,
   and whether it was `loaded` (its `SKILL.md` was in the step's prefix) or `not_needed` (a step
-  or a bot that sees only its name did not pick it, #260). `files_read` are the other files of
+  or a bot that sees only its name did not pick it, #260), or `off` (the skill was turned off, so
+  the step ran without it). `files_read` are the other files of
   the skill the model asked for, `tokens` what the skill added to the call.
 
   One row a skill for each step's visit, written again by the same key when the step's call is
@@ -15,14 +16,15 @@ defmodule MishkaAutomation.SkillUse do
   (`MishkaAutomation.AI.Skills`). The counts of the Library (steps that used it, the share of
   their runs that loaded it) are aggregates over these rows, of the reader's site
   (`MishkaAutomation.Skills.library/1`). Read by whoever reads runs or the Library; it goes with
-  its run.
+  its run. Each is announced on `automation:skill_use:[<site_id>:]recorded`.
   """
 
   use Ash.Resource,
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub]
 
   alias MishkaAutomation.Resources.Checks.Master
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -110,6 +112,13 @@ defmodule MishkaAutomation.SkillUse do
     end
   end
 
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:skill_use"
+
+    publish :record, [[nil, :site_id], "recorded"]
+  end
+
   multitenancy do
     strategy :attribute
     attribute :site_id
@@ -168,9 +177,9 @@ defmodule MishkaAutomation.SkillUse do
       allow_nil? false
       public? true
       default :loaded
-      constraints one_of: [:loaded, :not_needed]
+      constraints one_of: [:loaded, :not_needed, :off]
 
-      description "Loaded (its SKILL.md was sent) or not needed (seen by name only and not picked)."
+      description "Loaded (its SKILL.md was sent), not needed (seen by name only and not picked) or off (the skill was turned off)."
     end
 
     attribute :files_read, {:array, :string} do
@@ -209,6 +218,26 @@ defmodule MishkaAutomation.SkillUse do
     belongs_to :run, MishkaAutomation.Run do
       allow_nil? false
       public? true
+    end
+  end
+
+  calculations do
+    calculate :workflow_name, :string, expr(run.workflow.name) do
+      public? true
+    end
+
+    calculate :step_name,
+              :string,
+              expr(
+                fragment(
+                  "(SELECT s.v ->> 'name' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(? -> 'steps') = 'array' THEN ? -> 'steps' ELSE '[]'::jsonb END) AS s(v) WHERE s.v ->> 'id' = ? LIMIT 1)",
+                  run.definition || run.version.definition,
+                  run.definition || run.version.definition,
+                  step_id
+                )
+              ) do
+      public? true
+      description "The step's name in the version its run is pinned to."
     end
   end
 

@@ -39,6 +39,8 @@ defmodule MishkaAutomation do
     tool :describe_tool, MishkaAutomation.HubDoor, :describe_tool
     tool :call_tool, MishkaAutomation.HubDoor, :call_tool
     tool :decision_status, MishkaAutomation.HubDoor, :decision_status
+    tool :decision_add_line, MishkaAutomation.HubDoor, :decision_add_line
+    tool :decision_take_back, MishkaAutomation.HubDoor, :decision_take_back
     tool :lua_docs, MishkaAutomation.HubDoor, :lua_docs
     tool :lua_eval, MishkaAutomation.HubDoor, :lua_eval
   end
@@ -159,6 +161,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.KnowledgeSourceEntry
 
     resource MishkaAutomation.Knowledge.Agent
+    resource MishkaAutomation.Run.Agent
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create
@@ -342,6 +345,11 @@ defmodule MishkaAutomation do
       define :create_skill, action: :create
       define :new_skill_version, action: :new_version
       define :skill_go_live, action: :go_live, args: [:number]
+      define :skill_go_back, action: :go_back, args: [:number, :reason]
+      define :discard_skill_draft, action: :discard_draft
+      define :turn_skill_off, action: :turn_off, args: [:off_reason]
+      define :turn_skill_on, action: :turn_on
+      define :remove_skill, action: :destroy
       define :list_site_skills, action: :for_site
     end
 
@@ -438,6 +446,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Trust.LedgerSearch
     resource MishkaAutomation.Library.Search
     resource MishkaAutomation.Library.SourcePick
+    resource MishkaAutomation.Library.SkillForm
+    resource MishkaAutomation.Library.SkillVersionForm
     resource MishkaAutomation.Workflow.Page.LowerManyForm
     resource MishkaAutomation.Workflow.Page.MoveForm
 
@@ -507,6 +517,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.HubDoor
     resource MishkaAutomation.Hub.Page.ScopeForm
     resource MishkaAutomation.Hub.Page.ServerKeyForm
+    resource MishkaAutomation.Hub.Page.ToolArgs
+    resource MishkaAutomation.Hub.Page.ToolSiteForm
     resource MishkaAutomation.Knowledge.Page.NoteEditForm
     resource MishkaAutomation.Knowledge.Page.NoteMoveForm
     resource MishkaAutomation.Knowledge.Page.CaptureForm
@@ -515,6 +527,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Knowledge.Page.EvalSettingsForm
     resource MishkaAutomation.Knowledge.Page.EmbeddingForm
     resource MishkaAutomation.Knowledge.Page.RerankerForm
+    resource MishkaAutomation.Knowledge.Page.VoiceForm
     resource MishkaAutomation.Knowledge.Page.ShareAskForm
     resource MishkaAutomation.Knowledge.Page.ShareApproveForm
     resource MishkaAutomation.HubOAuthCode

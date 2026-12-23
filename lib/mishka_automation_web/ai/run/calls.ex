@@ -24,10 +24,12 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Spend.Cut
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Costs
 
   @held "Held: "
+  @stopped "Stopped: "
   @shown 3
 
   ## The calls of a step
@@ -136,6 +138,13 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
       text: gettext("The call was held before it was sent, so it cost nothing. {$why}", why: why)
     }
 
+  def none(%{model_calls: 0}, %{step_run: %{error: @stopped <> why}}),
+    do: %{
+      key: "held",
+      text:
+        gettext("The call was stopped before it was sent, so it cost nothing. {$why}", why: why)
+    }
+
   def none(%{model_calls: 0}, %{step_run: %{recorded: true}}),
     do: %{
       key: "sandbox",
@@ -149,7 +158,7 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
 
   @doc """
   The rows of `calls` (usage rows, oldest first) of a step of the type `type`: what each was for,
-  its marks (another round or try, a try that broke off, the fallback model, a refusal), its model,
+  its marks (another round or try, a try that broke off, a call that was cut, the fallback model, a refusal), its model,
   tokens and cost.
   """
   @spec rows([map()], String.t(), map()) :: [map()]
@@ -164,12 +173,20 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
         name: name(type, call, index),
         chips: chips(type, call, output),
         model: call.model,
-        tokens: Costs.tokens(spent),
-        cost: Costs.text(spent, 4),
+        tokens: known(call, spent, &Costs.tokens/1),
+        cost: known(call, spent, &Costs.text(&1, 4)),
         title: Costs.title(spent)
       }
     end)
   end
+
+  # A call that was cut before its provider reported anything.
+  defp known(call, %{tokens_in: 0, tokens_out: 0} = spent, said),
+    do: if(cut?(call), do: gettext("not known"), else: said.(spent))
+
+  defp known(_call, spent, said), do: said.(spent)
+
+  defp cut?(%{key: key}), do: String.contains?(key, Cut.suffix())
 
   defp spent(call),
     do: %{
@@ -209,6 +226,7 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
       if(visit > 1, do: gettext("round {$n}", n: visit)),
       if(attempt > 1, do: gettext("try {$n}", n: attempt)),
       if(broke?, do: gettext("broke off")),
+      if(cut?(call), do: gettext("cut")),
       if(call.fell_back, do: gettext("fallback model")),
       if(call.refused, do: gettext("refused"))
     ]
@@ -230,6 +248,8 @@ defmodule MishkaAutomationWeb.AI.Run.Calls do
   # billed (`<key>:try:<n>`) and an attempt the provider's own fallback took over
   # (`<key>:declined`, a refusal).
   defp whole(key) do
+    key = key |> String.split(Cut.suffix()) |> hd()
+
     case String.split(key, [":try:", ":declined"]) do
       [_whole] -> {key, false}
       [whole, ""] -> {whole, false}

@@ -195,6 +195,12 @@ defmodule MishkaAutomation.KnowledgeCapture do
       change set_attribute(:input, nil)
       change set_attribute(:failure, "Capturing stopped with an error three times.")
     end
+
+    destroy :dismiss do
+      description "Takes a capture that failed or was cancelled off the person's own list: Captured today's Remove. A note it kept stays."
+      require_atomic? false
+      validate attribute_in(:state, [:failed, :cancelled])
+    end
   end
 
   policies do
@@ -215,7 +221,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
       authorize_if expr(site_id == ^actor(:site_id))
     end
 
-    policy action_type(:read) do
+    policy action_type([:read, :destroy]) do
       authorize_if expr(by_id == ^actor(:id))
     end
   end
@@ -226,6 +232,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
 
     publish_all :create, [:site_id, "changed"]
     publish_all :update, [:site_id, "changed"]
+    publish_all :destroy, [:site_id, "changed"]
   end
 
   multitenancy do

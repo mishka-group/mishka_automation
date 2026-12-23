@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Engine.Advance do
   ## Telemetry
 
   `[:mishka_cms, :automation_advance, :start | :stop | :exception]` around one job, with
-  `:site_id`, `:run_id` and `:workflow_id`; `:stop` adds the run's `:state` and `:steps_done`.
+  `:site_id`, `:run_id` and `:workflow_id`; `:stop` adds the `:state` it goes on to write and
+  `:steps_done`. A run that ended meanwhile keeps its own state (ADR 0047).
   The walker's events are in `MishkaAutomation.Engine.Walk`.
   """
 
@@ -28,6 +29,7 @@ defmodule MishkaAutomation.Engine.Advance do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomation.Engine.Helpers, only: [moved: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Lines, Walk}
@@ -58,7 +60,7 @@ defmodule MishkaAutomation.Engine.Advance do
 
     case definition(run, opts) do
       {:ok, definition} -> run |> state(definition, opts) |> Walk.walk()
-      {:error, message} -> failed(run, message)
+      {:error, message} -> %{state: :failed, error: message, finished_at: DateTime.utc_now()}
     end
   end
 
@@ -157,6 +159,8 @@ defmodule MishkaAutomation.Engine.Advance do
   end
 
   @impl Walk
+  def check(%{over: true} = state), do: {:stop, over(state)}
+
   def check(%{steps_done: done, limits: %{max_steps: max}} = state) when done >= max,
     do:
       {:stop,
@@ -193,16 +197,45 @@ defmodule MishkaAutomation.Engine.Advance do
 
   @impl Walk
   def progress!(state) do
-    run =
-      state.run
-      |> Ash.Changeset.for_update(
-        :progress,
-        Map.delete(attributes(state, %{}), :asked),
-        state.opts
-      )
-      |> Ash.update!()
+    state.run
+    |> Ash.Changeset.for_update(
+      :progress,
+      Map.delete(attributes(state, %{}), :asked),
+      state.opts
+    )
+    |> Ash.update()
+    |> moved()
+    |> progressed(state)
+  end
 
-    %{state | run: run}
+  defp progressed({:ok, run}, state), do: %{state | run: run}
+  defp progressed(:stale, state), do: Map.put(state, :over, true)
+
+  @doc """
+  The run ended while its job worked: the state it answers is refused by `:advance` as any other
+  would be, so the row stays as the end left it and the job ends quietly.
+  """
+  @impl Walk
+  def over(state) do
+    :ok = forget_again(state.run.id, state.opts)
+    attributes(state, %{state: :cancelled})
+  end
+
+  @doc """
+  Deletes the Durable records of the run `run_id` once more when it ended and they were deleted
+  before a piece of it, still at work then, left its own (`MishkaAutomation.Run :forget_again`).
+  """
+  @spec forget_again(String.t(), keyword()) :: :ok
+  def forget_again(run_id, opts) do
+    case MishkaAutomation.get_run(run_id, opts) do
+      {:ok, %{state: state, pieces_forgotten_at: %DateTime{}} = run}
+      when state in [:succeeded, :failed, :cancelled] ->
+        run |> Ash.Changeset.for_update(:forget_again, %{}, opts) |> Ash.update!()
+        :ok
+
+      _going ->
+        :ok
+    end
   end
 
   @impl Walk
@@ -230,22 +263,17 @@ defmodule MishkaAutomation.Engine.Advance do
   (`cancelled`), with the reason as its error, which the One run page shows under "Why".
   """
   @impl Walk
-  def stopped(state, reason) do
-    :ok = Lines.run_stopped(state.run, reason)
-    attributes(state, %{state: :cancelled, error: reason, finished_at: DateTime.utc_now()})
-  end
+  def stopped(state, reason),
+    do: attributes(state, %{state: :cancelled, error: reason, finished_at: DateTime.utc_now()})
 
-  defp finished(final, error, state) do
-    warned? = final == :succeeded and warned?(state)
-    :ok = Lines.run_ended(state.run, error, warned?)
-
-    attributes(state, %{
-      state: final,
-      error: error,
-      warned: warned?,
-      finished_at: DateTime.utc_now()
-    })
-  end
+  defp finished(final, error, state),
+    do:
+      attributes(state, %{
+        state: final,
+        error: error,
+        warned: final == :succeeded and warned?(state),
+        finished_at: DateTime.utc_now()
+      })
 
   # It ended on an outcome nothing follows, or its last step wrote its line as a warning or an error.
   defp warned?(%{data: data, steps: steps, current: current}),
@@ -256,16 +284,11 @@ defmodule MishkaAutomation.Engine.Advance do
 
   defp wrote_warning?(_step, _answer), do: false
 
-  defp failed(run, message) do
-    :ok = Lines.run_ended(run, message)
-    %{state: :failed, error: message, finished_at: DateTime.utc_now()}
-  end
-
   # The `:advance` action writes these over the run it loaded at the job's start, and Ash writes
   # only what differs from that row: a value the cursor moved away from (with `:progress`) and
   # back to would stay as the last progress wrote it. A job that progressed writes its end once
   # more, over the row as progress left it.
-  defp attributes(%{progressed: true} = state, final) do
+  defp attributes(%{progressed: true} = state, final) when not is_map_key(state, :over) do
     state |> Map.delete(:progressed) |> progress!() |> attributes(final)
   end
 

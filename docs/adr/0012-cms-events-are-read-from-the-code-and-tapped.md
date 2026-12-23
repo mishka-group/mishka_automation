@@ -48,7 +48,7 @@ change in the core.
   listener of its own.
 - When the installer ships taps and the catalog, and the core declares its events, `Taps` becomes
   `Hook.tap/3` calls and `ResourceEvents` goes (`TODO.md`).
-- "Answer the caller" (#146) is not built: it needs in-memory runs (#142).
+- "Answer the caller" (#146) is built for a webhook, the API and the hub (ADR 0048), not for an event.
 - Tests: `test/mishka_automation/triggers/taps_test.exs` (with the test extension
   `test/support/probe_shop.ex`), `test/mishka_automation/triggers/fire_test.exs`.
 

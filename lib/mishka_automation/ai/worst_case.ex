@@ -8,7 +8,7 @@ defmodule MishkaAutomation.AI.WorstCase do
   what the budget gate (`MishkaAutomation.AI.Hooks.BudgetGate`) holds for it.
 
     * its prompt, a token for every four bytes of its system prompt, its messages and its tools'
-      definitions, at the model's input price, or at `llm_db`'s cache-write price when that is
+      definitions, at the model's input price, or at its cache-write price when that is
       higher (a call with the prompt cache writes its prompt at it);
     * its `max_tokens` at the model's output price, with the room a model that thinks gets
       (`MishkaAutomation.AI.Provider.most_tokens/4`, as the call sends it); with none, the model's
@@ -20,7 +20,8 @@ defmodule MishkaAutomation.AI.WorstCase do
       attempts of such a call are billed.
 
   An embed or a rerank (`MishkaAutomation.AI.OnProvider`, `kind` `:embed` or `:rerank`) is its
-  texts at the model's input price and nothing else.
+  texts at the model's input price and nothing else. A recording (`:transcribe`) is the most
+  seconds it may hold at its price for a minute.
 
   The prices are the model row's, else `llm_db`'s for the model the call sends
   (`MishkaAutomation.Spend.listing/1`, as the call's own cost reads them). A model with no price
@@ -43,6 +44,9 @@ defmodule MishkaAutomation.AI.WorstCase do
     |> Gate.worst(0, %{input: model.price_in, output: nil, cache_write: nil})
   end
 
+  def of(%{kind: :transcribe, request: %{seconds: seconds}} = data),
+    do: seconds |> Decimal.new() |> Decimal.mult(data[:price_minute] || 0) |> Decimal.div(60)
+
   def of(%{request: request, provider: provider, model: model} = data) do
     %{cost: cost, limits: limits} = provider |> spec(model) |> Spend.listing()
 
@@ -57,7 +61,7 @@ defmodule MishkaAutomation.AI.WorstCase do
     prices = %{
       input: model.price_in || cost[:input],
       output: model.price_out || cost[:output],
-      cache_write: cost[:cache_write]
+      cache_write: model.price_cache_write || cost[:cache_write]
     }
 
     out = out(most, limits, provider.wire)

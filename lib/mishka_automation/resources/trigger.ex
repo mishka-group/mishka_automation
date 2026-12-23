@@ -487,7 +487,7 @@ defmodule MishkaAutomation.Trigger do
       end
 
       argument :origin, :map do
-        description "The run whose change fired the CMS event (`MishkaAutomation.Engine.Origin`); nil for a person's own change and a signal."
+        description "The run whose change fired the CMS event (`MishkaAutomation.Engine.Origin`); nil for a person's own change and a \"Send a signal\" step's."
       end
 
       run Actions.SignalTriggers

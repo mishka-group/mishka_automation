@@ -6,8 +6,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @moduledoc """
   What the Automation pages draw where Automation keeps no record yet: the kind of a step the
   samples stand in for, what a workflow uses (tools, skills, models, knowledge), the checks on its
-  steps, its eval suite, the evidence for a higher level, the names of a version's checks and what
-  a template usually costs. Each follows the design's own
+  steps, its eval suite, the evidence for a higher level and the names of a version's checks. Each follows the design's own
   rule from the workflow's lane (`MishkaAutomationWeb.Workflow.Page.lane/1`): a workflow with no
   AI step (`:ai` or `:agent`) uses no skill and no model and has no eval suite. Where the design
   shows a number or a name that no record holds yet, the value is a sample worked out from the workflow, so the same workflow always shows the same, and every
@@ -169,12 +168,12 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   defp tool_href(_type), do: Routes.step_type_path("http")
 
-  # The skills its AI steps may load, by name, each opening the Library's shelf.
+  # The skills its AI steps may load, by name, each opening its page.
   defp skills(lane) do
     for %{ai: %{"skills" => skills}} <- lane,
         slug <- List.wrap(skills),
         uniq: true,
-        do: %{label: slug, href: Routes.library_path() <> "#skills"}
+        do: %{label: slug, href: Routes.skill_path(slug)}
   end
 
   # The models its AI steps ask, read by the tab, with what a coding agent runs on.
@@ -352,28 +351,6 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   defp version_passed(0, passed, _total), do: passed
   defp version_passed(2, _passed, total), do: total - 1
   defp version_passed(_index, _passed, total), do: total
-
-  @doc """
-  What a template's runs usually cost, as the Set up panel says it ("about $0.19 a run"), from
-  the kinds of its steps (`MishkaAutomation.Template.Entry`'s `steps`), for a template whose
-  developer wrote none.
-  """
-  # TODO: read the usual cost of a template from the runs of the workflows made from it
-  @spec usual_cost([map()]) :: String.t()
-  def usual_cost(steps) do
-    case Enum.sum_by(steps, &usual_step_cost(&1[:kind])) do
-      cost when cost > 0 ->
-        gettext("about {$cost} a run", cost: "$" <> :erlang.float_to_binary(cost, decimals: 2))
-
-      _free ->
-        gettext("nothing, it calls no model")
-    end
-  end
-
-  defp usual_step_cost(:ai), do: 0.04
-  defp usual_step_cost(:agent), do: 0.62
-  defp usual_step_cost(:check), do: 0.01
-  defp usual_step_cost(_kind), do: 0
 
   ## A draft's list
 

@@ -11,7 +11,8 @@ defmodule MishkaAutomation.AI.Provider.Local do
   `http://localhost:11434/v1`) and with no key. Its models are added by hand with the names the
   server serves; what one can do is learned by its conformance test (#263), so none is claimed
   here. Any of them may embed, named by its id (`nomic-embed-text`): its first answer says the size
-  of its vectors.
+  of its vectors. Any of them may write out a recording too (`whisper-large-v3`), on a server that
+  answers `POST /audio/transcriptions`, so a recording never leaves it.
   """
 
   use MishkaAutomation.AI.Provider,
@@ -36,4 +37,7 @@ defmodule MishkaAutomation.AI.Provider.Local do
 
   @impl true
   def embeds(_provider), do: {:any, []}
+
+  @impl true
+  def transcribes(_provider), do: {:any, []}
 end

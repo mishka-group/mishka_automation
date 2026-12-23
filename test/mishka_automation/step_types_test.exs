@@ -158,7 +158,7 @@ defmodule MishkaAutomation.StepTypesTest do
             do: Plugins.key(module)
 
       assert Enum.sort(memory) ==
-               Enum.sort(~w(flow.log condition script.lua delay health_check http))
+               Enum.sort(~w(flow.log flow.answer condition script.lua delay health_check http))
 
       assert StepType.memory(%{"type" => "http", "settings" => %{"method" => "POST"}})
 
@@ -180,8 +180,10 @@ defmodule MishkaAutomation.StepTypesTest do
             do: Plugins.key(module)
 
       assert Enum.sort(harmless) ==
-               Enum.sort(~w(flow.log condition script.lua delay health_check caught recover
-                            approval question join fan_out for_each data.transform))
+               Enum.sort(
+                 ~w(flow.log flow.answer condition script.lua delay health_check caught recover
+                            approval question join fan_out for_each data.transform)
+               )
 
       for module <- Plugins.core(:step_types),
           StepType.harmless?(module),

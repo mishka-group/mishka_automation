@@ -6,14 +6,16 @@ defmodule MishkaAutomation.Settings.SecretForm do
   @moduledoc """
   The "Replace the secret" window of a connection's page: one gervaz form over a resource with no
   table, holding the new secret and why it is replaced, both needed (the page fills why in for a
-  secret that ended or ends soon), and "Test it after saving", on by default: "Seal it and test"
+  secret that ended or ends soon), when the new one ends, and "Test it after saving", on by default: "Seal it and test"
   seals the new secret and then runs the connection's own test (`check`,
   `MishkaAutomation.Resources.Changes.TestConnection`); the row the form answers carries how it
   went in `test`, for the page to say. A failed test keeps the new secret. The reason is kept in the connection's history
   (`MishkaAutomation.ConnectionChange`). Its hidden `connection_id` names the
   connection; the save reads it for the actor and replaces its secret through the connection's own
   update (`MishkaAutomationWeb.Settings.Connections.change/3`, a master's on All sites), so the
-  name, the kind, the end date and the rest stay as they are. A connection the actor may not reach
+  name, the kind and the rest stay as they are. "It ends" is the new secret's own (never, or in 30,
+  90 or 365 days): the page starts it on "As it is now" only while the old end is still more than a
+  week away. A connection the actor may not reach
   is refused, and nothing is saved.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -53,6 +55,19 @@ defmodule MishkaAutomation.Settings.SecretForm do
           end
         end
 
+        field :ends_in, :select do
+          default "never"
+          options &MishkaAutomationWeb.Settings.ConnectionCells.ends_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "It ends") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "We warn the owner 7 days before.")
+            end
+          end
+        end
+
         field :reason, :textarea do
           required true
 
@@ -85,7 +100,7 @@ defmodule MishkaAutomation.Settings.SecretForm do
     defaults [:read]
 
     create :save do
-      accept [:connection_id, :secret, :reason, :check]
+      accept [:connection_id, :secret, :ends_in, :reason, :check]
       manual MishkaAutomation.Settings.SecretForm.Save
     end
   end
@@ -99,6 +114,16 @@ defmodule MishkaAutomation.Settings.SecretForm do
       allow_nil? false
       sensitive? true
       constraints trim?: true, allow_empty?: false
+    end
+
+    attribute :ends_in, :string do
+      public? true
+      allow_nil? false
+      default "never"
+
+      constraints match: ~r/\A(keep|never|30|90|365)\z/
+
+      description ~s(When the new secret ends: "keep", "never", or "30", "90", "365" days from now.)
     end
 
     attribute :reason, :string do
@@ -138,7 +163,8 @@ defmodule MishkaAutomation.Settings.SecretForm.Save do
     secret = Ash.Changeset.get_attribute(changeset, :secret)
     reason = Ash.Changeset.get_attribute(changeset, :reason)
     check = Ash.Changeset.get_attribute(changeset, :check) != false
-    params = %{secret: secret, reason: reason, check: check}
+    ends_in = Ash.Changeset.get_attribute(changeset, :ends_in)
+    params = %{secret: secret, ends_in: ends_in, reason: reason, check: check}
 
     with {:ok, connection} <- Connections.fetch(actor, id),
          {:ok, sealed} <- Connections.change(actor, connection, params) do

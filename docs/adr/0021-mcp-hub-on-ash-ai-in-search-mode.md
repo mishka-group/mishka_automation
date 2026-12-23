@@ -81,7 +81,7 @@ packages' source.
   call costs the sign-in's reads, the action's own queries and one log insert (counted in the
   door's and the server's tests).
 - A tool built while running cannot be listed by Ash AI's `tools/list`; until stage 15 a client
-  sees the six fixed tools.
+  sees the fixed tools.
 
 ## Amendment, 2026-12-12 (#184)
 
@@ -213,3 +213,11 @@ lets a person with fewer rights release an action done under a stronger identity
 target user's or an admin's password, a pull request's approval needs write access). Costs one
 read of the person a card acts as per answer and per chosen card (none for one's own card), and
 one for all of an editor's cards.
+
+## Amendment, 2026-12-23 (#13): an agent and its own waiting question
+
+Two more fixed tools, `decision_add_line` and `decision_take_back` (`Hub.AskedCard`). They are
+fixed tools, not tools of the catalogue, because they take the call id `call_tool` answered, as
+`decision_status` does: an agent of any group asks, so an agent of every group needs them, a site's
+rules must not make taking a question back ask a question, and they reach only what the caller
+itself asked. They cost a client's context two short descriptions.

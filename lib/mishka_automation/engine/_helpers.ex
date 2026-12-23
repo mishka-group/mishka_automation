@@ -33,4 +33,26 @@ defmodule MishkaAutomation.Engine.Helpers do
   """
   @spec step_name(map(), String.t()) :: String.t()
   def step_name(steps, id), do: step_name(steps[id] || %{"id" => id})
+
+  @doc """
+  What a guarded write of the engine's answered: `{:ok, record}`, or `:stale` when its filter let
+  nothing through (its record moved on first). Any other error is raised.
+
+      iex> MishkaAutomation.Engine.Helpers.moved({:ok, :written})
+      {:ok, :written}
+      iex> stale = Ash.Error.Changes.StaleRecord.exception([])
+      iex> MishkaAutomation.Engine.Helpers.moved({:error, Ash.Error.to_error_class(stale)})
+      :stale
+  """
+  @spec moved({:ok, record} | {:error, term()}) :: {:ok, record} | :stale when record: term()
+  def moved({:ok, record}), do: {:ok, record}
+
+  def moved({:error, %Ash.Error.Invalid{errors: errors} = error}) do
+    case Enum.all?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do
+      true -> :stale
+      false -> raise error
+    end
+  end
+
+  def moved({:error, error}), do: raise(Ash.Error.to_error_class(error))
 end

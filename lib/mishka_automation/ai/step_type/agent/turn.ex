@@ -11,7 +11,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   ## A piece
 
   It reads the step's turns (one query), rebuilds the conversation from them
-  (`AshAi.Transcript.from_parts/1`, the goal first), and runs `AshAi.ToolLoop.stream/2` on it
+  (`AshAi.Transcript.from_parts/1`, the goal first, then the notes and lessons the step was given,
+  which its first turn keeps), and runs `AshAi.ToolLoop.stream/2` on it
   with the step's tools (`MishkaAutomation.AI.StepType.Agent.Tools`) and its model calls through
   `MishkaAutomation.AI.StepType.Agent.Wire`. It stops the loop at its next round, so one piece
   holds one model call:
@@ -63,10 +64,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AgentTurn
   alias MishkaAutomation.AI.Call
   alias MishkaAutomation.AI.Call.Answer
-  alias MishkaAutomation.AI.{Prompt, Skills, Step}
+  alias MishkaAutomation.AI.{Fence, Prompt, Skills, Step}
   alias MishkaAutomation.AI.StepType.Agent.{LeftOut, Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
-  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Engine.{Lines, Piece}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Spend
   alias MishkaAutomation.Topics
@@ -74,6 +75,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
   @engine %{private: %{ash_oban?: true}}
   @result_said 2_000
+  @given "given"
 
   @task """
   You work for the site through the tools you are given, as the person who started this run.
@@ -163,7 +165,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   defp next(settings, data, context, turns, plan) do
-    case {ToolLoop.pending_tool_calls(messages(settings, data, turns)),
+    case {ToolLoop.pending_tool_calls(messages(settings, data, context, turns)),
           cap(settings, turns, most(context))} do
       {[_one | _more], _cap} -> loop(settings, data, context, turns, plan, List.last(turns))
       {[], nil} -> loop(settings, data, context, turns, plan, nil)
@@ -228,10 +230,11 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
   defp walk(settings, data, context, {turns, plan, current, number}, {request, model}) do
     started = System.monotonic_time(:millisecond)
+    given = given(settings, turns)
 
     walked =
       settings
-      |> messages(data, turns)
+      |> messages(data, context, turns)
       |> ToolLoop.stream(
         model: model,
         req_llm: Wire,
@@ -251,7 +254,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       |> Enum.reduce_while(
         %{messages: [], calls: [], results: %{}, pending: [], error: nil, done: nil},
         fn event, walked ->
-          :ok = begun(event, number, plan, context, started)
+          :ok = begun(event, number, plan, context, {started, given})
           heard(event, walked)
         end
       )
@@ -261,7 +264,16 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     answer = Tools.answer()
     answered = Wire.answered()
     walked = Map.update!(walked, :messages, &Wire.rebuilt(&1, answered))
-    kept = %{walked: walked, taken: taken, answered: answered, ran: ran, names: names(plan)}
+
+    kept = %{
+      walked: walked,
+      taken: taken,
+      answered: answered,
+      ran: ran,
+      names: names(plan),
+      given: given
+    }
+
     :ok = used(plan, request, first_sent?(number, current, answered))
 
     case after_loop(walked, answered, context) do
@@ -295,12 +307,34 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp task(nil), do: String.trim(@task)
   defp task(_fields), do: String.trim(@task) <> "\n" <> @answer_task
 
-  # The goal first, its fences marked as every AI step's (`MishkaAutomation.AI.Fence`), then every
-  # kept turn's messages, as they were sent and answered.
-  defp messages(settings, data, turns) do
-    [%{content: goal}] = Prompt.messages(settings, data)
-    [Context.user(goal) | Enum.flat_map(turns, &Transcript.from_parts(&1.parts))]
+  # The goal first, its fences marked as every AI step's (`MishkaAutomation.AI.Fence`), with why it
+  # is asked again when it was sent back (`Prompt.again/3`), then the notes and lessons it was given
+  # (`given/2`), then every kept turn's messages, as they were sent and answered.
+  defp messages(settings, data, context, turns) do
+    goal = settings.prompt |> Fence.filled(data) |> Prompt.again(settings.prompt, context)
+
+    [goal, given(settings, turns)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.map(&Context.user/1)
+    |> Kernel.++(Enum.flat_map(turns, &Transcript.from_parts(replayed(&1.parts))))
   end
+
+  # What was read before the first turn is kept with it, so every later turn sends the same bytes
+  # and nothing is searched for again.
+  defp given(settings, []), do: Prompt.given(settings)
+
+  defp given(_settings, [%{parts: [%{"type" => @given, "text" => text} | _parts]} | _turns]),
+    do: text
+
+  defp given(_settings, _turns), do: nil
+
+  defp replayed([%{"type" => @given} | parts]), do: parts
+  defp replayed(parts), do: parts
+
+  defp first_given(1, nil, given) when is_binary(given),
+    do: [%{"type" => @given, "text" => given}]
+
+  defp first_given(_number, _current, _given), do: []
 
   # The loop stops before its next round: one model call a piece.
   defp heard({:message, message}, acc), do: {:cont, %{acc | messages: acc.messages ++ [message]}}
@@ -331,7 +365,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp after_loop(%{error: error}, _answered, context),
     do:
       Step.finish(
-        {:error, gettext("The agent's loop failed: {$why}", why: inspect(error))},
+        {:error, gettext("The agent's loop failed: {$why}", why: Piece.message(error))},
         context
       )
 
@@ -364,7 +398,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
          number,
          plan,
          context,
-         at
+         {at, given}
        ) do
     answered = Wire.heard()
     [%{tool_calls: calls}] = messages = Wire.rebuilt([said], answered)
@@ -379,7 +413,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       taken: {states, nil},
       answered: answered,
       ran: ran,
-      names: names(plan)
+      names: names(plan),
+      given: given
     }
 
     _turn = save(nil, number, kept, context)
@@ -400,7 +435,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         visit: context[:visit] || 1,
         turn: number,
         state: state(walked),
-        parts: parts(current) ++ Transcript.to_parts(walked.messages),
+        parts:
+          first_given(number, current, kept.given) ++
+            parts(current) ++ Transcript.to_parts(walked.messages),
         calls: calls(current, kept, states),
         pending: Enum.map(pending, &Map.take(&1, ["id", "tool", "wire", "arguments"])),
         asked_with: if(walked.pending != [], do: %{"piece" => context[:piece_id]}),

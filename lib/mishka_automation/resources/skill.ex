@@ -19,11 +19,19 @@ defmodule MishkaAutomation.Skill do
       sends.
     * Going live would run the eval suites of the steps and bots that use it (#43); until they
       exist the action says so and goes on only when `confirm` is true.
+    * One draft waits at most: `:new_version` writes over the one that waits, `:discard_draft`
+      drops it. `:go_back` makes a copy of a replaced version live as a new version, so nothing of
+      a skill's history is rewritten.
+    * `:turn_off` keeps every step from loading it, with why and who, until `:turn_on`: a step that
+      names it goes on without its rules (`MishkaAutomation.Skills.live/3`).
+    * `:destroy` removes a skill no workflow names, with its versions and files
+      (`MishkaAutomation.Resources.Validations.SkillUnused`); the uses its runs kept stay with the
+      runs.
 
   A person holding the Library (`admin:dashboard:automation:library`) writes the skills of their
   site; a master those of any site and the global ones (`master_*`, ADR 0027). Whoever reads
   workflows or the Library reads them. Every write is announced on
-  `automation:skill:[<site_id>:]created|updated`.
+  `automation:skill:[<site_id>:]created|updated|destroyed`.
 
   The Library's cards read `:library` and the use counts (`MishkaAutomation.Skills.library/1`),
   a name's check `:taken`: both the system's own.
@@ -38,6 +46,7 @@ defmodule MishkaAutomation.Skill do
 
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.Master
+  alias MishkaAutomation.Resources.Validations.SkillUnused
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Preparations.SiteWithGlobals
@@ -54,6 +63,7 @@ defmodule MishkaAutomation.Skill do
 
     references do
       reference :site, on_delete: :delete
+      reference :off_by, on_delete: :nilify
     end
   end
 
@@ -125,6 +135,10 @@ defmodule MishkaAutomation.Skill do
         constraints: [max_length: 120],
         description: "What changed, at most 120 characters."
 
+      argument :opened, :uuid,
+        description:
+          "The version this one was written from: refused when a newer one was saved since."
+
       validate {TenantContext, require_master: false}
       change Changes.SkillFolder
     end
@@ -136,6 +150,7 @@ defmodule MishkaAutomation.Skill do
       multitenancy :bypass
       argument :files, {:array, :map}, allow_nil?: false
       argument :note, :string, constraints: [max_length: 120]
+      argument :opened, :uuid
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.SkillFolder
@@ -166,6 +181,112 @@ defmodule MishkaAutomation.Skill do
       change TenantFromSite
       change Changes.SkillGoLive
     end
+
+    update :go_back do
+      description "Makes a copy of a replaced version of a skill of the person's own site live, as a new version: nothing is deleted."
+      require_atomic? false
+      accept []
+      argument :number, :integer, allow_nil?: false, constraints: [min: 1]
+
+      argument :reason, :string,
+        allow_nil?: false,
+        constraints: [max_length: 120],
+        description: "Why, at most 120 characters: what the new version says changed."
+
+      validate {TenantContext, require_master: false}
+      change Changes.SkillGoBack
+    end
+
+    update :master_go_back do
+      description "Makes a copy of a replaced version of a skill of any site or a global one live, as a new version: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      argument :number, :integer, allow_nil?: false, constraints: [min: 1]
+      argument :reason, :string, allow_nil?: false, constraints: [max_length: 120]
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Changes.SkillGoBack
+    end
+
+    update :discard_draft do
+      description "Drops the draft that waits on a skill of the person's own site; its live version is not touched."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change Changes.SkillDraftDiscarded
+    end
+
+    update :master_discard_draft do
+      description "Drops the draft that waits on a skill of any site or a global one: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Changes.SkillDraftDiscarded
+    end
+
+    update :turn_off do
+      description "Keeps every step from loading a skill of the person's own site until it is on again: a step that names it goes on without its rules."
+      require_atomic? false
+      accept [:off_reason]
+      validate present(:off_reason)
+      validate {TenantContext, require_master: false}
+      change set_attribute(:off_at, &DateTime.utc_now/0)
+      change relate_actor(:off_by, allow_nil?: true)
+    end
+
+    update :master_turn_off do
+      description "Keeps every step from loading a skill of any site or a global one: a master."
+      require_atomic? false
+      accept [:off_reason]
+      multitenancy :bypass
+      validate present(:off_reason)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:off_at, &DateTime.utc_now/0)
+      change relate_actor(:off_by, allow_nil?: true)
+    end
+
+    update :turn_on do
+      description "Lets the steps that name a skill of the person's own site load it again."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change set_attribute(:off_at, nil)
+      change set_attribute(:off_reason, nil)
+      change set_attribute(:off_by_id, nil)
+    end
+
+    update :master_turn_on do
+      description "Lets the steps that name a skill of any site or a global one load it again: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:off_at, nil)
+      change set_attribute(:off_reason, nil)
+      change set_attribute(:off_by_id, nil)
+    end
+
+    destroy :destroy do
+      description "Removes a skill of the person's own site no workflow names, with its versions and files."
+      primary? true
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate SkillUnused
+    end
+
+    destroy :master_destroy do
+      description "Removes a skill of any site or a global one no workflow names: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate SkillUnused
+    end
   end
 
   policies do
@@ -186,11 +307,11 @@ defmodule MishkaAutomation.Skill do
       authorize_if expr(is_nil(site_id) or site_id == ^actor(:site_id))
     end
 
-    policy action_type([:create, :update]) do
+    policy action_type([:create, :update, :destroy]) do
       authorize_if {AccessPermissions, permissions: @writers}
     end
 
-    policy action_type([:create, :update]) do
+    policy action_type([:create, :update, :destroy]) do
       authorize_if Master
       authorize_if expr(not is_nil(site_id) and site_id == ^actor(:site_id))
     end
@@ -202,6 +323,7 @@ defmodule MishkaAutomation.Skill do
 
     publish_all :create, [[nil, :site_id], "created"]
     publish_all :update, [[nil, :site_id], "updated"]
+    publish_all :destroy, [[nil, :site_id], "destroyed"]
   end
 
   multitenancy do
@@ -249,6 +371,17 @@ defmodule MishkaAutomation.Skill do
       description "The number of its live version, the one a step sends; nil while only a draft exists."
     end
 
+    attribute :off_at, :utc_datetime_usec do
+      public? true
+      description "When it was turned off; nil while its steps load it."
+    end
+
+    attribute :off_reason, :string do
+      public? true
+      constraints max_length: 300
+      description "Why it is off."
+    end
+
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
   end
@@ -259,6 +392,13 @@ defmodule MishkaAutomation.Skill do
       read_action :read_any
       public? true
       description "Its site; nil for a global skill every site reads."
+    end
+
+    belongs_to :off_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      read_action :related
+      public? true
+      description "Who turned it off."
     end
 
     has_many :versions, MishkaAutomation.SkillVersion do
@@ -299,6 +439,16 @@ defmodule MishkaAutomation.Skill do
     max :last_version, :versions, :number do
       public? true
       description "The number of its newest version, a draft or not."
+    end
+
+    max :draft_version, :versions, :number do
+      public? true
+      filter expr(state == :draft)
+      description "The number of the draft that waits; nil with none."
+    end
+
+    count :versions_count, :versions do
+      public? true
     end
   end
 

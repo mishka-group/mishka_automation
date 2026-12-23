@@ -43,6 +43,14 @@ defmodule MishkaAutomation.Resources.Fragments.StepRunSpend do
       description "Its calls the price list prices only in part, or not at all: `cost` is then the least it cost."
     end
 
+    count :cut_calls, :usages do
+      filter expr(contains(key, ^MishkaAutomation.Spend.Cut.suffix()))
+      multitenancy :bypass
+      authorize? false
+
+      description "Its calls that were ended before they answered: what they cost is not all known."
+    end
+
     sum :tokens, :usages, :tokens do
       default 0
       multitenancy :bypass

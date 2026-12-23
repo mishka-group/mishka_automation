@@ -28,6 +28,13 @@ defmodule MishkaAutomationWeb.Builder.Code do
        another key, which the builder page says in a toast
        (`MishkaAutomationWeb.Builder.Document.renamed_words/1`).
 
+  What the text says and the canvas does not take over is never dropped in silence. The Code
+  view's text is applied and the builder page says in a toast each such key with its reason
+  (`left_out/2`): the workflow's level (`limits.level`), which is raised and lowered on its Trust
+  tab and stays as the canvas holds it, and a key of a step or a group its own place writes, such
+  as a step's `effect`. The code of one part is refused instead, on the key's line, as another
+  `id` is.
+
   Every finding is a sentence with the line it is on (the line of its step's `"id"`, its group's
   `"key"` or its pipe's `"from"` after `"pipes"`, found in the text) and the part of the canvas
   it names. A part is named by its id or key, or by its place from 1. Each line of the text is
@@ -54,10 +61,14 @@ defmodule MishkaAutomationWeb.Builder.Code do
   alias MishkaAutomation.Workflow.{Draft, Trigger}
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilderWeb.Live.KindParts
 
   @first ~w(id key name type group from to on label tone meta trigger inputs limits groups steps pipes)
   @air 330
+
+  # Where a part hangs, which `left_out/2` leaves to the sentence of a group's new key.
+  @hung ~w(group parent)
 
   @doc "The draft of `document` as pretty JSON, keys in a fixed order."
   @spec code(map(), map()) :: String.t()
@@ -76,10 +87,113 @@ defmodule MishkaAutomationWeb.Builder.Code do
          :ok <- installed(data, text, current),
          :ok <- offered(data, text, current, ctx),
          :ok <- capped(data, text, current),
-         {:ok, read} <- graph(data, text) do
+         {:ok, read} <- graph(own_level(data, current), text) do
       say_renamed(data)
+      data |> left_out(Document.to_draft(read)) |> say_left_out()
       {:ok, read}
     end
+  end
+
+  # The draft the canvas gets keeps the level it has: a save never changes it either
+  # (`MishkaAutomation.Resources.Changes.SaveDraft`).
+  defp own_level(%{"limits" => %{} = limits} = data, current) do
+    case current["limits"]["level"] do
+      nil -> data
+      level -> Map.put(data, "limits", Map.put(limits, "level", level))
+    end
+  end
+
+  defp own_level(data, _current), do: data
+
+  @doc """
+  What the draft `data` says that `drawn`, the draft the canvas holds after it, does not: one
+  sentence a key, with why. Where a part hangs (its group, a pipe's ends) is not looked at: a group
+  that got another key moves them, which is said on its own.
+  """
+  @spec left_out(map(), map()) :: [String.t()]
+  def left_out(data, drawn) do
+    level = unlike(data["limits"], drawn["limits"], ["level"])
+
+    Enum.map(level, &left_text(&1, drawn["limits"], :workflow, nil)) ++
+      of_items(data, drawn, "steps", "id", :step) ++
+      of_items(data, drawn, "groups", "key", :group)
+  end
+
+  defp of_items(data, drawn, list, id, part) do
+    held = Map.new(items(drawn, list), &{&1[id], &1})
+
+    for %{} = item <- items(data, list),
+        now = held[item[id]],
+        key <- unlike(item, now, Map.keys(item) -- [id | @hung]),
+        do: left_text(key, now, part, item["name"] || item[id])
+  end
+
+  # The keys of `keys` the text gives a value the canvas does not have.
+  defp unlike(%{} = said, %{} = now, keys) do
+    Enum.filter(keys, fn key ->
+      said[key] not in [nil, "", %{}, []] and ordered(said[key]) != ordered(now[key])
+    end)
+  end
+
+  defp unlike(_said, _now, _keys), do: []
+
+  defp left_text("level", now, :workflow, _name) do
+    gettext(
+      ~s("limits.level" stays {$level}: a level is raised and lowered on the workflow's Trust tab, never in the code.),
+      level: now["level"]
+    )
+  end
+
+  defp left_text(key, _now, part, name) do
+    gettext(~s("{$key}" of "{$name}" is not taken over: {$why}),
+      key: key,
+      name: name,
+      why: why_left(part, key)
+    )
+  end
+
+  defp why_left(:step, key) when key in ~w(effect publishes risk_class),
+    do: gettext("what a step may change is said by its step type.")
+
+  defp why_left(:step, "level"), do: gettext("a step has the level of its group.")
+
+  defp why_left(:step, key) when key in ~w(pipe keep_rounds),
+    do: gettext("publishing writes it, from the pipes.")
+
+  defp why_left(:step, "position"), do: gettext("its place is its order in its group.")
+
+  defp why_left(:pipe, "kind"), do: gettext("a pipe's kind is picked on its Pipe tab.")
+
+  defp why_left(:group, "level"), do: gettext("a group's level is set on its Group tab.")
+
+  defp why_left(:group, "place"),
+    do: gettext("only a group inside another group has a place in it.")
+
+  defp why_left(_part, _key), do: gettext("it is set in its own place on the canvas.")
+
+  @said_at_once 3
+
+  defp say_left_out([]), do: :ok
+
+  defp say_left_out(sentences) do
+    {said, more} = Enum.split(sentences, @said_at_once)
+
+    more
+    |> more_left_out()
+    |> then(&(said ++ &1))
+    |> Enum.join(" ")
+    |> then(&MishkaCmsBuilderWeb.Live.KindHost.flash(:info, &1))
+  end
+
+  defp more_left_out([]), do: []
+
+  defp more_left_out(more) do
+    [
+      gettext(
+        ".input {$count :number}\n.match $count\none {{And 1 more key like these.}}\n* {{And {$count} more keys like these.}}",
+        count: length(more)
+      )
+    ]
   end
 
   # A group the text keys as one of its steps opens under another key (`Document.to_graph/1`):
@@ -494,10 +608,59 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
     with {:ok, data} <- decode(text),
          :ok <- present(current),
-         {:ok, _built} <- part_shape(target, data, current, text) do
-      ops(target, data, current)
+         {:ok, _built} <- part_shape(target, data, current, text),
+         {:ok, ops} <- ops(target, data, current),
+         :ok <- all_taken(target, data, drawn(document, ops), text) do
+      {:ok, ops}
     end
   end
+
+  # The draft once `ops` are made on the canvas.
+  defp drawn(document, ops) do
+    {:ok, graph} = Graph.builder(document)
+
+    ops
+    |> Enum.reduce(graph, fn params, graph ->
+      with {:ok, op} <- Op.build(params),
+           {:ok, next} <- Op.apply_to(op, graph) do
+        next
+      else
+        # The editor refuses it with its own sentence.
+        _refused -> graph
+      end
+    end)
+    |> Graph.dump()
+    |> Document.to_draft()
+  end
+
+  # A key the ops do not write is refused with why, on its line; a trigger is written whole.
+  defp all_taken({:trigger, _id}, _data, _drawn, _text), do: :ok
+
+  defp all_taken(target, data, drawn, text) do
+    now = part(target, drawn) || %{}
+
+    case unlike(data, now, Map.keys(data) -- ["tone"]) do
+      [] ->
+        :ok
+
+      keys ->
+        {:error,
+         for(
+           key <- keys,
+           do:
+             finding(
+               left_text(key, now, part_word(target), data["name"] || part_name(target)),
+               line_of(text, key, nil) || 1
+             )
+         )}
+    end
+  end
+
+  defp part_word({:node, _id}), do: :step
+  defp part_word({:container, _key}), do: :group
+  defp part_word({:edge, _id}), do: :pipe
+
+  defp part_name({_kind, id}), do: id
 
   @doc """
   The settings of the step `node` as JSON, for the run panel's Settings tab: a step's own
@@ -675,7 +838,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp ops({:node, id}, data, current) do
     data_ops =
-      for key <- ~w(settings timeout_seconds retry note),
+      for key <- ~w(settings timeout_seconds retry note sandbox fallback review),
           Map.get(data, key) != Map.get(current, key),
           do: %{"kind" => "set_data", "id" => id, "path" => [key], "value" => Map.get(data, key)}
 
@@ -684,7 +847,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp ops({:container, key}, data, current) do
     data_ops =
-      for field <- ~w(mode rules place note),
+      for field <- ~w(mode rules note),
           Map.get(data, field) != Map.get(current, field),
           do: %{
             "kind" => "set_data",
@@ -725,7 +888,10 @@ defmodule MishkaAutomationWeb.Builder.Code do
             {"label", "name"},
             {"condition", "condition"},
             {"script", "script"},
-            {"at_cap", "at_cap"}
+            {"language", "language"},
+            {"at_cap", "at_cap"},
+            {"keep_rounds", "keep_rounds"},
+            {"route", "route"}
           ],
           Map.get(data, field) != Map.get(current, field),
           do: %{

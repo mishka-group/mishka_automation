@@ -102,7 +102,11 @@ defmodule MishkaAutomation.Engine.OutboxTest do
     # the settle written once more (a job run again) writes no row and queues no delivery
     state = %{opts: [tenant: ctx.site.id, actor: ctx.admin] ++ @engine}
     effects = [%{payload: %{"to" => "ann"}}, %{payload: %{"to" => "bo"}}]
-    Walk.settle!(state, step_run, %{state: :succeeded, outcome: "ok", ran_ms: 0}, effects)
+    again = %{state: :succeeded, outcome: "ok", effects: effects}
+
+    # as after a crash between the settle and the run's own write
+    going!(run)
+    assert {:ok, _settled} = Walk.settle(state, step_run, again)
     drain()
 
     assert length(effects(ctx, run)) == 2

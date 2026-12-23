@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomationWeb.ProviderPageTest do
   @moduledoc """
-  One model provider's page (#264): its states (connected, the default, not connected for a key or
-  an address, turned off, connected just now), its four numbers from the usage rows (two queries,
+  One model provider's page (#264): its states (connected, not connected for a key or an
+  address, turned off, connected just now), its four numbers from the usage rows (two queries,
   live on the site's spend), the Overview's facts and each job's calls, the Keys tab, the key
   window's four faces and their refusals (in the page's words, never the key), a key checked
   with one listing call before it is sealed (a refused one saves nothing and keeps every field
@@ -169,7 +169,10 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
     test "say no price for a model nobody knows the price of", ctx do
       usage!(ctx.site, provider: "anthropic", model: "claude-unknown-9")
       view = open(ctx.site_conn, "anthropic")
-      assert stat(view, "spend") =~ "no price" and stat(view, "spend") =~ "of no price for all"
+
+      assert stat(view, "spend") =~ "no price" and
+               stat(view, "spend") =~ "the price of no model is known"
+
       refute stat(view, "spend") =~ "$0"
     end
 
@@ -238,7 +241,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
   end
 
   describe "its states" do
-    test "connected and the default: a pulsing pill, its facts and the plugin it comes from",
+    test "connected: a pulsing pill, its facts and the plugin it comes from",
          ctx do
       view = open(ctx.site_conn, "anthropic")
       assert text(view, "[data-testid=provider-state]") == "Connected"
@@ -594,6 +597,23 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
   # both run the site actions here; the master's own, which an agent of a master runs, are in
   # `MishkaAutomation.Settings.ProvidersTest`.
   for person <- [:site_admin, :master] do
+    describe "as a #{person}, a connected provider" do
+      @describetag person: person
+
+      setup :signed_in_as
+
+      test "is marked by its state alone, on its page and on its card in Settings", ctx do
+        view = open(ctx.conn, "anthropic")
+        assert text(view, "[data-testid=provider-state]") == "Connected"
+        refute unmarked(render(view)) =~ "the default"
+
+        {:ok, settings, _html} = live(ctx.conn, Routes.settings_path("models"))
+        card = text(settings, "[data-testid=settings-provider-anthropic]")
+        assert card =~ "2 models"
+        refute card =~ "default"
+      end
+    end
+
     describe "as a #{person}, through the key window" do
       @describetag person: person
 

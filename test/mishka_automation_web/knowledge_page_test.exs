@@ -7,8 +7,21 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote}
+  alias MishkaAutomation.{Events, KnowledgeMemory, KnowledgeNote}
   alias MishkaAutomation.Test.Knowledge, as: Kit
+
+  alias Phoenix.LiveView.AsyncResult
+
+  defmodule BrokenGate do
+    @moduledoc false
+    def call(_data), do: raise("broken gate")
+  end
+
+  defmodule BrokenHelp do
+    @moduledoc false
+    def optional?, do: true
+    def call(_data), do: raise("broken help")
+  end
 
   defp text(view, selector) do
     view
@@ -345,6 +358,56 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
       assert [hit | _rest] = text(view, "[data-testid=knowledge-hit]")
       assert hit =~ "Refund policy"
     end
+  end
+
+  @tag :capture_log
+  test "Find a note says which plugin failed: a hiding one refuses, an optional one is left out",
+       ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.") |> Kit.index!()
+    plug_in(Events.knowledge_search_before(), BrokenHelp)
+
+    find = fn conn ->
+      {:ok, view, _html} = open_knowledge(conn)
+      view |> form("#knowledge-find-form") |> render_change(%{"q" => "refund"})
+      render_async(view)
+      view
+    end
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      view = find.(conn)
+
+      assert text(view, "[data-testid=knowledge-find-said]") == [
+               "A plugin failed and was left out: #{inspect(BrokenHelp)}."
+             ]
+
+      assert [hit] = text(view, "[data-testid=knowledge-hit]")
+      assert hit =~ "Refund policy"
+    end
+
+    plug_in(Events.knowledge_search_after(), BrokenGate)
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      view = find.(conn)
+      assert text(view, "[data-testid=knowledge-hit]") == []
+      assert [said] = text(view, "[data-testid=knowledge-find-empty]")
+
+      assert said =~
+               ~s("refund" was not searched: Refused: a plugin failed: #{inspect(BrokenGate)}.)
+    end
+  end
+
+  test "a search that ended with no answer says so, never the hits of the question before it" do
+    before = AsyncResult.ok(%{hits: [%{title: "Refund policy"}], said: nil})
+
+    said =
+      %{context: %{find: AsyncResult.failed(before, {:exit, :gone}), filters: %{"q" => "refund"}}}
+      |> Map.put(:__changed__, nil)
+      |> MishkaAutomationWeb.Knowledge.Sections.find()
+      |> Phoenix.LiveViewTest.rendered_to_string()
+      |> unmarked()
+
+    assert said =~ "was not searched: The search stopped before it answered."
+    refute said =~ "Refund policy"
   end
 
   test "Find a note labels a hit that holds few of the question's words a weak match", ctx do

@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.HubKeyListModeTest do
   @area "admin:dashboard:automation:project"
   @workflow "admin:dashboard:automation:workflow"
   @picked ["workflows.read", "hub_test:project:read"]
-  @door ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval)
+  @door ~w(call_tool decision_add_line decision_status decision_take_back describe_tool find_tools lua_docs lua_eval)
 
   setup :serve_localhost!
 

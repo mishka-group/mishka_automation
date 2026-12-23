@@ -20,8 +20,11 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Control.Page, as: ControlPage
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Index, as: PeopleIndex
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show, as: PeopleShow
   alias MishkaAutomationWeb.People.Page, as: PeoplePage
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @people "/admin/dashboard/automation/people"
   @overview "/admin/dashboard/automation"
@@ -89,6 +92,16 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       [_all, px] = Regex.run(~r/height: (\d+)px/, style)
       String.to_integer(px)
     end)
+  end
+
+  # The colour of each budget bar that has something to show.
+  defp bars(view) do
+    for bar <-
+          view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("[data-role=budget-bar]"),
+        [style] = LazyHTML.attribute(bar, "style"),
+        not (style =~ ~r/width: 0(\.0)?%/),
+        [class] = LazyHTML.attribute(bar, "class"),
+        do: class |> String.split() |> Enum.find(&String.starts_with?(&1, "bg-"))
   end
 
   defp person!(site), do: create_user_with_permissions!([@workflow], site_id: site.id)
@@ -255,6 +268,40 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       render_async(view)
 
       assert text(view, "[data-testid=person-stat-spend]") =~ "$2.50"
+    end
+
+    test "a budget changed elsewhere moves their page and their row on People, amber from 75 percent",
+         ctx do
+      person = person!(ctx.site)
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.workflow.project_id, user_id: person.id, role: :runner},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      usage!(ctx.site, person_id: person.id, cost: "30")
+      budget = budget!(ctx.site, scope: :person, scope_id: person.id, cap: 41)
+
+      people = open(ctx.admin, @people)
+      page = open(ctx.admin, @people <> "/" <> person.id)
+      assert row_of(people, person) == "$30.00 of $41"
+      assert text(page, "[data-testid=person-usage-of]") == "of $41.00 this month"
+      assert bars(people) == ["bg-[#5b57d6]"]
+      assert bars(page) == ["bg-[#5b57d6]"]
+
+      ref = watch_telemetry([LivePage.settled_event()])
+      MishkaAutomation.change_budget!(budget, %{cap: 40}, actor: ctx.admin, tenant: ctx.site.id)
+
+      for {view, module} <- [{people, PeopleIndex}, {page, PeopleShow}] do
+        assert_receive {_event, ^ref, _measurements, %{page: ^module}}
+        render_async(view)
+      end
+
+      assert row_of(people, person) == "$30.00 of $40"
+      assert text(page, "[data-testid=person-usage-of]") == "of $40.00 this month"
+      assert bars(people) == ["bg-[#e0a23a]"]
+      assert bars(page) == ["bg-[#e0a23a]"]
     end
 
     test "a reader who may not read usage sees no Usage this month", ctx do

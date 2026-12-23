@@ -4,16 +4,15 @@
 
 defmodule MishkaAutomation.AI.StepType.CallFields do
   @moduledoc """
-  The settings every one-call AI step shares (`ai.generate`, `ai.extract`, `ai.classify`, #259),
-  as a guarded_struct fragment each step's `Settings` takes:
+  The settings of the call itself, which every AI step shares (#259), as a guarded_struct fragment
+  each step's `Settings` takes. A step that asks in its author's own words takes
+  `MishkaAutomation.AI.StepType.PromptFields` beside it; `ai.answer`, whose words are its own, does not.
 
     * `job`: the job whose model answers (`MishkaAutomation.AI.Job`, `"default"` unless set), or
       `model_id`: one model of the site, named by its row's id, which wins over the job;
     * `effort`: `low`, `medium`, `high` or `max`, over the job's own (nil: the job's);
     * `instructions`: the step's standing words to the model, sent first and as written, so two
       runs of the step send the same prefix and the provider's prompt cache reads it;
-    * `prompt`: what the step asks, its `{{path}}` placeholders filled from the run
-      (`MishkaAutomation.StepType.Helpers.written/2`), sent last;
     * `max_tokens`: the most tokens the answer may hold;
     * `skills`: the keys of the skills the step uses (#262).
 
@@ -43,11 +42,6 @@ defmodule MishkaAutomation.AI.StepType.CallFields do
       default: "",
       derives: "sanitize(trim) validate(string, max_len=20000)",
       doc: "The step's standing words to the model, sent first and as written."
-
-    field :prompt, String.t(),
-      enforce: true,
-      derives: "sanitize(trim) validate(string, not_empty, max_len=100000)",
-      doc: "What the step asks, its `{{path}}` placeholders filled from the run."
 
     field :max_tokens, integer(),
       default: 1024,

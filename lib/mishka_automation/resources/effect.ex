@@ -9,6 +9,9 @@ defmodule MishkaAutomation.Effect do
   its effects (`effects: [%{payload: map}]`), and the engine writes them with the step's settle
   (`MishkaAutomation.StepRun`'s `:settle_with_effects`), in one transaction.
 
+  A plugin after a step (`MishkaAutomation.Engine.Hooks`) asks for one the same way, naming the step
+  type that delivers it: `%{kind: "knowledge.save", payload: map}`.
+
   A row is one of its kind by `key` (the step's stable key, `<run>:<step>:<visit>`, then `:<n>`
   for a step's second effect): a step run again after a crash or a retry writes no second row, so
   its effect is never delivered twice. Each new row gets its `:deliver` job in the same
@@ -142,7 +145,8 @@ defmodule MishkaAutomation.Effect do
       allow_nil? false
       public? true
       constraints max_length: 120
-      description "The key of the step type that asked for it, whose `deliver/2` delivers it."
+
+      description "The key of the step type whose `deliver/2` delivers it: the step's own, or the one a plugin after the step names."
     end
 
     attribute :key, :string do

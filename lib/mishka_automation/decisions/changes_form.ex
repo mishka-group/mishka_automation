@@ -70,13 +70,15 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
         end
 
         field :keep_lesson, :toggle do
+          visible fn state -> state.defaults[:lesson?] != false end
+
           ui do
             label fn -> dgettext("mishka_gervaz", "Keep this as a lesson") end
 
             note fn ->
               dgettext(
                 "mishka_gervaz",
-                "It is proposed in Checks and learning, and a person approves it before it is used."
+                "Its reason waits in Knowledge, and a person approves it before a step reads it."
               )
             end
           end
@@ -122,20 +124,14 @@ defmodule MishkaAutomation.Decisions.ChangesForm.Save do
   """
   use Ash.Resource.ManualCreate
 
-  alias MishkaAutomation.Decisions.{CardForm, ChangesForm}
+  alias MishkaAutomation.Decisions.{Card, CardForm, ChangesForm}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     card_id = Ash.Changeset.get_attribute(changeset, :card_id)
 
-    answer = %{
-      "answer" => "changes",
-      "back_to" => Ash.Changeset.get_attribute(changeset, :back_to),
-      "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
-      "lesson" => Ash.Changeset.get_attribute(changeset, :keep_lesson) != false
-    }
-
     with {:ok, card} <- CardForm.card(card_id, actor),
+         answer = answer(changeset, card),
          {:ok, done} <- MishkaAutomation.Scope.update(card, :answer, %{answer: answer}, actor) do
       {:ok,
        struct(ChangesForm, %{id: Ash.UUID.generate(), card_id: done.id, run_id: done.run_id})}
@@ -145,4 +141,13 @@ defmodule MishkaAutomation.Decisions.ChangesForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp answer(changeset, card),
+    do: %{
+      "answer" => "changes",
+      "back_to" => Ash.Changeset.get_attribute(changeset, :back_to),
+      "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
+      "lesson" =>
+        Card.lesson?(card) and Ash.Changeset.get_attribute(changeset, :keep_lesson) != false
+    }
 end

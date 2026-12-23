@@ -79,6 +79,21 @@ defmodule MishkaAutomation.Schema.Field do
   @spec types() :: [String.t()]
   def types, do: @types
 
+  @doc "The words of a field's type, as the form that makes one offers them; nil for no such type."
+  @spec type_words(String.t() | nil) :: String.t() | nil
+  def type_words("string"), do: dgettext("mishka_gervaz", "Short text")
+  def type_words("text"), do: dgettext("mishka_gervaz", "Long text")
+  def type_words("integer"), do: dgettext("mishka_gervaz", "Whole number")
+  def type_words("float"), do: dgettext("mishka_gervaz", "Number")
+  def type_words("boolean"), do: dgettext("mishka_gervaz", "Yes or no")
+  def type_words("date"), do: dgettext("mishka_gervaz", "Date")
+  def type_words("datetime"), do: dgettext("mishka_gervaz", "Date and time")
+  def type_words("select"), do: dgettext("mishka_gervaz", "One of some choices")
+  def type_words("multi_select"), do: dgettext("mishka_gervaz", "Some of some choices")
+  def type_words("group"), do: dgettext("mishka_gervaz", "A group of fields")
+  def type_words("list"), do: dgettext("mishka_gervaz", "A list")
+  def type_words(_none), do: nil
+
   @doc "The fixed formats a `string` field can require."
   @spec formats() :: [String.t()]
   def formats, do: @formats

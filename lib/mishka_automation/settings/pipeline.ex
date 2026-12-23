@@ -154,6 +154,19 @@ defmodule MishkaAutomation.Settings.Pipeline do
     pin ++ rest
   end
 
+  @doc """
+  A `draft` a person has not saved, over the `hooks/1` read now: their order and switches, without
+  the hooks that are gone and with the new ones at the end of their place.
+  """
+  @spec redrafted(%{atom() => [map()]}, %{atom() => [map()]}) :: %{atom() => [map()]}
+  def redrafted(hooks, draft) do
+    Map.new(hooks, fn {place, now} ->
+      off = for %{plugin_off?: true, plugin: plugin} <- now, into: MapSet.new(), do: plugin
+      wanted = for hook <- Map.get(draft, place, []), do: entry(hook)
+      {place, now |> ordered(wanted) |> plugin_off(off)}
+    end)
+  end
+
   # A hook of a package the site switched off, or the installer stopped, shows as off whatever its
   # own switch says; `own_on?` keeps that switch, so a save does not lose it.
   defp plugin_off(hooks, off) do
@@ -177,12 +190,13 @@ defmodule MishkaAutomation.Settings.Pipeline do
   def save(actor, site_id, hooks) do
     stored =
       Map.new(@places, fn place ->
-        {to_string(place),
-         for(hook <- Map.get(hooks, place, []), do: %{"key" => hook.key, "on" => own_on?(hook)})}
+        {to_string(place), for(hook <- Map.get(hooks, place, []), do: entry(hook))}
       end)
 
     Store.put(actor, site_id, @key, stored)
   end
+
+  defp entry(hook), do: %{"key" => hook.key, "on" => own_on?(hook)}
 
   defp own_on?(%{plugin_off?: true} = hook), do: hook.own_on?
   defp own_on?(%{installer_off?: true} = hook), do: hook.own_on?
@@ -190,16 +204,31 @@ defmodule MishkaAutomation.Settings.Pipeline do
 
   @doc """
   Whether the engine calls any plugin around a step of `site_id`, on any of the three step
-  events (`chain/2`), as a memory run would not (the Audit's `memory_pipeline`).
+  events (`chain/2`), as a memory run would not (the Audit's `memory_pipeline`). A plugin whose
+  module exports `missed_in_memory?/0` answering `false` is not counted: it acts only on steps that
+  never run in memory, as Automation's own two do.
   """
   @spec plugged?(String.t() | nil) :: boolean()
-  def plugged?(site_id), do: Enum.any?(Map.keys(@events), &(called(&1, site_id) != []))
+  def plugged?(site_id),
+    do: @events |> Map.keys() |> Enum.flat_map(&called(&1, site_id)) |> Enum.any?(&missed?/1)
+
+  @doc "Whether the engine calls the plugin `module` on `event` for `site_id` (`chain/2`)."
+  @spec on?(String.t(), module(), String.t() | nil) :: boolean()
+  def on?(event, module, site_id), do: module in called(event, site_id)
+
+  defp missed?(module),
+    do: not function_exported?(module, :missed_in_memory?, 0) or module.missed_in_memory?()
 
   defp called(event, site_id) do
     case chain(event, site_id) do
-      :none -> []
-      :installer -> ModuleStateCompiler.event_module(event).initialize().plugins
-      modules -> modules
+      :none ->
+        []
+
+      :installer ->
+        Enum.map(ModuleStateCompiler.event_module(event).initialize().plugins, & &1.name)
+
+      modules ->
+        modules
     end
   end
 

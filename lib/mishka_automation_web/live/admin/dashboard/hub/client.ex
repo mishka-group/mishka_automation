@@ -313,6 +313,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   def handle_event("hub_row_rule_permanent_destroy", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, RowRules.permanent_destroy(socket, row_target(socket), id)}
 
+  # Escape reaches every window of the page, the hidden ones too: a drawer with no key closes nothing.
+  def handle_event("hub_key_done", _params, %{assigns: %{new_key: nil}} = socket),
+    do: {:noreply, socket}
+
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
       socket

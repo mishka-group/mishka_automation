@@ -6,11 +6,12 @@ defmodule MishkaAutomation.Resources.Changes.Helpers do
   @moduledoc """
   What the changes of the resources share: a card's end and reminder times, the refusal of a
   level answer, whether a person asks inside their own site, a value taken only when none is
-  given, a field's refusal, and the job of an export's file.
+  given, a field's refusal, the refusal of a write that came too late, and the job of an
+  export's file.
   """
 
   alias Ash.Changeset
-  alias Ash.Error.Changes.InvalidAttribute
+  alias Ash.Error.Changes.{InvalidAttribute, StaleRecord}
 
   @doc """
   The earlier of a time and a limit; with no limit (`nil`) the time stays.
@@ -59,6 +60,27 @@ defmodule MishkaAutomation.Resources.Changes.Helpers do
   @spec refuse(Changeset.t(), atom(), String.t()) :: Changeset.t()
   def refuse(changeset, field, message),
     do: Changeset.add_error(changeset, InvalidAttribute.exception(field: field, message: message))
+
+  @doc """
+  `changeset`, whose filter lets it write only while the record is as it was read, refused with the
+  error `late` gives when another write came first, in place of the data layer's stale record.
+  """
+  @spec told_late(Changeset.t(), (-> Exception.t())) :: Changeset.t()
+  def told_late(changeset, late) do
+    Changeset.after_transaction(changeset, fn
+      changeset, {:error, error} ->
+        case Ash.Error.to_error_class(error) do
+          %{errors: [%StaleRecord{} | _]} ->
+            {:error, Ash.Error.to_error_class(late.(), changeset: changeset)}
+
+          _other ->
+            {:error, error}
+        end
+
+      _changeset, written ->
+        written
+    end)
+  end
 
   @doc """
   The job of an export's file: `written` makes it as the person who asked, then `tell` says it is

@@ -121,11 +121,39 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   @spec spent_text(map()) :: String.t()
   def spent_text(budget), do: budget |> spent() |> Words.cost(unpriced(budget))
 
+  @doc """
+  What `budget` spent in its period, in sentences: "It has spent $25.00 so far this month.", and
+  that calls with no known price do not count, when it has any.
+  """
+  @spec spent_sentence(map()) :: String.t()
+  def spent_sentence(budget) do
+    case {Words.unknown?(spent(budget), unpriced(budget)), unpriced(budget)} do
+      {true, _calls} -> nothing_counted(budget.period) <> " " <> Words.not_counted()
+      {false, 0} -> so_far(budget.period, spent_text(budget))
+      {false, _calls} -> so_far(budget.period, spent_text(budget)) <> " " <> Words.not_counted()
+    end
+  end
+
+  defp nothing_counted(:day),
+    do: gettext("It has counted nothing so far today: the price of its calls is not known.")
+
+  defp nothing_counted(_month),
+    do: gettext("It has counted nothing so far this month: the price of its calls is not known.")
+
+  defp so_far(:day, spent), do: gettext("It has spent {$spent} so far today.", spent: spent)
+
+  defp so_far(_month, spent),
+    do: gettext("It has spent {$spent} so far this month.", spent: spent)
+
+  @doc "Whether some calls of `budget`'s period have no known price, so it cannot count them."
+  @spec unpriced?(map()) :: boolean()
+  def unpriced?(budget), do: unpriced(budget) > 0
+
   defp unpriced(%{unpriced_calls: calls}) when is_integer(calls), do: calls
   defp unpriced(_budget), do: 0
 
   @doc """
-  What a budget says of its `calls` to models no price is known for, which its cap cannot count;
+  What a budget says of its `calls` whose cost is not all known (`MishkaAutomation.Spend.Words`), which its cap cannot count;
   nil when there is none.
   """
   @spec uncounted(non_neg_integer()) :: String.t() | nil
@@ -134,7 +162,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   def uncounted(calls),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{{$count} call used a model with no known price, so a budget cannot count it all.}}\n* {{{$count} calls used a model with no known price, so a budget cannot count them all.}}",
+        ".input {$count :number}\n.match $count\none {{{$count} call has no full cost (its model has no known price, or it was cut), so a budget cannot count it all.}}\n* {{{$count} calls have no full cost (their model has no known price, or they were cut), so a budget cannot count them all.}}",
         count: calls
       )
 

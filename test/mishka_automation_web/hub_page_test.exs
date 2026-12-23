@@ -12,6 +12,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [press_escape: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Key}
@@ -273,7 +275,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       assert has_element?(
                view,
-               row <> " a[data-testid=hub-server-see-tools][href*='/automation/library']",
+               row <>
+                 " a.whitespace-nowrap[data-testid=hub-server-see-tools][href*='/automation/library']",
                "See its tools"
              )
     end
@@ -366,6 +369,20 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :clients, nil, state: "connected")
       refute has_element?(view, "[data-testid=hub-client-name]", "ci-read")
       assert has_element?(view, "[data-testid=hub-client-empty]", "No client matches")
+    end
+
+    test "Escape on a typed access key asks before it is lost", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
+      render_async(view)
+
+      view
+      |> form("[id^=hub-key-form] form")
+      |> render_change(%{"form" => %{"name" => "laptop"}})
+
+      render(view)
+      assert press_escape(view) =~ "Discard your changes?"
+      assert has_element?(view, "[id^=hub-key-form] form")
     end
 
     test "making a key shows the clear key once, then never again", ctx do
@@ -986,7 +1003,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
         |> MishkaAutomation.Test.Hub.hub_answer()
         |> then(fn {200, %{"tools" => tools}} -> tools end)
         |> Enum.reject(
-          &(&1["name"] in ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval))
+          &(&1["name"] in ~w(call_tool decision_add_line decision_status decision_take_back describe_tool find_tools lua_docs lua_eval))
         )
 
       assert wire != []
@@ -1313,6 +1330,25 @@ defmodule MishkaAutomationWeb.HubPageTest do
     test "the hub opened from a tool's Try it has it described, and calls it read only", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, try: "hub_test:project:read")
       assert has_element?(view, "[data-testid=hub-tryout-picked]", "hub_test:project:read")
+
+      assert has_element?(
+               view,
+               "#hub-part-automation-hub-tryout-q[value='hub_test:project:read']"
+             )
+
+      # The page opens at the box: its field takes the focus once, when the facts are drawn.
+      [focus] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=hub-tryout-arrived]")
+        |> LazyHTML.attribute("phx-mounted")
+
+      assert focus =~ "focus"
+      assert focus =~ "#hub-part-automation-hub-tryout-q"
+
+      {:ok, plain, _html} = open_hub(ctx.site_admin_conn)
+      refute has_element?(plain, "[data-testid=hub-tryout-arrived]")
 
       view |> element("[data-testid=hub-tryout-call]") |> render_click()
       assert has_element?(view, "[data-testid=hub-tryout-result]", "answered")

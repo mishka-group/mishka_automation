@@ -8,6 +8,9 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
   type drawn as the board Editor draws it: its label with the prompt's size in tokens at the right,
   the box, and under it "+ Value from a step", "+ Skill" and "Improve it with the assistant".
 
+  The question of an Answer from notes step (`ai.answer`) is the same box with "+ Value from a step"
+  alone: its prompt is the step's own, so there is none to improve.
+
   "Versions and tests" is not drawn as a link: a prompt keeps no versions yet.
   """
   # TODO: link Versions and tests once a prompt keeps versions and test cases
@@ -21,7 +24,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
   alias MishkaAutomationWeb.Builder.Parts
 
   @impl true
-  def render(assigns, _config) do
+  def render(assigns, field) do
     defaults = assigns.state.defaults
     text = to_string(assigns.value || "")
 
@@ -29,6 +32,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
       assign(assigns,
         text: text,
         tokens: Skills.tokens(text),
+        question?: field.name == :question,
         agent?: defaults[:settings_module] |> StepInspector.agent?(),
         rail: defaults[:rail],
         inspector: defaults[:inspector]
@@ -38,7 +42,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
     <div data-role="automation-own-label">
       <div class="mb-1.5 flex items-center justify-between gap-2">
         <label for={@id} class="text-[10.5px] font-bold text-(--pb-text-hint)">
-          {(@agent? && gettext("The goal")) || gettext("Prompt")}
+          {named(@question?, @agent?)}
         </label>
         <span
           class="font-mono text-[10.5px] text-(--pb-text-hint)"
@@ -53,7 +57,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
       <textarea
         id={@id}
         name={@name}
-        rows="5"
+        rows={if @question?, do: 2, else: 5}
         disabled={@disabled}
         phx-debounce="300"
         data-testid="ai-prompt"
@@ -66,16 +70,18 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
         <Parts.small id="step-value-pick" click="open" value="value_pick" target={@rail}>
           {gettext("+ Value from a step")}
         </Parts.small>
-        <Parts.small id="step-add-skill" click="add_skill" target={@inspector}>
+        <Parts.small :if={not @question?} id="step-add-skill" click="add_skill" target={@inspector}>
           {gettext("+ Skill")}
         </Parts.small>
         <Parts.small
+          :if={not @question?}
           id="step-ask-assistant"
           click={Phoenix.LiveView.JS.push("set_rail_tab", value: %{tab: "assistant"})}
         >
           {gettext("Improve it with the assistant")}
         </Parts.small>
         <span
+          :if={not @question?}
           class="ms-auto text-[11px] font-bold text-(--pb-text-muted)"
           aria-disabled="true"
           title={gettext("A prompt keeps no versions yet.")}
@@ -87,6 +93,10 @@ defmodule MishkaAutomationWeb.AI.Inspector.PromptField do
     </div>
     """
   end
+
+  defp named(true, _agent?), do: gettext("The question")
+  defp named(_question?, true), do: gettext("The goal")
+  defp named(_question?, _agent?), do: gettext("Prompt")
 
   @impl true
   def default_ui, do: %{type: :textarea}

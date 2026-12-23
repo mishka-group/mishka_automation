@@ -750,6 +750,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       view = open(as(ctx.admin)) |> open_panel()
 
       assert has_element?(view, "[data-testid=trust-request-panel-name]", "Nightly check")
+      refute has_element?(view, "[data-testid=trust-request-panel-name].truncate")
       assert has_element?(view, "#trust-requests [data-testid=trust-request-expires]", "Expires")
       assert has_element?(view, "[data-testid=trust-request-panel-expires]", "Expires")
       assert has_element?(view, "[data-testid=trust-measured-runs][data-ok=true]")

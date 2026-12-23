@@ -67,13 +67,20 @@ defmodule MishkaAutomationWeb.HubUiTest do
       assert LazyHTML.attribute(copied, "class") |> hd() =~ "group-[.mk-copied]:inline"
     end
 
-    test "links back to the coding agents and names every agent's setup the same way", ctx do
-      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    test "says that coding agents come later, from the address card and from what an agent may do",
+         ctx do
+      for conn <- [ctx.site_admin_conn, ctx.master_conn],
+          press <- ["hub-connect-more", "hub-workflows-coding"] do
+        {:ok, view, _html} = open_hub(conn)
+        refute render(view) =~ "Coding agents come in a later version"
 
-      assert has_element?(
-               view,
-               "[data-testid=hub-connect-more][href*='mishka_automation_coding']"
-             )
+        view |> element("[data-testid=#{press}]") |> render_click()
+        assert render(view) =~ "Coding agents come in a later version"
+      end
+    end
+
+    test "names every agent's setup the same way", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
       for agent <- ~w(claude_code codex opencode) do
         view |> element("[data-testid=hub-connect-agent-#{agent}]") |> render_click()

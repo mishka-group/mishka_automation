@@ -419,10 +419,7 @@ defmodule MishkaAutomationWeb.Library.Page do
   def policy_text(:alone), do: gettext("It runs without asking. The call is still logged.")
 
   def policy_text(:ask),
-    do:
-      gettext(
-        "A person gets a decision card before each call. At level 3 and above it asks only when unsure."
-      )
+    do: gettext("A person gets a decision card before each call, at every level.")
 
   def policy_text(:never), do: gettext("It cannot be called on this site, by anyone.")
 

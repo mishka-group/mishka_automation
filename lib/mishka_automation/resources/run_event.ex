@@ -54,6 +54,7 @@ defmodule MishkaAutomation.RunEvent do
     "step_done",
     "step_retried",
     "step_failed",
+    "step_late",
     "step_kept",
     "step_waiting",
     "wait_opened",

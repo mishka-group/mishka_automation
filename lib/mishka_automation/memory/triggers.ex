@@ -7,8 +7,11 @@ defmodule MishkaAutomation.Memory.Triggers do
   What a trigger's call needs of its trigger and its workflow, kept in memory (#142, ADR 0017),
   so a webhook of a memory workflow reads no row: the trigger (its settings, switch, sealed
   secret) and its workflow's `state`, `level`, `live_mode`, `live_version_id`,
-  `memory_at_once`, `memory_state` and whether it skips its runs while a connection is refused
-  (`skipping_connection_id`, `skipping_name`, `skipping_count`, ADR 0020).
+  `memory_at_once`, `memory_state`, whether it skips its runs while a connection is refused
+  (`skipping_connection_id`, `skipping_name`, `skipping_count`, ADR 0020), and why its own person
+  may not start it (`start_refusal`, nil when they may): read from their permissions only when the
+  workflow asks for one more (`MishkaAutomation.Workflow.StarterPermission`), so one taken from
+  them holds within the 30 seconds an entry is kept.
 
   `entry/2` answers the kept entry of a trigger, or reads it once (one query, the trigger with its
   workflow) and keeps it for 30 seconds; then the one caller that wins the entry's time
@@ -31,6 +34,9 @@ defmodule MishkaAutomation.Memory.Triggers do
   """
 
   require Ash.Query
+
+  alias MishkaAutomation.Resources.Actions.Fire
+  alias MishkaAutomation.Workflow.StarterPermission
 
   @table __MODULE__
   @listening MishkaAutomation.Memory.Triggers.Listening
@@ -102,7 +108,10 @@ defmodule MishkaAutomation.Memory.Triggers do
         :memory_state,
         :skipping_connection_id,
         :skipping_name,
-        :skipping_count
+        :skipping_count,
+        :starter_permission,
+        :owner_id,
+        :created_by_id
       ]
     )
     |> Ash.read_one(tenant: site_id, context: @engine, authorize?: false)
@@ -110,12 +119,25 @@ defmodule MishkaAutomation.Memory.Triggers do
   end
 
   defp kept({:ok, %{workflow: %{} = workflow} = trigger}, site_id, now) do
-    entry = %{trigger: %{trigger | workflow: nil}, workflow: Map.take(workflow, fields())}
+    entry = %{
+      trigger: %{trigger | workflow: nil},
+      workflow: workflow |> Map.take(fields()) |> Map.put(:start_refusal, start_refusal(workflow))
+    }
+
     :ets.insert(@table, {trigger.id, site_id, workflow.id, entry, now + @ttl_ms})
     {:ok, entry}
   end
 
   defp kept(_none, _site_id, _now), do: :error
+
+  defp start_refusal(%{starter_permission: nil}), do: nil
+
+  defp start_refusal(workflow) do
+    case Fire.runs_as(workflow) do
+      {:ok, person} -> StarterPermission.refusal(workflow, person, :runs_as)
+      {:failed, sentence} -> sentence
+    end
+  end
 
   defp gone(:error, id) do
     :ets.delete(@table, id)

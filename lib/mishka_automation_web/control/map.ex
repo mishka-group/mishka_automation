@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.Control.Map do
       thousand workflows as for one of six.
     * Done by: the engine (the runs going now and today, the step types the site may use), then
       the teams of bots and the coding agents' machines, which are samples.
-    * Uses: the model providers and skills (samples), Knowledge (the notes runs read today), the
+    * Uses: the site's model providers that are on (the three with the most calls today, the rest
+      behind a "more" box), the skills of its Library, Knowledge (the notes runs read today), the
       servers behind the MCP hub
       (the site's outside servers by health, then the CMS's own sources of tools,
       `MishkaAutomationWeb.Control.Page.hub_servers/1`), and the site's connections, by health.
@@ -40,6 +41,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   @height 660
   @rows 21
+  @providers 3
   @xs [{0, 13.4}, {18.8, 21.2}, {45.6, 15.8}, {67, 14.6}, {86.6, 13.4}]
   @triggers [:schedule, :event, :webhook, :chat, :signal, :manual]
   @tones ~w(dim idle warn wait fail run)a
@@ -407,27 +409,8 @@ defmodule MishkaAutomationWeb.Control.Map do
   ## 4. Uses
 
   defp uses(data) do
-    sample = Sample.uses()
-
-    providers =
-      for provider <- sample.providers do
-        box(%{
-          id: "prov:#{provider.key}",
-          col: 3,
-          grp: gettext("Models"),
-          kind: gettext("Model provider"),
-          name: provider.name,
-          n: provider.n,
-          sub: provider.sub,
-          state: :ok,
-          note: gettext("Answers the AI steps."),
-          rows: [{gettext("Calls"), provider.n}],
-          sample?: true,
-          href: Routes.settings_path("models"),
-          opens: gettext("the models")
-        })
-      end
-
+    providers = models(data.models)
+    skills = OverviewParts.number(data.skills)
     servers = Enum.map(data.hub_servers, &server_box/1)
 
     library = [
@@ -437,12 +420,11 @@ defmodule MishkaAutomationWeb.Control.Map do
         grp: gettext("Library"),
         kind: gettext("Skills"),
         name: gettext("Skills"),
-        n: sample.skills.n,
+        n: skills,
         slim: true,
         state: :ok,
         note: gettext("Instructions that go with every call of the steps that name them."),
-        rows: [{gettext("Skills"), sample.skills.n}],
-        sample?: true,
+        rows: [{gettext("Skills"), skills}],
         href: Routes.library_path(),
         opens: gettext("the library")
       }),
@@ -463,6 +445,71 @@ defmodule MishkaAutomationWeb.Control.Map do
     ]
 
     providers ++ servers ++ library ++ connections(data.connections)
+  end
+
+  defp models(nil), do: [no_provider(gettext("Pick a site to see its providers."))]
+
+  defp models([]),
+    do: [no_provider(gettext("No model provider is connected yet, so no AI step can run."))]
+
+  defp models(providers) do
+    {shown, left} = Enum.split(providers, @providers)
+    Enum.map(shown, &provider_box/1) ++ more_providers(length(left))
+  end
+
+  defp provider_box(provider) do
+    calls = provider.calls && OverviewParts.number(provider.calls)
+
+    box(%{
+      id: "prov:" <> provider.id,
+      col: 3,
+      grp: gettext("Models"),
+      kind: gettext("Model provider"),
+      name: provider.name,
+      n: calls,
+      sub: provider.sub,
+      state: :ok,
+      note: gettext("Answers the AI steps."),
+      rows: if(calls, do: [{gettext("Calls today"), calls}], else: []),
+      href: Routes.provider_path(provider.id),
+      opens: gettext("its page")
+    })
+  end
+
+  defp no_provider(note) do
+    box(%{
+      id: "prov",
+      col: 3,
+      grp: gettext("Models"),
+      kind: gettext("Model provider"),
+      name: gettext("Models"),
+      n: "—",
+      sub: gettext("no provider yet"),
+      state: :idle,
+      note: note,
+      href: Routes.settings_path("models"),
+      opens: gettext("the models")
+    })
+  end
+
+  defp more_providers(0), do: []
+
+  defp more_providers(left) do
+    [
+      box(%{
+        id: "more:providers",
+        col: 3,
+        grp: gettext("Models"),
+        kind: gettext("Model provider"),
+        name: gettext("+{$count} more", count: left),
+        more: true,
+        slim: true,
+        state: :ok,
+        note: gettext("The site's other model providers."),
+        href: Routes.settings_path("models"),
+        opens: gettext("the models")
+      })
+    ]
   end
 
   defp knowledge_rows(nil), do: []
@@ -679,11 +726,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
     %{
       n: "#{pct}%",
-      sub:
-        gettext("{$spent} of {$cap}",
-          spent: Words.cost(month.spent, month.unpriced_calls),
-          cap: SpendPage.money(cap, 0)
-        ),
+      sub: Words.of(month.spent, month.unpriced_calls, SpendPage.money(cap, 0)),
       state: if(over?, do: :warn, else: :ok),
       rows: [
         {gettext("Spent this month"), Words.cost(month.spent, month.unpriced_calls)},
@@ -756,12 +799,18 @@ defmodule MishkaAutomationWeb.Control.Map do
     conns = if data.connections && data.connections.look > 0, do: :warn, else: :idle
     servers = Enum.map(data.hub_servers, &{server_id(&1), &1.health})
 
+    providers = provider_ids(data.models)
+    provider = hd(providers)
+
+    provider_links =
+      Enum.flat_map(providers, &[link("engine", &1, :idle), link(&1, "budget", :idle)])
+
     team_links =
       Enum.flat_map(sample.teams, fn team ->
         id = "team:#{team.key}"
 
         [
-          link(id, "prov:anthropic", :idle),
+          link(id, provider, :idle),
           link(id, "skills", :idle),
           link(id, "knowledge", :idle)
         ] ++ if(team.held?, do: [link(id, "budget", :wait)], else: [])
@@ -774,16 +823,17 @@ defmodule MishkaAutomationWeb.Control.Map do
 
     [
       link("engine", "conns", conns),
-      link("engine", "prov:anthropic", :idle),
-      link("engine", "prov:openai", :idle),
-      link("mach:server", "prov:anthropic", :idle),
-      link("prov:anthropic", "budget", :idle),
-      link("prov:openai", "budget", :idle),
+      link("mach:server", provider, :idle),
       link("skills", "evals", :idle),
       link("knowledge", "evals", :idle),
       link("conns", "trust", :idle)
-    ] ++ server_links ++ team_links
+    ] ++ provider_links ++ server_links ++ team_links
   end
+
+  defp provider_ids([_ | _] = providers),
+    do: providers |> Enum.take(@providers) |> Enum.map(&("prov:" <> &1.id))
+
+  defp provider_ids(_none), do: ["prov"]
 
   defp server_tone(:slow), do: :warn
   defp server_tone(:unreachable), do: :fail

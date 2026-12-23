@@ -210,7 +210,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   def head(assigns) do
     ~H"""
     <div class={[
-      "grid gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden",
+      "grid gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#8a877f] max-[1180px]:hidden",
       grid()
     ]}>
       <span>{gettext("Server")}</span>
@@ -296,7 +296,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
       id={@id}
       role="row"
       class={[
-        "mk-row grid items-center gap-3 border-b border-[#f0efea] px-5 py-3 max-[980px]:grid-cols-2",
+        "mk-row grid items-center gap-3 border-b border-[#f0efea] px-5 py-3 max-[1180px]:grid-cols-4 max-[980px]:grid-cols-2",
         grid(),
         @new? && "mk-new"
       ]}
@@ -329,7 +329,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
         <.link
           :if={@see_tools?}
           navigate={@navigate}
-          class="text-[11.5px] font-bold text-[#4b47c9] hover:underline"
+          class="text-[11.5px] font-bold whitespace-nowrap text-[#4b47c9] hover:underline"
           data-testid="hub-server-see-tools"
         >
           {gettext("See its tools")}

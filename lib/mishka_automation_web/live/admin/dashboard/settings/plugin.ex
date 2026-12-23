@@ -37,7 +37,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   the step types it would bring and the workflows that name them. Any other name is not here.
 
   The plugin is read after the page connects, with a skeleton until then; a failed read says so
-  with **Try again** (`MishkaAutomationWeb.PageRead`). A tab change keeps what was read.
+  with **Try again** (`MishkaAutomationWeb.PageRead`). A tab change keeps what was read. A switch or
+  a setting saved elsewhere, a hook the installer starts or stops, and a workflow made or changed
+  read it again, its Used by tab too when that one is open.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -53,6 +55,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   alias MishkaAutomation.{Events, Plugins}
   alias MishkaAutomation.Settings.{Installed, Pipeline, PluginSettings, StandInForm, StandIns}
   alias MishkaAutomation.Settings.Store
+  alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Design, PageFilters, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
@@ -103,6 +106,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @knowledge_search_before Events.knowledge_search_before()
   @knowledge_search_after Events.knowledge_search_after()
   @knowledge_eval_cases Events.knowledge_eval_cases()
+  @decision_answered Events.decision_answered()
   @knowledge_share_asked Events.knowledge_share_asked()
   @knowledge_share_decided Events.knowledge_share_decided()
   @spend_recorded Events.spend_recorded()
@@ -134,7 +138,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       )
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
-      |> LivePage.follow(&MishkaAutomationWeb.Live.none/1)
+      |> LivePage.follow(&Topics.workflows/1)
 
     {:ok, new_socket}
   end
@@ -218,6 +222,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       socket.assigns.current_user.site_id
       |> Store.topics()
       |> Enum.each(&Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+
+      MishkaInstaller.subscribe("event")
     end
 
     assign(socket, :followed, true)
@@ -429,7 +435,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     end
   end
 
+  def handle_info(
+        %{channel: "event", status: :purge_create, data: "automation:" <> _} = message,
+        socket
+      ),
+      do: {:noreply, LivePage.heard_row(socket, message, %{}, &again/1)}
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "automation:workflow:" <> _} = message,
+        socket
+      ),
+      do: {:noreply, LivePage.heard_row(socket, message, %{}, &again/1)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The installer started or stopped one of its hooks, or a workflow moved: the plugin and the open
+  # Used by tab, read again. Before the first read there is nothing to read again.
+  defp again(%{assigns: %{plugin_id: id, plugin_read: %AsyncResult{ok?: true}}} = socket),
+    do: socket |> load(id) |> read_used()
+
+  defp again(socket), do: socket
 
   ## Drawing
 
@@ -1316,6 +1341,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@knowledge_search_after),
     do: gettext("drops or marks a Knowledge search's hits")
+
+  defp other_event_text(@decision_answered),
+    do: gettext("hears how a person answered a decision card")
 
   defp other_event_text(@knowledge_share_asked),
     do: gettext("hears that a note asks to be shared wider")

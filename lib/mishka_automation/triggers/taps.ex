@@ -78,9 +78,11 @@ defmodule MishkaAutomation.Triggers.Taps do
   trigger, where a trigger of the run's own workflow is skipped
   (`MishkaAutomation.Resources.Actions.Fire`) and any other starts one level deeper.
 
-  What it does not stop: a step that calls the site's own API or pages. Only the site's webhook
-  reads a run's origin over HTTP (signed, `MishkaAutomation.Engine.Origin`), so that call starts
-  a new chain at depth 0; the per-minute limit of a workflow's starts still slows it.
+  A step that calls the site's own API is seen too: the call carries the run's origin, signed, and
+  the change it makes hands it on (`MishkaAutomation.Hooks.ApiOrigin`). What it does not stop: a
+  call that comes back through another server, or to an address of an extension that does not read
+  the origin. That starts a new chain at depth 0; the per-minute limit of a workflow's starts
+  still slows it.
 
   ## Options
 

@@ -34,6 +34,8 @@ defmodule MishkaAutomationWeb.Pickers do
     * `members/2`: the people who hold a role in the form's project (`defaults`, `project_id`) and
       its owner now; `people/2` for a master;
     * `newcomers/2`: the site's people who hold no role in that project yet;
+    * `held_permissions/2`: the CMS permissions the person holds, for what a workflow asks of whoever
+      starts it;
     * `sites/2`: the active sites, for a master's Site field;
     * `workflows/2`: the workflows of the picked site (every site's for a master who picked none),
       for the Decisions page's workflow pick;
@@ -423,6 +425,28 @@ defmodule MishkaAutomationWeb.Pickers do
       end
 
     MishkaAutomation.Triggers.Events.options(site_id(state), kept)
+  end
+
+  @doc """
+  A picker of the CMS permissions the person holds (each name one of theirs, or one under a wildcard
+  of theirs), by name: what they may ask of whoever starts a workflow
+  (`MishkaAutomation.Workflow.StarterPermission`). Theirs are read when not loaded yet.
+  """
+  @spec held_permissions(Ash.Query.t(), map()) :: Ash.Query.t()
+  def held_permissions(query, state) do
+    %{permissions: held} =
+      AccessPermissions.with_permissions(Map.get(state, :current_user)) || %{permissions: []}
+
+    {wildcards, names} =
+      held |> Enum.map(& &1.name) |> Enum.split_with(&String.ends_with?(&1, "*"))
+
+    wildcards
+    |> Enum.map(&String.trim_trailing(&1, "*"))
+    |> Enum.reduce(Ash.Expr.expr(name in ^names), fn prefix, held ->
+      Ash.Expr.expr(^held or string_starts_with(name, ^prefix))
+    end)
+    |> then(&Ash.Query.filter(query, ^&1))
+    |> Ash.Query.sort(name: :asc, id: :asc)
   end
 
   @doc "A picker of sites for a master's form: the active ones, by name."

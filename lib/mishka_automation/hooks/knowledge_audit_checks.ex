@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Hooks.KnowledgeAuditChecks do
   Adds Knowledge's findings to the workflow editor's Audit on the builder's
   `builder:audit:checks` registry, for the workflow kind only:
   `MishkaAutomationWeb.Builder.KnowledgeAudit` (a Keep a note step that names a memory the person
-  may not keep notes in, and one that keeps notes where the workflow's searches never read).
+  may not keep notes in, one that keeps notes where the workflow's searches never read, and a step
+  that adds notes with no memory the person may read).
   Another extension adds its own findings beside them the same way.
   """
   use MishkaInstaller.Event.Hook, event: "builder:audit:checks", initial: %{priority: 50}

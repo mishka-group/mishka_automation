@@ -10,6 +10,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.{Run, StepRun}
+  alias MishkaAutomation.Template.{CallAfterApproval, NightlyCveCheck}
 
   require Ash.Query
 
@@ -63,6 +64,19 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   end
 
   test "every core template builds, publishes and lists its steps", ctx do
+    # The connections the templates offer by default: a publish refuses one the site does not have.
+    for name <- [CallAfterApproval.connection(), NightlyCveCheck.connection()] do
+      MishkaAutomation.create_connection!(
+        %{
+          name: name,
+          kind: "api_key",
+          base_url: "https://service.example.com",
+          secret: "the-service-secret-value"
+        },
+        ctx.opts
+      )
+    end
+
     for module <- MishkaAutomation.Template.Core.templates() do
       key = Plugins.key(module)
       workflow = make(ctx, key, %{})
@@ -120,7 +134,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     workflow = make(ctx, "call_after_approval", %{"path" => "/hooks/in"})
 
     assert [%{kind: :connection, name: "The service"}] =
-             MishkaAutomation.Template.CallAfterApproval.info().needs
+             CallAfterApproval.info().needs
 
     call = Enum.find(workflow.draft["steps"], &(&1["id"] == "call"))
     assert call["settings"]["connection"] == "The service"
@@ -274,7 +288,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       {:ok, _feed} =
         MishkaAutomation.create_connection(
           %{
-            name: MishkaAutomation.Template.NightlyCveCheck.connection(),
+            name: NightlyCveCheck.connection(),
             kind: "api_key",
             base_url: @public,
             secret: "a-long-secret-1"
@@ -285,7 +299,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       workflow = make(ctx, "nightly_cve_check", %{"approver" => "role:publisher"})
 
       assert [%{kind: :connection, name: "The advisory feed"}] =
-               MishkaAutomation.Template.NightlyCveCheck.info().needs
+               NightlyCveCheck.info().needs
 
       {tried, steps} = try!(ctx, workflow, %{})
       assert tried.state == :succeeded
@@ -406,9 +420,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       assert approve["settings"]["on_timeout"] == "approve"
 
       entry =
-        MishkaAutomation.Template.Page.Entry.of_module(
-          MishkaAutomation.Template.CallAfterApproval
-        )
+        MishkaAutomation.Template.Page.Entry.of_module(CallAfterApproval)
 
       assert [%{name: "Billing"}] =
                MishkaAutomation.Template.wanted(entry, %{"connection" => "Billing"})

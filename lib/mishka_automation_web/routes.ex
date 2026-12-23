@@ -47,6 +47,8 @@ defmodule MishkaAutomationWeb.Routes do
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType, :show},
       {:live, "/automation/library/tools/:name",
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool, :show},
+      {:live, "/automation/library/skills/:slug",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill, :show},
       {:live, "/automation/settings", MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
        :index},
       {:live, "/automation/settings/connections",
@@ -111,6 +113,8 @@ defmodule MishkaAutomationWeb.Routes do
     [
       {:post, "/webhooks/automation/:id/:token", MishkaAutomationWeb.Triggers.WebhookController,
        :receive, private: %{accepts: :any}},
+      {:get, "/webhooks/automation/answers/:token",
+       MishkaAutomationWeb.Triggers.WebhookController, :ask, private: %{accepts: :any}},
       {:post, "/mcp/:group", @hub, :post, private: %{accepts: :any}},
       {:get, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
       {:delete, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
@@ -311,14 +315,8 @@ defmodule MishkaAutomationWeb.Routes do
   sites).
   """
   @spec hub_mcp_path(String.t(), keyword()) :: String.t()
-  def hub_mcp_path(key, query \\ []) do
-    path = "/admin/dashboard/automation/hub/mcps/" <> URI.encode(key)
-
-    case Enum.reject(query, fn {_name, value} -> value in [nil, ""] end) do
-      [] -> path
-      kept -> path <> "?" <> URI.encode_query(kept)
-    end
-  end
+  def hub_mcp_path(key, query \\ []),
+    do: with_query("/admin/dashboard/automation/hub/mcps/" <> URI.encode(key), query)
 
   @doc """
   The address of Knowledge (#39, #233), with `query` (`scope`, `kind`, `q`, `mem`, `by`, `per`)
@@ -417,21 +415,50 @@ defmodule MishkaAutomationWeb.Routes do
   def library_path(query),
     do: "/admin/dashboard/automation/library?" <> URI.encode_query(query)
 
-  @doc "The address of one tool's page, by its name (`blog:blog_post:publish`), on `tab` when given."
-  @spec tool_path(String.t(), String.t() | nil) :: String.t()
-  def tool_path(name, tab \\ nil),
+  @doc """
+  The address of one tool's page, by its name (`blog:blog_post:publish`), on `tab` when given. An
+  outside server's tool is one site's: `site_id` says whose, for a master on All sites.
+  """
+  @spec tool_path(String.t(), String.t() | nil, String.t() | nil) :: String.t()
+  def tool_path(name, tab \\ nil, site_id \\ nil),
     do:
-      with_tab(
+      with_query(
         "/admin/dashboard/automation/library/tools/#{URI.encode(name, &URI.char_unreserved?/1)}",
-        tab
+        tab: tab,
+        site: if(String.starts_with?(name, "outside:"), do: site_id)
       )
+
+  @doc """
+  The address of one skill's page, by its folder's name, on `tab` when given. A site's skill is
+  one site's: `site_id` says whose, for a master on All sites.
+  """
+  @spec skill_path(String.t(), String.t() | nil, String.t() | nil) :: String.t()
+  def skill_path(slug, tab \\ nil, site_id \\ nil),
+    do:
+      with_query("/admin/dashboard/automation/library/skills/#{URI.encode(slug)}",
+        tab: tab,
+        site: site_id
+      )
+
+  @doc "The address of the tool `name`'s page with its Try it open on the call the card `card_id` asked for."
+  @spec tried_tool_path(String.t(), String.t(), String.t() | nil) :: String.t()
+  def tried_tool_path(name, card_id, site_id) do
+    path = tool_path(name, nil, site_id)
+    path <> if(String.contains?(path, "?"), do: "&", else: "?") <> "card=" <> card_id
+  end
 
   @doc "The address of one step type's page, by its key (`http`, `my_extension.seo`)."
   @spec step_type_path(String.t()) :: String.t()
   def step_type_path(key), do: "/admin/dashboard/automation/library/steps/#{URI.encode(key)}"
 
-  defp with_tab(path, nil), do: path
-  defp with_tab(path, tab), do: path <> "?" <> URI.encode_query(%{"tab" => tab})
+  defp with_tab(path, tab), do: with_query(path, tab: tab)
+
+  defp with_query(path, query) do
+    case Enum.reject(query, fn {_name, value} -> value in [nil, ""] end) do
+      [] -> path
+      kept -> path <> "?" <> URI.encode_query(kept)
+    end
+  end
 
   @doc """
   The address of a workflow's builder, opened on a step (`step:`) or a group (`group:`) when one

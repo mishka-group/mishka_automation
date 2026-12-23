@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   The Overview tab of One workflow (#56): on the left the lane of its steps, each with its state
   in the newest run (a step opens its drawer on the page), its activity and its latest runs; on the
   right its facts (with its budget this month and who answers its cards), what it uses and its
-  proof. A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
+  proof. A phone shows one half at a time, the right one for `?view=facts`
+  (`MishkaAutomationWeb.Workflow.Parts.tabs/1`). A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
   What Automation keeps no record of yet (cost, budget, checks and evals) comes from `MishkaAutomationWeb.Workflow.Sample`; its tools, skills and models are
   read from its steps, a "Use a CMS tool" step naming the Library tool it calls and an AI step the
@@ -171,6 +172,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
     """
   end
 
+  # Which half a phone shows; a wider screen shows both.
+  defp facts?(context), do: context[:view] == "facts"
+
   defp answer(key, {:ok, value}), do: {:ok, %{key => value}}
   defp answer(_key, {:error, reason}), do: {:error, reason}
 
@@ -181,7 +185,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]"
       data-testid="workflow-overview"
     >
-      <div class="flex min-w-0 flex-col gap-4">
+      <div class={["flex min-w-0 flex-col gap-4", facts?(@context) && "max-[640px]:hidden"]}>
         <section class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
           <div class="flex flex-wrap items-center justify-between gap-2.5">
             <div>
@@ -253,7 +257,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   </Components.chip>
                   <span class="flex-auto"></span>
                   <span class={["whitespace-nowrap text-[11.5px] font-bold", word_class(step.state)]}>
-                    {Page.lane_word(step.state)}
+                    {Page.lane_word(step)}
                   </span>
                 </span>
                 <span
@@ -426,7 +430,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
         </section>
       </div>
 
-      <div class="flex min-w-0 flex-col gap-4">
+      <div
+        class={["flex min-w-0 flex-col gap-4", !facts?(@context) && "max-[640px]:hidden"]}
+        data-testid="overview-facts"
+      >
         <section
           class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
           data-testid="workflow-facts"
@@ -487,7 +494,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               <div data-testid="fact-budget">
                 <div class="flex items-baseline justify-between gap-2.5">
                   <span class="text-xs font-medium text-[#6f6d68]">
-                    {gettext("Budget this month")}
+                    {budget_label(budget.period)}
                   </span>
                   <span class={["text-[11px] font-semibold text-[#17161a]", Components.mono_font()]}>
                     {budget_text(budget)}
@@ -686,15 +693,14 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
     """
   end
 
+  defp budget_label(:day), do: gettext("Budget today")
+  defp budget_label(:month), do: gettext("Budget this month")
+
   defp budget_text(%{spent: spent, unpriced_calls: unpriced, cap: nil}),
     do: gettext("{$used}, no budget set", used: SpendWords.cost(spent, unpriced))
 
   defp budget_text(%{spent: spent, unpriced_calls: unpriced, cap: cap}),
-    do:
-      gettext("{$used} of {$cap}",
-        used: SpendWords.cost(spent, unpriced),
-        cap: SpendPage.money(cap)
-      )
+    do: SpendWords.of(spent, unpriced, SpendPage.money(cap))
 
   defp suite_text(nil), do: gettext("none")
 
@@ -713,13 +719,14 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   defp stop_class(:run), do: "mk-pulse-i border-[#6d69e6] bg-[#6d69e6] text-white"
   defp stop_class(:wait), do: "mk-pulse-a border-[#e0a23a] bg-[#e0a23a] text-white"
   defp stop_class(:fail), do: "border-[#c8546d] bg-[#c8546d] text-white"
+  defp stop_class(:warned), do: "border-[#e0a23a] bg-[#e0a23a] text-white"
   defp stop_class(:kept), do: "border-[#a8a5a0] bg-[#f2f1ec] text-[#5c5a54]"
   defp stop_class(:stopped), do: "border-[#a8a5a0] bg-[#a8a5a0] text-white"
   defp stop_class(_todo), do: "border-[#dcdad3] bg-white text-[#8a877f]"
 
   defp word_class(:done), do: "text-[#177a53]"
   defp word_class(:run), do: "text-[#4f4bcc]"
-  defp word_class(:wait), do: "text-[#8a5a00]"
+  defp word_class(state) when state in [:wait, :warned], do: "text-[#8a5a00]"
   defp word_class(:fail), do: "text-[#a23a52]"
   defp word_class(:kept), do: "text-[#5c5a54]"
   defp word_class(:stopped), do: "text-[#5c5a54]"

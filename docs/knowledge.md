@@ -77,7 +77,7 @@ compiles.
 | Kind | Event | Contract | Built in |
 |---|---|---|---|
 | Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`; linked: none here (the core's `cms.pages`, Blog's `blog.posts` and Document's `document.pages` plug in from their own repositories) |
-| Parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf` |
+| Parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
 | Chunker | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure` (default), `fixed` |
 | Enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
 | Embedder | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
@@ -89,18 +89,25 @@ compiles.
 plugin" drawer.
 
 Moments a plugin may change or refuse, each a plain hook with a `cannot_run:` answer that keeps
-the safe side (a search with no plugin answer still runs; a save a plugin could not judge is held):
+the safe side (a search a plugin could not judge is refused, a save is held):
 
 | Event | Handed | A plugin may |
 |---|---|---|
 | `"knowledge:note:before_save"` | the note's fields, the writer, the memory | hold it for a person, refuse it with a sentence |
 | `"knowledge:item:before_index"` | the item and its parsed text | change the text, skip it with a reason |
 | `"knowledge:item:indexed"` | the item, its piece count | react (never changes the index) |
-| `"knowledge:search:before"` | the query, the reader, the options | rewrite the query, lower the caps, refuse |
-| `"knowledge:search:after"` | the hits, the reader | drop or annotate a hit; a hit it adds is verified like any other |
+| `"knowledge:search:before"` | the query, the reader, the options | rewrite the query, lower the caps, refuse; one that fails refuses the search, unless it is optional (below) |
+| `"knowledge:search:after"` | the hits, the reader | drop or annotate a hit; a hit it adds is verified like any other; one that fails refuses the search, unless it is optional |
 | `"knowledge:share:asked"`, `"knowledge:share:decided"` | the request | tell someone, open a card |
 | `"knowledge:space:before_swap"` | the new space, its eval result | hold the swap |
 | `"knowledge:eval:cases"` | the suite | add the cases a plugin ships |
+
+A search fails closed (#299): a plugin of `"knowledge:search:before"` or `"knowledge:search:after"`
+that fails refuses it, "Refused: a plugin failed: <plugin>.", on the page, in a step, in a script,
+on the hub and in an eval, since it may be the one that hides what the reader must not see. A plugin
+whose module exports `optional?/0` answering `true` is left out instead and the answer's `said`
+names it; it may only improve a search, never narrow it (`docs/knowledge-plugins.md`, "A plugin
+around a search").
 
 ### Telemetry
 
@@ -121,6 +128,7 @@ one. No event carries a query, a text, a title or a person's name.
 | `[:space, :swapped]` | moment | a new embedder model went live |
 | `[:searches, :purged]` | moment | one slice of the search log past the site's days: `count`, `site_id` |
 | `[:plugin, :dropped]` | moment | a module or a map that does not meet its contract |
+| `[:plugin, :failed]` | moment | a plugin around a search failed: `event`, `plugin`, `optional` (left out) or not (the search was refused), `site_id`, `caller` |
 
 ### Sources
 
@@ -242,6 +250,42 @@ table block per sheet, the header kept with every group of rows) and PDF (throug
 not set up on this server." with what to install, and Settings, Knowledge, "Reading files" shows
 PDF as Off; the install note is in the README). A spreadsheet or another format is a parser plugin keyed by media type.
 
+### A recording (built, #316)
+
+A voice note, a call or a meeting kept in Capture is written out to text first, so its note is found
+by the words that were said. The AI part's parser `recording` (`AI.Parser.Recording`, added on
+`"knowledge:parsers"` by `AI.Hooks.KnowledgeParsers`, priority 90) reads mp3, m4a, mp4, wav, webm
+and ogg, from a file of the media library up to 20 MB (a video is read for its sound).
+
+- **The model is the site's choice.** "Model for voice notes" in Settings, Knowledge
+  (`Knowledge.VoiceModel`, `Knowledge.Page.VoiceForm`) works as the reranker's part does: off until a
+  person picks a provider and a model of it (`c:AI.Provider.transcribes/1`: OpenAI, Groq and
+  OpenRouter by their lists, any other OpenAI-compatible address or an own server by the id), then
+  Turn it on, and Turn off. It is kept under `automation.knowledge.voice_model`, read from memory.
+- **With none it is refused:** "Set a model for voice notes in Settings, Knowledge, to keep a
+  recording." It is never read as a text, and nothing is sent. One over the model's size (25 MB at
+  OpenAI and Groq) is refused with that limit; it is not cut in pieces.
+- **What a minute costs is typed.** The price list (`llm_db`) has no price of speech: none for
+  OpenAI's models, and a number without a unit for Groq's. The form asks for "Price for 1 minute"
+  and says what ten minutes cost before it is turned on. Left empty the calls read "no price", except
+  on an own server, which costs nothing.
+- **What a call costs** goes the way of every call of Knowledge ("What it costs" below), with the job
+  `knowledge.transcribe`: the budget gate holds the recording's length (read from the file,
+  `AI.Recording`) at that price, and the usage row keeps the `seconds` the provider billed, else the
+  file's own.
+- **The step says it:** "Written out, 12 minutes". A refusal, a slow down, a budget with no room, or
+  an answer with no words ends the capture with its sentence and makes no note; the recording stays
+  in the media library.
+- **What was said is only data.** The text goes through the same private check as any other (a phone
+  number that was said waits for a person), and it instructs no model.
+- **Who may ask:** a capture a person starts. "Add a note", which waits for its answer, sends a person
+  to Capture, and a followed folder leaves recordings alone, since each one costs. Another part keeps
+  one with `Capture.start("file", %{media_id: id}, person)`, or reads its text alone with
+  `Capture.read/3` and `write_out:` in its context.
+
+The media library itself takes only mp4 and webm today, so an mp3, m4a, wav or ogg cannot be uploaded
+yet ([mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237)).
+
 ### Chunking
 
 Default `structure`: cut at headings first, then paragraphs, then sentences, to a target of 300
@@ -260,7 +304,7 @@ Why these numbers:
 - Anthropic's contextual retrieval write-up (September 2024) found that putting a piece's context
   in front of it cut failed retrievals by 35% (embeddings) and 49% (embeddings and BM25), and 67%
   with a reranker. The heading path is the free part of that; a model-written context per piece
-  is an enricher plugin for the AI step, not the default.
+  is an enricher plugin, not the default.
 
 Tokens are estimated from characters and words (a setting of the chunker), since every embedding
 model takes far more than 512 tokens and an exact tokenizer per model would be a dependency for
@@ -272,12 +316,48 @@ per memory, with these defaults.
 An enricher adds facts to an item before it is saved: the summary, the tags, the language, and
 whether it looks private. With no model: `lead_summary` keeps the first sentences, `language`
 reads the site's and the text's script, `private_shapes` holds back a text with a key, a phone
-number or an email address (the hub's `"agent:secret_shapes"` list and two patterns; an address
-on a domain kept for examples, such as `ada@example.com` or `noreply@localhost.test`, is not one;
-the index settings' `hold:` names which shapes hold, all three by default), and the tags are the person's
-own. With the AI step, model enrichers on the same event write the summary
-and the tags. The capture steps on the board (Fetch, Summarize, Tag, Embed, Ask where it belongs)
-light up either way and each says what it did ("first lines kept, no model is set").
+number or an email address in its title, its headings or its text (the hub's
+`"agent:secret_shapes"` list and two patterns; an address on a domain kept for examples, such as
+`ada@example.com` or `noreply@localhost.test`, is not one; the index settings' `hold:` names which
+shapes hold, all three by default), and the tags are the person's own. The capture steps on the board (Fetch, Summarize, Tag, Embed, Ask where it belongs) light up
+with a model or without one, and each says what it did.
+
+**A captured note and the site's model (built, #312).** When the site has a model for the job
+`fast_cheap` (or `default`), the AI part's enricher (`AI.Enricher.CapturedNote`, added on
+`"knowledge:enrichers"` by `AI.Hooks.KnowledgeEnrichers`, priority 90, so after every other one)
+asks it one question: a summary of at most 600 letters and at most five tags, in the note's own
+language. Knowledge names no model: with no key, or with that hook stopped, a capture reads as
+before.
+
+- **One question a captured note.** The enricher works only while a note is captured
+  (`via: :capture` in the context). A linked record, a note written by hand and everything indexed
+  again ask nothing, so an update never pays for the notes a site already has. A capture whose job
+  stopped after it asked does not ask again. An answer of the wrong shape is asked for once more
+  inside that question.
+- **What is sent:** the first 6,000 letters, between fences, as data. Never a text that looks
+  private (a key, a phone number, an email address, in the text, a heading or the title), whatever
+  `hold:` says and whatever the person chose.
+- **What is kept of it:** nothing but the note and the usage row. The question is a private one
+  (`docs/ai.md`, "A private question"), so no run shows a colleague the words of a note that waits
+  in one person's notebook.
+- **What it costs:** a small call on the cheap job, in the site's budget and the person's. A source
+  that captures by itself is bounded by its notes a day, and uses only the keys for runs that start
+  by themselves.
+- **When there is no answer** (a spent budget, a refusal, a failure, more than 30 seconds) the first
+  lines stay and the capture goes on.
+
+| The step says | When |
+|---|---|
+| Summary by the model · Tagged by the model: returns, supplier | the model answered |
+| No tags found by the model | it answered with no tag that holds the rule (letters, digits and dashes, 2 to 30 long) |
+| First lines kept, no model is set | the site has no model, or the AI part is off |
+| First lines kept: the site's budget of the month is spent. | a budget held the question; the provider was not asked |
+| First lines kept: it looks private, so no model was asked | the text looks private |
+| First lines kept: the model took too long | no answer in time; one that comes late is still counted |
+
+The capture's steps keep the model that answered and what it cost, and the note's page says it under
+About it, "Written by": "Summary and tags by claude-haiku, $0.0002", or "no price" where none is
+known. Who may not read usage sees the model alone; a note edited since says so.
 
 ### Embedding
 
@@ -331,8 +411,8 @@ The built-in `req_llm` (`MishkaAutomation.Knowledge.Embedder.ReqLlm`) works on o
   before #271) opens in Settings, says so and is picked again there; search goes on by words.
 - **The price** is the site's own row of the model when it has one, else `llm_db`'s, 0 on a free
   provider, and unknown otherwise.
-- **In use.** A provider or a model that a live or building space, or the site's reranker, works
-  with is not removed, and the refusal names it (`Validations.KnowledgeUnused`).
+- **In use.** A provider or a model that a live or building space, the site's reranker or its model
+  for voice notes works with is not removed, and the refusal names it (`Validations.KnowledgeUnused`).
 - **What it costs** (#294) is counted as a chat call's is, next.
 
 Google gets the purpose as its `task_type`.
@@ -363,6 +443,7 @@ plugins, the budget gate with its holds, the provider's monthly cap, one usage r
   the provider's own count, or an estimate when it counts none (Google, Cohere).
 - **Spend and usage.** The month by kind, By model and the Overview's Fuel show Knowledge on its own
   line; a provider's tile counts it, since its cap does.
+- **A recording** is counted by its seconds, as "A recording" above says.
 - **An embedder or a reranker of an extension** pays for itself unless it calls
   `AI.OnProvider.call/4`, which gives it all of this.
 
@@ -407,7 +488,8 @@ typed by its id) answers `estimate/4` without keeping anything, and
 Start asks first, then runs `KnowledgeSpace :start` (`:master_start` for a master of no site). The
 page follows `Topics.knowledge_spaces/1`, so the share moves batch by batch. Reranker:
 `Knowledge.Page.RerankerForm` keeps the pick through `Reranker.pick/3`, Turn off is `off/2`; each
-runs the eval suite again. Only a person with Automation's settings may price, start or pick
+runs the eval suite again. Model for voice notes is the same part with `Knowledge.Page.VoiceForm`
+("A recording" above). Only a person with Automation's settings may price, start or pick
 (`settings_knowledge_test.exs`). A note's pieces are a gervaz table
 (`Fragments.KnowledgePieceAdmin`) showing each piece done, embedding or full text, live; the
 drawer counts what waits and the size of the text and vectors (`Knowledge.Numbers.size/3`).
@@ -529,7 +611,8 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    shows them side by side. `search(…, rerank: false)` skips it.
 8. **Hits.** Pieces of one item are folded into one hit with its best passages, and each hit
    carries a citation: the title, the source, the address or the note, the version, the piece's
-   place and the passage.
+   place and the passage, its first 300 letters. `search(…, passage: Search.whole_piece())` hands
+   on the whole piece there, as the Search Knowledge step does: a later step answers from it.
 
 With no embedder the same door runs the `words` arm alone and says `mode: "words"`; nothing else
 changes for a caller. A search costs five queries and, in hybrid mode, one embedding of the
@@ -557,9 +640,14 @@ scope and version, so the run still shows it after the note goes old) and `Knowl
 (each note's finds per day). A person reads their own searches; a master and a holder of all of
 Automation read the site's, and a run's reads unless the note was personal.
 
-`Knowledge.ask/3` is search plus an answer. Without a model it answers the best passages with
-their citations. With the AI step it writes an answer in which every sentence names its source
-number, and a number that is not among the hits is removed before it is shown.
+`Knowledge.ask/3` is search with its best passages as numbered sources. It asks no model and its
+`answer` is nil. A written answer has two places:
+
+- **In a workflow**, the step Answer from notes (`ai.answer`, #313, [ai.md](ai.md)) writes it from
+  the hits of a Search Knowledge step, so its cost counts for the run, its workflow and its project.
+  Every sentence names its source's number; a number that is no source is removed before anybody
+  sees it (`MishkaAutomation.Knowledge.Answer`), and with nothing left it says there is no answer.
+- **On the hub**, the agent that called `knowledge.ask` writes it from the sources itself.
 
 ## Permissions
 
@@ -721,7 +809,7 @@ them, hand-written tools keep the names the design uses, all through `Hub.Call.r
 | Tool | Does | Default |
 |---|---|---|
 | `knowledge.search` | hits with citations, for the caller's person | runs alone |
-| `knowledge.ask` | search and an answer with citations | runs alone |
+| `knowledge.ask` | the best passages as numbered sources, for the agent to write its answer from | runs alone |
 | `knowledge.save` | keeps a note, in the person's notebook when it names no memory; an agent's note waits for a person when the memory says so | asks first, a change |
 | `knowledge.add_source` | adds a capturing source to a memory | asks first |
 
@@ -759,8 +847,9 @@ tags, scope; `effect: :undoable`, `repeat: :ours`, keyed by the run, the step an
 step tried again inside one run keeps one note, and each run keeps its own).
 A workflow and a step name the memories they read and the one they write, shown in the builder's
 inspector. A step's reads are rows, so the run page's "What it read" and the note's "Used by
-runs" are real, "Not allowed" included. The AI step later reads through the same door in the
-`"automation:step:before_run"` hook and writes in `after_run`, as the Settings pipeline shows.
+runs" are real, "Not allowed" included. An AI step reads through the same door in the
+`"automation:step:before_run"` hook and writes in `after_run`, as the Settings pipeline shows
+("In an AI step" below).
 
 As built (#241): `MishkaAutomation.StepType.KnowledgeSearch` and `StepType.KnowledgeSave` sit on
 the `knowledge` shelf (`StepFamily.Knowledge`), both added by hooks on `"automation:step_types"`
@@ -778,6 +867,24 @@ the note is an agent's and waits while `bot_notes_wait`. Search runs in a memory
 so no reads are kept); Keep a note does not, since a memory run has no outbox. Runs are never
 archived: a run-scope note is read by its own run alone. One workflow's "Knowledge it reads", a
 run's "What it read" and the Control room's Knowledge box read the real rows.
+
+**In an AI step (#314)**: a step whose settings turn `notes` or `keep` on reads before it asks and
+keeps its answer after (`Knowledge.StepNotes`; [ai.md](ai.md), "Notes and lessons before"). Two hooks of
+the site's step pipeline do it, `Hooks.AddNotesAndLessons` ("Add notes and lessons") and
+`Hooks.WriteMemory` ("Write memory"); a site that switches one off gives no step notes, or keeps no
+answer, from the next step on. They name no model and no AI module, so they work for any step type
+whose settings hold the two fields.
+
+- **Read**: the run's own reader. The lessons (kind `lesson`, `fresh`, of the workflow, its project or
+  the site, newest five) in one read, then a search in the memories the step and the workflow name,
+  told to leave those lessons out (`without:` of a search), so a lesson takes no note's place. A
+  waiting note, a personal one, another workflow's and another site's are in neither.
+- **Queries**: both switches off, none. `notes`: the lessons, one insert of the lessons read, and the
+  search's own. `keep`: Keep a note's own.
+- **Kept**: `run` scope unless `workflow` is set, never wider, never a lesson; one a step and visit;
+  it waits where `bot_notes_wait` is on. A note of a run is found by the run's later steps once it is
+  indexed, a moment after it is kept.
+- **Audit**: `knowledge_notes` warns of a step that reads notes where the person may read no memory.
 
 Found in the owner's Chrome test (2026-12-20): "Keep it in" and "Knowledge it writes" offer only
 the memories the person may keep notes in (`Builder.KnowledgeSetup.writable_choices/1`: the add's
@@ -823,6 +930,25 @@ AshOban trigger. A person who may share answers from Knowledge without the Decis
 :decided]`. A held note's page says who kept it and that no search finds it yet; a run's "What it
 read" with more notes opens Knowledge filtered to that run (`?run=`).
 
+**A lesson from a rejection (built, #315).** "Keep this as a lesson" on a decision card, for a
+rejection and for a draft sent back, keeps the reviewer's reason as a note of the kind Lesson
+(`MishkaAutomation.Knowledge.Lesson`): the reason word for word, "Reviewer said: …" as its title,
+"Proposed from a rejected draft, run #48,102" as its source, the run and the card it came from, in
+the memory the workflow keeps its notes in, else its project's. It always waits for a person, so no
+search and no step finds it, and it asks at once for its project (`origin: :lesson`); whoever
+approves it picks the workflow alone or the project. Like any
+share request it is a card in Decisions too, so a reviewer who may share notes meets it there next. It stays held when it is edited, or marked old
+and fresh again. For the whole site a person asks from the note's page once it is approved. A reason
+under ten letters, a sandbox try's card, a cap's card and a card of no run (a share request, an MCP
+hub call) keep none, and the switch is not shown where it could do nothing.
+
+Decisions knows nothing of this: an answer, once committed, is told on
+`"automation:decision:answered"` (`MishkaAutomation.Decisions.Answered`), Knowledge's own listener
+(`MishkaAutomation.Hooks.KnowledgeLessons`) keeps the note, and the card's line then ends with
+"Kept as a lesson. It waits in Knowledge." One card keeps one lesson, however often its answer is
+handled. An answer that keeps none costs no query more. The words are what a person wrote: data of
+the note, never an instruction.
+
 ## The SDK and its test kit
 
 As built (#244). What another developer writes, and the line that proves it; the guide with a
@@ -843,7 +969,7 @@ group "Knowledge SDK" of `mix.exs`:
 
 `MishkaAutomation.Test.Knowledge` gives a test the rows and the jobs: `memory!/2`,
 `linked_memory!/3`, `note!/2`, `reader/2`, `index!/1`, `sweep!/1`, `space!/3` and `embed!/2`,
-`reranker!/3`, `capture!/4`, `search/3`, `assert_found/3`, `refute_found/3` and `refute_leaks/2`
+`reranker!/3`, `voice_model!/3`, `media_file!/3`, `capture!/4`, `search/3`, `assert_found/3`, `refute_found/3` and `refute_leaks/2`
 (every hit is a record the reader reads through its own resource). The stubs
 `Test.KnowledgeStubEmbedder` (vectors from word lists the test names, `script/1` for a snooze or a
 failure) and `Test.KnowledgeStubReranker` keep tests off every provider; `watch_telemetry/1` is
@@ -1001,8 +1127,8 @@ is slower than that.
 ## What changed against the older plan
 
 - **Knowledge comes before the AI steps** (owner, 2026-12-19). #23, #39 and #68 said "Blocked by
-  #18". Everything that needs a model (summaries and tags by a model, a written answer, lessons,
-  the AI step's hooks, voice notes) is one later sub-issue; the rest needs no model.
+  #18". Everything that needs a model (summaries and tags by a model, a written answer, lessons a model writes,
+  the AI step's hooks) is one later sub-issue; the rest needs no model.
 - **A read-only memory of another extension is a linked source**, not a second search engine. The
   board's drawer stays true for the admin (nothing is listed as a note, a draft is never found);
   what changed is that the extension writes a dozen lines and no search of its own.

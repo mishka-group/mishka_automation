@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeShareAdmin do
                   :note_title,
                   :note_owner_id,
                   :note_scope,
+                  :note_project_name,
                   :to_memory_name
                 ]
               )
@@ -83,6 +84,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeShareAdmin do
             :note_title,
             :note_owner_id,
             :note_scope,
+            :note_project_name,
             :to_memory_name
           ]
 

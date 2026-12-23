@@ -110,6 +110,10 @@ defmodule MishkaAutomationWeb.Hub.PersonAccess do
   def handle_event("new_key", params, %{assigns: %{keys?: true}} = socket),
     do: {:noreply, new_key(socket, params["id"])}
 
+  # Escape reaches every window of the page, the hidden ones too: a drawer with no key closes nothing.
+  def handle_event("hub_key_done", _params, %{assigns: %{new_key: nil}} = socket),
+    do: {:noreply, socket}
+
   def handle_event("hub_key_done", _params, socket) do
     send(self(), {:person_window, :close, "hub-key-drawer"})
     {:noreply, assign(socket, :new_key, nil)}

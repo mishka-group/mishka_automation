@@ -5,10 +5,10 @@
 defmodule MishkaAutomation.Test.OutsideServer do
   @moduledoc """
   A real MCP server for a test, in one line: it listens on a free port of `127.0.0.1`, speaks
-  Streamable HTTP (MCP `2026-07-28`, plain JSON answers) and serves the tools it is given, so a
-  test of an outside server behind the hub (`MishkaAutomation.HubServer`, #183) goes over TCP
-  through the real client (`AshAi.Mcp.Client`) and its address check, with no mock of the
-  protocol.
+  Streamable HTTP (MCP `2026-07-28`, or an older revision with `version:`, plain JSON answers) and
+  serves the tools it is given, so a test of an outside server behind the hub
+  (`MishkaAutomation.HubServer`, #183) goes over TCP through the real client
+  (`AshAi.Mcp.Client`) and its address check, with no mock of the protocol.
 
       setup do
         server =
@@ -40,8 +40,14 @@ defmodule MishkaAutomation.Test.OutsideServer do
       request hangs until the caller gives up). Default: `{:ok, "done"}`;
     * `bearer`: the token every request must carry as `Authorization: Bearer <token>`; without it
       the server answers 401 with a `WWW-Authenticate` challenge;
-    * `status`: an HTTP status every request answers with, to stand for a server that fails
-      (`set!/3` changes it while the test runs);
+    * `version`: the one protocol revision it speaks, `"2026-07-28"` unless given. As the
+      specification says, that one answers `server/discover` and has no `ping`; an older one
+      (`"2025-11-25"`) starts with `initialize` and answers `ping`. Any other method is a 404 with
+      the JSON-RPC error "Method not found";
+    * `without`: methods it does not know although its revision has them (`["ping"]`);
+    * `status`: an HTTP status every request answers with, to stand for a server that fails, or
+      `:hang` for one that takes requests and never answers (`set!/3` changes it while the test
+      runs);
     * `oauth`: `true` to stand for a server whose people sign in with OAuth (the hub's `oauth`
       sign-in, `MishkaAutomation.Hub.Servers.OAuthSignIn`), see below.
 
@@ -66,6 +72,8 @@ defmodule MishkaAutomation.Test.OutsideServer do
 
   alias MishkaAutomation.Test.Helpers.Http
 
+  @modern "2026-07-28"
+
   @typedoc "A running stand-in."
   @type t :: %{url: String.t(), port: :inet.port_number(), state: pid()}
 
@@ -81,6 +89,8 @@ defmodule MishkaAutomation.Test.OutsideServer do
       answer: Keyword.get(opts, :answer, fn _name, _args, _headers -> {:ok, "done"} end),
       bearer: Keyword.get_lazy(opts, :bearer, fn -> first_bearer(oauth?) end),
       status: Keyword.get(opts, :status),
+      version: Keyword.get(opts, :version, @modern),
+      without: Keyword.get(opts, :without, []),
       oauth?: oauth?,
       clients: MapSet.new(),
       codes: %{},
@@ -100,8 +110,9 @@ defmodule MishkaAutomation.Test.OutsideServer do
 
   @doc """
   A tool definition as an MCP server lists it. `read: true` marks it read only
-  (`annotations.readOnlyHint`); `schema:` is its input schema (an object with no properties
-  unless given); `description:` what it does.
+  (`annotations.readOnlyHint`), which the hub takes as a claim until a person confirms it
+  (`confirm!/3`); `annotations:` gives all of them instead; `schema:` is its input schema (an
+  object with no properties unless given); `description:` what it does.
   """
   @spec tool(String.t(), keyword()) :: map()
   def tool(name, opts \\ []) do
@@ -109,8 +120,32 @@ defmodule MishkaAutomation.Test.OutsideServer do
       "name" => name,
       "description" => Keyword.get(opts, :description, "The tool #{name}"),
       "inputSchema" => Keyword.get(opts, :schema, %{"type" => "object", "properties" => %{}}),
-      "annotations" => %{"readOnlyHint" => Keyword.get(opts, :read, false)}
+      "annotations" =>
+        Keyword.get(opts, :annotations, %{"readOnlyHint" => Keyword.get(opts, :read, false)})
     }
+  end
+
+  @doc """
+  Confirms, as `actor`, that the tool `name` (`"outside:issues:list_issues"`) of an outside server
+  of `site_id` only reads, as a person does on its page, so it is a read from then on:
+
+      :ok = OutsideServer.confirm!("outside:issues:list_issues", admin, site.id)
+
+  `actor` needs Automation's settings area; the test fails when it is refused.
+  """
+  @spec confirm!(String.t(), struct(), String.t()) :: :ok
+  def confirm!(name, actor, site_id) do
+    tool = MishkaAutomation.Tools.of(name, site_id)
+
+    %{
+      tool: name,
+      kind: :reads_confirmed,
+      reason: "Its docs say so",
+      subject: Map.from_struct(tool)
+    }
+    |> MishkaAutomation.change_tool!(actor: actor, tenant: site_id)
+
+    :ok
   end
 
   @doc """
@@ -125,10 +160,13 @@ defmodule MishkaAutomation.Test.OutsideServer do
     back |> URI.parse() |> Map.get(:query) |> URI.decode_query()
   end
 
-  @doc "Changes one option of a running stand-in (`:tools`, `:answer`, `:bearer` or `:status`)."
+  @doc "Changes one option of a running stand-in (`:tools`, `:answer`, `:bearer`, `:status`, `:version` or `:without`)."
   @spec set!(t(), atom(), term()) :: :ok
-  def set!(%{state: state}, key, value) when key in [:tools, :answer, :bearer, :status],
-    do: Agent.update(state, &Map.put(&1, key, value))
+  def set!(%{state: state}, key, value)
+      when key in [:tools, :answer, :bearer, :status, :version, :without],
+      do: Agent.update(state, &Map.put(&1, key, value))
+
+  defp answer(%{status: :hang}, _request, _state, _owner), do: :hang
 
   defp answer(%{status: status}, _request, _state, _owner) when is_integer(status),
     do: {status, [], ~s({"error":"stand-in failure"})}
@@ -294,12 +332,13 @@ defmodule MishkaAutomation.Test.OutsideServer do
   defp signed_in?(bearer, headers), do: Map.get(headers, "authorization") == "Bearer " <> bearer
 
   defp rpc(%{"id" => id, "method" => method} = message, settings, headers) do
-    case result(method, message["params"] || %{}, settings, headers) do
+    case known(method, message["params"] || %{}, settings, headers) do
       :hang ->
         :hang
 
-      {:error, code, text} ->
-        json(%{"jsonrpc" => "2.0", "id" => id, "error" => error(code, text)})
+      :unknown ->
+        error = %{"code" => -32_601, "message" => "Method not found: #{method}"}
+        %{"jsonrpc" => "2.0", "id" => id, "error" => error} |> json() |> put_elem(0, 404)
 
       result ->
         json(%{"jsonrpc" => "2.0", "id" => id, "result" => result})
@@ -308,7 +347,21 @@ defmodule MishkaAutomation.Test.OutsideServer do
 
   defp rpc(_notification, _settings, _headers), do: {202, [], ""}
 
-  defp error(code, text), do: %{"code" => code, "message" => text}
+  defp known(method, params, %{version: version, without: without} = settings, headers) do
+    others = if version == @modern, do: ~w(initialize ping), else: ~w(server/discover)
+
+    case method in without or method in others do
+      true -> :unknown
+      false -> result(method, params, settings, headers)
+    end
+  end
+
+  defp result("initialize", _params, %{version: version}, _headers),
+    do: %{
+      "protocolVersion" => version,
+      "capabilities" => %{"tools" => %{}},
+      "serverInfo" => %{"name" => "stand-in", "version" => "1.0.0"}
+    }
 
   defp result("server/discover", _params, _settings, _headers),
     do: %{
@@ -330,8 +383,7 @@ defmodule MishkaAutomation.Test.OutsideServer do
     end
   end
 
-  defp result(method, _params, _settings, _headers),
-    do: {:error, -32_601, "Method not found: #{method}"}
+  defp result(_method, _params, _settings, _headers), do: :unknown
 
   defp json(message), do: {200, [{"content-type", "application/json"}], JSON.encode!(message)}
 end

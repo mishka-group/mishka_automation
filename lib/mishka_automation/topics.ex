@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Topics do
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
   | `{site}:events` | `events/1` | `automation:<site>:events` (each agent receipt saved, `MishkaAutomation.Receipt`) |
   | `{site}:spend` | `spend/1` | `automation:<site>:spend` (each usage row kept, `MishkaAutomation.Usage`, #257) |
+  | `budgets` | `budgets/1` | `automation:budget:<site>:changed` (a budget set, changed or removed, #267) |
   | `log` | `log/1` | `automation:run_event:<site>:created` (every line a site's runs write) |
   | `workflows` | `workflows/1` | `automation:workflow:<site>:created`, `…:updated`, `…:destroyed` |
   | one workflow | `workflow/1` | `automation:workflow:<id>`, `automation:version:<id>:published` |
@@ -35,6 +36,8 @@ defmodule MishkaAutomation.Topics do
   | `connections` | `connections/1` | `automation:connection:<site>:created`, `…:updated`, `…:destroyed` |
   | `{site}:connections` | `provider_tests/1` | `automation:<site>:connections` (a model provider's conformance test: its three steps, each check, its end, `{:automation_conformance, provider_id, event}`, #263) |
   | `channels` | `channels/1` | `automation:channel:<site>:created`, `…:updated`, `…:destroyed` |
+  | `skills` | `skills/1` | `automation:skill:<site>:created`, `…:updated`, `…:destroyed` |
+  | `skill_uses` | `skill_uses/1` | `automation:skill_use:<site>:recorded` |
   | step runs | `step_runs/1` | `automation:step_run:<site>:created`, `…:updated` (every step of a site's runs) |
   | step type switches | `step_type_switches/1` | `automation:step_type_switch:<site>:changed` (a step type turned off or on, `MishkaAutomation.StepTypeSwitch`) |
   | block rules | `block_rules/1` | `automation:block_rule:<site>:changed` (a rule of the blocklist added or lifted) |
@@ -60,8 +63,14 @@ defmodule MishkaAutomation.Topics do
   def hub(site_id),
     do:
       site(site_id, "automation:hub_clients", ~w(created updated)) ++
-        site(site_id, "automation:hub_call", ~w(created updated)) ++
-        site(site_id, "automation:hub_servers", ~w(created updated))
+        site(site_id, "automation:hub_call", ~w(created updated)) ++ hub_servers(site_id)
+
+  @doc """
+  The outside servers of a site's MCP hub: added, or changed, their tools read again and a health
+  check among it. `nil` is every site's.
+  """
+  @spec hub_servers(String.t() | nil) :: [String.t()]
+  def hub_servers(site_id), do: site(site_id, "automation:hub_servers", ~w(created updated))
 
   @doc """
   The MCPs a site made on its hub (`MishkaAutomation.HubMcp`): made, changed, paused, resumed or
@@ -149,6 +158,10 @@ defmodule MishkaAutomation.Topics do
   @spec workflow(String.t()) :: [String.t()]
   def workflow(workflow_id),
     do: ["automation:workflow:#{workflow_id}", "automation:version:#{workflow_id}:published"]
+
+  @doc "The budgets of a site: one set, changed or removed."
+  @spec budgets(String.t()) :: [String.t()]
+  def budgets(site_id), do: ["automation:budget:#{site_id}:changed"]
 
   @doc "The decision cards of a site: a card made, answered or expired."
   @spec cards(String.t()) :: [String.t()]
@@ -254,6 +267,14 @@ defmodule MishkaAutomation.Topics do
     |> Enum.flat_map(&site(site_id, &1, ~w(created updated destroyed)))
     |> Kernel.++(site(site_id, "automation:model_job", ~w(created destroyed)))
   end
+
+  @doc "The skills of a site, made, changed, published or removed. `nil` is every site's."
+  @spec skills(String.t() | nil) :: [String.t()]
+  def skills(site_id), do: site(site_id, "automation:skill", ~w(created updated destroyed))
+
+  @doc "Each use of a skill by a step of a site's runs (`MishkaAutomation.SkillUse`). `nil` is every site's."
+  @spec skill_uses(String.t() | nil) :: [String.t()]
+  def skill_uses(site_id), do: site(site_id, "automation:skill_use", ["recorded"])
 
   @doc "The chat channels a site made: made, updated and destroyed. `nil` is every site's."
   @spec channels(String.t() | nil) :: [String.t()]

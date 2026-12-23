@@ -110,7 +110,9 @@ defmodule MishkaAutomation.AI.ProviderCapTest do
   end
 
   test "it stops when the fallback's provider is at its cap too, or there is none", ctx do
-    held = "Held: #{ctx.provider.name}'s cap of the month is reached."
+    held =
+      "Held: #{ctx.provider.name}'s cap of the month is reached. Raise the cap in the provider's Limits, or wait for the next month."
+
     limits!(ctx, ctx.provider, %{"cap" => 5})
     spent!(ctx, ctx.provider, "4.50")
     assert {:error, ^held} = Call.text(ask(ctx))

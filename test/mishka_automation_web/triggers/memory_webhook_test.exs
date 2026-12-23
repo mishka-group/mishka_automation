@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
   @moduledoc """
   A webhook of a memory workflow (#142): its call starts a memory run and stores no row; it is
-  answered with the run's output when the trigger says `respond: "output"`, or at once; a full
+  answered with what its "Answer the caller" step hands out when the trigger says
+  `respond: "output"`, never with another step's output or why it failed, or at once; a full
   limit answers 429 with Retry-After and its event id may come again, memory runs turned off
   answer 503, a repeated event id starts nothing, and a paused workflow is seen at once though the trigger is kept in memory.
   """
@@ -29,7 +30,11 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
     draft = %{
       "meta" => %{"name" => "Route a payment"},
       "triggers" => [%{"type" => "manual"}],
-      "groups" => [%{"key" => "known", "name" => "Known"}, %{"key" => "said", "name" => "Said"}],
+      "groups" => [
+        %{"key" => "known", "name" => "Known"},
+        %{"key" => "said", "name" => "Said"},
+        %{"key" => "after", "name" => "After"}
+      ],
       "steps" => [
         %{
           "id" => "known",
@@ -45,11 +50,21 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
           "id" => "said",
           "group" => "said",
           "name" => "Said",
+          "type" => "flow.answer",
+          "settings" => %{"values" => %{"message" => "order {{input.id}}"}}
+        },
+        %{
+          "id" => "after",
+          "group" => "after",
+          "name" => "After",
           "type" => "flow.log",
-          "settings" => %{"message" => "order {{input.id}}"}
+          "settings" => %{"message" => "inner {{input.currency}}"}
         }
       ],
-      "pipes" => [%{"from" => "known", "to" => "said", "on" => "true"}],
+      "pipes" => [
+        %{"from" => "known", "to" => "said", "on" => "true"},
+        %{"from" => "said", "to" => "after"}
+      ],
       "limits" => %{"run_mode" => "memory"}
     }
 
@@ -80,22 +95,25 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
     "/webhooks/automation/#{trigger.id}/#{trigger.__metadata__.secret}"
   end
 
-  defp call(address, body, event_id \\ nil) do
+  defp call(address, body, event_id \\ nil, prefer \\ nil) do
     build_conn_for_host()
     |> put_req_header("content-type", "application/json")
     |> then(&if(event_id, do: put_req_header(&1, "x-mishka-event-id", event_id), else: &1))
+    |> then(&if(prefer, do: put_req_header(&1, "prefer", prefer), else: &1))
     |> post(address, body)
   end
 
   defp rows(ctx, resource), do: Ash.read!(resource, tenant: ctx.site.id, authorize?: false)
 
-  test "a call is answered with the run's output, and stores no run and no signal", ctx do
+  test "a call is answered with what its Answer step hands out, and stores no run and no signal",
+       ctx do
     address = webhook!(ctx, "output")
 
-    assert %{"result" => "ok", "output" => %{"message" => "order 7"}} =
+    assert %{"result" => "answered", "answer" => %{"message" => "order 7"}} ==
              json_response(call(address, ~s({"id": 7, "currency": "EUR"})), 200)
 
-    assert %{"result" => "ok", "output" => %{"holds" => false}} =
+    # No Answer step on this path: the word alone, not what the last step gave.
+    assert %{"result" => "ended", "answer" => nil} ==
              json_response(call(address, ~s({"id": 8, "currency": "JPY"})), 200)
 
     assert rows(ctx, Run) == []
@@ -129,14 +147,14 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
 
     for _place <- 1..limits.at_once, do: Admission.untake(ctx.site.id, elem(held, 0))
 
-    assert %{"result" => "ok"} =
+    assert %{"result" => "answered"} =
              json_response(call(address, ~s({"currency": "EUR"}), "evt-busy"), 200)
 
     {:ok, _off} = Settings.put(Memory.sites_key(), [])
     MishkaAutomation.Test.Memory.gate_heard()
 
-    assert %{"result" => "started"} =
-             json_response(call(address, ~s({"currency": "EUR"}), "evt-off"), 202)
+    assert %{"result" => "running", "location" => _address} =
+             json_response(call(address, ~s({"currency": "EUR"}), "evt-off", "wait=0"), 202)
 
     assert %{spilled: 1, refused: 1} = Memory.Stats.counts(ctx.workflow.id)
     Oban.drain_queue(queue: :automation)
@@ -145,7 +163,7 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
 
   test "a paused workflow starts nothing at once, though its trigger is kept in memory", ctx do
     address = webhook!(ctx, "output")
-    assert %{"result" => "ok"} = json_response(call(address, ~s({"currency": "EUR"})), 200)
+    assert %{"result" => "answered"} = json_response(call(address, ~s({"currency": "EUR"})), 200)
 
     MishkaAutomation.pause_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
 
@@ -168,8 +186,8 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
     {:ok, _durable} =
       MishkaAutomation.control_workflow_memory(workflow, %{memory_state: :durable}, opts)
 
-    assert %{"result" => "started"} =
-             json_response(call(address, ~s({"currency": "EUR"}), "evt-paused"), 202)
+    assert %{"result" => "running", "location" => _address} =
+             json_response(call(address, ~s({"currency": "EUR"}), "evt-paused", "wait=0"), 202)
 
     Oban.drain_queue(queue: :automation)
     assert [%{mode: :durable}] = rows(ctx, MishkaAutomation.Run)

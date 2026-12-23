@@ -589,6 +589,36 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     refute html =~ "the 0 sites"
   end
 
+  test "a bulk start says how many it skips, and starts only the workflows that can run", ctx do
+    lanes = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
+    draft = workflow(ctx, "Only a draft", false)
+
+    paused =
+      ctx
+      |> workflow("Paused")
+      |> MishkaAutomation.pause_workflow!(%{reason: "Holiday"}, opts(ctx))
+
+    view = open(ctx.conn)
+    Enum.each([draft, paused | lanes], &tick(view, &1))
+    view |> element("[data-testid=workflows-bulk-run_now]") |> render_click()
+
+    asked = unmarked(render(view))
+    assert asked =~ "Run 2 workflows now?"
+    assert asked =~ "2 of the 4 are paused or drafts and are skipped."
+    render_submit(view, "question_confirm", %{})
+
+    assert unmarked(render(view)) =~ "2 runs started. 2 were skipped: paused or a draft."
+    started = MishkaAutomation.Run |> Ash.read!(opts(ctx)) |> Enum.map(& &1.workflow_id)
+    assert Enum.sort(started) == lanes |> Enum.map(& &1.id) |> Enum.sort()
+
+    # With nothing that can run it asks nothing and starts nothing.
+    view = open(ctx.conn)
+    Enum.each([draft, paused], &tick(view, &1))
+    view |> element("[data-testid=workflows-bulk-run_now]") |> render_click()
+    assert unmarked(render(view)) =~ "All 2 are paused or drafts, so nothing can run."
+    assert MishkaAutomation.Run |> Ash.read!(opts(ctx)) |> Enum.count() == 2
+  end
+
   test "three ticked rows pause together, and Undo turns them on again", ctx do
     workflows = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
     workflow(ctx, "Untouched")
@@ -641,6 +671,108 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-testid=workflows-selection-count]")
       assert has_element?(view, "[data-testid=workflows-empty]")
     end
+  end
+
+  test "a bulk archive leaves the one another tab archived while it asked, names it, and undoes only its own",
+       ctx do
+    for conn <- [ctx.conn, log_in(build_conn_for_host(), ctx.admin)] do
+      [mine, theirs] = workflows = for name <- ["Mine", "Theirs"], do: workflow(ctx, name)
+      view = open(conn)
+      tick(view, :rows, workflows)
+      view |> element("[data-testid=workflows-bulk-archive]") |> render_click()
+
+      MishkaAutomation.archive_workflow!(theirs, %{reason: "First"}, opts(ctx))
+      render_submit(view, "question_confirm", %{"reason" => "Again"})
+
+      assert unmarked(render(view)) =~ "1 workflow was archived. Archived before this: Theirs."
+      assert stored(ctx, theirs).archived_reason == "First"
+      assert stored(ctx, mine).archived_reason == "Again"
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      render(view)
+      assert stored(ctx, mine).state == :paused
+      assert stored(ctx, theirs).state == :archived
+      MishkaAutomation.archive_workflow!(stored(ctx, mine), %{reason: "Done"}, opts(ctx))
+    end
+  end
+
+  for {action, said} <- [
+        pause: "Nothing was changed. Paused before this: Lane 1, Lane 2.",
+        archive: "Nothing was changed. Archived before this: Lane 1, Lane 2."
+      ] do
+    test "a bulk #{action} of workflows another tab moved while it asked offers no Undo", ctx do
+      workflows = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
+      view = open(ctx.conn)
+      tick(view, :rows, workflows)
+      view |> element("[data-testid=workflows-bulk-#{unquote(action)}]") |> render_click()
+
+      for workflow <- workflows,
+          do:
+            MishkaAutomation.Scope.update(
+              workflow,
+              unquote(action),
+              %{reason: "First"},
+              ctx.admin
+            )
+
+      render_submit(view, "question_confirm", %{"reason" => "Again"})
+
+      assert unmarked(render(view)) =~ unquote(said)
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+      for workflow <- workflows, do: assert("First" in reasons(ctx, workflow))
+    end
+  end
+
+  test "Archive on one workflow another tab archived says so and keeps its reason", ctx do
+    workflow = workflow(ctx, "Lane 1")
+    view = open(ctx.conn)
+    send(view.pid, {:row_action, "archive", %{"id" => workflow.id}})
+    render(view)
+    MishkaAutomation.archive_workflow!(workflow, %{reason: "First"}, opts(ctx))
+    render_submit(view, "question_confirm", %{"reason" => "Again"})
+
+    assert unmarked(render(view)) =~ "It is archived already. Nothing was changed."
+    refute has_element?(view, "[data-role=gervaz-toast-undo]")
+    assert stored(ctx, workflow).archived_reason == "First"
+  end
+
+  defp stored(ctx, workflow), do: MishkaAutomation.get_workflow!(workflow.id, opts(ctx))
+
+  defp reasons(ctx, workflow),
+    do: ctx |> stored(workflow) |> Map.take([:paused_reason, :archived_reason]) |> Map.values()
+
+  test "a bulk action on workflows that all left the list since says so and empties the selection",
+       ctx do
+    workflow = workflow(ctx, "Lane 1")
+
+    for conn <- [ctx.conn, log_in(build_conn_for_host(), ctx.admin)] do
+      view = open(conn)
+      send(view.pid, {:workflows_picked, :run_now, []})
+
+      assert unmarked(render(view)) =~
+               "None of the workflows you picked is in this list any more."
+
+      assert_push_event(view, "gervaz:exec-js", %{target: "workflows-unpick"})
+      refute has_element?(view, "[data-role=admin-question-confirm]")
+      assert names(view) == [workflow.name]
+    end
+  end
+
+  test "a selection whose rows are all out of the list draws no bar" do
+    state = %{
+      select_all?: false,
+      selected_ids: MapSet.new(["a"]),
+      hidden_ids: MapSet.new(["a"]),
+      excluded_ids: MapSet.new(),
+      shown_ids: MapSet.new(),
+      total_count: 0
+    }
+
+    bar = &render_component(&1, state: &2, static: %{bulk_actions: []}, myself: nil)
+    chrome = &MishkaAutomationWeb.Templates.WorkflowChrome.selection_bar/1
+
+    refute bar.(chrome, state) =~ "workflows-selection"
+    assert bar.(chrome, %{state | hidden_ids: MapSet.new()}) =~ "workflows-selection"
   end
 
   test "Change the budget opens the budget form of Trust and budgets with the ticked workflows",
@@ -1061,6 +1193,22 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       refute_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
       assert render(view) =~ "Discard your changes?"
+    end
+
+    test "Escape asks first too, and closes at once when nothing was typed", ctx do
+      view = open_new(ctx.conn)
+      refute press_escape(view) =~ "Discard your changes?"
+      assert_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
+
+      view = open_new(ctx.conn)
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"name" => "Half typed"}})
+
+      assert press_escape(view) =~ "Discard your changes?"
+      refute_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
+      assert has_element?(view, "[id^=new-workflow-form] input[value='Half typed']")
     end
 
     test "Create the draft saves the form from any tab", ctx do

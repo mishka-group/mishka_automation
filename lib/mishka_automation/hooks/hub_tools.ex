@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Hooks.HubTools do
 
     * `workflows.list`: the workflows (`Workflow :read`);
     * `workflows.read`: one workflow by its `id`, with its draft;
-    * `runs.read`: one run by its `id`: its state, step and answer.
+    * `runs.read`: one run by its `id`: its state, its step and its data;
+    * `runs.answer`: what a run answers whoever started it, waiting up to 25 seconds for it
+      (`MishkaAutomation.Run.Agent :read_answer`, #146).
 
   Change and run:
 
@@ -64,6 +66,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
   alias MishkaAutomation.Builder.Agent
   alias MishkaAutomation.Knowledge.Agent, as: KnowledgeAgent
   alias MishkaAutomation.{KnowledgeNote, KnowledgeSource, Run, Workflow}
+  alias MishkaAutomation.Run.Agent, as: RunAgent
 
   @workflows ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @runs @workflows ++ ["admin:dashboard:automation:run", "admin:api:automation:run"]
@@ -113,6 +116,14 @@ defmodule MishkaAutomation.Hooks.HubTools do
         get_by: [:id],
         needs: @runs,
         summary: "One run by its id: its state, the step it is at, its input and its answer."
+      },
+      %{
+        name: "runs.answer",
+        resource: RunAgent,
+        action: :read_answer,
+        needs: @runs,
+        summary:
+          "What a run answers whoever started it: the values its Answer the caller step handed out. Give wait_seconds to wait for it; while result is running or waiting, ask again later."
       },
       %{
         name: "workflows.draft",
@@ -172,7 +183,8 @@ defmodule MishkaAutomation.Hooks.HubTools do
         action: :start,
         default: :ask,
         needs: @workflows,
-        summary: "Starts a run of a workflow by its id, with its input; read it with runs.read."
+        summary:
+          "Starts a run of a workflow by its id, with its input. Get its answer with runs.answer, all of it with runs.read."
       },
       %{
         name: "knowledge.search",
@@ -190,7 +202,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
         group: "knowledge",
         needs: @knowledge,
         summary:
-          "Asks the notes you may read a question: the best passages as numbered sources with their citations, to write the answer from."
+          "Asks the notes you may read a question: the best passages as numbered sources with their citations. It asks no model, so `answer` is empty: write the answer yourself from the sources and name the number of each one you use. In a workflow, the step Answer from notes (ai.answer) writes it."
       },
       %{
         name: "knowledge.save",

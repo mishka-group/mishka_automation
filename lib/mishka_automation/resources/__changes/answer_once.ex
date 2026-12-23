@@ -18,29 +18,17 @@ defmodule MishkaAutomation.Resources.Changes.AnswerOnce do
   import Ash.Expr
 
   alias Ash.Changeset
-  alias Ash.Error.Changes.{InvalidArgument, StaleRecord}
+  alias Ash.Error.Changes.InvalidArgument
+  alias MishkaAutomation.Resources.Changes.Helpers
 
   @impl true
   def change(changeset, _opts, _context) do
     changeset
     |> Changeset.filter(expr(state == :open))
-    |> Changeset.after_transaction(&told/2)
+    |> Helpers.told_late(&late/0)
   end
 
-  defp told(changeset, {:error, error}) do
-    case Ash.Error.to_error_class(error) do
-      %{errors: [%StaleRecord{} | _]} -> {:error, late(changeset)}
-      _other -> {:error, error}
-    end
-  end
-
-  defp told(_changeset, answered), do: answered
-
-  defp late(changeset),
-    do:
-      [field: :answer, message: late_text()]
-      |> InvalidArgument.exception()
-      |> Ash.Error.to_error_class(changeset: changeset)
+  defp late, do: InvalidArgument.exception(field: :answer, message: late_text())
 
   @doc "What a person is told when the card they answer was answered or ended before."
   @spec late_text() :: String.t()

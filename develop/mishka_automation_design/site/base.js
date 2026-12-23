@@ -547,7 +547,7 @@ makeData() {
 
     // ---------- providers and model jobs ----------
     D.providers = [
-      { id: 'anthropic', name: 'Anthropic', a: 'A', tone: 'a', on: true, sub: '4 models · the default', conn: 'Anthropic key', spend: 271.40, calls: 14131, refusals: 3, cache: '71%', address: 'api.anthropic.com',
+      { id: 'anthropic', name: 'Anthropic', a: 'A', tone: 'a', on: true, sub: '4 models', conn: 'Anthropic key', spend: 271.40, calls: 14131, refusals: 3, cache: '71%', address: 'api.anthropic.com',
         models: [['claude-fable-5-2', 'Claude Fable 5.2', 'The hardest work', 'Hardest work', 15, 75, 96, true], ['claude-opus-5-5', 'Claude Opus 5.5', 'Strong and careful', 'Default, Judge', 5, 25, 1844, true], ['claude-sonnet-5-5', 'Claude Sonnet 5.5', 'Good writing at a fair price', 'Writing', 3, 15, 2311, true], ['claude-haiku-5-5', 'Claude Haiku 5.5', 'Fast and cheap', 'Fast and cheap', 1, 5, 9880, true]] },
       { id: 'openai', name: 'OpenAI', a: 'O', tone: 'g', on: true, sub: '2 models', conn: 'OpenAI key', spend: 26.70, calls: 212, refusals: 0, cache: '38%', address: 'api.openai.com',
         models: [['openai-large', 'GPT, the large model', 'A second opinion', 'no job, chosen on 2 steps', 2.5, 10, 64, true], ['openai-small', 'GPT, the small model', 'Cheap bulk work', 'no job, chosen on 1 step', 0.25, 1, 148, true]] },
@@ -1578,7 +1578,7 @@ makeData() {
     flow: ['No side effect', '#cfcdc6', '#f2f1ec', '#5c5a54'], read: ['Read', '#1f9d6b', '#edf7f1', '#177a53'], change: ['Change it can undo', '#5a7be0', '#eef1fb', '#3d55b8'],
     outside: ['Outside action', '#6d69e6', '#f2f1fc', '#4f4bcc'], risky: ['Always a person', '#c8546d', '#fbeef1', '#a23a52'], missing: ['Missing step type', '#c8546d', '#fbeef1', '#a23a52']
   };
-  D.POLICY = [['Runs alone', '#edf7f1', '#177a53', 'It runs without asking. The call is still logged.'], ['Asks first', '#fdf3dc', '#8a5a00', 'A person gets a decision card before each call. At level 3 and above it asks only when unsure.'], ['Never', '#fbeef1', '#a23a52', 'It cannot be called on this site, by anyone.']];
+  D.POLICY = [['Runs alone', '#edf7f1', '#177a53', 'It runs without asking. The call is still logged.'], ['Asks first', '#fdf3dc', '#8a5a00', 'A person gets a decision card before each call, at every level.'], ['Never', '#fbeef1', '#a23a52', 'It cannot be called on this site, by anyone.']];
   D.TONE = { l: ['#eeedfb', '#4f4bcc'], g: ['#e9f6ef', '#177a53'], b: ['#eef1fb', '#3d55b8'], a: ['#fbf0e3', '#8a5a00'], r: ['#fbeef1', '#a23a52'], n: ['#f2f1ec', '#5c5a54'] };
   D.slug = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, ''); };
   D.spark = function (seed, n, lo, step) { var o = []; var s = seed || 7; for (var i = 0; i < n; i++) { s = (s * 48271) % 2147483647; o.push(lo + (s % 9) * step); } return o; };

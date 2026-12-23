@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.People
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
@@ -183,7 +184,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
         </div>
         <.link
           :for={tool <- @shown}
-          navigate={Routes.tool_path(tool.name)}
+          navigate={Routes.tool_path(tool.name, nil, @record.site_id)}
           class="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_130px_120px_90px] items-center gap-3 border-b border-[#f4f3ef] px-5 py-2.5 no-underline max-[980px]:grid-cols-2"
           data-testid="hub-mcp-tool"
           data-tool={tool.name}
@@ -474,7 +475,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp why_text({:needs, needs}, person),
     do:
       gettext("Needs {$needs}, which {$name} does not hold",
-        needs: Enum.join(needs, ", "),
+        needs: Tools.needs_words(needs),
         name: People.display(person)
       )
 end

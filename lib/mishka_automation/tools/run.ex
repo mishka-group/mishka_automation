@@ -31,14 +31,77 @@ defmodule MishkaAutomation.Tools.Run do
 
   require Ash.Query
 
+  alias Ash.Resource.Info
+
   @type bounds :: %{optional(:since) => String.t() | nil, optional(:limit) => pos_integer()}
   @type answer ::
           {:ok, {:read, [struct()], non_neg_integer()}} | {:ok, term()} | :ok | {:error, term()}
 
+  @doc """
+  `args` as `tool`'s action will save them, for a card a person says yes to: what the action's types
+  and changes make of each before anything is written, so a slug reads `my-first-post` where the
+  step hands "My First Post". It builds the action's changeset as a form does while it is typed,
+  and writes nothing; an update reads its record first, with the same `opts`. A value the action
+  does not take, one its type refuses, and every value of a tool that is no create or update come
+  back as they are. What the action makes by itself is not among them.
+  """
+  @spec saved(MishkaAutomation.Tools.t() | map(), map(), keyword()) :: map()
+  def saved(tool, args, opts) do
+    with %{type: type} = action when type in [:create, :update] <- action(tool),
+         %Ash.Changeset{} = changeset <- changeset(type, tool, args, opts) do
+      Map.new(args, fn {name, value} -> {name, taken(changeset, action, name, value)} end)
+    else
+      _nothing_saved -> args
+    end
+  end
+
+  defp action(%{resource: resource, action: name}) when is_atom(resource) and resource != nil,
+    do: Info.action(resource, name)
+
+  defp action(_no_action), do: nil
+
+  defp changeset(:create, tool, args, opts),
+    do: Ash.Changeset.for_create(tool.resource, tool.action, args, opts)
+
+  defp changeset(:update, tool, args, opts) do
+    {id, args} = Map.pop(args, "id")
+
+    with {:ok, record} <- Ash.get(tool.resource, id, opts),
+         do: Ash.Changeset.for_update(record, tool.action, args, opts)
+  end
+
+  defp taken(changeset, action, name, value) do
+    refused = Enum.map(changeset.errors, &to_string(Map.get(&1, :field)))
+
+    cond do
+      name in refused -> value
+      key = Enum.find(action.accept, &(to_string(&1) == name)) -> attribute(changeset, key, value)
+      true -> value
+    end
+  end
+
+  defp attribute(changeset, key, value),
+    do: changeset |> Ash.Changeset.get_attribute(key) |> readable(value)
+
+  # A value a person can read, else the one the step hands on (a file, an embedded record).
+  defp readable(saved, _given) when is_binary(saved) or is_number(saved) or is_boolean(saved),
+    do: saved
+
+  defp readable(nil, given), do: given
+  defp readable(saved, _given) when is_atom(saved), do: Atom.to_string(saved)
+
+  defp readable(saved, given) when is_struct(saved),
+    do: if(String.Chars.impl_for(saved), do: to_string(saved), else: given)
+
+  defp readable([_one | _more] = saved, given),
+    do: if(Enum.all?(saved, &(is_binary(&1) or is_number(&1))), do: saved, else: given)
+
+  defp readable(_saved, given), do: given
+
   @doc "Runs `tool`'s action with `args` and `opts`, see the moduledoc."
   @spec call(MishkaAutomation.Tools.t() | map(), map(), keyword(), bounds()) :: answer()
   def call(tool, args, opts, bounds \\ %{}) do
-    case Ash.Resource.Info.action(tool.resource, tool.action) do
+    case Info.action(tool.resource, tool.action) do
       %{type: :read} ->
         read(tool, args, opts, Map.get(bounds, :since) || "", Map.get(bounds, :limit) || 50)
 
@@ -69,7 +132,7 @@ defmodule MishkaAutomation.Tools.Run do
 
   defp since(query, resource, text) do
     with {:ok, at, _offset} <- DateTime.from_iso8601(text),
-         %{} <- Ash.Resource.Info.attribute(resource, :inserted_at) do
+         %{} <- Info.attribute(resource, :inserted_at) do
       {:ok, Ash.Query.filter(query, inserted_at >= ^at)}
     else
       nil ->

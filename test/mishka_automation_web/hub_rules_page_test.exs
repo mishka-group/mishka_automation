@@ -377,6 +377,45 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
              })
   end
 
+  test "a removed server's rules leave the list and are back with a server of its prefix", ctx do
+    server = fn ->
+      Ash.Seed.seed!(MishkaAutomation.HubServer, %{
+        site_id: ctx.site.id,
+        name: "Docs",
+        url: "https://docs.example.com/mcp",
+        auth: "none",
+        prefix: "docs",
+        group: "dev",
+        health: :healthy,
+        tools: [%{"name" => "ask"}]
+      })
+    end
+
+    listed = fn ->
+      for %{mine: true, tool: tool} <-
+            MishkaAutomation.Hub.RuleRows.rows({:site, ctx.site.id}, ctx.site_admin),
+          do: tool
+    end
+
+    docs = server.()
+
+    for tool <- ["outside:docs:ask", @update],
+        do: {:ok, _rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: tool, cap: :never})
+
+    assert Enum.sort(listed.()) == Enum.sort(["outside:docs:ask", @update])
+
+    docs
+    |> Ash.Changeset.for_update(:remove, %{why: "Gone"}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.update!()
+
+    assert listed.() == [@update]
+    {rows, queries} = queries(listed)
+    assert {rows, Enum.count(queries, &(&1 =~ "hub_servers"))} == {[@update], 1}
+
+    server.()
+    assert "outside:docs:ask" in listed.()
+  end
+
   test "a site admin cannot read another site's rules through the table", ctx do
     other = MishkaCmsCore.Test.Factory.create_site!()
     {:ok, _rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})

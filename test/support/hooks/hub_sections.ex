@@ -50,6 +50,36 @@ defmodule MishkaAutomation.Test.Hooks.HubSection do
   end
 end
 
+defmodule MishkaAutomation.Test.Hooks.HubMcpTabs do
+  @moduledoc """
+  A test plugin on `"dashboard:page_parts"` that changes the tabs of one MCP
+  (`"automation.hub.mcp"`): it adds Orders, hides Rules and moves Connect to the front.
+  """
+
+  use Phoenix.Component
+
+  def call(%{page: "automation.hub.mcp", kind: :tab, parts: parts} = data) do
+    orders = %{key: "orders", label: "Orders", order: 25, render: {__MODULE__, :tab}}
+
+    tabs =
+      parts
+      |> Enum.reject(&(&1.key == "rules"))
+      |> Enum.map(&((&1.key == "connect" && %{&1 | order: 5}) || &1))
+
+    {:reply, %{data | parts: [orders | tabs]}}
+  end
+
+  def call(data), do: {:reply, data}
+
+  def tab(assigns) do
+    ~H"""
+    <section data-testid="test-mcp-orders">
+      Orders made through {@record.name}, for {@context.actor.email}
+    </section>
+    """
+  end
+end
+
 defmodule MishkaAutomation.Test.Hooks.HubSectionsHidden do
   @moduledoc """
   A test plugin on `"hub:sections"` that hides the hub's Servers section and moves its call log

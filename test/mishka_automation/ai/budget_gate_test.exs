@@ -215,7 +215,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
                Call.text(ask(ctx, %{step_run_id: Ecto.UUID.generate(), max_tokens: 1000}))
 
       assert unmarked(said) ==
-               "Stopped: this call could cost $10.00, more than the site's budget of the month holds in all ($5.00)."
+               "Stopped: this call could cost $10.00, more than the site's budget of the month holds in all ($5.00). Raise that amount, make the longest answer shorter, or use a cheaper model."
 
       refute asked?(ctx.stand_in)
       {%{worst: 10.0}, %{decision: :too_big, scope: :site}} = checked(ctx)
@@ -338,7 +338,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       usage!(ctx.site, workflow_id: workflow.id, run_id: flow.run_id, cost: "0.50")
 
       assert {:error,
-              "Stopped: one run may spend $2.00 at most under this workflow's budget of the month, and this call could pass it."} =
+              "Stopped: one run may spend $2.00 at most under this workflow's budget of the month, and this call could pass it. Raise \"At most, for one run\" in that budget, or use a cheaper model."} =
                Call.text(ask(ctx, flow))
 
       assert {:ok, _another} = Call.text(ask(ctx, %{flow | run_id: Ecto.UUID.generate()}))
@@ -354,7 +354,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert {:ok, _second} = Call.text(ask(ctx, Map.put(run, :visit, 2)))
 
       assert {:error,
-              "Stopped: a loop may go around 2 times at most under the site's budget of the month."} =
+              "Stopped: a loop may go around 2 times at most under the site's budget of the month. Raise \"A loop may go around at most\" in that budget, or let the loop end sooner."} =
                Call.text(ask(ctx, Map.put(run, :visit, 3)))
     end
   end
@@ -465,6 +465,27 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
       assert {:ok, _answer} = Call.text(Map.put(asked, :tools, [tool]))
       {%{worst: with_tool}, _meta} = checked(ctx)
       assert with_tool > worst
+    end
+
+    test "a typed price for tokens written to the cache is what the prompt may cost", ctx do
+      AI.provider!(ctx.stand_in,
+        actor: ctx.admin,
+        tenant: ctx.site.id,
+        job: "writing",
+        models: ["claude-haiku-5-5"],
+        prices: %{
+          "claude-haiku-5-5" => %{price_in: 100, price_out: 0, price_cache_write: 900}
+        },
+        fallback: false
+      )
+
+      budget!(ctx.site, cap: 100)
+      AI.expect_call(ctx.stand_in, answer("Hi"))
+      assert {:ok, _answer} = Call.text(ask(ctx, %{job: "writing"}))
+
+      {%{worst: worst}, _meta} = checked(ctx)
+      prompt = Spend.Gate.tokens(byte_size("Two words for hello."))
+      assert_in_delta worst, prompt * 900 / 1_000_000, 1.0e-9
     end
 
     test "a model that thinks on the OpenAI chat wire counts the room for its thinking", ctx do

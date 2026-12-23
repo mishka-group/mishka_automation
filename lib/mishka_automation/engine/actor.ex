@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Engine.Actor do
   answers. Nothing is lent for no actor. Two jobs of one run may lend at once: each takes back
   only its own when `fun` returns, and the registry drops the rest when its process ends.
   """
-  @spec lend(String.t(), struct() | nil, (-> result)) :: result when result: term()
+  @spec lend(String.t(), struct() | :ended | nil, (-> result)) :: result when result: term()
   def lend(_run_id, nil, fun), do: fun.()
 
   def lend(run_id, actor, fun) do
@@ -70,6 +70,19 @@ defmodule MishkaAutomation.Engine.Actor do
       _other -> nil
     end)
   end
+
+  @doc """
+  Runs `fun` with the run `run_id` marked as ended: `MishkaAutomation.Engine.Step` does nothing for
+  it meanwhile (`ended?/1`). `MishkaAutomation.Engine.DurableCleanup` finishes a piece that was cut
+  short with it, so the piece can be deleted and never acts again.
+  """
+  @spec ended(String.t(), (-> result)) :: result when result: term()
+  def ended(run_id, fun), do: lend(run_id, :ended, fun)
+
+  @doc "Whether the run `run_id` is marked as ended here (`ended/2`). No query."
+  @spec ended?(String.t() | nil) :: boolean()
+  def ended?(run_id),
+    do: @registry |> Registry.lookup(run_id) |> Enum.any?(&match?({_owner, :ended}, &1))
 
   @doc """
   The process of the job that lends the user `actor_id` to the steps of run `run_id` now

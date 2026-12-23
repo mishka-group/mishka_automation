@@ -1,0 +1,5 @@
+{
+  "status": 200,
+  "content_type": "application/json",
+  "body": "{\"task\": \"transcribe\", \"language\": \"english\", \"duration\": 3.32, \"text\": \"The beach was a popular spot on a hot summer day.\", \"segments\": [{\"id\": 0, \"seek\": 0, \"start\": 0.0, \"end\": 3.32, \"text\": \" The beach was a popular spot on a hot summer day.\", \"temperature\": 0.0, \"avg_logprob\": -0.28, \"compression_ratio\": 1.23, \"no_speech_prob\": 0.009}], \"usage\": {\"type\": \"duration\", \"seconds\": 4}}"
+}

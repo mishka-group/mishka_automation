@@ -12,7 +12,8 @@ defmodule MishkaAutomation.AgentTurn do
   It names its run, its step's run row, the step and the visit, and its `turn` (1, 2, …); its
   `key` is `run:step:visit:turn`, written once. `parts` are the turn's messages as
   `AshAi.Transcript.to_parts/2` keeps them (the assistant's text, reasoning and tool calls, and
-  each tool's result), replayed exactly with `from_parts/1`, so the prompt prefix of the next
+  each tool's result; the first turn's start with what the step was given to read, a part of the type
+  `given`), replayed exactly with `from_parts/1`, so the prompt prefix of the next
   turn is the same bytes and the provider's prompt cache reads it. `calls` says what became of
   each tool call (`started`, then `ran`, `approved`, `failed`, `approved_failed` (a person
   approved it and it failed), `refused`, `denied`, `asked`,

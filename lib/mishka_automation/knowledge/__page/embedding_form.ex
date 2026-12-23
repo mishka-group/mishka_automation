@@ -198,25 +198,12 @@ defmodule MishkaAutomation.Knowledge.Page.EmbeddingForm do
   def model_options(state), do: Picks.models(state, embedder(state))
 
   @doc """
-  The form's `on_validate` and `before_save` hook: the text typed in Model's search box
-  (`_search_model`) becomes Model when it names a model of the picked provider or embedder
-  (`MishkaAutomation.Knowledge.Page.Picks.names?/4`), so an exact id counts as the pick; anything
-  else leaves the params as they came. No query.
+  The form's `on_validate` and `before_save` hook: an exact id typed in Model's search box becomes the
+  pick (`MishkaAutomation.Knowledge.Page.Picks.typed/3`). No query.
   """
   @spec typed(map(), map()) :: map()
-  def typed(%{"_search_model" => typed} = params, state) when is_binary(typed) do
-    values = Map.get(params, "form", %{})
-    id = String.trim(typed)
-
-    module = posted(values, state)
-
-    case id != "" and module != nil and Picks.names?(state, module, values, id) do
-      true -> Map.put(params, "form", Map.put(values, "model", id))
-      false -> params
-    end
-  end
-
-  def typed(params, _state), do: params
+  def typed(params, state),
+    do: Picks.typed(params, state, params |> Map.get("form", %{}) |> posted(state))
 
   defp posted(%{"embedder" => key}, _state) when is_binary(key) and key != "" do
     case MishkaAutomation.Knowledge.Embedder.fetch(key) do

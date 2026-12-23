@@ -149,7 +149,8 @@ defmodule MishkaAutomation.Memory do
       (`MishkaAutomation.Engine.Origin`), 0 when not given;
     * `:seen`, `{trigger_id, event_id}` a trigger's dedupe kept for this start, forgotten when the
       run does not end `:ok` (`MishkaAutomation.Memory.Triggers.unsee/1`);
-    * `:reply_to`, `{pid, ref}` sent `{ref, outcome, answer}` when the run ends (`call/3`).
+    * `:reply_to`, `{pid, ref}` sent `{ref, outcome, answer}` when the run ends (`call/3`), and
+      `{ref, :answered, %{answer: map}}` as soon as an "Answer the caller" step is done.
   """
   @spec start(Plan.t(), map(), keyword()) :: {:ok, map()} | {:error, refusal()}
   def start(%Plan{site_id: site_id} = plan, input, opts \\ []) do
@@ -245,7 +246,8 @@ defmodule MishkaAutomation.Memory do
       depth: opts[:depth] || 0,
       started_by_kind: opts[:started_by_kind],
       start_key: opts[:start_key] || "trigger",
-      start_type: opts[:start_type]
+      start_type: opts[:start_type],
+      answer: teller(opts[:reply_to])
     }
 
     meta = %{
@@ -344,21 +346,41 @@ defmodule MishkaAutomation.Memory do
   defp reply({pid, ref}, outcome, answer), do: send(pid, {ref, outcome, answer})
   defp reply(nil, _outcome, _answer), do: :ok
 
+  defp teller(nil), do: nil
+  defp teller(reply_to), do: &reply(reply_to, :answered, %{answer: &1})
+
   @doc """
-  Starts a memory run as `start/3` does and waits for its answer: `{outcome, answer}` from
+  Starts a memory run as `start/3` does and waits for its answer: `{:answered, %{answer: map}}` as
+  soon as an "Answer the caller" step is done, while the run goes on; else `{outcome, answer}` from
   `MishkaAutomation.Memory.Run.walk/3`; `{:timeout, ...}` or `{:cancelled, ...}` when its
   watcher stopped it, `{:crashed, %{error: sentence}}` when its task died otherwise (a step
   raised, it went past its memory); or `{:error, refusal}`. It waits on the run's own message
   or its end, never on a timer of its own: the watcher ends a run at its deadline.
   """
   @spec call(Plan.t(), map(), keyword()) ::
-          {Run.outcome() | :crashed | :cancelled, map()} | {:error, refusal()}
+          {Run.outcome() | :answered | :crashed | :cancelled, map()} | {:error, refusal()}
   def call(%Plan{} = plan, input, opts \\ []) do
     ref = make_ref()
+    here = Process.alias()
 
-    case start(plan, input, Keyword.put(opts, :reply_to, {self(), ref})) do
-      {:ok, %{pid: pid}} -> await(ref, Process.monitor(pid))
-      {:error, _reason} = refused -> refused
+    said =
+      case start(plan, input, Keyword.put(opts, :reply_to, {here, ref})) do
+        {:ok, %{pid: pid}} -> await(ref, Process.monitor(pid))
+        {:error, _reason} = refused -> refused
+      end
+
+    # What the run sends after its answer is dropped with the alias; one that came just before it is
+    # taken out here.
+    Process.unalias(here)
+    dropped(ref)
+    said
+  end
+
+  defp dropped(ref) do
+    receive do
+      {^ref, _outcome, _answer} -> dropped(ref)
+    after
+      0 -> :ok
     end
   end
 

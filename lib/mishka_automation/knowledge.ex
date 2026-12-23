@@ -132,8 +132,10 @@ defmodule MishkaAutomation.Knowledge do
   @doc """
   Asks `question` as `reader`: the same search as `search/3`, with the same options and rules,
   answered as numbered `sources`, the best passage of each hit with its citation, best first.
-  With no model `answer` is nil: the AI step (#247) writes it from these sources, each sentence
-  naming its source's `n`.
+  It asks no model, so `answer` is nil: its caller writes the answer from the sources, each sentence
+  naming its source's `n`. In a workflow the step "Answer from notes" writes it from what a Search
+  Knowledge step found (`ai.answer`), so its cost counts for the run; on the hub the
+  agent that asked writes it. `MishkaAutomation.Knowledge.Answer` checks a written answer's numbers.
 
       {:ok, asked} = MishkaAutomation.Knowledge.ask("how long does a refund take", reader, limit: 3)
       asked.answer        #=> nil

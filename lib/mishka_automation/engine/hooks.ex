@@ -9,9 +9,23 @@ defmodule MishkaAutomation.Engine.Hooks do
 
   | Event | When | Data | A plugin may |
   |---|---|---|---|
-  | `"automation:step:before_run"` | before the step runs | `%{run:, step:, step_run:, item:, stop: nil}` | stop the step: put a sentence in `stop` (and `{:reply, :halt, data}` to end the chain); or change what the step is set to: a new `step["settings"]` |
-  | `"automation:step:after_run"` | the step answered | `%{run:, step:, step_run:, item:, outcome:, output:}` | read what it did, or change its `output` (the step's output is what the plugins answer) |
+  | `"automation:step:before_run"` | before the step runs | `%{run:, step:, step_run:, item:, input:, context:, log: [], stop: nil}` | stop the step: put a sentence in `stop` (and `{:reply, :halt, data}` to end the chain); change what the step is set to: a new `step["settings"]`; or say something in the step's log: a line in `log` |
+  | `"automation:step:after_run"` | the step answered | `%{run:, step:, step_run:, item:, input:, context:, outcome:, output:, log: [], effects: []}` | read what it did; change its `output` (the step's output is what the plugins answer); say something in the step's log; or ask for something to be done once: an effect in `effects` |
   | `"automation:step:on_error"` | the step failed | `%{run:, step:, step_run:, item:, error:}` | read why |
+
+  A step that works in parts is told to the plugins once, before its first part, and what they set
+  it to holds for every part (`MishkaAutomation.Engine.PluginSettings`); a person's answer that
+  wakes a step before its first part ended has them asked again.
+
+  `input` and `context` are what the step itself is handed: the run's data, for a `{{path}}` of its
+  settings (`MishkaAutomation.StepType.Helpers.written/2`), and its `run/2`'s context with the
+  person it acts as (`actor`), so a plugin that reads for the step reads as that person.
+
+  A line of `log` is one of a step's own (`%{level: "info" | "warn", message: sentence}`). An
+  effect is `%{kind: key, payload: map}`: `kind` names the step type whose `deliver/2` does it, and
+  the engine writes it with the step's settle and delivers it once (`MishkaAutomation.Effect`), so
+  a job that runs again does it once. Automation's own two are Knowledge's
+  (`MishkaAutomation.Hooks.AddNotesAndLessons`, `MishkaAutomation.Hooks.WriteMemory`).
 
   ## Each site's pipeline
 
@@ -26,7 +40,9 @@ defmodule MishkaAutomation.Engine.Hooks do
 
   `item` is nil for a step the walker runs (a branch's item is in its run's data). In the chunk
   lane of a for-each (`MishkaAutomation.Engine.Chunks`) each event is called once per item, with
-  `item: %{index:, value:}` and the chunk's step run: a plugin stops one item, not the chunk.
+  `item: %{index:, value:}` and the chunk's step run: a plugin stops one item, not the chunk. The
+  chunk lane keeps no line of an item and has no outbox, so a plugin's `log` and `effects` are left
+  out there.
 
       defmodule MyExtension.QuietHours do
         use MishkaInstaller.Event.Hook,
@@ -172,13 +188,14 @@ defmodule MishkaAutomation.Engine.Hooks do
   defp outcome(_data, _reply), do: :changed
 
   @doc """
-  Asks the plugins before a step runs: `:go`; `{:go, settings}` when they changed what the step
-  is set to (`step["settings"]`); or `{:stop, sentence}`.
+  Asks the plugins before a step runs, handed what the step is (`given`: its `input` and `context`,
+  and in a chunk its `item`): `:go`; `{:go, changed}` when they changed what the step is set to
+  (`settings`) or said something in its log (`log`); or `{:stop, sentence}`.
   """
-  @spec before_run(map(), map(), map(), map() | nil) ::
-          :go | {:go, map()} | {:stop, String.t()}
-  def before_run(run, step, step_run, item \\ nil) do
-    data = %{run: run, step: step, step_run: step_run, item: item, stop: nil}
+  @spec before_run(map(), map(), map(), map()) ::
+          :go | {:go, %{settings: map(), log: [map()]}} | {:stop, String.t()}
+  def before_run(run, step, step_run, given \\ %{}) do
+    data = Map.merge(told(run, step, step_run, given), %{log: [], stop: nil})
     settings = step["settings"]
 
     case call(@before_run, data, run.site_id) do
@@ -188,36 +205,54 @@ defmodule MishkaAutomation.Engine.Hooks do
       {:raised, _plugin} ->
         stopped(@before_run, run, step, :raised, raised())
 
-      %{step: %{"settings" => changed}} when changed != settings and is_map(changed) ->
-        {:go, changed}
+      %{step: %{"settings" => changed}} = answered when is_map(changed) ->
+        went(%{settings: changed, log: listed(answered, :log)}, %{settings: settings, log: []})
 
       _go ->
         :go
     end
   end
 
+  defp went(same, same), do: :go
+  defp went(changed, _given), do: {:go, changed}
+
+  defp told(run, step, step_run, given) do
+    %{run: run, step: step, step_run: step_run, item: nil, input: %{}, context: %{}}
+    |> Map.merge(Map.take(given, [:item, :input, :context]))
+  end
+
+  defp listed(answered, key), do: answered |> Map.get(key) |> List.wrap()
+
   @doc """
-  Tells the plugins a step answered: `:ok`; `{:ok, output}` when they changed its output; or
-  `{:stop, sentence}` when one of them raised.
+  Tells the plugins a step answered, handed what the step was (`given`, as in `before_run/4`): `:ok`;
+  `{:ok, changed}` when they changed its `output`, said something in its log (`log`) or asked for
+  an effect (`effects`); or `{:stop, sentence}` when one of them raised.
   """
-  @spec after_run(map(), map(), map(), String.t(), term(), map() | nil) ::
-          :ok | {:ok, term()} | {:stop, String.t()}
-  def after_run(run, step, step_run, outcome, output, item \\ nil) do
-    data = %{
-      run: run,
-      step: step,
-      step_run: step_run,
-      item: item,
-      outcome: outcome,
-      output: output
-    }
+  @spec after_run(map(), map(), map(), String.t(), term(), map()) ::
+          :ok | {:ok, %{output: term(), log: [map()], effects: [map()]}} | {:stop, String.t()}
+  def after_run(run, step, step_run, outcome, output, given \\ %{}) do
+    asked = %{output: output, log: [], effects: []}
+
+    data =
+      run |> told(step, step_run, given) |> Map.put(:outcome, outcome) |> Map.merge(asked)
 
     case call(@after_run, data, run.site_id) do
-      {:raised, _plugin} -> stopped(@after_run, run, step, :raised, raised())
-      %{output: changed} when changed != output -> {:ok, changed}
-      _told -> :ok
+      {:raised, _plugin} ->
+        stopped(@after_run, run, step, :raised, raised())
+
+      %{output: changed} = answered ->
+        came(
+          %{output: changed, log: listed(answered, :log), effects: listed(answered, :effects)},
+          asked
+        )
+
+      _told ->
+        :ok
     end
   end
+
+  defp came(same, same), do: :ok
+  defp came(changed, _asked), do: {:ok, changed}
 
   @doc "Tells the plugins a step failed; the step fails whatever they answer."
   @spec on_error(map(), map(), map(), String.t(), map() | nil) :: :ok

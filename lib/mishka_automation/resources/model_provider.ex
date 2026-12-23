@@ -21,8 +21,7 @@ defmodule MishkaAutomation.ModelProvider do
       that needs one; nil when none is needed.
     * `state` reads `turned_off` (`turned_off_at`, with its `turned_off_reason`), `connected` (it
       has what its kind needs: a key, an address, or both) or `not_connected`.
-    * `unattended` off keeps it from runs that start by themselves; `default?` marks the one
-      provider a new job picks first (one a site).
+    * `unattended` off keeps it from runs that start by themselves.
     * `limits` are its requests and tokens a minute, its monthly cap in dollars (0: none of its
       own), what happens at the cap, how long a call may take in seconds and how many times a
       failed call is tried again, one guarded_struct (`limits/1` reads them with their defaults).
@@ -40,7 +39,7 @@ defmodule MishkaAutomation.ModelProvider do
   (`:create`, `:update` with `turned_off` and a `reason`, `:destroy`); a master on any site
   (`:master_create` with the site in `site_id`, `:master_update`, `:master_destroy`, and
   `:master_read`, `:master_by_slug` across sites). A person who may build workflows reads them. One
-  that Knowledge embeds or reranks with is not removed until Knowledge has another
+  that Knowledge embeds, reranks or writes voice notes out with is not removed until Knowledge has another
   (`Validations.KnowledgeUnused`, which names the space).
 
   ## Real time
@@ -68,7 +67,7 @@ defmodule MishkaAutomation.ModelProvider do
 
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
-  @setup [:name, :base_url, :wire, :unattended, :default?, :limits, :headers, :session_header]
+  @setup [:name, :base_url, :wire, :unattended, :limits, :headers, :session_header]
   @system [:cap_told, :conformed, :conform, :conform_failed, :tested, :engine_read]
   @stale_seconds 900
   @limits %{
@@ -83,7 +82,6 @@ defmodule MishkaAutomation.ModelProvider do
   postgres do
     table "mishka_automation_model_providers"
     repo Application.compile_env!(:mishka_cms_core, :repo)
-    identity_wheres_to_sql one_default: "\"default?\""
 
     references do
       reference :site, on_delete: :delete
@@ -455,13 +453,6 @@ defmodule MishkaAutomation.ModelProvider do
       description "Runs that start by themselves (a schedule, a webhook, an event) may use it."
     end
 
-    attribute :default?, :boolean do
-      allow_nil? false
-      public? true
-      default false
-      description "The provider a new job picks first; one a site."
-    end
-
     attribute :limits, :map do
       allow_nil? false
       public? true
@@ -561,11 +552,6 @@ defmodule MishkaAutomation.ModelProvider do
 
   identities do
     identity :slug_in_site, [:slug]
-
-    identity :one_default, [:default?] do
-      where expr(default?)
-      message "Another provider of this site is the default. Unmark it first."
-    end
   end
 
   @doc "The permission names whose holders set up a site's model providers."

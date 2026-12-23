@@ -44,7 +44,7 @@ and write real rows. No Sample chip is left on these parts.
 
 ## Open
 
-- "· the default" (`default?`) is data only; no form sets it, and #73 / #265 do not ask for one.
+- "· the default" beside a provider is gone since 2026-12-22 (#298): no form set it and nothing read it.
 - Minute limits are per node, each its share (#270); the budget gate reads the monthly cap
   (`Spend.ProviderCap`, #272).
 

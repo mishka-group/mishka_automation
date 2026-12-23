@@ -92,8 +92,9 @@ defmodule MishkaAutomation.StepType do
 
   ## In the sandbox
 
-  A sandbox run (`MishkaAutomation.Engine.Sandbox`) reads for real and writes down every step with
-  an effect instead of running it. A step type helps the sandbox with these, each optional:
+  A sandbox run (`MishkaAutomation.Engine.Sandbox`) writes down every step with an effect, a web
+  request that only reads among them, instead of running it, unless its author picks "Run it for
+  real". A step type helps the sandbox with these, each optional:
 
     * `c:preview/2`: what the step would send, which the run page shows (no secret in it).
     * `c:sample/2`: an output like a real one, so the steps after it read its fields in the
@@ -167,7 +168,13 @@ defmodule MishkaAutomation.StepType do
     * `:origin`, where a write of the step comes from (`MishkaAutomation.Engine.Origin`): a step
       that writes through Ash passes `Origin.opts(context, tenant: ..., actor: ...)`, so the CMS
       event its write fires does not start its own workflow again;
-    * `:resume` after a wait, and `:sandbox` in a sandbox run.
+    * `:resume` after a wait, and `:sandbox` in a sandbox run;
+    * `:sent_back`, in a round a loop or a person's "ask for changes" sent the step back for: who
+      did, what it said and what this step answered before
+      (`MishkaAutomation.Engine.Step.sent_back/2`), else nil;
+    * `:let`, when a person let the step run on a card that said what it does (`c:card/2`): the
+      engine has checked that it still does that, so a step that would ask first asks no second
+      time.
 
   It returns:
 
@@ -204,6 +211,7 @@ defmodule MishkaAutomation.StepType do
   use Gettext, backend: MishkaCmsCore.Gettext
   require Ash.Query
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Tools.Handed
 
   @typedoc "The design's step kinds."
   @type kind :: :auto | :ai | :tool | :check | :human | :agent | :branch
@@ -331,6 +339,13 @@ defmodule MishkaAutomation.StepType do
       says which of the row's own fields does not fit.
       """
 
+    callback :setup_note, [], String.t(),
+      optional: true,
+      doc: """
+      One sentence its Setup in the Builder says under its fields: what a person should know before
+      they fill them in, such as who sees what the step hands on.
+      """
+
     callback :setup_form, [], module(),
       optional: true,
       doc: """
@@ -354,6 +369,30 @@ defmodule MishkaAutomation.StepType do
       What a step would send, as a sandbox run writes it down instead of running the step
       (`MishkaAutomation.Engine.Sandbox`): a map with string keys, with no secret. Without it the
       sandbox writes the step's settings, every value under a secret's name hidden.
+      """
+
+    callback :card, [settings :: struct() | nil, context :: map()], map() | nil,
+      optional: true,
+      doc: """
+      What a step would do, for the card the level gate (or the step's Guard, "Before") opens before
+      it (`MishkaAutomation.Engine.Walk`, #310), so a person says yes to values they saw: `body` (the
+      values in words, a line each) and `look` (the whole, behind the card's button), and, when they
+      say it better than the engine's words, `title`, `prompt` and `answered_by` (who may answer; the
+      site's publishers when it names nobody). `handed` is the mark of all the step hands on, secrets
+      included (`MishkaAutomation.Tools.Handed.seal/1`): after the yes the step runs only while its
+      card still has the same mark, else a new card says so. `context` is the one of `run/2`, with the
+      run's data as `:data`. No secret in the words. nil when there is nothing to say: the card then
+      names the step only.
+      """
+
+    callback :cannot, [settings :: struct() | nil, context :: map()], String.t() | nil,
+      optional: true,
+      doc: """
+      Why a step cannot run now whoever lets it, as a sentence, or nil when it can: what it calls is
+      turned off, never allowed or gone. The engine asks it before it opens the card of the level
+      gate or of the step's Guard, and a step that cannot run fails with the sentence, so nobody is
+      asked for a yes that changes nothing. `context` holds `:site_id` and `:actor`. `run/2` still
+      checks the same, since it may change while the card waits.
       """
 
     callback :sample, [settings :: struct() | nil, context :: map()], map(),
@@ -393,6 +432,14 @@ defmodule MishkaAutomation.StepType do
              nobody is warned.
              """
 
+    callback :note_text, [output :: map()], String.t() | nil,
+      optional: true,
+      doc: """
+      What a note keeps of an answer of this type, from its `output` (string keys), when a step of it
+      keeps its answer (`keep` of its settings, `MishkaAutomation.Knowledge.StepNotes`): the fields an
+      Extract step read, a line each. Without it, the output's `text`; nil when there is none.
+      """
+
     callback :timeout_outcome, [settings :: struct() | nil], String.t() | :error,
       optional: true,
       doc: """
@@ -426,8 +473,9 @@ defmodule MishkaAutomation.StepType do
              doc: """
              The `:effect` of one step of this type, from its settings (built, or stored with
              string keys), when what it calls says so: a CMS tool that only reads changes nothing,
-             though the type may change a record. A card says it of the step (`effect/3`); what the
-             step may do alone still comes from `:effect`. Without it, or with nil (not known),
+             though the type may change a record. The level gate reads it
+             (`MishkaAutomation.Trust.Gate.of/2`), and so does a card (`effect/3`). It is asked
+             before every step, so it reads what is at hand. Without it, or with nil (not known),
              the type's `:effect`.
              """
 
@@ -589,6 +637,17 @@ defmodule MishkaAutomation.StepType do
   def failures(%{failures: failures}) when is_list(failures), do: ["error" | failures]
   def failures(_info), do: ["error"]
 
+  @doc "Whether a step of `type` that ended on `outcome` did not go well (`failures/1` of its type)."
+  @spec fell_short?(String.t(), String.t() | nil) :: boolean()
+  def fell_short?(type, outcome) when is_binary(outcome) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> outcome in failures(Plugins.values(module))
+      _not_installed -> false
+    end
+  end
+
+  def fell_short?(_type, _outcome), do: false
+
   @guide "https://hexdocs.pm/mishka_automation/when-a-step-runs-twice.html"
 
   @doc """
@@ -611,18 +670,42 @@ defmodule MishkaAutomation.StepType do
     end
   end
 
+  @doc "Why a step of the type `module` cannot run now whoever lets it (`c:cannot/2`), or nil."
+  @spec cannot(module(), struct() | nil, map()) :: String.t() | nil
+  def cannot(module, settings, context) do
+    if function_exported?(module, :cannot, 2), do: module.cannot(settings, context)
+  end
+
   @doc """
-  The effect of `step` (built, with its `type` and `settings`) on `site_id` as what it calls says it:
+  What the step type `module` says on the card a person lets its step run on (`c:card/2`), or nil
+  for a type that says nothing. A card with no mark of its own is held to its words.
+  """
+  @spec card(module(), struct() | nil, map()) :: map() | nil
+  def card(module, settings, context) do
+    if function_exported?(module, :card, 2),
+      do: module.card(settings, context) |> marked()
+  end
+
+  defp marked(nil), do: nil
+  defp marked(%{handed: mark} = card) when is_binary(mark), do: card
+  defp marked(card), do: Map.put(card, :handed, Handed.seal(card))
+
+  @doc """
+  The effect of `step` (built or stored, with its `settings`) on `site_id` as what it calls says it:
   `c:effect_of/2` of its type `module`, else the type's `:effect`.
   """
   @spec effect(module(), map(), String.t() | nil) :: atom()
   def effect(module, step, site_id) do
     known =
       if function_exported?(module, :effect_of, 2),
-        do: module.effect_of(Map.get(step, :settings), site_id)
+        do: step |> settings_of() |> module.effect_of(site_id)
 
     known || Plugins.values(module).effect
   end
+
+  defp settings_of(%{settings: settings}), do: settings
+  defp settings_of(%{"settings" => settings}), do: settings
+  defp settings_of(_no_settings), do: nil
 
   @doc """
   The widest effect `step` (built, with its `type` and `settings`) can have on `site_id` through
@@ -674,6 +757,18 @@ defmodule MishkaAutomation.StepType do
       false -> Plugins.values(module).outcomes
     end
   end
+
+  @doc "What a note keeps of `output`, an answer of the type `module` (`c:note_text/1`), nil when it says nothing."
+  @spec note_text(module(), map() | nil) :: String.t() | nil
+  def note_text(module, output) do
+    case function_exported?(module, :note_text, 1) do
+      true -> output |> module.note_text() |> said()
+      false -> said(is_map(output) && output["text"])
+    end
+  end
+
+  defp said(text) when is_binary(text), do: if(String.trim(text) != "", do: text)
+  defp said(_none), do: nil
 
   @doc """
   The good outcomes a step of the type `module` has from its own `settings`, such as a classify

@@ -20,6 +20,10 @@ times: `<run>:<step>:<visit>`, for example
 `01a264e8-154d-7fb7-9e08-77df37c34487:send_invoice:1`. A step inside a group's branch has the
 branch in it, so two items of a group never share a key.
 
+**A stopped run repeats nothing.** Once a run is stopped its running step is not tried again, also
+when its server went down and the job is picked up later. The request it had open is closed where it
+can be, but an outside service may have got the call already; the run's page says so (ADR 0047).
+
 ## What a repeat does, by step type
 
 Every step type that changes something says what a repeat of it does (`repeat:` on
@@ -40,6 +44,7 @@ The built-in steps:
 | Notify people, Send a signal, Run another workflow (the engine starts its run once, with its wait) | ours |
 | Call a web address, GET or HEAD | harmless (it only reads) |
 | Call a web address, any other method | keyed; unsafe when its receiver is set to "Ignores it" |
+| Use a CMS tool, Send a message to a channel | unsafe: tried once, so the Audit does not warn about a second call |
 
 ## Agent: each call once
 

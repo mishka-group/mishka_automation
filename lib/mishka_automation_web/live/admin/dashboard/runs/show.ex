@@ -66,6 +66,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   alias MishkaAutomation.{CardClass, People, Run, RunEvent, Scope, Topics, Usage, Workflow}
   alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Decisions.People, as: Answerers
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
@@ -73,6 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{Page, Parts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -115,11 +117,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         budget_of: nil,
         cost: AsyncResult.loading(),
         cost_of: nil,
+        named: {[], %{}},
         calls_shown: @calls,
         all: false,
         form_round: 0,
         run_open: false,
-        run_sandbox: false
+        run_sandbox: false,
+        run_refusal: nil
       )
       |> Press.guard(nil)
       |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
@@ -188,7 +192,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     |> read_journal(run)
     |> read_budget(run)
     |> read_cost(run, step)
+    |> read_named(run, step)
   end
+
+  # The names of the people the step's settings ask, read while its Config tab is open, once for
+  # the same people.
+  defp read_named(
+         %{assigns: %{tab: %{key: "config"}, named: {before, _names}}} = socket,
+         run,
+         %{id: _id} = step
+       ) do
+    settings = definition(run, step)["settings"] || %{}
+
+    case Answerers.named_ids(%{asked: settings["answered_by"]}) do
+      ^before -> socket
+      ids -> assign(socket, :named, {ids, People.by_id(ids, socket.assigns.current_user)})
+    end
+  end
+
+  defp read_named(socket, _run, _step), do: socket
+
+  defp definition(run, step), do: Enum.find(Page.steps(run), &(&1["id"] == step.id))
 
   defp may(%{workflow: workflow}, user) do
     %{
@@ -363,10 +387,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       socket
       |> Windows.close(@run_window)
       |> assign(:run_open, false)
-      |> Toast.push(:ok, text,
-        navigate: MishkaAutomationWeb.Routes.run_path(run.id),
-        link_label: gettext("Follow it")
-      )
+      |> Toast.push(:ok, text)
+      |> push_navigate(to: MishkaAutomationWeb.Routes.run_path(run.id))
 
     {:noreply, new_socket}
   end
@@ -558,10 +580,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
-  def handle_event("run_again", params, socket) do
+  def handle_event("run_again", params, %{assigns: %{run: run}} = socket) do
+    refusal =
+      Starts.start_refusal(
+        run.workflow,
+        socket.assigns.current_user
+      )
+
     new_socket =
       socket
-      |> assign(run_open: true, run_sandbox: params["sandbox"] == "true")
+      |> assign(
+        run_open: true,
+        run_sandbox: params["sandbox"] == "true" or refusal != nil,
+        run_refusal: refusal
+      )
       |> update(:form_round, &(&1 + 1))
       |> Windows.open(@run_window)
 
@@ -787,9 +819,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   @reading_types ["knowledge.search", "script.lua"]
 
   # The notes the run's steps read (`MishkaAutomation.KnowledgeRead`), at most two ids, for "What
-  # it read": one query, none for a run with no Knowledge or script step.
+  # it read": one query, none for a run with no Knowledge or script step and no step that reads
+  # notes before it asks its model.
   defp read_notes(run, user, lane) do
-    case Enum.any?(lane, &(&1.type in @reading_types)) do
+    case Enum.any?(lane, &(&1.type in @reading_types or &1.notes?)) do
       false ->
         []
 
@@ -945,7 +978,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       all: assigns.all,
       cost: assigns.cost,
       cost_panels: assigns.cost_panels,
-      definition: Enum.find(Page.steps(assigns.run), &(&1["id"] == assigns.step.id)),
+      definition: definition(assigns.run, assigns.step),
+      named: elem(assigns.named, 1),
       config_note:
         gettext(
           "The config this run used: {$version} of the workflow. A later edit does not change what a finished run shows.",
@@ -962,11 +996,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   @doc false
   def sandbox_ready(run),
-    do: MishkaAutomationWeb.Workflow.Actions.ready(run.workflow, stand_ins(run, true))
+    do: Starts.ready(run.workflow, stand_ins(run, true))
 
   @doc false
   def run_defaults(run, sandbox?) do
-    MishkaAutomationWeb.Workflow.Actions.run_defaults(
+    Starts.run_defaults(
       run.workflow,
       sandbox?,
       run.input,

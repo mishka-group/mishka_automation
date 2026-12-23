@@ -18,7 +18,8 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
 
   A request is asked on the Note page (`:ask`, "Ask to share it wider", `origin: :asked`) or opens
   by itself in the note's own transaction (`:open_for`): a new note that asks for the whole site
-  is kept narrow (`:kept`), a note a memory or a plugin holds waits held (`:held`), a capture for
+  is kept narrow (`:kept`), a note a memory or a plugin holds waits held (`:held`), a reviewer's
+  lesson waits held and asks for its project (`:lesson`), a capture for
   the whole site waits in its capturer's notebook (`:kept`), and a move to a wider memory waits
   where it is (`:moved`). At most one request of a note is open (`:one_open`).
 
@@ -336,9 +337,9 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
       allow_nil? false
       public? true
       default :asked
-      constraints one_of: [:asked, :kept, :held, :moved]
+      constraints one_of: [:asked, :kept, :held, :moved, :lesson]
 
-      description "How it opened: a person asked on the Note page, a new note was kept narrow, a memory or a plugin held it, or a move to a wider memory waits."
+      description "How it opened: a person asked on the Note page, a new note was kept narrow, a memory or a plugin held it, a move to a wider memory waits, or a lesson a reviewer kept."
     end
 
     attribute :from, :map do
@@ -475,6 +476,11 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
     end
 
     first :note_scope, :note, :scope do
+      public? true
+      authorize? false
+    end
+
+    first :note_project_name, [:note, :project], :name do
       public? true
       authorize? false
     end

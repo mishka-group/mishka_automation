@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Trust.RiskClassTest do
       kinds =
         for type <- ~w(http health_check condition delay approval fan_out),
             into: %{},
-            do: {type, Gate.kind(Gate.of(%{"type" => type, "settings" => %{"method" => "POST"}}))}
+            do:
+              {type,
+               Gate.kind(Gate.of(%{"type" => type, "settings" => %{"method" => "POST"}}, nil))}
 
       assert kinds == %{
                "http" => "outside",
@@ -29,29 +31,31 @@ defmodule MishkaAutomation.Trust.RiskClassTest do
                "fan_out" => nil
              }
 
-      assert Gate.kind(Gate.of(%{"type" => "http", "settings" => %{"method" => "GET"}})) == "read"
-      assert Gate.kind(Gate.of(%{"type" => "http"})) == "read"
-      assert Gate.kind(Gate.of(%{"type" => "http", "effect" => "outside"})) == "outside"
+      assert Gate.kind(Gate.of(%{"type" => "http", "settings" => %{"method" => "GET"}}, nil)) ==
+               "read"
+
+      assert Gate.kind(Gate.of(%{"type" => "http"}, nil)) == "read"
+      assert Gate.kind(Gate.of(%{"type" => "http", "effect" => "outside"}, nil)) == "outside"
     end
 
     test "a step may be stricter than its type, never looser" do
-      assert Gate.of(%{"type" => "condition", "effect" => "permanent"}).effect == :permanent
+      assert Gate.of(%{"type" => "condition", "effect" => "permanent"}, nil).effect == :permanent
       post = %{"method" => "POST"}
 
-      assert Gate.of(%{"type" => "http", "settings" => post, "effect" => "undoable"}).effect ==
+      assert Gate.of(%{"type" => "http", "settings" => post, "effect" => "undoable"}, nil).effect ==
                :outside
 
-      assert Gate.kind(Gate.of(%{"type" => "condition", "publishes" => true})) == "permanent"
+      assert Gate.kind(Gate.of(%{"type" => "condition", "publishes" => true}, nil)) == "permanent"
 
-      assert Gate.of(%{"type" => "condition", "risk_class" => "payments"}).risk_class ==
+      assert Gate.of(%{"type" => "condition", "risk_class" => "payments"}, nil).risk_class ==
                "payments"
 
-      assert Gate.of(%{type: "http", effect: "permanent"}).effect == :permanent
+      assert Gate.of(%{type: "http", effect: "permanent"}, nil).effect == :permanent
     end
 
     test "a step of a type that is not installed is only what it says itself" do
-      assert Gate.kind(Gate.of(%{"type" => "gone"})) == nil
-      assert Gate.kind(Gate.of(%{"type" => "gone", "effect" => "outside"})) == "outside"
+      assert Gate.kind(Gate.of(%{"type" => "gone"}, nil)) == nil
+      assert Gate.kind(Gate.of(%{"type" => "gone", "effect" => "outside"}, nil)) == "outside"
     end
   end
 
