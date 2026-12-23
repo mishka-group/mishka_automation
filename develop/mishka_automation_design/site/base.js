@@ -1578,7 +1578,7 @@ makeData() {
     flow: ['No side effect', '#cfcdc6', '#f2f1ec', '#5c5a54'], read: ['Read', '#1f9d6b', '#edf7f1', '#177a53'], change: ['Change it can undo', '#5a7be0', '#eef1fb', '#3d55b8'],
     outside: ['Outside action', '#6d69e6', '#f2f1fc', '#4f4bcc'], risky: ['Always a person', '#c8546d', '#fbeef1', '#a23a52'], missing: ['Missing step type', '#c8546d', '#fbeef1', '#a23a52']
   };
-  D.POLICY = [['Runs alone', '#edf7f1', '#177a53', 'It runs without asking. The call is still logged.'], ['Asks first', '#fdf3dc', '#8a5a00', 'A person gets a decision card before each call. At level 3 and above it asks only when unsure.'], ['Never', '#fbeef1', '#a23a52', 'It cannot be called on this site, by anyone.']];
+  D.POLICY = [['Runs alone', '#edf7f1', '#177a53', 'It runs without asking. The call is still logged.'], ['Asks first', '#fdf3dc', '#8a5a00', 'A person gets a decision card before each call, at every level.'], ['Never', '#fbeef1', '#a23a52', 'It cannot be called on this site, by anyone.']];
   D.TONE = { l: ['#eeedfb', '#4f4bcc'], g: ['#e9f6ef', '#177a53'], b: ['#eef1fb', '#3d55b8'], a: ['#fbf0e3', '#8a5a00'], r: ['#fbeef1', '#a23a52'], n: ['#f2f1ec', '#5c5a54'] };
   D.slug = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, ''); };
   D.spark = function (seed, n, lo, step) { var o = []; var s = seed || 7; for (var i = 0; i < n; i++) { s = (s * 48271) % 2147483647; o.push(lo + (s % 9) * step); } return o; };
