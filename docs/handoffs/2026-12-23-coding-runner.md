@@ -31,7 +31,6 @@ stands in for Claude Code, `test/support/stand_in_site.ex` for the site.
   allowed hosts. The machine names its image in `MISHKA_RUNNER_IMAGE`, and nothing is pulled.
 - `test/mishka_runner/real_container_test.exs` needs Docker. GitHub runs it (`CI` is set there); here it is
   `mix test --include container`.
-- A test file that is not there yet on the first commit is no result for `sh` (exit 127), not a failure.
 - `--resume` finds a conversation only on the machine that had it, in the same task folder.
 - Bare mode takes no subscription login: the machine needs `ANTHROPIC_API_KEY` in the environment of
   `mishka-runner run`.

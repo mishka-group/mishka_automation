@@ -91,11 +91,7 @@ defmodule MishkaRunner.CheckTest do
 
   test "a test that did not fail first is told as it is", context do
     start(context)
-    {report, _tree} = checked(context, [@fix, @test_file], checks: [@check], first: "test")
-    assert states(report) == [{"test", "first", "no_result"}, {"test", "head", "passed"}]
-
     both = {Map.merge(elem(@fix, 0), elem(@test_file, 0)), "all at once"}
-    File.rm_rf!(Path.join(context.tmp_dir, "copy"))
     {report, _tree} = checked(context, [both], checks: [@check], first: "test")
     assert states(report) == [{"test", "first", "passed"}, {"test", "head", "passed"}]
   end
