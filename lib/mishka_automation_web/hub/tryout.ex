@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error}
   alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
   alias MishkaAutomation.Hub.Rules
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Helpers, Routes}
   alias MishkaAutomationWeb.Hub.Tried
   alias Phoenix.LiveView.JS
 
@@ -185,7 +185,28 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           nil
       end
 
-    put(socket, result)
+    socket |> put(result) |> to_result(@id, "hub-tryout-result")
+  end
+
+  @doc """
+  Brings the person to the answer of the call they just made, `result` the id of its box, once it is
+  drawn: a long form leaves it below what the window shows.
+  """
+  @spec to_result(Phoenix.LiveView.Socket.t(), String.t(), String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def to_result(socket, target, result),
+    do: Helpers.exec_js(socket, target, JS.focus(to: "#" <> result))
+
+  @doc """
+  The page's answer to a refused form (`{:form_failed, id, failure}`): brings the person to its first
+  refused field, which the browser scrolls to. The form's own move ends at the first field, since all
+  of them are the keys of one map.
+  """
+  @spec refused(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def refused(socket, form_id) do
+    target = form_id <> "-form-wrapper"
+    first = "##{target} :not(:has(> [data-invalid]) ~ *) > [data-invalid]"
+    Helpers.exec_js(socket, target, JS.focus_first(to: first))
   end
 
   defp standing(socket, name) do
@@ -558,6 +579,8 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
         </div>
         <div
           :if={@result}
+          id="hub-tryout-result"
+          tabindex="-1"
           class={["mk-in mt-2.5 rounded-[10px] px-3 py-2.5", Components.dark_block_class()]}
           data-testid="hub-tryout-result"
           data-tone={@result.tone}
@@ -623,6 +646,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       resource={ToolArgs}
       current_user={@user}
       submit={:external}
+      notify_failed
       defaults={
         %{tool: @tool, site_id: @site_id, keys: @keys, args: @typed}
         |> Map.merge((@key && %{key: @key}) || %{})

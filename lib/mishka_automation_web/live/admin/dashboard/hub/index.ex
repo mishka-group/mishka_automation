@@ -524,6 +524,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:noreply, socket}
   end
 
+  def handle_info({:form_failed, "hub-tryout-args-" <> _tool = form_id, _failure}, socket),
+    do: {:noreply, Tryout.refused(socket, form_id)}
+
   def handle_info({:form_saved, :create, %RuleForm{}}, socket) do
     said =
       case socket.assigns.rule_edit do

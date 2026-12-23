@@ -869,6 +869,34 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       assert hub_calls(ctx) == []
     end
 
+    test "a refusal of the tool's own action stands under its field, and the person is brought to it",
+         ctx do
+      {:ok, view, _html} = live(ctx.boss_conn, Routes.tool_path("knowledge.save"))
+      view |> element("[data-testid=tool-try]") |> render_click()
+
+      for run <- ["call", "dry"] do
+        try_it(view, %{title: "Only a title"}, "change", run)
+
+        assert has_element?(
+                 view,
+                 "#tool-try-args-form [data-invalid] [name='form[args][text]']"
+               )
+
+        assert render(view) =~ "Write the text."
+        refute has_element?(view, "[data-testid=tool-try-result]")
+        assert hub_calls(ctx) == []
+
+        assert_push_event(view, "gervaz:exec-js", %{target: "tool-try-args-form-wrapper", js: js})
+        assert [["focus_first", %{"to" => to}]] = JSON.decode!(js)
+        assert to =~ "#tool-try-args-form-wrapper" and to =~ "[data-invalid]"
+      end
+
+      try_it(view, %{title: "A title", text: "Its text."}, "change", "dry")
+      assert has_element?(view, "#tool-try-result[data-tone=dry]")
+      assert_push_event(view, "gervaz:exec-js", %{target: "tool-try", js: js})
+      assert [["focus", %{"to" => "#tool-try-result"}]] = JSON.decode!(js)
+    end
+
     test "Dry run checks it as the person and shows what it would set, and nothing is saved or logged",
          ctx do
       {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :ask)

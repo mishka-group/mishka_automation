@@ -86,7 +86,14 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
     read_only? = form.key == :read_only
     result = called(socket.assigns, form.checked, read_only?, form.run == :dry)
     key = Atom.to_string(form.key)
-    {:ok, socket |> assign(typed: form.args, key: key) |> put(result)}
+
+    new_socket =
+      socket
+      |> assign(typed: form.args, key: key)
+      |> put(result)
+      |> Tryout.to_result(@part, "tool-try-result")
+
+    {:ok, new_socket}
   end
 
   def update(%{form: %ToolArgs{}}, socket), do: {:ok, socket}
@@ -272,6 +279,8 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
         </p>
         <div
           :if={@result}
+          id="tool-try-result"
+          tabindex="-1"
           class="mt-3 flex flex-col gap-1 rounded-[10px] border border-[#ecebe6] p-3"
           data-testid="tool-try-result"
           data-tone={@result.tone}

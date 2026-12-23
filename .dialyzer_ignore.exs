@@ -64,6 +64,7 @@
   {"lib/mishka_automation_web/live/admin/dashboard/settings/provider.ex", :call_without_opaque},
   {"lib/mishka_automation_web/live/admin/dashboard/workflows/index.ex", :call_without_opaque},
   {"lib/mishka_automation_web/settings/models.ex", :call_without_opaque},
+  {"lib/mishka_automation_web/hub/tryout.ex", :call_without_opaque},
   {"lib/mishka_automation_web/control/parts.ex", :contract_with_opaque},
   {"lib/mishka_automation_web/templates/tools_pick.ex", :contract_with_opaque},
   {"lib/mishka_automation/hub/parity.ex", :pattern_match},

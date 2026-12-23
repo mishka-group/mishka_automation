@@ -74,6 +74,7 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
       said = render(view)
       assert said =~ "question is required."
       assert said =~ "limit is at least 1."
+      assert_push_event(view, "gervaz:exec-js", %{js: "[[\"focus_first\"" <> _refused_field})
       view |> form(@fields, form: %{args: %{question: "How?", limit: "many"}}) |> render_submit()
       assert render(view) =~ "limit must be a whole number."
       refute has_element?(view, "[data-testid=hub-tryout-result]")

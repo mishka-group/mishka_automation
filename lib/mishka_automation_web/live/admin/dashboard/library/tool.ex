@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
-  alias MishkaAutomationWeb.Hub.{ToolTry, Tried}
+  alias MishkaAutomationWeb.Hub.{ToolTry, Tried, Tryout}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
@@ -621,6 +621,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     :ok = ToolTry.called(form)
     {:noreply, socket}
   end
+
+  def handle_info({:form_failed, "tool-try-args" = form_id, _failure}, socket),
+    do: {:noreply, Tryout.refused(socket, form_id)}
 
   def handle_info(%Phoenix.Socket.Broadcast{payload: %{data: %Wait{id: id}}}, socket) do
     :ok = Tried.changed(ToolTry.component(), id)

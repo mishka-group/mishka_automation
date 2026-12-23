@@ -35,6 +35,9 @@ defmodule MishkaAutomation.Hub.DryRun do
   (`MishkaAutomation.Hub.Call`): it refuses only what the action certainly refuses, so a policy
   that cannot be known yet passes.
 
+  `refused/3` answers the errors of an action that certainly refuses its input, each with its
+  `field`, for a form that says one under each field (`MishkaAutomation.Hub.Page.ToolArgs`).
+
   Its sentences are plain text (`MishkaCmsCore.Localized.plain/3`), as a call's answer is.
   """
 
@@ -82,6 +85,27 @@ defmodule MishkaAutomation.Hub.DryRun do
   def check(%Tool{} = tool, args, opts) do
     with {:ok, _action, subject, _record} <- built(tool, args, opts),
          do: may(subject, opts, true)
+  end
+
+  @doc """
+  The Ash errors with a `field` that the action of `tool` answers `args` with before anything runs,
+  or none: also when only the call itself can say (an outside server's tool, a record it does not
+  find). `opts` and the cost as for `check/3`, without the policies.
+  """
+  @spec refused(Tool.t(), map(), keyword()) :: [Exception.t()]
+  def refused(%Tool{server_id: server_id}, _args, _opts) when is_binary(server_id), do: []
+
+  def refused(%Tool{} = tool, args, opts) do
+    args = Tool.args(tool, args)
+    action = Info.action(tool.resource, tool.action)
+
+    case subject(tool, action, args, args["input"] || %{}, opts) do
+      {:ok, %{valid?: false, errors: errors}, _record} ->
+        for %{field: field, path: []} = error when not is_nil(field) <- errors, do: error
+
+      _taken_or_not_known ->
+        []
+    end
   end
 
   defp built(tool, args, opts) do
