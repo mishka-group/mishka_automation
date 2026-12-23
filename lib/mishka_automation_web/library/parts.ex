@@ -1051,40 +1051,39 @@ defmodule MishkaAutomationWeb.Library.Parts do
   ## Skills
 
   @doc """
-  The skills of the site and the global ones, then the plugins' (`MishkaAutomation.Skills.library/1`),
-  by category, seven at first with New skill, all of them on Show all: each card's files and
-  tokens (what it adds to each call, all of its files on hover) are its live version's, its steps those that used it and its share the runs of theirs
-  that loaded it. A skill with only a draft, or one that is off, says so. A card opens the skill's
-  page; New skill is only for who may write one (`writer?`).
+  The skills of the site and the global ones, then the plugins' (`MishkaAutomation.Skills.library/2`),
+  seven at first with New skill, twenty a page on Show all, in a category or with words: each card's
+  files and tokens (what it adds to each call, all of its files on hover) are its live version's,
+  its steps those that used it and its share the runs of theirs that loaded it. A skill with only a
+  draft, or one that is off, says so. On All sites every site's are there, each with its site's
+  name. A card opens the skill's page; New skill is only for who may write one (`writer?`).
   """
-  attr(:skills, :list, required: true)
+  attr(:skills, :map, required: true)
   attr(:writer?, :boolean, default: true)
   attr(:cat, :string, default: "all")
   attr(:all?, :boolean, default: false)
+  attr(:page, :integer, default: 1)
   attr(:q, :string, default: nil)
 
+  attr(:sites?, :boolean,
+    default: false,
+    doc: "the reader is on All sites: a card names its site"
+  )
+
   def skills(assigns) do
-    every = assigns.skills
-
-    hits =
-      Enum.filter(every, fn skill ->
-        (assigns.cat == "all" or skill.cat == assigns.cat) and
-          skill_hit?(skill, assigns.q)
-      end)
-
-    cap = if assigns.all? or assigns.cat != "all" or assigns.q, do: length(hits), else: 7
+    %{skills: skills, cat: cat, q: q} = assigns
+    paged? = assigns.all? or cat != "all" or not is_nil(q)
 
     assigns =
       assign(assigns,
-        hits: hits,
-        none: no_skills(every, assigns.q),
-        shown: Enum.take(hits, cap),
-        more?: Enum.count_until(hits, 8) > 7 and assigns.cat == "all" and is_nil(assigns.q),
+        none: no_skills(skills.all, q),
+        pages: if(paged?, do: ceil(skills.found / MishkaAutomation.Skills.Page.per()), else: 1),
+        more?: skills.all > 7 and cat == "all" and is_nil(q),
         options: [
-          %{value: "all", label: gettext("All"), count: length(every)}
+          %{value: "all", label: gettext("All"), count: skills.all}
           | for(
               cat <- MishkaAutomation.Skills.categories(),
-              do: %{value: cat, label: cat_label(cat), count: Enum.count(every, &(&1.cat == cat))}
+              do: %{value: cat, label: cat_label(cat), count: skills.categories[cat] || 0}
             )
         ]
       )
@@ -1115,8 +1114,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
       </div>
       <div class="mt-3.5 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
         <.link
-          :for={skill <- @shown}
-          navigate={Routes.skill_path(skill.id)}
+          :for={skill <- @skills.cards}
+          navigate={Routes.skill_path(skill.id, nil, if(@sites?, do: skill.site_id))}
           class={[
             "mk-card block rounded-[14px] border bg-white p-3.5 text-left text-inherit no-underline",
             if(skill.draft?, do: "border-[#c3c1f0]", else: "border-[#ecebe6]")
@@ -1136,6 +1135,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
               <div class={["truncate text-[10px] text-[#6f6d68]", Components.mono_font()]}>
                 {skill.id}
               </div>
+              <Components.site_label
+                :if={@sites? and skill.site}
+                name={skill.site}
+                class="max-w-full truncate"
+                testid="library-skill-site"
+              />
             </div>
           </div>
           <div class="mt-[9px] flex items-center justify-between gap-1.5">
@@ -1205,7 +1210,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         </button>
       </div>
       <div
-        :if={@hits == []}
+        :if={@skills.cards == []}
         class="flex flex-col items-center gap-1.5 px-5 py-[30px] text-center"
         data-testid="library-skills-empty"
       >
@@ -1224,8 +1229,16 @@ defmodule MishkaAutomationWeb.Library.Parts do
         <button type="button" phx-click="all_skills" class={b2()} data-testid="library-skills-more">
           {if @all?,
             do: gettext("Show fewer"),
-            else: gettext("Show all {$count} skills", count: length(@hits))}
+            else: gettext("Show all {$count} skills", count: @skills.all)}
         </button>
+      </div>
+      <div :if={@pages > 1} class="mt-3.5 flex justify-end">
+        <Components.pager
+          page={@page}
+          pages={@pages}
+          event="skills_page"
+          testid="library-skill-pages"
+        />
       </div>
     </section>
     """
@@ -1233,7 +1246,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
 
   # What stands where the skills would: a site with none yet, a category with none, a search that
   # finds none. Only the last two have something to go back to.
-  defp no_skills([], nil),
+  defp no_skills(0, nil),
     do: %{
       title: gettext("No skills yet"),
       text: gettext("Write the first one, and any AI step of the site can load it."),
@@ -1258,17 +1271,4 @@ defmodule MishkaAutomationWeb.Library.Parts do
   defp cat_label("engineering"), do: gettext("Engineering")
   defp cat_label("support"), do: gettext("Support")
   defp cat_label(cat), do: cat
-
-  @doc "Whether `skill` matches the words `q`."
-  @spec skill_hit?(map(), String.t() | nil) :: boolean()
-  def skill_hit?(_skill, nil), do: true
-
-  def skill_hit?(skill, q) do
-    words = String.downcase(q)
-
-    Enum.any?(
-      [skill.id, skill.title, skill.when, skill.cat],
-      &String.contains?(String.downcase(&1), words)
-    )
-  end
 end

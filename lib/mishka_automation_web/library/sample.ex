@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Library.Sample do
   @moduledoc """
   What the Library (#35) and One tool (#64) draw from samples, because it needs evals or
   bots, which Automation does not have yet: the evals button, and how many bots may call a tool.
-  The skills (`MishkaAutomation.Skills.library/1`, #262) and the AI step of "How one
+  The skills (`MishkaAutomation.Skills.library/2`, #262) and the AI step of "How one
   step is put together" (`MishkaAutomationWeb.Library.Anatomy`, #266) are real. Every value is shaped as the real one will be, so the page does not
   change when it is real. Each function carries the `# TODO:` that says what makes it real, and
   `TODO.md` lists them under "Library".

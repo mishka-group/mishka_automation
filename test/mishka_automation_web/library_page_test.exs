@@ -961,7 +961,9 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     defp skill_md(name, words),
       do: "---\nname: #{name}\ndescription: #{words}\n---\nFollow the house rules."
 
-    defp skill!(ctx, name, category, live?) do
+    defp skill!(ctx, name, category, live?, opts \\ nil) do
+      opts = opts || ctx.opts
+
       skill =
         MishkaAutomation.create_skill!(
           %{
@@ -969,11 +971,11 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
             category: category,
             files: [%{path: "SKILL.md", text: skill_md(name, "When #{name} applies.")}]
           },
-          ctx.opts
+          opts
         )
 
       if live?,
-        do: MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, ctx.opts),
+        do: MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, opts),
         else: skill
     end
 
@@ -1027,6 +1029,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       render_click(view, "cat", %{"cat" => "support"})
       assert_patch(view, @path <> "?cat=support")
+      render_async(view)
       assert ids(view) -- packaged() == ["refund-rules"]
 
       assert has_element?(
@@ -1035,17 +1038,105 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
              )
     end
 
+    defp all_sites(ctx) do
+      master = create_user_with_permissions!(["*"])
+      other = create_site!()
+      admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+      skill!(ctx, "house-style", :writing, true)
+      theirs = skill!(ctx, "house-style", :support, true, actor: admin, tenant: other.id)
+
+      Map.merge(ctx, %{
+        other: other,
+        theirs: theirs,
+        their_opts: [actor: admin, tenant: other.id],
+        master_conn: log_in(build_conn_for_host(), master)
+      })
+    end
+
+    defp card(site), do: ~s(a[href="#{Routes.skill_path("house-style", nil, site.id)}"])
+
+    test "on All sites a master sees each site's, with its name, and opens it as that site's",
+         ctx do
+      ctx = all_sites(ctx)
+      {:ok, view, _html} = open(ctx.master_conn, @path)
+
+      assert ids(view) -- packaged() == ["house-style", "house-style"]
+
+      for site <- [ctx.site, ctx.other],
+          do:
+            assert(
+              has_element?(view, "#{card(site)} [data-testid=library-skill-site]", site.name)
+            )
+
+      {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=" <> URI.encode(ctx.other.name))
+      assert ids(view) == ["house-style"]
+      assert has_element?(view, card(ctx.other))
+
+      {:ok, view, _html} = open(ctx.master_conn, @path <> "?cat=writing")
+      assert has_element?(view, card(ctx.site))
+      refute has_element?(view, card(ctx.other))
+
+      {:ok, page, _html} =
+        live(ctx.master_conn, Routes.skill_path("house-style", nil, ctx.other.id))
+
+      assert has_element?(page, "[data-testid=skill-site-name]", ctx.other.name)
+
+      {:ok, site_view, _html} = open(ctx.site_conn, @path)
+      refute has_element?(site_view, "[data-testid=library-skill-site]")
+      assert Enum.count(ids(site_view), &(&1 == "house-style")) == 1
+    end
+
+    test "on All sites they are twenty a page, in as many queries for one as for thirty", ctx do
+      ctx = all_sites(ctx)
+      library = &MishkaAutomation.Skills.library/2
+      {_read, few} = MishkaAutomation.Test.Case.queries(fn -> library.(nil, per: 20) end)
+
+      for n <- 11..38,
+          do:
+            skill!(ctx, "style-#{n}", :writing, false, (rem(n, 2) == 0 && ctx.their_opts) || nil)
+
+      {read, many} = MishkaAutomation.Test.Case.queries(fn -> library.(nil, per: 20) end)
+      assert length(many) <= length(few)
+      assert %{cards: cards, all: all, found: found} = read
+      assert length(cards) == 20 and all == 30 + length(packaged()) and found == all
+
+      {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=style-")
+      first = ids(view)
+      assert length(first) == 20
+
+      view
+      |> element("[data-testid=library-skill-pages-button][data-page='2']")
+      |> render_click()
+
+      render_async(view)
+      assert length(ids(view)) == 8
+      assert ids(view) -- first == ids(view)
+    end
+
+    test "on All sites a site's change is drawn in place", ctx do
+      ctx = all_sites(ctx)
+      {:ok, view, _html} = open(ctx.master_conn, @path)
+      ref = watch_telemetry([LivePage.settled_event()])
+
+      MishkaAutomation.turn_skill_off!(ctx.theirs, "Out of date", ctx.their_opts)
+      assert_receive {_settled, ^ref, _, _}
+      render_async(view)
+      assert has_element?(view, "#{card(ctx.other)} [data-testid=library-skill-off]")
+      refute has_element?(view, "#{card(ctx.site)} [data-testid=library-skill-off]")
+    end
+
     test "a shelf with none says so, and never that a search found nothing" do
       shelf = fn assigns ->
         (&Parts.skills/1) |> render_component(assigns) |> unmarked()
       end
 
-      none = shelf.(skills: [])
+      empty = %{cards: [], found: 0, hits: 0, all: 0, categories: %{}}
+      none = shelf.(skills: empty)
       assert none =~ "No skills yet" and none =~ "library-new-skill-card"
       refute none =~ "Show all skills"
       refute none =~ "Nothing fits"
 
-      assert shelf.(skills: [], q: "tea") =~ ~s(Nothing fits &quot;tea&quot;)
+      assert shelf.(skills: %{empty | all: 3}, q: "tea") =~ ~s(Nothing fits &quot;tea&quot;)
     end
 
     test "shows seven at first and every one on Show all", ctx do
@@ -1056,6 +1147,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       view |> element("[data-testid=library-skills-more]") |> render_click()
       assert_patch(view, @path <> "?all=yes")
+      render_async(view)
       assert length(ids(view) -- packaged()) == 8
     end
   end

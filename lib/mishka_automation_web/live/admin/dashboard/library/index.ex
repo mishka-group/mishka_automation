@@ -35,7 +35,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   person who may see that button of the hub (its manage area, the hub's own header part); others
   do not see it.
 
-  The skills are the site's and the global ones with the plugins' (`MishkaAutomation.Skills.library/1`,
+  The skills are the site's and the global ones with the plugins', every site's on All sites with the
+  site's name, twenty a page (`MishkaAutomation.Skills.library/2`,
   #262; on All sites the global ones alone), read with the shelves and again once for a burst of their changes; a card opens the
   skill's page, and New skill, for who may write one, is a form over a window
   (`MishkaAutomation.Library.SkillForm`, #65) that opens the new skill's page. "How one step is put together" is a real AI step of the site
@@ -70,7 +71,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   @pols ~w(all ask never person)
   @cats ["all" | Skills.categories()]
   @skill_window "library-skill-window"
-  @keys ~w(q risk pol source tq page cat all)
+  @first_skills 7
+  @keys ~w(q risk pol source tq page cat all spage)
+  @no_skills %{cards: [], found: 0, hits: 0, all: 0, categories: %{}}
   @no_library %{types: [], shelves: [], top: [], missing: [], workflows: 0}
 
   @impl true
@@ -82,11 +85,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(page_title: gettext("Library"), context: %{actor: user})
       |> assign(site_id: user.site_id, site: site(user))
       |> assign(params: %{}, q: nil, tq: nil, risk: "all", pol: "all", source: "all", page: 1)
-      |> assign(cat: "all", all?: false, add_server?: add_server?(user))
-      |> assign(skills: [], anatomy: nil)
+      |> assign(cat: "all", all?: false, spage: 1, add_server?: add_server?(user))
+      |> assign(skills: @no_skills, anatomy: nil)
       |> assign(writer?: Skills.Page.writer?(user), round: 0)
       |> assign(library: @no_library, tools: [], uncallable: 0, dropped: [], source_param: nil)
-      |> start_read()
       |> Ask.attach()
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
@@ -132,11 +134,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         source_param: params["source"],
         page: number(params["page"]),
         cat: Helpers.pick(params["cat"], @cats, "all"),
-        all?: params["all"] == "yes"
+        all?: params["all"] == "yes",
+        spage: number(params["spage"])
       )
 
-    {:noreply, new_socket}
+    {:noreply, read_params(new_socket, asked(socket.assigns))}
   end
+
+  # The words, the category and the page of the skills are asked of the database, so a change of
+  # one reads them again, in place; the first read brings them with the shelves.
+  defp read_params(%{assigns: %{shelves: %{ok?: true}}} = socket, before) do
+    case asked(socket.assigns) do
+      ^before -> socket
+      _other_skills -> start_skills(socket)
+    end
+  end
+
+  defp read_params(%{assigns: %{shelves: _being_read}} = socket, _before), do: socket
+  defp read_params(socket, _before), do: start_read(socket)
+
+  defp asked(assigns), do: Map.take(assigns, [:q, :cat, :all?, :spage])
 
   defp source(value, tools) when is_binary(value) do
     if Enum.any?(tools, &(&1.source == value)), do: value, else: "all"
@@ -168,7 +185,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   # into it (`MishkaGervaz.Form.Web.Live.put_values/2`), which keeps it free of changes.
   defp cleared(socket, changes) do
     MishkaGervaz.Form.Web.Live.put_values("library-search-form", %{q: nil})
-    go(socket, Map.put(changes, "q", nil))
+    go(socket, Map.merge(changes, %{"q" => nil, "spage" => nil}))
   end
 
   ## Reading
@@ -176,27 +193,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   defp start_read(socket) do
     %{site_id: site_id, current_user: user} = socket.assigns
 
+    {asked, skills} = {asked(socket.assigns), skills_read(socket.assigns)}
+
     PageRead.start(socket, :shelves, fn ->
       library = Page.step_types(site_id)
 
       %{
         library: library,
         tools: Page.tools(site_id, user),
-        skills: Skills.library(site_id),
+        skills: skills.(),
         anatomy: Anatomy.read(site_id),
         uncallable: Catalog.uncallable(),
         dropped: Catalog.dropped()
       }
+      |> then(&{asked, &1})
     end)
   end
 
   @impl true
-  def handle_async(:shelves, {:ok, read}, socket) do
+  def handle_async(:shelves, {:ok, {asked, read}}, socket) do
     new_socket =
       socket
       |> assign(read)
       |> assign(source: source(socket.assigns.source_param, read.tools))
       |> PageRead.ok(:shelves)
+      |> read_params(asked)
 
     {:noreply, new_socket}
   end
@@ -204,9 +225,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   def handle_async(:shelves, {:exit, reason}, socket),
     do: {:noreply, PageRead.failed(socket, :shelves, __MODULE__, reason)}
 
+  def handle_async(:skills, {:ok, skills}, socket),
+    do: {:noreply, assign(socket, :skills, skills)}
+
+  def handle_async(:skills, {:exit, reason}, socket),
+    do: {:noreply, PageRead.failed(socket, :shelves, __MODULE__, reason)}
+
   defp read_library(socket), do: assign(socket, :library, Page.step_types(socket.assigns.site_id))
 
-  defp read_skills(socket), do: assign(socket, :skills, Skills.library(socket.assigns.site_id))
+  defp start_skills(socket),
+    do: MishkaGervaz.Messages.start_async(socket, :skills, skills_read(socket.assigns))
+
+  # The seven first of every category, or a page of what the words, the category or Show all find.
+  defp skills_read(%{site_id: site_id, q: q, cat: cat, all?: all?, spage: page}) do
+    category = if cat != "all", do: cat
+
+    opts =
+      case q || category || all? do
+        nothing when nothing in [nil, false] -> [per: @first_skills]
+        _asked -> [q: q, category: category, page: page, per: Skills.Page.per()]
+      end
+
+    fn -> Skills.library(site_id, opts) end
+  end
 
   defp read_tools(socket) do
     assign(socket, :tools, Page.tools(socket.assigns.site_id, socket.assigns.current_user))
@@ -222,7 +263,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     do: {:noreply, go(socket, %{"pol" => pol, "page" => nil})}
 
   def handle_event("cat", %{"cat" => cat}, socket) when cat in @cats,
-    do: {:noreply, go(socket, %{"cat" => cat})}
+    do: {:noreply, go(socket, %{"cat" => cat, "spage" => nil})}
+
+  def handle_event("skills_page", %{"page" => page}, socket),
+    do: {:noreply, go(socket, %{"spage" => to_string(number(page))})}
 
   def handle_event("page", %{"page" => page}, socket) do
     shown = shown(socket.assigns)
@@ -257,10 +301,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   end
 
   def handle_event("clear_skills", _params, socket),
-    do: {:noreply, cleared(socket, %{"cat" => nil})}
+    do: {:noreply, cleared(socket, %{"cat" => nil, "spage" => nil})}
 
   def handle_event("all_skills", _params, socket),
-    do: {:noreply, go(socket, %{"all" => if(socket.assigns.all?, do: nil, else: "yes")})}
+    do:
+      {:noreply,
+       go(socket, %{"all" => if(socket.assigns.all?, do: nil, else: "yes"), "spage" => nil})}
 
   def handle_event("policy", %{"name" => name, "policy" => policy}, socket)
       when policy in ~w(alone ask never) do
@@ -403,8 +449,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       do: {:noreply, LivePage.soon(socket, &read_library/1)}
 
   def handle_info(%Phoenix.Socket.Broadcast{payload: %{data: %Skill{site_id: whose}}}, socket) do
-    case whose in [nil, socket.assigns.site_id] do
-      true -> {:noreply, LivePage.soon(socket, &read_skills/1)}
+    case is_nil(socket.assigns.site_id) or whose in [nil, socket.assigns.site_id] do
+      true -> {:noreply, LivePage.soon(socket, &start_skills/1)}
       false -> {:noreply, socket}
     end
   end
@@ -435,8 +481,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   def handle_info({:library_q, text}, socket) do
     new_socket =
       case Helpers.search_text(text) == socket.assigns.q do
-        true -> socket
-        false -> go(socket, %{"q" => Helpers.search_text(text), "page" => nil})
+        true ->
+          socket
+
+        false ->
+          go(socket, %{"q" => Helpers.search_text(text), "page" => nil, "spage" => nil})
       end
 
     {:noreply, new_socket}
@@ -578,6 +627,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           skills={@skills}
           cat={@cat}
           all?={@all?}
+          page={@spage}
+          sites?={is_nil(@site_id)}
           q={@q}
           writer?={@writer?}
         />
@@ -638,7 +689,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       {gettext("Step types"), "steps", Enum.count(library.types, &Page.step_hit?(&1, q)),
        length(library.types)},
       {gettext("Tools"), "tools", Enum.count(tools, &Page.tool_hit?(&1, q)), length(tools)},
-      {gettext("Skills"), "skills", Enum.count(skills, &Parts.skill_hit?(&1, q)), length(skills)}
+      {gettext("Skills"), "skills", skills.hits, skills.all}
     ]
   end
 end

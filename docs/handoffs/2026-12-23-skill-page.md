@@ -33,7 +33,6 @@ SPDX-License-Identifier: Apache-2.0
 
 - **Test it on a draft** and **Who may use it** (#65), eval suites before a version goes live (#43).
 - A look in Chrome as a site admin and as a master, on a phone too.
-- On All sites the Library lists the global skills only; a site's is in the Library of that site.
 
 ## Host
 

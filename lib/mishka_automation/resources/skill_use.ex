@@ -15,7 +15,7 @@ defmodule MishkaAutomation.SkillUse do
   asked once more (its typed answer did not fit): `:record`, the AI step's own
   (`MishkaAutomation.AI.Skills`). The counts of the Library (steps that used it, the share of
   their runs that loaded it) are aggregates over these rows, of the reader's site
-  (`MishkaAutomation.Skills.library/1`). Read by whoever reads runs or the Library; it goes with
+  (`MishkaAutomation.Skills.library/2`). Read by whoever reads runs or the Library; it goes with
   its run. Each is announced on `automation:skill_use:[<site_id>:]recorded`.
   """
 

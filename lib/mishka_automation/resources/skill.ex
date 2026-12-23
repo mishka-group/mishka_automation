@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Skill do
   workflows or the Library reads them. Every write is announced on
   `automation:skill:[<site_id>:]created|updated|destroyed`.
 
-  The Library's cards read `:library` and the use counts (`MishkaAutomation.Skills.library/1`),
+  The Library's cards read `:library` and the use counts (`MishkaAutomation.Skills.library/2`),
   a name's check `:taken`: both the system's own.
   """
 
@@ -96,6 +96,8 @@ defmodule MishkaAutomation.Skill do
     end
 
     read :taken do
+      argument :q, :string, allow_nil?: true, description: "Words its name, title or text holds."
+      argument :category, :atom, allow_nil?: true, constraints: [one_of: @categories]
       description "The skills that hold a name a new skill of a site (nil: a global one) would take: the system's own."
       multitenancy :bypass
       argument :slug, :string, allow_nil?: false
@@ -453,6 +455,13 @@ defmodule MishkaAutomation.Skill do
   end
 
   identities do
+  calculations do
+    calculate :site_name, :string, expr(site.name) do
+      public? true
+      description "Its site's name, read in the skill's own query; nil for a global one."
+    end
+  end
+
     identity :one_name, [:slug] do
       nils_distinct? false
       message "A skill with this folder name exists."

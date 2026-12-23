@@ -163,7 +163,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       none = nodes.(Page.read(ctx.admin))
       assert %{sample?: false, state: :idle, n: "—"} = none["prov"]
       assert %{sample?: false} = none["skills"]
-      skills = MishkaAutomation.Skills.library(ctx.site.id) |> length()
+      skills = MishkaAutomation.Skills.library(ctx.site.id).all
       assert none["skills"].n == to_string(skills)
 
       view = open(ctx.admin)

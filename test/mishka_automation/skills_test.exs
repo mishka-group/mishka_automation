@@ -488,7 +488,7 @@ defmodule MishkaAutomation.SkillsTest do
                Skills.live(ctx.site.id, ["refund-rules"])
 
       assert %{source: :plugin, cat: "support"} =
-               Enum.find(Skills.library(ctx.site.id), &(&1.id == "refund-rules"))
+               Enum.find(Skills.library(ctx.site.id).cards, &(&1.id == "refund-rules"))
     end
   end
 
@@ -521,7 +521,7 @@ defmodule MishkaAutomation.SkillsTest do
       assert unmarked(said) =~ "not on this site"
       assert {:ok, [%{slug: "global-style"}]} = Skills.live(other.id, ["global-style"])
 
-      assert Enum.map(Skills.library(other.id), & &1.id) == [
+      assert Enum.map(Skills.library(other.id).cards, & &1.id) == [
                "global-style",
                "writing-a-blog-post"
              ]

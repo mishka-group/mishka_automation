@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Resources.Preparations.SkillLibrary do
   @moduledoc """
   The Library's read of `MishkaAutomation.Skill` (#262): the skills of the site `site_id` and the
-  global ones (the global ones alone with no site), by name, each with its live files and tokens
-  and its use counts of that site (every site's with no site), in one query:
+  global ones (every site's with no site), by name, those that hold the words `q` and are of
+  `category` when given, each with its site's name, its live files and tokens and its use counts of
+  that site (every site's with no site), in one query:
 
     * `used_steps`: the steps that used it (`MishkaAutomation.SkillUse`'s `step_key`, once each);
     * `used_runs`: the runs whose steps reached it;
@@ -25,7 +26,8 @@ defmodule MishkaAutomation.Resources.Preparations.SkillLibrary do
 
     query
     |> within(site_id)
-    |> Ash.Query.load([:files_count, :tokens, :call_tokens])
+    |> holding(Ash.Query.get_argument(query, :q), Ash.Query.get_argument(query, :category))
+    |> Ash.Query.load([:files_count, :tokens, :call_tokens, :site_name])
     |> Ash.Query.aggregate(:used_steps, :count, :uses,
       field: :step_key,
       uniq?: true,
@@ -44,13 +46,36 @@ defmodule MishkaAutomation.Resources.Preparations.SkillLibrary do
       query: Ash.Query.filter(uses, state == :loaded),
       default: 0
     )
-    |> Ash.Query.sort(slug: :asc)
+    |> Ash.Query.sort(slug: :asc, id: :asc)
   end
 
-  defp within(query, nil), do: Ash.Query.filter(query, is_nil(site_id))
+  defp within(query, nil), do: query
 
   defp within(query, site_id),
     do: Ash.Query.filter(query, is_nil(site_id) or site_id == ^site_id)
+
+  @doc "`query` of skills with those that hold `words` and are of `category`, each nil for any."
+  @spec holding(Ash.Query.t(), String.t() | nil, atom() | String.t() | nil) :: Ash.Query.t()
+  def holding(query, words, category), do: query |> of_category(category) |> with_words(words)
+
+  defp of_category(query, nil), do: query
+  defp of_category(query, category), do: Ash.Query.filter(query, category == ^category)
+
+  defp with_words(query, nil), do: query
+
+  defp with_words(query, words) do
+    words = String.downcase(words)
+
+    named =
+      Enum.filter(MishkaAutomation.Skill.categories(), &String.contains?(to_string(&1), words))
+
+    Ash.Query.filter(
+      query,
+      category in ^named or contains(string_downcase(slug), ^words) or
+        contains(string_downcase(title), ^words) or contains(string_downcase(summary), ^words) or
+        contains(string_downcase(site.name), ^words)
+    )
+  end
 
   defp uses(nil), do: Ash.Query.new(MishkaAutomation.SkillUse)
 
