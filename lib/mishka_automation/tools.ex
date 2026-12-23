@@ -504,27 +504,29 @@ defmodule MishkaAutomation.Tools do
   @spec needs_words([String.t()]) :: String.t()
   def needs_words(needs), do: needs |> Enum.map(&area_words/1) |> Enum.uniq() |> Enum.join(" / ")
 
-  defp area_words("admin:dashboard:" <> area), do: area_name(area)
-  defp area_words("admin:api:" <> area), do: area_name(area)
-  defp area_words(name), do: name
+  defp area_words(name) do
+    case String.split(name, ":", trim: true) do
+      ["admin", surface | [_ | _] = area] when surface in ["dashboard", "api"] -> area_name(area)
+      _another -> name
+    end
+  end
 
-  defp area_name("automation:*"), do: gettext("All of Automation")
-  defp area_name("automation:workflow"), do: gettext("Workflows")
-  defp area_name("automation:run"), do: gettext("Runs")
-  defp area_name("automation:decision"), do: gettext("Decisions")
-  defp area_name("automation:template"), do: gettext("Templates")
-  defp area_name("automation:library"), do: gettext("Library")
-  defp area_name("automation:project"), do: gettext("Projects")
-  defp area_name("automation:settings"), do: gettext("Automation settings")
-  defp area_name("automation:hub"), do: gettext("MCP hub")
-  defp area_name("automation:hub:keys"), do: gettext("MCP access keys")
-  defp area_name("automation:hub:manage"), do: gettext("Manage the MCP hub")
-  defp area_name("automation:knowledge"), do: gettext("Knowledge")
-  defp area_name("automation:knowledge:write"), do: gettext("Write notes in Knowledge")
+  defp area_name(["automation", "*"]), do: gettext("All of Automation")
+  defp area_name(["automation", "workflow"]), do: gettext("Workflows")
+  defp area_name(["automation", "run"]), do: gettext("Runs")
+  defp area_name(["automation", "decision"]), do: gettext("Decisions")
+  defp area_name(["automation", "template"]), do: gettext("Templates")
+  defp area_name(["automation", "library"]), do: gettext("Library")
+  defp area_name(["automation", "project"]), do: gettext("Projects")
+  defp area_name(["automation", "settings"]), do: gettext("Automation settings")
+  defp area_name(["automation", "hub"]), do: gettext("MCP hub")
+  defp area_name(["automation", "hub", "keys"]), do: gettext("MCP access keys")
+  defp area_name(["automation", "hub", "manage"]), do: gettext("Manage the MCP hub")
+  defp area_name(["automation", "knowledge"]), do: gettext("Knowledge")
+  defp area_name(["automation", "knowledge", "write"]), do: gettext("Write notes in Knowledge")
 
   defp area_name(area) do
     area
-    |> String.split(":", trim: true)
     |> Enum.reject(&(&1 == "*"))
     |> Enum.map_join(", ", &String.replace(&1, "_", " "))
   end
