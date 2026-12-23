@@ -54,11 +54,17 @@ defmodule MishkaAutomation.StepType.ToolCall do
   record the action answered as plain fields (`MishkaAutomation.Triggers.Events.fields/1`), a
   read's records under `records`, and a `made` line.
 
+  `about` is what its card says first, one line filled from the run: a tool that is handed only an
+  id says nothing a person can judge, so the step says what it is about (the comment it approves).
+  It is for the person alone, the tool never gets it.
+
   A read is bounded: it hands on at most `limit` records (50 unless set, at most 500), with how
   many there are in all under `count` and how many it left out under `more` (one count, only when
   there are more than `limit`). With `since` (a time, or `{{path}}` to one, such as a schedule's
   `{{input.since}}`) it reads only the records made since then (`inserted_at`); a tool whose
   records keep no such time fails the step with a sentence. An empty `since` reads them all.
+  `by` names another time of its records to go by, such as `published_at`; `older_than_days`
+  reads only the ones older than that; `order` hands on the newest or the oldest first.
 
   A repeat may call the tool twice (`repeat: :unsafe`): an Ash action has no key it honours, so a
   step of it is tried once.
@@ -107,9 +113,29 @@ defmodule MishkaAutomation.StepType.ToolCall do
         doc:
           "Who answers its card when the tool asks first, and sees what this step hands the tool; empty: the person the run acts as."
 
+      field :about, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=2000])",
+        doc:
+          "What its card says first, for the person who answers; {{path}} takes a value of the run."
+
       field :since, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=200])",
         doc: "A read: only records made since this time; {{path}} takes it from the run."
+
+      field :by, String.t(),
+        derives:
+          "sanitize(trim) validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*$])",
+        doc:
+          "A read: the time of a record it goes by, such as published_at; empty: when it was made."
+
+      field :older_than_days, integer(),
+        derives:
+          "sanitize(string_integer) validate(optional=[integer, min_len=1, max_len=36500])",
+        doc: "A read: only records older than this many days."
+
+      field :order, String.t(),
+        derives: "sanitize(trim, downcase) validate(optional=[enum=String[newest::oldest]])",
+        doc: "A read: the newest or the oldest first; empty: as the tool hands them."
 
       field :limit, integer(),
         default: 50,
@@ -125,7 +151,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
       tool: gettext("Tool"),
       args: gettext("What it hands the tool"),
       answered_by: gettext("Who answers when it asks first"),
+      about: gettext("What its card says first"),
       since: gettext("Only records made since (a read)"),
+      by: gettext("The time it goes by (a read)"),
+      older_than_days: gettext("Only records older than days (a read)"),
+      order: gettext("Newest or oldest first (a read)"),
       limit: gettext("At most this many records (a read)")
     }
 
@@ -135,16 +165,28 @@ defmodule MishkaAutomation.StepType.ToolCall do
     do: gettext("Who answers when it asks first: they see what this step hands the tool.")
 
   @impl MishkaAutomation.StepType
-  @doc "The tool's resource, as `<app>:<resource>`, unless the tool only reads."
+  @doc """
+  The tool's resource, as `<app>:<resource>`, unless the tool only reads; with what it does to it
+  when that is a change or a removal (`<app>:<resource>:update`).
+  """
   def writes_for(%{tool: name}) when is_binary(name) do
     case {Tools.of(name), String.split(name, ":")} do
       {%{risk: :read}, _parts} -> []
-      {_tool, [app, resource | _action]} -> [app <> ":" <> resource]
+      {tool, [app, resource | _action]} -> [app <> ":" <> resource <> only(tool)]
       _other -> []
     end
   end
 
   def writes_for(_settings), do: []
+
+  defp only(%{resource: resource, action: name}) when is_atom(resource) and resource != nil do
+    case Ash.Resource.Info.action(resource, name) do
+      %{type: type} when type in [:update, :destroy] -> ":#{type}"
+      _makes_or_unknown -> ""
+    end
+  end
+
+  defp only(_no_action), do: ""
 
   @impl MishkaAutomation.StepType
   @doc "What its tool does (`MishkaAutomation.Tools.effect/1`), or nil when no extension or server has it."
@@ -318,20 +360,27 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp said(tool, settings, data, context) do
     name = tool.name |> Tools.readable(tool.resource) |> Handed.clean() |> String.slice(0, 80)
     shown = shown(tool, settings, data, context)
+    about = about(settings.about, data)
 
     %{
       title: plain("default", gettext_noop("Let this workflow use \"{$tool}\"?"), tool: name),
       prompt: name,
       body:
-        shown
-        |> Handed.lines(place())
+        about
+        |> Enum.map(fn {name, value} -> Handed.line(name, value, place(), 1_000) end)
+        |> Kernel.++(Handed.lines(shown, place()))
         |> Kernel.++(bounds_said(tool, settings, data))
         |> Enum.join("\n"),
-      look: Handed.listed(shown, place()),
+      look: Handed.listed(about ++ Enum.sort(shown), place()),
       handed: seal(tool, settings, data),
       outside: Servers.only_prefix([tool.name])
     }
   end
+
+  defp about(text, _data) when text in [nil, ""], do: []
+
+  defp about(text, data),
+    do: [{gettext("About"), Helpers.written(text, Lines.received(data))}]
 
   # Filled from data whose secrets are hidden, so one stays hidden under any name it is handed by.
   defp shown(tool, settings, data, context) do
@@ -349,13 +398,16 @@ defmodule MishkaAutomation.StepType.ToolCall do
         []
 
       false ->
-        %{since: since, limit: limit} = bounds(settings, Lines.received(data))
+        bounds = bounds(settings, Lines.received(data))
 
         for {label, value} <- [
-              {gettext("Only records made since"), since},
-              {gettext("At most this many records"), limit}
+              {gettext("Only records made since"), bounds.since},
+              {gettext("By their time"), bounds.by},
+              {gettext("Only records older than days"), bounds.older_than_days},
+              {gettext("First"), bounds.order},
+              {gettext("At most this many records"), bounds.limit}
             ],
-            value != "",
+            value not in ["", nil],
             do: Handed.line(label, value, place())
     end
   end
@@ -414,8 +466,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
     |> answered(tool)
   end
 
-  defp bounds(settings, data),
-    do: %{since: Helpers.written(settings.since, data), limit: settings.limit || 50}
+  defp bounds(settings, data) do
+    settings
+    |> Map.take([:by, :older_than_days, :order])
+    |> Map.merge(%{since: Helpers.written(settings.since, data), limit: settings.limit || 50})
+  end
 
   defp answered({:ok, {:read, records, count}}, tool),
     do:

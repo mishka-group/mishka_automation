@@ -527,6 +527,34 @@ defmodule MishkaAutomation.StepTypesTest do
                exec(HealthCheck, settings(HealthCheck, asks))
     end
 
+    test "says the address it asked and whether it is well" do
+      Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 503, "busy"))
+      {:ok, %{output: output}} = exec(HealthCheck, settings(HealthCheck, %{"url" => @public}))
+      assert %{"healthy" => false, "url" => @public, "reason" => _why} = output
+    end
+
+    test "described, a web page needs a title and a description, and nothing else does" do
+      check = settings(HealthCheck, %{"url" => @public, "described" => true})
+      title = "<head><title>Mugs</title>"
+
+      for {body, type, reason} <- [
+            {title <> ~s(<meta name="description" content="Our mugs"></head>), "text/html", nil},
+            {title <> "</head>", "text/html", "The page has no description."},
+            {title <> ~s(<meta name="description" content=" "></head>), "text/html",
+             "The page has no description."},
+            {"<body><svg><title>Icon</title></svg></body>", "text/html",
+             "The page has no title."},
+            {"plain", "text/plain", nil}
+          ] do
+        Req.Test.stub(Net, fn conn ->
+          conn |> Plug.Conn.put_resp_content_type(type) |> Plug.Conn.send_resp(200, body)
+        end)
+
+        assert {:ok, %{output: output}} = exec(HealthCheck, check)
+        assert {body, output["reason"]} == {body, reason}
+      end
+    end
+
     test "is unhealthy on a bad status, missing text or no server" do
       Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 503, "busy"))
 

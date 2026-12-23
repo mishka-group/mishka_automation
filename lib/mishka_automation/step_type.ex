@@ -54,7 +54,9 @@ defmodule MishkaAutomation.StepType do
     * `:writes`: the CMS records a run of it may change, each the `<app>:<resource>` part of the
       events their change fires (`"blog:blog_post"`), so the Audit warns when a workflow's step
       changes what its own CMS event trigger listens on (`trigger_loop`,
-      `MishkaAutomation.Workflow.Definition.warnings/1`). A type whose records depend on its
+      `MishkaAutomation.Workflow.Definition.warnings/1`). One that is only ever changed or only
+      removed says so (`"blog:comment:update"`, `"blog:comment:destroy"`), so a start on a new
+      record is not taken for a loop. A type whose records depend on its
       settings answers `c:writes_for/1` too. `[]` when not given.
     * `:outcomes`: the names its edges may follow, such as `["ok"]` or `["true", "false"]`.
       `"error"` is always possible and never listed. A type whose outcomes depend on its
@@ -803,7 +805,8 @@ defmodule MishkaAutomation.StepType do
 
   @doc """
   The CMS records a step of the type `module` with `settings` may change: the type's `:writes`
-  and its `c:writes_for/1`, as `"<app>:<resource>"`.
+  and its `c:writes_for/1`, as `"<app>:<resource>"`, with `:update` or `:destroy` after it when
+  that is all it does.
   """
   @spec writes(module(), struct() | map() | nil) :: [String.t()]
   def writes(module, settings) do

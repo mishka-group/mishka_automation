@@ -193,6 +193,34 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
       assert output["count"] == ctx.all
     end
 
+    test "order and age go by the time it names, over the tool's own order", ctx do
+      names = fn bounds ->
+        output = run!(ctx, @read, %{}, bounds).data["steps"]["use"]["output"]
+        Enum.map(output["records"], & &1["name"])
+      end
+
+      old = DateTime.add(DateTime.utc_now(), -40, :day)
+
+      Project
+      |> Ash.Query.filter(name == "Many 2")
+      |> Ash.read_one!(opts(ctx))
+      |> Ash.Seed.update!(%{updated_at: old})
+
+      assert names.(%{"by" => "updated_at", "order" => "oldest", "limit" => 1}) == ["Many 2"]
+      refute names.(%{"by" => "updated_at", "order" => "newest", "limit" => 1}) == ["Many 2"]
+      assert names.(%{"by" => "updated_at", "older_than_days" => 30}) == ["Many 2"]
+      assert names.(%{"older_than_days" => 30}) == []
+    end
+
+    @tag :capture_log
+    test "a time its records do not keep, or may not be read, fails the step", ctx do
+      for by <- ["gone_at", "name"] do
+        run = run!(ctx, @read, %{}, %{"by" => by, "order" => "oldest"})
+        assert run.state == :failed
+        assert unmarked(run.error) =~ "This tool's records keep no time #{by}"
+      end
+    end
+
     @tag :capture_log
     test "a since that is no time fails the step with a sentence", ctx do
       run = run!(ctx, @read, %{}, %{"since" => "yesterday-ish"})

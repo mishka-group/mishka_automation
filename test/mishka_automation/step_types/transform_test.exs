@@ -105,6 +105,69 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
     assert Transform.made(nil, @data) == %{}
   end
 
+  test "a join writes each item its own way, by a path of its own, or its first line only" do
+    commits = [
+      %{"commit" => %{"message" => "feat: a mug\n\nLong."}, "n" => 1},
+      %{"commit" => %{"message" => "fix: size"}, "n" => 2}
+    ]
+
+    joined = fn rule ->
+      set = %{"v" => Map.merge(%{"join" => "c", "with" => "|"}, rule)}
+      Transform.made(%{set: set}, %{"c" => commits})["v"]
+    end
+
+    assert joined.(%{"field" => "commit.message", "first_line" => true}) ==
+             "feat: a mug|fix: size"
+
+    assert joined.(%{"as" => "{{n}}. {{commit.message}}", "first_line" => true}) ==
+             "1. feat: a mug|2. fix: size"
+
+    assert joined.(%{"as" => "{{gone}}"}) == "|"
+  end
+
+  test "a filter goes by a path of its own" do
+    pages = [%{"output" => %{"ok" => true}, "n" => 1}, %{"output" => %{"ok" => false}, "n" => 2}]
+    set = %{"bad" => %{"filter" => "p", "where" => %{"output.ok" => false}}}
+    assert Transform.made(%{set: set}, %{"p" => pages}) == %{"bad" => [Enum.at(pages, 1)]}
+  end
+
+  describe "the links of a page" do
+    defp links(body, rule \\ %{}) do
+      rule = Map.merge(%{"links" => "b", "of" => "https://shop.example/en/"}, rule)
+      Transform.made(%{set: %{"v" => rule}}, %{"b" => body})["v"]
+    end
+
+    test "are the addresses of its own host, whole and once, the page first" do
+      page = """
+      <a href="/mugs">a</a> <a href="blue#top">b</a> <a href="/mugs#sizes">c</a>
+      <a href="https://elsewhere.example/">d</a> <a href="mailto:a@shop.example">e</a>
+      <a href="javascript:x()">f</a> <a href="ftp://shop.example/x">g</a> <a>h</a>
+      <a href="http://[bad">i</a> <a href="https://shop.example">j</a>
+      """
+
+      assert links(page) == [
+               "https://shop.example/en/",
+               "https://shop.example/mugs",
+               "https://shop.example/en/blue",
+               "https://shop.example/"
+             ]
+    end
+
+    test "are those a sitemap lists, at most as many as it says" do
+      map =
+        "<urlset>" <>
+          Enum.map_join(1..60, &"<url><loc>https://shop.example/#{&1}</loc></url>") <> "</urlset>"
+
+      assert length(links(map)) == 50
+
+      assert links(map, %{"most" => 2}) == ["https://shop.example/en/", "https://shop.example/1"]
+    end
+
+    test "are none for an answer that is no text" do
+      assert links(%{"a" => 1}) == nil
+    end
+  end
+
   test "it runs as a step and hands its values on" do
     assert {:ok, %{outcome: "ok", output: %{"count" => 3}}} =
              Transform.run(

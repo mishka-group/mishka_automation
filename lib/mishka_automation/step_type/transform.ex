@@ -16,7 +16,9 @@ defmodule MishkaAutomation.StepType.Transform do
     * `%{"length" => path}`: how many items a list (or keys a map, or letters a text) has;
     * `%{"join" => path, "with" => ", ", "field" => name}`: a list's items (or one field of
       each) written as one text; with `"total" => path` (how many there are in all, such as a
-      read tool's `count`) a list that holds fewer ends with "and N more";
+      read tool's `count`) a list that holds fewer ends with "and N more". `"as"` writes each
+      item its own way, a text with `{{path}}` read from the item (`"{{title}}: {{slug}}"`), and
+      `"first_line" => true` keeps the first line of each;
     * `%{"sort" => path, "by" => field}`: a list sorted, by a field of its items when given;
     * `%{"filter" => path, "where" => %{field => value}}`: the items of a list whose fields hold
       those values;
@@ -24,10 +26,16 @@ defmodule MishkaAutomation.StepType.Transform do
       text without its scripts, styles and menus (`MishkaAutomation.Knowledge.Parser.Html`), cut
       after `most` letters (20,000 unless given, at most 100,000); a list or a map is written as
       JSON;
+    * `%{"links" => path, "of" => "https://example.com/", "most" => 50}`: the addresses a web page
+      an HTTP step read links to, or a sitemap file lists, that are on the same host as `of`, the
+      page's own address: each once, whole, without what follows its `#`, in the page's order, the
+      page itself among them, at most `most` (50 unless given, at most 500);
     * `%{"cut" => path, "most" => 120}`: a text cut to at most `most` letters (120 unless given),
       after its last whole word that fits, or inside a word that is longer than that. Letters are
       counted as the database counts them (code points), and one is never split from its marks;
     * a number, a true or false, or nil, as it is.
+
+  A field may be a path of its own (`"output.reason"`).
 
   A path the run does not have gives nothing: its name is left out of the output, never a crash.
   It reads only (`effect: :none`, `repeat: :harmless`), so a sandbox run runs it too.
@@ -50,6 +58,7 @@ defmodule MishkaAutomation.StepType.Transform do
   alias MishkaAutomation.StepType.{Condition, Helpers}
 
   @most_words 100_000
+  @most_links 500
 
   defmodule Settings do
     @moduledoc "The values it makes: a name, then a text with `{{path}}` or one rule."
@@ -111,6 +120,8 @@ defmodule MishkaAutomation.StepType.Transform do
 
     list
     |> picked(rule["field"])
+    |> worded(rule["as"])
+    |> first_lines(rule["first_line"])
     |> joined(with)
     |> more(size(list), read(data, rule["total"]), with)
   end
@@ -122,6 +133,9 @@ defmodule MishkaAutomation.StepType.Transform do
 
   defp value(%{"words" => path} = rule, data),
     do: data |> read(path) |> words() |> cut(rule["most"]) |> present()
+
+  defp value(%{"links" => path, "of" => of} = rule, data) when is_binary(of),
+    do: data |> read(path) |> links(of, rule["most"])
 
   defp value(%{"cut" => path} = rule, data),
     do: data |> read(path) |> shortened(rule["most"]) |> present()
@@ -195,6 +209,48 @@ defmodule MishkaAutomation.StepType.Transform do
 
   defp picked(value, _field), do: value
 
+  defp worded(list, as) when is_list(list) and is_binary(as),
+    do: Enum.map(list, &Helpers.written(as, if(is_map(&1), do: &1, else: %{})))
+
+  defp worded(value, _as), do: value
+
+  defp first_lines(list, true) when is_list(list) do
+    Enum.map(list, fn item ->
+      "{{v}}" |> Helpers.written(%{"v" => item}) |> String.split("\n", parts: 2) |> hd()
+    end)
+  end
+
+  defp first_lines(value, _whole), do: value
+
+  defp links(page, of, most) when is_binary(page) do
+    base = URI.parse(of)
+    html = LazyHTML.from_document(page)
+    hrefs = html |> LazyHTML.query("a[href]") |> LazyHTML.attribute("href")
+    listed = html |> LazyHTML.query("loc") |> Enum.map(&LazyHTML.text/1)
+
+    [of | listed ++ hrefs]
+    |> Stream.flat_map(&on_host(&1, base))
+    |> Stream.uniq()
+    |> Enum.take(most_links(most))
+  end
+
+  defp links(_no_page, _of, _most), do: nil
+
+  defp most_links(most) when is_integer(most) and most > 0, do: min(most, @most_links)
+  defp most_links(_none), do: 50
+
+  # The link as a whole address when it is a page of the same host; a mail link, a script or an
+  # address nobody can read is none.
+  defp on_host(link, %{host: host} = base) do
+    with {:ok, uri} <- link |> String.trim() |> URI.new(),
+         %{scheme: scheme, host: ^host} = whole when scheme in ["http", "https"] <-
+           URI.merge(base, uri) do
+      [URI.to_string(%{whole | fragment: nil, path: whole.path || "/"})]
+    else
+      _elsewhere -> []
+    end
+  end
+
   defp sorted(list, nil) when is_list(list), do: Enum.sort(list)
   defp sorted(list, by) when is_list(list), do: Enum.sort_by(list, &field(&1, by))
   defp sorted(_none, _by), do: nil
@@ -207,6 +263,7 @@ defmodule MishkaAutomation.StepType.Transform do
 
   defp kept(_none, _where), do: nil
 
-  defp field(item, key) when is_map(item), do: Map.get(item, key)
+  defp field(item, key) when is_map(item) and is_map_key(item, key), do: Map.fetch!(item, key)
+  defp field(item, key) when is_map(item) and is_binary(key), do: Condition.read(item, key)
   defp field(_item, _key), do: nil
 end

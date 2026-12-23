@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Triggers.LoopGuardTest do
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Signal
+  alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Test.Hooks.TouchPageSteps
   alias MishkaAutomation.Test.TouchPage
   alias MishkaAutomation.Triggers.{DeepStops, Taps}
@@ -354,6 +355,17 @@ defmodule MishkaAutomation.Triggers.LoopGuardTest do
              ) == []
 
       assert loops(on_page(nil, "start"), [touch()]) == []
+    end
+
+    test "is quiet for a tool that only changes a record beside a start on a new one" do
+      MishkaAutomation.Test.BlogDesk.install!()
+      approve = %{"type" => "cms.tool_call", "settings" => %{"tool" => "blog:comment:approve"}}
+      on = &%{"type" => "event", "settings" => %{"event" => "blog:comment:" <> &1}}
+
+      assert ToolCall.writes_for(%{tool: "blog:comment:approve"}) == ["blog:comment:update"]
+      assert loops(on.("any_create"), [approve]) == []
+      assert [_warning] = loops(on.("any_update"), [approve])
+      assert [_warning] = loops(on.("after_create"), [approve])
     end
 
     test "warns on a signal step that sends what the workflow's own start listens on" do

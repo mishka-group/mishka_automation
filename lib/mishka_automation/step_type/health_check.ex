@@ -14,6 +14,10 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   `url_from` reads the address from the step's data instead, as a dotted path: `item` for the
   item of a group that runs for each item, `input.site` for a run's input. An address the path
   does not hold, or that is not a web address, is `unhealthy` with the reason.
+
+  With `described`, a web page is `unhealthy` too when it has no title or no description
+  (`<meta name="description">`), the two lines a search shows of it. An answer that is no HTML,
+  such as a picture or a feed, has none and is not asked for them.
   """
 
   use MishkaAutomation.StepType,
@@ -55,6 +59,11 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
       field :contains, String.t(), derives: "validate(optional=[string, max_len=500])"
 
+      field :described, boolean(),
+        default: false,
+        derives: "validate(boolean)",
+        doc: "Whether a web page must have a title and a description."
+
       field :timeout_ms, integer(),
         default: 10_000,
         derives: "validate(integer, min_len=100, max_len=60000)"
@@ -80,6 +89,12 @@ defmodule MishkaAutomation.StepType.HealthCheck do
     use GuardedStruct
 
     guardedstruct do
+      field :healthy, boolean(), derives: "validate(boolean)", doc: "Whether it is well."
+
+      field :url, String.t(),
+        derives: "validate(optional=[string])",
+        doc: "The address it asked."
+
       field :status, integer(),
         derives: "validate(optional=[integer])",
         doc: "The status code, when the server answered."
@@ -105,18 +120,30 @@ defmodule MishkaAutomation.StepType.HealthCheck do
       expect_status: gettext("Expected status codes"),
       max_latency_ms: gettext("Slowest answer allowed (ms)"),
       contains: gettext("The page contains"),
+      described: gettext("A page has a title and a description"),
       timeout_ms: gettext("Wait at most (ms)")
     }
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
     started = System.monotonic_time(:millisecond)
-    result = settings |> address(Map.get(params, :input) || %{}) |> asked(settings, context)
+    address = address(settings, Map.get(params, :input) || %{})
+    result = asked(address, settings, context)
     latency = System.monotonic_time(:millisecond) - started
     {outcome, output} = judge(result, latency, settings)
-    answer = %{outcome: outcome, output: Map.put(output, "latency_ms", latency)}
-    {:ok, answer}
+
+    output =
+      Map.merge(output, %{
+        "latency_ms" => latency,
+        "healthy" => outcome == "healthy",
+        "url" => said(address)
+      })
+
+    {:ok, %{outcome: outcome, output: output}}
   end
+
+  defp said({:ok, url}), do: url
+  defp said({:error, _none}), do: nil
 
   defp address(%{url_from: from}, input) when is_binary(from) and from != "" do
     case get_in(input, String.split(from, ".")) do
@@ -154,7 +181,8 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   defp problem(response, latency, settings) do
     with :ok <- status(response.status, settings.expect_status),
          :ok <- speed(latency, settings.max_latency_ms),
-         :ok <- body(response.body, settings.contains) do
+         :ok <- body(response.body, settings.contains),
+         :ok <- described(response, settings.described) do
       nil
     end
   end
@@ -179,6 +207,30 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   defp holds(true), do: :ok
   defp holds(false), do: gettext("The answer does not hold the expected text.")
+
+  defp described(%{body: body} = response, true) when is_binary(body) do
+    case response |> Req.Response.get_header("content-type") |> Enum.join() do
+      "text/html" <> _charset -> body |> LazyHTML.from_document() |> named()
+      _no_page -> :ok
+    end
+  end
+
+  defp described(_response, _not_asked), do: :ok
+
+  defp named(page) do
+    title = page |> LazyHTML.query("head title") |> LazyHTML.text()
+
+    descriptions =
+      page |> LazyHTML.query(~s(head meta[name="description"])) |> LazyHTML.attribute("content")
+
+    cond do
+      blank?(title) -> gettext("The page has no title.")
+      Enum.all?(descriptions, &blank?/1) -> gettext("The page has no description.")
+      true -> :ok
+    end
+  end
+
+  defp blank?(text), do: String.trim(text) == ""
 
   defp health(nil), do: "healthy"
   defp health(_reason), do: "unhealthy"

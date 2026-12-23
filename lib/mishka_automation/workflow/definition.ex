@@ -1013,7 +1013,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     case {Map.get(settings, :own_changes), resource_of(event)} do
       {"start", _resource} -> []
       {_skip, nil} -> []
-      {_skip, resource} -> Enum.filter(steps, &(resource in writes[&1.id]))
+      {_skip, resource} -> Enum.filter(steps, &heard?(writes[&1.id], resource, event))
     end
   end
 
@@ -1025,6 +1025,20 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp sent(%{name: name}), do: name
   defp sent(_settings), do: nil
+
+  # Whether one of the records a step `writes` may fire `event`: a step that only changes or
+  # removes a record fires none of a new one.
+  defp heard?(writes, resource, event) do
+    only =
+      case event |> String.split(":") |> List.last() do
+        "any_create" -> []
+        "any_update" -> [resource <> ":update"]
+        "any_destroy" -> [resource <> ":destroy"]
+        _one_event -> [resource <> ":update", resource <> ":destroy"]
+      end
+
+    Enum.any?([resource | only], &(&1 in writes))
+  end
 
   # The `<app>:<resource>` of an event key, the part a step type's `writes` names.
   defp resource_of(event) do
