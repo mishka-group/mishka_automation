@@ -129,7 +129,12 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   def wire_name(name) when is_binary(name),
     do: name |> String.replace(":", "__") |> String.replace(".", "-")
 
-  defp listable(tools) do
+  @doc """
+  The tools of `tools` the list names, each with its wire name, by it: not one whose wire name no
+  client takes or two tools share. No query, no schema.
+  """
+  @spec listable([Tool.t()]) :: [{String.t(), Tool.t()}]
+  def listable(tools) do
     tools
     |> Enum.map(&{wire_name(&1), &1})
     |> Enum.filter(fn {wire, _tool} -> Regex.match?(@wire, wire) end)

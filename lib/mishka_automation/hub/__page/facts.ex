@@ -206,12 +206,45 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   when another person made it) and one of the site's outside servers.
   """
   @spec tools_seen(HubClient.t()) :: non_neg_integer() | nil
-  def tools_seen(%HubClient{} = client) do
+  def tools_seen(%HubClient{} = client), do: tools_held(client).sees
+
+  @doc """
+  The tools of `tools_seen/1` as One client's page counts them: how many it `sees`, how many of
+  those ask a person first (`asks`), and how many the full list its agent gets leaves out
+  (`unlisted`: a name no client takes, `MishkaAutomation.Hub.Protocol.Full.listable/1`), 0 for a
+  client that searches. Its cost is `tools_seen/1`'s, and one read of a made MCP's row.
+  """
+  @spec tools_held(HubClient.t()) :: %{
+          sees: non_neg_integer() | nil,
+          asks: non_neg_integer(),
+          unlisted: non_neg_integer()
+        }
+  def tools_held(%HubClient{group: key} = client) do
     case MishkaAutomation.Hub.Auth.caller_of(client) do
-      {:ok, caller} -> caller |> Catalog.for(client.group) |> length()
-      {:error, _cannot} -> nil
+      {:ok, caller} ->
+        tools = Catalog.for(caller, key)
+        outside = Enum.filter(tools, & &1.server_id)
+        verdicts = Catalog.verdicts(caller, key, Enum.map(tools, & &1.name), outside)
+
+        %{
+          sees: length(tools),
+          asks: Enum.count(verdicts, &match?({_name, {:ok, _tool, %{cap: :ask}}}, &1)),
+          unlisted: unlisted(Catalog.group(client.site_id, key), tools, client.site_id)
+        }
+
+      {:error, _cannot} ->
+        %{sees: nil, asks: 0, unlisted: 0}
     end
   end
+
+  defp unlisted(%Group{} = group, tools, site_id) do
+    case Full.as_listed(group, tools, site_id) do
+      %Group{mode: :full} -> length(tools) - length(Full.listable(tools))
+      _searched -> 0
+    end
+  end
+
+  defp unlisted(nil, _tools, _site_id), do: 0
 
   @doc """
   The newest `limit` calls of `client`, newest first, as `actor` may read them on its site: what

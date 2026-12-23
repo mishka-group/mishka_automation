@@ -590,8 +590,11 @@ defmodule MishkaAutomationWeb.HubRealTest do
       render_async(view)
       does = text(view, "[data-testid=hub-client-does]")
 
-      assert does =~ "The #{rules.tools} tools of"
-      assert does =~ ~r/#{rules.ask} of its tools asks? a person first/
+      # What this very key gets, not all the group has: its person lacks some permissions.
+      held = Facts.tools_held(ctx.key)
+      assert held.sees < rules.tools
+      assert does =~ "#{held.sees} tools of the Read only group"
+      assert does =~ ~r/#{held.asks} of its tools asks? a person first/
       assert does =~ ~r/#{rules.never} tools? of its group (is|are) set to Never here/
     end
 

@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Hub.PageNumbersTest do
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Hub.{Catalog, Numbers}
   alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.HubCall
   alias MishkaCmsCore.Test.Factory
 
@@ -198,6 +199,23 @@ defmodule MishkaAutomation.Hub.PageNumbersTest do
 
       revoked = Ash.Seed.update!(key, %{revoked_at: DateTime.utc_now()})
       assert Facts.tools_seen(revoked) == nil
+    end
+
+    test "a full list's card says how many its agent's list leaves out", ctx do
+      master = Factory.create_user_with_permissions!(["*"])
+      {:ok, _} = MishkaCmsCore.Settings.put(Full.budget_key(), 0, site_id: ctx.site.id)
+
+      key =
+        Generator.generate(
+          Generator.hub_key(group: "read", name: "full", actor: master, tenant: ctx.site.id)
+        )
+
+      {:ok, caller} = MishkaAutomation.Hub.Auth.caller_of(key)
+      held = Facts.tools_held(key)
+
+      assert held.sees == length(Catalog.for(caller, "read"))
+      assert held.sees - held.unlisted == length(Full.definitions(caller, "read"))
+      assert held.asks in 0..held.sees
     end
   end
 end

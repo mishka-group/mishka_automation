@@ -184,7 +184,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   defp numbers(client) do
     with {:ok, numbers} <- Numbers.of(client.site_id, client_id: client.id),
-         do: {:ok, Map.put(numbers, :sees, Facts.tools_seen(client))}
+         do: {:ok, Map.merge(numbers, Facts.tools_held(client))}
   end
 
   @impl true

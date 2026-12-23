@@ -104,6 +104,14 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   defp sees(_unread), do: "—"
 
   defp sees_note(%{sees: nil}), do: gettext("it cannot connect now")
+
+  defp sees_note(%{unlisted: unlisted}) when unlisted > 0,
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{on its next call; 1 of them is not in its list, its name is too long: find_tools finds it}}\n* {{on its next call; {$count} of them are not in its list, their names are too long: find_tools finds them}}",
+        count: unlisted
+      )
+
   defp sees_note(_numbers), do: gettext("on its next call, for its person")
 
   @doc "The Overview tab."
@@ -119,7 +127,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       |> assign(:numbers, (numbers && numbers.ok? && numbers.result) || nil)
       |> assign(:recent, (recent && recent.ok? && recent.result) || nil)
       |> assign(:facts, facts(client, assigns.context[:origin] || "", person))
-      |> assign(:does, does(client, Catalog.site_rules(client.site_id, client.group)))
+
+    does = does(client, Catalog.site_rules(client.site_id, client.group), assigns.numbers)
+    assigns = assign(assigns, :does, does)
 
     ~H"""
     <div class="grid grid-cols-12 items-start gap-4" data-testid="hub-client-overview">
@@ -164,7 +174,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       </div>
       <Components.block
         title={gettext("What the hub does for it")}
-        sub={gettext("Its group's tools as this site set them, for every client of the group.")}
+        sub={gettext("What it gets itself, and what this site keeps from every client of its group.")}
         testid="hub-client-does"
       >
         <Components.drawer_list items={@does} roomy />
@@ -173,16 +183,13 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     """
   end
 
-  defp does(client, rules) do
+  # What it sees and what asks first are counted for this very client; what the group keeps from
+  # every agent is the group's.
+  defp does(client, rules, numbers) do
     [
       %{
         title: gettext("It sees only its group, filtered by its account"),
-        note:
-          gettext(
-            ".input {$count :number}\n.match $count\none {{The 1 tool of the {$group} group this site offers, none when the account lacks its permission}}\n* {{The {$count} tools of the {$group} group this site offers, fewer when the account lacks a permission}}",
-            count: rules.tools,
-            group: Facts.group_label(client.group)
-          ),
+        note: seen_text(numbers, Facts.group_label(client.group)),
         tone: :ok
       },
       %{
@@ -195,11 +202,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         tone: :ok
       },
       %{
-        title:
-          gettext(
-            ".input {$count :number}\n.match $count\none {{1 of its tools asks a person first}}\n* {{{$count} of its tools ask a person first}}",
-            count: rules.ask
-          ),
+        title: asks_text(numbers),
         note:
           gettext(
             "The site's rule for each tool decides, not the client: Library, a tool, What it may do"
@@ -231,6 +234,26 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       }
     ]
   end
+
+  defp seen_text(%{sees: sees}, group) when is_integer(sees),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 tool of the {$group} group, with this account's permissions}}\n* {{{$count} tools of the {$group} group, with this account's permissions}}",
+        count: sees,
+        group: group
+      )
+
+  defp seen_text(%{sees: nil}, _group), do: gettext("It cannot connect now, so it sees none")
+  defp seen_text(_unread, group), do: gettext("The tools of the {$group} group", group: group)
+
+  defp asks_text(%{asks: asks}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 of its tools asks a person first}}\n* {{{$count} of its tools ask a person first}}",
+        count: asks
+      )
+
+  defp asks_text(_unread), do: gettext("Some of its tools may ask a person first")
 
   attr(:calls, :list, required: true)
 
