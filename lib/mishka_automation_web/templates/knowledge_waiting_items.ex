@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
   @moduledoc """
   "Waiting or failed" in a memory system's drawer on Knowledge (#239), the template of
   `MishkaAutomation.KnowledgeItem`'s `:knowledge_waiting_items` table: a small table with the
-  item, its state (Waits, Failed), why and, for a failed one, Try again and Skip. An item that
+  item, its state (Waits, Failed), why and, for a failed one, Try again, Index it anyway (held back
+  because it looks private) and Skip. An item that
   starts to wait slides in; one that is indexed or skipped leaves. Its view `:memory_pages` (the
   pages of a memory of a linked system) is drawn by
   `MishkaAutomationWeb.Templates.KnowledgeMemoryPages`.
@@ -143,7 +144,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
         {(@failed? && gettext("Failed")) || gettext("Waits")}
       </span>
       <span class="min-w-0 [overflow-wrap:anywhere] font-medium text-[#5c5a54]">{why(@record)}</span>
-      <span class="flex items-center gap-1.5">
+      <span class="flex flex-wrap items-center gap-1.5">
         <Shared.render_row_actions
           :if={@actions != []}
           row_actions={@actions}

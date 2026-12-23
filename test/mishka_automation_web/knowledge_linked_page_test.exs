@@ -164,6 +164,25 @@ defmodule MishkaAutomationWeb.KnowledgeLinkedPageTest do
     assert has_element?(view, "[data-testid=knowledge-waiting-empty]")
   end
 
+  test "Index it anyway lets a text that looks private be found, as a master and a site admin",
+       ctx do
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      note = note!(ctx, title: "Desk mail", text: "Write to desk@shop.co for a refund.")
+      Kit.index!(ctx.site)
+
+      {:ok, view, _html} = open_knowledge(conn)
+      view |> element("[data-testid=knowledge-system-built_in]") |> render_click()
+      render_async(view)
+
+      view
+      |> element("[data-testid=knowledge-waiting-item] button[phx-value-event=index_anyway]")
+      |> render_click()
+
+      Kit.index!(ctx.site)
+      assert %{state: :fresh, index_private: true} = Kit.item(note)
+    end
+  end
+
   test "Try again marks a failed item waiting for its index job, as a master", ctx do
     note = note!(ctx, title: "Desk mail", text: "Write to desk@shop.co for a refund.")
     Kit.index!(ctx.site)

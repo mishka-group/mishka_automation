@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin do
   for the built-in one, a linked source's key otherwise) that wait for their index job or could
   not be indexed, each with its title, its state and why it failed.
 
-  A failed one has Try again (`:try_again`, indexed again by its job) and Skip (`:skip`, never
+  A failed one has Try again (`:try_again`, indexed again by its job), Index it anyway
+  (`:index_anyway`) when it was held back because its text looks private, and Skip (`:skip`, never
   tried again; it leaves every count of open problems), each for a person who manages the
   memories (the resource's policies). The rows are what the person may read of the items of the
   site picked: a master reads the site picked in the head, as on the rest of Knowledge.
@@ -55,7 +56,20 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin do
       columns do
         column :title do
           static true
-          requires [:id, :site_id, :source, :title, :state, :failure, :stale_at, :failed_at]
+
+          requires [
+            :id,
+            :site_id,
+            :source,
+            :title,
+            :state,
+            :failure,
+            :private,
+            :index_private,
+            :stale_at,
+            :failed_at
+          ]
+
           label fn -> dgettext("mishka_gervaz", "Item") end
         end
       end
@@ -107,6 +121,20 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgeItemAdmin do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Try again") end
+            class @button
+          end
+        end
+
+        action :index_anyway do
+          type :update
+          action {:master_index_anyway, :index_anyway}
+
+          visible fn record, _state ->
+            record.state == :failed and record.private != [] and not record.index_private
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Index it anyway") end
             class @button
           end
         end

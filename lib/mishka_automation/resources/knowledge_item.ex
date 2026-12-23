@@ -42,8 +42,9 @@ defmodule MishkaAutomation.KnowledgeItem do
   The site (tenant), then `MishkaAutomation.Resources.Checks.KnowledgeReach`: an item is read by
   whoever reads its memory and scope. Try again, Skip and Bring back need
   `admin:dashboard:automation:knowledge:memory` (who manages the memories and their system), and
-  each has its `master_` twin. The rest is the system's: written only inside a note's own action
-  or the index job.
+  each has its `master_` twin. "Index it anyway" (`:index_anyway`), for an item held back because
+  its text looks private, is theirs too, and the owner's of a personal note, which nobody else
+  finds. The rest is the system's: written only inside a note's own action or the index job.
 
   Changes are broadcast on `automation:knowledge_item:<site_id>:changed`.
   """
@@ -317,6 +318,24 @@ defmodule MishkaAutomation.KnowledgeItem do
       change KnowledgeRetry
     end
 
+    update :index_anyway do
+      description "Lets an item of the person's own site be found though its text looks private: it was held back for that, and is indexed again."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change {KnowledgeRetry, private: true}
+    end
+
+    update :master_index_anyway do
+      description "Lets an item of any site be found though its text looks private: a master."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change {KnowledgeRetry, private: true}
+    end
+
     update :skip do
       description "Skips a failed item of the person's own site: it is never tried again and leaves every count of open problems."
       require_atomic? false
@@ -376,6 +395,11 @@ defmodule MishkaAutomation.KnowledgeItem do
 
     policy action(@people) do
       authorize_if {AccessPermissions, permissions: @managers}
+    end
+
+    policy action([:index_anyway, :master_index_anyway]) do
+      authorize_if {AccessPermissions, permissions: @managers}
+      authorize_if expr(scope == :personal and owner_id == ^actor(:id))
     end
 
     policy always() do
