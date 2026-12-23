@@ -124,7 +124,8 @@ defmodule MishkaAutomation.AI.Template.SaveArticle do
         "group" => "get",
         "type" => "http",
         "name" => gettext("Get the page"),
-        "settings" => %{"method" => "GET", "url" => "{{input.url}}", "timeout_ms" => 20_000}
+        "settings" => %{"method" => "GET", "url" => "{{input.url}}", "timeout_ms" => 20_000},
+        "sandbox" => Parts.sample_page()
       },
       %{
         "id" => "page",

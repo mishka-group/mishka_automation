@@ -12,6 +12,8 @@ defmodule MishkaAutomation.AI.Template.Parts do
     * the end of a run whose model gave nothing: `no_answer/1`, the pipes from an AI step's group
       on `refused` and `invalid` to the group "nothing", `turned_down/1`, the same for a tool a
       person said no to, and `nothing/3`, that group's log line with why. A pipe follows its group's last step only, so each AI step is the last of its own group;
+    * `sample_page/0`, the answer the sandbox gives for the step that gets a web page, so a try goes the
+      whole way without the page;
     * `ask_again/3`, the end of a prompt whose answer a person may send back with a note: the note and
       the last answer, between fences (`MishkaAutomation.AI.Fence`).
   """
@@ -73,6 +75,29 @@ defmodule MishkaAutomation.AI.Template.Parts do
       %{period: :month, cap: answers.budget},
       %{period: :day, cap: answers.day_limit}
     ]
+  end
+
+  @doc """
+  The choice "Answer with a sample" of a step that gets a web page (`"sandbox"` of an `http` step):
+  a try asks no site for it, and the steps after it have words to read. A person sees and changes
+  it on the step in the Builder.
+  """
+  @spec sample_page() :: map()
+  def sample_page do
+    title = gettext("A sample page")
+
+    words =
+      gettext("The sandbox answers with this page. A real run reads the one at the address.")
+
+    %{
+      "mode" => "answer",
+      "outcome" => "ok",
+      "output" => %{
+        "status" => 200,
+        "body" =>
+          "<html><head><title>#{title}</title></head><body><h1>#{title}</h1><p>#{words}</p></body></html>"
+      }
+    }
   end
 
   @doc "The step's standing words, with what the person asked it to keep in mind after them."

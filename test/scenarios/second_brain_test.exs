@@ -178,13 +178,17 @@ defmodule MishkaAutomation.Scenarios.SecondBrainTest do
     end
 
     test "each is tried in the sandbox with its sample and no key, and keeps nothing", ctx do
-      page!(@page)
-
-      for key <- @templates do
+      # No answer is ready for a page: a try that asked for one would fail.
+      for {key, ends} <- [
+            {"save_article", {"keep", "saved"}},
+            {"meeting_notes", {"keep", "saved"}},
+            {"ask_notes", {"find", "nothing"}}
+          ] do
         {:ok, entry} = Template.fetch(key, %{site_id: ctx.site.id, actor: ctx.admin})
         workflow = MishkaAutomation.create_from_template!(key, %{}, opts(ctx))
         run = run!(ctx, workflow, entry.sample_input, %{sandbox: true})
-        assert {key, run.state} == {key, :succeeded}
+        {last, outcome} = ends
+        assert {key, run.state, outcome(run, last)} == {key, :succeeded, outcome}
         assert kept(run) == []
       end
 

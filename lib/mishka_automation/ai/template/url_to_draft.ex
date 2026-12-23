@@ -107,6 +107,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.AI.Skill.BlogPost
+  alias MishkaAutomation.AI.Template.Parts
   alias MishkaAutomation.Template.Questions
 
   @page_prompt """
@@ -242,7 +243,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
         "group" => "read",
         "type" => "http",
         "name" => gettext("Get the page"),
-        "settings" => %{"method" => "GET", "url" => "{{input.url}}", "timeout_ms" => 20_000}
+        "settings" => %{"method" => "GET", "url" => "{{input.url}}", "timeout_ms" => 20_000},
+        "sandbox" => Parts.sample_page()
       },
       %{
         "id" => "page",

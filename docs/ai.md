@@ -1109,7 +1109,9 @@ Knowledge steps, so everything in them can be changed in the Builder.
   (`docs/knowledge.md`), so the note is not summarized a second time when it is indexed.
 - **A page, a transcript and a note are data:** each stands between fences (`AI.Fence`) and no step
   acts outside Knowledge.
-- **"Try it" needs no key:** the sandbox answers with sample data at each step.
+- **"Try it" needs no key:** the sandbox answers with sample data at each step. The step that gets a web
+  page answers with a sample page (`AI.Template.Parts.sample_page/0`, the step's own "Answer with a sample"
+  in the Builder), here and in "A URL to a draft blog post", so a try goes on to its last step.
 - **Tests:** `test/scenarios/second_brain_test.exs` (the gallery, the sandbox, the real engine on the
   stand-in, every early end, two sites) and `test/mishka_automation/ai/second_brain_recorded_test.exs`
   (one recorded answer of `deepseek-v4.1-flash` for each).

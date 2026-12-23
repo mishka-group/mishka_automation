@@ -77,6 +77,10 @@ defmodule MishkaAutomation.AI.ReadyTemplatesTest do
       drain()
       run = Ash.get!(Run, run.id, opts(ctx))
       assert {key, run.state, run.error} == {key, :succeeded, nil}
+
+      # The two that start at a web page are given a sample of one, so they get to their end.
+      last = %{"url_to_draft" => "post", "save_article" => "keep"}[key]
+      if last, do: assert(is_binary(get_in(run.data, ["steps", last, "outcome"])), key)
     end
   end
 end
