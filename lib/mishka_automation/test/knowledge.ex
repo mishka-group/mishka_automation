@@ -348,6 +348,8 @@ defmodule MishkaAutomation.Test.Knowledge do
       capture!("file", %{media_id: file.id}, person)
   """
   @spec media_file!(map(), String.t(), binary()) :: Ash.Resource.Record.t()
+  # The test kit: the path is the one the core answers for a file the test names.
+  # sobelow_skip ["Traversal.FileModule"]
   def media_file!(site, name, bytes) do
     "." <> format = Path.extname(name)
     relative = "/uploads/#{site.id}/media/#{System.unique_integer([:positive])}-#{name}"
