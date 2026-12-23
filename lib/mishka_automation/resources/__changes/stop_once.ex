@@ -22,14 +22,15 @@ defmodule MishkaAutomation.Resources.Changes.StopOnce do
   require Ash.Query
 
   alias Ash.Changeset
-  alias Ash.Error.Changes.{InvalidAttribute, StaleRecord}
+  alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.Resources.Changes.Helpers
 
   @impl true
   def change(changeset, _opts, _context) do
     changeset
     |> Changeset.filter(expr(state in [:held, :queued, :running, :waiting]))
     |> Changeset.before_action(&lock_waits/1)
-    |> Changeset.after_transaction(&told/2)
+    |> Helpers.told_late(&late/0)
   end
 
   defp lock_waits(%{data: run} = changeset) do
@@ -43,18 +44,10 @@ defmodule MishkaAutomation.Resources.Changes.StopOnce do
     changeset
   end
 
-  defp told(changeset, {:error, error}) do
-    case Ash.Error.to_error_class(error) do
-      %{errors: [%StaleRecord{} | _]} -> {:error, late(changeset)}
-      _other -> {:error, error}
-    end
-  end
-
-  defp told(_changeset, stopped), do: stopped
-
-  defp late(changeset),
+  defp late,
     do:
-      [field: :state, message: gettext("This run had already ended, so nothing was stopped.")]
-      |> InvalidAttribute.exception()
-      |> Ash.Error.to_error_class(changeset: changeset)
+      InvalidAttribute.exception(
+        field: :state,
+        message: gettext("This run had already ended, so nothing was stopped.")
+      )
 end
