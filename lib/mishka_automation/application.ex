@@ -181,6 +181,9 @@ defmodule MishkaAutomation.Application do
   # and their source in the Control room's log (`automation:event:write`).
   @receipts [MishkaAutomation.Hooks.SaveReceipts, MishkaAutomation.Hooks.ReceiptSource]
 
+  # The three settings of the coding agents (`automation:plugin:settings`).
+  @coding [MishkaAutomation.Coding.Settings]
+
   @doc """
   Every mishka_installer hook this extension ships, all of which `start/2` supervises, the AI
   folder's among them (`MishkaAutomation.Plugins.ai_hooks/0`). A hook left out of it never
@@ -212,6 +215,7 @@ defmodule MishkaAutomation.Application do
         @topbar_search ++
         @activity_sources ++
         @receipts ++
+        @coding ++
         @mail ++
         @hub ++
         MishkaAutomation.Plugins.ai_hooks() ++

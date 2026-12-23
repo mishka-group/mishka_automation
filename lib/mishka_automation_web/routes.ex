@@ -77,6 +77,12 @@ defmodule MishkaAutomationWeb.Routes do
       {:live, "/automation/bots/channels/:platform/connect",
        MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect, :connect},
       {:live, "/automation/bots/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show, :show},
+      {:live, "/automation/agents", MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index,
+       :index},
+      {:live, "/automation/agents/jobs/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job,
+       :show},
+      {:live, "/automation/agents/machines/:id",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine, :show},
       {:live, "/automation/evals", MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index, :index},
       {:live, "/automation/evals/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite,
        :show},
@@ -371,6 +377,22 @@ defmodule MishkaAutomationWeb.Routes do
   @spec channel_connect_path(String.t()) :: String.t()
   def channel_connect_path(platform),
     do: "/admin/dashboard/automation/bots/channels/#{URI.encode(platform)}/connect"
+
+  @doc "The Coding agents page (#40), with its repository (`repo`) and `mine` when given."
+  @spec agents_path(keyword() | [{String.t(), String.t()}]) :: String.t()
+  def agents_path(query \\ [])
+  def agents_path([]), do: "/admin/dashboard/automation/agents"
+  def agents_path(query), do: "/admin/dashboard/automation/agents?" <> URI.encode_query(query)
+
+  @doc "The page of one task of a coding agent (#70), on its tab when given."
+  @spec coding_job_path(String.t(), String.t() | nil) :: String.t()
+  def coding_job_path(task_id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/agents/jobs/#{URI.encode(task_id)}", tab)
+
+  @doc "The page of one machine of the coding agents (#71), on its tab when given."
+  @spec machine_path(String.t(), String.t() | nil) :: String.t()
+  def machine_path(machine_id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/agents/machines/#{URI.encode(machine_id)}", tab)
 
   @doc "The Evals page (#43, #329), with its view (`filter`) and search (`q`) when given."
   @spec evals_path(keyword() | [{String.t(), String.t()}]) :: String.t()

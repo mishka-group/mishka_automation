@@ -1,0 +1,199 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+for {name, kind, module} <- [
+      {ScriptAgent, :coding_agents, MishkaAutomation.CodingSeamTest.Agent},
+      {JailBox, :coding_boxes, MishkaAutomation.CodingSeamTest.Box},
+      {CodeShelf, :coding_hosts, MishkaAutomation.CodingSeamTest.Host}
+    ] do
+  defmodule Module.concat(MishkaAutomation.Test.Hooks, name) do
+    @moduledoc "Adds one plugin of the coding agents, as an extension's hook would."
+    use MishkaInstaller.Event.Hook,
+      event: MishkaAutomation.Plugins.event(kind),
+      initial: %{}
+
+    @added module
+
+    @impl true
+    def call(%{modules: modules} = data), do: {:reply, %{data | modules: modules ++ [@added]}}
+  end
+end
+
+defmodule MishkaAutomation.CodingSeamTest do
+  @moduledoc """
+  What every part of the coding agents stands on (ADR 0059): the three kinds of plugin, the plugin a
+  site switches with its three settings, and the two shapes that pass between a site and a machine.
+  """
+
+  # `plug_in/2` rebuilds a node-wide event, and the switch is a setting of the node.
+  use MishkaAutomation.Test.Case, async: false
+
+  alias MishkaAutomation.{Coding, Plugins}
+  alias MishkaAutomation.Coding.{Envelope, Report}
+  alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.Test.Hooks.{CodeShelf, JailBox, ScriptAgent}
+
+  defmodule Agent do
+    use MishkaAutomation.Coding.Agent,
+      key: "probe.agent",
+      label: "Probe",
+      summary: "Good at short scripts.",
+      icon: "code",
+      ways: [:pull]
+
+    @impl true
+    def connect(%{address: address}), do: [%{title: "In a terminal", text: "probe " <> address}]
+  end
+
+  defmodule Box do
+    use MishkaAutomation.Coding.Box,
+      key: "probe.jail",
+      label: "Jail",
+      summary: "A jail of its own for each run.",
+      strict?: true
+
+    @impl true
+    def needs, do: "This needs a runner that has jails."
+  end
+
+  defmodule Host do
+    use MishkaAutomation.Coding.Host,
+      key: "probe.shelf",
+      label: "Shelf",
+      summary: "Repositories on a shelf.",
+      connection_kind: "bearer"
+
+    @impl true
+    def repositories(_connection, _search, _page), do: {:ok, %{repositories: [], more?: false}}
+    @impl true
+    def work(_connection, _repository, _reference), do: {:error, "The shelf has no such issue."}
+    @impl true
+    def commit(_connection, _repository, _ref), do: {:error, "The shelf has no such branch."}
+    @impl true
+    def propose(_connection, _repository, _proposal), do: {:error, "The shelf takes no change."}
+    @impl true
+    def statuses(_connection, _repository, _sha), do: {:ok, []}
+  end
+
+  defp keys(kind), do: Enum.map(Plugins.infos(kind), & &1.key)
+
+  defp fixture(name), do: "test/fixtures/coding/#{name}.json" |> File.read!() |> JSON.decode!()
+
+  defp fields({:error, errors}), do: errors |> List.wrap() |> Enum.map(& &1.field)
+
+  describe "plugins" do
+    test "an extension adds an agent, a box and a code host beside the core's" do
+      :ok = plug_in(:coding_agents, ScriptAgent)
+      :ok = plug_in(:coding_boxes, JailBox)
+      :ok = plug_in(:coding_hosts, CodeShelf)
+
+      assert keys(:coding_agents) == ~w(claude_code codex opencode probe.agent)
+      assert keys(:coding_boxes) == ~w(container gvisor microvm probe.jail)
+      assert keys(:coding_hosts) == ~w(probe.shelf)
+      assert {:ok, Host} = Plugins.fetch(:coding_hosts, "probe.shelf")
+    end
+
+    test "only the strict boxes may hold work nobody vouches for" do
+      assert for(box <- Plugins.all(:coding_boxes), box.info().strict?, do: box.info().key) ==
+               ~w(gvisor microvm)
+    end
+  end
+
+  describe "the plugin of a site" do
+    setup :automation_site
+
+    test "is on until the site switches it off, for that site alone", %{admin: admin, site: site} do
+      %{site: other} = automation_site(%{})
+      assert Coding.on?(site.id)
+
+      {:ok, _off} = Installed.set(admin, site.id, Coding.plugin(), false)
+      refute Coding.on?(site.id)
+      assert Coding.on?(other.id)
+
+      {:ok, _on} = Installed.set(admin, site.id, Coding.plugin(), true)
+      assert Coding.on?(site.id)
+    end
+
+    test "has three settings, with the design's defaults, and an extension's box to choose",
+         %{site: site} do
+      assert Coding.settings(site.id) == %{box: "container", rounds: 2, wait: 2}
+
+      :ok = plug_in(:coding_boxes, JailBox)
+      assert %{core?: false, settings: [box | _rest]} = Installed.fetch(Coding.plugin(), site.id)
+      assert {"Jail", "probe.jail"} in box[:options]
+    end
+  end
+
+  describe "the envelope" do
+    test "of the fixture carries the signature of exactly its bytes, and is one the site makes" do
+      %{"public_key" => key, "body" => body, "signature" => signature} = fixture("envelope")
+
+      assert signed?(body, signature, key)
+      refute signed?(body <> " ", signature, key)
+      assert {:ok, %Envelope{kind: "start"}} = body |> JSON.decode!() |> Envelope.builder()
+    end
+
+    test "is sealed whole: what is read back builds the same one" do
+      {public, private} = :crypto.generate_key(:eddsa, :ed25519)
+      {:ok, envelope} = Envelope.builder(work())
+
+      sealed = Envelope.seal(envelope, private)
+
+      assert signed?(sealed.body, sealed.signature, Base.encode64(public))
+      assert {:ok, ^envelope} = sealed.body |> JSON.decode!() |> Envelope.builder()
+    end
+
+    test "names no other address, branch, commit or host than a safe one" do
+      for {field, bad} <- [
+            repository: "http://code.test/shop/catalog",
+            repository: "https://me:secret@code.test/shop/catalog",
+            branch: "--upload-pack=x",
+            branch: "agent/../main",
+            base: "main",
+            hosts: ["https://hex.pm/packages"],
+            number: "7",
+            minutes: 0,
+            session: ""
+          ] do
+        assert [field] ==
+                 work() |> Map.put(to_string(field), bad) |> Envelope.builder() |> fields()
+      end
+
+      assert {:error, _unknown} = work() |> Map.put("token", "x") |> Envelope.builder()
+    end
+
+    defp work, do: "envelope" |> fixture() |> Map.fetch!("body") |> JSON.decode!()
+
+    defp signed?(body, signature, key) do
+      :crypto.verify(:eddsa, :none, body, Base.decode64!(signature), [
+        Base.decode64!(key),
+        :ed25519
+      ])
+    end
+  end
+
+  describe "the report" do
+    test "of the fixture is read with its numbered lines" do
+      assert {:ok, %Report{ended: nil, lines: [%{number: 1, tag: "turn"} | _] = lines}} =
+               "report" |> fixture() |> Report.builder()
+
+      assert Enum.map(lines, & &1.number) == [1, 2, 3]
+    end
+
+    test "refuses what a machine may not say" do
+      said = fixture("report")
+      long = List.duplicate(%{"number" => 1, "text" => "x"}, 201)
+
+      assert {:error, _unknown} = said |> Map.put("machine", "x") |> Report.builder()
+      assert {:error, _too_many} = said |> Map.put("lines", long) |> Report.builder()
+      assert [:cost] == said |> Map.put("cost", -1) |> Report.builder() |> fields()
+      assert [:ended] == said |> Map.put("ended", "won") |> Report.builder() |> fields()
+
+      assert {:error, _tag} =
+               said
+               |> Map.put("lines", [%{"number" => 1, "text" => "x", "tag" => "proof"}])
+               |> Report.builder()
+    end
+  end
+end

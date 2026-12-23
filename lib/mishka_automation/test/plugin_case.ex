@@ -46,6 +46,8 @@ defmodule MishkaAutomation.Test.PluginCase do
     * `:trigger_types`: `title/1` and `code/2` answer text for its settings built from nothing (or
       for none), `next_at/2`, when given, answers a later time or nil, and `gives/0`, when given,
       a name and a line of help for each value.
+    * `:coding_agents`: `connect/1` answers the lines that add the hub to it, one of them with its address.
+    * `:coding_boxes`: it says what a site lacks while no runner has it, as a sentence.
     * `:templates`: every question has a default, and the draft of the default answers builds
       (`MishkaAutomation.Workflow.Draft.definition/1`) with no problem, every step of a
       registered step type.
@@ -239,6 +241,15 @@ defmodule MishkaAutomation.Test.PluginCase do
       end
     end
   end
+
+  def check!(:coding_agents, plugin) do
+    setup = %{name: "probe", address: "https://site.test/mcp/dev", way: :browser}
+
+    assert [_one | _more] = lines = plugin.connect(setup)
+    assert Enum.any?(lines, &(&1.text =~ setup.address)), "no line names the address of the hub"
+  end
+
+  def check!(:coding_boxes, plugin), do: assert(plugin.needs() =~ ~r/\w\.$/)
 
   def check!(:templates, plugin) do
     {:ok, answers} = built_or_nil(plugin.info().settings)

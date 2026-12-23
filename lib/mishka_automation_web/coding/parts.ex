@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Coding.Parts do
+  @moduledoc """
+  What the three pages of the coding agents share (#40, #70, #71): `off/1`, all a site sees while
+  the plugin is off, and `agents/1`, the coding agents this installation has.
+
+  ## Test ids
+
+  `agents-off`, `agents-off-open`, `coding-agents`, `coding-agent` (with `data-agent`),
+  `coding-agent-push` on the line that says a runner cannot start one.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Coding, Plugins}
+  alias MishkaAutomationWeb.{Components, Routes}
+
+  @doc "The plugin Coding agents is off for this site, with the way to its page."
+  def off(assigns) do
+    ~H"""
+    <Components.banner tone={:mute} icon="pause" testid="agents-off">
+      {gettext("Coding agents are off for this site. No machine is paired and no agent takes a task.")}
+      <:actions>
+        <Components.action_button
+          variant={:secondary}
+          navigate={Routes.plugin_path(Coding.plugin())}
+          data-testid="agents-off-open"
+        >
+          {gettext("Open the plugin")}
+        </Components.action_button>
+      </:actions>
+    </Components.banner>
+    """
+  end
+
+  @doc "Every coding agent of this installation, with what it is good at and whether a runner starts it."
+  def agents(assigns) do
+    assigns = assign(assigns, :agents, Enum.map(Plugins.all(:coding_agents), & &1.info()))
+
+    ~H"""
+    <Components.card
+      icon="spark"
+      title={gettext("The agents")}
+      sub={gettext("What can take a task of this site.")}
+      testid="coding-agents"
+    >
+      <div class="grid grid-cols-3 gap-3 max-[980px]:grid-cols-1">
+        <div
+          :for={agent <- @agents}
+          class="rounded-[14px] border border-[#ecebe6] bg-[#faf9f6] p-3.5"
+          data-testid="coding-agent"
+          data-agent={agent.key}
+        >
+          <div class="flex items-center gap-2.5">
+            <Components.glyph name={agent.icon} size={16} class="text-[#4f4bcc]" />
+            <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{agent.label}</h3>
+          </div>
+          <p class="mt-1.5 mb-0 text-[12px] font-medium leading-[1.5] text-[#6f6d68]">
+            {agent.summary}
+          </p>
+          <p
+            :if={:push not in agent.ways}
+            class="mt-1.5 mb-0 text-[11.5px] font-bold text-[#6f6d68]"
+            data-testid="coding-agent-push"
+          >
+            {gettext("You start it yourself. The runner has no adapter for it yet.")}
+          </p>
+        </div>
+      </div>
+    </Components.card>
+    """
+  end
+end

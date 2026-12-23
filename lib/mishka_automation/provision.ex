@@ -104,6 +104,10 @@ defmodule MishkaAutomation.Provision do
      "The chat platforms of a site, their rooms and their log, on the dashboard."},
     {"admin:dashboard:automation:channels:write",
      "Connecting, changing and pausing a site's account on a chat platform, on the dashboard."},
+    {"admin:dashboard:automation:agents",
+     "The coding agents of a site, their machines and their tasks, on the dashboard."},
+    {"admin:dashboard:automation:agents:write",
+     "Pairing and changing machines, and giving coding agents their tasks, on the dashboard."},
     {"admin:api:automation:*", "All of Automation over the admin API."},
     {"admin:api:automation:workflow", "Workflows and their versions over the admin API."},
     {"admin:api:automation:project", "Projects and their members over the admin API."},
@@ -139,7 +143,11 @@ defmodule MishkaAutomation.Provision do
     {"admin:api:automation:channels",
      "The chat platforms of a site, their rooms and their log, over the admin API."},
     {"admin:api:automation:channels:write",
-     "Connecting, changing and pausing a site's account on a chat platform, over the admin API."}
+     "Connecting, changing and pausing a site's account on a chat platform, over the admin API."},
+    {"admin:api:automation:agents",
+     "The coding agents of a site, their machines and their tasks, over the admin API."},
+    {"admin:api:automation:agents:write",
+     "Pairing and changing machines, and giving coding agents their tasks, over the admin API."}
   ]
 
   @required ["admin:dashboard:runtime:site"]

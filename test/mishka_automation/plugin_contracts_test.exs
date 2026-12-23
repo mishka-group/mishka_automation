@@ -14,7 +14,9 @@ for kind <- [
       :card_classes,
       :connection_kinds,
       :trigger_types,
-      :templates
+      :templates,
+      :coding_agents,
+      :coding_boxes
     ],
     module <- MishkaAutomation.Plugins.core(kind) do
   defmodule Module.concat([MishkaAutomation.PluginContractsTest, module]) do

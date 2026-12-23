@@ -5,9 +5,10 @@
 defmodule MishkaAutomation.Settings.Installed do
   @moduledoc """
   The plugins Automation is built from, as the Settings page's Plugins part (#31) and a plugin's
-  page (#74) list them: Automation's own three, the engine (`mishka_automation`) and its Autonomy
+  page (#74) list them: Automation's own four, the engine (`mishka_automation`) and its Autonomy
   levels (`MishkaAutomation.Workflow.Trust.plugin/0`, whose settings the engine reads), always on,
-  and Budget (`budget/0`), which a site may switch off; then every package that registers a hook on one of Automation's mishka_installer events
+  and Budget (`budget/0`) and Coding agents (`MishkaAutomation.Coding`), which a site may switch
+  off; then every package that registers a hook on one of Automation's mishka_installer events
   (`automation:…`), read from the installer's own registry (`MishkaInstaller.Event.Event.get/0`),
   grouped by the package (`extension`) that holds each hook. Nothing is copied or cached: a
   package installed or removed shows at once, and a plugin that is not installed is not listed.
@@ -51,7 +52,7 @@ defmodule MishkaAutomation.Settings.Installed do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Events, Plugins, StepFamily}
+  alias MishkaAutomation.{Coding, Events, Plugins, StepFamily}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Actions.ReleaseBudgetHeld
   alias MishkaAutomation.Settings.{PluginSettings, Store}
@@ -60,6 +61,7 @@ defmodule MishkaAutomation.Settings.Installed do
   @off "automation.plugins.off"
   @core "mishka_automation"
   @budget "mishka_automation_budget"
+  @coding Coding.plugin()
   @runs_on [
     "automation:step:before_run",
     "automation:step:after_run",
@@ -87,12 +89,13 @@ defmodule MishkaAutomation.Settings.Installed do
   def budget_on?(site_id), do: Map.get(Store.map(@off, site_id), @budget) != true
 
   @doc """
-  Every plugin: Automation's own three, then the installed ones (by package name). One read of the
+  Every plugin: Automation's own four, then the installed ones (by package name). One read of the
   installer's registry; a plugin that adds step types counts the workflows that use them (one
   count each).
   """
   @spec list(String.t() | nil) :: [plugin()]
-  def list(site_id), do: [engine(), levels(), budgets(site_id) | installed(site_id, nil)]
+  def list(site_id),
+    do: [engine(), levels(), budgets(site_id), coding() | installed(site_id, nil)]
 
   @doc """
   The plugin `id` (its package name), or nil: one of Automation's own or an installed package. It
@@ -104,6 +107,7 @@ defmodule MishkaAutomation.Settings.Installed do
       {@core, _levels} -> engine()
       {levels, levels} -> levels()
       {@budget, _levels} -> budgets(site_id)
+      {@coding, _levels} -> coding()
       _installed -> List.first(installed(site_id, id))
     end
   end
@@ -362,6 +366,30 @@ defmodule MishkaAutomation.Settings.Installed do
         )
     }
 
+  defp coding do
+    @coding
+    |> own(gettext("Coding agents"),
+      adds: gettext("Claude Code, Codex and OpenCode take work from this site"),
+      icon: "git",
+      tone: :n,
+      page: :agents,
+      gives: [
+        {gettext("Coding agents"), labels(:coding_agents)},
+        {gettext("Sandboxes"), labels(:coding_boxes)},
+        {gettext("Admin pages"), gettext("Coding agents, One task, One machine")}
+      ],
+      settings: PluginSettings.fields(@coding)
+    )
+    |> Map.merge(%{
+      core?: false,
+      off_text: gettext("Off: no coding agent takes work from here."),
+      off_ask:
+        gettext(
+          "No machine is paired and no agent claims a task while it is off. What is there stays."
+        )
+    })
+  end
+
   defp own(id, title, opts) do
     %{
       id: id,
@@ -372,7 +400,7 @@ defmodule MishkaAutomation.Settings.Installed do
       tone: Keyword.fetch!(opts, :tone),
       used: :all,
       core?: true,
-      page: :workflows,
+      page: Keyword.get(opts, :page, :workflows),
       gives: Keyword.fetch!(opts, :gives),
       settings: Keyword.fetch!(opts, :settings),
       installer_off?: false,

@@ -1038,6 +1038,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   end
 
   defp page(:channels), do: {gettext("Where it shows"), Routes.settings_path("channels")}
+  defp page(:agents), do: {gettext("Where it shows"), Routes.agents_path()}
   defp page(_workflows), do: {gettext("Where it shows"), Routes.workflows_path()}
 
   defp state_text(%{missing?: true}, _on?), do: gettext("Not installed")
@@ -1271,6 +1272,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:checks), do: gettext("adds checks of an answer")
   defp kind_text_of(:eval_reports), do: gettext("adds numbers to an eval run")
   defp kind_text_of(:platforms), do: gettext("adds chat platforms")
+  defp kind_text_of(:coding_agents), do: gettext("adds coding agents")
+  defp kind_text_of(:coding_boxes), do: gettext("adds boxes a coding agent runs in")
+  defp kind_text_of(:coding_hosts), do: gettext("adds places code is kept")
   defp kind_text_of(:eval_gates), do: gettext("adds what an eval run may stop")
   defp kind_text_of(_kind), do: gettext("adds parts of a kind")
 

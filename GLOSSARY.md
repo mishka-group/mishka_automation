@@ -324,6 +324,29 @@ says so; nobody else acts on it.
 A person in a chat whose account is linked to nobody of the site. A guest may ask, never order.
 _Avoid_: anonymous, visitor (that is who reads the site)
 
+**Coding agent**:
+A program that writes code, such as Claude Code, Codex or OpenCode, a plugin
+(`MishkaAutomation.Coding.Agent`). It works on a machine, never in the CMS.
+_Avoid_: AI agent (that is an agent step of a workflow), bot, own agent (that is anybody's, on the hub)
+
+**Machine**:
+A computer paired with a site, where coding agents work.
+_Avoid_: runner (that is the program on it), node (that is of the CMS)
+
+**Runner**:
+The small program on a machine that starts a coding agent in a box and calls the site.
+
+**Box** (sandbox):
+What a runner puts one piece of work in: a container, gVisor or a microVM
+(`MishkaAutomation.Coding.Box`).
+
+**Task** (of a coding agent):
+One piece of coding work in one repository, on a branch of its own.
+_Avoid_: job (that is a queue's), run (that is a workflow's), decision
+
+**Claim** (a task):
+To take a ready task, so nobody else does.
+
 **Channel** (a channel of your own, Custom):
 A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a connection of the
 site, a path under its address and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}`. A

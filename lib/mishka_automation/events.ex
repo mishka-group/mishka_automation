@@ -33,6 +33,9 @@ defmodule MishkaAutomation.Events do
   | `model_jobs/0` | `"automation:model_jobs"` (the jobs a step names instead of a model) |
   | `ai_conformance/0` | `"automation:ai:conformance"` (the checks of the AI conformance test) |
   | `channel_platforms/0` | `"automation:channel:platforms"` (the chat platforms) |
+  | `coding_agents/0` | `"automation:coding:agents"` (the coding agents) |
+  | `coding_boxes/0` | `"automation:coding:boxes"` (the boxes a runner puts an agent in) |
+  | `coding_hosts/0` | `"automation:coding:hosts"` (where repositories and their issues are) |
 
   ## Other events
 
@@ -566,6 +569,18 @@ defmodule MishkaAutomation.Events do
   @doc ~s(What a chat platform told a site, for whoever takes it: `"automation:channel:heard"`.)
   @spec channel_heard() :: String.t()
   def channel_heard, do: "automation:channel:heard"
+
+  @doc ~s(The event of the `:coding_agents` kind: `"automation:coding:agents"`.)
+  @spec coding_agents() :: String.t()
+  def coding_agents, do: "automation:coding:agents"
+
+  @doc ~s(The event of the `:coding_boxes` kind: `"automation:coding:boxes"`.)
+  @spec coding_boxes() :: String.t()
+  def coding_boxes, do: "automation:coding:boxes"
+
+  @doc ~s(The event of the `:coding_hosts` kind: `"automation:coding:hosts"`.)
+  @spec coding_hosts() :: String.t()
+  def coding_hosts, do: "automation:coding:hosts"
 
   @doc ~s(The event of the `:eval_gates` kind: `"automation:eval:gates"`.)
   @spec eval_gates() :: String.t()

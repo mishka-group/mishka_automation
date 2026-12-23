@@ -132,6 +132,9 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              %{key: "automation.team", nav: false, mark: "automation.bots"},
              %{key: "automation.channel", nav: false, mark: "automation.bots"},
              %{key: "automation.channel.connect", nav: false, mark: "automation.bots"},
+             %{key: "automation.agents", parent: "automation"},
+             %{key: "automation.agents.job", nav: false, mark: "automation.agents"},
+             %{key: "automation.agents.machine", nav: false, mark: "automation.agents"},
              %{key: "automation.library", parent: "automation"},
              %{
                key: "automation.hub",
