@@ -144,7 +144,8 @@ defmodule MishkaAutomation.Knowledge.Eval.Subject do
   def remedy(suite) do
     with %{} = space <- Spaces.live(suite.site_id),
          {:unusable, _why} <- Embedding.usable(space) do
-      %{label: gettext("Open the model for embeddings"), path: Routes.settings_path("knowledge")}
+      path = Routes.settings_path("knowledge", "settings-knowledge-embeddings")
+      %{label: gettext("Open the model for embeddings"), path: path}
     else
       _answers -> nil
     end

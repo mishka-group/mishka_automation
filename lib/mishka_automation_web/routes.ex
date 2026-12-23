@@ -264,6 +264,10 @@ defmodule MishkaAutomationWeb.Routes do
   def settings_path(section),
     do: "/admin/dashboard/automation/settings?" <> URI.encode_query(%{"section" => section})
 
+  @doc "The address of the card `id` of one section of the settings: the page opens scrolled to it."
+  @spec settings_path(String.t(), String.t()) :: String.t()
+  def settings_path(section, id), do: settings_path(section) <> "#" <> id
+
   @doc """
   The address of one connection's page, by its slug (`/settings/connections/warehouse-api`).
 

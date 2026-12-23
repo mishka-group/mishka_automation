@@ -121,11 +121,14 @@ defmodule MishkaAutomation.Evals.Sentences do
     {_low, high} = Numbers.range(passing, of)
 
     cond do
-      passing * 100 >= bar * of -> gettext("It is at its bar of {$bar}%.", bar: bar)
+      passing * 100 >= bar * of -> reached(div(passing * 100, of), bar)
       high * 100 < bar -> gettext("It is under its bar of {$bar}%.", bar: bar)
       true -> under(of, bar)
     end
   end
+
+  defp reached(share, bar),
+    do: gettext("{$share}% passed here, and the bar is {$bar}%.", share: share, bar: bar)
 
   defp under(1, bar),
     do: gettext("It is under its bar of {$bar}%, but 1 example cannot prove it.", bar: bar)

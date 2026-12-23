@@ -61,13 +61,21 @@ defmodule MishkaAutomationWeb.Settings.Frame do
   attr(:wide, :boolean, default: false)
   attr(:class, :any, default: nil)
   attr(:testid, :string, default: nil)
+
+  attr(:id, :string,
+    default: nil,
+    doc: "what an address may end with to open the page at this part"
+  )
+
   slot(:tools)
   slot(:inner_block)
 
   def part(assigns) do
     ~H"""
     <section
+      id={@id}
       class={[
+        @id && "scroll-mt-24",
         "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
         (@flush && "overflow-hidden") || "p-5",
         @class

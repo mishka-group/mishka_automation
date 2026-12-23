@@ -458,6 +458,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
             "Each piece of a note is embedded once, so a search finds it by meaning. Search goes on by words while the model works, and while it changes."
           )
         }
+        id="settings-knowledge-embeddings"
         testid="settings-knowledge-embeddings"
       >
         <:tools>
