@@ -35,6 +35,8 @@ defmodule MishkaAutomation.Hub.DryRun do
   (`MishkaAutomation.Hub.Call`): it refuses only what the action certainly refuses, so a policy
   that cannot be known yet passes.
 
+  `writes/4` says every value such a call writes, for the card that asks.
+
   `refused/3` answers the errors of an action that certainly refuses its input, each with its
   `field`, for a form that says one under each field (`MishkaAutomation.Hub.Page.ToolArgs`).
 
@@ -46,11 +48,19 @@ defmodule MishkaAutomation.Hub.DryRun do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.Hub.{Error, Tool}
+  alias MishkaAutomation.Hub.{Error, Limits, Tool}
+  alias MishkaAutomation.Tools.Handed
 
   @hidden "•••"
+  @hidden_value "[hidden]"
+  @names [:name, :title, :label, :subject, :slug, :key, :path]
 
   @type answer :: {:ok, map()} | {:invalid, String.t()} | {:refused, :forbidden}
+  @typep built :: {map(), Ash.Changeset.t() | Ash.Query.t() | Ash.ActionInput.t(), struct() | nil}
+  @type writes :: %{
+          values: [{String.t(), term()}],
+          record: %{resource: module(), name: String.t() | nil} | nil
+        }
 
   @doc """
   What `tool` would do with `args`, see the moduledoc. `opts` are the real call's: `:actor`,
@@ -76,15 +86,177 @@ defmodule MishkaAutomation.Hub.DryRun do
   end
 
   @doc """
-  Whether the action of `tool` would take `args`: `:ok`, or `preview/3`'s refusal when it
-  certainly would not. An update or a removal costs the read of its record, a policy with a filter
-  its own query. A tool of an outside server has no action to put it to.
+  Whether the action of `tool` would take `args`: `{:ok, built}`, what the action built of them
+  (`writes/4` reads it), or `preview/3`'s refusal when it certainly would not. An update or a removal
+  costs the read of its record, a policy with a filter its own query.
+  A tool of an outside server has no action to put it to.
   """
   @spec check(Tool.t(), map(), keyword()) ::
-          :ok | {:invalid, String.t()} | {:refused, :forbidden}
+          {:ok, built()} | {:invalid, String.t()} | {:refused, :forbidden}
   def check(%Tool{} = tool, args, opts) do
-    with {:ok, _action, subject, _record} <- built(tool, args, opts),
-         do: may(subject, opts, true)
+    with {:ok, action, subject, record} <- built(tool, args, opts),
+         :ok <- may(subject, opts, true),
+         do: {:ok, {action, subject, record}}
+  end
+
+  @doc """
+  Every value the call of `tool` with `args` writes, as the pairs a decision card says them by
+  (`MishkaAutomation.Tools.Handed`), and the record it changes. `built` is `check/3`'s, or nil for a
+  tool of an outside server, whose arguments are said as they are:
+
+    * the record's name first, for a change or a removal;
+    * each input the call sends, as the action saves it, and what the action sets by itself. Beside
+      a value the record already holds stands the one it has now ("Title", "Title, as it is now");
+    * an input that names another record by its id (a run's `workflow_id`) with that record's name;
+    * the call's own options, its `id` too.
+
+  A sensitive input reads "[hidden]", at any depth, and so does what the record holds of it. One read
+  for each other record the call names, as the caller: `opts` are its `:actor` and the call's site.
+  """
+  @spec writes(Tool.t(), map(), built() | nil, keyword()) :: writes()
+  def writes(_tool, args, nil, _opts), do: %{values: Handed.ordered(args), record: nil}
+
+  def writes(tool, args, {action, subject, record}, opts) do
+    {input, options} = tool |> Tool.args(args) |> Map.pop("input")
+    input = input || %{}
+    name = record && named(record)
+
+    values =
+      for {key, value} <-
+            input |> Map.merge(set(action, subject, record, input)) |> Handed.ordered(),
+          pair <- beside(key, value, {tool.resource, action, subject, record}, opts),
+          do: pair
+
+    record_named = if name, do: [{gettext("Record"), name}], else: []
+
+    %{
+      values: record_named ++ values ++ Handed.ordered(options),
+      record: record && %{resource: tool.resource, name: name}
+    }
+  end
+
+  # What the action's own changes set beside the inputs sent: public fields only, not the site's own
+  # field, not a default, and for a change only what differs.
+  defp set(%{type: type}, changeset, record, input) when type in [:create, :update, :destroy] do
+    site = Info.multitenancy_attribute(changeset.resource)
+
+    for {name, value} <- changeset.attributes,
+        attribute = Info.attribute(changeset.resource, name),
+        attribute.public? and name != site and name not in changeset.defaults,
+        key = to_string(name),
+        not is_map_key(input, key) and (is_nil(record) or Map.get(record, name) != value),
+        into: %{},
+        do: {key, value}
+  end
+
+  defp set(_action, _subject, _record, _input), do: %{}
+
+  # A value and, when the record holds another one, the one it holds now.
+  defp beside(key, given, {resource, action, subject, record}, opts) do
+    attribute = Enum.find(Info.attributes(resource), &(to_string(&1.name) == key))
+    value = given |> saved(attribute, action, subject) |> shown_value(key, resource, action)
+
+    case held(record, attribute, key, resource, action) do
+      {:ok, now} when now != value ->
+        [
+          {key, with_name(value, attribute, resource, opts)},
+          {plain("default", gettext_noop("{$name}, as it is now"), name: key),
+           with_name(now, attribute, resource, opts)}
+        ]
+
+      _new_or_same ->
+        [{key, with_name(value, attribute, resource, opts)}]
+    end
+  end
+
+  defp saved(_given, %{name: name} = attribute, %{accept: accept}, %Ash.Changeset{} = changeset)
+       when is_list(accept) do
+    value = Ash.Changeset.get_attribute(changeset, name)
+    value(%{attribute | sensitive?: false}, value)
+  end
+
+  defp saved(given, _attribute, _action, _subject), do: given
+
+  defp held(%{} = record, %{public?: true, name: name} = attribute, key, resource, action) do
+    case Map.get(record, name) do
+      %Ash.ForbiddenField{} ->
+        :unknown
+
+      %Ash.NotLoaded{} ->
+        :unknown
+
+      now ->
+        {:ok,
+         %{attribute | sensitive?: false} |> value(now) |> shown_value(key, resource, action)}
+    end
+  end
+
+  defp held(_no_record, _attribute, _key, _resource, _action), do: :unknown
+
+  defp shown_value(value, key, resource, action) do
+    {secret, nested} = Limits.secrets(resource)
+
+    case key in secret or key in Limits.sensitive(resource, action) do
+      true -> @hidden_value
+      false -> value |> said() |> masked(nested[key])
+    end
+  end
+
+  defp masked(value, nil), do: value
+  defp masked(values, resource) when is_list(values), do: Enum.map(values, &masked(&1, resource))
+
+  defp masked(%{} = value, resource) do
+    {secret, nested} = Limits.secrets(resource)
+
+    Map.new(value, fn {key, held} ->
+      {key, if(key in secret, do: @hidden_value, else: masked(held, nested[key]))}
+    end)
+  end
+
+  defp masked(value, _resource), do: value
+
+  # A value in the few kinds a card says: texts, numbers, yes and no, lists and maps.
+  defp said(value) when is_boolean(value) or is_nil(value) or is_number(value), do: value
+  defp said(value) when is_binary(value), do: value
+  defp said(value) when is_atom(value), do: Atom.to_string(value)
+  defp said(values) when is_list(values), do: Enum.map(values, &said/1)
+
+  defp said(value) when is_struct(value) do
+    case String.Chars.impl_for(value) do
+      nil -> value |> Map.from_struct() |> said()
+      _module -> to_string(value)
+    end
+  end
+
+  defp said(%{} = value), do: Map.new(value, fn {key, held} -> {to_string(key), said(held)} end)
+  defp said(value), do: inspect(value)
+
+  # The id of another record the input names (`workflow_id`), with that record's name.
+  defp with_name(id, %{name: name}, resource, opts) when is_binary(id) do
+    with %{type: :belongs_to, destination: destination} <-
+           Enum.find(Info.relationships(resource), &(&1.source_attribute == name)),
+         %{} <- Info.primary_action(destination, :read),
+         {:ok, %{} = other} <- Ash.get(destination, id, opts),
+         called when is_binary(called) <- named(other) do
+      "#{called} (#{id})"
+    else
+      _no_name -> id
+    end
+  end
+
+  defp with_name(value, _attribute, _resource, _opts), do: value
+
+  # What a person calls `record`: the first of its own words it has.
+  defp named(%resource{} = record) do
+    Enum.find_value(@names, fn name ->
+      with %{public?: true, sensitive?: false} <- Info.attribute(resource, name),
+           value when is_binary(value) or is_struct(value, Ash.CiString) <- Map.get(record, name),
+           text when text != "" <- value |> to_string() |> String.trim() do
+        String.slice(text, 0, 120)
+      else
+        _none -> nil
+      end
+    end)
   end
 
   @doc """

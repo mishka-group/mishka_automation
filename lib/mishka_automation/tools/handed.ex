@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Tools.Handed do
   @moduledoc """
   What a step hands on, as a decision card says it (#308, #310): the card of a "Use a CMS tool"
-  step (`MishkaAutomation.StepType.ToolCall`), of a message and of a call to a web address, and the
-  one of an agent's tools all read it here. The values are a map, or a list of `{name, value}` in the
+  step (`MishkaAutomation.StepType.ToolCall`), of a message, an email, a notification and a call to
+  a web address, the one of an agent's tools and the one of a call of the MCP hub all read it here. The values are a map, or a list of `{name, value}` in the
   order they are said.
 
     * `lines/3`: the values in words, one line each: "Title: Autumn news". A person says yes or no
@@ -73,14 +73,14 @@ defmodule MishkaAutomation.Tools.Handed do
   @doc """
   The card's `look` with the whole of `arguments` as a list of names and values: its button says
   `place`. A text keeps its line breaks, a value of several parts has a line for each, and what is
-  longer than a card keeps is cut, and says so.
+  longer than a card keeps (`most` letters in all) is cut, and says so.
   """
-  @spec listed(term(), String.t()) :: map()
-  def listed(arguments, place) do
+  @spec listed(term(), String.t(), pos_integer()) :: map()
+  def listed(arguments, place, most \\ @most_look) do
     {rows, left} =
       arguments
       |> arguments()
-      |> Enum.map_reduce(@most_look, fn {name, value}, left ->
+      |> Enum.map_reduce(most, fn {name, value}, left ->
         text = whole(value)
 
         {%{"name" => said_name(name), "value" => String.slice(text, 0, max(left, 0))},
@@ -184,11 +184,15 @@ defmodule MishkaAutomation.Tools.Handed do
         other -> [{"input", other}]
       end
 
-    Enum.sort_by(own, &order/1) ++ Enum.sort_by(options, &order/1)
+    ordered(own) ++ ordered(options)
   end
 
-  defp arguments(nil), do: []
+  defp arguments(none) when none in [nil, []], do: []
   defp arguments(other), do: [{"input", Lines.received(other)}]
+
+  @doc "`values` (a map, or its pairs) in the order a card says them: those a person knows a record by first."
+  @spec ordered(Enumerable.t({String.t(), term()})) :: [{String.t(), term()}]
+  def ordered(values), do: Enum.sort_by(values, &order/1)
 
   defp order({name, _value}),
     do: {Enum.find_index(@first, &(&1 == name)) || length(@first), name}

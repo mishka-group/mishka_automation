@@ -1418,6 +1418,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp drawer_sub(_none, _me), do: ""
 
+  defp look_note(%{purpose: :hub}),
+    do: gettext("A yes runs the tool with exactly these values, once.")
+
+  defp look_note(_card),
+    do:
+      gettext(
+        "This is exactly what the run will use. Nothing changes between this view and the action."
+      )
+
   defp drawer_workflow({:card, %{decision: %{"workflow_id" => id}}}) when is_binary(id), do: id
   defp drawer_workflow(_drawer), do: nil
 
@@ -1469,9 +1478,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         >{@look["code"]}</div>
       </div>
       <Components.drawer_note>
-        {gettext(
-          "This is exactly what the run will use. Nothing changes between this view and the action."
-        )}
+        {look_note(@card)}
       </Components.drawer_note>
     </div>
     """

@@ -95,7 +95,10 @@ defmodule MishkaAutomation.Hub.Call do
        that person's site and hold at least their permissions, so a master's card is a master's
        alone (the Wait's `hub_lock`, `MishkaAutomation.Decisions.Audience.hub_lock/1`). The card
        names the agent (`agent`, its key's or sign-in's name, with the app it said it is) and the
-       record the call names (`about`, with its title and its editor's address), and opens with a
+       record the call names (`about`, with its title and its editor's address), says every value
+       the call writes, beside what the record holds now (`MishkaAutomation.Hub.DryRun.writes/4`,
+       `MishkaAutomation.Tools.Handed`: the first in words, the whole behind "What it hands the tool", a
+       secret in neither), and opens with a
        plain sentence (`MishkaAutomation.Hub.Asked`), so an editor open on that record shows it to
        be answered there (`MishkaAutomation.Wait :document_cards`). `status/2` (the
        `decision_status` tool) reads it; approved, the call runs then, once, after the catalogue,
@@ -234,6 +237,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Helpers.Chain
   alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Run.Export
+  alias MishkaAutomation.Tools.Handed
   require Ash.Query
   require Logger
 
@@ -410,7 +414,7 @@ defmodule MishkaAutomation.Hub.Call do
     started = System.monotonic_time()
 
     with {:ok, args} <- arranged(caller, tool, args),
-         {:ok, true} <- prechecked(caller, tool, args, caller.site_id) do
+         {:ok, {:ask, _built}} <- prechecked(caller, tool, args, caller.site_id) do
       :ok
     else
       refused -> refused(caller, tool.name, args, {started, %{}}, refused)
@@ -465,7 +469,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
       case {ask?, asked?} do
-        {true, false} -> ask(caller, tool, args, verdict, opts)
+        {{:ask, built}, false} -> ask(caller, tool, args, {verdict, site_id, built}, opts)
         _alone_or_asked -> ran(caller, tool, args, site_id, started, opts)
       end
     else
@@ -722,17 +726,18 @@ defmodule MishkaAutomation.Hub.Call do
   # A call that asks first is put to the action's own prechecks (`"agent:prechecks"`) before its
   # card opens: a call the action certainly refuses is refused now, with the action's sentence,
   # and nobody is asked about it. A call that runs alone is left to the action itself. An outside
-  # MCP's tool has no action to ask.
+  # MCP's tool has no action to ask. A call that may ask answers `{:ask, built}`, what its action
+  # built of it (`MishkaAutomation.Hub.DryRun.check/3`), which its card says in words.
   defp prechecked(_caller, %Tool{server_id: server_id}, _args, _site_id)
        when is_binary(server_id),
-       do: {:ok, true}
+       do: {:ok, {:ask, nil}}
 
   # `site_id` is the site the call acts on: the address's, or the one a master's `site` names.
   defp prechecked(caller, tool, args, site_id) do
     with :ok <- on_own_site(tool, args, site_id),
          :ok <- own_prechecks(caller, tool, args, site_id),
-         :ok <- taken(caller, tool, args, site_id),
-         do: {:ok, true}
+         {:ok, built} <- taken(caller, tool, args, site_id),
+         do: {:ok, {:ask, built}}
   end
 
   defp own_prechecks(caller, tool, args, site_id) do
@@ -761,9 +766,14 @@ defmodule MishkaAutomation.Hub.Call do
     ]
 
     case DryRun.check(tool, args, opts) do
-      :ok -> :ok
-      {:invalid, said} -> {:refused, {:invalid, :value, Error.invalid("invalid_input", said, [])}}
-      {:refused, reason} -> {:refused, reason}
+      {:ok, built} ->
+        {:ok, built}
+
+      {:invalid, said} ->
+        {:refused, {:invalid, :value, Error.invalid("invalid_input", said, [])}}
+
+      {:refused, reason} ->
+        {:refused, reason}
     end
   end
 
@@ -784,12 +794,12 @@ defmodule MishkaAutomation.Hub.Call do
         []
       )
 
-  defp ask(caller, tool, args, verdict, opts) do
+  defp ask(caller, tool, args, {verdict, _site_id, _built} = asks, opts) do
     if verdict.cap == :ask, do: capped(caller, tool.name, verdict)
 
     case waiting(caller, tool.name, args) do
       %HubCall{} = call -> asked_again(caller, tool, args, call)
-      nil -> asked_anew(caller, tool, args, verdict, opts)
+      nil -> asked_anew(caller, tool, args, asks, opts)
     end
   end
 
@@ -831,10 +841,11 @@ defmodule MishkaAutomation.Hub.Call do
     {:asked, %{call: call.id, card: call.card_id, status: "waiting"}}
   end
 
-  defp asked_anew(caller, tool, args, verdict, opts) do
+  defp asked_anew(caller, tool, args, {verdict, site_id, built}, opts) do
     asking = asking(caller, tool, verdict)
+    writes = DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id)
 
-    with {:ok, card} <- card(caller, tool, args, asking, opts[:tried_on]),
+    with {:ok, card} <- card(caller, tool, args, writes, {asking, opts[:tried_on]}),
          {:ok, call} <-
            log(caller, tool.name, :asked, %{
              args: args,
@@ -909,15 +920,19 @@ defmodule MishkaAutomation.Hub.Call do
   defp why_line("check"), do: gettext_noop("A check of the hub asks first for this call.")
   defp why_line(_rule), do: gettext_noop("The extension of this tool asks first for it.")
 
-  defp card(caller, tool, args, asking, tried_on) do
+  # The most letters of a call's values its card keeps for its drawer, `MishkaAutomation.Tools.Handed`.
+  @most_shown 200_000
+
+  defp card(caller, tool, args, writes, {asking, tried_on}) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
     people = asked(caller.user)
+    place = gettext("What it hands the tool")
 
     asked = %{
       "tool" => tool.name,
-      "about" => Asked.about(args, caller.site_id),
+      "about" => Asked.about(args, caller.site_id, writes.record),
       "what" => Asked.what(args),
       "agent" => caller.client_name,
       "app" => caller.client_app,
@@ -933,8 +948,8 @@ defmodule MishkaAutomation.Hub.Call do
           ),
         "title" => tool.name |> Asked.named(asked) |> String.slice(0, 160),
         "subject" => tool.summary || tool.name,
-        "body" =>
-          args |> kept() |> Enum.map_join("\n", fn {key, value} -> "#{key}: #{value}" end),
+        "body" => writes.values |> Handed.lines(place) |> Enum.join("\n"),
+        "look" => Handed.listed(writes.values, place, @most_shown),
         "chips" => [gettext("MCP hub"), caller.group],
         "next" => [],
         "back_to" => [],

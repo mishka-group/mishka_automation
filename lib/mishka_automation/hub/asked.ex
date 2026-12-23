@@ -43,20 +43,30 @@ defmodule MishkaAutomation.Hub.Asked do
 
   @doc """
   The record a call's arguments name (under `"input"` or at the top level), as the moduledoc
-  says; nil when they name none.
+  says; nil when they name none. `record` is what the door already read of it
+  (`MishkaAutomation.Hub.DryRun.writes/4`): its name is the title, with no read.
   """
-  @spec about(map(), String.t()) :: map() | nil
-  def about(args, site_id) when is_map(args) do
+  @spec about(map(), String.t(), map() | nil) :: map() | nil
+  def about(args, site_id, record \\ nil)
+
+  def about(args, site_id, record) when is_map(args) do
     args
     |> own()
     |> named_record()
+    |> Kernel.||(named_record(args))
     |> case do
-      nil -> nil
-      {id, section, status} -> described(id, section, status, site_id)
+      nil ->
+        nil
+
+      {id, section, status} ->
+        described({id, section || section_of(record), status}, site_id, record)
     end
   end
 
-  def about(_args, _site_id), do: nil
+  def about(_args, _site_id, _record), do: nil
+
+  defp section_of(%{resource: MishkaAutomation.Workflow}), do: @workflow
+  defp section_of(_record), do: nil
 
   @doc "The name a call gives its change: its `label`, else its `name` argument; nil for none."
   @spec what(map()) :: String.t() | nil
@@ -226,14 +236,14 @@ defmodule MishkaAutomation.Hub.Asked do
   defp named_record(%{"id" => "" <> id}), do: {id, nil, nil}
   defp named_record(_args), do: nil
 
-  defp described(id, section, status, site_id) do
+  defp described({id, section, status}, site_id, record) do
     status = if is_integer(status), do: status, else: nil
 
     %{
       "id" => id,
       "section" => section,
       "status" => status,
-      "title" => title(section, id, site_id),
+      "title" => (record && record.name) || title(section, id, site_id),
       "link" => link(section, id, status)
     }
   end
