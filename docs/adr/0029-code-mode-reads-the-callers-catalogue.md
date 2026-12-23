@@ -73,3 +73,13 @@ coroutines). Amber was read as an example only.
 - No offset on `lua_docs` lists: a namespace narrows a long list, and `search` finds across.
 - `Catalog.find/4` splits every tool's name and summary again on each search: about 130 ms at
   2,000 tools, 20 ms at today's 286. Catalogue work, left to its lane (FRICTION row).
+
+## Amendment, 2026-12-23: a script a limit stopped hands on what it read
+
+The time limit of a script (ADR 0013) holds for its calls too, so a loop of about ten reads was
+stopped with an error and the names of its calls, and an agent read everything again. The limit
+stays. The answer of a script a limit stopped (time, instructions, memory) now also holds what its
+calls answered up to there, in order (`partial`, with `cut: true`), as much as one answer holds
+(`Hub.AnswerSize`). Nothing in it is new to the caller: each came through the door
+(`Hub.Call.run/3`) as the caller, with its sensitive fields out. A script that ended by its own
+error answers as before.

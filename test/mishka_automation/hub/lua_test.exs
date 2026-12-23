@@ -222,8 +222,16 @@ defmodule MishkaAutomation.Hub.LuaTest do
     assert %{"errors" => [%{"code" => "time"}]} = looped
     assert ran(looped) == ["hub_test:project:read"]
 
-    assert %{"errors" => [%{"code" => "memory"}]} =
-             lua_eval(writer(ctx), ~S"return string.rep('x', 64 * 1024 * 1024)")
+    # What the call answered before the stop is handed on, said to be cut.
+    assert %{"cut" => true, "partial" => [%{"tool" => "hub_test:project:read", "result" => _}]} =
+             looped
+
+    assert %{"errors" => [%{"message" => message}]} = looped
+    assert message =~ "The script did not finish"
+
+    huge = lua_eval(writer(ctx), ~S"return string.rep('x', 64 * 1024 * 1024)")
+    assert %{"errors" => [%{"code" => "memory"}]} = huge
+    refute Map.has_key?(huge, "partial")
 
     assert [%{tool: "lua_eval", outcome: :failed, answer: %{"reason" => "time"}} | _] =
              ctx |> rows() |> Enum.filter(&(&1.tool == "lua_eval"))

@@ -278,16 +278,37 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
         )
     }
 
-  # A script that failed: the class by what stopped it, and the calls it made before.
-  defp ran({:failed, %{reason: reason, message: message, calls: calls}}) do
+  # A script that failed: the class by what stopped it, the calls it made before, and for one a
+  # limit stopped what they answered, said to be cut.
+  defp ran({:failed, %{reason: reason, message: message, calls: calls, partial: partial}}) do
+    message = message <> cut(partial)
     %Refused{table: table} = refused = refusal(stopped(reason), to_string(reason), message)
-    %{refused | table: Map.put(table, "calls", calls)}
+    %{refused | table: table |> Map.put("calls", calls) |> partly(partial)}
   end
 
   defp ran({:refused, :off}),
     do: refusal("forbidden", "off", gettext("Lua scripts are turned off on this site."))
 
   defp ran({:refused, reason}), do: Refused.of({:refused, reason})
+
+  defp partly(table, %{of: 0}), do: table
+
+  defp partly(table, %{answers: answers}),
+    do: Map.merge(table, %{"cut" => true, "partial" => answers})
+
+  defp cut(%{of: 0}), do: ""
+
+  defp cut(%{answers: answers, of: all}),
+    do:
+      " " <>
+        plain(
+          "default",
+          gettext_noop(
+            "The script did not finish: partial holds what the first {$kept} of its {$all} answered calls gave. Read them, then go on from there in a new script with fewer calls."
+          ),
+          kept: Integer.to_string(length(answers)),
+          all: Integer.to_string(all)
+        )
 
   defp stopped(reason) when reason in [:compile, :script], do: "invalid"
   defp stopped(reason) when reason in [:memory, :time, :refused], do: "forbidden"

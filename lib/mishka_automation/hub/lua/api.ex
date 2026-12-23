@@ -31,8 +31,8 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   process remembers that it stopped (its own process dictionary; the process ends with the
   script).
 
-  Each call is told to the process that started the script (`{ref, :call, map}`), in order, so
-  the answer says which ran even when the script was stopped by a limit.
+  Each call is told to the process that started the script (`{ref, :call, map, result}`), in order,
+  so the answer says which ran, and what each answered, even when the script was stopped by a limit.
 
   Each call runs in a task of `MishkaAutomation.Script.Tasks` that the script waits for but does
   not own (not linked), so a script the sandbox stops in the middle of a call leaves that call to
@@ -92,7 +92,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   defp called(name, args, lua, false) when is_binary(name) do
     %{hub: %{caller: caller, to: to, ref: ref}} = Script.given(lua)
     answer = kept_call(caller, name, arguments(args, lua))
-    send(to, {ref, :call, told(name, answer)})
+    send(to, {ref, :call, told(name, answer), handed(answer)})
     answered(answer, lua)
   end
 
@@ -136,6 +136,10 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   defp answered(not_run, lua), do: encoded([nil, Error.of(not_run)], lua)
 
   defp encoded(values, lua), do: Enum.map_reduce(values, lua, &Lua.encode!(&2, &1))
+
+  # What the tool answered, for a script a limit stops before it returns anything.
+  defp handed({:ok, result}), do: result
+  defp handed(_not_run), do: nil
 
   defp told(name, {:asked, %{call: call, card: card}}),
     do: %{"tool" => name, "status" => "asked", "call" => call, "card" => card}

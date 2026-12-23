@@ -37,7 +37,10 @@ defmodule MishkaAutomation.Hub.Lua do
       (`MishkaAutomation.Hub.Protocol.AshAi`).
 
   Every answer names the inner calls in order (`calls`: `tool`, `status` and, when refused, its
-  `reason`), also when a limit stopped the script part way.
+  `reason`), also when a limit stopped the script part way. Such a script returned nothing, so its
+  answer also holds what its calls answered up to there (`partial`: each `tool` with its `result`,
+  and `of` how many there were), marked as cut: an agent keeps what it read, and its next script
+  does the rest.
 
   A call that did not run answers `nil` and the error table of `MishkaAutomation.Hub.Error`
   (`class`, and `errors` each with a stable `code`, its `fields` and a `message`), so
@@ -55,7 +58,7 @@ defmodule MishkaAutomation.Hub.Lua do
   is also its own `MishkaAutomation.Hub.Call.event/0` span.
   """
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Rules, Tool}
+  alias MishkaAutomation.Hub.{AnswerSize, Call, Caller, Catalog, Rules, Tool}
   alias MishkaAutomation.Hub.Lua.Docs
   alias MishkaAutomation.Script
 
@@ -69,7 +72,13 @@ defmodule MishkaAutomation.Hub.Lua do
   @type answer ::
           {:ok, %{result: term(), log: [String.t()], calls: [told()]}}
           | {:asked, %{call: String.t(), card: String.t(), tool: String.t(), calls: [told()]}}
-          | {:failed, %{reason: atom(), message: String.t(), calls: [told()]}}
+          | {:failed,
+             %{
+               reason: atom(),
+               message: String.t(),
+               calls: [told()],
+               partial: %{answers: [map()], of: non_neg_integer()}
+             }}
           | {:refused, :off | {:slow_down, pos_integer()}}
 
   @doc "The telemetry span of every script, see the moduledoc."
@@ -124,8 +133,9 @@ defmodule MishkaAutomation.Hub.Lua do
           }
         )
 
-      calls = drained(ref, [])
-      answer = answered(ran, calls)
+      told = drained(ref, [])
+      calls = Enum.map(told, &elem(&1, 0))
+      answer = answered(ran, calls, told)
 
       Call.log(
         caller,
@@ -142,27 +152,43 @@ defmodule MishkaAutomation.Hub.Lua do
   # after them, so every one is in the mailbox when `Script.run/2` returns.
   defp drained(ref, calls) do
     receive do
-      {^ref, :call, told} -> drained(ref, [told | calls])
+      {^ref, :call, told, result} -> drained(ref, [{told, result} | calls])
     after
       0 -> Enum.reverse(calls)
     end
   end
 
-  defp answered(ran, calls) do
+  defp answered(ran, calls, told) do
     case Enum.find(calls, &(&1["status"] == "asked")) do
       %{"call" => call, "card" => card, "tool" => tool} ->
         {:asked, %{call: call, card: card, tool: tool, calls: calls}}
 
       nil ->
-        finished(ran, calls)
+        finished(ran, calls, told)
     end
   end
 
-  defp finished({:ok, %{result: result, log: log}}, calls),
+  defp finished({:ok, %{result: result, log: log}}, calls, _told),
     do: {:ok, %{result: result, log: log, calls: calls}}
 
-  defp finished({:error, %{reason: reason, message: message}}, calls),
-    do: {:failed, %{reason: reason, message: message, calls: calls}}
+  # A script a limit stopped returned nothing, so what its calls answered is handed on, from the
+  # first, as much of it as one answer holds (`MishkaAutomation.Hub.AnswerSize`).
+  defp finished({:error, %{reason: reason, message: message} = failure}, calls, told),
+    do:
+      {:failed,
+       %{reason: reason, message: message, calls: calls, partial: partial(failure, told)}}
+
+  defp partial(%{limit: limit}, told) when not is_nil(limit) do
+    answers =
+      for {%{"tool" => tool}, result} <- told,
+          not is_nil(result),
+          do: %{"tool" => tool, "result" => result}
+
+    {kept, _cut} = AnswerSize.fitted(answers, AnswerSize.limits()[:bytes], [])
+    %{answers: kept, of: length(answers)}
+  end
+
+  defp partial(_failure, _told), do: %{answers: [], of: 0}
 
   defp logged({:ok, _done}), do: :ok
   defp logged({outcome, _facts}), do: outcome
