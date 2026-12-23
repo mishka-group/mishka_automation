@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Builder.TryDraft do
   What the workflow builder's Preview asks before it tries the draft (#33, "Try it in the
   sandbox"): the start it begins at when the draft has more than one (`start_key`, the main one
   first), the sample input, one row per name of the trigger's input shape (the draft's `inputs`,
-  or `input` when it has none), and why. The run is always in the sandbox: every outside
+  or `input` when it has none; a draft made from a template opens with the template's own sample),
+  and why. The run is always in the sandbox: every outside
   action is only written down.
 
   When the draft has a step that asks a person (`defaults`, `asks_people?`), it also asks how
@@ -27,6 +28,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Edits
+  alias MishkaAutomation.Helpers.RunStart
   alias MishkaAutomationWeb.FieldTypes.RunInput
 
   mishka_gervaz do
@@ -123,6 +125,10 @@ defmodule MishkaAutomation.Builder.TryDraft do
       end
 
       hooks do
+        before_save fn %{"form" => values} = params, state ->
+          Map.put(params, "form", RunStart.unchanged(values, state.defaults))
+        end
+
         after_save &Edits.saved/2
       end
 
@@ -172,9 +178,8 @@ end
 defmodule MishkaAutomation.Builder.TryDraft.Check do
   @moduledoc """
   The manual create of `MishkaAutomation.Builder.TryDraft`: the workflow read as the actor, the
-  input checked by its draft's input shape. A draft that does not build has no shape to check by,
-  so its input passes as given: the builder refuses to try such a draft first. Nothing is
-  written.
+  input checked by its draft's input shape. A draft with no shape takes its input as given, a value
+  its steps read into as JSON (`MishkaAutomation.Schema.read_groups/2`). Nothing is written.
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -182,14 +187,14 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.{Schema, Workflow}
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     id = Changeset.get_attribute(changeset, :workflow_id)
     given = drop_blank(Changeset.get_attribute(changeset, :input) || %{})
 
-    with {:ok, workflow} <- read(id, actor),
+    with {:ok, workflow} <- workflow(id, actor),
          {:ok, input} <- checked(workflow, given, Changeset.get_attribute(changeset, :file_id)) do
       {:ok,
        struct(changeset.resource,
@@ -203,7 +208,7 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
     end
   end
 
-  defp read(id, actor) do
+  defp workflow(id, actor) do
     case Ash.get(Workflow, id, action: :read_any, actor: actor) do
       {:ok, workflow} ->
         {:ok, workflow}
@@ -219,17 +224,16 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
 
   defp checked(workflow, given, file_id) do
     case Draft.definition(workflow.draft, workflow.site_id) do
-      {:ok, %{inputs: %{} = shape}} -> cast(shape, Schema.with_file(shape, given, file_id))
-      _no_shape -> {:ok, given}
+      {:ok, %{inputs: %{} = shape}} ->
+        shape |> Schema.cast(Schema.with_file(shape, given, file_id)) |> read()
+
+      _no_shape ->
+        given |> Schema.read_groups(Definition.input_groups(workflow.draft["steps"])) |> read()
     end
   end
 
-  defp cast(shape, given) do
-    case Schema.cast(shape, given) do
-      {:ok, input} -> {:ok, input}
-      {:error, errors} -> {:error, Enum.map(errors, &refused/1)}
-    end
-  end
+  defp read({:ok, input}), do: {:ok, input}
+  defp read({:error, errors}), do: {:error, Enum.map(errors, &refused/1)}
 
   defp refused(%{field: "", message: message}),
     do: InvalidAttribute.exception(field: :input, message: message)

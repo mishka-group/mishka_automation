@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.SchemaTest do
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Schema.Field
 
@@ -432,6 +434,39 @@ defmodule MishkaAutomation.SchemaTest do
 
       assert Schema.input_rows(shape, ["library"]) == [%{name: "topic", placeholder: "value"}]
       assert Schema.input_rows(nil, []) == [%{name: "input", placeholder: "value"}]
+    end
+
+    test "a name the steps read into is a box of JSON that names what they read" do
+      assert Schema.input_rows(nil, ["order", "days"], %{"order" => ["id"]}) == [
+               %{name: "order", placeholder: ~s({"id":"…"}), kind: :lines},
+               %{name: "days", placeholder: "value"}
+             ]
+    end
+  end
+
+  describe "read_groups/2" do
+    @groups %{"order" => ["id"]}
+
+    test "reads a typed group or list as JSON and leaves the rest as it is" do
+      typed = %{"order" => ~s({"id": 7, "paid": false}), "note" => ~s({"kept": 1})}
+
+      assert Schema.read_groups(typed, @groups) ==
+               {:ok, %{"order" => %{"id" => 7, "paid" => false}, "note" => ~s({"kept": 1})}}
+
+      for given <- [%{"order" => %{"id" => 7}}, %{"order" => [1]}, %{}] do
+        assert Schema.read_groups(given, @groups) == {:ok, given}
+      end
+
+      assert Schema.read_groups(%{"order" => "[1]"}, @groups) == {:ok, %{"order" => [1]}}
+    end
+
+    test "a text that is no group is refused with an example" do
+      for text <- ["", "{id: 7}", "7", "null", ~s("seven")] do
+        assert {:error, [%{field: "order", message: message}]} =
+                 Schema.read_groups(%{"order" => text}, @groups)
+
+        assert unmarked(message) == ~s(Write it as JSON, such as {"id":"…"}.)
+      end
     end
 
     test "a field with a default shows the default, text as it is and the rest as JSON" do

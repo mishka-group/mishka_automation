@@ -77,7 +77,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
          :ok <- rights(workflow, definition, key, changeset, context, sandbox),
-         {:ok, input} <- input(definition.inputs, typed(changeset, definition.inputs)),
+         {:ok, input} <- input(definition, typed(changeset, definition.inputs), changeset),
          {:ok, stand_ins} <-
            (Changeset.get_attribute(changeset, :stand_ins) || %{})
            |> stand_ins(sandbox, definition)
@@ -363,14 +363,20 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     Schema.with_file(shape, Changeset.get_attribute(changeset, :input) || %{}, file_id)
   end
 
-  defp input(nil, given), do: {:ok, given}
+  # What a trigger heard is kept as it came; what a person typed is read as JSON where the steps
+  # read into it.
+  defp input(%{inputs: nil}, given, %{context: %{automation_trigger: %{}}}), do: {:ok, given}
 
-  defp input(shape, given) do
-    case Schema.cast(shape, given) do
-      {:ok, input} -> {:ok, input}
-      {:error, errors} -> {:error, Enum.map(errors, &input_error/1)}
-    end
+  defp input(%{inputs: nil} = definition, given, _changeset) do
+    groups = Definition.input_groups(Definition.dump(definition)["steps"])
+    given |> Schema.read_groups(groups) |> input_read()
   end
+
+  defp input(%{inputs: shape}, given, _changeset),
+    do: shape |> Schema.cast(given) |> input_read()
+
+  defp input_read({:ok, input}), do: {:ok, input}
+  defp input_read({:error, errors}), do: {:error, Enum.map(errors, &input_error/1)}
 
   defp input_error(%{field: "", message: message}), do: [field: :input, message: message]
 

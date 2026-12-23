@@ -1222,6 +1222,28 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   def input_names(_steps), do: []
 
+  @doc """
+  The names under `input` whose inner values `steps` read, each with the inner names, in the order the
+  steps read them: such a value is a group, which a person types as JSON
+  (`MishkaAutomation.Schema.read_groups/2`).
+
+      iex> MishkaAutomation.Workflow.Definition.input_groups([%{"type" => "log", "settings" => %{"message" => "{{input.order.id}} {{input.name}}"}}])
+      %{"order" => ["id"]}
+  """
+  @spec input_groups([map()] | nil) :: %{String.t() => [String.t()]}
+  def input_groups(steps) when is_list(steps) do
+    read =
+      for %{} = step <- steps,
+          {"input." <> path, _at} <- uses(step),
+          [name, inner | _rest] when name != "" and inner != "" <- [String.split(path, ".")],
+          uniq: true,
+          do: {name, inner}
+
+    Enum.group_by(read, &elem(&1, 0), &elem(&1, 1))
+  end
+
+  def input_groups(_steps), do: %{}
+
   defp placeholders(text, found) when is_binary(text),
     do: found ++ MishkaAutomation.StepType.Helpers.placeholders(text)
 

@@ -120,15 +120,54 @@ defmodule MishkaAutomation.Schema do
   @doc """
   `input_rows/1`, but a workflow with no input shape asks for `read`, the names its steps read
   under `input` (`MishkaAutomation.Workflow.Definition.input_names/1`), before falling back to one
-  row named `input`.
+  row named `input`. A name of `groups` (`input_groups/1` of the same module) is typed as JSON in a
+  box of more lines, its placeholder the names the steps read in it (`read_groups/2`).
   """
-  @spec input_rows(map() | nil, [String.t()]) :: [input_row()]
-  def input_rows(%{"fields" => [_ | _]} = shape, _read), do: input_rows(shape)
+  @spec input_rows(map() | nil, [String.t()], %{String.t() => [String.t()]}) :: [input_row()]
+  def input_rows(shape, read, groups \\ %{})
+  def input_rows(%{"fields" => [_ | _]} = shape, _read, _groups), do: input_rows(shape)
 
-  def input_rows(_shape, [_ | _] = read),
-    do: for(name <- read, do: %{name: name, placeholder: "value"})
+  def input_rows(_shape, [_ | _] = read, groups) do
+    for name <- read do
+      case groups do
+        %{^name => inner} -> %{name: name, placeholder: named(inner), kind: :lines}
+        _one_value -> %{name: name, placeholder: "value"}
+      end
+    end
+  end
 
-  def input_rows(shape, []), do: input_rows(shape)
+  def input_rows(shape, [], _groups), do: input_rows(shape)
+
+  @doc """
+  `input` as a person typed it for a workflow with no input shape: a text under a name of `groups`
+  (`MishkaAutomation.Workflow.Definition.input_groups/1`) is read as JSON, since the steps read
+  values inside it. Anything else stays as it is; a text that is no group or list is refused.
+  """
+  @spec read_groups(map(), %{String.t() => [String.t()]}) :: {:ok, map()} | {:error, [error()]}
+  def read_groups(input, groups) do
+    Enum.reduce(input, {input, []}, fn {name, value}, {read, errors} ->
+      with true <- is_binary(value) and is_map_key(groups, name),
+           {:ok, decoded} when is_map(decoded) or is_list(decoded) <- JSON.decode(value) do
+        {Map.put(read, name, decoded), errors}
+      else
+        false -> {read, errors}
+        _no_group -> {read, [no_group(name, groups[name]) | errors]}
+      end
+    end)
+    |> collected()
+  end
+
+  defp no_group(name, inner),
+    do: %{
+      field: name,
+      action: :json,
+      message:
+        plain("default", gettext_noop("Write it as JSON, such as {$example}."),
+          example: named(inner)
+        )
+    }
+
+  defp named(inner), do: inner |> Map.new(&{&1, "…"}) |> JSON.encode!()
 
   defp placeholder(%{"default" => default}) when is_binary(default) and default != "",
     do: default
