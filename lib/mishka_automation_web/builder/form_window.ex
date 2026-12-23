@@ -728,7 +728,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   defp in_flight(%MishkaAutomation.Workflow{id: id, site_id: site_id}, actor) do
     MishkaAutomation.Run
     |> Ash.Query.filter(
-      workflow_id == ^id and sandbox == false and state in [:queued, :running, :waiting]
+      workflow_id == ^id and sandbox == false and state in [:held, :queued, :running, :waiting]
     )
     |> Ash.count(actor: actor, tenant: site_id)
     |> case do
