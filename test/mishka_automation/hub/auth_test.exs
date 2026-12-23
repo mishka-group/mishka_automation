@@ -133,7 +133,8 @@ defmodule MishkaAutomation.Hub.AuthTest do
   end
 
   test "a well-formed key that names no row is one read of the key rows", ctx do
-    token = :crypto.strong_rand_bytes(32) <> Ecto.UUID.bingenerate()
+    # encode62 refuses a leading zero byte, so a real key never starts with one
+    token = <<1>> <> :crypto.strong_rand_bytes(31) <> Ecto.UUID.bingenerate()
 
     unknown =
       "mhub_" <>
