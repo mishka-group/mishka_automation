@@ -899,10 +899,18 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     cost = Enum.reduce(sides, Decimal.new(0), &Decimal.add(dollars(&1.cost), &2))
     unpriced = Enum.sum_by(sides, & &1.unpriced)
 
-    gettext(
-      "The test cost {$cost}, from the site's budget. It is not counted as a run, and its answers are not kept.",
-      cost: Words.cost(cost, unpriced, 4)
-    )
+    case Decimal.gt?(cost, 0) or unpriced == 0 do
+      true ->
+        gettext(
+          "The test cost {$cost}, from the site's budget. It is not counted as a run, and its answers are not kept.",
+          cost: Words.cost(cost, unpriced, 4)
+        )
+
+      false ->
+        gettext(
+          "The test has no known price, so the site's budget does not count it. It is not counted as a run, and its answers are not kept."
+        )
+    end
   end
 
   defp dollars(nil), do: Decimal.new(0)
