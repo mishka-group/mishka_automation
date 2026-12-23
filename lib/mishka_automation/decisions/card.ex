@@ -88,6 +88,8 @@ defmodule MishkaAutomation.Decisions.Card do
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.Draft
 
+  @no_run ~w(cap share level alert)
+
   @max_next 12
   @opens ["fan_out", "for_each"]
 
@@ -635,8 +637,8 @@ defmodule MishkaAutomation.Decisions.Card do
 
   def reject_text(decision) do
     case on_reject(decision) do
-      {"cap", _to, _rule} ->
-        gettext("The cap stays as it is, with your reason.")
+      {class, nil, nil} when class in @no_run ->
+        no_run_reject(class)
 
       {"call", _to, _rule} ->
         gettext("The call does not run, and the agent is told no. Your reason is kept.")
@@ -673,6 +675,18 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
+  defp no_run_reject("cap"),
+    do: gettext("The cap stays as it is, with your reason.")
+
+  defp no_run_reject("share"),
+    do: gettext("The note stays where it is, with your reason.")
+
+  defp no_run_reject("level"),
+    do: gettext("The workflow stays at its level, and your reason is in the ledger.")
+
+  defp no_run_reject("alert"),
+    do: gettext("The alert's card is closed, with your reason. Nothing else follows.")
+
   @doc """
   Whether the reason given on the card `wait` may be kept as a lesson: only a run's own card, whose
   workflow would read it. Never a cap's, which no step runs by, nor a sandbox try's, which judges
@@ -696,8 +710,8 @@ defmodule MishkaAutomation.Decisions.Card do
   @spec rejected_text(map() | nil) :: String.t()
   def rejected_text(decision) do
     case on_reject(decision) do
-      {"cap", _to, _rule} ->
-        gettext("The cap stays as it is.")
+      {class, nil, nil} when class in @no_run ->
+        no_run_rejected(class)
 
       {"call", _to, _rule} ->
         gettext("The call did not run, and the agent is told no.")
@@ -734,13 +748,25 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
+  defp no_run_rejected("cap"),
+    do: gettext("The cap stays as it is.")
+
+  defp no_run_rejected("share"),
+    do: gettext("The note stays where it is.")
+
+  defp no_run_rejected("level"),
+    do: gettext("The workflow stayed at its level, and the reason is in the ledger.")
+
+  defp no_run_rejected("alert"),
+    do: gettext("The alert's card is closed. Nothing else followed.")
+
   @doc """
   The toast after a person answered `card` (a `MishkaAutomation.Wait`, or `nil` when it is gone)
   with `kind` (`:approved` or `:rejected`). A level card (`purpose: :level`) says what came of
   the workflow: raised to the level it asked for, or kept at its own with the reason in the
   ledger. A share card (`purpose: :share`) says where its note reaches now: the place it asked,
-  or where it was for a Keep narrow. Any other card says what came of its run: it goes on, stops,
-  takes its path for a rejection, or the group counts it.
+  or where it was for a Keep narrow. An alert's card is closed. Any other card says what came of
+  its run: it goes on, stops, takes its path for a rejection, or the group counts it.
   """
   @spec answered_text(map() | nil, :approved | :rejected) :: String.t()
   def answered_text(%{purpose: :share, decision: decision}, :approved),
@@ -768,6 +794,9 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp answered({"call", _to, _rule}, :approved),
     do: gettext("Approved. The agent may make the call it asked for.")
+
+  defp answered({"alert", _to, _rule}, _kind),
+    do: gettext("The alert's card is closed. Nothing else follows.")
 
   defp answered(_on_reject, :approved), do: gettext("Approved. The run goes on.")
 
@@ -923,8 +952,8 @@ defmodule MishkaAutomation.Decisions.Card do
   label of its group's join rule, or, on a look's card when its step failed, `{"fail", step, nil}`
   with the step its error path leads to (nil when the run fails), or `{"told", nil, nil}` on an
   agent's tool card, whose agent is told no and goes on; `cap` on a cap's card, whose cap stays;
-  `call` on the card of an MCP hub call, which has no run: the call does not run. A card that does
-  not say is `stop`.
+  `call` on the card of an MCP hub call, which has no run: the call does not run; and `share`,
+  `level` or `alert` on those cards, which have no run either. A card that does not say is `stop`.
   """
   @spec on_reject(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
   def on_reject(%{"on_reject" => "path", "reject_to" => to}), do: {"path", to, nil}
@@ -933,6 +962,10 @@ defmodule MishkaAutomation.Decisions.Card do
   def on_reject(%{"on_reject" => "told"}), do: {"told", nil, nil}
   def on_reject(%{"on_reject" => "cap"}), do: {"cap", nil, nil}
   def on_reject(%{"card_class" => "hub"}), do: {"call", nil, nil}
+
+  def on_reject(%{"card_class" => class}) when class in ["share", "level", "alert"],
+    do: {class, nil, nil}
+
   def on_reject(_decision), do: {"stop", nil, nil}
 
   @doc """

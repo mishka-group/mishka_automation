@@ -1499,6 +1499,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     assert Ash.get!(MishkaAutomation.Wait, card.id, ctx.opts).state == :answered
     assert render(view) =~ "Open the log"
+    refute render(view) =~ "The run goes on"
   end
 
   # Answers the chosen card and lets its answer show long enough: the page moves on when the

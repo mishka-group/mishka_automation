@@ -545,7 +545,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   end
 
   defp done_text(%{answer_kind: :approved, purpose: purpose} = card)
-       when purpose in [:level, :share],
+       when purpose in [:level, :share, :alert],
        do: Card.answered_text(card, :approved)
 
   defp done_text(%{answer_kind: :approved, purpose: :hub}),
@@ -573,6 +573,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     do: gettext("The run went back. It asks again when it is ready.")
 
   defp done_text(%{purpose: :cap}), do: gettext("The cap was raised and model calls go on.")
+
   defp done_text(_card), do: gettext("The run went on with the answer.")
 
   # The state of the card's run, read with the deck (`MishkaAutomation.Wait`'s `run_state`).

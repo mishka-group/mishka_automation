@@ -429,6 +429,25 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert unmarked(Card.answered_text(level, :rejected)) ==
              "Refused. It stays at level 2, and the reason is in the ledger."
 
+    for {class, sentence} <- [
+          {"share", "The note stays where it is"},
+          {"level", "The workflow stays at its level"},
+          {"alert", "The alert's card is closed"}
+        ] do
+      decision = %{"card_class" => class}
+      assert Card.reject_text(decision) =~ sentence
+      assert Card.reject_label(decision) == "Reject"
+      refute Card.rejected_text(decision) =~ "run"
+
+      refute Card.answered_text(
+               %{purpose: String.to_existing_atom(class), decision: decision},
+               :rejected
+             ) =~ "run"
+    end
+
+    alert = %{decision: %{"card_class" => "alert"}}
+    refute Card.answered_text(alert, :approved) =~ "run"
+
     run_card = %{purpose: :approval, decision: %{}}
     assert unmarked(Card.answered_text(run_card, :approved)) == "Approved. The run goes on."
     assert unmarked(Card.answered_text(nil, :rejected)) =~ "The run was stopped"
