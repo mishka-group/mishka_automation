@@ -98,7 +98,8 @@ defmodule MishkaAutomation.Knowledge.Retriever do
       that way, against 0.15 to 0.35 s planned for their values (#245);
     * `hnsw.ef_search`, the site's "Candidates the meaning index looks at"
       (`MishkaAutomation.Settings.SiteLimits.knowledge_ef_search/1`), and
-      `hnsw.iterative_scan = relaxed_order`, so an index scan that a filter leaves short reads on.
+      `hnsw.iterative_scan = relaxed_order`, so an index scan that a filter leaves short reads on,
+      until it saw `hnsw.max_scan_tuples` vectors (20,000), whosever they are.
 
   Three round trips: the transaction's start, one `set_config` of all three, its end.
   """

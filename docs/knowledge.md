@@ -990,11 +990,24 @@ is proved by the reference store in `test/support/knowledge_reference_system.ex`
   vectors, or a run's search narrower than its project, the reader's filter on each vector's
   piece and an exact sort (perfect recall, 3 to 5 ms over 2,000 vectors); past that, the HNSW
   index of the space's size alone (site, space, size), its candidates then read through the
-  reader's filter, three rounds at most while a full round leaves too few. Search sets
+  reader's filter, and the exact sort when they are too few. Search sets
   `hnsw.ef_search` (the site's "Candidates the meaning index looks at", 100 by default) and
   `hnsw.iterative_scan = relaxed_order` itself, in its own transaction, so it does not hang on
   the server's defaults (pgvector 0.8 ships iterative scans off and `ef_search` at 40; the owner's
   Mac runs 0.8.7, CI 1.0.0).
+- **An index is shared by its partition's sites.** A scan of it for one site walks past the
+  others' vectors, and ends after 20,000 of them (`hnsw.max_scan_tuples`), so a site whose
+  neighbours are closer to the question got nothing from it. Two things hold that off (2026-12-23):
+  the exact sort orders by the plain distance, `embedding <=> question`, which no index is built on
+  (they are built on the `halfvec` of a size), so no statistics can make the planner read the index
+  there; and an index scan that comes back short, or whose pieces the reader may mostly not read, is
+  followed by the exact sort. Measured on 2,000 vectors beside 30,000 closer ones of another site,
+  with the statistics of before that site came: 0 of 50 pieces found before, on either
+  path; 50 of 50 now, in 30 ms (exact) and 100 ms (index, then exact) under load (`scale_test.exs`;
+  `plans_test.exs` holds the same on 3,000). On a site of 60,000 vectors a reader of all of it is
+  answered as before (12 to 17 ms), one of an 8% project gets 50 pieces in 41 to 47 ms where three
+  rounds of the index gave 17 to 35 in the same time, and one of 32 to 40% waits 76 to 95 ms where
+  three rounds took 24 to 44. At most four queries, where three rounds took up to eight.
 - **Planned for its values.** The arms of one search run in one transaction with
   `plan_cache_mode = force_custom_plan` (`Retriever.planned/2`). A prepared statement is
   otherwise planned once for any value after five runs; that generic plan knows neither the site

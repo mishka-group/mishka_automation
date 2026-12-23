@@ -14,8 +14,11 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
     * which index the words arm reads is held on the million pieces of the `:scale` test (the
       GIN index): on four hundred rows of one memory the memory's own index is the cheaper one,
       whatever is priced out;
-    * the meaning arm sorts a small space exactly (`path/2` is `:exact`) and reads the HNSW
-      index of a large one (`:index`), past `exact_up_to/0` vectors;
+    * the meaning arm sorts a small space exactly (`path/2` is `:exact`), by a distance no index
+      is built on, so no statistics and no price make the planner read the HNSW index there; it
+      reads the index of a large one (`:index`), past `exact_up_to/0` vectors;
+    * a site whose partition holds a site with closer vectors finds its own pieces on either path,
+      also where a scan of the index ends among the other site's;
     * the queries: five by words, seven in hybrid mode on either path, past the transaction of
       search's settings (`MishkaAutomation.Knowledge.Retriever.planned/2`), however many pieces
       match: the words arm counts "Looked in" in its ranking query and names each text search
@@ -304,12 +307,41 @@ defmodule MishkaAutomation.Knowledge.PlansTest do
     {:ok, reader} = Reader.new(ctx.admin)
     assert Meaning.path(Spaces.live(ctx.site.id), reader) == :exact
 
-    {queries, plans} = searched(ctx.admin, [])
-    assert length(queries) == 7
-    one_partition!(plans)
-    meaning = Enum.find(plans, &(&1.sql =~ "mishka_automation_knowledge_vectors"))
-    assert meaning.sql =~ "mishka_automation_knowledge_pieces"
-    refute Enum.any?(meaning.scans, &(&1.method == "hnsw"))
+    # With every other way priced out the planner still has no index to read for its order.
+    for priced <- [[], @no_sorts] do
+      {queries, plans} = searched(ctx.admin, [], priced)
+      assert length(queries) == 7
+      one_partition!(plans)
+      meaning = Enum.find(plans, &(&1.sql =~ "mishka_automation_knowledge_vectors"))
+      assert meaning.sql =~ "mishka_automation_knowledge_pieces"
+      refute Enum.any?(meaning.scans, &(&1.method == "hnsw")), inspect(meaning.scans)
+    end
+  end
+
+  test "a site finds its own pieces when the closest vectors of its partition are another site's",
+       ctx do
+    # A scan reads all it saw on its way, so the others are more than it sees.
+    asked =
+      KnowledgeScale.indexed_after(fn ->
+        KnowledgeScale.neighbours!(ctx.site.id, theirs: 3_000)
+      end)
+
+    # It ends after 100 vectors, as one of a large partition does after 20,000.
+    for {name, value} <- [{"hnsw.max_scan_tuples", "100"} | @no_sorts],
+        do: MishkaAutomation.Repo.query!("SELECT set_config($1, $2, true)", [name, value])
+
+    space = Spaces.live(ctx.site.id)
+    large = %{space | embedded: Meaning.exact_up_to() + 1}
+
+    for {space, path, reads} <- [{space, :exact, 2}, {large, :index, 3}] do
+      {:ok, reader} = Reader.new(ctx.admin)
+      assert Meaning.path(space, reader) == path
+
+      {found, tables} = queries(fn -> KnowledgeScale.nearest(reader, space, asked, 50) end)
+      assert length(found) == 50, "#{path} found #{length(found)} of 50"
+      assert Enum.all?(found, &(&1.site_id == ctx.site.id))
+      assert Enum.count(tables, &(to_string(&1) =~ "mishka_automation_knowledge_")) == reads
+    end
   end
 
   test "a large space reads its HNSW index: seven queries, one partition", ctx do
