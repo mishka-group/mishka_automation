@@ -382,6 +382,57 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-step-row]")
   end
 
+  test "Config lists a card's evidence and a condition's rules, one line for each", ctx do
+    evidence = [
+      %{"label" => "Checked by", "value" => "Sara"},
+      %{"label" => "Order", "value" => "{{input.order}}"}
+    ]
+
+    ask = %{"prompt" => "Go?", "answered_by" => ["role:publisher"], "evidence" => evidence}
+
+    rules = [
+      %{"path" => "input.topic", "op" => "eq", "value" => "garden"},
+      %{"path" => "input.note", "op" => "empty"}
+    ]
+
+    draft = %{
+      "meta" => %{"name" => "Ask and pick"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "pick",
+          "group" => "main",
+          "type" => "condition",
+          "name" => "Pick",
+          "settings" => %{"rules" => rules}
+        },
+        %{
+          "id" => "ask",
+          "group" => "main",
+          "type" => "approval",
+          "name" => "Ask",
+          "settings" => ask
+        }
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    row = "[data-testid=run-config-row]"
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=ask&tab=config")
+    assert has_element?(view, row <> " dt", "Evidence")
+    assert has_element?(view, row <> " dd div", "Checked by: Sara")
+    assert has_element?(view, row <> " dd div", "Order: {{input.order}}")
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=pick&tab=config")
+    assert has_element?(view, row <> " dt", "Rules")
+    assert has_element?(view, row <> " dd div", "input.topic is equal to garden")
+    assert has_element?(view, row <> " dd div", ~r/^\s*input.note is empty\s*$/)
+  end
+
   test "Config lists the settings the step ran with in its type's words, and draws no form",
        ctx do
     draft = %{

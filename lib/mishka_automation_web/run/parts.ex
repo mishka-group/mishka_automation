@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomation.Engine.{Errors, Lines}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Schema.Field
+  alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Trace
@@ -864,7 +865,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   the draft a sandbox run kept), never from a later edit, as a read-only list of names and values.
   A step whose type is installed names each setting with its Setup form's words
   (`MishkaAutomation.Builder.Typed.setup_keys/1`, a choice by its option's words) and leaves out
-  the ones left empty; a step whose type is missing shows its settings by their own names. Who
+  the ones left empty, and what the form builds row by row (a card's evidence, a condition's rules)
+  is one line per row; a step whose type is missing shows its settings by their own names. Who
   answers a card is said by name (`record.named`, `MishkaAutomation.People.by_id/2`), and a form as
   one line per field. Its tries and time limit follow.
   """
@@ -933,7 +935,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           |> Map.merge(%{site_id: context[:site_id], actor: context[:actor]})
           |> Typed.setup_keys()
 
-        for key <- keys,
+        for key <- keys ++ built_keys(defaults, keys),
             value = settings[to_string(key[:name])],
             value not in [nil, "", [], %{}] do
           {key[:label] || to_string(key[:name]), shown(value, key, context)}
@@ -946,11 +948,28 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   defp setting_rows(_type, settings, _context), do: raw_rows(settings)
 
+  # The settings a Setup form builds row by row (a card's evidence, a condition's rules) are none of
+  # its keys, so the settings module names them, in the step type's words.
+  defp built_keys(%{step_type: type, settings_module: module}, keys) do
+    labels = if function_exported?(type, :labels, 0), do: type.labels(), else: %{}
+    listed = MapSet.new(keys, &to_string(&1[:name]))
+
+    for name <- module.keys(), to_string(name) not in listed do
+      [name: name, label: labels[name] || Phoenix.Naming.humanize(name)]
+    end
+  end
+
   defp raw_rows(settings) do
     for {name, value} <- Enum.sort(settings), value not in [nil, "", [], %{}] do
       {name, plain(value)}
     end
   end
+
+  defp shown([%{"label" => _label} | _more] = rows, _key, _context),
+    do: for(row <- rows, do: Enum.join([row["label"], row["value"] || ""], ": "))
+
+  defp shown([%{"path" => _path, "op" => _op} | _more] = rules, _key, _context),
+    do: Enum.map(rules, &rule/1)
 
   defp shown([_one | _more] = asked, [{_key, _value} | _rest] = key, context) do
     case key[:name] in [:answered_by, "answered_by"] and Answerers.who(asked, context.named) do
@@ -967,10 +986,18 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  defp shown([%{"label" => _label} | _more] = rows, _key, _context),
-    do: for(row <- rows, do: Enum.join([row["label"], row["value"] || ""], ": "))
-
   defp shown(value, key, _context), do: chosen(value, key[:options])
+
+  # One line of a condition: `input.topic is equal to garden`.
+  defp rule(rule) do
+    op =
+      Enum.find_value(Condition.operators(), rule["op"], fn {label, op} ->
+        op == rule["op"] && Gettext.dgettext(MishkaCmsCore.Gettext, "mishka_gervaz", label)
+      end)
+
+    value = if Condition.valued?(rule["op"]), do: plain(rule["value"])
+    [rule["path"], op, value] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+  end
 
   defp needed(%{"required" => true}), do: gettext("needed")
   defp needed(_field), do: nil
