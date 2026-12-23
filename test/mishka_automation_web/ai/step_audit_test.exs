@@ -219,6 +219,24 @@ defmodule MishkaAutomationWeb.AI.StepAuditTest do
     assert never.() == []
   end
 
+  test "a tool that is off or set to Never on the site is named, once a step", ctx do
+    tools = ["knowledge.search", "knowledge.save", "workflows.list"]
+
+    stopped = fn ->
+      [agent(%{"tools" => tools})] |> found(ctx) |> Enum.filter(&(&1.rule == "ai_tool_stopped"))
+    end
+
+    assert stopped.() == []
+
+    {:ok, _set} =
+      StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of("knowledge.save"), :never)
+
+    {:ok, _set} = StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of("knowledge.search"), false)
+
+    assert [%{node: "ask", field: "tools", level: :warning, detail: detail}] = stopped.()
+    assert unmarked(detail) =~ "without them: knowledge.search, knowledge.save."
+  end
+
   test "a tool the workflow's owner may not use is named, whoever looks", ctx do
     :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
 

@@ -271,28 +271,51 @@ defmodule MishkaAutomation.StepType.ToolCall do
     end
   end
 
+  @doc """
+  How `tool` (a `MishkaAutomation.Tools` entry) stands for a workflow's step on `site_id` whose run
+  acts as `actor`: `:missing` (nothing installed has it), `:off` (its switch in the Library), or the
+  rule that holds (`MishkaAutomation.Hub.Rules.verdict/4`), whose `cap` `:never` or `:person` no step
+  passes. The step asks it each time it runs, and the editor's Audit before that.
+  """
+  @spec stands(map(), String.t() | nil, map() | nil) ::
+          :missing | :off | MishkaAutomation.Hub.Rule.t()
+  def stands(%{missing?: true}, _site_id, _actor), do: :missing
+
+  def stands(%{name: name} = tool, site_id, actor) do
+    case MapSet.member?(StandIns.tools_off(site_id), name) do
+      true -> :off
+      false -> verdict(tool, site_id, actor)
+    end
+  end
+
   # What the site and the hub's rules say of the tool now, or why no step may use it.
   defp usable(tool, context) do
-    site_id = context[:site_id]
-
-    with :ok <- declared(tool), :ok <- on(tool, site_id) do
-      case verdict(tool, site_id, context[:actor]) do
-        %{cap: :never, source: :blocked} = rule ->
-          refused(Call.blocked_text(tool, rule))
-
-        %{cap: :never} ->
-          refused(gettext("This tool never runs from a workflow on this site."))
-
-        %{cap: :person, line: line} ->
-          refused(
-            plain("default", gettext_noop("Only a person may do this: {$what}."),
-              what: line || tool.name
-            )
+    case stands(tool, context[:site_id], context[:actor]) do
+      :missing ->
+        refused(
+          plain("default", gettext_noop("No installed extension has the tool {$name}."),
+            name: tool.name
           )
+        )
 
-        verdict ->
-          {:ok, verdict}
-      end
+      :off ->
+        refused(gettext("This tool is off."))
+
+      %{cap: :never, source: :blocked} = rule ->
+        refused(Call.blocked_text(tool, rule))
+
+      %{cap: :never} ->
+        refused(gettext("This tool never runs from a workflow on this site."))
+
+      %{cap: :person, line: line} ->
+        refused(
+          plain("default", gettext_noop("Only a person may do this: {$what}."),
+            what: line || tool.name
+          )
+        )
+
+      verdict ->
+        {:ok, verdict}
     end
   end
 
@@ -318,21 +341,6 @@ defmodule MishkaAutomation.StepType.ToolCall do
        wait: %{decision: Map.update!(decision, :body, &(changed <> "\n\n" <> &1))},
        log: [%{level: "warn", message: changed}]
      }}
-  end
-
-  defp declared(%{missing?: true, name: name}),
-    do:
-      refused(
-        plain("default", gettext_noop("No installed extension has the tool {$name}."), name: name)
-      )
-
-  defp declared(_tool), do: :ok
-
-  defp on(%{name: name}, site_id) do
-    case MapSet.member?(StandIns.tools_off(site_id), name) do
-      true -> refused(gettext("This tool is off."))
-      false -> :ok
-    end
   end
 
   # What the tool may do from a workflow's step on `site_id`, as the person `actor` the run acts

@@ -31,8 +31,11 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   # One test registers a plugin on a global mishka_installer event.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaCmsCore.Test.Admin, only: [create_admin: 1]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Audit, Document}
   alias MishkaAutomationWeb.UIAdapter
@@ -1395,6 +1398,52 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     {_found, read} = queries(fn -> Audit.findings(document(@draft), seen) end)
     refute "mishka_automation_block_rules" in read
+  end
+
+  test "a step whose tool no run may use here is a warning that names it and where to change it",
+       ctx do
+    calls = fn tool ->
+      put_in(@draft, ["steps", Access.at(0)], %{
+        "id" => "save",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Save it",
+        "settings" => %{"tool" => tool, "args" => %{}}
+      })
+    end
+
+    master = create_admin("m#{System.unique_integer([:positive])}@example.com")
+    other = %{site_id: create_site!().id, actor: master}
+    ours = Map.put(ctx(ctx), :site_id, ctx.site.id)
+
+    stopped = fn seen, tool ->
+      tool |> calls.() |> document() |> Audit.findings(seen) |> ruled("tool_stopped")
+    end
+
+    save = Tools.of("knowledge.save")
+    assert stopped.(ours, save.name) == []
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :ask)
+    assert stopped.(ours, save.name) == []
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :never)
+
+    for seen <- [ours, %{ours | actor: master}] do
+      assert [%{level: :warning, node: "save"} = found] = stopped.(seen, save.name)
+      assert found.message == "Its tool knowledge.save is set to Never"
+      assert found.suggestion =~ "the tool's Policy tab in Library, Tools"
+    end
+
+    # A tool turned off says that, whatever its policy.
+    {:ok, _set} = StandIns.set_tool(ctx.admin, ctx.site.id, save, false)
+    assert [%{message: message, suggestion: suggestion}] = stopped.(ours, save.name)
+    assert message == "Its tool knowledge.save is turned off"
+    assert suggestion =~ "Turn it on"
+
+    assert stopped.(other, save.name) == []
+
+    assert [%{message: "No installed extension has its tool shop.refund"}] =
+             stopped.(ours, "shop.refund")
   end
 
   test "another extension's to-do item lands under its own heading and rule", ctx do
