@@ -1030,6 +1030,10 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
                ~s([data-skill="house-style"] [data-testid=library-skill-when][class*="overflow-wrap:anywhere"])
              )
 
+      # A skill no run has reached has no share yet, not a share of zero.
+      assert has_element?(view, ~s([data-skill="house-style"]), "no run reached it yet")
+      refute unmarked(render(view)) =~ "in 0% of"
+
       assert render(view) =~ "instructions that go with every call of the steps that name it"
       refute render(view) =~ "secret-style"
 
