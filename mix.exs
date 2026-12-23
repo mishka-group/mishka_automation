@@ -19,6 +19,7 @@ defmodule MishkaAutomation.MixProject do
       compilers: compilers(Mix.env()),
       consolidate_protocols: Mix.env() != :dev,
       aliases: aliases(),
+      usage_rules: usage_rules(),
       elixirc_paths: elixirc_paths(Mix.env()),
       description: description(),
       package: package(),
@@ -202,7 +203,8 @@ defmodule MishkaAutomation.MixProject do
       {:ex_slop, "~> 0.4.5", only: [:dev, :test], runtime: false},
       {:ex_dna, "~> 1.6", only: [:dev, :test], runtime: false},
       {:credence, "~> 0.8.1", only: [:dev, :test], runtime: false},
-      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:usage_rules, "~> 1.3", only: [:dev]}
     ]
   end
 
@@ -218,6 +220,19 @@ defmodule MishkaAutomation.MixProject do
       true -> {name, [path: "../#{name}"] ++ opts}
       false -> {name, requirement, opts}
     end
+  end
+
+  # `mix usage_rules.sync` writes, between its markers in AGENTS.md, a link to the usage rules of every
+  # dependency that ships them, so an agent reads how a library is meant to be used before using it.
+  defp usage_rules do
+    [
+      file: "AGENTS.md",
+      usage_rules: [
+        {:elixir, link: :markdown},
+        {:otp, link: :markdown},
+        {~r/.*/, link: :markdown}
+      ]
+    ]
   end
 
   defp aliases do
