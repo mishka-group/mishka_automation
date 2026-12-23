@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias GuardedStruct.Derive.ValidationDerive
   alias MishkaAutomation.{Plugins, Shapes}
 
   @typed "typed:"
@@ -962,14 +963,14 @@ defmodule MishkaAutomation.Builder.Typed do
           setup_keys(Map.delete(defaults, :step_type))
       end
 
-    keys |> labelled(type) |> with_held(defaults)
+    keys |> Enum.map(&listed_choices/1) |> labelled(type) |> with_held(defaults)
   end
 
   def setup_keys(%{settings_module: module} = defaults)
       when is_atom(module) and not is_nil(module) do
     case Code.ensure_loaded?(module) and function_exported?(module, :setup_keys, 1) do
       true -> defaults |> module.setup_keys() |> with_held(defaults)
-      false -> module |> GuardedKeys.keys() |> with_held(defaults)
+      false -> module |> GuardedKeys.keys() |> Enum.map(&listed_choices/1) |> with_held(defaults)
     end
   end
 
@@ -985,6 +986,14 @@ defmodule MishkaAutomation.Builder.Typed do
   @doc "The step type's note for its Setup form."
   @spec setup_note(map()) :: String.t()
   def setup_note(%{defaults: %{step_type: type}}), do: type.setup_note()
+
+  # guarded_struct keeps the choices of an optional field as the text they were written in.
+  defp listed_choices(key) do
+    case key[:options] do
+      "String" <> choices -> Keyword.put(key, :options, ValidationDerive.convert_enum(choices))
+      _listed -> key
+    end
+  end
 
   defp with_held(keys, %{settings: %{} = settings}) do
     settings = texts(settings)

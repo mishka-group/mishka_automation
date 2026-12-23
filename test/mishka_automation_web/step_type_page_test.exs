@@ -117,6 +117,19 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert has_element?(view, "[data-testid=step-type-overview]")
   end
 
+  test "every installed step type's page opens, an optional field's choices drawn one by one",
+       ctx do
+    for module <- MishkaAutomation.Plugins.all(:step_types) do
+      key = MishkaAutomation.Plugins.key(module)
+      {:ok, view, _html} = live(ctx.site_conn, Routes.step_type_path(key))
+      assert has_element?(view, "[data-testid=step-type-key]", key)
+    end
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.step_type_path("ai.generate"))
+    effort = view |> element("[name$='[effort]']") |> render()
+    for choice <- ~w(low medium high max), do: assert(effort =~ ~s(value="#{choice}"))
+  end
+
   test "Runs today counts up while the page is open, one read for a burst of changes", ctx do
     workflow =
       %{project_id: ctx.project.id, draft: draft("Pause", "delay", %{"seconds" => 60})}
