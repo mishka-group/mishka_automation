@@ -108,8 +108,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
   # The browser is told to focus the line `id`, which is on the page.
   defp assert_focus(view, id) do
     assert has_element?(view, "##{id}[tabindex='-1']")
-    assert_push_event(view, "gervaz:exec-js", %{target: ^id, js: js})
-    assert JSON.decode!(js) == [["focus", %{"to" => "##{id}"}]]
+    assert after_submit(view, id) == [["focus", %{"to" => "##{id}"}]]
   end
 
   defp run_jobs, do: Oban.drain_queue(queue: :automation)
@@ -786,7 +785,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       assert has_element?(view, price_form <> ~s( input[name="form[price_out]"][value="3"]))
 
       # The saved form is drawn anew, so the button beside it takes the focus.
-      assert_push_event(view, "gervaz:exec-js", %{target: "provider-model-price-save"})
+      assert [["focus", _button]] = after_submit(view, "provider-model-price-save")
 
       # The second Save sends what the drawer shows, untouched.
       view |> form(price_form) |> render_submit()

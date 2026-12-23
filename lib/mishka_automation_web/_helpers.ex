@@ -8,6 +8,7 @@ defmodule MishkaAutomationWeb.Helpers do
   site's name, a time of day and `Phoenix.LiveView.JS` run from the server.
   """
 
+  alias Phoenix.LiveView
   alias Phoenix.LiveView.JS
 
   @doc """
@@ -86,8 +87,33 @@ defmodule MishkaAutomationWeb.Helpers do
   @spec exec_js(Phoenix.LiveView.Socket.t(), String.t(), JS.t()) :: Phoenix.LiveView.Socket.t()
   def exec_js(socket, target, %JS{ops: ops}),
     do:
-      Phoenix.LiveView.push_event(socket, "gervaz:exec-js", %{
+      LiveView.push_event(socket, "gervaz:exec-js", %{
         target: target,
         js: JSON.encode!(ops)
       })
+
+  @doc """
+  As `exec_js/3`, for a focus that answers a form's submit. When a submit is answered the browser
+  gives the focus back to what had it before, and a move that comes with the answer, or right
+  behind it, is undone by that. So the browser is asked to say `"after_submit"` first, which it does once the
+  answer is drawn, and only then runs `js`. `socket` is the page's or a component's, `target` an
+  element of the same one; the page writes no `handle_event` for it.
+  """
+  @spec after_submit(Phoenix.LiveView.Socket.t(), String.t(), JS.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def after_submit(socket, target, %JS{} = js) do
+    to = if cid = socket.assigns[:myself], do: [target: cid], else: []
+
+    socket
+    |> LiveView.detach_hook(:after_submit, :handle_event)
+    |> LiveView.attach_hook(:after_submit, :handle_event, fn
+      "after_submit", _params, socket ->
+        new_socket = LiveView.detach_hook(socket, :after_submit, :handle_event)
+        {:halt, exec_js(new_socket, target, js)}
+
+      _event, _params, socket ->
+        {:cont, socket}
+    end)
+    |> exec_js(target, JS.push("after_submit", to))
+  end
 end

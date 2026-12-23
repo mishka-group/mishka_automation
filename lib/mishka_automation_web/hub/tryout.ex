@@ -195,7 +195,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   @spec to_result(Phoenix.LiveView.Socket.t(), String.t(), String.t()) ::
           Phoenix.LiveView.Socket.t()
   def to_result(socket, target, result),
-    do: Helpers.exec_js(socket, target, JS.focus(to: "#" <> result))
+    do: Helpers.after_submit(socket, target, JS.focus(to: "#" <> result))
 
   @doc """
   The page's answer to a refused form (`{:form_failed, id, failure}`): brings the person to its first
@@ -206,7 +206,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   def refused(socket, form_id) do
     target = form_id <> "-form-wrapper"
     first = "##{target} :not(:has(> [data-invalid]) ~ *) > [data-invalid]"
-    Helpers.exec_js(socket, target, JS.focus_first(to: first))
+    Helpers.after_submit(socket, target, JS.focus_first(to: first))
   end
 
   defp standing(socket, name) do

@@ -891,15 +891,13 @@ defmodule MishkaAutomationWeb.ToolPageTest do
         refute has_element?(view, "[data-testid=tool-try-result]")
         assert hub_calls(ctx) == []
 
-        assert_push_event(view, "gervaz:exec-js", %{target: "tool-try-args-form-wrapper", js: js})
-        assert [["focus_first", %{"to" => to}]] = JSON.decode!(js)
+        assert [["focus_first", %{"to" => to}]] = after_submit(view, "tool-try-args-form-wrapper")
         assert to =~ "#tool-try-args-form-wrapper" and to =~ "[data-invalid]"
       end
 
       try_it(view, %{title: "A title", text: "Its text."}, "change", "dry")
       assert has_element?(view, "#tool-try-result[data-tone=dry]")
-      assert_push_event(view, "gervaz:exec-js", %{target: "tool-try", js: js})
-      assert [["focus", %{"to" => "#tool-try-result"}]] = JSON.decode!(js)
+      assert [["focus", %{"to" => "#tool-try-result"}]] = after_submit(view, "tool-try")
     end
 
     test "Dry run checks it as the person and shows what it would set, and nothing is saved or logged",

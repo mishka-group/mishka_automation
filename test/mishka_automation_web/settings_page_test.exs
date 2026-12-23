@@ -535,7 +535,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     assert_push_event(view, "gervaz:exec-js", %{target: "site-jobs-0-form-wrapper", js: js})
 
     assert [["focus_first", %{"to" => "#site-jobs-0-form-wrapper [data-refused]"}]] =
-             JSON.decode!(js)
+             after_submit(view, "site-jobs-0-form-wrapper")
 
     assert MishkaAutomation.list_model_jobs!(opts) |> Enum.map(& &1.effort) |> Enum.uniq() ==
              [:medium]

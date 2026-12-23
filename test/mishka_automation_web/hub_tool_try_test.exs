@@ -12,6 +12,8 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [after_submit: 2, attribute_words: 3]
+
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, TriedCard}
   alias MishkaAutomation.{HubCall, HubServer, Scope, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
@@ -74,7 +76,8 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
       said = render(view)
       assert said =~ "question is required."
       assert said =~ "limit is at least 1."
-      assert_push_event(view, "gervaz:exec-js", %{js: "[[\"focus_first\"" <> _refused_field})
+      [form] = attribute_words(view, @fields, "id")
+      assert [["focus_first", _refused_field]] = after_submit(view, form <> "-wrapper")
       view |> form(@fields, form: %{args: %{question: "How?", limit: "many"}}) |> render_submit()
       assert render(view) =~ "limit must be a whole number."
       refute has_element?(view, "[data-testid=hub-tryout-result]")
