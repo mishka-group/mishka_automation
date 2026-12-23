@@ -59,6 +59,18 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
   end
 
+  # The entries Activity shows, each as its kind and its id.
+  defp acts(view) do
+    for entry <-
+          view
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("[data-testid=person-act-entry]"),
+        [kind] = LazyHTML.attribute(entry, "data-kind"),
+        [id] = LazyHTML.attribute(entry, "phx-value-id"),
+        do: {kind, id}
+  end
+
   defp person!(ctx, role \\ :runner, may_answer \\ false, site \\ nil) do
     site = site || ctx.site
     person = create_user_with_permissions!([@workflow], site_id: site.id)
@@ -1000,6 +1012,49 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
         |> Enum.map(&(&1 |> LazyHTML.attribute("value") |> List.first()))
 
       assert choices == ["0", "2", "3", "4"]
+    end
+
+    test "Activity's filter narrows the entries, and each opens its drawer, whose Open it goes to its page",
+         ctx do
+      runner = person!(ctx, :runner, true)
+      run = start_run!(%{workflow_id: ctx.workflow.id}, actor: runner, tenant: ctx.site.id)
+
+      card =
+        ctx
+        |> card!(["role:runner"])
+        |> Ash.Seed.update!(%{
+          answered_by_id: runner.id,
+          answer_kind: :approved,
+          answered_at: DateTime.utc_now()
+        })
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      :ok = AdminSite.keep(master, ctx.site.id)
+
+      for reader <- [ctx.admin, master] do
+        view = open(as(reader), @path <> "/" <> runner.id <> "?tab=activity")
+        kinds = fn -> view |> acts() |> Enum.map(&elem(&1, 0)) |> Enum.sort() end
+        assert kinds.() == ["card", "run"]
+
+        for {kind, at, page} <- [
+              {"card", "card-" <> card.id,
+               "/admin/dashboard/automation/decisions?card=" <> card.id},
+              {"run", "run-" <> run.id, MishkaAutomationWeb.Routes.run_path(run.id)}
+            ] do
+          view |> element("[data-testid=person-act-#{kind}]") |> render_click()
+          assert_patch(view, @path <> "/" <> runner.id <> "?act=#{kind}&tab=activity")
+          render_async(view)
+          assert acts(view) == [{kind, at}]
+
+          view |> element("[data-testid=person-act-entry]") |> render_click()
+          assert has_element?(view, "[data-testid=person-entry]", name(runner))
+          assert has_element?(view, ~s([data-testid=person-entry-open][href="#{page}"]))
+        end
+
+        view |> element("[data-testid=person-act-change]") |> render_click()
+        render_async(view)
+        assert has_element?(view, "[data-testid=person-no-acts]", "Nothing of this kind")
+      end
     end
 
     test "Activity on All sites reads every site's entries with their workflow's name", ctx do

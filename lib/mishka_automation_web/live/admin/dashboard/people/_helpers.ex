@@ -21,8 +21,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers do
 
   import Phoenix.Component, only: [assign: 3]
 
+  alias MishkaAutomation.Topics
+
   @every 2_000
   @due :people_refresh
+
+  @doc "What People and one person follow for `site_id`: all their rows and numbers are read from."
+  @spec topics(String.t()) :: [String.t()]
+  def topics(site_id),
+    do:
+      Topics.workflows(site_id) ++
+        Topics.runs(site_id) ++
+        Topics.cards(site_id) ++
+        Topics.projects(site_id) ++
+        Topics.members(site_id) ++
+        Topics.removals(site_id) ++
+        Topics.people(site_id) ++ Topics.spend(site_id) ++ Topics.budgets(site_id)
 
   @doc "The fewest milliseconds between two reads."
   @spec every() :: pos_integer()

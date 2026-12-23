@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   Spend this month, the person's month budget and the steps on their own agent come with the
   person's read (`MishkaAutomation.People.Roster`), their 14 days of "Usage this month" with their
   numbers (`MishkaAutomationWeb.People.Page.usage_days/3`), shown to a reader of usage and live on
-  the site's spend (`MishkaAutomation.Topics.spend/1`). The own agent and the bots come from
+  the site's spend and budgets (`MishkaAutomation.Topics.spend/1`, `budgets/1`). The own agent and the bots come from
   `MishkaAutomationWeb.People.Sample`.
 
   Another extension adds a tab after the page's own three as a `:tab` part of
@@ -106,7 +106,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{Events, ProjectMember, Removal, Scope, Topics}
+  alias MishkaAutomation.{Events, ProjectMember, Removal, Scope}
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -159,7 +159,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
-      |> LivePage.follow(&topics/1)
+      |> LivePage.follow(&Refresh.topics/1)
 
     {:ok, new_socket}
   end
@@ -167,15 +167,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   @doc "The telemetry event of a part that could not be read, see the moduledoc."
   @spec read_failed_event() :: [atom()]
   def read_failed_event, do: @failed_event
-
-  defp topics(site_id),
-    do:
-      Topics.workflows(site_id) ++
-        Topics.runs(site_id) ++
-        Topics.cards(site_id) ++
-        Topics.projects(site_id) ++
-        Topics.members(site_id) ++
-        Topics.removals(site_id) ++ Topics.people(site_id) ++ Topics.spend(site_id)
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do

@@ -382,6 +382,7 @@ defmodule MishkaAutomationWeb.People.Parts do
                 class="mt-[5px] block h-1.5 w-full rounded-[3px] bg-[#f0efea]"
               >
                 <span
+                  data-role="budget-bar"
                   class={[
                     "block h-1.5 rounded-[3px]",
                     (row.spend.warn? && "bg-[#e0a23a]") || "bg-[#5b57d6]"
@@ -1213,6 +1214,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       </div>
       <div class="mt-2.5 h-2 overflow-hidden rounded bg-[#f0efea]">
         <div
+          data-role="budget-bar"
           class={[
             "h-full rounded",
             (@usage.spend.warn? && "bg-[#e0a23a]") || "bg-[#5b57d6]"

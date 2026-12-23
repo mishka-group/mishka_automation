@@ -34,7 +34,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   Live: it follows the site's workflows (a version published and a level changed move the
   workflow too), runs, cards, projects, roles, removals, the CMS permissions of its people
-  (`MishkaAutomation.Topics.people/1`) and its spend (`MishkaAutomation.Topics.spend/1`); a burst of changes reads the page once
+  (`MishkaAutomation.Topics.people/1`), its spend and its budgets
+  (`MishkaAutomation.Topics.spend/1`, `budgets/1`); a burst of changes reads the page once
   (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), off the page's process and at most once every
   two seconds (`MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers`), so "active now", the
   runs started and when a person was last seen move as their runs do. A waiting card's time left
@@ -77,7 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> LivePage.follow(&topics/1)
+      |> LivePage.follow(&Refresh.topics/1)
       |> share_tiles()
 
     {:ok, new_socket}
@@ -97,15 +98,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
         socket
     end
   end
-
-  defp topics(site_id),
-    do:
-      Topics.workflows(site_id) ++
-        Topics.runs(site_id) ++
-        Topics.cards(site_id) ++
-        Topics.projects(site_id) ++
-        Topics.members(site_id) ++
-        Topics.removals(site_id) ++ Topics.people(site_id) ++ Topics.spend(site_id)
 
   @impl true
   def handle_params(params, _uri, socket) do
