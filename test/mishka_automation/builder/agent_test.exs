@@ -114,6 +114,41 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert %{needs: ["type", "group"]} = Enum.find(read.ops, &(&1.op == "add_step"))
     end
 
+    test "read_graph tells a step and the trigger as the canvas draws them now, not as they were made",
+         ctx do
+      lines = fn document -> Map.new(document.nodes, &{&1.id, unmarked(to_string(&1.line))}) end
+
+      drawn = fn ->
+        {:ok, read} = agent(:read_graph, %{id: ctx.workflow.id}, ctx.admin, ctx.site.id)
+        read.document
+      end
+
+      fetch = %{
+        "op" => "add_step",
+        "group" => "main",
+        "type" => "http",
+        "id" => "get",
+        "name" => "Get"
+      }
+
+      assert {:ok, _landed} = apply!(ctx, [fetch])
+      assert %{"get" => "new · not set up yet", "trigger" => "By hand"} = lines.(drawn.())
+
+      ops = [
+        %{"op" => "set_trigger", "type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}},
+        %{"op" => "set_up_step", "step" => "get", "settings" => %{"url" => "https://example.com"}}
+      ]
+
+      assert {:ok, %{document: tried}} = apply!(ctx, ops, %{dry_run: true})
+      assert {:ok, _landed} = apply!(ctx, ops)
+      after_it = drawn.()
+
+      assert %{"get" => "http", "trigger" => starts} = lines.(after_it)
+      assert starts =~ "Monday"
+      assert lines.(tried) == lines.(after_it)
+      assert Enum.find(after_it.nodes, &(&1.id == "trigger")).icon == "clock"
+    end
+
     test "add_step then set_up_step in one call: one step, saved, the History names the agent",
          ctx do
       ops = [

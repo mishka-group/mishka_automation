@@ -96,9 +96,14 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   defp missing?(%{type: type}) when is_binary(type), do: not Library.installed?(type)
   defp missing?(_node), do: false
 
-  # The trigger's icon and line follow the trigger it holds, which the library sets with ops on its
-  # data (`MishkaAutomationWeb.Builder.TriggerPart`).
-  defp face(%{type: "trigger"} = node) do
+  @doc """
+  `node` with the icon, the tone and the small line it is drawn with, read from its data: those it
+  holds are of the time it was made, so whoever tells of a node without drawing it, such as an
+  agent's `read_graph`, asks here. A trigger's follow the trigger it holds, which the library sets
+  with ops on its data (`MishkaAutomationWeb.Builder.TriggerPart`).
+  """
+  @spec face(map()) :: map()
+  def face(%{type: "trigger"} = node) do
     trigger = TriggerPart.of_node(node)
 
     %{
@@ -110,7 +115,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   end
 
   # A step's line follows its data too, so it changes as its Setup and Guard are typed.
-  defp face(%{type: type, data: data} = node) when is_binary(type) do
+  def face(%{type: type, data: data} = node) when is_binary(type) do
     data = data || %{}
     step = %{"type" => type, "settings" => data["settings"], "retry" => data["retry"]}
     face = %{node | line: Library.line(step)}
@@ -121,7 +126,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     end
   end
 
-  defp face(node), do: node
+  def face(node), do: node
 
   # The dot of a step: grey until a run is drawn over the canvas (`MishkaAutomationWeb.Builder.Live`).
   defp dot(%{shown?: true, steps: steps}, id) when is_map_key(steps, id), do: dot_of(steps[id])

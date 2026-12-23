@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   `:apply` and `:draft` read the draft as the builder holds it first (one `:read_kind`), so each op
   is made on the document the change lands on; the ops are checked again inside the change by the
   kind's `check/3`, so a change someone made in between is never written over unseen. `:read`
-  adds the workflow's `draft_revision` as `stamp` (one read of one column).
+  adds the workflow's `draft_revision` as `stamp` (one read of one column). A document is answered with
+  each step's icon and line as the canvas draws them now (`MishkaAutomationWeb.Builder.Nodes.face/1`).
   """
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -25,7 +26,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.Builder.AgentOp
   alias MishkaAutomation.Workflow
-  alias MishkaAutomationWeb.Builder.{Code, WorkflowKind}
+  alias MishkaAutomationWeb.Builder.{Code, Nodes, WorkflowKind}
   alias MishkaCmsBuilder.AgentKindDocument
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
@@ -45,6 +46,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     with {:ok, read} <- builder(:read_kind, %{id: id}, call) do
       answer =
         read
+        |> as_drawn()
         |> Map.merge(%{ops: AgentOp.ops(), stamp: stamp(id, call)})
         |> Map.delete(:kind)
 
@@ -55,8 +57,10 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   defp step(:apply, %{id: id, ops: ops, label: label, dry_run: dry_run?}, call) do
     with {:ok, read} <- builder(:read_kind, %{id: id}, call),
          {:ok, graph} <- Graph.builder(read.document),
-         {:ok, graph_ops} <- translated(ops, graph, ctx(id, call)) do
-      builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call)
+         {:ok, graph_ops} <- translated(ops, graph, ctx(id, call)),
+         {:ok, landed} <-
+           builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call) do
+      {:ok, as_drawn(landed)}
     end
   end
 
@@ -81,6 +85,12 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
       )
     end
   end
+
+  # Its steps with the lines the canvas draws now, not those they were made with.
+  defp as_drawn(%{document: %{nodes: nodes}} = answer),
+    do: put_in(answer.document.nodes, Enum.map(nodes, &Nodes.face/1))
+
+  defp as_drawn(answer), do: answer
 
   defp builder(action, args, call) do
     AgentKindDocument
