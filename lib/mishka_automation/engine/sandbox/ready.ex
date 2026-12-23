@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     * a step given an answer: which one, and a **warning** when it answers `"error"` and no pipe
       follows its error path, so the run fails there;
     * a step picked to run for real: a **warning** that it reaches outside for real;
+    * a step whose connection the site does not have yet: a **warning** that it answers with a sample;
     * what its step type asks to set up (`c:MishkaAutomation.StepType.sandbox_warnings/2`).
 
   A type's own words name no step, so the workflow's lines say them once with the names of every step
@@ -34,6 +35,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Plugins
 
@@ -53,6 +55,19 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   @spec lines(map(), keyword()) :: [line()]
   def lines(workflow, opts \\ []), do: workflow |> each(opts) |> joined()
 
+  # One query for all the steps that name a connection (`MishkaAutomation.Connection.Missing`).
+  defp unconnected(workflow, opts) do
+    for %{id: id, name: name, message: message} <- Missing.steps(workflow, opts[:site_id]) do
+      %{
+        step: id,
+        name: name || id,
+        steps: [name || id],
+        level: :warning,
+        text: message <> " " <> gettext("A try answers with a sample; a real run needs it.")
+      }
+    end
+  end
+
   defp joined(lines) do
     names = Enum.group_by(lines, & &1.text, & &1.steps)
 
@@ -70,10 +85,13 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     pipes = workflow["edges"] || workflow["pipes"] || []
     stand_ins = opts[:stand_ins] || %{}
 
-    for step <- steps,
-        {:ok, module} <- [Plugins.fetch(:step_types, step["type"])],
-        line <- step_lines(step, module, choice(step, stand_ins), steps, pipes, opts),
-        do: line
+    lines =
+      for step <- steps,
+          {:ok, module} <- [Plugins.fetch(:step_types, step["type"])],
+          line <- step_lines(step, module, choice(step, stand_ins), steps, pipes, opts),
+          do: line
+
+    unconnected(workflow, opts) ++ lines
   end
 
   @doc "The lines of the one step `id` of `workflow`, as `lines/2` gives them."

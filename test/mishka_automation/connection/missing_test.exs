@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Connection.MissingTest do
   alias MishkaAutomationWeb.Builder.{Audit, Document}
   alias MishkaCmsBuilder.Graph
 
-  @sentence ~s(The connection "Help desk" is not on this site any more.)
+  @sentence ~s(The connection "Help desk" is not connected yet.)
 
   setup :automation_site
 
@@ -95,8 +95,8 @@ defmodule MishkaAutomation.Connection.MissingTest do
     assert said =~ @sentence
   end
 
-  test "the Audit says it on the step, as an error", ctx do
-    assert [%{level: :error, node: "call", message: message}] = findings(ctx)
+  test "the Audit says it on the step and holds a publish, with no error to stop a try", ctx do
+    assert [%{level: :warning, holds: true, node: "call", message: message}] = findings(ctx)
     assert unmarked(message) == @sentence
 
     connection!(ctx, "Help desk")

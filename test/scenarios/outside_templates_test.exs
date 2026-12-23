@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
       the last release or, for the first one, the last commits;
     * "First review of a pull request" leaves one comment on one that opens, and reads nothing of
       any other event;
+    * one is tried in the sandbox before its connection is there;
     * each says why when the model refuses, and stops with the step's name when the other server
       does not answer.
   """
@@ -25,6 +26,11 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
   import MishkaAutomation.Test.Ready
   import MishkaAutomation.Test.UrlToDraft, only: [answer!: 3, asked: 1, card!: 2, last_try!: 2]
   import Req.Test, only: [set_req_test_to_shared: 1]
+
+  require Ash.Query
+
+  alias MishkaAutomation.Builder.TryDraft
+  alias MishkaAutomation.Engine.Sandbox.Ready
 
   setup :set_req_test_to_shared
 
@@ -296,6 +302,53 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
 
       assert wrote =~ "diff --git a/price.ex"
       refute wrote =~ String.duplicate("+ x\n", 300)
+    end
+
+    test "is tried in the sandbox before the connection is there, which only a publish needs",
+         ctx do
+      MishkaAutomation.Connection
+      |> Ash.read!(opts(ctx))
+      |> Enum.each(&Ash.destroy!(&1, opts(ctx)))
+
+      answers = %{answers: %{"repo" => "acme/mugs"}}
+      workflow = MishkaAutomation.create_from_template!("review_pull", answers, opts(ctx))
+      assert {:error, refused} = MishkaAutomation.publish_workflow(workflow, %{}, opts(ctx))
+
+      assert refused |> Exception.message() |> unmarked() =~
+               ~s(The connection "GitHub" is not connected yet.)
+
+      assert [warned] =
+               workflow.draft
+               |> Ready.lines(site_id: ctx.site.id)
+               |> Enum.filter(&(unmarked(&1.text) =~ "is not connected yet"))
+
+      assert warned.level == :warning and length(warned.steps) == 2
+
+      server!(%{})
+      typed = event("opened", false) |> Map.update!("pull_request", &JSON.encode!/1)
+
+      assert {:ok, %{input: input}} =
+               TryDraft
+               |> Ash.Changeset.for_create(:ask, %{workflow_id: workflow.id, input: typed},
+                 actor: ctx.admin
+               )
+               |> Ash.create()
+
+      run = start_run!(%{workflow_id: workflow.id, sandbox: true, input: input}, opts(ctx))
+      drain()
+      run = Ash.get!(MishkaAutomation.Run, run.id, opts(ctx))
+      assert run.state == :succeeded
+      assert output(run, "diff")["would"]
+      assert run.data["steps"]["not_open"] == nil
+
+      said =
+        MishkaAutomation.RunEvent
+        |> Ash.Query.filter(run_id == ^run.id)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+        |> Enum.map(&unmarked(&1.message))
+
+      assert ~s(Read its diff: A sample answer: "GitHub" is not connected yet.) in said
+      refute_received {:called, _call, _body, _query}
     end
 
     test "is left on no draft and on no other event", ctx do

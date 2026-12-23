@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time. One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
-  | `no_connection`: a step names a connection the site does not have, so it would fail in every run and a publish is refused (`MishkaAutomation.Connection.Missing`) | error | Steps | — |
+  | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
@@ -1043,17 +1043,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     }
   end
 
-  # A step whose connection was removed, renamed, or came with a draft from another site.
+  # A step whose connection was never made, was removed or renamed, or came with a draft from another
+  # site. It holds a publish and is no error, since an error would stop the try, which needs none.
   defp no_connection(draft, site_id) do
     for %{id: id, message: message} <- Missing.steps(draft, site_id) do
       %{
         rule: "no_connection",
-        level: :error,
+        level: :warning,
+        holds: true,
         group: steps_group(),
         node: id,
         message: message,
         detail:
-          gettext("Every run would fail at this step, so the workflow is not published with it."),
+          gettext(
+            "A try in the sandbox works without it. Every real run would fail at this step, so the workflow is not published yet."
+          ),
         suggestion:
           gettext(
             "Pick a connection of this site in the step's Setup, or add one with this name in Settings, Connections."
@@ -1670,7 +1674,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       {"ready_steps", gettext("Every step has what it needs"),
        gettext("Some steps still need something"),
        gettext("Settings, connections and inputs are set."),
-       &(&1.level == :error and &1.group in [steps_group(), people_group()])},
+       &((&1.level == :error or &1.rule == "no_connection") and
+           &1.group in [steps_group(), people_group()])},
       {"ready_groups", gettext("Every group has a way in and a way out"),
        gettext("Some groups have no way in or out yet"),
        gettext("Every group has steps and a pipe that leads into it."),
