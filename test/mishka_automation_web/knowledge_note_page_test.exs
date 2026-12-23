@@ -104,6 +104,17 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     end
   end
 
+  test "an archived note keeps the runs that read it this month", ctx do
+    note = note!(ctx, title: "Winter prices", text: "Ten off every plan in winter.")
+    index!(ctx.site)
+    {_result, _run} = read_in_run(ctx, "winter prices")
+    :ok = Ash.destroy!(note, action: :archive, tenant: ctx.site.id, authorize?: false)
+
+    {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note)
+    assert has_element?(view, "[data-testid=knowledge-note-number-read_in]", "1 run")
+    assert has_element?(view, "[data-testid=record-tabs-runs-count]", "1")
+  end
+
   test "What was kept shows the summary, else the note's own text", ctx do
     plain =
       note!(ctx, title: "Support hours", text: "Support answers from nine to six.", summary: nil)

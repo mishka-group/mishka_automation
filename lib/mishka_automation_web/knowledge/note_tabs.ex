@@ -238,9 +238,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   end
 
   defp tiles_of(note, numbers) do
-    gone? = note.state == :archived
     quiet? = note.state in [:old, :archived]
-    runs = if gone?, do: 0, else: note.runs_read_month || 0
+    runs = note.runs_read_month || 0
     found = if quiet?, do: 0, else: Enum.sum(note.finds || [])
 
     [
