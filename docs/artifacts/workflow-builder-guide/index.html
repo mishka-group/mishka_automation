@@ -243,6 +243,7 @@ SPDX-License-Identifier: Apache-2.0
   <li>Open the <strong>Inspector</strong> tab with nothing selected and it shows the workflow's own settings.</li>
 </ul>
 <p>The workflow's own settings are its starts (each with an Edit button), "One run may take" (the site's limit, 1 day here, unless the main trigger sets a shorter one), "Tell the owner" (In the admin, or In the admin and by email), and "What a run starts with", the workflow's input shape (see <a href="#lua-input">What input() returns</a>).</p>
+<p>In "What a run starts with", a field of the type <strong>A list</strong> or <strong>A group of fields</strong> opens a box for what one item holds: a list of products has a name and a price. <strong>One of some choices</strong> opens a box with one choice on each line. A step reads "Very long" as <code>very_long</code>.</p>
 <figure>
   <img src="images/workflow-inspector.webp" loading="lazy" alt="The Inspector with nothing selected: the workflow name, a count of groups, steps and pipes, the Starts card, One run may take, and Tell the owner with a Save button.">
   <figcaption>The Inspector with nothing selected.</figcaption>
@@ -899,8 +900,8 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </table>
 <p>When it needs to know something first, it changes nothing and asks you. Its question has a box of its own for your answer.</p>
 <figure>
-  <img src="images/assistant-answer.webp" loading="lazy" alt="An answer of the assistant: What changed in the draft with four lines and an Undo button, What you do next, two lines worth a look, and the buttons Try it in the sandbox and See all in Audit.">
-  <figcaption>What changed, and what you do next.</figcaption>
+  <img src="images/assistant-answer.webp" loading="lazy" alt="What changed in the draft: eight lines, each naming a step, a group or a pipe, then Applied to the draft and Undo. Under it the next message of the person and its answer.">
+  <figcaption>What changed, its Undo, and the next message.</figcaption>
 </figure>
 
 <h3 id="assistant-limits">Good to know</h3>

@@ -53,6 +53,42 @@ Claude Haiku 5.5 on the five of round 4, the same code: 2 right (`three_ideas`, 
 helped or not as wished and said so, none misled; 23 calls, $0.367, thirteen times the cost. The limit
 was our tools (both failed `address_list`, since no op could make a list input), not the small model.
 
+## Fresh wishes through the tab, 2026-12-23 (#324)
+
+Fifteen talks, 40 messages, typed into the Assistant tab with 12 calls a message; nobody tuned anything
+for them, and each keeps its first answer. Cost is the model's list price (the plan it ran on says 0).
+
+| Talk | Messages | Result | Calls | Tokens | Cost | Seconds |
+|---|---|---|---|---|---|---|
+| `price_list` (a list input) | 1 | right | 5 | 53,282/3,300 | $0.013 | 32 |
+| `topic_language` | 2 | 1 right, **1 not helped**: no op could give a choice its options | 17 | 228,693/15,400 | $0.058 | 179 |
+| `slow_pages` | 1 | right | 4 | 46,978/6,242 | $0.014 | 85 |
+| `two_languages` | 1 | right | 9 | 192,383/6,608 | $0.044 | 72 |
+| `blog_is_dead` | 3 | asked, then 2 right | 11 | 112,731/7,975 | $0.029 | 75 |
+| `backup` (Dropbox) | 1 | says there is no such step, asks | 4 | 43,734/2,306 | $0.011 | 39 |
+| `pdf_summary` | 1 | **in part**: starts on every upload, and says so | 4 | 36,755/2,055 | $0.009 | 22 |
+| `watch_changes` (template) | 2 | 1 right, asked for an address | 7 | 55,272/7,653 | $0.017 | 64 |
+| `digest_changes` (template) | 5 | 4 right, asked who the second person is | 15 | 101,723/10,316 | $0.029 | 110 |
+| `review_template` (template), an Undo | 5 | right | 23 | 237,584/12,875 | $0.058 | 163 |
+| `morning_comments`, an Undo | 6 | 5 right, asked for an address | 23 | 258,444/23,126 | $0.070 | 225 |
+| `support_talk`, an Undo | 7 | right | 23 | 175,211/10,275 | $0.043 | 129 |
+| `publishing_day` (13 steps) | 1 | **in part**: no e-mail steps, and says so; a slug that works once, unsaid | 6 | 114,334/14,890 | $0.035 | 110 |
+| `survey_choice` | 3 | right | 9 | 75,586/3,075 | $0.018 | 47 |
+| `image_alt` | 1 | **misled**: `type is "image"` never holds, it is "images" | 3 | 22,836/2,385 | $0.007 | 30 |
+| **All** | **40** | **31 right, 5 asked, 2 in part, 1 not helped, 1 misled** | 163 | 1,755,546/128,481 | $0.45 | 23 min |
+
+Each fault was ours and has its row in `FRICTION.md`: the choices of an input, the values a field of an
+event has, a start that never fires, a role nobody has, a slug that is the same every run. The address
+of a person the site knows is asked for each time: #353.
+
+Then, with those causes mended, three talks nobody had asked before, each about one of them:
+
+| Talk | Messages | Result | Calls | Tokens | Cost | Seconds |
+|---|---|---|---|---|---|---|
+| `video_file` ("only a video", "tell an editor") | 1 | right: `videos`, `role:editor` | 7 | 76,992/2,820 | $0.018 | 26 |
+| `month_review` (a post every month) | 1 | right: the month is in its slug | 7 | 175,211/14,891 | $0.047 | 127 |
+| `tone_reply` (two choices), an Undo | 4 | right | 13 | 90,071/4,665 | $0.022 | 52 |
+
 ## What the real answers changed
 
 Each has a test with a stand-in model or with none, and its row in `FRICTION.md`: all wrong ops told at
@@ -62,10 +98,10 @@ refuses a rule that would make nothing. The last three help a person at the canv
 
 ## Open
 
-- The card and the tab of the builder: #324, and the look in Chrome with it.
-- Calls a message: these rounds had 8. Fourteen right answers took 2 to 8 calls, half of them 4 or
-  fewer, and three right drafts ran out before their last words, so a site has 12 unless it sets another
-  number (never more than 20). The dearest message of 8 calls cost $0.016 on this model.
+- "Send it to me by e-mail" needs an address typed: #353.
+- Calls a message: the rounds above had 8, and three right drafts ran out before their last words, so a
+  site has 12 unless it sets another number (never more than 20). Of the 40 messages of the tab one used
+  all 12; the dearest cost $0.045 on this model.
 
 ## Gotchas
 
