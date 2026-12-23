@@ -21,7 +21,9 @@ defmodule MishkaAutomation.People.Roster do
   `query/3` is one read of the core's accounts, with no tenant and no policy check (a page's
   reader may not read accounts; the page itself is gated), whose filter and numbers are unrelated
   `exists` and aggregates over Automation's own tables, each held to the site: workflows owned
-  (`made`, a template's try left out as the Workflows list leaves it out), runs started this month
+  (`made`, a template's try left out as the Workflows list leaves it out), the notes they added to
+  Knowledge that others may read (`notes`: not the ones kept for them alone, waiting or archived),
+  runs started this month
   (`runs`), cards answered in the last 7 days (`answered`), what they spent this month (`spent`, from
   the day lines of `MishkaAutomation.UsageDay`, the site's month) and their month budget (`cap`,
   nil when none is set; on All sites both are summed over the sites), on one person's read the
@@ -49,6 +51,7 @@ defmodule MishkaAutomation.People.Roster do
   alias MishkaAutomation.{
     Budget,
     HubMcpPerson,
+    KnowledgeNote,
     LevelChange,
     ProjectMember,
     Removal,
@@ -75,6 +78,7 @@ defmodule MishkaAutomation.People.Roster do
   @fields [:id, :email, :name, :site_id]
   @numbers [
     :made,
+    :notes,
     :runs,
     :answered,
     :last_run,
@@ -127,6 +131,16 @@ defmodule MishkaAutomation.People.Roster do
         :made,
         Workflow,
         expr(owner_id == parent(id) and template_try == false),
+        site_id
+      )
+
+  defp number(query, :notes, _times, site_id),
+    do:
+      count(
+        query,
+        :notes,
+        KnowledgeNote,
+        expr(added_by_id == parent(id) and state in [:fresh, :old] and scope != :personal),
         site_id
       )
 
@@ -366,6 +380,7 @@ defmodule MishkaAutomation.People.Roster do
       site_id: user.site_id,
       user: user,
       made: numbers[:made] || 0,
+      notes: numbers[:notes] || 0,
       runs: numbers[:runs] || 0,
       answered: numbers[:answered] || 0,
       removed?: numbers[:removed] == true,

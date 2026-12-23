@@ -503,14 +503,26 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp answered_text(%{waiting: waiting}) when waiting > 0, do: gettext("only cards naming them")
   defp answered_text(_row), do: gettext("cannot answer")
 
-  # TODO: add the person's bots and notes beside their workflows once Automation has bots and notes
-  defp made_chips(%{made: 0}), do: [gettext("nothing yet")]
+  # TODO: add the person's bots beside their workflows and notes once Automation has bots
+  defp made_chips(%{made: 0, notes: 0}), do: [gettext("nothing yet")]
 
-  defp made_chips(%{made: made}),
-    do: [
+  defp made_chips(%{made: made, notes: notes}),
+    do: if(made > 0, do: [workflows_chip(made)], else: []) ++ notes_chip(notes)
+
+  defp workflows_chip(made),
+    do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
         count: made
+      )
+
+  defp notes_chip(0), do: []
+
+  defp notes_chip(notes),
+    do: [
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 note}}\n* {{{$count} notes}}",
+        count: notes
       )
     ]
 

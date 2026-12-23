@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
   alias MishkaAutomation.People.AccessForm
+  alias MishkaAutomation.Test.Knowledge
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
   alias MishkaAutomationWeb.People.Page
@@ -326,6 +327,32 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       render_async(view)
 
       assert length(texts(view, "[data-testid=people-row]")) == 13
+    end
+
+    test "Made counts a person's workflows and the notes others may read, on their site and on All sites",
+         ctx do
+      writer = person!(ctx, :editor)
+      shelf = Knowledge.memory!(ctx.site)
+      made = "[data-testid=people-row][data-person=\"#{writer.id}\"]"
+      assert has_element?(open(as(ctx.admin)), made, "nothing yet")
+
+      for kept <- [
+            %{state: :fresh},
+            %{state: :old},
+            %{state: :archived},
+            %{state: :needs_approval},
+            %{state: :fresh, scope: :personal, owner_id: writer.id}
+          ],
+          do:
+            shelf
+            |> Knowledge.note!(actor: writer, authorize?: false)
+            |> Ash.Seed.update!(Map.merge(%{scope: :site, owner_id: nil}, kept))
+
+      for reader <- [ctx.admin, create_user_with_permissions!(["admin:dashboard:*"])] do
+        view = open(as(reader))
+        assert view |> element(made) |> render() |> unmarked() =~ "2 notes"
+        refute has_element?(view, made, "nothing yet")
+      end
     end
 
     test "the first read costs the same queries for many people as for few", ctx do
