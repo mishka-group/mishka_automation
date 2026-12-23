@@ -11,6 +11,7 @@ on. Every snippet below ran as a test before it was written here.
 | `MishkaAutomation.Test.Case` | `use` it: a sandboxed database per test, the rows and the helpers below |
 | `MishkaAutomation.Test.StepTypeCase` | one `use` line checks a step type's contract |
 | `MishkaAutomation.Test.PluginCase` | one `use` line checks a plugin of any other kind |
+| `MishkaAutomation.Test.PlatformCase` | one `use` line checks a chat platform, and its assertions prove how it checks, hears and writes |
 | `MishkaAutomation.Test.HubPageCase` | draws a section of the MCP hub's pages for a master and a site admin |
 | `MishkaAutomation.Test.Factory` | `create_project!/2`, `create_workflow!/2`, `published_workflow!/2`, `start_run!/2`, `live_workflow/2` |
 | `MishkaAutomation.Test.AI` | a model provider on a local port that answers scripted turns (`stand_in!/1`), its rows on a site (`provider!/2`), and waits on a call's telemetry: no key, no network |
@@ -566,6 +567,8 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:plugin:settings"` | `%{settings: %{}}` | `%{package => fields}`, the plugin's own settings, shown on its page and read with `PluginSettings.read/2` | `plugin_page_test.exs` |
 | `"automation:alert:deliver"` | `%{alert:, target:, message:, delivered: false, targets: []}` | to list: `targets` with its `%{key:, label:}` (when `alert` is nil); to deliver: `delivered: true` for its own `target` | `alert_deliver_test.exs` |
 | `"automation:channels"` | `%{channel: nil, channels: [], site_id:}` | `channels` with its platform, `%{key:, label:, icon:, connection_kind:, connection:, summary:, service:}` (`MishkaAutomation.Settings.Channels.Channel`), listed in Settings, Chat channels; with a `site_id`, the site's own channels are added too (`custom: true`) | `settings_channels_test.exs`, `channel/channel_test.exs` |
+| `"automation:channel:platforms"` | `%{modules: [...]}` | `MishkaAutomation.Channels.Platform` modules, the chat platforms a site connects an account on ("A chat platform that hears") | `channels_test.exs` |
+| `"automation:channel:heard"` | `%{heard:, outcome: nil}` | `outcome: %{by:, note:}` when the hook takes what a chat told; one that finds an outcome leaves it (`MishkaAutomation.Channels`) | `channels_test.exs` |
 | `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do; an open one holds the publish and may say why (`detail`), link to where it is done (`action: "go"`, `href`, `verb`) and be pinned on steps in the Audit (`places`) | `workflow_to_do_test.exs` |
 | `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | `hold: true` and a `reason` to keep the note waiting for a person, or a sentence in `refuse` to keep nothing; a plugin that raises or cannot run holds it | `knowledge/before_save_test.exs` |
@@ -761,6 +764,35 @@ workflows with no listener: Automation taps it while an active trigger names it
 (`MishkaAutomation.Triggers.Taps`). `taps_test.exs` shows the test: a module in `test/support`
 that fires its events (`MishkaAutomation.Test.ProbeShop`), a workflow listening on one, and the
 tap's telemetry (`Taps.heard_event/0`) waited on before the jobs are drained.
+
+### A chat platform that hears
+
+A platform a site connects its own account on (`MishkaAutomation.Channels.Platform`,
+[channels.md](channels.md)) is proven with one `use` line and a few requests as the platform sends
+them, with no database and no network:
+
+```elixir
+defmodule MyExtension.ChatTest do
+  use MishkaAutomation.Test.PlatformCase, async: true, module: MyExtension.Chat
+
+  setup do: %{account: account("my_extension.chat", secrets: %{signing: "right"})}
+
+  test "only the platform's own request is believed", ctx do
+    assert_proven(MyExtension.Chat, request(@body, signed(@body, "right")), ctx.account)
+  end
+
+  test "a direct message is heard", ctx do
+    request = request(@body, signed(@body, "right"))
+    assert [%{kind: :direct, text: "Hi"}] = assert_heard(MyExtension.Chat, request, ctx.account)
+  end
+end
+```
+
+`assert_proven/4` also tries what anybody else could send: no headers, another secret, an account
+with none, one more byte in the body. `assert_rendered/3` writes a message as payloads. How a send
+ends is asserted against the platform's recorded answers with `Req.Test`.
+`test/mishka_automation/channels/platform_test.exs` holds a whole one
+(`MishkaAutomation.Test.ChatPlatform`).
 
 ### A model provider and a job
 

@@ -96,6 +96,14 @@ defmodule MishkaAutomation.Provision do
      "The Evals page with the eval suites of the parts one may read, on the dashboard."},
     {"admin:dashboard:automation:evals:write",
      "Changing, running and stopping the eval suites of the parts one may read, on the dashboard."},
+    {"admin:dashboard:automation:bots",
+     "The bots and the teams of a site, and what they do, on the dashboard."},
+    {"admin:dashboard:automation:bots:write",
+     "Making, changing, holding and talking to bots and teams, on the dashboard."},
+    {"admin:dashboard:automation:channels",
+     "The chat platforms of a site, their rooms and their log, on the dashboard."},
+    {"admin:dashboard:automation:channels:write",
+     "Connecting, changing and pausing a site's account on a chat platform, on the dashboard."},
     {"admin:api:automation:*", "All of Automation over the admin API."},
     {"admin:api:automation:workflow", "Workflows and their versions over the admin API."},
     {"admin:api:automation:project", "Projects and their members over the admin API."},
@@ -123,7 +131,15 @@ defmodule MishkaAutomation.Provision do
     {"admin:api:automation:evals",
      "The eval suites of the parts one may read and how their runs went, over the admin API."},
     {"admin:api:automation:evals:write",
-     "Changing, running and stopping the eval suites of the parts one may read, over the admin API."}
+     "Changing, running and stopping the eval suites of the parts one may read, over the admin API."},
+    {"admin:api:automation:bots",
+     "The bots and the teams of a site, and what they do, over the admin API."},
+    {"admin:api:automation:bots:write",
+     "Making, changing, holding and talking to bots and teams, over the admin API."},
+    {"admin:api:automation:channels",
+     "The chat platforms of a site, their rooms and their log, over the admin API."},
+    {"admin:api:automation:channels:write",
+     "Connecting, changing and pausing a site's account on a chat platform, over the admin API."}
   ]
 
   @required ["admin:dashboard:runtime:site"]

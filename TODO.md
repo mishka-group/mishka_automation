@@ -88,6 +88,16 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **Revisit, owner's choice for now:** the Limits part keeps two rows the design does not show ("Starts in one workflow", "Count time waiting for a person"), because the engine obeys both.  Decide when the channels plugin and the design's limits are settled. `settings/site_limits.ex` (#31)
 - [ ] **Limit rows of the checks plugin** (fix rounds and removed cases): saved and checked, not yet obeyed. Real with checks on steps ([#336](https://github.com/mishka-group/mishka_automation/issues/336)) and the case history ([#334](https://github.com/mishka-group/mishka_automation/issues/334)). `settings/site_limits.ex`
 
+## Bots
+
+- [ ] **No bot can be made:** Bots draws the bots and the teams pale, "New bot" is disabled, and One bot and One team say that nothing is there. Real with the first bot. Issues: [#38](https://github.com/mishka-group/mishka_automation/issues/38), [#59](https://github.com/mishka-group/mishka_automation/issues/59), [#58](https://github.com/mishka-group/mishka_automation/issues/58). `live/admin/dashboard/bots/`
+- [ ] **The Bots entry of the menu has no count** of the site's bots, as the design draws it. Real with the first bot. Issue: [#75](https://github.com/mishka-group/mishka_automation/issues/75). `sidebar_menu.ex`
+
+## Chats
+
+- [ ] **No account can be connected:** One chat platform draws its rooms, people and log pale, and Connect its steps. Real with the accounts and the address a platform calls. Issues: [#48](https://github.com/mishka-group/mishka_automation/issues/48), [#60](https://github.com/mishka-group/mishka_automation/issues/60), [#61](https://github.com/mishka-group/mishka_automation/issues/61). `live/admin/dashboard/channels/`
+- [ ] **Nothing is sent to a chat:** `Channels.deliver/4` checks the message and answers that the site has no such room. Real with the rooms and their sends. Issue: [#48](https://github.com/mishka-group/mishka_automation/issues/48). `channels.ex`
+
 ## Library
 
 - [ ] **A skill card's bots count** is 0 until bots exist (#58). `library/parts.ex`

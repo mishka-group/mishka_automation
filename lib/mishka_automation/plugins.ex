@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Plugins do
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
   | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant` |
+  | `:platforms` | `"automation:channel:platforms"` | `MishkaAutomation.Channels.Platform` | none: a chat platform is always an extension's or a folder's own |
   | `:ai_conformance` | `"automation:ai:conformance"` | `MishkaAutomation.AI.Conformance.Check` | `text`, `usage`, `session_header`, `stream`, `typed_output`, `tool_call`, `thinking`, `prompt_cache`, `tool_search`, `refusal` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
@@ -102,6 +103,7 @@ defmodule MishkaAutomation.Plugins do
     ToDo
   }
 
+  alias MishkaAutomation.Channels.Platform
   alias MishkaAutomation.Evals.{Gate, Grader, Report, Subject}
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
@@ -380,6 +382,11 @@ defmodule MishkaAutomation.Plugins do
         Conformance.ToolSearch,
         Conformance.Refusal
       ]
+    },
+    platforms: %{
+      event: Events.channel_platforms(),
+      behaviour: Platform,
+      core: []
     }
   }
 
@@ -415,6 +422,7 @@ defmodule MishkaAutomation.Plugins do
           | :model_providers
           | :model_jobs
           | :ai_conformance
+          | :platforms
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{

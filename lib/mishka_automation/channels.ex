@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Channels do
+  @moduledoc """
+  What a site hears from its chats and says in them (#22, #48, ADR 0056). This is the one door
+  between a chat platform and the rest of Automation, in both directions, so a bot, a workflow and a
+  decision card know no platform, and a platform knows none of them.
+
+      Channels.deliver(site_id, room_id, %{text: "The post is live."}, "post:9f3a:live")
+
+  A platform is a plugin (`MishkaAutomation.Channels.Platform`). What a person reads about each is in
+  `docs/channels.md`.
+
+  ## Hearing
+
+  `heard/1` tells one `MishkaAutomation.Channels.Heard` on `"automation:channel:heard"`, once its row
+  is kept. The event carries `heard` and `outcome`, nil until somebody takes it. A hook that takes
+  it says so, and one that finds an outcome leaves it alone:
+
+      defmodule MyExtension.HearsOrders do
+        use MishkaInstaller.Event.Hook, event: "automation:channel:heard", initial: %{priority: 40}
+
+        @impl true
+        def call(%{heard: %{kind: :command, command: "order"} = heard, outcome: nil} = data) do
+          {:ok, order} = MyExtension.order(heard)
+          {:reply, %{data | outcome: %{by: "my_extension", note: "Order \#{order.number} was read."}}}
+        end
+
+        def call(data), do: {:reply, data}
+      end
+
+  The same event can be told twice, when a node dies in the middle, so a hook does its work once for
+  one `{account_id, event_id}`. `note` is what the log of the channel shows: a sentence with no text
+  of the chat in it.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Channels.{Heard, Message}
+  alias MishkaAutomation.Events
+  alias MishkaInstaller.Event.Hook
+
+  @key_length 200
+
+  @typedoc "Who took what was heard, and one sentence for the log of the channel."
+  @type outcome :: %{by: String.t(), note: String.t()}
+
+  @doc """
+  Tells what `heard` says to whoever waits for a chat, and answers who took it: the first hook's
+  `t:outcome/0`, or nil when nobody did.
+  """
+  @spec heard(Heard.t()) :: outcome() | nil
+  def heard(%Heard{} = heard) do
+    case Hook.call(Events.channel_heard(), %{heard: heard, outcome: nil}) do
+      %{outcome: %{by: by, note: note} = outcome} when is_binary(by) and is_binary(note) ->
+        outcome
+
+      _nobody ->
+        nil
+    end
+  end
+
+  @doc """
+  Puts `message` (a `MishkaAutomation.Channels.Message`, or the map of one) in the room `room_id` of the site, to be sent in its
+  turn, and answers the id of the delivery. `key` names this one message for its sender, such as a
+  step run's id: the same key in the same room is the same message, and is never sent twice.
+
+  It answers before the platform does. How the send ended is on the delivery, and on the page of
+  the channel.
+
+  No platform is connected yet (#48), so no site has a room and every well-made message is
+  answered `{:error, sentence}`.
+  """
+  @spec deliver(String.t(), String.t(), Message.t() | map(), String.t()) ::
+          {:ok, String.t()} | {:error, String.t()}
+  def deliver(site_id, room_id, message, key)
+      when is_binary(site_id) and is_binary(room_id) and is_binary(key) do
+    with {:ok, _message} <- written(message),
+         :ok <- named(key),
+         do: {:error, gettext("This site has no such chat room.")}
+  end
+
+  defp written(%Message{} = message), do: {:ok, message}
+
+  defp written(%{} = attrs) do
+    case Message.builder(attrs) do
+      {:ok, message} -> {:ok, message}
+      {:error, _errors} -> {:error, gettext("This message cannot be sent as it is written.")}
+    end
+  end
+
+  defp named(key) when byte_size(key) in 1..@key_length, do: :ok
+  defp named(_key), do: {:error, gettext("A message needs a key of its own, at most 200 bytes.")}
+end

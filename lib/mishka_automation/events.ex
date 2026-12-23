@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Events do
   | `models/0` | `"automation:models"` (the model providers) |
   | `model_jobs/0` | `"automation:model_jobs"` (the jobs a step names instead of a model) |
   | `ai_conformance/0` | `"automation:ai:conformance"` (the checks of the AI conformance test) |
+  | `channel_platforms/0` | `"automation:channel:platforms"` (the chat platforms) |
 
   ## Other events
 
@@ -42,6 +43,7 @@ defmodule MishkaAutomation.Events do
   | `plugin_settings/0` | `"automation:plugin:settings"` | `MishkaAutomation.Settings.PluginSettings` |
   | `alert_deliver/0` | `"automation:alert:deliver"` | `MishkaAutomation.Alert.Deliver` |
   | `channels/0` | `"automation:channels"` | `MishkaAutomation.Settings.Channels` |
+  | `channel_heard/0` | `"automation:channel:heard"` | `MishkaAutomation.Channels`: a chat platform told the site something; take it, or leave it to the next |
   | `trigger_events/0` | `"automation:trigger_events"` | `MishkaAutomation.Triggers.Events` |
   | `workflow_to_do/0` | `"automation:workflow:to_do"` | `MishkaAutomation.Workflow.ToDo` |
   | `export_columns/0` | `"automation:export:columns"` | `MishkaAutomation.Run.Export` |
@@ -546,6 +548,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:eval_reports` kind: `"automation:eval:reports"`.)
   @spec eval_reports() :: String.t()
   def eval_reports, do: "automation:eval:reports"
+
+  @doc ~s(The event of the `:platforms` kind: `"automation:channel:platforms"`.)
+  @spec channel_platforms() :: String.t()
+  def channel_platforms, do: "automation:channel:platforms"
+
+  @doc ~s(What a chat platform told a site, for whoever takes it: `"automation:channel:heard"`.)
+  @spec channel_heard() :: String.t()
+  def channel_heard, do: "automation:channel:heard"
 
   @doc ~s(The event of the `:eval_gates` kind: `"automation:eval:gates"`.)
   @spec eval_gates() :: String.t()

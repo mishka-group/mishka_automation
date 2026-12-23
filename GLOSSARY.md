@@ -305,6 +305,25 @@ workflows of some projects, or only the person who added it; and whether runs th
 themselves may. It narrows a connection; it still belongs to the site.
 _Avoid_: owner, visibility, sharing
 
+**Platform** (chat platform):
+A chat service a site connects its own account on, a plugin (`MishkaAutomation.Channels.Platform`).
+_Avoid_: provider (that is a model's), integration
+
+**Account** (of a platform):
+A site's own bot account on a platform. A site may have several on one.
+_Avoid_: connection (that is a step's sign-in), user (that is a person of the site)
+
+**Room**:
+One place an account is in and can write to: a direct talk, a group or a channel of the platform.
+
+**Heard**:
+One thing a platform told a site, in shared words (`MishkaAutomation.Channels.Heard`). Whoever takes it
+says so; nobody else acts on it.
+
+**Guest**:
+A person in a chat whose account is linked to nobody of the site. A guest may ask, never order.
+_Avoid_: anonymous, visitor (that is who reads the site)
+
 **Channel** (a channel of your own, Custom):
 A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a connection of the
 site, a path under its address and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}`. A

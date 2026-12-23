@@ -139,6 +139,9 @@ defmodule MishkaAutomation.PluginPointsTest do
     checks: {"test/outside_shop/evals_test.exs", "plug_in(:checks, "},
     eval_reports: {"test/outside_shop/evals_test.exs", "plug_in(:eval_reports, "},
     eval_gates: {"test/outside_shop/evals_test.exs", "plug_in(:eval_gates, "},
+    channel_platforms: {"test/mishka_automation/channels_test.exs", "plug_in(:platforms, "},
+    channel_heard:
+      {"test/mishka_automation/channels_test.exs", "plug_in(Events.channel_heard(), "},
     step_types:
       {"test/mishka_automation/step_types_plugin_test.exs",
        "plug_in(:step_types, MishkaAutomation.Test.Hooks.ExtraStepTypes)"},

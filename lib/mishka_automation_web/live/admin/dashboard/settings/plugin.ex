@@ -85,6 +85,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @script_api Events.script_api()
   @alert_deliver Events.alert_deliver()
   @channels Events.channels()
+  @channel_heard Events.channel_heard()
   @receipt_links Events.receipt_links()
   @hub_tools Events.hub_tools()
   @hub_rules Events.hub_rules()
@@ -1268,6 +1269,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:eval_sources), do: gettext("adds examples to an eval suite")
   defp kind_text_of(:checks), do: gettext("adds checks of an answer")
   defp kind_text_of(:eval_reports), do: gettext("adds numbers to an eval run")
+  defp kind_text_of(:platforms), do: gettext("adds chat platforms")
   defp kind_text_of(:eval_gates), do: gettext("adds what an eval run may stop")
   defp kind_text_of(_kind), do: gettext("adds parts of a kind")
 
@@ -1296,7 +1298,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp other_event_text(@alert_deliver),
     do: gettext("sends alerts to a place it adds, such as a chat")
 
-  defp other_event_text(@channels), do: gettext("adds a chat platform bot teams listen on")
+  defp other_event_text(@channels), do: gettext("adds a chat channel a step sends to")
+  defp other_event_text(@channel_heard), do: gettext("takes what a person said in a chat")
 
   defp other_event_text(@hub_tools), do: gettext("adds tools an agent calls through the MCP hub")
   defp other_event_text(@hub_groups), do: gettext("adds tool groups of the MCP hub")

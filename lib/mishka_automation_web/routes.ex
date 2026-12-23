@@ -69,6 +69,14 @@ defmodule MishkaAutomationWeb.Routes do
        :index},
       {:live, "/automation/knowledge/notes/:id",
        MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note, :show},
+      {:live, "/automation/bots", MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index, :index},
+      {:live, "/automation/bots/teams/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team,
+       :show},
+      {:live, "/automation/bots/channels/:platform",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show, :show},
+      {:live, "/automation/bots/channels/:platform/connect",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect, :connect},
+      {:live, "/automation/bots/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show, :show},
       {:live, "/automation/evals", MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index, :index},
       {:live, "/automation/evals/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite,
        :show},
@@ -337,6 +345,32 @@ defmodule MishkaAutomationWeb.Routes do
   @spec knowledge_note_path(String.t(), String.t() | nil) :: String.t()
   def knowledge_note_path(note_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/knowledge/notes/#{URI.encode(note_id)}", tab)
+
+  @doc "The Bots page (#38), with its search (`q`) and its view (`state`) when given."
+  @spec bots_path(keyword() | [{String.t(), String.t()}]) :: String.t()
+  def bots_path(query \\ [])
+  def bots_path([]), do: "/admin/dashboard/automation/bots"
+  def bots_path(query), do: "/admin/dashboard/automation/bots?" <> URI.encode_query(query)
+
+  @doc "The page of one bot (#59), on its tab when given."
+  @spec bot_path(String.t(), String.t() | nil) :: String.t()
+  def bot_path(bot_id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/bots/#{URI.encode(bot_id)}", tab)
+
+  @doc "The page of one team of bots (#58), on its tab when given."
+  @spec team_path(String.t(), String.t() | nil) :: String.t()
+  def team_path(team_id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/bots/teams/#{URI.encode(team_id)}", tab)
+
+  @doc "The page of a site's accounts on one chat platform, by the platform's key (#60)."
+  @spec channel_path(String.t(), String.t() | nil) :: String.t()
+  def channel_path(platform, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/bots/channels/#{URI.encode(platform)}", tab)
+
+  @doc "Where a site connects its account on one chat platform (#61)."
+  @spec channel_connect_path(String.t()) :: String.t()
+  def channel_connect_path(platform),
+    do: "/admin/dashboard/automation/bots/channels/#{URI.encode(platform)}/connect"
 
   @doc "The Evals page (#43, #329), with its view (`filter`) and search (`q`) when given."
   @spec evals_path(keyword() | [{String.t(), String.t()}]) :: String.t()

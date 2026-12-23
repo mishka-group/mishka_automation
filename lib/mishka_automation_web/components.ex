@@ -772,6 +772,35 @@ defmodule MishkaAutomationWeb.Components do
   end
 
   @doc """
+  A part of a page that is not built yet, pale, with what it will do and why it is not here
+  (`why`), so nobody takes an empty page for a finished one. The block goes the day its part comes.
+  """
+  attr(:title, :string, required: true)
+  attr(:text, :string, required: true)
+  attr(:why, :string, required: true)
+  attr(:icon, :string, required: true)
+  attr(:testid, :string, required: true)
+
+  def later(assigns) do
+    ~H"""
+    <section
+      class="flex min-w-0 gap-3 rounded-2xl border border-dashed border-[#dcdad3] bg-[#fcfbf9] p-4"
+      data-testid={@testid}
+      data-role="later"
+    >
+      <span class="flex h-8 w-8 flex-none items-center justify-center rounded-[10px] bg-[#f2f1ec] text-[#6f6d68]">
+        <.glyph name={@icon} size={16} />
+      </span>
+      <div class="min-w-0">
+        <h2 class="m-0 text-[13.5px] font-bold text-[#5c5a54]">{@title}</h2>
+        <p class="mt-1 mb-0 text-[12.5px] font-medium leading-[1.5] text-[#6f6d68]">{@text}</p>
+        <p class="mt-1.5 mb-0 text-[11.5px] font-bold text-[#6f6d68]">{@why}</p>
+      </div>
+    </section>
+    """
+  end
+
+  @doc """
   The site a row belongs to, for a master reading every site: a small muted server mark and the
   site's name in plain muted text, with no pill, as the core's Site cell
   (`MishkaCmsCore.CoreComponents.site_cell/1`) draws it, sized for a row's second line.

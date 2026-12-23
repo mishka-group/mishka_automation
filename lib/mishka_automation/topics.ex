@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Topics do
   | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
   | `{site}:events` | `events/1` | `automation:<site>:events` (each agent receipt saved, `MishkaAutomation.Receipt`) |
+  | `{site}:bots` | `bots/1` | `automation:<site>:bots` (a bot, a team, an item of its mailbox, a hold, or a site's account or room on a chat platform changed, #38) |
   | `{site}:spend` | `spend/1` | `automation:<site>:spend` (each usage row kept, `MishkaAutomation.Usage`, #257) |
   | `budgets` | `budgets/1` | `automation:budget:<site>:changed` (a budget set, changed or removed, #267) |
   | `log` | `log/1` | `automation:run_event:<site>:created` (every line a site's runs write) |
@@ -149,6 +150,16 @@ defmodule MishkaAutomation.Topics do
   """
   @spec events(String.t()) :: [String.t()]
   def events(site_id), do: ["automation:#{site_id}:events"]
+
+  @doc """
+  The bots, the teams and the chats of a site (#38, #76), one topic for its five pages. A resource
+  publishes each change there under the name of what changed, `"bot"`, `"team"`, `"item"`, `"hold"`,
+  `"account"`, `"room"` or `"delivery"`, its record as the notification's data:
+
+      publish_all :update, [:site_id, "bots"], event: "bot"
+  """
+  @spec bots(String.t()) :: [String.t()]
+  def bots(site_id), do: ["automation:#{site_id}:bots"]
 
   @doc """
   The spend of a site (#257): each usage row kept once (`MishkaAutomation.Spend.record/1`), the

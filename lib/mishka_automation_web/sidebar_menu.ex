@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   page; it is declared before the entry so the sidebar marks it on that page) with the Control
   room under it (`automation.control_room`, gated by the run area), Workflows
   (`automation.workflows`, with the number of the site's workflows that are not archived,
-  `MishkaAutomation.Resources.Notifiers.CountWorkflows`) with Runs and Templates under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
+  `MishkaAutomation.Resources.Notifiers.CountWorkflows`) with Runs and Templates under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Bots (gated by the bots area or the channels area; One bot, One team, One chat platform and Connect keep it marked), Trust
   and budgets, Evals (`MishkaAutomation.Settings.Features`, `:evals`, takes it out), People, Projects and Settings, last. The MCP hub (`automation.hub`, gated by the hub
   area) sits under the Library, and the list of its clients (`automation.hub.clients`) and One client of the hub (`automation.hub.client`) keep it marked. Each is gated by its own area and, but for Settings,
   the workflow area too; One workflow, One run, One step type and One person are `nav: false` pages that
@@ -53,6 +53,12 @@ defmodule MishkaAutomationWeb.SidebarMenu do
     "admin:dashboard:automation:knowledge",
     {:under, "admin:dashboard:automation:knowledge"}
   ]
+  @bots_area ["admin:dashboard:automation:bots", {:under, "admin:dashboard:automation:bots"}]
+  @channels_area [
+    "admin:dashboard:automation:channels",
+    {:under, "admin:dashboard:automation:channels"}
+  ]
+  @channels_write ["admin:dashboard:automation:channels:write"]
   @evals_area [
     "admin:dashboard:automation:evals",
     {:under, "admin:dashboard:automation:evals"}
@@ -162,6 +168,61 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              order: 30,
              count_label: gettext_noop("Cards waiting for a person"),
              permissions: @decision_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.bots",
+             label: gettext_noop("Bots"),
+             icon: "hero-chat-bubble-left-right",
+             path: "/admin/dashboard/automation/bots",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index,
+             parent: "automation",
+             order: 32,
+             permissions: @bots_area ++ @channels_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.bot",
+             label: gettext_noop("One bot"),
+             icon: "hero-chat-bubble-left-right",
+             path: "/admin/dashboard/automation/bots",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show,
+             nav: false,
+             mark: "automation.bots",
+             permissions: @bots_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.team",
+             label: gettext_noop("One team of bots"),
+             icon: "hero-user-group",
+             path: "/admin/dashboard/automation/bots",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team,
+             nav: false,
+             mark: "automation.bots",
+             permissions: @bots_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.channel",
+             label: gettext_noop("One chat platform"),
+             icon: "hero-hashtag",
+             path: "/admin/dashboard/automation/bots",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show,
+             nav: false,
+             mark: "automation.bots",
+             permissions: @channels_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.channel.connect",
+             label: gettext_noop("Connect a chat platform"),
+             icon: "hero-link",
+             path: "/admin/dashboard/automation/bots",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect,
+             nav: false,
+             mark: "automation.bots",
+             permissions: @channels_write
            },
            %{
              extension: :mishka_automation,
