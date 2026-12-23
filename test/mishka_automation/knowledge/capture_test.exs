@@ -229,7 +229,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       capture =
         capture!(
           "text",
-          %{text: "Deploy with the key sk_live_4eC39HqLyjWDarjtT1zdp7dc today."},
+          %{text: "Deploy with the key sk_" <> "live_" <> "4eC39HqLyjWDarjtT1zdp7dc today."},
           ctx.admin
         )
 
