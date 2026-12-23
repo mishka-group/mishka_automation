@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomation.Workflow.{Trust, Unreadable}
   alias MishkaAutomationWeb.{Design, Needs, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -765,6 +765,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
   @spec banner(Workflow.t(), map()) :: map()
+  def banner(%{state: :active, unreadable_since: %DateTime{}} = workflow, _viewer),
+    do: Map.put(Unreadable.said(workflow), :kind, :unreadable)
+
   def banner(%{state: :active, skipping_connection_id: id} = workflow, _viewer)
       when is_binary(id) do
     %{

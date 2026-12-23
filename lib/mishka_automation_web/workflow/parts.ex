@@ -585,6 +585,26 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
+  def banner(%{banner: %{kind: :unreadable}} = assigns) do
+    assigns = styled(assigns)
+
+    ~H"""
+    <section
+      class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#f0dcd8] bg-[#fdf6f4] px-[18px] py-3.5"
+      data-testid="workflow-banner"
+      data-kind="unreadable"
+    >
+      <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#fbe9e5] text-[#a5321f]">
+        <Components.glyph name="pause" size={17} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
+        <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">{@banner.text}</div>
+      </div>
+    </section>
+    """
+  end
+
   def banner(%{banner: %{kind: :draft}} = assigns) do
     assigns = styled(assigns)
 

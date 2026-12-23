@@ -277,7 +277,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     |> Changeset.force_change_attributes(%{
       live_version_id: version.id,
       live_mode: mode,
-      run_mode: mode
+      run_mode: mode,
+      unreadable_since: nil,
+      unreadable_why: nil
     })
   end
 

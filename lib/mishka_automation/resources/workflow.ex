@@ -114,6 +114,7 @@ defmodule MishkaAutomation.Workflow do
       MishkaAutomation.Resources.Fragments.WorkflowBot,
       MishkaAutomation.Resources.Fragments.WorkflowTrust,
       MishkaAutomation.Resources.Fragments.WorkflowSkips,
+      MishkaAutomation.Resources.Fragments.WorkflowUnreadable,
       MishkaAutomation.Resources.Fragments.WorkflowStarts,
       MishkaAutomation.Resources.Fragments.WorkflowNeeds
     ]
@@ -780,7 +781,9 @@ defmodule MishkaAutomation.Workflow do
              :turned_away_over,
              :too_old_told,
              :wait_for,
-             :needs_back
+             :needs_back,
+             :cannot_read,
+             :reads_again
            ]) do
       forbid_if always()
     end

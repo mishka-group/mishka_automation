@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- A live version that no longer builds is said once, not at every event: one failed signal, one message
+  to the workflow's owner, and its page and its row say why nothing starts. It starts again as soon as it
+  builds.
 - An archived workflow ends the runs it still has, a minute after the archive, so an Undo loses nothing.
   None of its cards can be answered from the archive on, and the question before it says how many runs
   and cards end.

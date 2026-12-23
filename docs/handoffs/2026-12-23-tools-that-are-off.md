@@ -20,6 +20,10 @@
 - A test calls `MishkaAutomation.Test.Later.minute_later/1`, not the scheduler: while the job is scheduled, its
   uniqueness keeps a second one out.
 
+- `Workflow.Unreadable`: a live version that no longer builds marks its workflow (`unreadable_since`,
+  `unreadable_why`), tells the owner once and counts the other events (`unlogged`). Every event still tries, and a
+  start that goes well takes the mark away, as a publish does.
+
 ## Gotchas
 
 - Whoever adds a place that turns a tool off, or a reason of another kind, calls

@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   import Phoenix.Component, only: [sigil_H: 2, link: 1]
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Workflow.Unreadable
   alias MishkaAutomationWeb.{Design, Needs, Pickers}
   alias MishkaAutomationWeb.Run.{Costs, Words}
   alias MishkaCmsCore.Accounts.AdminSite
@@ -152,6 +153,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   """
   @spec latest_line(map(), map() | nil, DateTime.t()) :: String.t()
   def latest_line(workflow, viewer, now \\ DateTime.utc_now())
+
+  def latest_line(%{state: :active, unreadable_since: %DateTime{}} = workflow, _viewer, _now) do
+    %{title: title, text: why} = Unreadable.said(workflow)
+    "#{title}. #{why}"
+  end
 
   def latest_line(%{shown_state: :draft, latest_run: nil}, _viewer, _now),
     do: gettext("Never published")

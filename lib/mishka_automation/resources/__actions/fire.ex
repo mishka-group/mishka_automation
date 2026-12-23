@@ -68,7 +68,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   workflow's input shape still hold, and their sentence is the signal's note (`failed`). A start
   refused so (a live version that no longer builds among them) does not roll back the fire's
   transaction (`rollback_on_error?: false`), so the failed signal is kept and the event's job ends
-  well, with no error for each event heard.
+  well, with no error for each event heard. A live version that no longer builds is said once: the
+  first failed signal is kept and the owner told, the rest are counted
+  (`MishkaAutomation.Workflow.Unreadable`).
 
   A fire that starts nothing (`repeated`, `skipped`) is kept as a signal at most so many times a
   minute for a trigger (`TurnedAway.logs?/1`); the rest are counted, and the signal handed back is
@@ -113,6 +115,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   alias MishkaAutomation.Settings.{Defaults, Switch}
   alias MishkaAutomation.Triggers.Defaults, as: TriggerDefaults
   alias MishkaAutomation.Triggers.{Gather, TurnedAway, Waiting}
+  alias MishkaAutomation.Workflow.Unreadable
 
   @engine %{private: %{ash_oban?: true}}
   @fired [:mishka_cms, :automation_trigger, :fired]
@@ -141,7 +144,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     workflow = workflow(trigger)
     source = given[:source] || module.info().source
 
-    locked(workflow, fn ->
+    workflow
+    |> locked(fn ->
       result =
         with :ok <- live(trigger, workflow),
              :ok <- Origin.not_own(trigger, workflow.id, Origin.from(given[:origin])),
@@ -156,7 +160,16 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
       store(trigger, workflow, source, outcome, note, run, given)
     end)
+    |> unreadable_told(workflow)
   end
+
+  # Its owner hears it once the signal is kept, from the one fire that marked the workflow.
+  defp unreadable_told({:ok, %{note: note} = signal} = answer, workflow) do
+    if signal.__metadata__[:unreadable] == true, do: Unreadable.tell(workflow, note)
+    answer
+  end
+
+  defp unreadable_told(answer, _workflow), do: answer
 
   @doc """
   Sends a test of `trigger` as `actor`: a sandbox run of its workflow, stored as a `test` signal
@@ -293,8 +306,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     kept = %{given | payload: %{"events" => count}}
 
     case {started, asked[:give_up]} do
-      {{:failed, note}, nil} ->
-        {:ok, _signal} = store(trigger, workflow, given.source, :failed, note, nil, kept)
+      {{outcome, note}, nil} when outcome in [:failed, :unreadable] ->
+        {:ok, signal} = store(trigger, workflow, given.source, outcome, note, nil, kept)
+        unreadable_told({:ok, signal}, workflow)
         :stays
 
       {started, nil} ->
@@ -645,10 +659,20 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       }
     )
     |> case do
-      {:ok, %{state: :held} = run} -> held(run, trigger, workflow, given[:begins_at])
-      {:ok, %{state: :skipped} = run} -> {:skipped, run.error, run}
-      {:ok, run} -> {:started, nil, run}
-      {:error, error} -> {:failed, sentence(error)}
+      {:ok, run} -> begun(run, trigger, workflow, given)
+      {:error, error} -> {refused(error), sentence(error)}
+    end
+  end
+
+  defp refused(error), do: if(Unreadable.error?(error), do: :unreadable, else: :failed)
+
+  defp begun(run, trigger, workflow, given) do
+    :ok = Unreadable.clear(workflow)
+
+    case run do
+      %{state: :held} -> held(run, trigger, workflow, given[:begins_at])
+      %{state: :skipped} -> {:skipped, run.error, run}
+      _started -> {:started, nil, run}
     end
   end
 
@@ -712,6 +736,20 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     :ok = TurnedAway.count(trigger, :turned_away)
     :ok = TurnedAway.full(workflow.id)
     {:ok, unstored(trigger, source, :turned_away, note)}
+  end
+
+  # The first is kept and marks the workflow; the others say nothing new, so they are counted. A test
+  # is a person's, who reads the answer.
+  defp store(trigger, workflow, source, :unreadable, note, run, given) do
+    case given[:sandbox] == true or Unreadable.mark(workflow, note) do
+      true ->
+        with {:ok, signal} <- stored(trigger, workflow, source, :failed, note, run, given),
+             do: {:ok, Ash.Resource.put_metadata(signal, :unreadable, given[:sandbox] != true)}
+
+      false ->
+        :ok = TurnedAway.count(trigger, :unlogged)
+        {:ok, unstored(trigger, source, :failed, note)}
+    end
   end
 
   defp store(trigger, workflow, source, outcome, note, run, given) do

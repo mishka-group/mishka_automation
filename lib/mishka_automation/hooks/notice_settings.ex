@@ -95,6 +95,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       own: gettext_noop("My workflows that wait for a tool")
     },
     %{
+      type: "automation:starts:unreadable",
+      permission: @runs,
+      label: gettext_noop("Tell a workflow's owner when its live version starts nothing"),
+      description:
+        gettext_noop(
+          "Once, when the version that is live can no longer be read: an extension it uses is gone, or an event it starts on hands other fields. Not for every event that comes."
+        ),
+      own: gettext_noop("My workflows that are live but start nothing")
+    },
+    %{
       type: "automation:starts:too_old",
       permission: @runs,
       label: gettext_noop("Tell a workflow's owner when its starts waited too long"),

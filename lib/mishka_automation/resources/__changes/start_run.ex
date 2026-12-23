@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   start (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins) may
   refuse it with their sentence. A live version that no longer builds (its stored definition
   holds what this release of Automation does not read) refuses with a sentence that asks to
-  publish the workflow again, and logs one warning naming the workflow, the version and why.
+  publish the workflow again, and logs a warning naming the workflow, the version and why, once
+  (`MishkaAutomation.Workflow.Unreadable`).
 
   Stand-in answers (`stand_ins`, a step id to `%{"outcome" => ..., "output" => ...}`) are taken
   only by a sandbox run. Each names a step of the definition and one of its step type's outcomes
@@ -63,7 +64,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Workflow.{Definition, Draft, Trigger}
+  alias MishkaAutomation.Workflow.{Definition, Draft, Trigger, Unreadable}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -106,6 +107,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
       |> needing(workflow, key)
     else
       {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
+      {:unreadable, message} -> Changeset.add_error(changeset, Unreadable.error(message))
       {:error, errors} -> Changeset.add_error(changeset, errors)
     end
   end
@@ -377,18 +379,20 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
             type: step["type"]
           )
 
-        {:error, :workflow_id, message}
+        if version_id, do: {:unreadable, message}, else: {:error, :workflow_id, message}
 
       nil when is_nil(version_id) ->
         {:error, :workflow_id, gettext("Its draft has problems; fix them in the builder first.")}
 
       nil ->
-        Logger.warning(
-          "workflow #{workflow.id} started nothing: its live version #{version_id} does not build: " <>
-            inspect(errors, limit: 8)
-        )
+        if is_nil(workflow.unreadable_since),
+          do:
+            Logger.warning(
+              "workflow #{workflow.id} started nothing: its live version #{version_id} does not build: " <>
+                inspect(errors, limit: 8)
+            )
 
-        {:error, :workflow_id,
+        {:unreadable,
          gettext(
            "Its live version can no longer be read. Open it in the builder and publish it again."
          )}
