@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           address={@url}
           path="all"
           registration?={@context[:registration?] != false}
-          more={Routes.plugin_path("mishka_automation_coding")}
+          more="hub_coding_later"
         />
       </div>
       <div :if={not @closed?} class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
@@ -909,7 +909,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   `hub-agent-sources-more` (the "+N" chip), `hub-agent-sources-less`, `hub-workflows-see`,
   `hub-workflows-change`, `hub-workflows-person`, each `hub-workflow-tool` and
   `hub-only-person-line`, `hub-agent-shown` (`data-shown`, `data-total`), `hub-agent-more`,
-  `hub-agent-less`, `hub-agent-never`.
+  `hub-agent-less`, `hub-agent-never`, `hub-workflows-coding`.
   """
   def workflows(assigns) do
     facts = (assigns.record.ok? && assigns.record.result) || %{}
@@ -943,12 +943,22 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     >
       <div class="flex min-w-0 flex-col gap-3">
         <div class="min-w-0">
-          <h2
-            id="hub-workflows-title"
-            class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
-          >
-            {gettext("What an agent may do")}
-          </h2>
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <h2
+              id="hub-workflows-title"
+              class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+            >
+              {gettext("What an agent may do")}
+            </h2>
+            <button
+              type="button"
+              phx-click="hub_coding_later"
+              class="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-xs font-extrabold text-[#4f4bcc] max-[640px]:min-h-11"
+              data-testid="hub-workflows-coding"
+            >
+              {gettext("Use your agent inside a workflow")}
+            </button>
+          </div>
           <p class="m-0 mt-[3px] max-w-[760px] text-xs font-medium text-[#6f6d68]">
             {gettext(
               "Every tool of the hub by what an agent may do with it here: the Library's choice, then the rules of extensions, of All sites, of this site, of an MCP and of a key. Press a tool to open its Library page."
