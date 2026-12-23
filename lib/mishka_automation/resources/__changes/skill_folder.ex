@@ -14,8 +14,9 @@ defmodule MishkaAutomation.Resources.Changes.SkillFolder do
   (`MishkaAutomation.Skills.free?/2`; the identity holds a name once a scope). A new version keeps
   its skill's name, takes the next number, and leaves the live version and the skill's summary
   as they are until it goes live (`MishkaAutomation.Resources.Changes.SkillGoLive`). A draft that
-  waits is written over: the new one takes its number. With `opened`, the version the writer
-  started from, a newer one saved meanwhile refuses it, so nobody's text is lost. The version
+  waits is written over, and the new one takes its number, only by a writer who names it in `opened`,
+  the version they started from: without it the sentence says which draft waits, and a newer one
+  saved meanwhile refuses it, so nobody's text is lost. The version
   and its files are written through the skill's `:versions`, in the action's transaction, with
   the actor as its writer.
   """
@@ -110,25 +111,38 @@ defmodule MishkaAutomation.Resources.Changes.SkillFolder do
   defp next(versions),
     do: versions |> Enum.map(& &1.number) |> Enum.max(fn -> 0 end) |> Kernel.+(1)
 
-  # The versions come newest first.
+  # The versions come newest first. A writer who names no version they started from, such as an
+  # agent, is told of the draft that waits, so nobody's draft is written over without a word.
   defp still_newest(changeset, versions) do
     opened = Changeset.get_argument(changeset, :opened)
 
     case versions do
+      [%{state: :draft} = draft | _older] when is_nil(opened) ->
+        refuse(
+          changeset,
+          gettext(
+            "Version {$number} is a draft that waits. To write over it, send its id {$id} as the version you opened, or discard it first.",
+            number: draft.number,
+            id: draft.id
+          )
+        )
+
       [%{id: newest, number: number} | _older] when is_binary(opened) and newest != opened ->
-        Changeset.add_error(changeset,
-          field: :files,
-          message:
-            gettext(
-              "Version {$number} was saved since you opened this. Copy what you wrote, then open the form again.",
-              number: number
-            )
+        refuse(
+          changeset,
+          gettext(
+            "Version {$number} was saved since you opened this. Copy what you wrote, then open the form again.",
+            number: number
+          )
         )
 
       _same ->
         changeset
     end
   end
+
+  defp refuse(changeset, sentence),
+    do: Changeset.add_error(changeset, field: :files, message: sentence)
 
   defp versioned(changeset, folder, number, note, actor) do
     version = %{

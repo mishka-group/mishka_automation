@@ -553,7 +553,7 @@ defmodule MishkaAutomation.SkillsTest do
   end
 
   describe "a draft" do
-    test "is written over while it waits, and refused from an older reading", ctx do
+    test "is written over only by who names it, and refused from an older reading", ctx do
       skill = skill!(ctx) |> then(&live!(ctx, &1))
       [first] = versions(ctx, skill)
 
@@ -574,7 +574,16 @@ defmodule MishkaAutomation.SkillsTest do
       assert [said] = messages(error)
       assert said =~ "Version 2 was saved since you opened this."
 
-      MishkaAutomation.new_skill_version!(skill, %{files: files(), note: "Two"}, opts(ctx))
+      [draft, _live] = versions(ctx, skill)
+      two = %{files: files(), note: "Two"}
+
+      assert {:error, error} = MishkaAutomation.new_skill_version(skill, two, opts(ctx))
+      assert [said] = messages(error)
+      assert said =~ "Version 2 is a draft that waits."
+      assert said =~ draft.id
+
+      two = Map.put(two, :opened, draft.id)
+      MishkaAutomation.new_skill_version!(skill, two, opts(ctx))
 
       assert [%{number: 2, state: :draft, note: "Two"}, %{number: 1, state: :live}] =
                versions(ctx, skill)

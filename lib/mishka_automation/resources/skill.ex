@@ -147,7 +147,7 @@ defmodule MishkaAutomation.Skill do
 
       argument :opened, :uuid,
         description:
-          "The version this one was written from: refused when a newer one was saved since."
+          "The id of the version this one was written from: refused when a newer one was saved since, and needed to write over a draft that waits."
 
       validate {TenantContext, require_master: false}
       validate ConnectionUsers

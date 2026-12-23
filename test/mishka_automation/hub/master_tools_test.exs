@@ -269,12 +269,20 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
     # As an agent step runs a call its own card approved.
     defp approved(caller, args), do: Call.run(caller, @version, args, asked: true)
 
-    defp versions(skill),
-      do: Ash.load!(skill, :versions, tenant: skill.site_id, authorize?: false).versions
+    # Its one draft: its id, and the text it holds.
+    defp draft(skill) do
+      skill = Ash.load!(skill, [versions: :files], tenant: skill.site_id, authorize?: false)
+      assert [%{state: :draft, files: [file]} = version] = skill.versions
+      %{id: version.id, text: file.text}
+    end
 
     test "changes a skill of the run's site, or of the site a call names, and no other", ctx do
       theirs = skill!(ctx.stranger, ctx.other)
-      change = &%{"id" => &1.id, "input" => %{"files" => folder("Write long.")}}
+
+      change = fn skill ->
+        input = %{"files" => folder("Write long."), "opened" => draft(skill).id}
+        %{"id" => skill.id, "input" => input}
+      end
 
       calls = [
         {in_run(ctx.master, ctx.site), change.(theirs)},
@@ -286,15 +294,29 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
         assert %{"errors" => [%{"code" => "not_found", "fields" => ["id"]}]} = Error.of(answer)
       end
 
-      assert [_first] = versions(theirs)
+      assert draft(theirs).text =~ "Write short."
 
       there = on_site(change.(theirs), ctx.other)
       ctx.master |> hub(ctx.site) |> approved(there) |> assert_allowed()
-      assert [_first, _second] = versions(theirs)
+      assert draft(theirs).text =~ "Write long."
 
       mine = skill!(ctx.admin, ctx.site)
       ctx.master |> in_run(ctx.site) |> approved(change.(mine)) |> assert_allowed()
-      assert [_first, _second] = versions(mine)
+      assert draft(mine).text =~ "Write long."
+    end
+
+    test "writes over a draft that waits only when the call names it", ctx do
+      mine = skill!(ctx.admin, ctx.site)
+      args = %{"id" => mine.id, "input" => %{"files" => folder("Write long.")}}
+      waits = draft(mine)
+
+      answer = ctx.admin |> hub(ctx.site) |> approved(args)
+      assert inspect(answer) =~ waits.id
+      assert draft(mine) == waits
+
+      args = put_in(args, ["input", "opened"], waits.id)
+      ctx.admin |> hub(ctx.site) |> approved(args) |> assert_allowed()
+      assert draft(mine).text =~ "Write long."
     end
   end
 
