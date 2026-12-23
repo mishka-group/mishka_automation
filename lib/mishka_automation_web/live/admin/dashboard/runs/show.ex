@@ -74,6 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{Page, Parts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -121,7 +122,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         all: false,
         form_round: 0,
         run_open: false,
-        run_sandbox: false
+        run_sandbox: false,
+        run_refusal: nil
       )
       |> Press.guard(nil)
       |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
@@ -578,10 +580,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
-  def handle_event("run_again", params, socket) do
+  def handle_event("run_again", params, %{assigns: %{run: run}} = socket) do
+    refusal =
+      Starts.start_refusal(
+        run.workflow,
+        socket.assigns.current_user
+      )
+
     new_socket =
       socket
-      |> assign(run_open: true, run_sandbox: params["sandbox"] == "true")
+      |> assign(
+        run_open: true,
+        run_sandbox: params["sandbox"] == "true" or refusal != nil,
+        run_refusal: refusal
+      )
       |> update(:form_round, &(&1 + 1))
       |> Windows.open(@run_window)
 
@@ -984,11 +996,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   @doc false
   def sandbox_ready(run),
-    do: MishkaAutomationWeb.Workflow.Actions.ready(run.workflow, stand_ins(run, true))
+    do: Starts.ready(run.workflow, stand_ins(run, true))
 
   @doc false
   def run_defaults(run, sandbox?) do
-    MishkaAutomationWeb.Workflow.Actions.run_defaults(
+    Starts.run_defaults(
       run.workflow,
       sandbox?,
       run.input,

@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Scope, Workflow}
-  alias MishkaAutomation.Workflow.Definition
+  alias MishkaAutomation.Workflow.{Definition, StarterPermission}
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
 
@@ -400,6 +400,16 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
           names: Enum.join(names, ", ")
         )
     end
+  end
+
+  @doc """
+  Why the page's person may not start `workflow` for real, said before the press
+  (`MishkaAutomation.Workflow.StarterPermission`); nil when they may.
+  """
+  @spec start_refusal(Workflow.t(), map()) :: String.t() | nil
+  def start_refusal(workflow, user) do
+    with "" <> sentence <- StarterPermission.refusal(workflow, user),
+         do: sentence <> " " <> gettext("You can still try it in the sandbox.")
   end
 
   @doc "The note under the \"Run now\" form: what the workflow's level lets a run do alone."

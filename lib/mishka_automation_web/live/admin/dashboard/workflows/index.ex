@@ -62,10 +62,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   alias MishkaAutomation.{Project, Run, SavedTemplate, TemplateFeature, Topics, Workflow}
   alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
+  alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.{Design, Helpers, PageFilters, Pickers, Routes}
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
@@ -101,7 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:url_state, nil)
       |> assign(:form_round, 0)
       |> assign(:new_step, %{})
-      |> assign(:run_workflow, nil)
+      |> assign(run_workflow: nil, run_refusal: nil)
       |> assign(:picked, nil)
       |> assign(:choices, %{projects: [], counts: %{}, loaded?: false})
       |> assign(:site_count, length(SiteState.get_active_sites()))
@@ -234,7 +236,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     new_socket =
       Actions.with_workflow(socket, id, fn workflow ->
         socket
-        |> assign(:run_workflow, workflow)
+        |> assign(
+          run_workflow: workflow,
+          run_refusal: Actions.start_refusal(workflow, socket.assigns.current_user)
+        )
         |> update(:form_round, &(&1 + 1))
         |> Windows.open(@run_window)
       end)
@@ -368,11 +373,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp ask_bulk(socket, "run_now", workflows) do
     total = length(workflows)
-    idle = Enum.count(workflows, &(&1.shown_state in [:paused, :draft]))
-    runnable = total - idle
+    {runnable, idle, refused} = startable(socket, workflows)
 
-    case runnable do
-      0 ->
+    case {runnable, refused} do
+      {0, 0} ->
         text =
           gettext(
             "All {$total} are paused or drafts, so nothing can run. Turn them on or publish them first.",
@@ -381,10 +385,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
         Toast.push(socket, :warn, text)
 
+      {0, _some} ->
+        text =
+          gettext("Nothing can run.") <>
+            skipped_sentence(idle, total) <> refused_sentence(refused, total)
+
+        Toast.push(socket, :warn, text)
+
       _some ->
         body =
           gettext("Each one starts by hand with its usual input.") <>
-            skipped_sentence(idle, total)
+            skipped_sentence(idle, total) <> refused_sentence(refused, total)
 
         confirm = [
           title: gettext("Run {$count} workflows now?", count: runnable),
@@ -485,6 +496,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       " " <>
         gettext("{$idle} of the {$total} are paused or drafts and are skipped.",
           idle: idle,
+          total: total
+        )
+
+  # Of the picked workflows, how many a start of many starts, how many are paused or drafts, and how
+  # many ask a CMS permission the person does not hold: their permissions are read once.
+  defp startable(socket, workflows) do
+    user = AccessPermissions.with_permissions(socket.assigns.current_user)
+    {idle, live} = Enum.split_with(workflows, &(&1.shown_state in [:paused, :draft]))
+    refused = Enum.count(live, &(not StarterPermission.holds?(&1, user)))
+    {length(live) - refused, length(idle), refused}
+  end
+
+  defp refused_sentence(0, _total), do: ""
+
+  defp refused_sentence(refused, total),
+    do:
+      " " <>
+        gettext("{$refused} of the {$total} need a CMS permission you do not hold.",
+          refused: refused,
           total: total
         )
 
@@ -815,7 +845,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def window_ids, do: %{new: @new_window, run: @run_window, bulk: @bulk_window}
 
   @doc false
-  def run_defaults(workflow), do: Actions.run_defaults(workflow)
+  def run_defaults(workflow, sandbox?), do: Actions.run_defaults(workflow, sandbox?)
 
   @doc false
   def run_note(level), do: Actions.run_note(level)

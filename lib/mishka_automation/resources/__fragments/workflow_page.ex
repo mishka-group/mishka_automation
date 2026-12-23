@@ -27,6 +27,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     * `refused_before_skip`: how many times in a row a connection may be refused to its runs
       before its triggers' starts are skipped, empty for the site's
       (`MishkaAutomation.Resources.Fragments.WorkflowSkips`, ADR 0020);
+    * `starter_permission`: the one more CMS permission whoever starts it needs, empty for none
+      (`MishkaAutomation.Workflow.StarterPermission`, #10);
     * `run_mode`: durable or memory (ADR 0017, `MishkaAutomation.Memory`). Unlike the others it
       holds from the next publish, which writes it into the version (`limits.run_mode`), so a
       version keeps the mode it was published with; `live_mode` is the live version's. Memory
@@ -89,7 +91,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :keep_days,
         :run_mode,
         :memory_at_once,
-        :refused_before_skip
+        :refused_before_skip,
+        :starter_permission
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -106,6 +109,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:keep_days, [30, 90, 365])
       validate one_of(:refused_before_skip, [1, 3, 5, 10])
       validate MishkaAutomation.Resources.Validations.MemoryOn
+      validate MishkaAutomation.Resources.Validations.StarterPermissionHeld
       change Changes.PutSettings
       change Changes.PutOwner
     end
@@ -128,7 +132,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :keep_days,
         :run_mode,
         :memory_at_once,
-        :refused_before_skip
+        :refused_before_skip,
+        :starter_permission
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -145,6 +150,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:keep_days, [30, 90, 365])
       validate one_of(:refused_before_skip, [1, 3, 5, 10])
       validate MishkaAutomation.Resources.Validations.MemoryOn
+      validate MishkaAutomation.Resources.Validations.StarterPermissionHeld
       change Changes.PutSettings
       change Changes.PutOwner
     end
@@ -440,6 +446,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       default 90
       constraints min: 1, max: 365
       description "How long the records of its runs are kept."
+    end
+
+    attribute :starter_permission, :string do
+      public? true
+      constraints max_length: 200
+
+      description "The one more CMS permission whoever starts it needs, beside the role in its project; empty for none."
     end
   end
 end

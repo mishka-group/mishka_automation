@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every run and a publish is refused (`MishkaAutomation.Connection.Missing`) | error | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
+  | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
   | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
@@ -74,7 +75,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   The draft's own problems come from `MishkaAutomation.Workflow.Draft.definition/1`, which lists
   every one it can judge, not only the first. The `sandbox` row reads whether the workflow was
-  tried: one query when the editor has a workflow open (`ctx.id`).
+  tried, and `starter_permission` what it asks of whoever starts it: one query for both when the
+  editor has a workflow open (`ctx.id`).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -85,12 +87,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Strict
   alias MishkaAutomation.PipeKind.Always
+  alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Rights, Use}
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.{Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
 
   @doc """
@@ -113,6 +116,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Enum.reject(&(&1.rule == "empty_group" and MapSet.member?(flagged, &1[:container])))
       |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
 
+    workflow = workflow(ctx)
     to_do = Publishing.findings(draft, Map.put(ctx, :site_id, Document.site_of(ctx)))
 
     own =
@@ -130,7 +134,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         script_loops(document, ctx) ++
         paths(document) ++
         memory(draft, ctx) ++
-        sandbox(ctx, draft)
+        starter_permission(workflow) ++
+        sandbox(workflow, draft)
 
     checklist(own) ++ own
   end
@@ -1467,17 +1472,51 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  defp sandbox(%{id: id, actor: actor}, draft) when is_binary(id) do
-    with true <- MishkaAutomation.Workflow.ToDo.sandbox_first?(draft),
-         {:ok, %{tried_in_sandbox: false}} <-
-           Publishing.workflow(id, actor, [:tried_in_sandbox]) do
-      [untried()]
-    else
-      _not_asked_tried_or_unread -> []
+  defp workflow(%{id: id, actor: actor}) when is_binary(id) do
+    case Publishing.workflow(id, actor, [:tried_in_sandbox]) do
+      {:ok, workflow} -> workflow
+      _unread -> nil
     end
   end
 
-  defp sandbox(_ctx, _draft), do: []
+  defp workflow(_not_saved_yet), do: nil
+
+  # What the workflow asks of whoever starts it, read against its own person.
+  defp starter_permission(%{starter_permission: "" <> _name} = workflow) do
+    with {:ok, person} <- Fire.runs_as(workflow),
+         "" <> sentence <- StarterPermission.refusal(workflow, person, :runs_as) do
+      [
+        %{
+          rule: "starter_permission",
+          level: :warning,
+          group: publish_group(),
+          message: sentence,
+          detail:
+            gettext(
+              "A schedule, an event or a webhook starts it as the workflow's owner, so none of them starts it."
+            ),
+          suggestion:
+            gettext(
+              "Give the owner the permission, or change \"Who starts it also needs\" in the workflow's Settings."
+            ),
+          fixes: []
+        }
+      ]
+    else
+      _held_or_nobody -> []
+    end
+  end
+
+  defp starter_permission(_asks_for_none), do: []
+
+  defp sandbox(%{tried_in_sandbox: false}, draft) do
+    case MishkaAutomation.Workflow.ToDo.sandbox_first?(draft) do
+      true -> [untried()]
+      false -> []
+    end
+  end
+
+  defp sandbox(_tried_or_unread, _draft), do: []
 
   # A warning, not an error: it does not stop the stage's button (the Preview it asks for refuses
   # the same errors), but `MishkaAutomation.Builder.Publishing.publish/3` waits for it, so the bar

@@ -146,6 +146,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       workflow: workflow,
       context: context,
       may: may(workflow, user),
+      start_refusal: Actions.start_refusal(workflow, user),
       banner: Page.banner(newest, user),
       tabs: tabs,
       tab: RecordPage.tab(tabs, socket.assigns.params),
@@ -702,7 +703,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
           >
             {gettext("Back to Workflows")}
           </Components.action_button>
-          <Parts.actions workflow={@workflow} may={@may} />
+          <Parts.actions workflow={@workflow} may={@may} refusal={@start_refusal} />
           <Components.action_button
             :for={part <- @header_parts}
             :if={@workflow.state != :archived}
@@ -740,6 +741,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       <Parts.phone_status workflow={@workflow} user={@current_user} />
       <Components.phone_builder_note :if={@may.edit} />
       <Origin.line origin={@origin} />
+      <Parts.start_refusal
+        :if={@may.run and @workflow.state == :active}
+        refusal={@start_refusal}
+      />
       <Parts.banner banner={@banner} workflow={@workflow} may={@may} />
       <PageParts.part
         :for={part <- @banners}
@@ -770,11 +775,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         context={@context}
       />
 
-      <Parts.phone_actions workflow={@workflow} may={@may} />
+      <Parts.phone_actions workflow={@workflow} may={@may} refusal={@start_refusal} />
       <Parts.run_window
         workflow={@workflow}
         sandbox={@run_sandbox}
         input={@run_input}
+        refusal={@start_refusal}
         form_id={"workflow-run-form-#{@form_round}"}
         user={@current_user}
       />

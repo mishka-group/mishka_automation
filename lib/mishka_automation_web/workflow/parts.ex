@@ -65,10 +65,12 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   The buttons right of the title (#56): Run now and Pause for a workflow that runs, Turn on again
   for a paused one, Open the builder and Publish for a draft, else Edit in the builder; an
   archived one has only Restore. `may` says what the person's role lets them do (`:run`, `:edit`,
-  `:publish`).
+  `:publish`); with a `refusal` (`MishkaAutomationWeb.Workflow.Actions.start_refusal/2`) Run now
+  cannot be pressed and says why.
   """
   attr(:workflow, :map, required: true)
   attr(:may, :map, required: true)
+  attr(:refusal, :string, default: nil)
 
   def actions(%{workflow: %{state: :archived}} = assigns) do
     ~H"""
@@ -90,6 +92,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       :if={@may.run and @workflow.shown_state not in [:draft, :paused]}
       icon="play"
       phx-click="run_now"
+      disabled={@refusal != nil}
+      title={@refusal}
       class={Components.wide_only()}
       data-testid="workflow-run-now"
     >
@@ -257,6 +261,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   """
   attr(:workflow, :map, required: true)
   attr(:may, :map, required: true)
+  attr(:refusal, :string, default: nil)
 
   def phone_actions(assigns) do
     state = assigns.workflow.shown_state
@@ -286,7 +291,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         :if={@run?}
         type="button"
         phx-click="run_now"
-        class="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#17161a] text-[13px] font-extrabold text-white"
+        disabled={@refusal != nil}
+        class="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#17161a] text-[13px] font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-60"
         data-testid="workflow-phone-run-now"
       >
         <Components.glyph name="play" size={15} />
@@ -693,6 +699,25 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   ## The "Run now" window
 
   @doc """
+  Why the person may not start the workflow for real
+  (`MishkaAutomationWeb.Workflow.Actions.start_refusal/2`), under the head of its page and over a
+  "Run now" form; nothing when they may.
+  """
+  attr(:refusal, :string, default: nil)
+
+  def start_refusal(assigns) do
+    ~H"""
+    <p
+      :if={@refusal}
+      class="m-0 mb-3 rounded-[10px] border border-[#e8c674] bg-[#fdf8ec] px-3 py-2 text-[12px] font-semibold text-[#8a5a00] [overflow-wrap:anywhere]"
+      data-testid="run-refused"
+    >
+      {@refusal}
+    </p>
+    """
+  end
+
+  @doc """
   Over a "Run now" form, that the run's model calls cost money, and which steps make them
   (`MishkaAutomationWeb.Workflow.Actions.models_note/1`); nothing for a workflow that asks no model.
   """
@@ -722,6 +747,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   attr(:workflow, :map, default: nil)
   attr(:sandbox, :boolean, default: false)
   attr(:input, :map, default: %{}, doc: "an earlier run's input, to fill the boxes with")
+  attr(:refusal, :string, default: nil)
   attr(:form_id, :string, required: true)
   attr(:user, :map, required: true)
 
@@ -742,6 +768,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           :if={@sandbox or @workflow.state == :draft}
           lines={Actions.ready(@workflow)}
         />
+        <.start_refusal refusal={@refusal} />
         <.models_note workflow={@workflow} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}

@@ -232,6 +232,7 @@
         :if={@run_sandbox}
         lines={sandbox_ready(@run)}
       />
+      <MishkaAutomationWeb.Workflow.Parts.start_refusal refusal={@run_refusal} />
       <MishkaAutomationWeb.Workflow.Parts.models_note workflow={@run.workflow} />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}

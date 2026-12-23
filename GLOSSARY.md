@@ -111,6 +111,13 @@ kept as a run in the state `skipped`, already ended, whose error names the conne
 nothing and can be run again from its page.
 _Avoid_: cancelled run, dropped start
 
+**Permission to start** (a workflow's, "Who starts it also needs"):
+One more CMS permission, beside the project role, for everyone and everything that starts the
+workflow (`MishkaAutomation.Workflow.StarterPermission`, `starter_permission`): a person by hand or
+through an agent, the owner for a schedule or an event, the person a parent's run acts as. None
+unless set; a try in the sandbox that runs nothing for real does not ask it.
+_Avoid_: guard, start role
+
 **Refused streak**:
 How many times in a row one connection was refused to one workflow's runs (401 or 403, or "Who may
 use it", `MishkaAutomation.RefusedStreak`). At the workflow's "Refused calls before its runs are

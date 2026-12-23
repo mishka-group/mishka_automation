@@ -17,7 +17,10 @@ defmodule MishkaAutomation.Memory.Fire do
        a run of this same workflow while its trigger does not say `own_changes: "start"`
        (`MishkaAutomation.Engine.Origin.not_own/3`), and the run it would start is not deeper in
        its chain than the site allows (`MishkaAutomation.Engine.Origin.not_too_deep/3`, a call to
-       the site's own webhook from one of its runs), else `{:skipped, sentence}`;
+       the site's own webhook from one of its runs), else `{:skipped, sentence}`; and the
+       workflow's own person holds the permission it asks of whoever starts it
+       (`MishkaAutomation.Workflow.StarterPermission`), else `{:skipped, sentence}`, kept as a
+       `skipped` run among the first failures of the minute;
     2. the same event id was not heard by this node's trigger within ten minutes, while the
        trigger keeps `dedupe` (`MishkaAutomation.Memory.Triggers.first?/2`), else
        `{:repeated, sentence}`; and the workflow does not skip its runs while a connection is
@@ -68,6 +71,7 @@ defmodule MishkaAutomation.Memory.Fire do
     with :ok <- Fire.live(trigger, workflow),
          :ok <- Origin.not_own(trigger, workflow.id, Origin.from(opts[:origin])),
          :ok <- Origin.not_too_deep(trigger, workflow.id, Origin.from(opts[:origin])),
+         :ok <- may_start(workflow, trigger, payload, opts),
          {:ok, seen} <- fresh(trigger, event_id),
          :ok <- not_skipping(workflow, trigger, payload, opts, seen) do
       workflow
@@ -85,11 +89,20 @@ defmodule MishkaAutomation.Memory.Fire do
 
   defp fresh(_trigger, _event_id), do: {:ok, nil}
 
+  defp may_start(%{start_refusal: "" <> sentence} = workflow, trigger, payload, opts),
+    do: skipped(workflow, sentence, trigger, payload, opts)
+
+  defp may_start(_workflow, _trigger, _payload, _opts), do: :ok
+
   defp not_skipping(%{skipping_connection_id: id} = workflow, trigger, payload, opts, seen)
        when is_binary(id) do
-    note = Skips.note(workflow)
     Triggers.unsee(seen)
+    skipped(workflow, Skips.note(workflow), trigger, payload, opts)
+  end
 
+  defp not_skipping(_workflow, _trigger, _payload, _opts, _seen), do: :ok
+
+  defp skipped(workflow, note, trigger, payload, opts) do
     Stats.skipped(workflow, note, %{
       input: payload,
       start_key: trigger.start_key,
@@ -98,8 +111,6 @@ defmodule MishkaAutomation.Memory.Fire do
 
     {:skipped, note}
   end
-
-  defp not_skipping(_workflow, _trigger, _payload, _opts, _seen), do: :ok
 
   defp plan(workflow) do
     case Plan.fetch(workflow.live_version_id) do
