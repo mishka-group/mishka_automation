@@ -807,9 +807,11 @@ defmodule MishkaAutomation.Knowledge.Capture do
   @doc """
   How far the notes of `captures` are kept and embedded, for the fourth step and the pill of
   "Captured today": `%{capture_id => %{state:, embedded:, pieces:}}`, `state` one of
-  `:indexing`, `:embedding`, `:embedded`, `:words` (no embedder is set), `:held`, `:failed`.
+  `:indexing`, `:embedding`, `:embedded`, `:words` (no embedder is set), `:held`, `:failed`,
+  `:archived`.
   Three reads for any number of captures of one site: their items, their pieces and the vectors
-  of the site's live space. A capture placed for the whole site also carries `share:`, the state
+  of the site's live space. A note that left search may be archived, which one more read says
+  (`:archived`). A capture placed for the whole site also carries `share:`, the state
   of its note's newest share request (`:open`, `:approved`, `:kept_narrow`, `:taken_back`), and
   `shared_to:`, the place an approval picked, in one more read when the page has one.
   """
@@ -848,11 +850,32 @@ defmodule MishkaAutomation.Knowledge.Capture do
       )
 
     shares = shares(site_id, captures)
+    archived = archived_notes(site_id, Enum.filter(note_ids, &out?(items[&1])))
 
     Map.new(captures, fn capture ->
-      progress = item_progress(capture, items[capture.note_id], pieces, states)
+      progress =
+        case capture.note_id in archived do
+          true -> %{state: :archived, embedded: 0, pieces: 0}
+          false -> item_progress(capture, items[capture.note_id], pieces, states)
+        end
+
       {capture.id, Map.merge(progress, Map.get(shares, capture.note_id, %{}))}
     end)
+  end
+
+  # A note that left search has no item yet, or one that is gone: old, archived or held.
+  defp out?(nil), do: true
+  defp out?(%{state: state}), do: state == :gone
+
+  defp archived_notes(_site_id, []), do: []
+
+  defp archived_notes(site_id, note_ids) do
+    KnowledgeNote
+    |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, authorize?: false)
+    |> Ash.Query.filter(id in ^note_ids and state == :archived)
+    |> Ash.Query.select([:id])
+    |> Ash.read!(page: false)
+    |> Enum.map(& &1.id)
   end
 
   # The newest share request of each note a capture placed for the whole site: kept for its person

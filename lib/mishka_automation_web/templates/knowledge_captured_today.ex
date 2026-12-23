@@ -33,7 +33,8 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
     ok: "bg-[#edf7f1] text-[#177a53]",
     run: "bg-[#f2f1fc] text-[#4f4bcc]",
     ask: "bg-[#fdf3dc] text-[#8a5a00]",
-    bad: "bg-[#fbeef1] text-[#a23a52]"
+    bad: "bg-[#fbeef1] text-[#a23a52]",
+    gone: "bg-[#f2f1ec] text-[#5c5a54]"
   }
 
   @impl true
@@ -151,13 +152,14 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
   end
 
   @doc """
-  The pill of a capture and its tone (`:ok`, `:run`, `:ask`, `:bad`): how far it got, with the
-  embedding counted up while it lasts.
+  The pill of a capture and its tone (`:ok`, `:run`, `:ask`, `:bad`, `:gone`): how far it got,
+  with the embedding counted up while it lasts, and "Archived" once its note is.
   """
   @spec pill(map()) :: {atom(), String.t()}
   def pill(%{state: :running} = capture), do: {:run, running(capture)}
   def pill(%{state: :failed}), do: {:bad, gettext("Could not be captured")}
   def pill(%{state: :cancelled}), do: {:bad, gettext("Cancelled")}
+  def pill(%{progress: %{state: :archived}}), do: {:gone, gettext("Archived")}
 
   def pill(%{progress: %{state: :embedding} = progress}),
     do:

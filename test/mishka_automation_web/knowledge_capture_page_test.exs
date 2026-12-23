@@ -325,6 +325,37 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     assert unmarked(render(view)) =~ "Shared with the whole site"
   end
 
+  test "Captured today says Archived once its note is, and Saved again when it is back", ctx do
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+
+    save(view, %{"source" => "text", "text" => "The office is closed on public holidays."})
+    run_captures!()
+    render_async(view)
+
+    view
+    |> element("[data-testid=knowledge-capture-place][data-place=personal]")
+    |> render_click()
+
+    render_async(view)
+    pill = &has_element?(view, "[data-testid=knowledge-captured-row][data-pill=#{&1}]")
+    assert pill.("Saved")
+
+    opts = [tenant: ctx.site.id, authorize?: false]
+    [note] = Ash.read!(MishkaAutomation.KnowledgeNote, opts)
+    :ok = Ash.destroy!(note, [action: :archive] ++ opts)
+    render_async(view)
+    assert pill.("Archived")
+
+    MishkaAutomation.KnowledgeNote
+    |> Ash.Query.for_read(:with_archived, %{id: note.id}, opts)
+    |> Ash.read_one!()
+    |> Ash.update!(%{}, [action: :bring_back] ++ opts)
+
+    render_async(view)
+    assert pill.("Saved")
+  end
+
   test "This workflow asks which workflow in a window, then places it there", ctx do
     project = create_project!([name: "Content"], actor: ctx.site_admin, tenant: ctx.site.id)
 
