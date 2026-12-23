@@ -56,7 +56,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A top-bar registry:** the top bar of the builder gets its entries from a registry that an extension can add to. A feature for later, not a fix. Noted as m16 in #92 (#92)
 - [ ] **Builder Assistant: one backend only:** the Assistant rail reads one module from the app env (`MishkaCmsBuilder.AiBackend.adapter/0`); more than one backend, answers that stream and a choice per site wait for the AI assistant work. mishka_cms_builder `ai_backend.ex` (#195, #19)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
-- [ ] **What a plugin sets a step to** before it runs holds for the first part only of a step that works in parts (`continue`). Issue: [#311](https://github.com/mishka-group/mishka_automation/issues/311). `engine/walk.ex` `allowed/3`
 
 ## Runs list and one run
 

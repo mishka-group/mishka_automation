@@ -315,6 +315,7 @@ defmodule MishkaAutomation.StepRun do
       require_atomic? false
       argument :checkpoint, :map
       argument :ran_ms, :integer, allow_nil?: false
+      accept [:plugin_settings]
       change filter(@still_going)
       change set_attribute(:checkpoint, arg(:checkpoint))
       change atomic_update(:slices, expr(slices + 1))
@@ -542,6 +543,12 @@ defmodule MishkaAutomation.StepRun do
     attribute :checkpoint, :map,
       public?: true,
       description: "The state a checkpointing step handed back, for its next call."
+
+    attribute :plugin_settings, :string do
+      sensitive? true
+
+      description "What the plugins before the step set it to, for its next calls, sealed (`MishkaAutomation.Engine.PluginSettings`); nil when none changed it. Never public."
+    end
 
     attribute :run_ms, :integer,
       allow_nil?: false,

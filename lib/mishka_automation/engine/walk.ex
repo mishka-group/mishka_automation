@@ -32,7 +32,9 @@ defmodule MishkaAutomation.Engine.Walk do
     * A step that answers `continue` (a checkpoint) is called again with it, each call its own
       Durable execution; between calls the job may yield, and the next job goes on from the
       checkpoint its step run keeps. Its time limit counts all its calls; one call is held to
-      `attempt_max_seconds`. Calls are not steps: they do not count toward `max_steps`.
+      `attempt_max_seconds`. Calls are not steps: they do not count toward `max_steps`. The plugins
+      before the step are told of it once, before its first call, and what they set it to holds
+      for each call (`MishkaAutomation.Engine.PluginSettings`).
     * Before each step the cursor's nearest time limit (`deadline/1`) is compared with the clock,
       with no query; past it, the owner says what happens (`timed_out/1`). One attempt ends by
       that limit, and a wait (a person, a timer, a retry's pause) ends by it too.
@@ -128,7 +130,17 @@ defmodule MishkaAutomation.Engine.Walk do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Card
-  alias MishkaAutomation.Engine.{EndedOn, Hooks, Limits, Lines, Piece, Step, Subflow}
+
+  alias MishkaAutomation.Engine.{
+    EndedOn,
+    Hooks,
+    Limits,
+    Lines,
+    Piece,
+    PluginSettings,
+    Step,
+    Subflow
+  }
 
   import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1, step_name: 2]
   alias MishkaAutomation.{BlockRule, People, Shapes, StepType}
@@ -720,11 +732,14 @@ defmodule MishkaAutomation.Engine.Walk do
   defp not_let(step, _answer),
     do: plain("default", gettext_noop("\"{$step}\" was not let run"), step: step_name(step))
 
-  # The plugins before the step may change what it is set to, for this call only.
+  # The plugins before the step may change what it is set to, for every part of its work: `set` is
+  # what the first part hands on with its checkpoint (`MishkaAutomation.Engine.PluginSettings`).
   defp set_by_plugins(piece, :go), do: piece
 
   defp set_by_plugins(piece, {:go, %{settings: settings}}),
-    do: put_in(piece, [:step, "settings"], settings)
+    do: piece |> put_in([:step, "settings"], settings) |> Map.put(:set, settings)
+
+  defp set_by_plugins(piece, {:kept, settings}), do: put_in(piece, [:step, "settings"], settings)
 
   # What they said is told before the step runs, one insert, and only when they said something.
   defp plugins_said({:go, %{log: [_one | _more] = lines}}, run, step, step_run) do
@@ -744,18 +759,27 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   # A step past its own time limit fails; otherwise the plugins before it may stop it or set it
-  # otherwise, once per piece and once more each time a person's answer wakes it (a checkpointed
-  # call goes on unasked).
+  # otherwise, once per piece and once more each time a person's answer wakes it. A later part goes
+  # on unasked, with what they set before the first one.
   defp allowed(step_run, step, piece, state) do
     case over_time(step_run, step, state) do
       nil when is_nil(step_run.checkpoint) ->
         Hooks.before_run(state.run, step, step_run, given(piece))
 
       nil ->
-        :go
+        later_part(step_run, step, piece, state)
 
       message ->
         {:stop, message}
+    end
+  end
+
+  defp later_part(%{plugin_settings: nil}, _step, _piece, _state), do: :go
+
+  defp later_part(step_run, step, piece, state) do
+    case PluginSettings.open(step_run) do
+      %{} = settings -> {:kept, settings}
+      nil -> Hooks.before_run(state.run, step, step_run, given(piece))
     end
   end
 
@@ -1003,8 +1027,10 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp sliced(state, piece, step_run, {checkpoint, ran_ms}, then) do
+    moved = put_set(%{checkpoint: checkpoint, ran_ms: ran_ms}, piece)
+
     step_run
-    |> Ash.Changeset.for_update(:slice, %{checkpoint: checkpoint, ran_ms: ran_ms}, state.opts)
+    |> Ash.Changeset.for_update(:slice, moved, state.opts)
     |> Ash.update()
     |> moved()
     |> case do
@@ -1012,6 +1038,11 @@ defmodule MishkaAutomation.Engine.Walk do
       :stale -> over(state, piece, step_run, %{})
     end
   end
+
+  defp put_set(%{checkpoint: %{}} = moved, %{set: settings}),
+    do: Map.put(moved, :plugin_settings, PluginSettings.seal(settings))
+
+  defp put_set(moved, _piece), do: moved
 
   defp checkpoint(%{checkpoint: checkpoint}, _step_run), do: Shapes.to_data(checkpoint)
   defp checkpoint(_asked, step_run), do: step_run.checkpoint

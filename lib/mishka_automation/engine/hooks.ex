@@ -13,6 +13,10 @@ defmodule MishkaAutomation.Engine.Hooks do
   | `"automation:step:after_run"` | the step answered | `%{run:, step:, step_run:, item:, input:, context:, outcome:, output:, log: [], effects: []}` | read what it did; change its `output` (the step's output is what the plugins answer); say something in the step's log; or ask for something to be done once: an effect in `effects` |
   | `"automation:step:on_error"` | the step failed | `%{run:, step:, step_run:, item:, error:}` | read why |
 
+  A step that works in parts is told to the plugins once, before its first part, and what they set
+  it to holds for every part (`MishkaAutomation.Engine.PluginSettings`); a person's answer that
+  wakes a step before its first part ended has them asked again.
+
   `input` and `context` are what the step itself is handed: the run's data, for a `{{path}}` of its
   settings (`MishkaAutomation.StepType.Helpers.written/2`), and its `run/2`'s context with the
   person it acts as (`actor`), so a plugin that reads for the step reads as that person.
