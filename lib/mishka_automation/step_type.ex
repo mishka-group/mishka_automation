@@ -166,7 +166,9 @@ defmodule MishkaAutomation.StepType do
       started. A step acts as them, never as more: pass `tenant: context.site_id, actor:
       context.actor` to every Ash call, so the CMS's policies hold for the step as they hold for
       the person. Both are there for every step, with no query of the step's own; a run whose
-      person is gone fails its step instead of handing it no actor;
+      person is gone fails its step instead of handing it no actor. What belongs to one person
+      alone, such as their personal notes, is not read as them in a run
+      (`MishkaAutomation.Engine.Origin.in_run?/2`);
     * `:origin`, where a write of the step comes from (`MishkaAutomation.Engine.Origin`): a step
       that writes through Ash passes `Origin.opts(context, tenant: ..., actor: ...)`, so the CMS
       event its write fires does not start its own workflow again;
@@ -432,7 +434,8 @@ defmodule MishkaAutomation.StepType do
       optional: true,
       doc: """
       What a site has to set up before a step of the type can work, such as a model key or a mail
-      provider: `%{kind: :setup, check:, name:, help:}`, its `check` a `MishkaAutomation.Template.Need`.
+      provider: `%{kind: :setup, check:, name:, help:}`, its `check` a `MishkaAutomation.Template.Need`,
+      which may answer for what the template's own steps are set to.
       Every template with such a step says it on its card and in its setup window, one a person saved
       too.
       """

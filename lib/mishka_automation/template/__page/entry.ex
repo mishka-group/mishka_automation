@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Template.Page.Entry do
       type's (`MishkaAutomation.StepType`), `:auto` for a type no plugin brings, and `tool` the tool a
       "Use a CMS tool" step calls, nil for any other;
     * `needs`: what its template lists, or the connections a saved draft names, then what the types of
-      its steps need set up, such as a model key (`c:MishkaAutomation.StepType.need/0`);
+      its steps need set up, such as a model key (`c:MishkaAutomation.StepType.need/0`), with those
+      steps (`:steps`);
     * `trigger`: how the draft starts (`"manual"`, `"schedule"`, …);
     * `mix`: one entry per bar of the card, the trigger first (`:trigger`), then `:ai`, `:human`
       or `:other` per step;
@@ -212,6 +213,9 @@ defmodule MishkaAutomation.Template.Page.Entry do
     steps = draft |> get("steps") |> List.wrap() |> Enum.map(&step/1)
     trigger = draft |> get("triggers") |> List.wrap() |> List.first() |> get("type") || "manual"
 
+    needs = needs(draft)
+    checks = Enum.map(needs, & &1.check)
+
     group_modes =
       draft |> get("groups") |> List.wrap() |> Map.new(&{get(&1, "key"), get(&1, "mode")})
 
@@ -219,19 +223,23 @@ defmodule MishkaAutomation.Template.Page.Entry do
       entry
       | steps: steps,
         trigger: trigger,
-        needs: Enum.uniq(entry.needs ++ needs(steps)),
+        needs: Enum.reject(entry.needs, &(&1[:check] in checks)) ++ needs,
         mix: [:trigger | Enum.map(steps, &bar/1)],
         shape: shape(trigger, steps, group_modes)
     }
   end
 
-  # What the types of its steps need set up (`c:MishkaAutomation.StepType.need/0`), each once.
-  defp needs(steps) do
-    for type <- steps |> Enum.map(& &1.type) |> Enum.uniq(),
-        {:ok, module} <- [Plugins.fetch(:step_types, type)],
-        function_exported?(module, :need, 0),
-        uniq: true,
-        do: module.need()
+  # What the types of its steps need set up (`c:MishkaAutomation.StepType.need/0`), each once, with
+  # the steps that need it (`MishkaAutomation.Template.Need`).
+  defp needs(draft) do
+    needing =
+      for step <- draft |> get("steps") |> List.wrap(),
+          {:ok, module} <- [Plugins.fetch(:step_types, get(step, "type"))],
+          function_exported?(module, :need, 0),
+          do: {module.need(), Map.new(~w(id type settings), &{&1, get(step, &1)})}
+
+    for need <- needing |> Enum.map(&elem(&1, 0)) |> Enum.uniq(),
+        do: Map.put(need, :steps, for({^need, step} <- needing, do: step))
   end
 
   defp step(step) do

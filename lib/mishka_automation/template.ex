@@ -475,7 +475,8 @@ defmodule MishkaAutomation.Template do
 
   @doc """
   What `entry` needs, each with `connected?` for the site `site_id`: a connection of that name of
-  the site (one query for them all), an extension that is loaded, or a set up its module finds. A master on All sites has no
+  the site (one query for them all), an extension that is loaded, or a set up its module finds, for
+  what the steps that need it are set to (`c:MishkaAutomation.Template.Need.connected?/2`). A master on All sites has no
   site, so no connection is connected.
 
   `answers` are the answers to its questions so far (text or atom keys, or nil). A saved template
@@ -574,8 +575,13 @@ defmodule MishkaAutomation.Template do
 
   defp connected?(%{kind: :extension, app: app}, _names, _site_id), do: installed?(app)
 
-  defp connected?(%{kind: :setup, check: check}, _names, site_id) when is_binary(site_id),
-    do: check.connected?(site_id)
+  defp connected?(%{kind: :setup, check: check} = need, _names, site_id)
+       when is_binary(site_id) do
+    case is_list(need[:steps]) and function_exported?(check, :connected?, 2) do
+      true -> check.connected?(site_id, need.steps)
+      false -> check.connected?(site_id)
+    end
+  end
 
   defp connected?(_need, _names, _site_id), do: false
 

@@ -15,8 +15,10 @@ defmodule MishkaAutomation.AI.ReadyTemplatesTest do
   import MishkaAutomation.Test.Ready, only: [connection!: 2]
 
   alias MishkaAutomation.AI.Hooks.Templates
+  alias MishkaAutomation.AI.Template.AskNotes
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.{Plugins, Run, Template}
-  alias MishkaAutomation.Test.{BlogDesk, DocumentDesk}
+  alias MishkaAutomation.Test.{AI, BlogDesk, DocumentDesk}
   alias MishkaAutomation.Workflow.Draft
 
   setup do
@@ -81,6 +83,43 @@ defmodule MishkaAutomation.AI.ReadyTemplatesTest do
       {:ok, saved} = Template.fetch("saved." <> row.id, read)
       assert {key, setups.(saved)} == {key, setups.(entry)}
     end
+  end
+
+  test "its model key is a model for the jobs its own steps ask, saved from one too", ctx do
+    opts = opts(ctx)
+    read = %{site_id: ctx.site.id, actor: ctx.admin}
+
+    row =
+      MishkaAutomation.SavedTemplate
+      |> Ash.Changeset.for_create(
+        :save_from_workflow,
+        %{name: "Ours", workflow_id: made!(ctx, ctx.admin, AskNotes).id, asks: []},
+        opts
+      )
+      |> Ash.create!()
+
+    connected = fn key ->
+      {:ok, entry} = Template.fetch(key, read)
+
+      [need] =
+        for %{name: "A model key"} = n <- Template.needs(entry, ctx.site.id, ctx.admin), do: n
+
+      need.connected?
+    end
+
+    keys = ["save_article", "ask_notes", "saved." <> row.id]
+    assert Enum.map(keys, connected) == [false, false, false]
+
+    # It answers the job `default` alone.
+    %{models: models} = AI.provider!(AI.stand_in!(), opts)
+    assert Enum.map(keys, connected) == [false, true, true]
+
+    [job: "fast_cheap", model_id: models["stand-in-small"].id]
+    |> Kernel.++(opts)
+    |> Generator.model_job()
+    |> Generator.generate()
+
+    assert Enum.map(keys, connected) == [true, true, true]
   end
 
   test "a saved one that asks for its connection still needs its model key", ctx do

@@ -1102,7 +1102,8 @@ Knowledge steps, so everything in them can be changed in the Builder.
 - **What the setup asks:** who can read the note (its project, this workflow alone, or the whole site,
   which waits for a person; "only me" is no answer in a run, ADR 0037), the memory to read for the
   question, a budget a month and a day, and for the two that keep a note what the model keeps in mind.
-- **Their one need** is a model. No template lists it: every step type that asks a model says so
+- **Their one need** is a model for the jobs their own steps ask (`fast_cheap` for the two that keep a
+  note, `default` for "Ask your notes"), or the model a step names. No template lists it: every step type that asks a model says so
   (`StepType` `need/0`, `AI.Template.ModelKey`), as the email step does with the mail provider and the
   message step with a channel, so each template with such a step has it, one a person saved too. The
   gallery's card and the setup window say it and lead to where it is set.

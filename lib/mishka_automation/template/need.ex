@@ -10,11 +10,18 @@ defmodule MishkaAutomation.Template.Need do
 
   A template seldom lists one: a step type whose every step needs it says so
   (`c:MishkaAutomation.StepType.need/0`), and each template with such a step has it, one a person saved
-  too (`MishkaAutomation.Template.Page.Entry`).
+  too (`MishkaAutomation.Template.Page.Entry`). Such a need holds those steps (`:steps`, each a map
+  with its `"id"`, `"type"` and `"settings"`), and a `check` whose answer depends on what they are
+  set to, such as which model each asks, answers for them with `c:connected?/2`.
   """
 
   @doc "Whether the site `site_id` has it."
   @callback connected?(site_id :: String.t()) :: boolean()
+
+  @doc "Whether the site `site_id` has what `steps`, the template's own that need it, are set to use."
+  @callback connected?(site_id :: String.t(), steps :: [map()]) :: boolean()
+
+  @optional_callbacks connected?: 2
 
   @doc "The admin page a person sets it up on."
   @callback path() :: String.t()
