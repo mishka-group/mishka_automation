@@ -91,7 +91,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   def open_share(%{open_share_id: id, site_id: site_id}, actor) when is_binary(id) do
     MishkaAutomation.KnowledgeShareRequest
     |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.load([:asked_by_text, :decider_text, :to_memory_name])
+    |> Ash.Query.load([:asked_by_text, :decider_text, :note_project_name, :to_memory_name])
     |> Ash.read_one!(actor: actor, tenant: site_id, authorize?: false)
   end
 
@@ -110,7 +110,13 @@ defmodule MishkaAutomation.Knowledge.NotePage do
     requests =
       MishkaAutomation.KnowledgeShareRequest
       |> Ash.Query.for_read(:of_note, %{note_id: note.id}, actor: actor)
-      |> Ash.Query.load([:asked_by_text, :decider_text, :decided_by_text, :to_memory_name])
+      |> Ash.Query.load([
+        :asked_by_text,
+        :decider_text,
+        :decided_by_text,
+        :note_project_name,
+        :to_memory_name
+      ])
       |> Ash.read!(actor: actor, tenant: note.site_id, authorize?: false)
 
     {:ok, %{who: who, requests: requests}}

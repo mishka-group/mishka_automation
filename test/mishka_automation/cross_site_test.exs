@@ -1641,6 +1641,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Branch, :park},
     {Branch, :finish},
     {Wait, :open},
+    {Wait, :say_then},
     {Wait, :open_level},
     {Version, :create},
     {RunEvent, :write},
@@ -1710,6 +1711,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.KnowledgeShareRequest, :open_for},
     {MishkaAutomation.KnowledgeShareRequest, :decide},
     {KnowledgeNote, :reach},
+    # A lesson is an answered card's own (`MishkaAutomation.Knowledge.Lesson`).
+    {KnowledgeNote, :learn},
     {MishkaAutomation.KnowledgeItem, :restamp},
     # An eval suite asks its own runs, a run keeps itself and its results, and a plugin's cases
     # are kept in step by the suite's run (`MishkaAutomation.Knowledge.Eval`).

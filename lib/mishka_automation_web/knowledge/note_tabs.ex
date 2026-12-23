@@ -349,7 +349,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
         <.card_head title={gettext("About it")} />
         <div class="px-5 pb-3.5" data-testid="knowledge-note-facts">
-          <.fact label={gettext("Source")} value={Words.source(@note)} />
+          <.fact
+            label={gettext("Source")}
+            value={Words.source(@note)}
+            navigate={source_path(@note)}
+          />
           <.fact label={gettext("Kind")} value={Words.kind(@note.kind).label} />
           <.fact label={gettext("Tags")} value={tags(@note.tags)} />
           <.fact
@@ -468,7 +472,16 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     end
   end
 
+  # A lesson's source is the run whose draft was judged.
+  defp source_path(%{added_through: :person, added_in_run_id: run_id}) when is_binary(run_id),
+    do: Routes.run_path(run_id)
+
+  defp source_path(_note), do: nil
+
   # A note that a run kept, by a step or by its agent, opens the run; anyone else's the person.
+  defp added_by_path(%{added_through: :person, added_by_id: id}) when is_binary(id),
+    do: Routes.person_path(id)
+
   defp added_by_path(%{added_in_run_id: run_id}) when is_binary(run_id),
     do: Routes.run_path(run_id)
 

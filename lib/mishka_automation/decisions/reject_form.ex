@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Decisions.RejectForm do
   whether the refusal is kept as a lesson (`"lesson"` on the answer, on by default).
 
   The page opens it with `card_id` in its `defaults`, and `lesson?: false` for a card whose refusal
-  is never a lesson (`MishkaAutomation.Decisions.Card.lesson?/1`, a cap's), which hides that
+  is never a lesson (`MishkaAutomation.Decisions.Card.lesson?/1`), which hides that
   switch. Saving reads the card again as the person
   (`MishkaAutomation.Decisions.CardForm.card/2`) and answers it `rejected` through the wait's
   `:answer`; a refusal ("A refusal needs a reason") is drawn under its field and nothing is
@@ -72,7 +72,7 @@ defmodule MishkaAutomation.Decisions.RejectForm do
             note fn ->
               dgettext(
                 "mishka_gervaz",
-                "It is proposed in Checks and learning, and a person approves it before it is used."
+                "Its reason waits in Knowledge, and a person approves it before a step reads it."
               )
             end
           end
@@ -141,7 +141,7 @@ defmodule MishkaAutomation.Decisions.RejectForm.Save do
       "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
       "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind) || "wrong",
       "lesson" =>
-        Card.lesson?(card.decision) and
+        Card.lesson?(card) and
           Ash.Changeset.get_attribute(changeset, :keep_lesson) != false
     }
 end

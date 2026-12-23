@@ -241,7 +241,8 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
   @doc """
   Where a request came from, its line under the title: asked by a person and who decides, kept
-  narrow by its writer, held for a person, a move that waits, or back on its look-again date.
+  narrow by its writer, held for a person, the draft a lesson was kept from, a move that waits, or
+  back on its look-again date.
   """
   @spec share_from(map()) :: String.t()
   def share_from(%{again: again}) when is_integer(again) and again > 0,
@@ -260,6 +261,8 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
         who: through(request),
         why: request.why || gettext("it waits for a person")
       )
+
+  def share_from(%{origin: :lesson, why: why}) when is_binary(why), do: why
 
   def share_from(%{origin: :moved} = request),
     do:
@@ -286,8 +289,13 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
 
   defp through(request), do: person(request.asked_by_text)
 
-  @doc "Where a request found its note: Out of search for a held one, else its scope's name."
+  @doc """
+  Where a request found its note: Out of search for a held one, else its scope's name. A lesson
+  names the scope it is for, though no step reads it before a person approves it.
+  """
   @spec share_now(map()) :: String.t()
+  def share_now(%{origin: :lesson}), do: scope_name(:workflow)
+
   def share_now(%{from: from}) do
     case MishkaAutomation.Knowledge.Share.restore(from || %{}) do
       %{state: :needs_approval} -> gettext("Out of search")
@@ -296,8 +304,14 @@ defmodule MishkaAutomationWeb.Knowledge.Words do
     end
   end
 
-  @doc "Where a request asks to go: its scope's name, with the memory's for a move."
+  @doc """
+  Where a request asks to go: its scope's name, with the memory's for a move; for a lesson, the
+  workflows of its project.
+  """
   @spec share_want(map()) :: String.t()
+  def share_want(%{origin: :lesson, note_project_name: name}) when is_binary(name),
+    do: gettext("All {$project} workflows", project: name)
+
   def share_want(%{origin: :moved, to_memory_name: name} = request) when is_binary(name),
     do: scope_name(request.to_scope) <> " · " <> name
 

@@ -56,6 +56,7 @@ Every element of the design boards Knowledge and Note (`develop/mishka_automatio
 | Notes cards, spark "found, 14 days" | Knowledge | works | — | `knowledge_page_test.exs` |
 | Notes kind tabs with counts, filter chip, empty, more, at end | Knowledge | works | — | `knowledge_page_test.exs` |
 | Asking to be shared wider: Lessons, count, Approve, Keep narrow, empty | Knowledge | works | a note no project holds offers the asker's projects too, each a move to that project's memory; never another site's | `knowledge_share_page_test.exs`, `share_test.exs` |
+| Asking to be shared wider: "Reviewer said: …", its run, Workflow to "All Content workflows" | Knowledge | works | a lesson is made by a rejection with "Keep this as a lesson" (#315) | `knowledge/lesson_test.exs`, `scenarios/knowledge_lesson_test.exs` |
 | Read by runs today | Knowledge | works | — | `scenarios/knowledge_workflow_test.exs` |
 
 ## Note board

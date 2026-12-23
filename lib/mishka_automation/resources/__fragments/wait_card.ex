@@ -38,7 +38,9 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
   An answer (`:answer`) keeps how it was given (`MishkaAutomation.Resources.Changes.KeepAnswer`),
   and must say what the card asks (`MishkaAutomation.Resources.Validations.AnswerShape`: a refusal
-  needs its reason in words).
+  needs its reason in words). Once it is committed plugins hear it on
+  `"automation:decision:answered"` (`MishkaAutomation.Decisions.Answered`), and `:say_then` writes
+  what one of them said on the card.
 
   `MishkaAutomation.Resources.Changes.PutCard` fills them when the wait opens.
 
@@ -76,6 +78,9 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
     change MishkaAutomation.Resources.Changes.PutCard, on: [:create]
 
     change MishkaAutomation.Resources.Changes.KeepAnswer,
+      where: [action_is([:answer, :master_answer])]
+
+    change MishkaAutomation.Resources.Changes.TellAnswered,
       where: [action_is([:answer, :master_answer])]
   end
 
@@ -232,6 +237,12 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       validate MishkaAutomation.Resources.Validations.MayAnswer
       validate MishkaAutomation.Resources.Validations.GivenMayAnswer
       change MishkaAutomation.Resources.Changes.GiveCard
+    end
+
+    update :say_then do
+      description "Writes what a plugin did with a card's answer into its line of what followed (`MishkaAutomation.Decisions.Answered`)."
+      accept [:then_text]
+      validate attribute_equals(:state, :answered)
     end
 
     update :remind do

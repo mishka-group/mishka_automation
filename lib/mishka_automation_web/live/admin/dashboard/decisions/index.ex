@@ -2389,11 +2389,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp answer_note(%{purpose: :cap}),
     do: gettext("A refusal leaves the cap as it is. An answer cannot be changed afterwards.")
 
-  defp answer_note(_card),
-    do:
-      gettext(
-        "This answer covers this one call. A refusal is kept with its reason and becomes a lesson to review. An answer cannot be changed afterwards."
-      )
+  defp answer_note(card) do
+    case Card.lesson?(card) do
+      true ->
+        gettext(
+          "This answer covers this one call. A refusal is kept with its reason and becomes a lesson to review. An answer cannot be changed afterwards."
+        )
+
+      false ->
+        gettext(
+          "This answer covers this one call. A refusal is kept with its reason. An answer cannot be changed afterwards."
+        )
+    end
+  end
 
   # The words of the Reject window for the card it was opened for (`Card.reject_text/1` and the
   # like), from what the card already holds; a card that says nothing reads as one that stops.
@@ -2408,7 +2416,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp changes_defaults(card) do
     steps = (card.decision || %{})["back_to"] || []
     first = List.first(steps) || %{}
-    %{card_id: card.id, steps: steps, back_to: first["id"]}
+    %{card_id: card.id, steps: steps, back_to: first["id"], lesson?: Card.lesson?(card)}
   end
 
   defp ok_text(_class, "question"), do: gettext("Answer")

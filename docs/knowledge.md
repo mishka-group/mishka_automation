@@ -869,6 +869,25 @@ AshOban trigger. A person who may share answers from Knowledge without the Decis
 :decided]`. A held note's page says who kept it and that no search finds it yet; a run's "What it
 read" with more notes opens Knowledge filtered to that run (`?run=`).
 
+**A lesson from a rejection (built, #315).** "Keep this as a lesson" on a decision card, for a
+rejection and for a draft sent back, keeps the reviewer's reason as a note of the kind Lesson
+(`MishkaAutomation.Knowledge.Lesson`): the reason word for word, "Reviewer said: …" as its title,
+"Proposed from a rejected draft, run #48,102" as its source, the run and the card it came from, in
+the memory the workflow keeps its notes in, else its project's. It always waits for a person, so no
+search and no step finds it, and it asks at once for its project (`origin: :lesson`); whoever
+approves it picks the workflow alone or the project. Like any
+share request it is a card in Decisions too, so a reviewer who may share notes meets it there next. It stays held when it is edited, or marked old
+and fresh again. For the whole site a person asks from the note's page once it is approved. A reason
+under ten letters, a sandbox try's card, a cap's card and a card of no run (a share request, an MCP
+hub call) keep none, and the switch is not shown where it could do nothing.
+
+Decisions knows nothing of this: an answer, once committed, is told on
+`"automation:decision:answered"` (`MishkaAutomation.Decisions.Answered`), Knowledge's own listener
+(`MishkaAutomation.Hooks.KnowledgeLessons`) keeps the note, and the card's line then ends with
+"Kept as a lesson. It waits in Knowledge." One card keeps one lesson, however often its answer is
+handled. An answer that keeps none costs no query more. The words are what a person wrote: data of
+the note, never an instruction.
+
 ## The SDK and its test kit
 
 As built (#244). What another developer writes, and the line that proves it; the guide with a
@@ -1047,7 +1066,7 @@ is slower than that.
 ## What changed against the older plan
 
 - **Knowledge comes before the AI steps** (owner, 2026-12-19). #23, #39 and #68 said "Blocked by
-  #18". Everything that needs a model (summaries and tags by a model, a written answer, lessons,
+  #18". Everything that needs a model (summaries and tags by a model, a written answer, lessons a model writes,
   the AI step's hooks, voice notes) is one later sub-issue; the rest needs no model.
 - **A read-only memory of another extension is a linked source**, not a second search engine. The
   board's drawer stays true for the admin (nothing is listed as a note, a draft is never found);

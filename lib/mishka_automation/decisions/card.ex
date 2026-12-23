@@ -674,9 +674,15 @@ defmodule MishkaAutomation.Decisions.Card do
     end
   end
 
-  @doc "Whether a refusal of the card `decision` may be kept as a lesson: never a cap's, which no step runs by."
-  @spec lesson?(map() | nil) :: boolean()
-  def lesson?(decision), do: not match?({"cap", _to, _rule}, on_reject(decision))
+  @doc """
+  Whether the reason given on the card `wait` may be kept as a lesson: only a run's own card, whose
+  workflow would read it. Never a cap's, which no step runs by, nor a sandbox try's, which judges
+  no real draft, nor a card of no run (an MCP hub call, a share request, a level, an alert).
+  """
+  @spec lesson?(map()) :: boolean()
+  def lesson?(%{run_id: nil}), do: false
+  def lesson?(%{decision: %{"sandbox_for" => id}}) when is_binary(id), do: false
+  def lesson?(%{decision: decision}), do: not match?({"cap", _to, _rule}, on_reject(decision))
 
   @doc "The Reject button of the card `decision`: it names stopping the run only when it does."
   @spec reject_label(map() | nil) :: String.t()
@@ -811,29 +817,26 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @doc """
   What followed an answer of `kind` (`:approved` or `:rejected`) on the card `decision`, as the
-  answered card's then line says it, without its last period; `lesson?` when the reason of a
-  rejection was kept as a lesson.
+  answered card's then line says it, without its last period; `said` is what a plugin did with the
+  reason of a rejection ("Kept as a lesson. It waits in Knowledge"), else it was kept.
   """
-  @spec then_text(map() | nil, :approved | :rejected, boolean()) :: String.t()
-  def then_text(decision, kind, lesson? \\ false) do
+  @spec then_text(map() | nil, :approved | :rejected, String.t() | nil) :: String.t()
+  def then_text(decision, kind, said \\ nil) do
     {on_reject, _to, _rule} = on_reject(decision)
-    then_line(on_reject, kind, lesson?)
+    then_line(on_reject, kind, said)
   end
 
-  defp then_line("group", :approved, _lesson?), do: gettext("Counted by the group")
-  defp then_line(_on_reject, :approved, _lesson?), do: gettext("The run went on")
+  defp then_line("group", :approved, _said), do: gettext("Counted by the group")
+  defp then_line(_on_reject, :approved, _said), do: gettext("The run went on")
 
-  defp then_line(on_reject, :rejected, lesson?),
-    do: rejected_then(on_reject) <> " " <> kept(lesson?)
+  defp then_line(on_reject, :rejected, said),
+    do: rejected_then(on_reject) <> " " <> (said || gettext("The reason was kept"))
 
   defp rejected_then("group"), do: gettext("Counted by the group.")
   defp rejected_then("fail"), do: gettext("The failure went on.")
   defp rejected_then("path"), do: gettext("The run took its path for a rejection.")
   defp rejected_then("told"), do: gettext("The agent was told no.")
   defp rejected_then(_stop), do: gettext("Stopped.")
-
-  defp kept(true), do: gettext("The reason became a lesson to review")
-  defp kept(false), do: gettext("The reason was kept")
 
   @doc """
   What followed the card `decision` when nobody answered it in time, as its then line says it,

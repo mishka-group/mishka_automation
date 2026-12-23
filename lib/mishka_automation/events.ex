@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Events do
   | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
+  | `decision_answered/0` | `"automation:decision:answered"` | `MishkaAutomation.Decisions.Answered`: a person answered a card; react, and say on it what you did, never change the answer |
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
   | `ask/0` | `"automation:ask"` | `MishkaAutomation.Ask`: the module that answers `MishkaAutomation.ask/1` |
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call, Knowledge's embeds and reranks too: a plugin stops or changes a call before it is sent |
@@ -306,6 +307,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The settings an installed plugin declares for its page: `"automation:plugin:settings"`.)
   @spec plugin_settings() :: String.t()
   def plugin_settings, do: "automation:plugin:settings"
+
+  @doc ~s(What a plugin hears once a person's answer of a card is kept: `"automation:decision:answered"`.)
+  @spec decision_answered() :: String.t()
+  def decision_answered, do: "automation:decision:answered"
 
   @doc ~s(Where an alert goes besides the bell and a decision card: `"automation:alert:deliver"`.)
   @spec alert_deliver() :: String.t()

@@ -1389,6 +1389,11 @@ A note asking for a wider scope; a person approves it, as far as asked or narrow
 narrow.
 _Avoid_: promotion, publish request, approval (that is a decision card's)
 
+**Lesson**:
+A note of the kind Lesson: a reviewer's reason, kept from a rejected or sent back draft when "Keep
+this as a lesson" was on (`Knowledge.Lesson`). It waits for a person, and until then no step reads it.
+_Avoid_: feedback, learning, rule, instruction
+
 **Who can find it** (of a note):
 The Note page's answer, for each kind of reader (its own scope, its project's workflows, another
 project, a person in none of its projects, another site), whether a search of theirs returns the

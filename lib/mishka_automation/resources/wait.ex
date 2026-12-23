@@ -451,6 +451,7 @@ defmodule MishkaAutomation.Wait do
              :release_held,
              :close,
              :remind,
+             :say_then,
              :count_cards
            ]) do
       forbid_if always()

@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @knowledge_search_before Events.knowledge_search_before()
   @knowledge_search_after Events.knowledge_search_after()
   @knowledge_eval_cases Events.knowledge_eval_cases()
+  @decision_answered Events.decision_answered()
   @knowledge_share_asked Events.knowledge_share_asked()
   @knowledge_share_decided Events.knowledge_share_decided()
   @spend_recorded Events.spend_recorded()
@@ -1316,6 +1317,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@knowledge_search_after),
     do: gettext("drops or marks a Knowledge search's hits")
+
+  defp other_event_text(@decision_answered),
+    do: gettext("hears how a person answered a decision card")
 
   defp other_event_text(@knowledge_share_asked),
     do: gettext("hears that a note asks to be shared wider")

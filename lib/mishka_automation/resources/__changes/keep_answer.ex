@@ -8,8 +8,9 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   `rejected` or `answered`), the kind of reason of a refusal, where it was answered (`admin`
   unless the answer says), how long the run waited, and one sentence of what the run does next, read from the card
   (`MishkaAutomation.Decisions.Card.then_text/3`: the run went on or stopped, took its path for a
-  rejection, or the group counted it; a refusal kept as a lesson, `"lesson"` on the answer, says
-  so).
+  rejection, or the group counted it). What a plugin then did with it, such as a lesson kept from
+  its reason, is said on it once it is done (`MishkaAutomation.Decisions.Answered`,
+  `then_text/2`).
   The answer itself stays the map the step is handed.
   """
 
@@ -37,7 +38,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
       reason_kind: reason(kind, answer),
       answered_where: :admin,
       waited_seconds: max(waited, 0),
-      then_text: then_text(changeset.data, kind, answer)
+      then_text: line(changeset.data, kind, nil)
     })
   end
 
@@ -53,33 +54,47 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   defp reason(:rejected, answer), do: Map.get(@reasons, answer["reason_kind"], :other)
   defp reason(_kind, _answer), do: nil
 
-  defp then_text(%{purpose: :level, decision: decision}, :approved, _answer),
+  @doc """
+  What followed the answered `card`, as its line says it without its last period, ending with
+  `said`, a plugin's own sentence. After a refusal it stands in the place of "The reason was
+  kept".
+  """
+  @spec then_text(map(), String.t()) :: String.t()
+  def then_text(card, said), do: line(card, card.answer_kind, String.trim_trailing(said, "."))
+
+  defp line(%{purpose: purpose, decision: decision}, :rejected, said)
+       when purpose not in [:alert, :hub, :share, :cap, :level],
+       do: Card.then_text(decision, :rejected, said)
+
+  defp line(card, kind, nil), do: then_line(card, kind)
+  defp line(card, kind, said), do: then_line(card, kind) <> ". " <> said
+
+  defp then_line(%{purpose: :level, decision: decision}, :approved),
     do: plain("default", gettext_noop("Raised to level {$n}"), n: (decision || %{})["to"])
 
-  defp then_text(%{purpose: :alert}, _kind, _answer), do: gettext("The alert's card is closed")
+  defp then_line(%{purpose: :alert}, _kind), do: gettext("The alert's card is closed")
 
-  defp then_text(%{purpose: :hub}, :approved, _answer),
+  defp then_line(%{purpose: :hub}, :approved),
     do: gettext("The agent's call runs when it looks again")
 
-  defp then_text(%{purpose: :hub}, _kind, _answer), do: gettext("The agent's call is refused")
+  defp then_line(%{purpose: :hub}, _kind), do: gettext("The agent's call is refused")
 
-  defp then_text(%{purpose: :share}, :approved, _answer),
+  defp then_line(%{purpose: :share}, :approved),
     do: gettext("Shared. Runs can read the note from now on")
 
-  defp then_text(%{purpose: :share}, _kind, _answer),
+  defp then_line(%{purpose: :share}, _kind),
     do: gettext("Kept narrow. The note stays where it is")
 
-  defp then_text(%{purpose: :cap}, :answered, _answer),
+  defp then_line(%{purpose: :cap}, :answered),
     do: gettext("The cap was raised and model calls go on")
 
-  defp then_text(%{purpose: :cap}, _kind, _answer), do: gettext("The cap stays as it is")
+  defp then_line(%{purpose: :cap}, _kind), do: gettext("The cap stays as it is")
 
-  defp then_text(%{purpose: :level}, :rejected, _answer),
+  defp then_line(%{purpose: :level}, :rejected),
     do: gettext("Refused. The level stays and the reason is in the ledger")
 
-  defp then_text(%{decision: decision}, kind, answer) when kind in [:approved, :rejected],
-    do: Card.then_text(decision, kind, answer["lesson"] == true)
+  defp then_line(%{decision: decision}, :approved), do: Card.then_text(decision, :approved)
 
-  defp then_text(_wait, :answered, _answer), do: gettext("The run went on with the answer")
-  defp then_text(_wait, :changes, _answer), do: gettext("Went back with the words")
+  defp then_line(_wait, :answered), do: gettext("The run went on with the answer")
+  defp then_line(_wait, :changes), do: gettext("Went back with the words")
 end

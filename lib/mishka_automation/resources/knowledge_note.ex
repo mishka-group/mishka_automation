@@ -98,7 +98,7 @@ defmodule MishkaAutomation.KnowledgeNote do
     :replaces_id
   ]
   @editable [:title, :source, :summary, :tags, :language, :ends_at]
-  @engine [:engine_read, :mark_old, :purge, :reach]
+  @engine [:engine_read, :mark_old, :purge, :reach, :learn]
   @place [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
   @life [
     :make_old,
@@ -127,6 +127,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       reference :added_by, on_delete: :nilify
       reference :replaces, on_delete: :nilify
       reference :added_in_run, on_delete: :nilify
+      reference :from_card, on_delete: :nilify
     end
 
     custom_indexes do
@@ -306,6 +307,16 @@ defmodule MishkaAutomation.KnowledgeNote do
       change KnowledgeNoteInput
       change KnowledgeNoteSave
       change KnowledgeNoteCapture
+      change KnowledgeNoteItem
+    end
+
+    create :learn do
+      description "Keeps a reviewer's reason as a lesson of its workflow that waits for a person, and asks to share it with the project: a decision card's answer's own (`MishkaAutomation.Knowledge.Lesson`)."
+      accept [:memory_id, :workflow_id, :title, :source, :added_in_run_id, :from_card_id]
+      argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
+      change set_attribute(:kind, :lesson)
+      change set_attribute(:scope, :workflow)
+      change {KnowledgeNoteSave, lesson: true}
       change KnowledgeNoteItem
     end
 
@@ -722,7 +733,13 @@ defmodule MishkaAutomation.KnowledgeNote do
 
     belongs_to :added_in_run, MishkaAutomation.Run do
       public? true
-      description "The run whose step kept it, for a note a workflow kept."
+
+      description "The run whose step kept it, for a note a workflow kept; the run whose draft was judged, for a lesson."
+    end
+
+    belongs_to :from_card, MishkaAutomation.Wait do
+      attribute_public? false
+      description "The decision card whose answer a lesson was kept from."
     end
 
     has_many :share_requests, MishkaAutomation.KnowledgeShareRequest,
@@ -790,5 +807,9 @@ defmodule MishkaAutomation.KnowledgeNote do
       filter expr(outcome == :read and inserted_at >= ago(30, :day))
       description "The runs that read it in the last 30 days."
     end
+  end
+
+  identities do
+    identity :one_of_card, [:from_card_id], all_tenants?: true
   end
 end

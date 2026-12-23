@@ -35,6 +35,11 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   held; either opens a `MishkaAutomation.KnowledgeShareRequest` in the same transaction
   (`:open_for`), unless the note has one open already.
 
+  A lesson (`lesson: true`, the `:learn` action, `MishkaAutomation.Knowledge.Lesson`) is a
+  person's note that always waits, unless a plugin refuses it, and asks to reach the project
+  (`origin: :lesson`): its writer answered a card of the project's run, so they need no place
+  among the project's people.
+
   An edit given no text keeps the text of the version it replaces, so changing only the title,
   the summary, the tags or the end date still keeps a new version.
 
@@ -75,12 +80,14 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   ]
 
   @impl true
-  def change(changeset, _opts, context) do
+  def change(changeset, opts, context) do
+    lesson? = Keyword.get(opts, :lesson, false)
     number = NoteScope.next_version(changeset.data.version_number)
     actor = context.actor
     changeset = changeset |> opened() |> kept_text()
 
     changeset
+    |> Changeset.put_context(:lesson, lesson?)
     |> Changeset.force_change_attribute(:version_number, number)
     |> Changeset.before_action(&versioned(&1, number, actor))
     |> Changeset.before_action(&save(&1, actor))
@@ -161,7 +168,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     changeset
     |> Changeset.force_change_attribute(:added_through, through)
     |> Changeset.force_change_attribute(:added_by_id, actor && Map.get(actor, :id))
-    |> Changeset.force_change_attribute(:added_in_run_id, origin(changeset)[:run_id])
+    |> in_run()
     |> memory(actor)
     |> case do
       {:ok, memory, changeset} ->
@@ -181,6 +188,12 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
 
     check(changeset, memory, actor)
   end
+
+  # A lesson names the run whose draft was judged; any other note is a run's only by its origin.
+  defp in_run(%{context: %{lesson: true}} = changeset), do: changeset
+
+  defp in_run(changeset),
+    do: Changeset.force_change_attribute(changeset, :added_in_run_id, origin(changeset)[:run_id])
 
   defp memory(changeset, actor) do
     tenant = tenant(changeset)
@@ -280,7 +293,11 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   # A note of a project, a workflow, a run or a step in a shared memory is read only by its
   # project's people, so only they, a reader of every memory, or a run of that project keep one:
   # nobody reaches a project's runs and people with a note they could not read themselves. A
-  # project's own memory asks its writer roles already.
+  # project's own memory asks its writer roles already, and a lesson's writer answered a card of
+  # the project's run.
+  defp project_people(%{context: %{lesson: true}} = changeset, _scope, _memory, _actor),
+    do: changeset
+
   defp project_people(%{valid?: true} = changeset, scope, %{kind: :shared}, actor)
        when scope in [:project, :workflow, :run, :step] do
     project_id = Changeset.get_attribute(changeset, :project_id)
@@ -449,11 +466,16 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     }
     |> BeforeSave.check()
     |> case do
-      :keep -> changeset |> kept() |> narrowed(memory, actor)
+      :keep -> passed(changeset, memory, actor)
       {:hold, sentence} -> held(changeset, sentence, memory)
       {:refuse, sentence} -> Changeset.add_error(changeset, field: :text, message: sentence)
     end
   end
+
+  defp passed(%{context: %{lesson: true}} = changeset, memory, _actor),
+    do: held(changeset, gettext("A lesson waits for a person."), memory)
+
+  defp passed(changeset, memory, actor), do: changeset |> kept() |> narrowed(memory, actor)
 
   defp kept(%{action_type: :update, data: %{state: :old, held_reason: reason}} = changeset)
        when is_binary(reason),
@@ -468,13 +490,25 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     changeset
     |> AshStateMachine.transition_state(:needs_approval)
     |> Changeset.force_change_attribute(:held_reason, sentence)
-    |> Changeset.put_context(:share_asked, %{
+    |> Changeset.put_context(:share_asked, asked(changeset, sentence, memory))
+  end
+
+  # A lesson asks for its project's workflows, and says the draft it came from.
+  defp asked(%{context: %{lesson: true}} = changeset, _sentence, memory),
+    do: %{
+      origin: :lesson,
+      to_scope: :project,
+      to_memory_id: memory.id,
+      why: Changeset.get_attribute(changeset, :source)
+    }
+
+  defp asked(changeset, sentence, memory),
+    do: %{
       origin: :held,
       to_scope: Changeset.get_attribute(changeset, :scope),
       to_memory_id: memory.id,
       why: sentence
-    })
-  end
+    }
 
   # A new note that asks for the whole site, from someone who may not share notes, waits narrow.
   defp narrowed(%{action_type: :create} = changeset, memory, actor) do

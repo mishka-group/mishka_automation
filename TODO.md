@@ -74,7 +74,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **A card's risk sentence**: an AI step before the card writes its chips, evidence and "Look at it" since #259 (`AI.Step.card/4`, read by `Decisions.Card`); no step writes the risk yet, so the sample runs still carry it, with the words their steps leave empty, in their input under `"card"`. `decisions/card.ex` `from_input/1` (#30)
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
-- [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
 
 ## Autonomy levels
@@ -202,7 +201,7 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **A PDF has one reader** (the core `pdftotext`, and a failure ends the capture). Optional reader plugins, each in its own package (paper_forge, pdf_elixide, ex_pdfium, kreuzberg for OCR, extractous_ex), tried in a site-set order with a fallback. Issue: [#254](https://github.com/mishka-group/mishka_automation/issues/254). `lib/mishka_automation/knowledge/parser.ex` (`for_media_type/1`)
 - [ ] **An eval run's Cost is "Free"** (rule grader, words or the site's embedder); the judge and verifier graders, the Models tab and the Evals list come with Stage 9. Issue: [#25](https://github.com/mishka-group/mishka_automation/issues/25). `lib/mishka_automation_web/evals/words.ex`
 - [ ] **A store a plugin adds keeps its own vectors:** Knowledge hands it the question's vector, but does not embed a store's pieces, and the built-in drawer's numbers count Postgres only. Issue: [#243](https://github.com/mishka-group/mishka_automation/issues/243). `lib/mishka_automation/knowledge/system.ex`
-- [ ] **What needs a model** (lessons, the AI step's hooks, voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247), blocked by #18.
+- [ ] **What needs a model** (the AI step's hooks, voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247), blocked by #18.
 
 ## Later version
 

@@ -400,7 +400,13 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert reload_run(ctx, first).state == :succeeded
 
       view |> element("[data-testid=phone-reject]") |> render_click()
-      reject(view, %{"reason_kind" => "not_now", "note" => "Not this week."})
+
+      reject(view, %{
+        "reason_kind" => "not_now",
+        "note" => "Not this week.",
+        "keep_lesson" => "false"
+      })
+
       assert_patch_kind(view, @path <> "?tab=waiting", :replace)
       render_async(view)
 
@@ -501,7 +507,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[id^=reject-form]", words("A refusal needs a reason"))
     assert reload_run(ctx, risky).state == :waiting
 
-    reject(view, %{"note" => "Too early.", "reason_kind" => "not_now"})
+    reject(view, %{"note" => "Too early.", "reason_kind" => "not_now", "keep_lesson" => "false"})
 
     assert unmarked(render(view)) =~ "Rejected. The run was stopped and the reason was kept."
 

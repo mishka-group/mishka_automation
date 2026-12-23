@@ -481,6 +481,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :remind,
              :count_cards
            ], @engine},
+          {Wait, [:say_then],
+           "what a plugin did with an answer, written on the card by the answer itself"},
           {Wait, [:open_level], "a level card, opened only by Workflow :ask_level"},
           {Wait, [:open_of_run], "the open waits a cancelled run closes, read by :run_cancelled"},
           {Wait, [:stale_level_requests, :close_level_request],
@@ -628,7 +630,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeShareRequest, [:read], @primary},
           {KnowledgeShareRequest, [:engine_read, :open_for, :decide, :look_again, :close],
            @engine},
-          {KnowledgeNote, [:reach], @engine},
+          {KnowledgeNote, [:reach, :learn], @engine},
           {KnowledgePiece, [:read], @primary},
           {KnowledgePiece, [:keep, :move, :drop],
            "a piece, written only by its item's index job"},
