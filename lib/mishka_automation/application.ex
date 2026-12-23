@@ -236,6 +236,7 @@ defmodule MishkaAutomation.Application do
         {Registry, keys: :duplicate, name: MishkaAutomation.Run.Answer.registry()},
         {Task.Supervisor, name: MishkaAutomation.Run.Answer.tasks()},
         {Task.Supervisor, name: MishkaAutomation.Evals.Runner.tasks()},
+        {Task.Supervisor, name: MishkaAutomation.Template.Page.Try.tasks()},
         MishkaAutomation.People.Tiles,
         MishkaAutomation.Receipts.Writer,
         MishkaAutomation.Hub.Lua.Docs,

@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
   Connect, Fill in, Try it) and the body of the step, for the template chosen. One
   LiveComponent: the answers, the connections made, the sandbox try and the workflow made stay
   in it while the person moves between steps, and choosing another card starts it over (a try
-  that was not kept is dropped, `MishkaAutomation.Template.Page.Try.drop/2`).
+  that was not kept is dropped, `MishkaAutomation.Template.Page.Try.drop/2`). A try ends with the page
+  too (`Try.watch/2`), so the link to its run opens in a new tab.
 
   The page gives it `entry` (`MishkaAutomation.Template.Page.Entry`), `step` (from the address),
   `context` (`%{actor:, site_id:}`) and `setup_parts` (the `automation.templates` `:setup_step`
@@ -593,11 +594,13 @@ defmodule MishkaAutomationWeb.Template.Setup do
         <Parts.next_start :if={@workflow} next={Try.next_start(@workflow)} />
         <.link
           :if={@run}
-          navigate={Routes.run_path(@run.id)}
+          href={Routes.run_path(@run.id)}
+          target="_blank"
+          rel="noopener"
           class="mt-2 inline-block text-[11.5px] font-extrabold text-[#4f4bcc] no-underline"
           data-testid="template-try-run"
         >
-          {gettext("Open the whole run")}
+          {gettext("Open the whole run in a new tab")}
         </.link>
         <div
           :if={@outcome in [:ok, :failed] and not @created and not_well?(@run)}

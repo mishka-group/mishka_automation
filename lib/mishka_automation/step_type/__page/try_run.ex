@@ -11,7 +11,7 @@ defmodule MishkaAutomation.StepType.Page.TryRun do
   A sandbox run needs its workflow, so `start/3` makes a try first
   (`:create_step_type_try`, or `:master_create_step_type_try` on the site picked in the top bar,
   `MishkaAutomation.Resources.Changes.FromStepType`): a hidden draft of that one step, never
-  listed, swept after a day. It drops the try the window made before (`Try.drop/2`) and starts
+  listed, dropped when the page that made it ends (`Try.watch/2`). It drops the try the window made before (`Try.drop/2`) and starts
   one sandbox run of the new one (`MishkaAutomation.Engine.Sandbox`): reads are real, an outside
   action is only written down, a person's step is answered by the sandbox.
 
@@ -63,7 +63,9 @@ defmodule MishkaAutomation.StepType.Page.TryRun do
   end
 
   defp made(params, actor, site_id) do
-    case Scope.create(Workflow, :create_step_type_try, params, actor, site_id) do
+    made = Scope.create(Workflow, :create_step_type_try, params, actor, site_id)
+
+    case Try.watch(made, actor: actor) do
       {:ok, workflow} -> {:ok, workflow}
       {:error, error} -> {:error, nil, error}
     end

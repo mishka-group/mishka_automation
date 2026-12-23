@@ -661,11 +661,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         {@result.error}
       </p>
       <.link
-        navigate={@result.path}
+        href={@result.path}
+        target="_blank"
+        rel="noopener"
         class="text-[12px] font-extrabold text-[#4f4bcc] no-underline"
         data-testid="step-type-try-open-run"
       >
-        {gettext("Open the run and its log")}
+        {gettext("Open the run and its log in a new tab")}
       </.link>
     </section>
     """

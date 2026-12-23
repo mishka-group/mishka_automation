@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
   @root "/admin/dashboard/automation/library/steps"
   @public "http://93.184.215.14"
 
+  setup :end_tries
   setup :serve_localhost!
   setup :set_req_test_to_shared
 
@@ -513,7 +514,12 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       assert has_element?(view, "[data-testid=step-type-try-detail]", words("Status 200 in"))
 
       path = MishkaAutomationWeb.Routes.run_path(run_id, step: "ping")
-      assert has_element?(view, ~s([data-testid=step-type-try-open-run][href="#{path}"]))
+
+      assert has_element?(
+               view,
+               ~s([data-testid=step-type-try-open-run][target=_blank][href="#{path}"])
+             )
+
       assert has_element?(view, ~s(input[name="form[settings][url]"][value="#{@public}"]))
 
       run = MishkaAutomation.get_run!(run_id, ctx.opts)
@@ -578,6 +584,18 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       assert first != second
       assert {:error, _gone} = MishkaAutomation.get_workflow(first, ctx.opts)
       assert {:ok, _kept} = MishkaAutomation.get_workflow(second, ctx.opts)
+    end
+
+    test "a try ends with its page, and its run with it", ctx do
+      %{dropped: dropped} = MishkaAutomation.Template.Page.Try.events()
+      ref = watch_telemetry([TryRun.events().tried, dropped])
+      view = open_try(ctx.site_conn, "health_check")
+      run_it(view, @ping)
+      assert_receive {_event, ^ref, _measurements, %{workflow_id: id, run_id: run_id}}
+
+      GenServer.stop(view.pid)
+      assert_receive {^dropped, ^ref, _measurements, %{workflow_id: ^id}}
+      assert {:error, _gone} = MishkaAutomation.get_run(run_id, ctx.opts)
     end
 
     test "a refused form says why under its fields and never runs", ctx do

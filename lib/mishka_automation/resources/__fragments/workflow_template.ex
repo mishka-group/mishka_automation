@@ -23,9 +23,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       site `site_id`) make a try whose draft is that one step with the settings its window holds
       (`MishkaAutomation.Resources.Changes.FromStepType`), dropped by `:drop_template_try` when
       the window runs it again (`MishkaAutomation.StepType.Page.TryRun`).
-    * A try left behind (the tab closed, the page left) is never kept: the AshOban trigger
-      `:sweep_template_tries` removes every try older than a day, with its runs, each hour
-      (`:sweep_template_try`), and the Workflows list never shows one.
+    * A try ends with the page that made it (the tab closed, the page left:
+      `MishkaAutomation.Template.Page.Try.watch/2`), and the Workflows list never shows one. For a try
+      a stopped node left behind, the AshOban trigger `:sweep_template_tries` removes every one older
+      than a day, with its runs, each hour (`:sweep_template_try`).
   """
 
   use Spark.Dsl.Fragment,

@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
   setup :serve_localhost!
   setup :set_req_test_to_shared
+  setup :end_tries
 
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
@@ -1074,6 +1075,63 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       })
 
       assert has_element?(view, "[data-testid=template-next]", "Run it once in the sandbox")
+    end
+
+    test "a try ends with its page, a master's too, and a created workflow stays", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
+      %{dropped: dropped} = MishkaAutomation.Template.Page.Try.events()
+      ref = watch_telemetry([dropped])
+      form = "[data-testid=template-questions] form"
+      answers = %{"address" => @public, "approver" => "role:editor"}
+
+      for conn <- [ctx.site_conn, ctx.conn] do
+        tried = fn ->
+          {view, _html} =
+            open(%{site_conn: conn}, "?template=watch_site&step=3&site=#{ctx.site.id}")
+
+          view |> element(form) |> render_submit(%{"form" => %{"answers" => answers}})
+          view |> element("[data-testid=template-next]") |> render_click()
+          view
+        end
+
+        # Left while its run is still queued, and once it has ended.
+        for finish <- [fn -> :ok end, &drain/0] do
+          view = tried.()
+          finish.()
+
+          link = "[data-testid=template-try-run][target=_blank]"
+          assert has_element?(view, link, "Open the whole run in a new tab")
+
+          assert [%{id: id}] =
+                   Ash.read!(MishkaAutomation.Workflow, authorize?: false, tenant: ctx.site.id)
+
+          GenServer.stop(view.pid)
+          assert_receive {^dropped, ^ref, _none, %{workflow_id: ^id, template: "watch_site"}}
+          assert [] = Ash.read!(MishkaAutomation.Workflow, authorize?: false, tenant: ctx.site.id)
+          assert [] = Ash.read!(MishkaAutomation.Run, authorize?: false, tenant: ctx.site.id)
+          drain()
+        end
+
+        before = Task.Supervisor.children(Template.Page.Try.tasks())
+        view = tried.()
+
+        besides =
+          for pid <- Task.Supervisor.children(Template.Page.Try.tasks()) -- before,
+              do: Process.monitor(pid)
+
+        [%{id: id}] = Ash.read!(MishkaAutomation.Workflow, authorize?: false, tenant: ctx.site.id)
+        drain()
+        view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+        # The page went to the editor; what watched it has looked and let the workflow be.
+        for beside <- besides, do: assert_receive({:DOWN, ^beside, :process, _pid, :normal})
+
+        assert [%{id: ^id, template_try: false} = kept] =
+                 Ash.read!(MishkaAutomation.Workflow, authorize?: false, tenant: ctx.site.id)
+
+        MishkaAutomation.Repo.query!("DELETE FROM mishka_automation_workflows WHERE id = $1", [
+          Ecto.UUID.dump!(kept.id)
+        ])
+      end
     end
 
     test "the first button names the step it goes to", ctx do

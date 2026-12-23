@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Resources.Changes.FromStepType do
   (`retry.max_attempts` 1), so the run ends with the step's first answer.
 
   The workflow is a try (`template_try`): never listed, dropped with its runs when the window
-  runs it again, swept after a day otherwise. It is named for the try, at level 1, with the step
+  runs it again, and with the page otherwise. It is named for the try, at level 1, with the step
   type's key in the draft's `metadata.step_type_try`, and goes to the project a template with no
   group would go to (`MishkaAutomation.Resources.Changes.FromTemplate.projects/3`): the first the
   person may edit. A site with none is told to make one, on `:project_id`; a key no step type has
