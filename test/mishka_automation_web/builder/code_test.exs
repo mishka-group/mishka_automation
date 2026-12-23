@@ -64,6 +64,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
       assert {:ok, read} = Code.from_code(text, document, %{})
       assert Document.to_draft(read) == Document.to_draft(document)
       assert Code.code(read, %{}) == text
+      refute_received {:kind_flash, _kind, _said}
     end
   end
 
@@ -277,6 +278,104 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     assert {:ok, read} = Code.from_code(Jason.encode!(data), document, %{})
     assert %{x: x, y: 40} = Enum.find(read.containers, &(&1.id == "after"))
     assert x > 400
+  end
+
+  describe "what the code says and the canvas does not take over" do
+    test "the workflow's level stays as it is, and the rest of the text is applied" do
+      document = @draft |> Map.put("limits", %{"level" => 2}) |> document()
+
+      text =
+        document
+        |> Code.code(%{})
+        |> edit(~s("level": 2), ~s("level": 3))
+        |> edit(~s("Fetch the page"), ~s("Fetch it"))
+
+      assert {:ok, read} = Code.from_code(text, document, %{})
+      draft = Document.to_draft(read)
+      assert draft["limits"]["level"] == 2
+      assert "Fetch it" in Enum.map(draft["steps"], & &1["name"])
+
+      assert_received {:kind_flash, :info, said}
+
+      assert unmarked(said) ==
+               ~s("limits.level" stays 2: a level is raised and lowered on the workflow's Trust tab, never in the code.)
+    end
+
+    test "each key another place writes is said with its step or group and why" do
+      document = document(@draft)
+
+      draft =
+        document
+        |> Document.to_draft()
+        |> update_in(["steps", Access.at(0)], fn step ->
+          Map.merge(step, %{
+            "effect" => "permanent",
+            "level" => 1,
+            "position" => %{"x" => 1, "y" => 2}
+          })
+        end)
+        |> put_in(["groups", Access.at(0), "place"], 3)
+
+      assert {:ok, read} = Code.from_code(Jason.encode!(draft), document, %{})
+      assert Document.to_draft(read) == Document.to_draft(document)
+
+      assert_received {:kind_flash, :info, said}
+      said = unmarked(said)
+      assert said =~ ~s("effect" of "Fetch the page" is not taken over: what a step may change)
+      assert said =~ ~s("level" of "Fetch the page" is not taken over: a step has the level)
+      assert said =~ ~s("position" of "Fetch the page")
+      assert said =~ "And 1 more key like these."
+    end
+
+    test "every key of one part's code is written on the canvas or refused on its line" do
+      document = document(@draft)
+      [%{id: go_on} | _loop] = document.edges
+
+      for {target, keys} <- [
+            {{:node, "fetch"},
+             %{
+               "sandbox" => %{"mode" => "run"},
+               "fallback" => "wait",
+               "review" => "before",
+               "retry" => %{"max_attempts" => 2},
+               "note" => "Once"
+             }},
+            {{:container, "collect"}, %{"note" => "First", "x" => 60, "y" => 80}},
+            {{:edge, go_on}, %{"label" => "Next"}}
+          ] do
+        {:ok, text} = Code.part_code(target, document, %{})
+        changed = text |> Jason.decode!() |> Map.merge(keys)
+        assert {:ok, ops} = Code.from_part_code(target, Jason.encode!(changed), document, %{})
+        assert Map.take(made(document, ops, target), Map.keys(keys)) == keys
+      end
+
+      for {target, key, value, why} <- [
+            {{:node, "fetch"}, "effect", "permanent", "said by its step type"},
+            {{:container, "collect"}, "level", 1, "set on its Group tab"},
+            {{:container, "collect"}, "place", 2, "only a group inside another group"},
+            {{:edge, go_on}, "kind", "error", "picked on its Pipe tab"}
+          ] do
+        {:ok, text} = Code.part_code(target, document, %{})
+        changed = text |> Jason.decode!() |> Map.put(key, value) |> Jason.encode!(pretty: true)
+        assert {:error, [found]} = Code.from_part_code(target, changed, document, %{})
+        assert unmarked(found.message) =~ why
+        assert changed |> String.split("\n") |> Enum.at(found.line - 1) =~ ~s("#{key}")
+      end
+    end
+
+    defp made(document, ops, target) do
+      {:ok, graph} = Graph.builder(document)
+
+      graph =
+        Enum.reduce(ops, graph, fn params, graph ->
+          {:ok, op} = Graph.Op.build(params)
+          {:ok, graph} = Graph.Op.apply_to(op, graph)
+          graph
+        end)
+
+      {:ok, text} = Code.part_code(target, Graph.dump(graph), %{})
+      Jason.decode!(text)
+    end
   end
 
   describe "one part's code" do
