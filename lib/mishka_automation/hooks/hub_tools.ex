@@ -17,6 +17,10 @@ defmodule MishkaAutomation.Hooks.HubTools do
     * `runs.answer`: what a run answers whoever started it, waiting up to 25 seconds for it
       (`MishkaAutomation.Run.Agent :read_answer`, #146).
 
+    * `receipts.read` and `receipts.recent`: what the CMS itself verified of a change, one receipt by
+      its id and the latest ones (`MishkaAutomation.Receipts.Agent`, #83). They are in `read` and in
+      `content` too, since the changes they speak of are the content tools'.
+
   Change and run:
 
     * `workflows.read_graph`, `workflows.apply`, `workflows.undo` and `workflows.check`: the
@@ -68,10 +72,12 @@ defmodule MishkaAutomation.Hooks.HubTools do
   alias MishkaAutomation.Builder.Agent
   alias MishkaAutomation.Knowledge.Agent, as: KnowledgeAgent
   alias MishkaAutomation.{KnowledgeNote, KnowledgeSource, Run, Workflow}
+  alias MishkaAutomation.Receipts.Agent, as: ReceiptsAgent
   alias MishkaAutomation.Run.Agent, as: RunAgent
 
   @workflows ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @runs @workflows ++ ["admin:dashboard:automation:run", "admin:api:automation:run"]
+  @receipts ["admin:dashboard:agent:receipts", "admin:api:agent:receipts"]
   @knowledge_writers [
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
@@ -126,6 +132,22 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @runs,
         summary:
           "What a run answers whoever started it: the values its Answer the caller step handed out. Give wait_seconds to wait for it; while result is running or waiting, ask again later."
+      },
+      %{
+        name: "receipts.read",
+        resource: ReceiptsAgent,
+        action: :read_receipt,
+        needs: @receipts,
+        summary:
+          "A receipt: what the CMS itself verified of a change, stage by stage, whatever the tool answered. If the status is not verified, read the stage that stopped (stopped_at) and tell the user which layer it was. Stages in pending_stages have not failed: ask again later."
+      },
+      %{
+        name: "receipts.recent",
+        resource: ReceiptsAgent,
+        action: :read_recent,
+        needs: @receipts,
+        summary:
+          "The latest receipts, newest first, by operation, status, subject_id or since: each with the first stage not verified. Read one with receipts.read for its stages."
       },
       %{
         name: "workflows.draft",

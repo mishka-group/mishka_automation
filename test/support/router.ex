@@ -2,6 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+defmodule MishkaAutomation.TestApi do
+  @moduledoc "Automation's JSON:API routes, as the host mounts them once it names the domain."
+  use AshJsonApi.Router, domains: [MishkaAutomation]
+end
+
 defmodule MishkaAutomation.TestRouter do
   @moduledoc """
   The routes this extension's suite drives, mirroring the CMS's admin and public scopes: the site
@@ -17,6 +22,7 @@ defmodule MishkaAutomation.TestRouter do
   use AshAuthentication.Phoenix.Router
 
   import MishkaCmsCore.ExtensionRouter
+  import MishkaCmsCore.Runtime.Plugs.ApiTenantLookupPlug, only: [confirm_bearer_tenant: 2]
   import MishkaCmsCore.Runtime.Plugs.SiteLookupPlug, only: [confirm_tenant: 2]
 
   # `extension_routes/1` reads the routes through a module name it builds from the config, which
@@ -62,6 +68,21 @@ defmodule MishkaAutomation.TestRouter do
   pipeline :extension_api do
     plug(:fetch_session)
     plug(MishkaCmsCore.Runtime.Plugs.SiteLookupPlug)
+  end
+
+  # The host's `:api` pipeline, without its CORS, rate and availability gates.
+  pipeline :api do
+    plug(:accepts, ["json"])
+    plug(MishkaCmsCore.Runtime.Plugs.ApiTenantLookupPlug)
+    plug(:load_from_bearer)
+    plug(:confirm_bearer_tenant)
+    plug(:set_actor, :user)
+    plug(MishkaCmsCore.Runtime.Plugs.AdminSurfacePlug, surface: :api)
+  end
+
+  scope "/api/json" do
+    pipe_through([:api])
+    forward("/", MishkaAutomation.TestApi)
   end
 
   scope "/" do

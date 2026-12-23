@@ -86,6 +86,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       hand-written `knowledge.search` and `knowledge.ask` are its two actions' own.
     * **What a run answers its caller** (`MishkaAutomation.Run.Agent`, #146): the hand-written
       `runs.answer` is its action's own.
+    * **A receipt by its id and the latest ones** (`Receipt :get_by_receipt_id`, `:recent`, #83):
+      the hand-written `receipts.read` and `receipts.recent` (`MishkaAutomation.Receipts.Agent`) are
+      the one way, and find a receipt that is not saved yet.
     * **Knowledge's writes with a tool of their own**: a note's add (`KnowledgeNote :add`,
       `:master_add`) is `knowledge.save` and a source's add (`KnowledgeSource :add`,
       `:master_add`) is `knowledge.add_source` (`MishkaAutomation.Hooks.HubTools`), so an agent
@@ -408,6 +411,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {MishkaAutomation.Knowledge.Agent, :all,
            "Knowledge's own tools for an agent, hand-written: knowledge.search and knowledge.ask"},
           {MishkaAutomation.Run.Agent, :all, "a run's answer, hand-written: runs.answer"},
+          {MishkaAutomation.Receipts.Agent, :all,
+           "the receipts' own tools, hand-written: receipts.read and receipts.recent"},
           {DurableRecord, :all, "Jido.Durable's own records of a run's pieces"},
           {Effect, :all,
            "the engine's outbox of a step's effects, written and delivered by its jobs"},
@@ -561,6 +566,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {ConnectionChange, [:read], @primary},
           {ConnectionChange, [:record], @line},
           {Receipt, [:read], @primary},
+          {Receipt, [:get_by_receipt_id, :recent, :master_recent],
+           "receipts.read and receipts.recent read them, the first from memory while it is new"},
           {Receipt, [:save, :purge, :purged], @engine},
           {Usage, [:record], @engine},
           {SpendHold, :all,

@@ -61,6 +61,25 @@ An agent that started a run with `runs.start` asks for its answer with **`runs.a
 it says `running` or `waiting`, ask again later. It is a read, as the person the agent acts for:
 a run they may not read is not found (ADR 0048).
 
+## A receipt
+
+A tool that answers ok says what its action answered. What the CMS itself verified of the change is
+its **receipt** (#83), and a call that changes something names it: `"receipt": {"id": "rcpt_…",
+"status": "failed", "stopped_at": "db_read_back"}`. Two reads tell more, for a person with "Agent
+receipts" and only of the operations they may see:
+
+- **`receipts.read`** `{"input": {"id": "rcpt_…"}}`: every stage, with what was expected and what was
+  found. `stopped_at` names the stage that stopped it, nil for a verified one. The stages in
+  `pending_stages` wait for a job or a screen and have not failed: ask again later, and look at
+  `updated_at`. The receipt of a change made a moment ago is there at once.
+- **`receipts.recent`** `{"input": {"status": "failed", "limit": 5}}`: the latest, newest first,
+  also by `operation`, `subject_id` and `since`; 20 unless asked, 100 at most, with no stages.
+
+They are in `read`, `content`, `dev` and `all`. A receipt the person may not read is "not found",
+the same as one that is not there. A script reads the same at
+`GET /api/json/v1/tenant/admin/mishka-automation/receipt` and `/:id`, by the `admin:api:` names of
+its account, once the host's JSON:API router names the domain `MishkaAutomation`.
+
 ## Knowledge
 
 An agent searches, asks and keeps notes as its person (#240), through the group `knowledge`

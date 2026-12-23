@@ -18,12 +18,18 @@ defmodule MishkaAutomation.Receipts do
   receipt, is never kept. A receipt with no site (a master's own operation, a global record) or of
   a site that has not installed Automation is not saved.
 
+  Out of Automation a receipt goes as `public/1` says it: `show/3` answers one, from this node's
+  memory while the core holds it and else the saved row, and `list/3` a short list. Both read as a
+  person, on one site.
+
   In IEx, `recent/1` lists the newest saved receipts:
 
       MishkaAutomation.Receipts.recent(site_id: site.id, status: :failed)
   """
 
   alias MishkaAutomation.Receipt
+  alias MishkaCmsCore.Agent.Receipt, as: CoreReceipt
+  alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
 
   require Ash.Query
 
@@ -133,6 +139,127 @@ defmodule MishkaAutomation.Receipts do
         |> Map.new(&{&1.receipt_id, &1})
     end
   end
+
+  @doc """
+  One receipt as `public/1` says it, for `actor`, or `{:error, :not_found}`: the same for an id
+  that is not there, one of another site and one the actor may not read. `opts`: `:site_id` (the
+  one site it is read on; every site the actor reaches when it is nil) and `:surface` (`:api`, else
+  the dashboard).
+
+  The core's memory answers with no query, so a receipt that has just ended is found before the
+  writer has saved it; else the saved row does, one query, so one of another node is found too.
+  """
+  @spec show(String.t(), map() | nil, keyword()) :: {:ok, map()} | {:error, :not_found}
+  def show(id, actor, opts \\ []) do
+    site_id = opts[:site_id]
+
+    case CoreReceipts.get(id, actor, surface: opts[:surface]) do
+      {:ok, %{site_id: at} = receipt} when is_nil(site_id) or at == site_id ->
+        {:ok, public(receipt)}
+
+      _not_here ->
+        saved(id, actor, opts)
+    end
+  end
+
+  defp saved(id, actor, opts) do
+    Receipt
+    |> Ash.Query.for_read(:get_by_receipt_id, %{receipt_id: id}, reads(actor, opts))
+    |> of_site(opts[:site_id])
+    |> Ash.read_one()
+    |> case do
+      {:ok, %Receipt{} = receipt} -> {:ok, public(receipt)}
+      _none -> {:error, :not_found}
+    end
+  end
+
+  defp of_site(query, nil), do: query
+  defp of_site(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
+
+  defp reads(actor, opts) do
+    surface = if opts[:surface] == :api, do: %{shared: %{admin_surface: :api}}, else: %{}
+    [actor: actor, tenant: opts[:site_id], context: surface]
+  end
+
+  @doc """
+  The newest saved receipts `actor` may read that `args` keep (`:operation`, `:status`,
+  `:subject_id`, `:since` and `:limit`, 20 by default and 100 at most), each only what one picks a
+  receipt by: `"id"`, `"operation"`, `"status"`, `"finished_at"`, `"subject_id"` and
+  `"stopped_at"`. `opts` as `show/3`. One query.
+  """
+  @spec list(map(), map() | nil, keyword()) :: [map()]
+  def list(args, actor, opts \\ []) do
+    action = if is_nil(opts[:site_id]), do: :master_recent, else: :recent
+
+    args =
+      args |> Map.take([:operation, :status, :subject_id, :limit]) |> Map.put(:from, args[:since])
+
+    Receipt
+    |> Ash.Query.for_read(action, args, reads(actor, opts))
+    |> Ash.read()
+    |> case do
+      {:ok, receipts} -> Enum.map(receipts, &line/1)
+      {:error, _refused} -> []
+    end
+  end
+
+  defp line(receipt),
+    do:
+      receipt
+      |> public()
+      |> Map.take(~w(id operation status finished_at subject_id stopped_at))
+
+  @doc """
+  A receipt as it leaves Automation, to an agent or a script, a map with string keys: what the core
+  verified, stage by stage, with `"stopped_at"` (the name of the stage that stopped it, nil for
+  none), `"pending_stages"` (the ones a job or a screen has still to answer, which are not failures)
+  and `"updated_at"` (when the newest of its evidence was seen). `receipt` is the core's or a saved
+  row, and both say the same. Never the permission names it is read by, nor the server's name.
+  """
+  @spec public(CoreReceipt.t() | Receipt.t()) :: map()
+  def public(%CoreReceipt{} = receipt) do
+    public = CoreReceipt.to_public(receipt)
+    stages = public["stages"] |> list() |> Enum.map(&Map.take(map(&1), @stage_keys))
+    said(public, map(public["actor"]), stages, evidence_at(stages, public["finished_at"]))
+  end
+
+  def public(%Receipt{} = receipt) do
+    %{
+      "id" => receipt.receipt_id,
+      "operation" => receipt.operation,
+      "resource" => receipt.resource,
+      "action" => receipt.action,
+      "subject_id" => receipt.subject_id,
+      "source" => to_string(receipt.source),
+      "status" => to_string(receipt.status),
+      "required" => receipt.required,
+      "started_at" => iso(receipt.started_at),
+      "finished_at" => iso(receipt.finished_at),
+      "elapsed_us" => receipt.elapsed_us,
+      "error" => receipt.error
+    }
+    |> said(
+      %{"id" => receipt.actor_id, "kind" => to_string(receipt.actor_kind)},
+      Enum.map(receipt.stages, &Map.take(&1, @stage_keys)),
+      iso(receipt.evidence_at)
+    )
+  end
+
+  defp said(receipt, actor, stages, updated_at) do
+    receipt
+    |> Map.take(~w(id operation resource action subject_id source status required started_at
+                   finished_at elapsed_us error))
+    |> Map.merge(%{
+      "actor" => Map.take(actor, ["id", "kind"]),
+      "stages" => stages,
+      "stopped_at" => (stopped_at(stages, list(receipt["required"])) || %{})["name"],
+      "pending_stages" => for(%{"reason" => "pending"} = stage <- stages, do: stage["name"]),
+      "updated_at" => updated_at
+    })
+  end
+
+  defp iso(%DateTime{} = at), do: DateTime.to_iso8601(at)
+  defp iso(_none), do: nil
 
   @doc """
   The newest saved receipts, for a developer in IEx. `opts`: `:site_id` (one site; every site when

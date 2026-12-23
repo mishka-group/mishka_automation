@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search runs.answer runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.undo)
+               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search receipts.read receipts.recent runs.answer runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
@@ -86,6 +86,8 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
                 {MishkaAutomation.Builder.Agent, :read_problems},
                 {Run, :read},
                 {MishkaAutomation.Run.Agent, :read_answer},
+                {MishkaAutomation.Receipts.Agent, :read_receipt},
+                {MishkaAutomation.Receipts.Agent, :read_recent},
                 {Run, :start},
                 {MishkaAutomation.Knowledge.Agent, :read_hits},
                 {MishkaAutomation.Knowledge.Agent, :read_answer},

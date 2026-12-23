@@ -198,6 +198,7 @@ defmodule MishkaAutomation.Receipt do
       argument :status, :atom, constraints: [one_of: @statuses]
       argument :source, :atom, constraints: [one_of: @sources]
       argument :actor_kind, :atom, constraints: [one_of: @actor_kinds]
+      argument :subject_id, :string
       argument :from, :utc_datetime_usec
       argument :to, :utc_datetime_usec
       argument :limit, :integer, default: 20, constraints: [min: 1, max: 100]
@@ -211,6 +212,7 @@ defmodule MishkaAutomation.Receipt do
       argument :status, :atom, constraints: [one_of: @statuses]
       argument :source, :atom, constraints: [one_of: @sources]
       argument :actor_kind, :atom, constraints: [one_of: @actor_kinds]
+      argument :subject_id, :string
       argument :from, :utc_datetime_usec
       argument :to, :utc_datetime_usec
       argument :limit, :integer, default: 20, constraints: [min: 1, max: 100]

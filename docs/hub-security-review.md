@@ -30,7 +30,6 @@ nobody has written its fence below.
 | `runtime:site:archived`, `get_archived` | `TenantContext`: a master's only. |
 | `runtime:page_draft:by_source_page`, `layout_draft:by_source_layout`, `error_page_draft:by_source_error_page`, `accounts:user:picker_read` | The read policy keeps a site user to rows of their own site (`site_id == actor(:site_id)`). Checked by hand for the user picker: a site admin's agent sees no person of another site. |
 | `builder:agent_access:listed`, `get_listed` | `BuilderAccess` filters to the documents of the person's site and the shared ones. |
-| `automation:receipt:get_by_receipt_id` | `ReceiptReader` answers "not found" for a receipt the reader may not read. |
 | `automation:hub_rule:archived` | `TenantContext`, `HubRuleScope` and its read policy: the site's rules and All sites'. |
 
 ## Findings

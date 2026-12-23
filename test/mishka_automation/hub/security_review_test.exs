@@ -25,8 +25,6 @@ defmodule MishkaAutomation.Hub.SecurityReviewTest do
   @policy "its read policy keeps a site user to rows of their own site (`site_id == actor(:site_id)`)"
   @globals "`SiteWithGlobals` keeps it to the tenant's rows and the global ones; a `site_id` argument names another site only for a master"
   @fenced %{
-    "automation:receipt:get_by_receipt_id" =>
-      "`ReceiptReader` answers not found for a receipt the reader may not read",
     "automation:hub_rule:archived" =>
       "`TenantContext`, `HubRuleScope` and its read policy keep it to the site's rules and All sites'",
     "builder:snippet:for_editor" => @globals,

@@ -17,12 +17,24 @@ defmodule MishkaAutomation do
   below (`AshLua.Domain`), as the run's actor on the run's site, through every policy: today
   reading the site's runs (`automation.runs.list`) and workflows (`automation.workflows.list`).
   `MishkaAutomation.Script` builds the surface from these labels once.
+
+  ## JSON:API
+
+  A script reads the receipts as an agent does (`MishkaAutomation.Receipts.Agent`, #83), as the
+  account of its token and by its `admin:api:…` permissions, and writes nothing:
+
+    * `GET /v1/tenant/admin/mishka-automation/receipt`: the latest, newest first, kept by the
+      query's `operation`, `status`, `subject_id`, `since` and `limit`;
+    * `GET /v1/tenant/admin/mishka-automation/receipt/:id`: one, with its stages.
+
+  They answer under the CMS's own `/api/json` once the host names `MishkaAutomation` among the
+  domains of its `AshJsonApi.Router`, with the host's API limits.
   """
 
   use Ash.Domain,
     otp_app: :mishka_automation,
     validate_config_inclusion?: false,
-    extensions: [AshLua.Domain, AshAi]
+    extensions: [AshLua.Domain, AshAi, AshJsonApi.Domain]
 
   lua do
     namespace "automation.runs" do
@@ -43,6 +55,20 @@ defmodule MishkaAutomation do
     tool :decision_take_back, MishkaAutomation.HubDoor, :decision_take_back
     tool :lua_docs, MishkaAutomation.HubDoor, :lua_docs
     tool :lua_eval, MishkaAutomation.HubDoor, :lua_eval
+  end
+
+  json_api do
+    error_handler {MishkaCmsCore.JsonApiErrors, :plain, []}
+
+    routes do
+      base_route "/v1/tenant/admin/mishka-automation/receipt", MishkaAutomation.Receipts.Agent do
+        route(:get, "/", :read_recent,
+          query_params: [:operation, :status, :subject_id, :since, :limit]
+        )
+
+        route(:get, "/:id", :read_receipt)
+      end
+    end
   end
 
   resources do
@@ -167,6 +193,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.Knowledge.Agent
     resource MishkaAutomation.Run.Agent
+    resource MishkaAutomation.Receipts.Agent
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create

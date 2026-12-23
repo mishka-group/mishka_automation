@@ -45,7 +45,8 @@ defmodule MishkaAutomation.Hub.Group do
       group of any kind never holds, whatever else brings them in;
     * `also`: the `<prefix>:<resource>` starts of the names of other groups' tools a `:listed`
       group holds as well, for an extension whose tools name a group of their own: Content takes
-      the core's pages, layouts, components, error pages and media (`runtime:page`) so;
+      the core's pages, layouts, components, error pages and media (`runtime:page`) so. A whole
+      name takes that one tool (`receipts.read`);
     * `tools`: the names of a `:picked` group's tools;
     * `access`: who may use a group an admin made (`MishkaAutomation.HubMcp`): `:staff`,
       `:people` (its list), `:everyone` of the site or `:open` (anyone, with no sign-in,
@@ -168,13 +169,18 @@ defmodule MishkaAutomation.Hub.Group do
   defp held?(%__MODULE__{holds: :all}, _tool), do: true
   defp held?(%__MODULE__{holds: :reads}, %{risk: :read}), do: true
   defp held?(%__MODULE__{key: key}, %{group: key}), do: true
-  defp held?(%__MODULE__{holds: :listed, apps: apps}, %{app: app, group: nil}), do: app in apps
 
-  defp held?(%__MODULE__{holds: :listed, also: [_ | _] = also}, %{name: name})
-       when is_binary(name),
-       do: String.starts_with?(name, Enum.map(also, &(&1 <> ":")))
+  defp held?(%__MODULE__{holds: :listed, apps: apps, also: also}, tool),
+    do:
+      (is_nil(Map.get(tool, :group)) and Map.get(tool, :app) in apps) or
+        also?(also, Map.get(tool, :name))
 
   defp held?(_group, _tool), do: false
+
+  defp also?(also, name) when is_binary(name),
+    do: name in also or String.starts_with?(name, Enum.map(also, &(&1 <> ":")))
+
+  defp also?(_also, _name), do: false
 
   defp in_section?(group, tool),
     do:

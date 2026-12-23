@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Hooks.HubGroups do
 
   @core_content ~w(runtime:page runtime:page_draft runtime:layout runtime:layout_draft
                    runtime:component runtime:error_page runtime:error_page_draft runtime:media
-                   runtime:media_category)
+                   runtime:media_category receipts.read receipts.recent)
 
   @knowledge ~w(automation:knowledge_memory automation:knowledge_note automation:knowledge_item
                 automation:knowledge_search automation:knowledge_read automation:knowledge_note_day
