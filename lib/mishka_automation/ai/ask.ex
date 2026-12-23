@@ -444,10 +444,5 @@ defmodule MishkaAutomation.AI.Ask do
 
   @doc "What the engine refused, in the words of its own messages."
   @spec sentence(map()) :: String.t()
-  def sentence(%{errors: errors} = error) do
-    case for(%{message: message} <- errors, is_binary(message), do: message) do
-      [] -> Raised.sentence(error, "an AI question")
-      said -> Enum.join(said, " ")
-    end
-  end
+  def sentence(%{errors: _errors} = error), do: Raised.refusal(error, "an AI question")
 end

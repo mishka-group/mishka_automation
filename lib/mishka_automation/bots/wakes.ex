@@ -39,10 +39,10 @@ defmodule MishkaAutomation.Bots.Wakes do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
-  alias MishkaAutomation.AI.Ask
   alias MishkaAutomation.{Bot, BotItem, People, Run, StepRun}
   alias MishkaAutomation.Bots.{Body, Sources}
   alias MishkaAutomation.Engine.Actor
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Knowledge.Sources, as: Clock
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Notify
@@ -192,7 +192,7 @@ defmodule MishkaAutomation.Bots.Wakes do
 
   # The start was refused before it wrote anything: the item says why.
   defp begun({:error, %{errors: _errors} = error}, item),
-    do: finished(item, %{state: :failed, note: Ask.sentence(error)})
+    do: finished(item, %{state: :failed, note: Raised.refusal(error, "the start of a bot's run")})
 
   defp begun({:error, error}, _item), do: {:error, error}
 

@@ -49,6 +49,18 @@ defmodule MishkaAutomation.Hub.Error.Raised do
     end
   end
 
+  @doc """
+  What the engine refused, in the words of its own messages; an error without any is said as
+  `sentence/2` says it.
+  """
+  @spec refusal(map(), String.t()) :: String.t()
+  def refusal(%{errors: errors} = error, about) do
+    case for(%{message: message} <- errors, is_binary(message), do: message) do
+      [] -> sentence(error, about)
+      said -> Enum.join(said, " ")
+    end
+  end
+
   defp lines(error, about) do
     lines = error |> each() |> Enum.map(&line/1)
 

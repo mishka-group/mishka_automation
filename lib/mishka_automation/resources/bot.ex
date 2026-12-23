@@ -446,6 +446,11 @@ defmodule MishkaAutomation.Bot do
       description "Its mailbox."
     end
 
+    has_many :asks, MishkaAutomation.Wait do
+      through [:items, :run, :waits]
+      description "What the runs it woke for asked of people."
+    end
+
     belongs_to :site, MishkaCmsCore.Runtime.Site do
       domain MishkaCmsCore.Runtime
       read_action :read_any

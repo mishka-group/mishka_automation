@@ -37,9 +37,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.AI.Ask, as: Errors
   alias MishkaAutomation.{Bot, BotItem, Scope, Topics}
   alias MishkaAutomation.Bots.Page
+  alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomationWeb.Bots.{Parts, Words}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -201,8 +201,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
 
   defp act(%{assigns: %{bot: bot, reader: user}} = socket, action, params, done) do
     case Scope.update(bot, action, params, user) do
-      {:ok, _bot} -> socket |> load() |> Toast.push(:ok, done)
-      {:error, error} -> socket |> load() |> Toast.push(:error, Errors.sentence(error))
+      {:ok, _bot} ->
+        socket |> load() |> Toast.push(:ok, done)
+
+      {:error, error} ->
+        socket |> load() |> Toast.push(:error, Raised.refusal(error, "a change of a bot"))
     end
   end
 

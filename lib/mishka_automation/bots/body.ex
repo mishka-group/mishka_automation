@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Bots.Body do
   @moduledoc """
   What a bot runs as (#59): one workflow of its own (`MishkaAutomation.Resources.Fragments.WorkflowBot`)
-  with one Agent step (`MishkaAutomation.AI.StepType.Agent`). `keep/2` writes it from the bot and
+  with one Agent step, the step type registered as `ai.agent`. `keep/2` writes it from the bot and
   publishes it, in the transaction that makes or changes the bot, so a run that goes keeps the
   version it began with and the next wake uses the change.
 
@@ -25,12 +25,12 @@ defmodule MishkaAutomation.Bots.Body do
   """
 
   alias Ash.Changeset
-  alias MishkaAutomation.AI.StepType.Agent
-  alias MishkaAutomation.{Bot, Run, Shapes, Workflow}
+  alias MishkaAutomation.{Bot, Plugins, Run, Shapes, Workflow}
 
   require Ash.Query
 
   @step "bot"
+  @agent "ai.agent"
 
   @prompt """
   {{input.from}} writes to you. It is {{input.what}}.
@@ -161,7 +161,7 @@ defmodule MishkaAutomation.Bots.Body do
         %{
           "id" => @step,
           "group" => "main",
-          "type" => Agent.info().key,
+          "type" => @agent,
           "name" => bot.name,
           "settings" => settings(bot),
           "retry" => %{"max_attempts" => 1}
@@ -171,8 +171,10 @@ defmodule MishkaAutomation.Bots.Body do
   end
 
   defp settings(bot) do
+    {:ok, agent} = Plugins.fetch(:step_types, @agent)
+
     {:ok, settings} =
-      Agent.Settings.builder(
+      Plugins.values(agent).settings.builder(
         Map.merge(thinks_with(bot), %{
           prompt: @prompt,
           instructions: instructions(bot),
