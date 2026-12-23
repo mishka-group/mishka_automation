@@ -59,6 +59,12 @@ defmodule MishkaAutomation.Template.SharePost do
         app: :mishka_blog,
         name: "Mishka Blog",
         help: "Whose posts it shares"
+      },
+      %{
+        kind: :setup,
+        name: "A channel",
+        help: "An admin makes one under Settings, Channels.",
+        check: MishkaAutomation.Template.Channel
       }
     ]
 

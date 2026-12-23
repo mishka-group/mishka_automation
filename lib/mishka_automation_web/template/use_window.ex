@@ -110,6 +110,14 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             data-testid="template-use-need"
           >
             {need_line(need)}
+            <.link
+              :if={need.kind == :setup}
+              navigate={need.check.path()}
+              data-testid="template-use-need-setup"
+              class="font-bold text-[#4f4bcc]"
+            >
+              {gettext("Set it up")}
+            </.link>
           </p>
         </div>
         <.live_component
@@ -159,12 +167,8 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   defp missing(needs, site_id) when is_binary(site_id), do: Enum.reject(needs, & &1.connected?)
   defp missing(_needs, _site_id), do: []
 
-  defp need_line(%{kind: :setup, name: name}),
-    do:
-      gettext(
-        "{$name} is not set up on this site yet. The workflow is made anyway, and needs it for its runs.",
-        name: name
-      )
+  defp need_line(%{kind: :setup, name: name, help: help}),
+    do: gettext("{$name} is not set up on this site yet. {$help}", name: name, help: help)
 
   defp need_line(%{name: name}),
     do:
