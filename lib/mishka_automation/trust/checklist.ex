@@ -15,12 +15,17 @@ defmodule MishkaAutomation.Trust.Checklist do
 
   Where a request stands (`standing/4`) reads its workflow's evidence and its lines on record: ready
   to raise, or the first thing it still needs. The Trust page counts its requests by it
-  (`group/1`: ready, needs checks, needs runs) and keeps its Requests to one of them.
+  (`group/1`: ready, needs checks, needs runs) and keeps its Requests to one of them, which the
+  database tells the same way (`MishkaAutomation.Resources.Calculations.RequestStanding`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Workflow.Trust
+
+  @told [:runs, :spread_days, :in_a_row, :checks]
 
   @doc "The plain name of a person line of the gate, as the request's checklist names it."
   @spec name(String.t()) :: String.t()
@@ -84,18 +89,22 @@ defmodule MishkaAutomation.Trust.Checklist do
   def group({_runs, _n}), do: :runs
 
   @doc """
-  The group (`group/1`) of a level card read with its workflow's `level` and `evidence`, under its
-  site's rule: what the Trust page counts and keeps its Requests to.
+  The rule of `site_id` as the `standing` of a request reads it, by the site's id; for nil (a
+  master on All sites) the rule of each site with an open request, in one query.
   """
-  @spec request_group(map()) :: :ready | :checks | :runs
-  def request_group(card) do
-    decision = card.decision || %{}
-    workflow = card.workflow
-    to = decision["to"] || ((workflow && workflow.level) || 1) + 1
+  @spec rules(String.t() | nil) :: %{String.t() => map()}
+  def rules(site_id) when is_binary(site_id),
+    do: %{site_id => site_id |> Trust.rule() |> Map.take(@told)}
 
-    (workflow && workflow.evidence)
-    |> standing(decision["evidence"], Trust.rule(card.site_id), to)
-    |> group()
+  def rules(nil) do
+    MishkaAutomation.Wait
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(purpose == :level and state == :open)
+    |> Ash.Query.distinct(:site_id)
+    |> Ash.Query.select([:site_id])
+    |> Ash.read!(authorize?: false)
+    |> Enum.map(&rules(&1.site_id))
+    |> Enum.reduce(%{}, &Map.merge/2)
   end
 
   @doc "The days before a request closes by itself that the Trust page calls it closing soon."

@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Resources.Preparations.RequestRows do
     |> of_workflow(Ash.Query.get_argument(query, :workflow_id))
     |> of_move(Ash.Query.get_argument(query, :move))
     |> found(Ash.Query.get_argument(query, :find))
-    |> of_status(Ash.Query.get_argument(query, :status), context)
+    |> of_status(Ash.Query.get_argument(query, :status))
     |> Ash.Query.select(@select)
     |> Ash.Query.load([:asked_by_text, workflow: workflow()])
     |> sorted(context.actor)
@@ -60,31 +60,16 @@ defmodule MishkaAutomation.Resources.Preparations.RequestRows do
     Ash.Query.filter(query, ilike(workflow.name, ^like))
   end
 
-  defp of_status(query, nil, _context), do: query
+  defp of_status(query, nil), do: query
 
-  defp of_status(query, :closing, _context) do
+  defp of_status(query, :closing) do
     soon = DateTime.add(DateTime.utc_now(), Checklist.closing_days(), :day)
     Ash.Query.filter(query, not is_nil(until) and until <= ^soon)
   end
 
-  defp of_status(query, group, context) do
-    ids = for card <- every(query, context), Checklist.request_group(card) == group, do: card.id
-    Ash.Query.filter(query, id in ^ids)
-  end
-
-  # The same read with no group and no page: every open request it keeps, with its workflow's
-  # evidence, to sort into groups.
-  defp every(query, context) do
-    arguments = Map.drop(query.arguments, [:status])
-
-    query.resource
-    |> Ash.Query.for_read(query.action.name, arguments,
-      actor: context.actor,
-      tenant: query.tenant,
-      authorize?: context.authorize?
-    )
-    |> Ash.Query.unload([:asked_by_text])
-    |> Ash.read!()
+  defp of_status(query, group) do
+    rules = Checklist.rules(query.tenant)
+    Ash.Query.filter(query, standing(rules: ^rules) == ^to_string(group))
   end
 
   defp workflow do

@@ -216,11 +216,20 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
   defp month_text(0, _asked, _refused), do: gettext("No calls this month yet")
 
-  defp month_text(calls, 0, _refused),
+  defp month_text(calls, 0, 0),
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 call this month, none asked a person}}\n* {{{$n} calls this month, none asked a person}}",
         n: number(calls),
+        count: calls
+      )
+
+  defp month_text(calls, 0, refused),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call this month, none asked a person, {$refused} refused}}\n* {{{$n} calls this month, none asked a person, {$refused} refused}}",
+        n: number(calls),
+        refused: number(refused),
         count: calls
       )
 

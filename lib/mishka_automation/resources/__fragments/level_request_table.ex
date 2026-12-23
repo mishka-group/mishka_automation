@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
 
   `move` keeps the requests from one level (1, 2 or 3) and `find` those whose workflow's name has
   every word. `status` keeps one group of `MishkaAutomation.Trust.Checklist.group/1`: `:ready`,
-  `:checks` or `:runs`, which reads every open request's evidence first (two queries more), or
+  `:checks` or `:runs`, which the database tells from the evidence of each (`standing`), or
   `:closing`, the requests that close by themselves within
   `MishkaAutomation.Trust.Checklist.closing_days/0` days.
 
@@ -124,6 +124,12 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
       argument :four, {:array, :string}, allow_nil?: false
 
       description "0 when every check its move needs is on record, else 1: the Requests table's order."
+    end
+
+    calculate :standing, :string, MishkaAutomation.Resources.Calculations.RequestStanding do
+      argument :rules, :map, allow_nil?: false
+
+      description "Where the request stands now, `ready`, `checks` or `runs`, under its site's rule (`MishkaAutomation.Trust.Checklist.rules/1`)."
     end
   end
 
@@ -323,8 +329,9 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
   @doc """
   The counts of the `status` filter, read from `query` (the table's read without `status`):
   `%{"" => all, "ready" => …, "checks" => …, "runs" => …, "closing" => …}`, the groups from the
-  workflows' evidence now (`MishkaAutomation.Trust.Checklist.request_group/1`). Two queries: the
-  cards, then their workflows with what the gate measures. A read that fails counts nothing.
+  workflows' evidence now (`standing`). One aggregate read whatever the site holds, and for a
+  master on All sites one more, the sites with an open request, each measured by its own rule. A
+  read that fails counts nothing.
   """
   @spec status_counts(Ash.Query.t(), map()) :: %{String.t() => non_neg_integer()}
   def status_counts(_query, %{filter_values: %{workflow: workflow}}) when is_binary(workflow),
@@ -333,25 +340,35 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
   def status_counts(query, %{current_user: user}) do
     soon = DateTime.add(DateTime.utc_now(), Checklist.closing_days(), :day)
 
-    case Ash.read(query, actor: user) do
-      {:ok, cards} ->
-        groups = Enum.frequencies_by(cards, &Checklist.request_group/1)
+    rules = Checklist.rules(query.tenant)
 
+    groups =
+      for group <- [:ready, :checks],
+          do:
+            {group, :count,
+             query: Ash.Query.filter(query.resource, standing(rules: ^rules) == ^to_string(group))}
+
+    closing =
+      {:closing, :count,
+       query: Ash.Query.filter(query.resource, not is_nil(until) and until <= ^soon)}
+
+    query
+    |> Ash.Query.unset([:sort, :load, :select])
+    |> Ash.aggregate([{:all, :count}, closing | groups], actor: user)
+    |> case do
+      {:ok, %{all: all, ready: ready, checks: checks, closing: closing}} ->
         %{
-          "" => length(cards),
-          "ready" => Map.get(groups, :ready, 0),
-          "checks" => Map.get(groups, :checks, 0),
-          "runs" => Map.get(groups, :runs, 0),
-          "closing" => Enum.count(cards, &closing?(&1, soon))
+          "" => all,
+          "ready" => ready,
+          "checks" => checks,
+          "runs" => all - ready - checks,
+          "closing" => closing
         }
 
       {:error, _error} ->
         %{}
     end
   end
-
-  defp closing?(%{until: %DateTime{} = until}, soon), do: DateTime.compare(until, soon) != :gt
-  defp closing?(_card, _soon), do: false
 
   @doc """
   The counts of the `move` filter, read from `query` (the table's read without `move`):

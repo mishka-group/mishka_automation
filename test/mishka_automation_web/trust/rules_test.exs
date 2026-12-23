@@ -70,7 +70,8 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
       {"outside", :asked},
       {"outside", :refused},
       {"undo", :alone},
-      {"read", nil}
+      {"read", :alone},
+      {"read", :refused}
     ])
 
     {{:ok, month}, tables} = queries(fn -> Rules.month(ctx.admin, since(ctx)) end)
@@ -81,9 +82,13 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
              "3 calls this month, 1 asked a person first, 1 refused"
 
     assert unmarked(month.kinds["undo"]) == "1 call this month, none asked a person"
-    assert unmarked(month.kinds["read"]) == "No calls this month yet"
+    assert unmarked(month.kinds["permanent"]) == "No calls this month yet"
+
+    assert unmarked(month.kinds["read"]) ==
+             "2 calls this month, none asked a person, 1 refused"
+
     assert month.numbers["outside"] == %{calls: 3, asked: 1, refused: 1}
-    assert month.numbers["read"] == %{calls: 0, asked: 0, refused: 0}
+    assert month.numbers["read"] == %{calls: 2, asked: 0, refused: 1}
 
     other = automation_site(%{})
     step_runs!(other, run!(other), [{"outside", :asked}, {"outside", :alone}])
