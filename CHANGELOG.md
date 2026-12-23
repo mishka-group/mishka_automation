@@ -8,3 +8,6 @@
   names such a step before a run.
 - The line of a "Send an email" step says "waiting to be sent" until the mail provider took the
   email, then that it was sent, or why it was not.
+- A workflow is not published while a step's tool is off, set to Never or always stopped by a rule.
+  The refusal says how to change it, and a version that is live already stays live.
+- A try of a template or of a step ends with the page that made it.

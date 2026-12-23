@@ -27,6 +27,14 @@ SPDX-License-Identifier: Apache-2.0
 - What a person typed in a template's questions is kept on the node for an hour, per person and
   template, until the workflow is made or the window is closed with Discard (`template/__page/kept.ex`), so a
   reload opens the window with it.
+||||||| parent of fb059f77a (docs: what holds a publish, and how a try ends)
+- A default that only shows the form of an answer calls itself an example (`example/repository`,
+  `example-channel`, anything on `example.com`): `Template.default_answers/1` leaves it out, so the
+  box opens empty and empty is refused.
+- A try is dropped with the page that made it (`Template.Page.Try.watch/2`), so a link to its run opens
+  a new tab. A suite that tries on a page has `setup :end_tries`.
+- A step whose tool no run may use holds a publish like a missing connection: `Tools.Stopped`, read by
+  the Audit and by `Changes.Publish`.
 
 ## Open
 
