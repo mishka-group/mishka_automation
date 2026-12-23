@@ -871,11 +871,47 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <!-- 9 -->
 <h2 id="assistant">9. The Assistant tab and other AI parts</h2>
-<p>The <strong>Assistant</strong> tab is real but empty: it says "No assistant is connected". It will build or change a workflow from a sentence and explain a run. An assistant is a plugin of the builder. The only one installed is used with no click; with several, the tab says "This site has not picked an assistant" and links to Settings, Assistant, where a site picks one (a master picks for each site). What it changes is what you asked for on the page, never more than you may change yourself: one undo step like your own, shown in History as "Assistant, asked by you", with no switch to turn on.</p>
+<p>On the <strong>Assistant</strong> tab you say in your own words what the workflow should do, and the assistant writes it into this draft. It works as you: it can change nothing you may not change yourself. It never publishes, never starts a real run and never makes a connection or a key. Its name line says which model answers.</p>
+
+<h3 id="assistant-ask">Ask for a change</h3>
+<ol>
+  <li>Open the <strong>Assistant</strong> tab in the right rail.</li>
+  <li>Write one wish in <strong>Ask for a change</strong>, such as "Every Monday at 9 collect the posts of the last week and send me a summary to approve", and press <strong>Send</strong>.</li>
+  <li>Watch it work: a line for each thing it does, and its words as they come. <strong>Stop</strong> ends it; what it changed by then stays in the draft.</li>
+</ol>
+<p>To speak about one step, choose it on the canvas first. The line over the box then reads <em>About "Summarize the posts"</em>; <strong>The whole workflow</strong> takes that off. On a prompt field, <strong>Improve it with the assistant</strong> opens the tab on that step.</p>
 <figure>
-  <img src="images/assistant-tab.webp" loading="lazy" alt="The Assistant tab with the heading No assistant is connected and a sentence about what it will do.">
-  <figcaption>The Assistant tab.</figcaption>
+  <img src="images/assistant-tab.webp" loading="lazy" alt="The workflow editor with a drafted workflow on the canvas, and beside it the Assistant tab with the wish and the assistant's answer.">
+  <figcaption>One wish, and the draft it became.</figcaption>
 </figure>
+
+<h3 id="assistant-answer">Read the answer</h3>
+<table>
+  <thead><tr><th>Part</th><th>What it says</th></tr></thead>
+  <tbody>
+    <tr><td>Its words</td><td>What the workflow does now, in a few sentences.</td></tr>
+    <tr><td><strong>What changed in the draft</strong></td><td>One line for each change, counted from the draft and not from the model's words. Press a line and the canvas lights that step.</td></tr>
+    <tr><td>Its cost</td><td>What this one answer cost, when the provider says or the model has a price.</td></tr>
+    <tr><td><strong>Undo</strong></td><td>Takes back everything this one message changed. When there are later changes on top, it says how many go with it and asks first.</td></tr>
+    <tr><td><strong>What it could not do, and why</strong></td><td>Only when something was refused: what it tried and why it is not there.</td></tr>
+    <tr><td><strong>What you do next</strong></td><td>What still stops a publish, then what is worth a look. Each line opens its place. <strong>Try it in the sandbox</strong> and <strong>See all in Audit</strong> are under them.</td></tr>
+  </tbody>
+</table>
+<p>When it needs to know something first, it changes nothing and asks you. Its question has a box of its own for your answer.</p>
+<figure>
+  <img src="images/assistant-answer.webp" loading="lazy" alt="An answer of the assistant: What changed in the draft with four lines and an Undo button, What you do next, two lines worth a look, and the buttons Try it in the sandbox and See all in Audit.">
+  <figcaption>What changed, and what you do next.</figcaption>
+</figure>
+
+<h3 id="assistant-limits">Good to know</h3>
+<ul>
+  <li><strong>Read it before you publish.</strong> The draft can be right in form and still not be what you meant. A try in the sandbox costs nothing.</li>
+  <li><strong>One message at a time.</strong> Everyone who may edit the workflow sees the talk and the changes live, each message with its writer's name. <strong>Clear the talk</strong> removes it for everyone and leaves the draft.</li>
+  <li><strong>One message has limits:</strong> 12 model calls, 3 minutes and an amount of money, 0.30 USD unless the site sets another in Settings. When one runs out, what is in the draft stays, and the answer says whether it is ready to look at.</li>
+  <li><strong>When it cannot answer,</strong> the tab says why and gives the way on: no model is set, the budget is spent, or the provider is down.</li>
+  <li><strong>On a phone</strong> the builder is closed, so the assistant is too.</li>
+</ul>
+<p>An assistant is a plugin of the builder. This one comes with Automation. With several installed, the tab links to Settings, Assistant, where a site picks one (a master picks for each site).</p>
 <p>The AI steps (Generate, Extract, Classify, Compare models and Agent), their costs and their budgets are real. They have a guide of their own: <a href="../ai-steps-guide/index.html">AI steps, your first workflows</a>. Checks and evals are still drawn from samples marked with a "Sample" chip; <code>TODO.md</code> lists each one.</p>
 
 <!-- 10 -->
@@ -884,11 +920,9 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <div class="gap"><b>1. Chat message says "By hand".</b> The Library tile's tooltip and the trigger card's subtitle both read "By hand". Cause: no chat trigger type is registered in <code>MishkaAutomation.Plugins</code> (<code>:trigger_types</code> has event, manual, schedule, signal and webhook only), so <code>Design.trigger_text</code> falls back to "By hand". The settings (Channel, Starts with) exist, but no workflow can start from a chat message yet. The Audit now warns "No installed trigger type runs this start: it will not fire." (it still publishes). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/46">#46</a>.</div>
 
-<div class="gap"><b>2. The Assistant tab is an empty state, not a sample.</b> It reads "No assistant is connected". The place for one is ready, and nothing there can be tried until Automation's own assistant exists. Issues <a href="https://github.com/mishka-group/mishka_automation/issues/323">#323</a> and <a href="https://github.com/mishka-group/mishka_automation/issues/324">#324</a>.</div>
+<div class="gap"><b>2. A call that comes back through another server starts a new chain.</b> A "Call a web address" step that calls the site's own webhook, hub or API keeps where it came from (a signed header), so the loop guard counts it. A call to another server that then calls the site cannot: the header never leaves the site. The starts-a-minute limit of a workflow slows such a loop.</div>
 
-<div class="gap"><b>3. A call that comes back through another server starts a new chain.</b> A "Call a web address" step that calls the site's own webhook, hub or API keeps where it came from (a signed header), so the loop guard counts it. A call to another server that then calls the site cannot: the header never leaves the site. The starts-a-minute limit of a workflow slows such a loop.</div>
-
-<div class="gap"><b>4. "Last failures" is one server's.</b> It shows the failures of the server the page is on. The caps are not: a workflow's, a site's and its starts a second hold for all servers together.</div>
+<div class="gap"><b>3. "Last failures" is one server's.</b> It shows the failures of the server the page is on. The caps are not: a workflow's, a site's and its starts a second hold for all servers together.</div>
 
 <h3>Notes, not gaps</h3>
 
