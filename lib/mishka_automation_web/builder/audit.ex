@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
-  | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
+  | `outside_unasked`: a step changes something outside, as its own settings make it (a GET only reads), and no step asks a person | warning | People | — |
   | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed`, it sends something out: its `effect` is not `:none`, and its receiver is not marked as honouring its key) is tried more than once; an `:unsafe` step is not one, since the engine tries it once whatever its retry says | warning | Steps | "Try it once" |
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
@@ -94,6 +94,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Rights, Use}
+  alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
 
@@ -124,7 +125,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       unasked(found, to_do) ++
         empty ++
         to_do ++
-        outside_unasked(document) ++
+        outside_unasked(draft, Document.site_of(ctx)) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
@@ -730,20 +731,22 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp parent_depth(_document, parent) when parent in [nil, ""], do: 0
   defp parent_depth(document, parent), do: 1 + depth(document, parent)
 
-  defp outside_unasked(document) do
-    steps = Enum.reject(document.nodes, &trigger?/1)
+  # A step's effect is what its settings and what it calls make it (`MishkaAutomation.Trust.Gate.of/2`):
+  # a page it only reads changes nothing.
+  defp outside_unasked(draft, site_id) do
+    steps = List.wrap(draft["steps"])
 
-    case Enum.any?(steps, &(info(Helpers.field(&1, :type), :kind) == :human)) do
+    case Enum.any?(steps, &(info(&1["type"], :kind) == :human)) do
       true ->
         []
 
       false ->
-        for node <- steps, info(Helpers.field(node, :type), :effect) in [:outside, :permanent] do
+        for step <- steps, Gate.of(step, site_id).effect in [:outside, :permanent] do
           %{
             rule: "outside_unasked",
             level: :warning,
             group: people_group(),
-            node: Helpers.field(node, :id),
+            node: step["id"],
             message: gettext("Reaches outside with nobody asked"),
             detail:
               gettext(

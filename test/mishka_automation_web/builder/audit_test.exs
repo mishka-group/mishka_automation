@@ -326,6 +326,24 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert problems(found) == []
   end
 
+  test "a step that only reads a page needs nobody's yes, one that sends to it does", ctx do
+    call = fn settings ->
+      settings = Map.put(settings, "url", "https://example.com")
+      step = %{unset("call", "collect") | "settings" => settings}
+      [step] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
+    end
+
+    for reads <- [%{}, %{"method" => "GET"}, %{"method" => "HEAD"}] do
+      found = call.(reads)
+      assert ruled(found, "outside_unasked") == []
+      assert [%{level: :ok}] = ruled(found, "ready_people")
+    end
+
+    found = call.(%{"method" => "POST"})
+    assert [%{node: "call", level: :warning}] = ruled(found, "outside_unasked")
+    assert [%{level: :note}] = ruled(found, "ready_people")
+  end
+
   test "a failing check says what does not hold yet and how many findings below hold it back",
        ctx do
     found = [unset("one", "collect")] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
