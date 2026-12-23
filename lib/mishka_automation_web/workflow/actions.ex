@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Schema, Scope, Workflow}
-  alias MishkaAutomation.Workflow.{Definition, StarterPermission}
+  alias MishkaAutomation.Workflow.{Definition, PutBack, StarterPermission}
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
 
@@ -232,7 +232,8 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   @doc """
   Undoes a toast's action on the workflows `ids`: `:resume`, `:pause` or `:unarchive`, each one the
-  person may change. Answers the ids it changed.
+  person may change. An archive's Undo puts each back in the state it had, live again too
+  (`MishkaAutomation.Workflow.PutBack`); a toast names one that stays paused, with its reason.
   """
   @spec undo(Phoenix.LiveView.Socket.t(), :resume | :pause | :unarchive, [String.t()]) ::
           Phoenix.LiveView.Socket.t()
@@ -243,9 +244,29 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       |> Ash.Query.filter(id in ^ids)
       |> Ash.read!()
 
+    undone(socket, workflows, action)
+  end
+
+  defp undone(socket, workflows, :unarchive) do
+    workflows
+    |> Enum.map(&PutBack.put_back(&1, actor(socket)))
+    |> Enum.reduce(socket, fn
+      {:paused, workflow, why}, socket -> toast(socket, :warn, stays_paused(workflow, why))
+      _back_or_gone, socket -> socket
+    end)
+  end
+
+  defp undone(socket, workflows, action) do
     each(socket, workflows, action)
     socket
   end
+
+  defp stays_paused(%{name: name}, why),
+    do:
+      gettext("\"{$name}\" is back in the list, paused, as it could not go live again: {$why}",
+        name: name,
+        why: why
+      )
 
   @doc """
   What a bulk action says after its count of `done` (the ids it changed): the ones of `workflows`

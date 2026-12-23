@@ -14,17 +14,25 @@ defmodule MishkaAutomation.Workflow.States do
   or "It is archived already. Nothing was changed."), says what can be done with one that is not
   archived when it is brought back ("It is in the list already, paused. Turn it on there if it should
   run."), says a move another person made at the same
-  moment (`Ash.Error.Changes.StaleRecord`) as one too, and hands every other error to
+  moment (`Ash.Error.Changes.StaleRecord`) as one too, says that something went wrong for an error
+  that is no refusal (`Ash.Error.Unknown`, written in the log), and hands every other error to
   mishka_gervaz's plain sentence.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
 
   alias Ash.Error.Changes.StaleRecord
   alias AshStateMachine.Errors.NoMatchingTransition
 
   @doc "The sentence a person reads for `error`, an action's refusal on a workflow."
   @spec message(term()) :: String.t()
+  def message(%Ash.Error.Unknown{} = error) do
+    Logger.error("Automation could not change a workflow: " <> Exception.message(error))
+    gettext("Something went wrong on the server, so it was not done. Try again in a moment.")
+  end
+
   def message(%{errors: errors} = error) when is_list(errors) do
     case Enum.find(errors, &(is_struct(&1, NoMatchingTransition) or is_struct(&1, StaleRecord))) do
       nil -> MishkaGervaz.Errors.extract_error_message(error, MishkaAutomation.Workflow)

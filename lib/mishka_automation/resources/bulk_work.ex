@@ -24,7 +24,9 @@ defmodule MishkaAutomation.BulkWork do
   `left`. `:go_on` puts exactly those back in their places and works on, for an undo that was stopped
   as for any other work, until its person closes it or takes it back. `:undo` is a new
   work over the rows this one did, and only those, with the action that takes `kind` back; a work
-  is undone once (`undo_of_id` is unique).
+  is undone once (`undo_of_id` is unique). The Undo of an archive puts each workflow back in the
+  state it had, live again too (`MishkaAutomation.Workflow.PutBack`): `live_again` counts those, and
+  `stays_paused` the ones that could not go live, each with its reason.
 
   ## Who
 
@@ -113,7 +115,7 @@ defmodule MishkaAutomation.BulkWork do
       filter expr(is_nil(closed_at))
       # As text: working, stopped, done.
       prepare build(sort: [state: :desc, inserted_at: :desc, id: :desc], limit: 3)
-      prepare build(load: [:not_reached])
+      prepare build(load: [:not_reached, :live_again, :stays_paused])
     end
 
     read :engine_read do
@@ -332,6 +334,23 @@ defmodule MishkaAutomation.BulkWork do
       multitenancy :bypass
       authorize? false
       description "The workflows a stop came before."
+    end
+
+    count :live_again, :rows do
+      public? true
+      filter expr(live_again)
+      multitenancy :bypass
+      authorize? false
+      description "The workflows the Undo of an archive brought back live, as they were."
+    end
+
+    count :stays_paused, :rows do
+      public? true
+      filter expr(state == :done and not is_nil(why))
+      multitenancy :bypass
+      authorize? false
+
+      description "The workflows the Undo of an archive brought back that could not go live again."
     end
   end
 

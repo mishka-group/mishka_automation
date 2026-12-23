@@ -16,7 +16,8 @@ defmodule MishkaAutomation.BulkTest do
   require Ash.Query
 
   alias MishkaAutomation.{Bulk, BulkRow, BulkWork, Run, Topics, Workflow}
-  alias MishkaAutomation.Bulk.Walk
+  alias MishkaAutomation.Bulk.{Walk, Words}
+  alias MishkaAutomation.Workflow.PutBack
   alias MishkaCmsCore.Notify.Notification
 
   @draft %{
@@ -274,6 +275,91 @@ defmodule MishkaAutomation.BulkTest do
              Workflow |> Ash.read!(ctx.opts) |> Enum.filter(&(&1.state == :archived))
 
     assert to_string(name) == "Archived by hand"
+  end
+
+  test "the Undo of an archive puts each back as it was, live again too, over a Stop", ctx do
+    live = workflows(ctx, 3)
+    draft = workflow(ctx, "Only a draft", false)
+
+    paused =
+      ctx
+      |> workflow("Paused")
+      |> MishkaAutomation.pause_workflow!(%{reason: "Holiday"}, ctx.opts)
+
+    before = looks(ctx)
+
+    work = start!(ctx, :archive, live ++ [draft, paused], %{"reason" => "Done"})
+    go()
+    {:ok, back} = Bulk.undo(again(work), ctx.admin)
+    stop_after(back, 2, ctx)
+    go()
+    {:ok, _working} = Bulk.go_on(again(back), ctx.admin)
+    go()
+
+    assert looks(ctx) == before
+    assert [%{state: :done, done: 5, left: 0} = shown] = Bulk.open(ctx.admin)
+    assert %{live_again: 3, stays_paused: 0} = shown
+
+    assert said(Words.done(shown)) ==
+             "5 workflows are back in the list. 3 are live again, as before."
+
+    assert Words.left(shown) == nil
+    assert [%{title: title}] = bells("back in the list")
+    assert title =~ "live again"
+  end
+
+  test "one that can't go live again comes back paused and is named with its reason", ctx do
+    lanes = workflows(ctx, 2)
+    work = start!(ctx, :archive, lanes, %{"reason" => "Done"})
+    go()
+
+    # The database refuses to have this one live.
+    Ecto.Adapters.SQL.query!(
+      repo(),
+      "ALTER TABLE mishka_automation_workflows ADD CONSTRAINT not_live CHECK (name <> 'Lane 2' OR state <> 'active') NOT VALID"
+    )
+
+    {:ok, back} = Bulk.undo(again(work), ctx.admin)
+    assert ExUnit.CaptureLog.capture_log(&go/0) =~ "not_live"
+
+    assert %{"Lane 1" => :active, "Lane 2" => :paused} = states(ctx)
+    assert [%{done: 2, left: 0, live_again: 1, stays_paused: 1} = shown] = Bulk.open(ctx.admin)
+    assert [{"Lane 1", :done, nil}, {"Lane 2", :done, why}] = rows(back)
+    assert why =~ "Something went wrong on the server"
+    assert said(Words.left(shown)) == "1 stays paused, as it could not go live again."
+
+    named =
+      BulkRow
+      |> Ash.Query.for_read(:left_of, %{work_id: back.id}, ctx.opts)
+      |> Ash.read!()
+
+    assert [%{name: name}] = named
+    assert to_string(name) == "Lane 2"
+
+    # The Undo of a toast, for one workflow, says the same.
+    two = Workflow |> Ash.read!(ctx.opts) |> Enum.find(&(&1.name == "Lane 2"))
+    archived = Ash.Seed.update!(two, %{state: :archived, archived_from: :active})
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      assert {:paused, %{state: :paused}, ^why} = PutBack.put_back(archived, ctx.admin)
+    end)
+  end
+
+  # What a person sees of each workflow, and the runs' own switch.
+  defp looks(ctx) do
+    Workflow
+    |> Ash.read!(ctx.opts)
+    |> Map.new(
+      &{&1.name, Map.take(&1, [:state, :paused_at, :paused_by_id, :paused_reason, :archived_at])}
+    )
+  end
+
+  defp said(text), do: String.replace(text, ~r/[\x{2068}\x{2069}]/u, "")
+
+  defp bells(text) do
+    Notification
+    |> Ash.read!(authorize?: false)
+    |> Enum.filter(&(to_string(&1.title) =~ text))
   end
 
   # Once: a work that goes on is not stopped again.

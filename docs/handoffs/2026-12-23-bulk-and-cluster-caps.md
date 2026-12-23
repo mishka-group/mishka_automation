@@ -10,6 +10,9 @@
   `MishkaAutomation.Bulk`, `BulkWork`, `BulkRow`, `Bulk.Walk` and the page's `BulkBand`. 11 queries
   a workflow, 31 s for 1,000. `bulk_test.exs`, `workflows_page_test.exs`. Two new tables.
   A work that was stopped, an undo too, offers "Go on": the rows it had not reached (`not_reached`).
+  The Undo of an archive puts each workflow back in the state it had (`archived_from`,
+  `Workflow.PutBack`), live again too; one that can't go live is back paused, a `done` row with its
+  `why`. "Restore" on the Archived list still leaves it paused.
 - **An outage says nothing about a connection's secret** (part of #54, ADR 0020 point 5):
   `Connection.Skips.verdict/1`. `connection/skips_test.exs`.
 

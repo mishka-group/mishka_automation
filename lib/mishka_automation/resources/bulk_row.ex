@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomation.BulkRow do
   @moduledoc """
-  One workflow of a bulk work (`MishkaAutomation.BulkWork`): `waiting` for its turn, `done`, or
+  One workflow of a bulk work (`MishkaAutomation.BulkWork`): `waiting` for its turn, `done` (with a
+  `why` when an Undo brought it back paused though it was live), or
   `left` as it was with the sentence that says why (`why`), or `not_reached` when the work was
   stopped before it, until the work goes on (`:wait_again`). It keeps the workflow's name, so a
   workflow deleted since is still named.
@@ -106,11 +107,14 @@ defmodule MishkaAutomation.BulkRow do
     defaults [:read]
 
     read :left_of do
-      description "The workflows a bulk work left as they were, in its order, found by name or reason: its person."
+      description "The workflows a bulk work left as they were or could not bring back live, in its order, found by name or reason: its person."
       multitenancy :bypass
       argument :work_id, :uuid, allow_nil?: false
       argument :q, :string, constraints: [max_length: 120]
-      filter expr(work_id == ^arg(:work_id) and state in [:left, :not_reached])
+
+      filter expr(
+               work_id == ^arg(:work_id) and (state in [:left, :not_reached] or not is_nil(why))
+             )
 
       filter expr(is_nil(^arg(:q)) or contains(name, ^arg(:q)) or contains(why, ^arg(:q)))
 
@@ -130,7 +134,7 @@ defmodule MishkaAutomation.BulkRow do
 
     update :mark do
       description "The engine says how a row ended, once."
-      accept [:state, :why]
+      accept [:state, :why, :live_again]
       change filter(expr(state == :waiting))
     end
 
@@ -179,7 +183,15 @@ defmodule MishkaAutomation.BulkRow do
 
     attribute :why, :ci_string,
       public?: true,
-      description: "Why it was left as it was, as a sentence."
+      description:
+        "Why it was left as it was, or, brought back by an Undo, why it is not live again."
+
+    attribute :live_again, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "The Undo of an archive brought it back live, as it was."
+    end
   end
 
   relationships do

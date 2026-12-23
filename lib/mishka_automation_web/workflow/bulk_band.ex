@@ -116,7 +116,7 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
           {gettext("Stop")}
         </Components.action_button>
         <Components.action_button
-          :if={work.state != :working and work.left > 0}
+          :if={work.state != :working and Words.left_count(work) > 0}
           phx-click={JS.push("bulk_left", value: %{id: work.id})}
           data-testid="bulk-left"
         >
@@ -183,7 +183,7 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
       <span :if={@work.state == :stopped}>{gettext("Stopped.")}</span>
       {Words.done(@work)}
     </strong>
-    <span :if={@work.left > 0} class="block font-medium">{Words.left(@work)}</span>
+    <span :if={Words.left_count(@work) > 0} class="block font-medium">{Words.left(@work)}</span>
     """
   end
 
@@ -191,12 +191,12 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
     do: div((done + left) * 100, max(total, 1))
 
   defp tone(%{state: :working}), do: :info
-  defp tone(%{state: :done, left: 0}), do: :ok
-  defp tone(_work), do: :warn
+  defp tone(work), do: if(whole?(work), do: :ok, else: :warn)
 
   defp icon(%{state: :working}), do: "clock"
-  defp icon(%{state: :done, left: 0}), do: "check"
-  defp icon(_work), do: "warn"
+  defp icon(work), do: if(whole?(work), do: "check", else: "warn")
+
+  defp whole?(work), do: work.state == :done and Words.left_count(work) == 0
 
   @doc "The window that lists the workflows a work left as they were."
   attr(:work, :any, required: true)
@@ -209,7 +209,7 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
     <UIAdapter.window
       id={@window}
       icon="flow"
-      title={gettext("Left as they were")}
+      title={left_title(@work)}
       sub={@work && Words.left(@work)}
       request_close={JS.push("bulk_left_close")}
       class="sm:w-[min(760px,calc(100vw-48px))]"
@@ -225,4 +225,9 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
     </UIAdapter.window>
     """
   end
+
+  defp left_title(%{stays_paused: count}) when is_integer(count) and count > 0,
+    do: gettext("Not as they were before")
+
+  defp left_title(_work), do: gettext("Left as they were")
 end

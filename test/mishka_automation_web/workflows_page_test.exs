@@ -690,7 +690,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       render(view)
-      assert stored(ctx, mine).state == :paused
+      # Live again, as it was.
+      assert stored(ctx, mine).state == :active
       assert stored(ctx, theirs).state == :archived
       MishkaAutomation.archive_workflow!(stored(ctx, mine), %{reason: "Done"}, opts(ctx))
     end

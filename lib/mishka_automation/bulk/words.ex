@@ -71,16 +71,53 @@ defmodule MishkaAutomation.Bulk.Words do
         project: params["project"]
       )
 
-  @doc "What `work` did, once it ended."
+  @doc "What `work` did, once it ended, and how many workflows its Undo brought back live."
   @spec done(BulkWork.t()) :: String.t()
   def done(%{done: 0}), do: gettext("Nothing was changed.")
-  def done(work), do: changed(work.kind, work.done, work.params)
 
-  @doc "What `work` left as it was, nil when it left nothing."
+  def done(work),
+    do: said([changed(work.kind, work.done, work.params), live_again(work.live_again)])
+
+  defp live_again(count) when is_integer(count) and count > 0,
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 is live again, as before.}}\n* {{{$count} are live again, as before.}}",
+        count: count
+      )
+
+  defp live_again(_none), do: nil
+
+  @doc """
+  What `work` left as it was, and what its Undo brought back paused though it was live; nil when
+  there is neither.
+  """
   @spec left(BulkWork.t()) :: String.t() | nil
-  def left(%{left: 0}), do: nil
+  def left(work) do
+    case said([stays_paused(work.stays_paused), as_it_was(work.left)]) do
+      "" -> nil
+      text -> text
+    end
+  end
 
-  def left(%{left: count}),
+  @doc "How many workflows `left/1` speaks of."
+  @spec left_count(BulkWork.t()) :: non_neg_integer()
+  def left_count(%{left: left, stays_paused: count}) when is_integer(count), do: left + count
+  def left_count(%{left: left}), do: left
+
+  defp said(sentences), do: sentences |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+
+  defp stays_paused(count) when is_integer(count) and count > 0,
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 stays paused, as it could not go live again.}}\n* {{{$count} stay paused, as they could not go live again.}}",
+        count: count
+      )
+
+  defp stays_paused(_none), do: nil
+
+  defp as_it_was(0), do: nil
+
+  defp as_it_was(count),
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 workflow was left as it was.}}\n* {{{$count} workflows were left as they were.}}",

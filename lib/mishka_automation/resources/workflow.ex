@@ -211,8 +211,8 @@ defmodule MishkaAutomation.Workflow do
       transition :master_resume, from: :paused, to: :active
       transition :archive, from: [:draft, :active, :paused], to: :archived
       transition :master_archive, from: [:draft, :active, :paused], to: :archived
-      transition :unarchive, from: :archived, to: [:paused, :draft]
-      transition :master_unarchive, from: :archived, to: [:paused, :draft]
+      transition :unarchive, from: :archived, to: [:paused, :draft, :active]
+      transition :master_unarchive, from: :archived, to: [:paused, :draft, :active]
     end
   end
 
@@ -594,6 +594,7 @@ defmodule MishkaAutomation.Workflow do
       argument :reason, :string, constraints: [max_length: 500]
       change transition_state(:archived)
       change set_attribute(:archived_reason, arg(:reason))
+      change atomic_update(:archived_from, expr(state))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
 
@@ -611,6 +612,7 @@ defmodule MishkaAutomation.Workflow do
       argument :reason, :string, constraints: [max_length: 500]
       change transition_state(:archived)
       change set_attribute(:archived_reason, arg(:reason))
+      change atomic_update(:archived_from, expr(state))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
 
@@ -886,6 +888,11 @@ defmodule MishkaAutomation.Workflow do
 
     attribute :archived_reason, :string, public?: true
     attribute :archived_at, :utc_datetime_usec, public?: true
+
+    attribute :archived_from, :atom do
+      constraints one_of: [:draft, :active, :paused]
+      description "The state it had when it was archived: what the Undo of that puts back."
+    end
 
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true

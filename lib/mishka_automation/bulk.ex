@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Bulk do
 
   `kinds/0` are what it does: `:run_now`, `:pause`, `:resume`, `:archive` (`%{reason: text}`),
   `:lower_level` (`%{level: 1..4, reason: text}`) and `:move` (`%{project_id: id}`); `:unarchive`
-  takes an archive back. Pause, resume and archive have an Undo.
+  takes an archive back. Pause, resume and archive have an Undo; the Undo of an archive puts each
+  workflow back in the state it had, live again too (`MishkaAutomation.Workflow.PutBack`).
 
   Whoever follows a person's works subscribes to `MishkaAutomation.Topics.bulk/1` and hears
   `{:bulk_moved, work_id}`: when one starts, stops, goes on, ends or is closed, and at most twice a second
