@@ -9,7 +9,7 @@ defmodule MishkaAutomation.People.ScaleTest do
   2,000 open cards (70% asking a role, 15% a person, 10% a permission, 5% level cards), beside
   8,000 answered ones a site keeps as its history. After `ANALYZE` and the merge of the `asked`
   index's pending entries (what autovacuum does to a live table) it times, 20 times each, the
-  reads a page makes: all of People when it opens, a page of 25 People rows with their counts,
+  reads a page makes: all of People when it opens, a page of People rows with their counts,
   the numbers at the top of People with the "Waiting on people" panel
   (`MishkaAutomation.People.Tiles.compute/1`), one person's page, the Decisions deck of a plain
   member and of a full admin, and the check of an answer. Excluded by default; run it alone:
@@ -251,10 +251,10 @@ defmodule MishkaAutomation.People.ScaleTest do
 
     bench("People full read", fn ->
       {Tiles.compute(site_id), Page.projects(admin), Roster.max_runs(site_id),
-       Page.manager?(admin), Page.table(admin, %{}, 0)}
+       Page.manager?(admin), Page.rows(admin, %{}, 0, 11)}
     end)
 
-    rows = bench("25 People rows", fn -> Page.table(admin, %{}, 0) end)
+    rows = bench("a page of People", fn -> Page.rows(admin, %{}, 0, 11) end)
     tiles = bench("numbers + panel", fn -> Tiles.compute(site_id) end)
     breakdown(fn -> Tiles.compute(site_id) end)
     bench("All sites numbers", fn -> Tiles.compute(nil) end)
@@ -269,6 +269,7 @@ defmodule MishkaAutomation.People.ScaleTest do
     bench("answer check", fn -> MayAnswer.validate(changeset, [], %{actor: ctx.member}) end)
 
     assert rows.p50 < 100
+    assert rows.queries == 3
     assert tiles.p50 < 300
     assert tiles.queries <= 8
     assert deck.p50 < 150

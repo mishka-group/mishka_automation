@@ -29,7 +29,6 @@ defmodule MishkaAutomationWeb.People.Parts do
   @b2 "mk-b2 inline-flex cursor-pointer items-center justify-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] font-bold text-[#3a382f] no-underline"
   @link "whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
   @soft "rounded-xl border border-[#ecebe6] bg-[#faf9f6]"
-  @grid "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.25fr)_92px_minmax(0,1.05fr)_104px] items-center gap-3"
   @made_grid "grid grid-cols-[minmax(0,1.8fr)_120px_64px_150px_minmax(0,1fr)_80px] items-center gap-3"
   @role_grid "col-span-full grid grid-cols-subgrid items-center"
 
@@ -61,7 +60,6 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp title_class, do: @title
   defp muted, do: @muted
   defp b2(size), do: [@b2, size]
-  defp grid, do: @grid
   defp made_grid, do: @made_grid
   defp role_grid, do: @role_grid
   defp soft, do: @soft
@@ -184,23 +182,22 @@ defmodule MishkaAutomationWeb.People.Parts do
   ## People: the table
 
   @doc """
-  The table of people: the search, the project and the kind, the head row, a page of rows
-  (a stream) with "Show more", and what it shows while it reads, when nobody matches, or when its
-  read failed (`failed?`, with Try again). Its foot counts the people once they are `loaded?`.
+  The table of people: the search, the project and the kind, then the people themselves
+  (`MishkaAutomation.PeopleRow`, a gervaz table that reads what `url_state` keeps) and their foot,
+  which counts them once the numbers of the page are `loaded?`. `max_runs` is the scale of the run
+  bars. When the page's own read `failed?`, the error with Try again stands in for the people.
   """
-  attr(:rows, :any, required: true)
-  attr(:shown, :integer, required: true)
+  attr(:url_state, :map, required: true)
   attr(:total, :integer, required: true)
-  attr(:matched, :integer, default: nil, doc: "how many people the words, project and kind keep")
+  attr(:max_runs, :integer, default: 1)
+  attr(:narrowed?, :boolean, default: false, doc: "whether words, a project or a kind are picked")
   attr(:kind, :string, required: true)
   attr(:kinds, :map, required: true)
   attr(:q, :string, default: nil)
   attr(:project, :string, default: nil)
   attr(:projects, :list, required: true)
-  attr(:loading?, :boolean, required: true)
   attr(:loaded?, :boolean, default: true)
   attr(:failed?, :boolean, default: false)
-  attr(:more?, :boolean, required: true)
   attr(:user, :map, required: true)
   attr(:all_sites, :boolean, default: false)
 
@@ -270,209 +267,50 @@ defmodule MishkaAutomationWeb.People.Parts do
           />
         </div>
       </div>
-      <div class={Components.card_mode(:frame)}>
-        <div class={[
-          grid(),
-          "border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
-          Components.card_mode(:head)
-        ]}>
-          <span>{gettext("Person")}</span>
-          <span>{gettext("Made")}</span>
-          <span>{gettext("Runs started")}</span>
-          <span class="truncate">{gettext("Spend this month")}</span>
-          <span>{gettext("Cards")}</span>
-        </div>
-        <div
-          :if={@loading? and @shown == 0}
-          class="flex flex-col"
-          aria-busy="true"
-          data-testid="people-loading"
+      <.people_error :if={@failed?} />
+      <div :if={!@failed?} style={"--people-max-runs: #{@max_runs}"}>
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id="people-table"
+          resource={MishkaAutomation.PeopleRow}
+          current_user={@user}
+          url_state={@url_state}
         >
-          <div
-            :for={width <- ~w(70% 58% 76% 64% 72%)}
-            class={[grid(), "border-b border-[#f0efea] px-5 py-[13px]"]}
-          >
-            <span class="mk-skel h-8 rounded-[7px]" style={"width: #{width}"}></span>
-            <span class="mk-skel h-5 rounded-[7px]"></span>
-            <span class="mk-skel h-[18px] rounded-[7px]"></span>
-            <span class="mk-skel h-[18px] rounded-[7px]"></span>
-            <span class="mk-skel h-[26px] rounded-[7px]"></span>
-          </div>
-        </div>
-        <div id="people-rows" phx-update="stream" class={[@loading? && "opacity-60"]}>
-          <.link
-            :for={{dom_id, row} <- @rows}
-            id={dom_id}
-            navigate={Routes.person_path(row.id)}
-            class={[
-              grid(),
-              "mk-row border-b border-[#f0efea] px-5 py-[11px] text-[#1b1a18] no-underline",
-              Components.card_mode(:row),
-              "max-[980px]:bg-white"
-            ]}
-            data-testid="people-row"
-            data-person={row.id}
-          >
-            <span class={["flex min-w-0 items-center gap-2.5", Components.card_mode(:cell)]}>
-              <span class="flex min-w-0 items-center gap-2.5">
-                <span class={[
-                  "relative inline-flex h-8 w-8 flex-none items-center justify-center rounded-full text-[11px] font-extrabold",
-                  DecisionParts.avatar_class(row.name)
-                ]}>
-                  {MishkaAutomation.People.initials(row.name)}
-                  <span
-                    :if={row.live?}
-                    class="absolute -right-0.5 -bottom-0.5 h-[9px] w-[9px] rounded-full border-2 border-white bg-[#1f9d6b] mk-pulse-g"
-                    title={gettext("active now")}
-                  ></span>
-                </span>
-                <span class="min-w-0">
-                  <span class="block truncate text-[13px] font-bold text-[#17161a]" data-role="name">
-                    {(row.me? && gettext("You")) || row.name}
-                  </span>
-                  <span
-                    class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
-                    data-role="role"
-                  >
-                    <Components.site_label :if={@all_sites and row.site} name={row.site} class="mr-1" />
-                    {(row.masked? &&
-                        gettext("{$role} · last seen {$seen}", role: row.role_text, seen: row.seen)) ||
-                      row.role_text}
-                    <.permission_chip key={row[:permission]} />
-                  </span>
-                </span>
-              </span>
+          <:table_footer :let={counts}>
+            <span
+              :if={@loaded?}
+              class="text-[11.5px] font-medium text-[#6f6d68]"
+              data-testid="people-foot"
+            >
+              {foot_text(counts.shown, @narrowed? && counts.total, @total)}
             </span>
-            <span class={["flex flex-wrap gap-1", Components.card_mode(:cell)]}>
-              <Components.card_label>{gettext("Made")}</Components.card_label>
-              <span class="flex flex-wrap gap-1">
-                <span
-                  :for={chip <- made_chips(row)}
-                  class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-[7px] py-0.5 text-[10.5px] font-semibold text-[#3a382f]"
-                >
-                  {chip}
-                </span>
-              </span>
-            </span>
-            <span class={["block", Components.card_mode(:cell)]}>
-              <Components.card_label>{gettext("Runs started")}</Components.card_label>
-              <span
-                class={[
-                  "block text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a]",
-                  Components.space_font()
-                ]}
-                data-role="runs"
-              >
-                {row.runs}
-              </span>
-              <span class="mt-1 block h-1 w-full rounded-sm bg-[#f0efea]">
-                <span class="block h-1 rounded-sm bg-[#8b87ea]" style={"width: #{row.runs_pct}%"}></span>
-              </span>
-            </span>
-            <span class={["block", Components.card_mode(:cell)]}>
-              <Components.card_label>{gettext("Spend this month")}</Components.card_label>
-              <span
-                class={["block text-[11px] text-[#5c5a54]", Components.mono_font()]}
-                data-testid="people-spend"
-              >
-                {Page.spend_text(row.spend)}
-              </span>
-              <span
-                :if={row.spend}
-                class="mt-[5px] block h-1.5 w-full rounded-[3px] bg-[#f0efea]"
-              >
-                <span
-                  data-role="budget-bar"
-                  class={[
-                    "block h-1.5 rounded-[3px]",
-                    (row.spend.warn? && "bg-[#e0a23a]") || "bg-[#5b57d6]"
-                  ]}
-                  style={"width: #{row.spend.pct}%"}
-                ></span>
-              </span>
-            </span>
-            <span class={[
-              "flex flex-col gap-[3px] text-[11.5px] font-semibold text-[#5c5a54]",
-              Components.card_mode(:cell)
-            ]}>
-              <Components.card_label>{gettext("Cards")}</Components.card_label>
-              <span data-role="answered">{answered_text(row)}</span>
-              <span
-                :if={row.waiting > 0 or row.approver?}
-                class={[
-                  "font-bold",
-                  (row.waiting > 0 && "text-[#8a5a00]") || "text-[#6f6d68]"
-                ]}
-                data-role="waiting"
-              >
-                {(row.waiting > 0 &&
-                    gettext(
-                      ".input {$count :number}\n.match $count\none {{1 waiting}}\n* {{{$count} waiting}}",
-                      count: row.waiting
-                    )) ||
-                  gettext("none waiting")}
-              </span>
-            </span>
-          </.link>
-        </div>
-        <div :if={@failed?}>
-          <Components.list_state
-            status={:error}
-            title={gettext("The people could not be read")}
-            text={gettext("The server took too long. Nothing was changed.")}
-            testid="people-error"
-          >
-            <:action>
-              <button
-                type="button"
-                phx-click="retry"
-                class={b2("h-9 text-xs")}
-                data-testid="people-retry"
-              >
-                {gettext("Try again")}
-              </button>
-            </:action>
-          </Components.list_state>
-        </div>
-        <div :if={!@loading? and !@failed? and @shown == 0}>
-          <Components.list_state
-            status={:empty}
-            title={gettext("No person matches")}
-            text={empty_text(@q)}
-            testid="people-empty"
-          >
-            <:action>
-              <button
-                type="button"
-                phx-click="clear"
-                class={b2("h-9 text-xs")}
-                data-testid="people-clear"
-              >
-                {gettext("Show everyone")}
-              </button>
-            </:action>
-          </Components.list_state>
-        </div>
-      </div>
-      <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-[11px] max-[980px]:px-0">
-        <span
-          :if={@loaded? and !@failed?}
-          class="text-[11.5px] font-medium text-[#6f6d68]"
-          data-testid="people-foot"
-        >
-          {foot_text(@shown, @matched, @total)}
-        </span>
-        <button
-          :if={@more?}
-          type="button"
-          phx-click="more"
-          class={b2("h-8 text-xs")}
-          data-testid="people-more"
-        >
-          {gettext("Show more")}
-        </button>
+          </:table_footer>
+        </.live_component>
       </div>
     </section>
+    """
+  end
+
+  @doc "What stands in for the people when their read, or the page's, failed: Try again (`retry`)."
+  def people_error(assigns) do
+    ~H"""
+    <Components.list_state
+      status={:error}
+      title={gettext("The people could not be read")}
+      text={gettext("The server took too long. Nothing was changed.")}
+      testid="people-error"
+    >
+      <:action>
+        <button
+          type="button"
+          phx-click="retry"
+          class={b2("h-9 text-xs")}
+          data-testid="people-retry"
+        >
+          {gettext("Try again")}
+        </button>
+      </:action>
+    </Components.list_state>
     """
   end
 
@@ -492,45 +330,6 @@ defmodule MishkaAutomationWeb.People.Parts do
         shown: shown,
         total: total
       )
-
-  # A person whose roles send them no card still answers a card that names them (`user:<id>`).
-  defp answered_text(%{approver?: true, answered: answered}),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{1 answered}}\n* {{{$count} answered}}",
-        count: answered
-      )
-
-  defp answered_text(%{waiting: waiting}) when waiting > 0, do: gettext("only cards naming them")
-  defp answered_text(_row), do: gettext("cannot answer")
-
-  # TODO: add the person's bots beside their workflows and notes once Automation has bots
-  defp made_chips(%{made: 0, notes: 0}), do: [gettext("nothing yet")]
-
-  defp made_chips(%{made: made, notes: notes}),
-    do: if(made > 0, do: [workflows_chip(made)], else: []) ++ notes_chip(notes)
-
-  defp workflows_chip(made),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
-        count: made
-      )
-
-  defp notes_chip(0), do: []
-
-  defp notes_chip(notes),
-    do: [
-      gettext(
-        ".input {$count :number}\n.match $count\none {{1 note}}\n* {{{$count} notes}}",
-        count: notes
-      )
-    ]
-
-  defp empty_text(q) when is_binary(q),
-    do: gettext("Nobody fits \"{$q}\". Try a first name, a last name or a role.", q: q)
-
-  defp empty_text(_q), do: gettext("Nobody in this project has this kind of work.")
 
   ## People: the side
 

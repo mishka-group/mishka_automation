@@ -13,8 +13,9 @@ defmodule MishkaAutomationWeb.People.Page do
     * `tiles/3`: none. The numbers at the top, the segment counts, "Waiting on people" and "What a
       role allows" are computed in the database once for the site and shared by its readers
       (`MishkaAutomation.People.Tiles`); this only words them for the reader.
-    * `table/4`: one page of the table, each row's waiting cards counted in the database (one
-      query, one for their permissions, one for the roles of the people on it).
+    * `rows/5`: the rows of the table (`MishkaAutomation.PeopleRow`), each row's waiting cards
+      counted in the database (one query, one for their permissions, one for the roles of the
+      people read).
     * `manager?/1`: whether the reader may give a role (one query, none for a full admin).
     * `person/2`: one person with their numbers and how many cards wait for them (one query, one
       for their permissions) and the roles of their site (one).
@@ -265,27 +266,22 @@ defmodule MishkaAutomationWeb.People.Page do
   ## The table
 
   @doc """
-  One page of the people `args` keeps (`q`, `project`, `kind`), each shaped for its row with
-  their roles and how many cards wait for them (`waiting`, counted in the page's own query), and
-  how many people a narrowed read keeps on its first page (`matched`, nil otherwise):
-  `%{rows: [...], more?: boolean(), matched:}`. One query and one for their permissions
-  (`MishkaAutomation.People.Roster.page/5`), one for the roles of the people on the page.
+  The people `args` keeps (`q`, `project`, `kind`, `ids`), at most `limit` from `offset`, each
+  shaped for its row (`shape/4`) with their roles, how many cards wait for them (`waiting`,
+  counted in the people's own query) and what they spent (`spend/2`). One query and one for their
+  permissions (`MishkaAutomation.People.Roster.rows/5`), one for the roles of the people read.
   """
-  @spec table(map(), map(), non_neg_integer(), DateTime.t()) ::
-          %{rows: [map()], more?: boolean(), matched: non_neg_integer() | nil}
-  def table(user, args, offset, now \\ DateTime.utc_now()) do
+  @spec rows(map(), map(), non_neg_integer(), pos_integer(), DateTime.t()) :: [map()]
+  def rows(user, args, offset, limit, now \\ DateTime.utc_now()) do
     site_id = site_id(user)
-    page = Roster.page(site_id, args, offset, @per, now)
-    members = Roster.members(site_id, Enum.map(page.people, & &1.id))
-    rows = Enum.map(page.people, &shape(&1, user, members, now))
+    people = Roster.rows(site_id, args, offset, limit, now)
+    members = Roster.members(site_id, Enum.map(people, & &1.id))
 
-    matched =
-      case page.matched do
-        :page -> length(rows)
-        other -> other
-      end
-
-    %{rows: rows, more?: page.more?, matched: matched}
+    Enum.map(people, fn person ->
+      person
+      |> shape(user, members, now)
+      |> Map.put(:spend, spend(person, user))
+    end)
   end
 
   @doc """
@@ -318,6 +314,7 @@ defmodule MishkaAutomationWeb.People.Page do
       permission: person.owner? && full_key(person.full),
       main_project: main_project(roles),
       live?: active?(person.last_seen, now),
+      active_left: active_left(person.last_seen, now),
       seen: seen(person.last_seen, now),
       site: site_name(person.site_id)
     })
@@ -406,6 +403,11 @@ defmodule MishkaAutomationWeb.People.Page do
   @spec active?(DateTime.t() | nil, DateTime.t()) :: boolean()
   def active?(nil, _now), do: false
   def active?(at, now), do: DateTime.diff(now, at) < @active_seconds
+
+  @doc "How many seconds of the five minutes `active?/2` counts are left; 0 for a person who is not active."
+  @spec active_left(DateTime.t() | nil, DateTime.t()) :: non_neg_integer()
+  def active_left(nil, _now), do: 0
+  def active_left(at, now), do: max(@active_seconds - DateTime.diff(now, at), 0)
 
   @doc ~s(When the person was last seen: "active now", "12 min ago", "yesterday", "9 Nov", "not yet".)
   @spec seen(DateTime.t() | nil, DateTime.t()) :: String.t()

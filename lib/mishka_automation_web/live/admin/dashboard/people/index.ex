@@ -18,8 +18,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       are counted in the database, the page's first ones off its first paint (`start_async/3`),
       the next ones computed once for every reader of the site after a change and heard on
       `MishkaAutomation.Topics.people_tiles/1` (`MishkaAutomation.People.Tiles`).
-    * The table is a stream read a page at a time (`more`), its words, project and kind (`filter`) in the
-      address.
+    * The table is a gervaz table (`MishkaAutomation.PeopleRow`), a stream read ten at a time, its
+      words, project and kind (`filter`) in the address.
     * **Give access** opens `MishkaAutomation.People.AccessForm`, which gives a person of the site
       a role in a project through `MishkaAutomation.ProjectMember`'s own actions; its toast opens
       the person and has **Undo** (`MishkaAutomation.People.AccessForm.undo/2`).
@@ -35,10 +35,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   Live: it follows the site's workflows (a version published and a level changed move the
   workflow too), runs, cards, projects, roles, removals, the CMS permissions of its people
   (`MishkaAutomation.Topics.people/1`), its spend and its budgets
-  (`MishkaAutomation.Topics.spend/1`, `budgets/1`); a burst of changes reads the page once
-  (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), off the page's process and at most once every
+  (`MishkaAutomation.Topics.spend/1`, `budgets/1`). Each change says whose row it moves
+  (`MishkaAutomationWeb.People.Heard`), and only those rows are read again
+  (`MishkaGervaz.Table.Web.Live.touch/3`), a burst together, off the page's process and at most once every
   two seconds (`MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers`), so "active now", the
-  runs started and when a person was last seen move as their runs do. A waiting card's time left
+  runs started and when a person was last seen move as their runs do. The projects, the scale of
+  the run bars and the reader's right to give a role are read again only by a change of them. A waiting card's time left
   counts down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`).
   """
 
@@ -52,16 +54,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.People.{AccessForm, Roster, Tiles}
+  alias MishkaAutomation.PeopleRow
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
-  alias MishkaAutomationWeb.People.{Page, Parts, Sample}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaAutomationWeb.People.{Heard, Page, Parts, Sample}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
+  alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
   @window "people-access-window"
+  @table "people-table"
+  @names [prefix: "pp", filters: [:q, :project, :kind]]
   @kinds ~w(all makers approvers)
 
   @impl true
@@ -69,12 +75,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     new_socket =
       socket
       |> assign(page_title: gettext("People"), context: %{actor: socket.assigns.current_user})
-      |> assign(params: %{}, q: nil, project: nil, kind: "all", key: nil)
+      |> assign(params: %{}, q: nil, project: nil, kind: "all", url_state: nil)
       |> assign(top: nil, numbers: nil, projects: [{gettext("All projects"), "all"}], max_runs: 1)
-      |> assign(manager?: false)
-      |> assign(shown: 0, more?: false, loading?: true, failed?: false, form_round: 0)
-      |> assign(matched: nil)
-      |> stream(:rows, [])
+      |> assign(manager?: false, failed?: false, form_round: 0, heard: Heard.none())
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -100,15 +103,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   end
 
   @impl true
-  def handle_params(params, _uri, socket) do
+  def handle_params(params, uri, socket) do
     new_socket =
       socket
       |> assign(params: Map.take(params, ~w(q project filter)))
       |> assign(q: Helpers.search_text(params["q"]), project: Helpers.uuid(params["project"]))
       |> assign(kind: Helpers.pick(params["filter"], @kinds, "all"))
+      |> url_state(uri)
       |> read()
 
     {:noreply, new_socket}
+  end
+
+  # What the address keeps, as the table reads it: only what is valid of it.
+  defp url_state(socket, uri) do
+    %{q: q, project: project, kind: kind} = socket.assigns
+
+    kept =
+      for {name, value} when is_binary(value) and value != "all" <- [
+            {"q", q},
+            {"project", project},
+            {"kind", kind}
+          ],
+          into: %{},
+          do: {name, value}
+
+    assign(socket, :url_state, UrlNames.decode(kept, uri, PeopleRow, @names))
   end
 
   defp page_path(socket, changes) do
@@ -123,79 +143,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   ## Reading
 
-  defp args(%{q: q, project: project, kind: kind}), do: %{q: q, project: project, kind: kind}
-
-  # The top is read once for the page and again on a change; the table again when its words,
-  # project or kind changed.
-  defp read(%{assigns: %{top: %{}} = assigns} = socket) do
-    key = args(assigns)
-
-    case assigns.key == key do
-      true -> socket
-      false -> read_rows(socket, key)
-    end
-  end
+  # The top is read once for the page, and again after it failed.
+  defp read(%{assigns: %{top: %{}}} = socket), do: socket
 
   defp read(socket) do
     user = socket.assigns.current_user
-    args = args(socket.assigns)
 
     socket
-    |> assign(loading?: true, failed?: false, key: args)
+    |> assign(:failed?, false)
     |> MishkaGervaz.Messages.start_async(:first, fn ->
       site_id = Page.site_id(user)
 
-      {Tiles.compute(site_id), Page.projects(user), Roster.max_runs(site_id), Page.manager?(user),
-       Page.table(user, args, 0)}
+      {Tiles.compute(site_id), Page.projects(user), Roster.max_runs(site_id), Page.manager?(user)}
     end)
   end
 
-  defp read_rows(socket, args) do
-    user = socket.assigns.current_user
-
-    socket
-    |> assign(loading?: true, failed?: false, key: args)
-    |> MishkaGervaz.Messages.start_async(:rows, fn -> Page.table(user, args, 0) end)
-  end
-
   @impl true
-  def handle_async(:first, {:ok, {numbers, projects, max_runs, manager?, page}}, socket) do
+  def handle_async(:first, {:ok, {numbers, projects, max_runs, manager?}}, socket) do
     new_socket =
       socket
       |> tiles(numbers)
       |> assign(projects: projects, max_runs: max_runs, manager?: manager?)
-      |> show(page, reset: true)
 
     {:noreply, new_socket}
   end
 
-  def handle_async(:rows, {:ok, page}, socket), do: {:noreply, show(socket, page, reset: true)}
+  def handle_async(:first, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, :failed?, true)}
 
   def handle_async(:tiles, _done, socket), do: {:noreply, socket}
 
-  def handle_async(:more, {:ok, {key, page}}, socket) do
-    new_socket =
-      case Refresh.fits({key, 0}, {args(socket.assigns), 0}) do
-        :same ->
-          socket
-          |> stream(:rows, rows(socket, page.rows), at: -1)
-          |> assign(shown: socket.assigns.shown + length(page.rows), more?: page.more?)
+  def handle_async(:refresh, {:ok, %{assigns: changed, people: people, come: come}}, socket) do
+    Table.touch(@table, people)
+    Table.touch(@table, come, slide_in: true)
 
-        _other_words ->
-          socket
-      end
-
-    {:noreply, new_socket}
-  end
-
-  def handle_async(:refresh, {:ok, {key, shown, projects, max_runs, manager?, page}}, socket) do
     new_socket =
       socket
-      |> assign(max_runs: max_runs, projects: projects, manager?: manager?)
-      |> refreshed_rows(
-        Refresh.fits({key, shown}, {args(socket.assigns), socket.assigns.shown}),
-        page
-      )
+      |> assign(changed)
       |> Refresh.refreshed(&read_again/1)
 
     {:noreply, new_socket}
@@ -203,23 +187,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   def handle_async(:refresh, {:exit, _reason}, socket),
     do: {:noreply, Refresh.refreshed(socket, &read_again/1)}
-
-  def handle_async(name, {:exit, _reason}, socket) when name in [:first, :rows],
-    do: {:noreply, assign(socket, loading?: false, failed?: true, key: nil)}
-
-  def handle_async(_more, {:exit, _reason}, socket),
-    do: {:noreply, assign(socket, loading?: false)}
-
-  defp refreshed_rows(socket, :same, page), do: show(socket, page, reset: true)
-  defp refreshed_rows(socket, :other_words, _page), do: socket
-  defp refreshed_rows(socket, :fewer_rows, _page), do: assign(socket, :refresh_again?, true)
-
-  defp show(socket, page, opts) do
-    socket
-    |> stream(:rows, rows(socket, page.rows), opts)
-    |> assign(shown: length(page.rows), more?: page.more?, loading?: false)
-    |> assign(matched: page[:matched])
-  end
 
   # The newest numbers of the site win: a page's own first ones may land after a shared one.
   defp tiles(%{assigns: %{numbers: %{at: kept}}} = socket, %{at: at}) when at < kept, do: socket
@@ -229,44 +196,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     assign(socket, top: top, numbers: numbers)
   end
 
-  defp rows(socket, rows) do
-    max = socket.assigns.max_runs
-    user = socket.assigns.current_user
-
-    Enum.map(rows, fn row ->
-      Map.merge(row, %{runs_pct: round(row.runs / max * 100), spend: Page.spend(row, user)})
-    end)
-  end
-
   defp refresh(socket, opts \\ []), do: Refresh.refresh(socket, &read_again/1, opts)
 
-  # What a change reads again, off the page's process: the projects, the scale of the run bars,
-  # whether the reader may give a role and as many rows of the table as were shown, a page at a
-  # time (the numbers at the top come shared, `MishkaAutomation.People.Tiles`), with the words,
-  # project and kind and the rows shown it read for: rows read for words the person has since
-  # changed are dropped, and a read that landed after Show more added rows reads again, so the
-  # rows shown never shrink.
+  # What the changes heard since the last read move, read off the page's process.
   defp read_again(socket) do
-    %{current_user: user, shown: shown} = socket.assigns
-    args = args(socket.assigns)
-
-    fn ->
-      site_id = Page.site_id(user)
-      page = more_pages(user, args, Page.table(user, args, 0), shown)
-
-      {args, shown, Page.projects(user), Roster.max_runs(site_id), Page.manager?(user), page}
-    end
-  end
-
-  defp more_pages(user, args, page, shown) do
-    case page.more? and length(page.rows) < shown do
-      true ->
-        next = Page.table(user, args, length(page.rows))
-        more_pages(user, args, %{page | rows: page.rows ++ next.rows, more?: next.more?}, shown)
-
-      false ->
-        page
-    end
+    %{current_user: user, heard: heard} = socket.assigns
+    fn -> Heard.read(heard, user) end
   end
 
   ## What the person presses
@@ -275,22 +210,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   def handle_event("filter", %{"filter" => kind}, socket) when kind in @kinds,
     do: {:noreply, go(socket, %{"filter" => kind})}
 
-  def handle_event("retry", _params, socket), do: {:noreply, read(socket)}
+  # A page that failed draws its table anew, which reads; else only the table's read failed.
+  def handle_event("retry", _params, %{assigns: %{failed?: true}} = socket),
+    do: {:noreply, read(socket)}
+
+  def handle_event("retry", _params, socket) do
+    send_update(Table, id: @table, gervaz_refresh: true)
+    {:noreply, socket}
+  end
 
   def handle_event("clear", _params, socket),
     do: {:noreply, push_patch(socket, to: Routes.people_path())}
-
-  def handle_event("more", _params, %{assigns: %{top: %{}}} = socket) do
-    %{current_user: user, shown: shown} = socket.assigns
-    args = args(socket.assigns)
-
-    new_socket =
-      MishkaGervaz.Messages.start_async(socket, :more, fn ->
-        {args, Page.table(user, args, shown)}
-      end)
-
-    {:noreply, new_socket}
-  end
 
   def handle_event("give", _params, %{assigns: %{top: top}} = socket) when not is_nil(top) do
     new_socket =
@@ -312,7 +242,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
-    do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+    do: {:noreply, socket |> gather(message) |> LivePage.heard_row(message, %{}, &refresh/1)}
 
   def handle_info(:people_refresh, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
 
@@ -394,6 +324,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
+  defp gather(socket, message), do: update(socket, :heard, &Heard.add(&1, message))
+
   defp person_name(_socket, user_id) do
     case Ash.get(MishkaCmsCore.Accounts.User, user_id, authorize?: false, tenant: nil) do
       {:ok, user} -> MishkaAutomation.People.display(user)
@@ -468,19 +400,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
       <div class="grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] items-start gap-4 max-[1320px]:grid-cols-1">
         <Parts.table
-          rows={@streams.rows}
-          shown={@shown}
+          url_state={@url_state}
           total={(@top && @top.kinds["all"]) || 0}
-          matched={@matched}
+          max_runs={@max_runs}
+          narrowed?={Roster.narrowed?(%{q: @q, project: @project, kind: @kind})}
           kind={@kind}
           kinds={(@top && @top.kinds) || %{}}
           q={@q}
           project={@project}
           projects={@projects}
-          loading?={@loading?}
           loaded?={not is_nil(@top)}
           failed?={@failed?}
-          more?={@more?}
           user={@current_user}
           all_sites={@all_sites}
         />

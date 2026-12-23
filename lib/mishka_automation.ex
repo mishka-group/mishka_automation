@@ -273,6 +273,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.ProviderModelForm
     resource MishkaAutomation.Settings.UseForJobForm
     resource MishkaAutomation.ProviderCatalogModel
+    resource MishkaAutomation.PeopleRow
     resource MishkaAutomation.Settings.SiteForm
     resource MishkaAutomation.Settings.SitesForm
 

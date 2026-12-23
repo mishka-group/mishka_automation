@@ -16,12 +16,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers do
       def handle_info(:people_refresh, socket), do: {:noreply, Helpers.due(socket, &read/1)}
 
   `read` is the page's function of its socket that answers the zero-arity function the task runs,
-  so the task holds only what it reads with.
+  so the task holds only what it reads with. People gathers what its changes move in `:heard`
+  (`MishkaAutomationWeb.People.Heard`), which a read that starts takes with it.
   """
 
   import Phoenix.Component, only: [assign: 3]
 
   alias MishkaAutomation.Topics
+  alias MishkaAutomationWeb.People.Heard
 
   @every 2_000
   @due :people_refresh
@@ -89,18 +91,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers do
     |> again(again?, read)
   end
 
-  @doc """
-  Whether rows read for `{key, shown}` (the words, project and kind, and how many rows were shown
-  when the read started) still fit a page that now shows `{key, shown}`: `:same` when they do,
-  `:other_words` when the person changed the words, project or kind since (the rows are dropped),
-  `:fewer_rows` when Show more added rows since (the page reads again, so its rows never shrink).
-  """
-  @spec fits({term(), non_neg_integer()}, {term(), non_neg_integer()}) ::
-          :same | :other_words | :fewer_rows
-  def fits({key, _read}, {now_key, _shown}) when key != now_key, do: :other_words
-  def fits({_key, read}, {_now_key, shown}) when read < shown, do: :fewer_rows
-  def fits(_read_for, _now), do: :same
-
   defp again(socket, true, read), do: refresh(socket, read)
   defp again(socket, false, _read), do: socket
 
@@ -108,10 +98,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers do
   defp wait(at), do: at + @every - now()
 
   defp start(socket, read) do
+    task = read.(socket)
+
     socket
     |> assign(:refreshing?, true)
     |> assign(:refreshed_at, now())
-    |> MishkaGervaz.Messages.start_async(:refresh, read.(socket))
+    |> assign(:heard, Heard.none())
+    |> MishkaGervaz.Messages.start_async(:refresh, task)
   end
 
   defp now, do: System.monotonic_time(:millisecond)
