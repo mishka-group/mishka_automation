@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   `:apply` and `:draft` read the draft as the builder holds it first (one `:read_kind`), so each op
   is made on the document the change lands on; the ops are checked again inside the change by the
-  kind's `check/3`, so a change someone made in between is never written over unseen. `:read`
+  kind's `check/3`, so a change someone made in between is never written over unseen. A group an op
+  adds gets its place on the canvas after them (`MishkaAutomation.Builder.Room`). `:read`
   adds the workflow's `draft_revision` as `stamp` (one read of one column). A document is answered with
   each step's icon and line as the canvas draws them now (`MishkaAutomationWeb.Builder.Nodes.face/1`).
 
@@ -35,7 +36,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.AssistantMessage
-  alias MishkaAutomation.Builder.{AgentOp, Changed, Door, Refused}
+  alias MishkaAutomation.Builder.{AgentOp, Changed, Door, Refused, Room}
   alias MishkaAutomation.Hub.Error
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.{Code, Nodes, WorkflowKind}
@@ -162,13 +163,16 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     with {:ok, read} <- builder(:read_kind, %{id: id}, call),
          {:ok, graph} <- Graph.builder(read.document),
          {:ok, made} <- translated(ops, graph, ctx(id, call)),
-         graph_ops = Enum.flat_map(made, & &1.graph_ops),
+         graph_ops = Enum.flat_map(made, & &1.graph_ops) ++ Room.places(graph, left(made, graph)),
          {:ok, landed} <-
            builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call) do
       if !dry_run?, do: noted(call.answer, made, landed)
       {:ok, as_drawn(landed)}
     end
   end
+
+  defp left([], graph), do: graph
+  defp left(made, _graph), do: List.last(made).after
 
   # What the person reads when the assistant ends with nothing in the draft: the change it was to
   # make, and why each part of it was refused.

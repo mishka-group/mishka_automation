@@ -16,8 +16,10 @@ defmodule MishkaAutomation.Builder.AgentTest do
   alias MishkaAutomation.Builder.Agent
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Workflow
-  alias MishkaAutomationWeb.Builder.WorkflowKind
+  alias MishkaAutomationWeb.Builder.{Snapshot, WorkflowKind}
   alias MishkaCmsBuilder.{AgentAccess, AgentKindDocument, DocumentSession}
+  alias MishkaCmsBuilder.Graph.{Layout, Scene}
+  alias MishkaCmsBuilder.Graph.Layout.Place
   alias MishkaCmsBuilder.States.EditorSessionState
 
   @agent %{shared: %{hub: %{client_name: "Claude Code"}}}
@@ -273,6 +275,93 @@ defmodule MishkaAutomation.Builder.AgentTest do
 
       {:ok, session} = DocumentSession.resume(WorkflowKind.key(), ctx.workflow.id, ctx.admin.id)
       assert [%{id: ^step_id, agent: "Claude Code", label: "Agent's change"} | _] = session.past
+    end
+
+    test "a group it adds stands under the one that leads into it, and none is on another",
+         ctx do
+      steps =
+        for n <- 1..4 do
+          %{"op" => "add_step", "type" => "delay", "group" => "main", "id" => "wait_#{n}"}
+        end
+
+      ops =
+        steps ++
+          [
+            %{"op" => "add_group", "name" => "Last", "id" => "last"},
+            %{"op" => "add_group", "name" => "Yes", "id" => "yes"},
+            %{"op" => "add_group", "name" => "No", "id" => "no"},
+            %{"op" => "add_pipe", "from" => "yes", "to" => "last"},
+            %{"op" => "add_pipe", "from" => "main", "to" => "yes"},
+            %{"op" => "add_pipe", "from" => "main", "to" => "no", "kind" => "failure"}
+          ]
+
+      assert {:ok, _landed} = apply!(ctx, ops)
+      {:ok, graph} = ctx.workflow |> saved() |> Map.fetch!(:draft) |> Snapshot.drawn(nil)
+      boxes = Layout.boxes(graph, Scene.options(WorkflowKind))
+      [main, yes, no, last] = Enum.map(~w(main yes no last), &boxes[&1])
+
+      assert yes.y >= main.y + main.h and no.y == yes.y
+      assert last.y >= yes.y + yes.h
+
+      for a <- [main, yes, no, last], b <- [main, yes, no, last], a != b do
+        assert Place.hits({a.x, a.y}, {a.w, a.h}, [b], 0) == []
+      end
+    end
+
+    test "a group's id is one the draft keeps, so the ops after it find the group", ctx do
+      long = "when_nobody_answers_in_a_day"
+
+      assert ctx
+             |> apply!([%{"op" => "add_group", "name" => "No answer", "id" => long}])
+             |> refusal() =~ "at most 24 characters"
+
+      name = "When nobody says a word"
+
+      assert {:ok, _landed} = apply!(ctx, [%{"op" => "add_group", "name" => name}])
+      assert %{"key" => key, "name" => ^name} = List.last(saved(ctx.workflow).draft["groups"])
+      assert key == "when_nobody_says_a_w"
+    end
+
+    test "a group a person placed keeps its place when an agent adds others", ctx do
+      group = &Map.merge(%{"key" => &1, "name" => &1}, &2)
+
+      draft = %{
+        @draft
+        | "groups" => [
+            group.("main", %{"x" => 900, "y" => 400}),
+            group.("one", %{"x" => 40, "y" => 60})
+          ]
+      }
+
+      workflow =
+        create_workflow!(
+          %{
+            name: "Placed",
+            project_id: ctx.project.id,
+            draft: Map.put(draft, "metadata", %{"placed" => true})
+          },
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      on!(%{ctx | workflow: workflow})
+
+      assert {:ok, _landed} =
+               apply!(%{ctx | workflow: workflow}, [
+                 %{"op" => "add_group", "name" => "Yes", "id" => "yes"},
+                 %{"op" => "add_group", "name" => "No", "id" => "no"},
+                 %{"op" => "add_pipe", "from" => "main", "to" => "yes"},
+                 %{"op" => "add_pipe", "from" => "main", "to" => "no", "kind" => "failure"}
+               ])
+
+      assert [
+               %{"key" => "main", "x" => 900, "y" => 400},
+               %{"key" => "one", "x" => 40, "y" => 60},
+               %{"key" => "yes", "x" => 900, "y" => y},
+               %{"key" => "no", "x" => x, "y" => y}
+             ] = saved(workflow).draft["groups"]
+
+      assert y > 400 and x > 900
     end
 
     test "every refused op is told at once, and not one that only follows from another", ctx do
