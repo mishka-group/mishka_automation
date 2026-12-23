@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
     for {conn, path} <-
           Enum.map(paths, &{ctx.conn, &1}) ++ [{site_conn, "/settings/providers/anthropic"}] do
       {:ok, view, _html} = live(conn, @root <> path)
-      render_async(view)
+      drawn_head(view)
 
       assert has_element?(view, "#page-live-off.hidden", "Reconnecting"), path
       view |> element("[data-testid=page-live]") |> render_click()
@@ -141,6 +141,11 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
       assert has_element?(view, "[data-testid=page-live][aria-pressed=true]"), path
     end
   end
+
+  # Most pages draw their head before their reads end, so none is waited for; a page that names its
+  # record there waits for that one read, the only one running before the head is drawn.
+  defp drawn_head(view),
+    do: if(!has_element?(view, "[data-testid=page-live]"), do: render_async(view))
 
   test "a record that is not there, or of another site, says so with the way back", ctx do
     for {path, testid, back} <- [
