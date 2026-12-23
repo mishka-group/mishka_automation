@@ -747,6 +747,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     end
   end
 
+  # A note archived or marked old leaves the hits a person still looks at: no search finds it now.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          topic: "automation:knowledge_note:" <> _rest,
+          payload: %{data: %KnowledgeNote{state: state, id: id}}
+        } = message,
+        socket
+      )
+      when state in [:archived, :old],
+      do: {:noreply, socket |> no_hit(id) |> LivePage.heard_row(message, %{}, &read_soon/1)}
+
   def handle_info(
         %Phoenix.Socket.Broadcast{topic: "automation:knowledge_" <> _rest} = message,
         socket
@@ -767,6 +778,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       :skip -> {:noreply, socket}
     end
   end
+
+  defp no_hit(
+         %{assigns: %{find: %{ok?: true, result: %{hits: hits} = found} = find}} = socket,
+         id
+       ) do
+    left = Enum.reject(hits, &(&1.note_id == id))
+    assign(socket, :find, %{find | result: %{found | hits: left}})
+  end
+
+  defp no_hit(socket, _id), do: socket
 
   defp captured(socket, %{state: state} = capture, _shown) when state in [:running, :asking] do
     socket

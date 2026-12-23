@@ -73,10 +73,9 @@ defmodule MishkaAutomationWeb.WorkflowStoppedTest do
       banner = view |> element("[data-testid=workflow-banner]") |> render() |> unmarked()
 
       assert banner =~ ~s(data-kind="stopped")
-      assert banner =~ "Run ##{run.number} was stopped just now."
+      assert banner =~ "Healthy. Run ##{run.number} was stopped just now."
       assert banner =~ "was not let run: Not this week."
-      assert banner =~ "1 run today · n/a of the last 20 finished well"
-      refute banner =~ "Healthy"
+      assert banner =~ "1 run today · none finished yet"
 
       page = render(view)
       assert page =~ "Stopped here"

@@ -400,7 +400,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   @doc """
   The lane: each step with its state in the newest run, `:done`, `:warned` (it ended on an outcome
-  that did not go well, said in `ended`: "Ended: no tools"), `:kept` (from the run it was
+  that did not go well, said in `ended`: "Ended: no tools"; `:stopped` and "Rejected" after a
+  person's no), `:kept` (from the run it was
   started again from), `:run`, `:wait`, `:fail`, `:stopped`, `:skipped`, or, when
   that run did not reach it, `:todo`. Every step of a draft is `:untried` and every step of a
   paused workflow `:paused`, whatever its newest run did.
@@ -465,18 +466,23 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp reach(rows, step, run) do
     newest = List.last(rows)
     round = rows |> Enum.map(& &1.visit) |> Enum.max()
-    ended = RunPage.fell_short(newest)
     at = RunPage.at(newest, step, run)
+    {state, ended} = newest |> RunPage.answer() |> drawn(StepWords.state(at))
 
     %{
       at: at,
-      state: if(ended, do: :warned, else: StepWords.state(at)),
+      state: state,
       ended: ended,
       round: if(round > 1, do: round),
       try: if(newest.attempt > 1, do: newest.attempt),
       branches: if(newest.branches_total > 0, do: RunPage.gate_counts(newest))
     }
   end
+
+  # The state and the words of a step by how it ended: short of well, on a person's no, or neither.
+  defp drawn(%{tone: :warn, label: label}, _state), do: {:warned, label}
+  defp drawn(%{tone: :bad, label: label}, _state), do: {:stopped, label}
+  defp drawn(_went_well, state), do: {state, nil}
 
   defp rest(:draft), do: :untried
   defp rest(:paused), do: :paused
@@ -821,18 +827,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     %{
       kind: healthy_kind(run),
       title: healthy_title(run),
-      text:
-        Enum.join(
-          stopped_why(run) ++
-            [
-              gettext(
-                ".input {$count :number}\n.match $count\none {{{$count} run today · {$share} of the last 20 finished well}}\n* {{{$count} runs today · {$share} of the last 20 finished well}}",
-                share: WorkflowParts.well(workflow),
-                count: workflow.runs_today || 0
-              )
-            ],
-          " "
-        )
+      text: Enum.join(stopped_why(run) ++ [counted(workflow)], " ")
     }
   end
 
@@ -979,6 +974,22 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     if String.ends_with?(text, [".", "?", "!"]), do: text, else: text <> "."
   end
 
+  # Its runs today, and the share of every live run that finished which finished well.
+  defp counted(%{well_share: nil} = workflow),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} run today · none finished yet}}\n* {{{$count} runs today · none finished yet}}",
+        count: workflow.runs_today || 0
+      )
+
+  defp counted(workflow),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} run today · {$share} of its finished runs went well}}\n* {{{$count} runs today · {$share} of its finished runs went well}}",
+        share: WorkflowParts.well(workflow),
+        count: workflow.runs_today || 0
+      )
+
   # A run a person stopped, by saying no to its card or by pressing Stop, is neither well nor failed.
   defp healthy_kind(%{shown_state: state}) when state in [:warned, :stopped], do: state
   defp healthy_kind(_run), do: :healthy
@@ -988,7 +999,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp healthy_title(%{shown_state: :stopped} = run),
     do:
-      gettext("Run {$number} was stopped {$when}.",
+      gettext("Healthy. Run {$number} was stopped {$when}.",
         number: Words.number(run),
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )
@@ -997,7 +1008,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp healthy_title(%{shown_state: :warned} = run),
     do:
-      gettext("Run {$number} finished with a warning {$when}.",
+      gettext("Healthy. Run {$number} finished with a warning {$when}.",
         number: Words.number(run),
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )

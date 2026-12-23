@@ -342,7 +342,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-edit]")
     refute has_element?(view, "[data-testid=workflow-publish]")
     assert banner(view, "healthy")
-    assert unmarked(render(view)) =~ "of the last 20 finished well"
+    assert unmarked(render(view)) =~ "of its finished runs went well"
   end
 
   test "on a phone the builder is not offered, and a note says why", ctx do

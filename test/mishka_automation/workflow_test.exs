@@ -335,6 +335,7 @@ defmodule MishkaAutomation.WorkflowTest do
 
     assert {:ok, back} = act(ctx, archived, :unarchive, %{}, ctx.admin)
     assert back.paused_by_id == ctx.admin.id and back.paused_at
+    assert back.paused_reason == "It was brought back from the archive."
 
     {:ok, active} = act(ctx, back, :resume)
     {:ok, paused} = act(ctx, active, :pause, %{reason: "Too noisy"})

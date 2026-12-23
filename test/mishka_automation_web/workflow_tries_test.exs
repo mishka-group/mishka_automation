@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.WorkflowTriesTest do
 
         assert banner =~ ~s(data-kind="healthy")
         assert banner =~ "Healthy. Published, it waits for its first run."
-        assert banner =~ "0 runs today · n/a of the last 20 finished well"
+        assert banner =~ "0 runs today · none finished yet"
         assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
         assert has_element?(view, "[data-testid=activity-today]", words("0 in all"))
         assert has_element?(view, "[data-testid=activity-well]", "n/a")
@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.WorkflowTriesTest do
     for conn <- ctx.conns do
       {_view, banner} = banner(conn, ctx.workflow)
       assert banner =~ "Healthy. Run #1 finished"
-      assert banner =~ "1 run today · 100% of the last 20 finished well"
+      assert banner =~ "1 run today · 100% of its finished runs went well"
     end
 
     failed = run!(ctx, :failed, %{})

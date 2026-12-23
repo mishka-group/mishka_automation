@@ -170,6 +170,39 @@ defmodule MishkaAutomationWeb.ProviderTestItTest do
       assert unmarked(render(view)) =~ "Did not pass on"
     end
 
+    test "a provider that passed once says its last test, not the one it passed", ctx do
+      %{provider: provider, models: %{"stand-in-small" => model}, stand_in: stand_in} =
+        provider!(ctx.site, ctx.admin)
+
+      view = open(ctx.site_conn, provider)
+      press(view)
+      AIStandIn.add!(stand_in, AI.conformance_turns(provider, "stand-in-small"))
+      run_jobs()
+      settled(view)
+
+      press(view)
+
+      turns =
+        provider
+        |> AI.conformance_turns("stand-in-small")
+        |> Enum.map(fn
+          {:object, _place} -> {:object, %{"city" => "Paris", "country" => ""}}
+          turn -> turn
+        end)
+
+      AIStandIn.add!(stand_in, turns)
+      run_jobs()
+      settled(view)
+
+      assert %ModelProvider{conformance_at: %DateTime{}} = reread(provider, ctx.site)
+      assert %Model{conformance_at: %DateTime{}} = Ash.reload!(model, authorize?: false)
+
+      again = open(ctx.site_conn, provider)
+      html = unmarked(render(again))
+      assert html =~ "Did not pass on"
+      refute html =~ "Passed on"
+    end
+
     test "a refused key stops the test at its first call, and the band says so", ctx do
       %{provider: provider, stand_in: stand_in} = provider!(ctx.site, ctx.admin)
       view = open(ctx.site_conn, provider)

@@ -1029,10 +1029,13 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         refute inspector_text(view) =~ "two or three models."
         assert has_element?(view, "[data-role=gervaz-relation-list]"), "a pick shut the list"
 
+        listed = in_order(view)
         view |> option(second) |> render_click()
         assert length(settings(view, workflow)["candidates"]) == 3
+        # The pick joins the picked rows, which lead gervaz's list; the others stay as they were.
+        assert in_order(view) -- [second] == listed -- [second], "the last pick moved the others"
+        assert options(view) == Enum.sort(listed), "the last pick took rows out of the open list"
 
-        assert options(view) == Enum.sort(["job:writing", first, second])
         focus(view)
         assert options(view) == Enum.sort(["job:writing", first, second])
 

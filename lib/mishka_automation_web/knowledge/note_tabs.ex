@@ -572,8 +572,9 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     end
   end
 
-  # A lesson's source is the run whose draft was judged.
-  defp source_path(%{added_through: :person, added_in_run_id: run_id}) when is_binary(run_id),
+  # A lesson's source is the run whose draft was judged. A run is read with the note as its reader
+  # (`MishkaAutomation.Knowledge.NotePage.note/2`), so one they may not open is no link.
+  defp source_path(%{added_through: :person, added_in_run: %{id: run_id}}),
     do: Routes.run_path(run_id)
 
   defp source_path(_note), do: nil
@@ -582,8 +583,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp added_by_path(%{added_through: :person, added_by_id: id}) when is_binary(id),
     do: Routes.person_path(id)
 
-  defp added_by_path(%{added_in_run_id: run_id}) when is_binary(run_id),
-    do: Routes.run_path(run_id)
+  defp added_by_path(%{added_in_run: %{id: run_id}}), do: Routes.run_path(run_id)
+  defp added_by_path(%{added_in_run_id: run_id}) when is_binary(run_id), do: nil
 
   defp added_by_path(%{added_by_id: id}) when is_binary(id), do: Routes.person_path(id)
   defp added_by_path(_note), do: nil
@@ -777,15 +778,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         <span>{gettext("It was")}</span>
       </div>
       <.skeleton :if={loading?(@block)} />
-      <.link
+      <.run_line
         :for={read <- @reads}
-        navigate={Routes.run_path(read.run_id, step: read.step_id)}
+        read={read}
         class={[
           tr(),
           "grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_130px_130px] text-inherit no-underline"
         ]}
-        data-testid="knowledge-note-read"
-        data-outcome={read.outcome}
       >
         <span class="min-w-0">
           <span class="block truncate font-bold text-[#17161a]">{workflow_name(read)}</span>
@@ -800,7 +799,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
             {(read.outcome == :read && gettext("Read")) || gettext("Not allowed")}
           </span>
         </span>
-      </.link>
+      </.run_line>
       <.empty
         :if={ok(@block) && @reads == []}
         title={runs_empty_title(@note)}
@@ -817,6 +816,32 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         )}
       </div>
     </section>
+    """
+  end
+
+  attr(:read, :map, required: true)
+  attr(:class, :any, required: true)
+  slot(:inner_block, required: true)
+
+  # A line of "Read by": it opens its run for who may open that run, else it only says so.
+  defp run_line(%{read: %{run: %{id: _id}}} = assigns) do
+    ~H"""
+    <.link
+      navigate={Routes.run_path(@read.run_id, step: @read.step_id)}
+      class={@class}
+      data-testid="knowledge-note-read"
+      data-outcome={@read.outcome}
+    >
+      {render_slot(@inner_block)}
+    </.link>
+    """
+  end
+
+  defp run_line(assigns) do
+    ~H"""
+    <div class={@class} data-testid="knowledge-note-read" data-outcome={@read.outcome}>
+      {render_slot(@inner_block)}
+    </div>
     """
   end
 

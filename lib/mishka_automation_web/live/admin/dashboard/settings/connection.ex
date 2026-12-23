@@ -830,7 +830,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <.came_from came_from={@came_from} connection={@connection} />
 
       <.testing :if={@testing?} />
-      <.tested :if={@tested && !@testing?} test={@tested} />
+      <.tested :if={@tested && !@testing? && @connection.health != :paused} test={@tested} />
       <.replaced :if={@replaced && !@testing?} test={@replaced} />
       <.band
         :if={!@testing?}

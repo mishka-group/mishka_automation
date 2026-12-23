@@ -496,11 +496,11 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
     assert note.added_through == :agent
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
-    # Who may read Knowledge alone is not told the name of a workflow.
-    for {conn, who} <- [
-          {ctx.master_conn, "an agent in a run of Answers, as"},
-          {log_in(build_conn_for_host(), admin), "an agent in a run of Answers, as"},
-          {ctx.site_admin_conn, "an agent in a workflow's run, as"}
+    # Who may read Knowledge alone is not told the name of a workflow, nor led to a run.
+    for {conn, who, opens?} <- [
+          {ctx.master_conn, "an agent in a run of Answers, as", true},
+          {log_in(build_conn_for_host(), admin), "an agent in a run of Answers, as", true},
+          {ctx.site_admin_conn, "an agent in a workflow's run, as", false}
         ] do
       {:ok, view, _html} = open_knowledge(conn, :note, note)
 
@@ -512,11 +512,14 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
 
       refute render(view) =~ "over the MCP hub"
 
-      assert has_element?(
-               view,
-               "[data-testid=knowledge-note-facts] a[href$='/runs/#{run.id}']",
-               words(who)
-             )
+      assert has_element?(view, "[data-testid=knowledge-note-facts]", words(who))
+
+      assert opens? ==
+               has_element?(
+                 view,
+                 "[data-testid=knowledge-note-facts] a[href$='/runs/#{run.id}']",
+                 words(who)
+               )
     end
   end
 

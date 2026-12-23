@@ -26,7 +26,8 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **What it uses:** (#27)
   - [ ] **The coding agent of a step** is a sample name until coding agent steps exist. `workflow/sample.ex` `models` (#71)
 - [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#27)
-- [ ] **Five small words that do not fit:** the pill "Healthy" beside a "stopped" banner, "of the last 20", "No reason was given." after a restore, a provider's page that reads an older test, and a note's link to a run its reader may not open. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
+- [ ] **Leaving a changed Settings tab by a link does not ask:** another tab asks first (the core's `Windows.inline_dirty?`), a link off the page drops what was typed. The page editor's guard is a hook of the builder (`PbLeaveGuard`); a form page of the CMS has none, in any extension, so it belongs to the core. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
+- [ ] **A picker's search box empties at a pick while its list stays filtered** (mishka_gervaz 0.0.16): fixed in gervaz after 0.0.16, for a form's picker and a table's filter; here with its next release. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
 
 ### Checks and evals tab
 
@@ -62,7 +63,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 ## Templates
 
 - [ ] **Describe what you want:** the AI assistant drafts a workflow from what a person writes; until it exists the button opens Start empty and carries the "Sample" chip. `hooks/templates_page.ex` (#19; the page #34)
-- [ ] **A reload in a template's questions loses what was typed:** the answers live in the panel until the draft is made. `template/setup.ex`, `template/use_window.ex` (#34)
 - [ ] **A refreshed post a person said no to comes up again** at the next time, until somebody changes it: the workflow keeps nothing between its runs. `ai/template/refresh_post.ex` (#221)
 - [ ] **Nine templates of the design are not offered**, each waits for a step or an extension: Issue to pull request (#24), Support triage and Answer from the docs (#22), Refund helper, Late parcel, Stock sync and Abandoned cart (a shop), Describe new images (a picture in a prompt), Find flaky tests (a build's results). `ai/hooks/templates.ex` (#34)
 
@@ -102,7 +102,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **The MCP hub guide's Connect pictures predate the agent tabs:** `images/02-address-card.webp`, `03-connect-key.webp`, `04-connect-codex.webp` and `04-connect-any.webp` still show the agent chips as radios and the ways in as two cards; re-shoot them at :4030 with the tab list, "Show setup for" and the line saying any client may connect. `docs/artifacts/mcp-hub-guide/index.html` (#188)
 - [ ] **The MCP hub guide has no picture of the "Another site" chip:** it shows only when the next waiting card is of another site than the card just answered, and on the dev site "local-store" always has cards waiting. Needs a second site with a waiting card. Gap note in section 20 of `docs/artifacts/mcp-hub-guide/index.html` (#204)
 - [ ] **The Library shelves are not a gervaz table:** gervaz's rows in groups (`load_more_group`, `on_load_group`) read a group's next page from the resource, start from one flat page rather than a first page per group, cannot page the groups themselves, and say nothing of a manual read's rows over realtime (`in_view?/2` and `rows_in_view/2` answer `:error`), so the shelves slice the registry in a LiveComponent. Waits on mishka_gervaz#76 (per-group first pages, paged groups, manual reads in view). `lib/mishka_automation_web/library/shelves.ex` (#192)
-- [ ] **A channel of your own only sends:** its window has no Test it (one real send kept as a call on its connection), no listening part (a `webhook_secret` connection, the signed address of its trigger and "New workflow from this channel"), and its step is always tried once (no "its service honours a key" choice). `settings/channels.ex`, `resources/channel.ex`, `step_type/send_message.ex` (#191, [issue](https://github.com/mishka-group/mishka_automation/issues/191))
 
 ## People
 
