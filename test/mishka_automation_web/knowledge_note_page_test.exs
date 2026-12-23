@@ -134,6 +134,21 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
 
     {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, summed)
     assert texts(view, "[data-testid=knowledge-note-kept]") == ["Fourteen days."]
+    assert texts(view, "[data-testid=knowledge-note-rest]") == ["A refund takes fourteen days."]
+  end
+
+  test "What was kept shows under the summary what the text says beside it, once", ctx do
+    summary = "The price list is published on Monday."
+
+    for {text, rest} <- [
+          {summary <> "\n\n- Oscar: tell the shops", ["- Oscar: tell the shops"]},
+          {summary, []}
+        ] do
+      note = note!(ctx, title: "Price list", text: text, summary: summary)
+      {:ok, view, _html} = open_knowledge(ctx.site_admin_conn, :note, note)
+      assert texts(view, "[data-testid=knowledge-note-kept]") == [summary]
+      assert texts(view, "[data-testid=knowledge-note-rest]") == rest
+    end
   end
 
   defp piece_states(view),

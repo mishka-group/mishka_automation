@@ -312,14 +312,32 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   # The summary, else the note's own text (a held note's too), else a word to write one.
   defp kept_text(%{summary: summary}) when is_binary(summary) and summary != "", do: summary
 
-  defp kept_text(%{current_version: %{text: text}}) when is_binary(text) and text != "" do
+  defp kept_text(%{current_version: %{text: text}}) when is_binary(text) and text != "",
+    do: first_part(text)
+
+  defp kept_text(_note), do: gettext("No summary was kept yet. Edit the note to write one.")
+
+  # What the note says beside its summary: its text, less the summary when it opens with it. Nil
+  # when there is no more, and when the text already stands in the summary's place.
+  defp rest_text(%{summary: summary, current_version: %{text: text}})
+       when is_binary(summary) and summary != "" and is_binary(text) do
+    case text
+         |> String.trim()
+         |> String.replace_prefix(String.trim(summary), "")
+         |> String.trim() do
+      "" -> nil
+      rest -> first_part(rest)
+    end
+  end
+
+  defp rest_text(_note), do: nil
+
+  defp first_part(text) do
     case String.length(text) > @shown_text do
       true -> String.slice(text, 0, @shown_text) <> "…"
       false -> text
     end
   end
-
-  defp kept_text(_note), do: gettext("No summary was kept yet. Edit the note to write one.")
 
   @doc "The Text tab: what was kept, about it, and its pieces."
   def text(assigns) do
@@ -328,6 +346,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     assigns =
       assign(assigns,
         note: note,
+        rest: rest_text(note),
         written: (ok(assigns.context.numbers) || %{})[:written],
         pieces: assigns.context.blocks[:pieces],
         space: Spaces.live(note.site_id)
@@ -343,9 +362,14 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         <div
           class="whitespace-pre-line px-5 pb-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
           data-testid="knowledge-note-kept"
-        >
-          {kept_text(@note)}
-        </div>
+          phx-no-format
+        >{kept_text(@note)}</div>
+        <div
+          :if={@rest}
+          class="whitespace-pre-line border-t border-[#f0efea] px-5 py-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
+          data-testid="knowledge-note-rest"
+          phx-no-format
+        >{@rest}</div>
       </section>
       <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
         <.card_head title={gettext("About it")} />
