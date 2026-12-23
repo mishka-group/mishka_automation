@@ -1,4 +1,4 @@
-# 57. An archived workflow ends its runs
+# 58. An archived workflow ends its runs
 
 2026-12-23. #348, beside ADR 0045 (a held call waits) and ADR 0055 (what a workflow needs).
 

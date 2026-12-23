@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Workflow.Archived do
   @moduledoc """
-  An archived workflow runs nothing: the runs it still has end, and their cards with them (ADR 0057).
+  An archived workflow runs nothing: the runs it still has end, and their cards with them (ADR 0058).
 
     * At once: no card of its runs can be answered
       (`MishkaAutomation.Resources.Validations.MayAnswer`), and nothing starts.

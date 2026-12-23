@@ -66,7 +66,7 @@ _Avoid_: flow, pipeline, automation, scenario
 
 **Archived workflow**:
 One put away for good: it starts nothing, and its runs that have not ended are stopped a minute later
-with the archive's reason, their cards with them (`MishkaAutomation.Workflow.Archived`, ADR 0057).
+with the archive's reason, their cards with them (`MishkaAutomation.Workflow.Archived`, ADR 0058).
 _Avoid_: paused, off, deleted
 
 **Delete wait**:

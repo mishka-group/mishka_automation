@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Workflow.ArchivedTest do
   @moduledoc """
-  An archived workflow runs nothing (ADR 0057): a card of its runs can't be answered from then on, a
+  An archived workflow runs nothing (ADR 0058): a card of its runs can't be answered from then on, a
   minute later its runs end with the archive's reason, and an Undo before that loses nothing. The
   question says how many end, and a master and a site's admin read the same.
   """
