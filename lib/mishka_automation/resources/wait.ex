@@ -339,6 +339,7 @@ defmodule MishkaAutomation.Wait do
       accept [:remind_at]
       validate attribute_equals(:purpose, :share)
       validate attribute_equals(:state, :answered)
+      change filter(expr(state == :answered))
 
       change fn changeset, _context ->
         Ash.Changeset.force_change_attributes(
@@ -395,9 +396,10 @@ defmodule MishkaAutomation.Wait do
     end
 
     update :expire do
-      description "Its time came: a timer ends, a decision times out; its run goes on. A run or branch that ended meanwhile is not woken (`Changes.Expire`)."
+      description "Its time came: a timer ends, a decision times out; its run goes on. A run or branch that ended meanwhile is not woken (`Changes.Expire`), and a card answered meanwhile keeps its answer."
       require_atomic? false
       validate attribute_equals(:state, :open)
+      change filter(expr(state in [:open, :cancelled]))
       change set_attribute(:state, :expired)
       change MishkaAutomation.Resources.Changes.Expire
       emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true

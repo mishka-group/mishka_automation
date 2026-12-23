@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
   Each `undone` line names the entry it takes back (`evidence["undoes"]`), so the gate measures
   its evidence as if the answer had never been given (`MishkaAutomation.Workflow`'s `evidence`).
 
-  Refused when someone else answered it, when more than
+  Refused when someone else answered it, when it was taken back already (of two Undos the database
+  takes the first), when more than
   `MishkaAutomation.Workflow.Trust.undo_seconds/0` went by, when the workflow's level changed
   since the raise, or when a new request of the workflow is open.
   """
@@ -24,9 +25,12 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Ash.Expr
+
   require Ash.Query
 
   alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidArgument
   alias MishkaAutomation.Engine.Signals
   alias MishkaAutomation.{LevelChange, Scope, Workflow}
   alias MishkaAutomation.Resources.Changes.Helpers
@@ -59,9 +63,11 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
 
         changeset
         |> Changeset.force_change_attributes(@reopened)
+        |> Changeset.filter(expr(state == :answered))
         |> Changeset.after_action(fn changeset, wait ->
           undo(changeset, answered, wait, actor)
         end)
+        |> Helpers.told_late(&late/0)
 
       message ->
         Changeset.add_error(changeset, field: :answer, message: message)
@@ -85,6 +91,13 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
   end
 
   defp refusal(_wait, _actor, _now), do: gettext("It is too late to take this back.")
+
+  defp late,
+    do:
+      InvalidArgument.exception(
+        field: :answer,
+        message: gettext("The answer was taken back already.")
+      )
 
   defp only_answerer, do: gettext("Only the person who answered it can take the answer back.")
 

@@ -59,7 +59,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **A model call cut by a stop leaves no usage row:** the provider may charge for what it read and wrote so far, and nothing here counts it. Issue: [#320](https://github.com/mishka-group/mishka_automation/issues/320). `spend/in_flight.ex` `release_run/2`
 
-- [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
 
 ## Templates
 
@@ -114,7 +113,7 @@ The people, their roles, what they made, the runs they started, the cards they a
 - [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1` (#32)
 - [ ] **Every site's answering roles are read through a test helper of the core:** a read of every site's cards (a master on All sites) asks which roles answer on each site from the core's settings cache, and the core has no call that lists one key's per-site values, so `Roles.answer_sets/0` filters `MishkaCmsCore.Runtime.States.SettingsState.snapshot/0`. Real once the core lists a key's per-site values from memory (issue to file in mishka_cms_core). `settings/roles.ex` `answer_sets/0` (#32, #220)
 - [ ] **Permission covering lives here, not in the core:** who may answer a card matches a held permission against an asked one in the database with `Decisions.Audience.covers/2`, a regex fragment written to agree with the core's `AccessPermissions.covers?/2` (a property test holds them together). Real once the core ships the covering as its own expression, so every extension asks one copy (issue to file in mishka_cms_core). `decisions/audience.ex` `covers/2` (#32, #219)
-- [ ] **Bots in Made**: the Made column lists a person's workflows and notes, the Made by them tab workflows only; the design's bot chip waits for bots. `people/parts.ex` `made_chips/1` (#32)
+- [ ] **Bots in Made**: the Made column lists a person's workflows and notes, the Made by them tab workflows only; the design's bot chip waits for bots. `templates/people_rows.ex` `made_chips/1` (#32)
 
 ## Overview
 

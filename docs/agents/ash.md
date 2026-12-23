@@ -194,8 +194,10 @@ the real tables' tests: `KnowledgePiece`'s (#231, `index_test.exs`) and `Knowled
   `transition_state/1` (or `AshStateMachine.transition_state/2` in `Publish` and `Unarchive`).
   A refused move is `AshStateMachine.Errors.NoMatchingTransition`, whose message is for a
   developer: pages say it through `MishkaAutomation.Workflow.States.message/1`. `Run` and `Wait`
-  still move their states in the engine with `attribute_equals` and atomic updates; moving them
-  onto AshStateMachine is engine work, planned first (issue in TODO.md).
+  stay without it (#166, decided 2026-12-23): `transition_state/1` checks the record as it was read
+  unless the action is atomic, and these actions have hooks, so they are not. What makes their
+  moves safe is `change filter(expr(state ...))`, which the database checks in the same `UPDATE`.
+  A new move of either gets that filter, and a test that moves one read record twice.
 - **AshEvents** against our PubSub plus mishka_installer events.
 - **AshArchival** (2.0.5, 2026-12-12): **not used for workflows.** It turns every destroy into an
   archive (`archived_at`) and filters archived rows out of reads. Here a destroy is the real

@@ -813,6 +813,52 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert closed(ctx) == []
     end
 
+    test "an answer taken back in two pages is taken back once, and the second page is told",
+         ctx do
+      earned(ctx)
+      card = ctx |> ask!() |> record_all!(ctx.publisher)
+
+      {:ok, done} =
+        Scope.update(
+          card,
+          :answer,
+          %{answer: %{"answer" => "rejected", "note" => "Not yet"}},
+          ctx.admin
+        )
+
+      {:ok, _open} = Scope.update(done, :undo_level_answer, %{}, ctx.admin)
+
+      assert {:error, error} = Scope.update(done, :undo_level_answer, %{}, ctx.admin)
+      assert Exception.message(error) =~ "taken back already"
+      assert request(ctx).state == :open
+      assert Enum.count(ledger(ctx), &(&1.kind == :undone)) == 1
+    end
+
+    test "a request answered as its workflow is paused keeps its answer", ctx do
+      earned(ctx)
+      card = ctx |> ask!() |> record_all!(ctx.publisher)
+
+      {:ok, _done} =
+        Scope.update(
+          card,
+          :answer,
+          %{answer: %{"answer" => "rejected", "note" => "Not yet"}},
+          ctx.admin
+        )
+
+      assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} =
+               card
+               |> Ash.Changeset.for_update(
+                 :close_level_request,
+                 %{workflow_level: 2, workflow_state: :paused},
+                 tenant: ctx.site.id,
+                 authorize?: false
+               )
+               |> Ash.update()
+
+      assert request(ctx).state == :answered
+    end
+
     test "ends when nobody answers it in the site's days, and the history says so", ctx do
       ref = watch_telemetry([MishkaAutomation.Resources.Changes.LevelRequestEnded.ended_event()])
       earned(ctx)

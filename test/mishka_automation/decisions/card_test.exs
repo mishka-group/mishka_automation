@@ -568,6 +568,30 @@ defmodule MishkaAutomation.Decisions.CardTest do
       {expired, MishkaAutomation.get_run!(wait.run_id, opts(ctx))}
     end
 
+    test "a card answered as its time came keeps its answer, and the run goes on with it", ctx do
+      wait = card!(ctx, [ask("ask")], [])
+
+      answered =
+        MishkaAutomation.answer_wait!(wait, %{"answer" => "approved"}, opts(ctx, ctx.admin))
+
+      assert answered.state == :answered
+
+      assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} =
+               wait
+               |> Ash.Changeset.for_update(:expire, %{},
+                 tenant: ctx.site.id,
+                 context: %{private: %{ash_oban?: true}},
+                 authorize?: false
+               )
+               |> Ash.update()
+
+      drain()
+      kept = Enum.find(MishkaAutomation.list_waits!(opts(ctx, ctx.admin)), &(&1.id == wait.id))
+      assert kept.state == :answered
+      assert kept.answer["answer"] == "approved"
+      assert MishkaAutomation.get_run!(wait.run_id, opts(ctx)).state == :succeeded
+    end
+
     test "with no pipe for it, the run stops", ctx do
       wait = card!(ctx, [ask("ask")], [])
 
