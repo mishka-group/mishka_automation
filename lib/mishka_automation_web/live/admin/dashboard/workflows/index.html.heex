@@ -91,6 +91,8 @@ SPDX-License-Identifier: Apache-2.0
     </:actions>
   </Components.banner>
 
+  <BulkBand.band works={@bulk_works} />
+
   <MishkaAutomationWeb.Live.newer_line
     table={table_id()}
     count={@newer[table_id()]}
@@ -279,6 +281,8 @@ SPDX-License-Identifier: Apache-2.0
       </button>
     </:footer>
   </UIAdapter.window>
+
+  <BulkBand.left_window work={@bulk_left} current_user={@current_user} />
 
   <span id={unpick_id()} hidden></span>
   <Ask.window question={@question} />

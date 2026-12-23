@@ -82,12 +82,15 @@ defmodule MishkaAutomation.CrossSiteTest do
   @all ["admin:dashboard:automation:*", "admin:dashboard:agent:receipts"]
   @engine %{private: %{ash_oban?: true}}
 
-  # A file a person asked for, and a capture, is read by that person only, a master included.
+  # A file or a bulk action a person asked for, and a capture, is read by that person only, a master
+  # included.
   @personal [
     MishkaAutomation.RunExport,
     MishkaAutomation.LedgerExport,
     MishkaAutomation.LogExport,
-    MishkaAutomation.KnowledgeCapture
+    MishkaAutomation.KnowledgeCapture,
+    MishkaAutomation.BulkWork,
+    MishkaAutomation.BulkRow
   ]
 
   # Rows only the engine or the hub's door reads, on its own path: a person, a master too, reads none.
@@ -509,6 +512,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     MishkaAutomation.make_ledger_export!(%{}, opts)
     MishkaAutomation.make_log_export!(%{}, opts)
 
+    # It is at a level under this one, so whichever job does it changes nothing.
+    {:ok, _work} =
+      MishkaAutomation.Bulk.start(:lower_level, [workflow.id], %{"level" => 4}, admin)
+
     {:ok, _saved} =
       MishkaAutomation.save_template(%{workflow_id: workflow.id, name: "Home", who: :site}, opts)
 
@@ -658,7 +665,8 @@ defmodule MishkaAutomation.CrossSiteTest do
       memory_id: world.site_memory.id,
       note_id: world.note.id,
       item_id: hd(rows[MishkaAutomation.KnowledgeItem]).id,
-      suite_id: world.eval_suite.id
+      suite_id: world.eval_suite.id,
+      work_id: hd(rows[MishkaAutomation.BulkWork]).id
     }
 
     Map.merge(world, %{rows: rows, ids: ids})
@@ -957,6 +965,15 @@ defmodule MishkaAutomation.CrossSiteTest do
   # so a refusal is known to be about the site and not about the input.
   defp references do
     [
+      # A master's bulk action over the workflows of several sites is All sites' own.
+      {MishkaAutomation.BulkWork, [:begin], "changes many workflows of another site",
+       fn actor, _home, there ->
+         MishkaAutomation.Bulk.start(:pause, [there.workflow.id], %{}, actor)
+       end, only: :site},
+      {MishkaAutomation.BulkWork, [:undo], "takes back a bulk action of another site",
+       fn actor, _home, there ->
+         there.rows[MishkaAutomation.BulkWork] |> hd() |> MishkaAutomation.Bulk.undo(actor)
+       end, control: false},
       {MishkaAutomation.Skill, [:create, :master_create],
        "keeps a skill for a project of another site",
        fn actor, home, there ->
@@ -1686,6 +1703,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Version, :create},
     {RunEvent, :write},
     {MishkaAutomation.Effect, :write},
+    # The rows of a bulk action are kept by its own start.
+    {MishkaAutomation.BulkRow, :add},
     {Connection, :sign},
     {ConnectionCall, :record},
     {ConnectionChange, :record},

@@ -379,6 +379,12 @@ minute before, weighed by how much of it is still in the last 60 seconds, so the
 instead of falling to zero each minute. p50 and p99 come from run time buckets counted with them.
 _Avoid_: this minute, per-minute window
 
+**Bulk work**:
+One action of a person over more workflows than a page changes at once (50), done in the background
+as that person: its rows end done or left as they were, each with its reason
+(`MishkaAutomation.BulkWork`). Not the bulk processing of a run's items (#143).
+_Avoid_: batch, mass action, bulk job
+
 **Server cap (memory runs)**:
 The most memory runs one server holds in flight, every site together: a master's setting in
 Settings, Memory runs, never above the app's ceiling (`MishkaAutomation.Memory.NodeCap`).

@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Settings.Defaults do
         scripts: [max_ms: 1000, max_mb: 16],
         memory: [at_once: 500, per_second: 2_000, max_run_ms: 10_000, max_delay_ms: 5_000,
                  max_loops: 10, max_input_kb: 256],
-        workflows: [delete_after_days: 90]
+        workflows: [delete_after_days: 90, bulk_at_once: 50]
 
       defmodule MyExtension.AutomationLimits do
         use MishkaInstaller.Event.Hook, event: "automation:limits", initial: %{priority: 50}
@@ -80,7 +80,8 @@ defmodule MishkaAutomation.Settings.Defaults do
   site's admin may delete it (`MishkaAutomation.Resources.Validations.MayDelete`, #56): 90 unless
   a site sets `automation.workflows.delete_after_days` on the Settings page (0: at once, once it is
   archived). One that never ran is deleted at once, and a master deletes an archived one at once,
-  with its runs (`delete_after_days/1`).
+  with its runs (`delete_after_days/1`). `workflows.bulk_at_once` is the most workflows a page
+  changes at once itself; more are done in the background (`bulk_at_once/0`).
 
   `runs.signal_depth` is how long a chain of workflows that start each other with "Send a
   signal" may grow (`MishkaAutomation.StepType.Signal`): a signal deeper than it is refused, so
@@ -152,7 +153,7 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_loops: 10,
     max_input_kb: 256
   }
-  @workflows %{delete_after_days: 90}
+  @workflows %{delete_after_days: 90, bulk_at_once: 50}
 
   @keys %{
     max_seconds: "automation.runs.max_seconds",
@@ -360,6 +361,14 @@ defmodule MishkaAutomation.Settings.Defaults do
     |> Map.get(:delete_after_days, @workflows.delete_after_days)
     |> max(0)
   end
+
+  @doc """
+  The most workflows a page changes at once itself; more of them are done in the background
+  (`MishkaAutomation.Bulk`): `workflows.bulk_at_once`, 0 or more.
+  """
+  @spec bulk_at_once() :: non_neg_integer()
+  def bulk_at_once,
+    do: get() |> Map.get(:workflows, @workflows) |> Map.get(:bulk_at_once, 50) |> max(0)
 
   @doc """
   How many steps of `site_id`'s runs and branches run at once: the site's `runs.steps_at_once`, at

@@ -869,6 +869,117 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  describe "a bulk action over more workflows than a page changes at once" do
+    setup do
+      before = Application.get_env(:mishka_automation, :workflows, [])
+      Application.put_env(:mishka_automation, :workflows, bulk_at_once: 2)
+      on_exit(fn -> Application.put_env(:mishka_automation, :workflows, before) end)
+    end
+
+    defp bulk_job, do: Oban.drain_queue(queue: :automation, with_recursion: true)
+
+    defp pause(view, workflows) do
+      Enum.each(workflows, &tick(view, &1))
+      view |> element("[data-testid=workflows-bulk-pause]") |> render_click()
+      asked = unmarked(render(view))
+      render_submit(view, "question_confirm", %{})
+      asked
+    end
+
+    defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()
+
+    test "goes on in the background: its progress, what it left and why, and Undo", ctx do
+      lanes = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
+      draft = workflow(ctx, "Only a draft", false)
+      view = open(ctx.conn)
+
+      assert pause(view, [draft | lanes]) =~
+               "It is done in the background, so you can leave this page."
+
+      assert has_element?(view, "[data-testid=bulk-work]", words("Pausing 4 workflows"))
+      assert has_element?(view, "[data-testid=bulk-work]", words("0 of 4 done."))
+      assert has_element?(view, "[data-testid=bulk-stop]")
+
+      # A page opened anew shows the same work.
+      again = open(ctx.conn)
+      assert has_element?(again, "[data-testid=bulk-work][data-state=working]")
+
+      bulk_job()
+      render(view)
+      assert has_element?(view, "[data-testid=bulk-work]", words("3 workflows are paused."))
+
+      assert has_element?(
+               view,
+               "[data-testid=bulk-work]",
+               words("1 workflow was left as it was.")
+             )
+
+      refute has_element?(view, "[data-testid=bulk-stop]")
+
+      press(view, "bulk-left")
+      render_async(view)
+      row = view |> element("[data-testid=bulk-left-row]") |> render() |> unmarked()
+      assert row =~ "Only a draft"
+      assert row =~ "It is a draft, so it can&#39;t be paused."
+
+      view
+      |> element("[data-testid=bulk-left-table] form")
+      |> render_change(%{"q" => "no such name"})
+
+      render_async(view)
+      assert has_element?(view, "[data-testid=bulk-left-empty]")
+
+      press(view, "bulk-undo")
+      bulk_job()
+      render(view)
+      assert has_element?(view, "[data-testid=bulk-work]", words("3 workflows are on."))
+      refute has_element?(view, "[data-testid=bulk-undo]")
+
+      states = Workflow |> Ash.read!(opts(ctx)) |> Enum.map(& &1.state) |> Enum.sort()
+      assert states == [:active, :active, :active, :draft]
+
+      press(view, "bulk-close")
+      refute has_element?(view, "[data-testid=bulk-work]")
+    end
+
+    test "Stop leaves the rest as it was", ctx do
+      lanes = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
+      view = open(ctx.conn)
+      pause(view, lanes)
+      press(view, "bulk-stop")
+      bulk_job()
+
+      assert has_element?(view, "[data-testid=bulk-work][data-state=stopped]", words("Stopped."))
+      assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.state == :active))
+    end
+
+    test "a master on All sites changes both sites' workflows, and sees each one's site", ctx do
+      shop = create_site!(name: "shop")
+      cache_site(shop)
+      seller = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: shop.id)
+      there = %{admin: seller, site: shop}
+      project = create_project!(%{name: "Shop"}, opts(there))
+      theirs = workflow(Map.put(there, :project, project), "Shop lane")
+      draft = workflow(Map.put(there, :project, project), "Shop draft", false)
+      mine = workflow(ctx, "Lane 1")
+
+      view = open(ctx.conn)
+      pause(view, [theirs, draft, mine])
+      bulk_job()
+      render(view)
+
+      assert has_element?(view, "[data-testid=bulk-work]", words("2 workflows are paused."))
+      press(view, "bulk-left")
+      render_async(view)
+      assert has_element?(view, "[data-testid=bulk-left-row]", "Shop draft")
+      assert has_element?(view, "[data-testid=bulk-left-site]", "shop")
+
+      # A site's admin sees nothing of it.
+      other = open(log_in(build_conn_for_host(), ctx.admin))
+      refute has_element?(other, "[data-testid=bulk-work]")
+    end
+  end
+
   test "a question that asks why has a Cancel button that says so", ctx do
     workflow = workflow(ctx, "Lane 1")
     view = open(ctx.conn)

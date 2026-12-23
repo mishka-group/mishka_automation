@@ -289,6 +289,9 @@ defmodule MishkaAutomation do
       define :get_run_export, action: :read, get_by: :id
     end
 
+    resource MishkaAutomation.BulkWork
+    resource MishkaAutomation.BulkRow
+
     resource MishkaAutomation.LedgerExport do
       define :make_ledger_export, action: :make
       define :get_ledger_export, action: :read, get_by: :id
