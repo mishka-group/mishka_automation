@@ -1030,7 +1030,11 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
           {[
              group("route", "Route", [
                has("auto_event", "Is it a payment event?", "input.type"),
-               log("log_event", "Note the event", "Payment event {{input.id}} ({{input.type}})")
+               log("log_event", "Note the event", "Payment event {{input.id}} ({{input.type}})"),
+               answer("tell_provider", "Tell the provider", %{
+                 "event" => "{{input.id}}",
+                 "queue" => "payments"
+               })
              ])
            ], [],
            [
@@ -1826,6 +1830,14 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "type" => "cms.tool_call",
       "name" => name,
       "settings" => %{"tool" => tool, "args" => args}
+    }
+
+  defp answer(id, name, values),
+    do: %{
+      "id" => id,
+      "name" => name,
+      "type" => "flow.answer",
+      "settings" => %{"values" => values}
     }
 
   defp log(id, name, message),

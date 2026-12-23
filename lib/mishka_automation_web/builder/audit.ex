@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
   | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
+  | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
   | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`): a workflow it starts through the site's webhook counts as the next in its chain, a change through the API or pages starts a new one | warning | Steps | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
@@ -496,6 +497,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         suggestion:
           gettext(
             "Pick the event again in the trigger's Setup, or install the extension it comes from."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "no_answer", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "A caller is told only what an Answer the caller step hands out, never what the run read or did."
+          ),
+        suggestion:
+          gettext(
+            "Add the step Answer the caller where the answer is known, or let the webhook answer at once that the run started."
           ),
         fixes: []
       })

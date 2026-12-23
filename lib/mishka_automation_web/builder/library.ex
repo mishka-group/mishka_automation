@@ -56,6 +56,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
     "for_each" => "list",
     "join" => "route",
     "flow.log" => "doc",
+    "flow.answer" => "reply",
     "cms.notify" => "bell",
     "data.transform" => "wand",
     "cms.send_email" => "mail",

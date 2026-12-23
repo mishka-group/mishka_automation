@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Plugins do
 
   | Kind | Event | Behaviour | Core keys |
   |---|---|---|---|
-  | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover`, `signal`, `script.lua`, `flow.log`, `cms.notify` |
+  | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover`, `signal`, `script.lua`, `flow.log`, `flow.answer`, `cms.notify` |
   | `:group_modes` | `"automation:group_modes"` | `MishkaAutomation.GroupMode` | `in_order`, `together`, `for_each` |
   | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count`, `approvals`, `script` |
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
@@ -132,6 +132,7 @@ defmodule MishkaAutomation.Plugins do
         StepType.Signal,
         StepType.Script,
         StepType.Log,
+        StepType.Answer,
         StepType.Subflow,
         StepType.Notify,
         StepType.Transform,

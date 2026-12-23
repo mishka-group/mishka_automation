@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
     "recover" => "the flow of its own run",
     "signal" => "waits for a signal in its own run",
     "flow.log" => "writes the log of its own run",
+    "flow.answer" => "says what its own run answers; runs.answer only reads it",
     "data.transform" => "works on its run's data",
     "script.lua" => "runs code, each function of it ruled on by its own name",
     "cms.tool_call" => "calls a tool, ruled on by the tool's own name",

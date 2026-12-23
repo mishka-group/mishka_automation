@@ -13,6 +13,7 @@ defmodule MishkaAutomation.API do
   |---|---|
   | know whether Automation may be used on a site | `available?/1` |
   | start a workflow | `start_run/4` |
+  | hear what a run answers | `run_answer/4` |
   | send a named signal its triggers may listen on | `signal/4` |
   | ask a person, and hear the answer | `ask_person/1`, `answer/2`, `withdraw/3` |
   | keep a note in Knowledge, search the notes | `save_note/3`, `search_notes/4` |
@@ -29,7 +30,7 @@ defmodule MishkaAutomation.API do
   ## Who acts
 
   `actor` is the person the extension acts for, of the site or a master. `start_run/4`,
-  `save_note/3`, `search_notes/4` and `usage/3` ask Automation's own permissions of them. `signal/4`,
+  `run_answer/4`, `save_note/3`, `search_notes/4` and `usage/3` ask Automation's own permissions of them. `signal/4`,
   `ask_person/1` and `ask_model/1` ask none, because the people who press an extension's button
   often have none: the extension checks that the person may do it before it calls.
   """
@@ -37,6 +38,7 @@ defmodule MishkaAutomation.API do
   alias MishkaAutomation.API.Card
   alias MishkaAutomation.{Knowledge, KnowledgeNote, Run, Scope, Spend}
   alias MishkaAutomation.Resources.Actions.SignalTriggers
+  alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Spend.Page, as: SpendPage
 
@@ -65,6 +67,34 @@ defmodule MishkaAutomation.API do
   def start_run(site_id, actor, workflow_id, input \\ %{}) do
     on(site_id, fn ->
       Scope.create(Run, :start, %{workflow_id: workflow_id, input: input}, actor, site_id)
+    end)
+  end
+
+  @doc """
+  What the run `run_id` answers, read by `actor`: what its "Answer the caller" step handed out, and
+  never anything else of the run. `opts`: `:wait`, how many milliseconds to wait for it (0, at most
+  30 000 unless the site's server says otherwise).
+
+      {:ok, run} = MishkaAutomation.API.start_run(site_id, actor, workflow_id, %{"order" => 7})
+
+      case MishkaAutomation.API.run_answer(site_id, actor, run.id, wait: 5_000) do
+        {:ok, %{result: :answered, answer: answer}} -> answer["total"]
+        {:ok, %{result: later}} when later in [:running, :waiting] -> :ask_again_later
+        {:ok, %{result: _ended_failed_or_stopped}} -> :no_answer
+      end
+
+  The words are `MishkaAutomation.Run.Answer`'s. `{:error, :not_found}` for a run the site does not
+  have or `actor` may not read. It waits in the calling process, so never inside a database
+  transaction, and in `start_async/3` in a LiveView.
+  """
+  @spec run_answer(String.t(), map(), String.t(), keyword()) ::
+          {:ok, Answer.t()} | not_available() | {:error, :not_found}
+  def run_answer(site_id, actor, run_id, opts \\ []) do
+    on(site_id, fn ->
+      case Answer.for_actor(site_id, actor, run_id, Keyword.get(opts, :wait, 0)) do
+        {:ok, _said} = told -> told
+        :error -> {:error, :not_found}
+      end
     end)
   end
 

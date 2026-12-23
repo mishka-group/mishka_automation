@@ -38,7 +38,9 @@ defmodule MishkaAutomation.Memory.Run do
   (a monotonic millisecond), which a call out keeps to.
 
   `walk/3` answers `{outcome, answer}`: `:ok` with the last step's output, `:failed`,
-  `:timeout` or `:over_budget` with the sentence, and the step it ended at.
+  `:timeout` or `:over_budget` with the sentence, and the step it ended at. The first "Answer the
+  caller" step (`MishkaAutomation.StepType.Answer`) it finishes is told at once through
+  `ctx.answer`, a function of what the caller gets, and the run goes on.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -48,6 +50,7 @@ defmodule MishkaAutomation.Memory.Run do
   alias MishkaAutomation.Engine.Piece
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
+  alias MishkaAutomation.StepType
 
   @step_stop [:mishka_cms, :automation_memory, :step, :stop]
 
@@ -57,7 +60,8 @@ defmodule MishkaAutomation.Memory.Run do
   @doc """
   Walks `plan` from the entry of the start `ctx.start_key` with `input`. `ctx` holds `:key` (the
   run's key), `:site_id`, `:actor`, `:deadline` (a monotonic millisecond), `:max_delay_ms`,
-  `:start_type`, and `:depth`, the depth of the event that started it (0 when not given).
+  `:start_type`, `:depth`, the depth of the event that started it (0 when not given), and
+  `:answer`, what is called with the run's answer (nothing when not given).
   """
   @spec walk(Plan.t(), map(), map()) :: {outcome(), map()}
   def walk(%Plan{} = plan, input, ctx) do
@@ -184,6 +188,7 @@ defmodule MishkaAutomation.Memory.Run do
 
   defp answered({:done, outcome, output}, step, state, visit) do
     state
+    |> told(step, output)
     |> put_step(step, outcome, output, visit)
     |> follow(step.id, outcome)
   end
@@ -199,6 +204,17 @@ defmodule MishkaAutomation.Memory.Run do
         |> follow(step.id, "error")
     end
   end
+
+  # Only the first Answer step is the run's answer.
+  defp told(%{ctx: %{answer: tell} = ctx} = state, %{module: StepType.Answer}, %{
+         "answer" => answer
+       })
+       when is_function(tell, 1) do
+    tell.(answer)
+    %{state | ctx: %{ctx | answer: nil}}
+  end
+
+  defp told(state, _step, _output), do: state
 
   defp put_step(state, step, outcome, output, visit) do
     answer = %{"outcome" => outcome, "output" => output}

@@ -89,6 +89,13 @@ signal shape. A workflow keeps a list of them (`triggers`); the first is its mai
 other one names the group it starts in.
 _Avoid_: hook, starter, event (when meaning the trigger)
 
+**Answer the caller**:
+What a run tells whoever started it, a webhook's caller, an extension or an agent: the values its
+first finished step "Answer the caller" (`flow.answer`) hands out, and one word for how the run
+stands (`MishkaAutomation.Run.Answer`, ADR 0048). Asked for later at a signed address, or by the
+run's id.
+_Avoid_: result, output (a step's), response, reply
+
 **Origin**:
 Where a write came from: the workflow and run that made it and its depth in a chain
 (`MishkaAutomation.Engine.Origin`), carried in the write's Ash context and handed on in an event's

@@ -287,7 +287,7 @@ SPDX-License-Identifier: Apache-2.0
   <thead><tr><th>Tile</th><th>Tooltip</th><th>Real-world example</th><th>Settings</th></tr></thead>
   <tbody>
     <tr><td>Schedule</td><td>On a schedule</td><td>Every night at 02:00, check the site's health.</td><td>Cron (required), Timezone (default Etc/UTC), Missed: once, skip or each. Its run's input has <code>scheduled_for</code> and <code>since</code> (when it last started a run, else a day before), for a read of what is new.</td></tr>
-    <tr><td>Webhook</td><td>A signed webhook</td><td>A payment service calls the address when an order is paid.</td><td>How we know the call is real: "A signature in a header (recommended)" (the default), "A secret in the address", and "Nothing: anyone with the address can start it" only while the site lets a webhook go unchecked (Settings, Triggers). The same words as the Triggers page.</td></tr>
+    <tr><td>Webhook</td><td>A signed webhook</td><td>A payment service calls the address when an order is paid.</td><td>How we know the call is real: "A signature in a header (recommended)" (the default), "A secret in the address", and "Nothing: anyone with the address can start it" only while the site lets a webhook go unchecked (Settings, Triggers). The same words as the Triggers page. What the caller is answered: "At once: the run started" (the default), or "With what the step Answer the caller hands out".</td></tr>
     <tr><td>CMS event</td><td>A CMS event</td><td>When a blog post is published, tell the editors.</td><td>Event (required, picked from a searchable list, 20 to a page and grouped by extension then resource, of every event the core and the extensions this site has fire, written <code>app:resource:action</code>, for example <code>blog:blog_post:after_publish</code>; each resource offers first "created (any way)", "changed (any way)", "created or changed (any way)" and "removed (any way)", which start on a write through any action of that kind (a Media upload runs <code>master_form_upload</code> or <code>form_upload</code>, never <code>create</code>), then each action alone, "Media: after master_form_upload (one action)"; a note under it, in the Triggers tab, the New workflow form and the Inspector, lists the fields the event hands the run), Only when.</td></tr>
     <tr><td>Chat message</td><td>"By hand" (see <a href="#gaps">Known gaps</a>)</td><td>A message in a channel starts a run.</td><td>Channel (required), Starts with.</td></tr>
     <tr><td>Signal</td><td>A signal</td><td>Another workflow, or an extension, sends <code>issue.labeled</code>.</td><td>Name (required).</td></tr>
@@ -391,6 +391,13 @@ SPDX-License-Identifier: Apache-2.0
   <p>"Writes a line at a level in the run's journal, then goes on." Example: write "Order {{input.id}} has no address".</p>
   <p>Settings: <strong>Level</strong> (debug, info, warn or error; info by default) and <strong>Text it writes</strong> (required, with <code>{{path}}</code> placeholders). Outcome: <code>ok</code>. Output: the line it wrote and the run's <code>input</code>. It changes nothing outside the run, so a sandbox run writes its line too.</p>
   <figure><img src="images/step-write-log.webp" loading="lazy" alt="The Inspector for a Write to the log step: Level set to info and Text it writes."><figcaption>Write to the log.</figcaption></figure>
+</div>
+
+<div class="step-card" id="step-answer">
+  <h4>Answer the caller</h4>
+  <p>"Hands what you pick back to whoever started the run, then goes on." Example: a payment service calls the webhook and reads "accepted" in the same request.</p>
+  <p>Settings: <strong>What the caller gets</strong> (names and values, with <code>{{path}}</code> placeholders). Outcome: <code>ok</code>. The first such step a run finishes is its answer. Nothing else leaves the run: a caller hears that it failed, not why, and a secret reads <code>[hidden]</code>.</p>
+  <p>A webhook's caller waits up to 10 seconds, or as long as its header <code>prefer: wait=20</code> asks (30 at most). When the answer takes longer, or the run waits for a person, it is told <code>202</code> with an address (<code>location</code>) that answers later, for seven days.</p>
 </div>
 
 <div class="step-card" id="step-transform">
@@ -836,7 +843,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <!-- 8 -->
 <h2 id="memory">8. Running in memory</h2>
-<p>A workflow runs <strong>durable</strong> by default: every run is written down, can wait for a person, retries, and goes on after a restart. A workflow can instead run <strong>in memory</strong>: each run is one task on a server, so thousands run at once and a webhook can answer with the run's result in milliseconds. In exchange it keeps no journal, never waits for a person, and a run in flight is lost if the server stops. One run in a thousand (and the first failures of each minute) is still kept as a run you can open, marked "memory".</p>
+<p>A workflow runs <strong>durable</strong> by default: every run is written down, can wait for a person, retries, and goes on after a restart. A workflow can instead run <strong>in memory</strong>: each run is one task on a server, so thousands run at once and a webhook can answer in milliseconds with what the step Answer the caller hands out. In exchange it keeps no journal, never waits for a person, and a run in flight is lost if the server stops. One run in a thousand (and the first failures of each minute) is still kept as a run you can open, marked "memory".</p>
 
 <h3 id="memory-on">Turning it on</h3>
 <ol>

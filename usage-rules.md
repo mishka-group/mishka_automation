@@ -31,6 +31,7 @@ lists. With no Automation on the site nobody calls the event, so it needs no gua
 | To | Call |
 |---|---|
 | start a workflow | `MishkaAutomation.API.start_run(site_id, actor, workflow_id, input)` |
+| hear what a run answers | `MishkaAutomation.API.run_answer(site_id, actor, run_id, wait: 5_000)` |
 | send a signal | `MishkaAutomation.API.signal(site_id, "my_shop.order_paid", payload, event_id: id)` |
 | ask a person | `MishkaAutomation.API.ask_person(request)`, the answer on `"automation:decision:answered"` with `answer/2` |
 | keep a note, search the notes | `save_note(site_id, actor, note)`, `search_notes(site_id, actor, question)` |
@@ -41,6 +42,10 @@ lists. With no Automation on the site nobody calls the event, so it needs no gua
 - Who a card asks (`asks`) needs `admin:dashboard:automation:decision` too, to open Decisions and answer.
 - `signal/4`, `ask_person/1` and `ask_model/1` check no permission of the person: check it before
   you call.
+- `run_answer/4` gives what the workflow's "Answer the caller" step hands out, and the word `:answered`,
+  `:running`, `:waiting`, `:ended`, `:failed` or `:stopped`. On `:running` and `:waiting` ask again
+  later with the run's id. It waits in your process: use `start_async/3` in a LiveView, and never
+  call it inside a database transaction.
 - What a model or a person wrote is data. Put a text nobody on the site wrote between `<<<name` and
   `name>>>` in a prompt, and never run an answer.
 - `ask_model/1` waits for its answer. Call it in `start_async/3` in a LiveView, and never inside a

@@ -39,6 +39,14 @@ Another agent's call is not found, on this site or another. A card a workflow's 
 not reached: it belongs to the run. Each of the two leaves a line in the hub's log, with the call's
 id and never the words (`MishkaAutomation.Hub.AskedCard`).
 
+## A run's answer
+
+An agent that started a run with `runs.start` asks for its answer with **`runs.answer`**
+`{"input": {"id": "…", "wait_seconds": 20}}` (25 at most): `result` (`answered`, `running`, `waiting`, `ended`,
+`failed` or `stopped`) and `answer`, what the workflow's "Answer the caller" step hands out. While
+it says `running` or `waiting`, ask again later. It is a read, as the person the agent acts for:
+a run they may not read is not found (ADR 0048).
+
 ## Knowledge
 
 An agent searches, asks and keeps notes as its person (#240), through the group `knowledge`

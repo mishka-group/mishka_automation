@@ -113,6 +113,8 @@ defmodule MishkaAutomationWeb.Routes do
     [
       {:post, "/webhooks/automation/:id/:token", MishkaAutomationWeb.Triggers.WebhookController,
        :receive, private: %{accepts: :any}},
+      {:get, "/webhooks/automation/answers/:token",
+       MishkaAutomationWeb.Triggers.WebhookController, :ask, private: %{accepts: :any}},
       {:post, "/mcp/:group", @hub, :post, private: %{accepts: :any}},
       {:get, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
       {:delete, "/mcp/:group", @hub, :other, private: %{accepts: :any}},

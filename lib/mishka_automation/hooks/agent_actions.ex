@@ -81,6 +81,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       a person has open, and `MishkaAutomation.Builder.Agent` is those hand-written tools' own.
     * **Knowledge's search for an agent** (`MishkaAutomation.Knowledge.Agent`, #240): the
       hand-written `knowledge.search` and `knowledge.ask` are its two actions' own.
+    * **What a run answers its caller** (`MishkaAutomation.Run.Agent`, #146): the hand-written
+      `runs.answer` is its action's own.
     * **Knowledge's writes with a tool of their own**: a note's add (`KnowledgeNote :add`,
       `:master_add`) is `knowledge.save` and a source's add (`KnowledgeSource :add`,
       `:master_add`) is `knowledge.add_source` (`MishkaAutomation.Hooks.HubTools`), so an agent
@@ -389,6 +391,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "the workflow builder's own tools, hand-written: workflows.read_graph, .apply, .undo, .check and .draft"},
           {MishkaAutomation.Knowledge.Agent, :all,
            "Knowledge's own tools for an agent, hand-written: knowledge.search and knowledge.ask"},
+          {MishkaAutomation.Run.Agent, :all, "a run's answer, hand-written: runs.answer"},
           {DurableRecord, :all, "Jido.Durable's own records of a run's pieces"},
           {Effect, :all,
            "the engine's outbox of a step's effects, written and delivered by its jobs"},

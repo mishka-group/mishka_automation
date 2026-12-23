@@ -161,6 +161,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.KnowledgeSourceEntry
 
     resource MishkaAutomation.Knowledge.Agent
+    resource MishkaAutomation.Run.Agent
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create

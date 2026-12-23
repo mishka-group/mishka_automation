@@ -79,6 +79,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
+  alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType
@@ -857,6 +858,8 @@ defmodule MishkaAutomation.Workflow.Definition do
       workflow again (`MishkaAutomation.Engine.Origin`), so the sentence says so; a trigger that
       chose `own_changes: "start"` on purpose is not warned about. A signal still starts it
       again, up to the site's signals in a row.
+    * `rule: "no_answer"`: a webhook start answers its caller with the workflow's answer, and no
+      step is an "Answer the caller" (`MishkaAutomation.StepType.Answer`); shown on the start.
     * `rule: "own_address"`: a "Call a web address" step whose address is the site's own host
       (`MishkaAutomation.Engine.Origin.own_address?/2`, only when `site_id` is given); shown on the
       step. A workflow it starts through the site's webhook counts as the next in its chain, but
@@ -878,7 +881,21 @@ defmodule MishkaAutomation.Workflow.Definition do
         unrun_starts(definition.triggers) ++
         unheard_events(definition.triggers) ++
         trigger_loops(definition, site_id) ++
+        no_answers(definition) ++
         dead_ends(definition) ++ no_values(definition)
+
+  # A start that answers its caller, in a workflow no step of which hands an answer out (#146).
+  defp no_answers(%{triggers: triggers, steps: steps}) do
+    for {%{type: "webhook", settings: %{respond: "output"}}, n} <- Enum.with_index(triggers, 1),
+        not Enum.any?(steps, &(&1.type == Answer.step_type())) do
+      message =
+        gettext(
+          "The webhook answers its caller, but no step says what: the caller is told only that the run ended. Add the step Answer the caller."
+        )
+
+      %{trigger: n, rule: "no_answer", message: message}
+    end
+  end
 
   # What a step's place in the run's data holds (`MishkaAutomation.Engine.Walk.put_step/4`).
   @kept ~w(outcome output rounds)

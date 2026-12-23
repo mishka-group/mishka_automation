@@ -173,6 +173,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "memory_ids" => ["0199b1f0-0000-7000-8000-000000000001"]
     },
     "flow.log" => %{"level" => "error", "message" => "It is {{input.text}}"},
+    "flow.answer" => %{"values" => %{"id" => "{{input.id}}", "said" => "accepted"}},
     "cms.notify" => %{"to" => ["role:editor"], "title" => "Look", "text" => "It is here."},
     "cms.send_email" => %{"to" => "a@example.com", "subject" => "Hello", "body" => "It is here."},
     "cms.send_message" => %{
@@ -236,6 +237,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "knowledge.save" => {"settings", {"title", "Another title"}},
     "knowledge.search" => {"settings", {"limit", "5"}},
     "flow.log" => {"settings", {"message", "Another text"}},
+    "flow.answer" => {"settings", {"values", "{\"id\": 1}"}},
     "cms.notify" => {"settings", {"title", "Another title"}},
     "cms.send_email" => {"settings", {"subject", "Another title"}},
     "cms.send_message" => {"settings", {"subject", "Another title"}},

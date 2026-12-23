@@ -155,8 +155,8 @@ defmodule MishkaAutomation.Workflow.Trigger do
     `hmac_sha256`, a signature of the body made with the trigger's secret, in a header; `address`,
     the whole secret in the address; `none`, anyone with the address. The secret is kept sealed on
     the trigger's row (`MishkaAutomation.Trigger`), never in a definition. `respond` is what the
-    caller is answered: `started` (`202` as the run starts) or `output`, the run's own answer,
-    which only a memory workflow gives (`MishkaAutomationWeb.Triggers.WebhookController`).
+    caller is answered: `started` (`202` as the run starts) or `output`, what the workflow's "Answer
+    the caller" step hands out (`MishkaAutomationWeb.Triggers.WebhookController`).
 
     In the builder's Inspector (`setup_keys/1`) and on the Triggers page
     (`MishkaAutomation.Triggers.TriggerForm`) the choices read in words (`verify_options/1`), and
@@ -181,14 +181,14 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
     @doc """
     What a webhook's call is answered (`respond`), as `{words, stored value}`: at once that a run
-    started (`202`), or, for a memory workflow (ADR 0017), the run's own answer (`200` with the
-    last step's output) once it ended.
+    started (`202`), or with what the workflow's "Answer the caller" step hands out (`200`), or an
+    address to ask later when it takes longer than the caller waits.
     """
     @spec respond_options() :: [{String.t(), String.t()}]
     def respond_options,
       do: [
         {dgettext("mishka_gervaz", "At once: the run started"), "started"},
-        {dgettext("mishka_gervaz", "With the run's answer (memory workflows)"), "output"}
+        {dgettext("mishka_gervaz", "With what the step Answer the caller hands out"), "output"}
       ]
 
     @doc """
