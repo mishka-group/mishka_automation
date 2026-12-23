@@ -15,21 +15,26 @@ defmodule MishkaAutomation.StepType.Human do
   when its wait opens (`MishkaAutomation.Resources.Changes.PutCard`).
 
   What the card shows of the run is the step's own words: `prompt`, and the optional `title`,
-  `subject` ("What it wants to do"), `body` and "Look at it" (`look_text`, `look_code`). Each may
-  hold `{{path}}` placeholders, filled from the run when the card opens
+  `subject` ("What it wants to do"), `body`, "Look at it" (`look_text`, `look_code`), `evidence`
+  (rows of a `label` and a `value`, the card's "Evidence") and `risk`, the sentence that says what a
+  yes leads to, in place of the one the card reads from the steps after it. Each may hold
+  `{{path}}` placeholders, filled from the run when the card opens
   (`MishkaAutomation.StepType.Helpers.written/2`, as a notify step fills its words); a word left
   empty, or filled to nothing, is left out and the card reads it as before
-  (`MishkaAutomation.Decisions.Card`).
+  (`MishkaAutomation.Decisions.Card`). A row of evidence whose value the run does not hold stays, and
+  says so: the person who answers sees that what should back the request is not there.
   """
 
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Schema
   alias MishkaAutomation.StepType.Helpers
 
-  @words [title: 160, subject: 2000, body: 20_000]
+  @words [title: 160, subject: 2000, body: 20_000, risk: 500]
 
   guardedstruct authorized_fields: true do
     field :prompt, String.t(),
@@ -55,6 +60,23 @@ defmodule MishkaAutomation.StepType.Human do
     field :look_code, String.t(),
       derives: "sanitize(trim) validate(optional=[string, max_len=20000])",
       doc: "Code or data the person opens with \"Look at it\", shown as written, with Copy."
+
+    sub_field :evidence, list(struct()),
+      structs: true,
+      authorized_fields: true,
+      doc: "What backs the request, shown beside it: a name and a value each." do
+      field :label, String.t(),
+        enforce: true,
+        derives: "sanitize(trim) validate(string, not_empty, max_len=120)"
+
+      field :value, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=2000])"
+    end
+
+    field :risk, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=500])",
+      doc:
+        "What answering yes leads to, in one sentence. Empty takes it from the steps after the card."
 
     field :answered_by, list(),
       enforce: true,
@@ -89,7 +111,9 @@ defmodule MishkaAutomation.StepType.Human do
       subject: gettext("What it wants to do"),
       body: gettext("More about it"),
       look_text: gettext("Look at it: a text"),
-      look_code: gettext("Look at it: code or data")
+      look_code: gettext("Look at it: code or data"),
+      evidence: gettext("Evidence"),
+      risk: gettext("What a yes leads to")
     }
 
   @doc """
@@ -123,6 +147,26 @@ defmodule MishkaAutomation.StepType.Human do
     |> Enum.reject(fn {_name, text} -> is_nil(text) end)
     |> Map.new()
     |> with_look(look(settings, data))
+    |> with_proof(proof(settings, data))
+  end
+
+  defp with_proof(words, []), do: words
+  defp with_proof(words, proof), do: Map.put(words, :proof, proof)
+
+  defp proof(settings, data) do
+    for row <- List.wrap(Map.get(settings, :evidence)), text = filled(row.label, data, 120) do
+      case filled(row.value, data, 80) do
+        nil ->
+          %{
+            "text" => text,
+            "value" => plain("default", gettext_noop("not in this run"), []),
+            "tone" => "warn"
+          }
+
+        value ->
+          %{"text" => text, "value" => value}
+      end
+    end
   end
 
   defp with_look(words, nil), do: words

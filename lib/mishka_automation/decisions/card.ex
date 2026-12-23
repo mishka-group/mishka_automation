@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Decisions.Card do
       prompt; the whole behind the card's button (`look`) is a `text`, `code`, or `rows`, a list of
       names and values;
     * `proof`: the evidence the card shows beside it, each a check's `text`, its `value` and its
-      `tone` (`ok`, `warn` or `bad`);
+      `tone` (`ok`, `warn` or `bad`; none for a fact nobody judged);
     * `next`: what happens after an approval, each step (its `id`, its group and name) with the word of its
       effect, up to the next step that asks a person; a step that only a refusal, a request for
       changes or a failure of the card's step leads to is not one;
@@ -58,7 +58,8 @@ defmodule MishkaAutomation.Decisions.Card do
       steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
       shows it to them alone and only they answer it.
 
-  An Approval or Question step says its card's `title`, `subject`, `body` and `look` itself, in
+  An Approval or Question step says its card's `title`, `subject`, `body`, `look`, `proof` and
+  `risk` itself, in
   its Setup, filled from the run (`MishkaAutomation.StepType.Human.decision/4`). The chips, the
   evidence (`proof`), the risk and the "Look at it" are read once, here, from the output of the
   nearest step before the card that wrote a `"card"` (an AI step does, `MishkaAutomation.AI.Step`),
@@ -146,7 +147,7 @@ defmodule MishkaAutomation.Decisions.Card do
     sub_field :proof, list(struct()), structs: true do
       field :text, String.t(), enforce: true, derives: "validate(string, max_len=120)"
       field :value, String.t(), derives: "validate(optional=[string, max_len=80])"
-      field :tone, String.t(), derives: "validate(enum=String[ok::warn::bad])"
+      field :tone, String.t(), derives: "validate(optional=[enum=String[ok::warn::bad]])"
     end
 
     sub_field :back_to, list(struct()), structs: true do

@@ -180,14 +180,16 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
   defp shaped(fields, %{} = stored), do: Map.put(stored, "fields", fields)
   defp shaped(fields, _none), do: %{"fields" => fields}
 
-  defp listed(%{} = rows),
+  @doc "The rows of a nested field as the browser sends them, in their order: a map by index, or a list."
+  @spec listed(map() | list() | nil) :: [map()]
+  def listed(%{} = rows),
     do:
       rows
       |> Enum.sort_by(fn {index, _row} -> String.to_integer(index) end)
       |> Enum.map(&elem(&1, 1))
 
-  defp listed(rows) when is_list(rows), do: rows
-  defp listed(_none), do: []
+  def listed(rows) when is_list(rows), do: rows
+  def listed(_none), do: []
 
   defp named?(%{"name" => name}) when is_binary(name), do: String.trim(name) != ""
   defp named?(_row), do: false

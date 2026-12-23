@@ -74,7 +74,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Decisions
 
-- [ ] **A card's risk sentence**: an AI step before the card writes its chips, evidence and "Look at it" since #259 (`AI.Step.card/4`, read by `Decisions.Card`); no step writes the risk yet, so the sample runs still carry it, with the words their steps leave empty, in their input under `"card"`. `decisions/card.ex` `from_input/1` (#30)
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
 

@@ -498,6 +498,7 @@ defmodule MishkaAutomation.Builder.Typed do
     settings =
       values
       |> with_people("answered_by", ask_keys(defaults), defaults)
+      |> with_evidence(values, was)
       |> with_form(values, was)
 
     put(id, ["settings"], settings)
@@ -894,7 +895,9 @@ defmodule MishkaAutomation.Builder.Typed do
     ids = for "user:" <> id <- List.wrap(settings["answered_by"]), do: id
     fields = settings |> Map.get("form") |> form_fields()
 
-    %{answered_by: ids, form_fields: Enum.map(fields, &form_row/1)}
+    evidence = for row <- List.wrap(settings["evidence"]), do: row |> texts() |> evidence_row()
+
+    %{answered_by: ids, evidence: evidence, form_fields: Enum.map(fields, &form_row/1)}
   end
 
   def setup_values(MishkaAutomation.Builder.NotifySetup, settings) do
@@ -920,12 +923,13 @@ defmodule MishkaAutomation.Builder.Typed do
 
   @doc """
   The keys of the Setup of a step that asks a person (`MishkaAutomation.Builder.AskSetup`): its
-  `setup_keys/1` but `answered_by`, which the form's people picker holds, and `form`, which a
-  question builds field by field (`form_fields`) and an approval never has.
+  `setup_keys/1` but `answered_by`, which the form's people picker holds, `evidence`, which it
+  builds row by row, and `form`, which a question builds field by field (`form_fields`) and an
+  approval never has.
   """
   @spec ask_keys(map()) :: [keyword()]
   def ask_keys(defaults),
-    do: defaults |> people_keys(:answered_by) |> Enum.reject(&(&1[:name] == :form))
+    do: defaults |> people_keys(:answered_by) |> Enum.reject(&(&1[:name] in [:form, :evidence]))
 
   @doc """
   The keys of a Setup with a people picker (`MishkaAutomation.Builder.AskSetup`,
@@ -1009,6 +1013,23 @@ defmodule MishkaAutomation.Builder.Typed do
       Keyword.update(key, :label, nil, &Map.get(labels, key[:name], &1))
     end)
   end
+
+  # A card's evidence from its rows, each with a name; one with no name yet is not kept.
+  defp with_evidence(settings, %{"evidence" => rows}, _was) do
+    case for %{"label" => label} = row <- WorkflowInputs.listed(rows),
+             blank(label),
+             do: evidence_row(row) do
+      [] -> Map.delete(settings, "evidence")
+      evidence -> Map.put(settings, "evidence", evidence)
+    end
+  end
+
+  defp with_evidence(settings, _values, %{"evidence" => [_one | _more] = evidence}),
+    do: Map.put(settings, "evidence", evidence)
+
+  defp with_evidence(settings, _values, _was), do: Map.delete(settings, "evidence")
+
+  defp evidence_row(row), do: Map.take(row, ["label", "value"])
 
   # A question's form from the rows of its field builder, each with a name, what a field holds
   # beyond the rows' columns kept as for the workflow's inputs; a step that sends no rows (an

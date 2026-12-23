@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Builder.AskSetup do
   @moduledoc """
   The Setup of a step that asks a person (`MishkaAutomation.StepType.Approval`,
   `MishkaAutomation.StepType.Question`): "Who answers its cards", a gervaz search combobox of
-  people, then the rest of its settings as `MishkaAutomation.Builder.StepSetup` draws them, and
-  for a question the form a person fills in, built field by field (a name, a label, a type and
+  people, then the rest of its settings as `MishkaAutomation.Builder.StepSetup` draws them, the
+  evidence its card shows (a name and a value each, row by row), and for a question the form a person fills in, built field by field (a name, a label, a type and
   whether it is required; added and removed row by row, as a Choose a path step's rules are),
   saved as you type (`MishkaAutomation.Builder.Typed`).
 
@@ -69,6 +69,41 @@ defmodule MishkaAutomation.Builder.AskSetup do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What it does") end
+          end
+        end
+
+        field :evidence, :nested do
+          readonly &AskSetup.looking?/1
+
+          row_label fn _field, index ->
+            dgettext("mishka_gervaz", "Evidence {$n}", n: index + 1)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Evidence on the card") end
+            add_label fn -> dgettext("mishka_gervaz", "+ Add evidence") end
+            remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Facts that back the request, shown beside it. A value may read the run, such as steps.review.output.who in double braces."
+              )
+            end
+          end
+
+          nested_field :label, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "What it is") end
+              placeholder fn -> dgettext("mishka_gervaz", "Checked by") end
+            end
+          end
+
+          nested_field :value, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Value") end
+              placeholder "{{steps.review.output.who}}"
+            end
           end
         end
 
@@ -174,7 +209,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
     defaults [:read]
 
     create :keep do
-      accept [:answered_by, :settings, :form_fields]
+      accept [:answered_by, :settings, :evidence, :form_fields]
       manual Typed.Kept
     end
   end
@@ -183,6 +218,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
     uuid_primary_key :id
     attribute :answered_by, {:array, :string}, public?: true
     attribute :settings, :map, public?: true
+    attribute :evidence, {:array, :map}, public?: true, default: []
     attribute :form_fields, {:array, :map}, public?: true, default: []
   end
 end

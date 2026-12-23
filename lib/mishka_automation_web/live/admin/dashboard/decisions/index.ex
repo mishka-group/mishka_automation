@@ -2374,7 +2374,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp proof_tone("warn"), do: :warn
   defp proof_tone("bad"), do: :bad
-  defp proof_tone(_ok), do: :ok
+  defp proof_tone("ok"), do: :ok
+  defp proof_tone(_unjudged), do: :mute
 
   # "Ask for changes" is offered on an approval with a step to go back to and a round left.
   defp may_send_back?(%{decision: %{"kind" => "approval", "back_to" => [_ | _]} = d}),

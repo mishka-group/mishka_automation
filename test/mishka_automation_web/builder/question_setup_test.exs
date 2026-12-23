@@ -128,6 +128,56 @@ defmodule MishkaAutomationWeb.Builder.QuestionSetupTest do
   defp fields(node),
     do: node.data |> Jason.encode!() |> Jason.decode!() |> get_in(["settings", "form", "fields"])
 
+  test "an approval's evidence is written row by row in its Setup, and taken out again",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:approval", "container" => "main"})
+
+    view |> element("#pb-graph-node-approval") |> render_click()
+    form = "#step-setup-approval-form"
+
+    view
+    |> element("#{form} [phx-click=add_nested][phx-value-field=evidence]")
+    |> render_click()
+
+    view
+    |> form(form, %{
+      "form" => %{
+        "settings" => %{"prompt" => "Publish it?", "risk" => "Everyone reads it."},
+        "evidence" => %{"0" => %{"label" => "Waited", "value" => "{{steps.wait.output}}"}}
+      }
+    })
+    |> render_change()
+
+    assert %{
+             "prompt" => "Publish it?",
+             "risk" => "Everyone reads it.",
+             "evidence" => [%{"label" => "Waited", "value" => "{{steps.wait.output}}"}]
+           } = settings(workflow.id, "approval")
+
+    view
+    |> element("#{form} [phx-click=remove_nested][phx-value-field=evidence][phx-value-index='0']")
+    |> render_click()
+
+    kept = settings(workflow.id, "approval")
+    assert kept["risk"] == "Everyone reads it."
+    assert kept["evidence"] in [nil, []]
+  end
+
+  defp settings(workflow_id, step) do
+    {:ok, %{document: document}} = find_session(workflow_id)
+
+    document.nodes
+    |> Enum.find(&(&1.id == step))
+    |> Map.fetch!(:data)
+    |> JSON.encode!()
+    |> JSON.decode!()
+    |> Map.fetch!("settings")
+  end
+
   test "an approval's Setup has no form to build" do
     assert {:ok, defaults} = MishkaAutomation.Builder.Typed.setup_defaults("approval", %{})
     refute MishkaAutomation.Builder.AskSetup.question?(%{defaults: defaults})
@@ -142,13 +192,14 @@ defmodule MishkaAutomationWeb.Builder.QuestionSetupTest do
       assert {:ok, defaults} = MishkaAutomation.Builder.Typed.setup_defaults(type, %{})
       keys = Map.new(MishkaAutomation.Builder.Typed.ask_keys(defaults), &{&1[:name], &1})
 
-      for name <- [:title, :subject, :body, :look_text, :look_code] do
+      for name <- [:title, :subject, :body, :look_text, :look_code, :risk] do
         assert %{required: false} = Map.new(keys[name])
       end
 
       assert keys[:subject][:label] == "What it wants to do"
       assert keys[:body][:type] == :textarea
       assert keys[:look_code][:label] == "Look at it: code or data"
+      assert keys[:risk][:label] == "What a yes leads to"
     end
   end
 

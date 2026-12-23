@@ -228,6 +228,37 @@ defmodule MishkaAutomation.Decisions.CardTest do
              wait.decision["look"]
   end
 
+  test "an approval says its evidence and what a yes leads to, filled from the run", ctx do
+    words = %{
+      "evidence" => [
+        %{"label" => "Checked by", "value" => "{{input.checked_by}}"},
+        %{"label" => "Order {{input.order}}", "value" => "{{input.lost}}"},
+        %{"label" => "Key", "value" => "{{input.api_key}}"}
+      ],
+      "risk" => "{{input.amount}} leaves the account."
+    }
+
+    input = %{
+      "checked_by" => "Sara",
+      "order" => 42,
+      "amount" => "12 EUR",
+      "api_key" => "sk-typed",
+      "card" => %{"proof" => [%{"text" => "From the input", "value" => "x", "tone" => "ok"}]}
+    }
+
+    wait = card!(ctx, [ask("ask", "approval", words)], [], %{}, input)
+
+    # What the run does not hold is said, never shown as if it were fine.
+    assert [
+             %{"text" => "Checked by", "value" => "Sara", "tone" => nil},
+             %{"text" => "Order 42", "value" => "not in this run", "tone" => "warn"},
+             %{"text" => "Key", "value" => "[hidden]"}
+           ] = wait.decision["proof"]
+
+    assert wait.decision["risk"] == "12 EUR leaves the account."
+    assert MishkaAutomationWeb.Decisions.Parts.risk(wait.decision) == "12 EUR leaves the account."
+  end
+
   test "a card never shows a value under a secret's name", ctx do
     words = %{
       "body" => "Use {{input.api_key}} for {{input.shop}}.",
