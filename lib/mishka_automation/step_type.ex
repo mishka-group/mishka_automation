@@ -405,6 +405,15 @@ defmodule MishkaAutomation.StepType do
       (`MishkaAutomation.Engine.Sandbox`). `context` holds the run's data as `:data`.
       """
 
+    callback :need, [], map(),
+      optional: true,
+      doc: """
+      What a site has to set up before a step of the type can work, such as a model key or a mail
+      provider: `%{kind: :setup, check:, name:, help:}`, its `check` a `MishkaAutomation.Template.Need`.
+      Every template with such a step says it on its card and in its setup window, one a person saved
+      too.
+      """
+
     callback :sandbox_warnings, [settings :: struct() | nil, context :: map()], [String.t()],
       optional: true,
       doc: """

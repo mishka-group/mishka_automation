@@ -4,13 +4,25 @@
 
 defmodule MishkaAutomation.Template.Channel do
   @moduledoc """
-  The need of a template that sends through a channel (`MishkaAutomation.Template.Need`): the site has
-  one to pick (`MishkaAutomation.Channel`). An admin makes it under Settings, Channels.
+  The need of a "Send a message to a channel" step (`c:MishkaAutomation.StepType.need/0`): the site has
+  a channel to pick (`MishkaAutomation.Channel`). An admin makes it under Settings, Channels.
   """
 
   @behaviour MishkaAutomation.Template.Need
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   alias MishkaAutomationWeb.Routes
+
+  @doc "The need, as an entry holds it."
+  @spec need() :: map()
+  def need,
+    do: %{
+      kind: :setup,
+      check: __MODULE__,
+      name: gettext("A channel"),
+      help: gettext("An admin makes one under Settings, Channels.")
+    }
 
   @impl true
   def connected?(site_id),

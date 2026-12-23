@@ -122,6 +122,10 @@ defmodule MishkaAutomation.AI.StepType.Answer do
   end
 
   @impl MishkaAutomation.StepType
+  @doc "A model of the site."
+  def need, do: MishkaAutomation.AI.Template.ModelKey.need()
+
+  @impl MishkaAutomation.StepType
   @doc "The answer, its sources, and what the call cost."
   def output, do: Output
 

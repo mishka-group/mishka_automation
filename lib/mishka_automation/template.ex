@@ -56,11 +56,11 @@ defmodule MishkaAutomation.Template do
   A need is `%{kind: :connection, name:, help:, connection_kind:}` (connected when the site has a
   `MishkaAutomation.Connection` of that name), `%{kind: :extension, app:, name:, help:}`
   (connected when that OTP application is loaded) or `%{kind: :setup, check:, name:, help:}`, a
-  thing set up on one of Automation's pages, such as a model key (connected when the module `check`
-  says so, `MishkaAutomation.Template.Need`). The site's mail provider is one that nobody lists: every
-  template with a step that sends an email has it (`MishkaAutomation.Template.Mail`). A template that needs an extension the CMS does
-  not have is shown with that sentence and cannot be used (`MishkaAutomation.Template.Page.Entry`
-  `refused`): its steps could never run. A connection can be made later, and so can a set up, so they only warn.
+  thing set up on one of Automation's pages (connected when the module `check` says so,
+  `MishkaAutomation.Template.Need`). A model key, a mail provider and a channel are set ups that nobody
+  lists: the step types that need them say so (`c:MishkaAutomation.StepType.need/0`). A template that
+  needs an extension the CMS does not have is shown with that sentence and cannot be used
+  (`MishkaAutomation.Template.Page.Entry` `refused`): its steps could never run. A connection can be made later, and so can a set up, so they only warn.
 
   An optional `budgets/1` gives the workflow made from it its own caps, a month's and a day's
   (`MishkaAutomation.Budget`), from the answers.
@@ -505,7 +505,7 @@ defmodule MishkaAutomation.Template do
   @doc """
   What `entry` needs, with no database read: its `needs`, or for a saved template that asks which
   connection to use and has an answer for it, the connection named by that answer on every step
-  that signs in (`MishkaAutomation.Template.Questions.put_connection/2`). A template module whose
+  that signs in (`MishkaAutomation.Template.Questions.put_connection/2`) beside its other needs. A template module whose
   questions name a `connection` needs the connection answered in place of the one it names.
   """
   @spec wanted(Entry.t(), map() | nil) :: [map()]
@@ -513,7 +513,10 @@ defmodule MishkaAutomation.Template do
       when is_list(asks) do
     case :connection in asks and answered(answers, :connection) do
       name when is_binary(name) and name != "" ->
-        row.draft |> Questions.put_connection(name) |> Questions.connections()
+        row.draft
+        |> Questions.put_connection(name)
+        |> Questions.connections()
+        |> Kernel.++(Enum.reject(needs, &(&1.kind == :connection)))
 
       _unanswered ->
         needs

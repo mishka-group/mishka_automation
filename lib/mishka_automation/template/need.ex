@@ -6,7 +6,11 @@ defmodule MishkaAutomation.Template.Need do
   @moduledoc """
   A thing a template needs that is set up in one of Automation's pages, neither a connection nor an
   extension, such as a model key (`MishkaAutomation.Template`, a need of the kind `:setup`). The
-  module a template names in `check` says whether a site has it, and where a person sets it up.
+  module in `check` says whether a site has it, and where a person sets it up.
+
+  A template seldom lists one: a step type whose every step needs it says so
+  (`c:MishkaAutomation.StepType.need/0`), and each template with such a step has it, one a person saved
+  too (`MishkaAutomation.Template.Page.Entry`).
   """
 
   @doc "Whether the site `site_id` has it."

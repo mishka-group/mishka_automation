@@ -193,6 +193,10 @@ defmodule MishkaAutomation.AI.StepType.Compare do
   end
 
   @impl MishkaAutomation.StepType
+  @doc "A model of the site."
+  def need, do: MishkaAutomation.AI.Template.ModelKey.need()
+
+  @impl MishkaAutomation.StepType
   @doc "The winner, the ranking, why, and each candidate with what it cost."
   def output, do: Output
 

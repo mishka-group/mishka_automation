@@ -28,15 +28,7 @@ defmodule MishkaAutomation.AI.Template.SaveArticle do
     source: "Knowledge",
     icon: "data",
     tint: :green,
-    usual_cost: "one small model call a link",
-    needs: [
-      %{
-        kind: :setup,
-        name: "A model key",
-        help: "To write the summary and the tags",
-        check: MishkaAutomation.AI.Template.SecondBrain
-      }
-    ]
+    usual_cost: "one small model call a link"
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

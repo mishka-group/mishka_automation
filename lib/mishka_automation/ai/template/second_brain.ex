@@ -9,8 +9,7 @@ defmodule MishkaAutomation.AI.Template.SecondBrain do
   starts by the form of Run now, and by a webhook once one is added on its Triggers tab, whose data
   has the names of that form. What each may spend is asked as in every template with an AI step
   (`MishkaAutomation.AI.Template.Parts`), and the two that keep a note ask how far it reaches
-  (`reach_key/0`). It is also the check of their one need, a model key
-  (`c:MishkaAutomation.Template.Need.connected?/1`).
+  (`reach_key/0`).
 
   A run keeps no personal note (ADR 0037), so "only me" is no answer here: Capture on the
   Knowledge page keeps those. A note for the whole site waits for a person, as every note that
@@ -28,18 +27,7 @@ defmodule MishkaAutomation.AI.Template.SecondBrain do
     end
   end
 
-  @behaviour MishkaAutomation.Template.Need
-
   use Gettext, backend: MishkaCmsCore.Gettext
-
-  alias MishkaAutomation.AI.Ask
-  alias MishkaAutomationWeb.Routes
-
-  @impl true
-  def connected?(site_id), do: Ask.available?(site_id, "fast_cheap")
-
-  @impl true
-  def path, do: Routes.settings_path("models")
 
   @doc "The question \"Who can read what it saves?\", the scope of the note it keeps."
   @spec reach_key() :: keyword()

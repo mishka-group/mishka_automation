@@ -30,15 +30,7 @@ defmodule MishkaAutomation.AI.Template.MeetingNotes do
     source: "Knowledge",
     icon: "doc",
     tint: :green,
-    usual_cost: "one small model call a meeting, and one more to write out a recording",
-    needs: [
-      %{
-        kind: :setup,
-        name: "A model key",
-        help: "To write the notes. A recording also needs the model for voice notes.",
-        check: MishkaAutomation.AI.Template.SecondBrain
-      }
-    ]
+    usual_cost: "one small model call a meeting, and one more to write out a recording"
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

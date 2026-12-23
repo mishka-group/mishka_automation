@@ -59,6 +59,51 @@ defmodule MishkaAutomation.AI.ReadyTemplatesTest do
     end
   end
 
+  test "each needs a model key, and one saved from it needs what it needs to be set up", ctx do
+    opts = opts(ctx)
+    setups = fn entry -> for %{kind: :setup, name: name} <- entry.needs, do: name end
+    read = %{site_id: ctx.site.id, actor: ctx.admin}
+
+    for module <- Templates.templates() do
+      key = Plugins.key(module)
+      {:ok, entry} = Template.fetch(key, read)
+      assert "A model key" in setups.(entry), key
+
+      row =
+        MishkaAutomation.SavedTemplate
+        |> Ash.Changeset.for_create(
+          :save_from_workflow,
+          %{name: key, workflow_id: made!(ctx, ctx.admin, module).id, asks: []},
+          opts
+        )
+        |> Ash.create!()
+
+      {:ok, saved} = Template.fetch("saved." <> row.id, read)
+      assert {key, setups.(saved)} == {key, setups.(entry)}
+    end
+  end
+
+  test "a saved one that asks for its connection still needs its model key", ctx do
+    made = made!(ctx, ctx.admin, MishkaAutomation.AI.Template.ReleaseNotes)
+
+    row =
+      MishkaAutomation.SavedTemplate
+      |> Ash.Changeset.for_create(
+        :save_from_workflow,
+        %{name: "Notes", workflow_id: made.id, asks: ["connection"]},
+        opts(ctx)
+      )
+      |> Ash.create!()
+
+    {:ok, saved} =
+      Template.fetch("saved." <> row.id, %{site_id: ctx.site.id, actor: ctx.admin})
+
+    needs = Template.needs(saved, ctx.site.id, ctx.admin, %{"connection" => "The help desk"})
+
+    assert [{"The help desk", true}, {"A model key", false}] =
+             Enum.map(needs, &{&1.name, &1.connected?})
+  end
+
   test "each says its cost, and its try ends well with no model provider", ctx do
     for module <- Templates.templates() do
       key = Plugins.key(module)

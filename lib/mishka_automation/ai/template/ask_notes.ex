@@ -54,15 +54,7 @@ defmodule MishkaAutomation.AI.Template.AskNotes do
     source: "Knowledge",
     icon: "search",
     tint: :lavender,
-    usual_cost: "one model call a question, none when no note is found",
-    needs: [
-      %{
-        kind: :setup,
-        name: "A model key",
-        help: "To write the answer",
-        check: MishkaAutomation.AI.Template.SecondBrain
-      }
-    ]
+    usual_cost: "one model call a question, none when no note is found"
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

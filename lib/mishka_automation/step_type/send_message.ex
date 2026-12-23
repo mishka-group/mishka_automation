@@ -90,6 +90,10 @@ defmodule MishkaAutomation.StepType.SendMessage do
   def sent_event, do: @sent
 
   @impl MishkaAutomation.StepType
+  @doc "A channel of the site."
+  def need, do: MishkaAutomation.Template.Channel.need()
+
+  @impl MishkaAutomation.StepType
   @doc "The channel and the answer of its service."
   def output, do: Output
 

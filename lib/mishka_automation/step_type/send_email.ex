@@ -68,6 +68,10 @@ defmodule MishkaAutomation.StepType.SendEmail do
   end
 
   @impl MishkaAutomation.StepType
+  @doc "The site's mail provider."
+  def need, do: MishkaAutomation.Template.Mail.need()
+
+  @impl MishkaAutomation.StepType
   @doc "The email it sent."
   def output, do: Output
 

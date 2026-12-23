@@ -4,9 +4,8 @@
 
 defmodule MishkaAutomation.Template.Mail do
   @moduledoc """
-  The need of every template with a step that sends an email (`MishkaAutomation.Template.Need`): the
-  site's mail provider, which the CMS keeps under Settings, Email. No template lists it: its entry
-  adds it (`MishkaAutomation.Template.Page.Entry`), a saved one's too.
+  The need of a step that sends an email (`c:MishkaAutomation.StepType.need/0`): the site's mail
+  provider, which the CMS keeps under Settings, Email.
   """
 
   @behaviour MishkaAutomation.Template.Need
