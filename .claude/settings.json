@@ -5,6 +5,21 @@
     "pr-review-toolkit@claude-plugins-official": true,
     "security-guidance@claude-plugins-official": true
   },
+  "permissions": {
+    "deny": [
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push * --force*)",
+      "Bash(git * --hard*)",
+      "Bash(git clean *)",
+      "Bash(git stash drop *)",
+      "Bash(git stash clear*)",
+      "Bash(mix hex.publish *)",
+      "Edit(/priv/repo/migrations/**)",
+      "Edit(/priv/resource_snapshots/**)"
+    ],
+    "ask": ["Bash(gh pr merge *)"]
+  },
   "hooks": {
     "PreToolUse": [
       {

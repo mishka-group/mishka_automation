@@ -20,9 +20,15 @@ path = [
 SPDX-FileCopyrightText = "2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>"
 SPDX-License-Identifier = "Apache-2.0"
 
-# The screenshots of the illustrated guides under docs/artifacts (their pages carry a header).
+# The screenshots of the illustrated guides under docs/artifacts, and the pages that carry no header.
 [[annotations]]
-path = ["docs/artifacts/**/images/*.webp"]
+path = [
+  "docs/artifacts/**/images/*.webp",
+  "docs/artifacts/**/img/*.webp",
+  "docs/artifacts/automation-test-guide/index.html",
+  "docs/artifacts/mcp-hub-real-agent-test/index.html",
+  "lib/mishka_automation_web/live/admin/dashboard/runs/show.html.heex",
+]
 SPDX-FileCopyrightText = "2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>"
 SPDX-License-Identifier = "Apache-2.0"
 

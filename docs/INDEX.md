@@ -8,9 +8,17 @@ whether it is current.
 | [../AGENTS.md](../AGENTS.md) | the agent rules: hard rules, the loop, testing, PRs | current |
 | [contracts.md](contracts.md) | fixed shapes: task report, commit, PR, issue, handoff | current |
 | [guardrails.md](guardrails.md) | every check, the tool that runs it and what it catches | current |
-| [agents/](agents/) | how agents read the domain docs, the issue tracker and its labels | current |
+| [agents/domain.md](agents/domain.md), [agents/issue-tracker.md](agents/issue-tracker.md), [agents/triage-labels.md](agents/triage-labels.md) | how agents read the domain docs, the issue tracker and its labels | current |
 | [agents/jido.md](agents/jido.md) | where to read Jido 3, ash_jido and Ash AI, and how to fetch their source | current |
 | [agents/extension-wiring.md](agents/extension-wiring.md) | how the extension joins the CMS: application plugins, routes, sidebar, install, admin pages | current |
+| [agents/working.md](agents/working.md) | the CMS host, working beside other agents, a browser check, which shipped code to copy, how a gap is kept | current |
+| [the `mishka-localize-image` skill](../.claude/skills/mishka-localize-image/SKILL.md) | languages and pictures: which call of the core, Localize, localize_web and Image, and how to test it | current |
+| [agents/words.md](agents/words.md) | every word a person reads: gettext the CMS's way | current |
+| [agents/generators.md](agents/generators.md) | which Igniter task makes what, macros and Spark DSLs, a library's usage rules | current |
+| [agents/usage-rules.md](agents/usage-rules.md) | a link to the usage rules of every library, written by `mix usage_rules.sync` | generated |
+| [agents/admin-pages.md](agents/admin-pages.md) | how an admin page, its table, its form and its live topics are built | current |
+| [agents/ash.md](agents/ash.md) | what we use of the Ash ecosystem, and why not yet | current |
+| [agents/insider.md](agents/insider.md) | watching a running dev node: slow requests, stalled runs, error signatures | current |
 | [agents/testing.md](agents/testing.md) | the test structure each feature brings, the models to copy, and keeping tests fast | current |
 | [when-a-step-runs-twice.md](when-a-step-runs-twice.md) | for a workflow's author and a step type's: when a step runs again, what each step does then (`repeat`), the key a receiver must honour, the HTTP Receiver setting and three safe patterns | current |
 | [testing-plugins.md](testing-plugins.md) | for a plugin's author: testing a step type, an AI step type, a trigger type, a model provider or any kind with Automation's test kit; every plugin point, what it is handed and answers, and its probe test | current |
@@ -26,6 +34,7 @@ whether it is current.
 | [ai-security-review.md](ai-security-review.md) | the AI part's security review (#269): a key's path, a prompt's path, what a tool may reach, text from outside, money, sites and `ask/1`, each fence with the test that holds it, the findings | current |
 | [hub-security-review.md](hub-security-review.md) | the MCP hub's security review of the whole CMS surface (#205): each question, its answer and the test that holds it, the tenant fences, the findings | current |
 | [agents/guarded-struct.md](agents/guarded-struct.md) | how every struct is declared: the feature for each shape, nested, in Ash | current |
+| [../REVIEW.md](../REVIEW.md) | what a reviewer reports, and what it skips | current |
 | [../FRICTION.md](../FRICTION.md) | the guesses log and what catches each one now | current |
 | [../GLOSSARY.md](../GLOSSARY.md) | the words this project uses | current |
 | [adr/](adr/) | one decision per file | current |

@@ -14,7 +14,8 @@ Any agent working here reports in these shapes. "The author" writes; "a separate
 ## Commit
 
 `type(scope): what the code now does`, related files only, staged by path. No step numbers, tool
-names or "findings". Push only when the owner says so.
+names or "findings". Branches are pushed, `master` changes only through a PR, and nobody
+force-pushes (owner, 2026-12-22); a push the git hook refuses is handed to the owner.
 
 ## Pull request
 

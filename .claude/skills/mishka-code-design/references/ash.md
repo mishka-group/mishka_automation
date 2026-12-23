@@ -78,7 +78,7 @@ Turn Ash errors into short, human messages, `field: message`, through `MishkaGer
 - A kind is for a row the provider knows: it needs `provider` and `provider_id`. A store's own row that starts as a draft (a catalog product) stays a plain resource, and the provider object (a price) points at it.
 - A kind keeps the provider's ids as strings under plain names (`product_id` on a price, `coupon_id` on a promotion code, `customer_id` on a payment). The store's own link uses `store_<name>_id` (`belongs_to ... source_attribute :store_product_id`), never the kind's name, or the sync breaks.
 
-- Every attribute of a kind is not writable (only the provider's sync forces them), so an action of the store that writes some takes them as arguments, and a change forces them in (`MishkaFileSeller.Resources.Changes.WriteArguments`).
+- Every attribute of a kind is not writable (only the provider's sync forces them), so an action of the store that writes some takes them as arguments, and a change forces them in (`MyExtension.Resources.Changes.WriteArguments`).
 
 - A row the store writes itself for a kind (not a provider sync) carries its `tenant` (`WriteArguments` option `tenant_into: :tenant`): the kind's later actions (`:archive`, `:refund`, `:resync`) read the provider with the keys of the site that row names, and a row without it fails with "no keys for tenant nil".
 - A kind's own `:add` makes a provider object and a new row. To tie a row the store already has to the provider's object (a price made on a product page), call the SDK (`MishkaPay.create_price/1`) and give the same row the provider's ids with an update action of the store, so the row keeps its id and its place.
@@ -91,8 +91,8 @@ A limit or a count (downloads against a limit, "only the first caller delivers")
 
 ## Tenants and links
 
-- **`site_id` comes from the tenant and is never input.** Make the `site_id` attribute private (`attribute_public? false` on the `site` belongs_to) and put the multitenancy block and that relationship in the one fragment macro every resource uses (`MishkaFileSeller.Resources.Policies`). Ash then writes `site_id` from `tenant:` on create. A public `site_id` is accepted by `create: :*` and fails a tenant create with "attribute site_id is required".
-- **A foreign key does not prove the same tenant.** A create that takes the id of another row (`product_id`, `store_product_id`) checks it with a validation that reads the target inside the call's tenant (`MishkaFileSeller.Resources.Validations.SameSite`), so another site's row is "not found".
+- **`site_id` comes from the tenant and is never input.** Make the `site_id` attribute private (`attribute_public? false` on the `site` belongs_to) and put the multitenancy block and that relationship in the one fragment macro every resource uses (`MyExtension.Resources.Policies`). Ash then writes `site_id` from `tenant:` on create. A public `site_id` is accepted by `create: :*` and fails a tenant create with "attribute site_id is required".
+- **A foreign key does not prove the same tenant.** A create that takes the id of another row (`product_id`, `store_product_id`) checks it with a validation that reads the target inside the call's tenant (`MyExtension.Resources.Validations.SameSite`), so another site's row is "not found".
 - **`Ash.exists?/2` raises on a forbidden read.** In a validation or a check use `Ash.exists/2`, which returns `{:error, error}` to hand back.
 
 ## State machines (AshStateMachine)

@@ -12,7 +12,7 @@ Read the repo you are in first. Its existing tree is the authority, and this fil
   - `lib/app/workers/__helpers/pipeline.ex` → `App.Workers.Helpers.Pipeline`
   - `lib/app/runtime/authoring/__strict/violation.ex` → `App.Runtime.Authoring.Strict.Violation`
 
-  Folders in use: `__actions`, `__calculations`, `__changes`, `__checks`, `__embeddeds`, `__mixins`, `__notifiers`, `__preparations`, `__validations`, `__helpers` (and the one-file `_helpers.ex`, below).
+  Folders in use: `__actions`, `__calculations`, `__changes`, `__checks`, `__embeddeds`, `__fragments`, `__mixins`, `__notifiers`, `__preparations`, `__validations`, `__helpers` (and the one-file `_helpers.ex`, below).
 - **What other parts call stays at the top level.** Behaviours, events, provisioning and the domain stay there. What only one part uses moves into that part's `__` folder.
 - **Shared helpers live in the closest folder that holds every caller.** A function written the same way in two modules moves out of both, to a helper:
 
@@ -63,6 +63,8 @@ mix.exs                       # mishka_dep/2 helper: sibling checkout or Hex
 ```
 
 The CMS finds the routes by name: the host config lists the web namespace (`config :mishka_cms_core, extensions: [MishkaCmsCoreWeb, AppWeb]`) and the core mounts `AppWeb.Routes`. A new extension adds both on day one, with empty route lists until its pages exist.
+
+**Visitor and buyer pages are CMS pages, not routes.** An extension ships what a visitor or buyer sees (storefront, library, account, thanks pages) as UI kit components in `priv/cms_ui_kits/<extension>.json`, and its installer creates CMS pages that use them, as mishka_blog and mishka_document do, so every site can change the address, layout and words. `routes(:public)` holds only actions that cannot be a page (a form POST, a session PUT); machine endpoints (downloads, exports, webhooks, an API) go in `routes(:api)`. Their URL prefix is an install-time option, because the routes are compiled into the host's router.
 
 `mix.exs` takes Mishka siblings through `mishka_dep/2`. It uses the `../<name>` checkout when that is a git checkout, and Hex otherwise, so local work and CI each get the right one. A library that is being fixed alongside (for example guarded_struct) goes through the same helper.
 

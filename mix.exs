@@ -227,14 +227,12 @@ defmodule MishkaAutomation.MixProject do
     end
   end
 
-  # `mix usage_rules.sync` writes, between its markers in AGENTS.md, a link to the usage rules of every
+  # `mix usage_rules.sync` writes, between its markers, a link to the usage rules of every
   # dependency that ships them, so an agent reads how a library is meant to be used before using it.
   defp usage_rules do
     [
-      file: "AGENTS.md",
+      file: "docs/agents/usage-rules.md",
       usage_rules: [
-        {:elixir, link: :markdown},
-        {:otp, link: :markdown},
         {~r/.*/, link: :markdown}
       ]
     ]

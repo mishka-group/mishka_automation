@@ -9,6 +9,7 @@ One-time per clone: `git config core.hooksPath .githooks`.
 | Step | Tool | Catches |
 |---|---|---|
 | Dangerous git | `.claude/hooks/block-dangerous-git.sh` | push, hard reset, clean, forced branch delete by an agent |
+| Permissions | `.claude/settings.json` | denied to an agent: force pushes, hard resets, cleans and stash drops, `mix hex.publish`, and an edit of a migration or a snapshot; asked first: `gh pr merge` |
 | Commit hook | `.githooks/pre-commit`: `mix format --check-formatted` and `mix credo --strict` on staged files | style and smells before they are committed |
 | Design | `node test.mjs smoke --app ../site/index.html` in `develop/mishka_automation_design/kit2` | a design control that does nothing or throws |
 | Design rules | `node test.mjs static` there, after `python3 build.py` | the canvas template rules |
@@ -24,6 +25,12 @@ One-time per clone: `git config core.hooksPath .githooks`.
 | Tests | `mix test --warnings-as-errors` | behaviour |
 | Licenses | `reuse lint` (`REUSE.toml`; the REUSE workflow runs it by hand from Actions) | a file with no SPDX header or entry |
 
+**What the first two rows do not hold.** Both match the text of a command, not what it does: a script, an
+alias or `git -C <dir> push --force` passes, and an `Edit`
+rule does not see a program that writes the file itself. They stop a slip. What must hold whoever runs
+it needs branch protection on GitHub. A command that is refused goes to the owner, never to another
+spelling. The settings count only in a session started at the root of this repo.
+
 ## Project checks
 
 Rules no general tool knows become tests here. A `FRICTION.md` row seen twice becomes one.
@@ -33,3 +40,4 @@ Rules no general tool knows become tests here. A `FRICTION.md` row seen twice be
 | One site never sees another | `test/mishka_automation/cross_site_test.exs` | For every tenant resource of the domain (read from `Ash.Domain.Info.resources/1`): a read, a count or a get from another site, or an empty site, that answers a row of this site; a create, update or action that names another site's project, workflow, run, card, connection, person or other id; an engine-only write a site admin or a master may call; a master read that sees less than the site's own. A new resource, or a new action that takes an id, fails it until it is covered. |
 | Card notices reach the right people | `test/mishka_automation/decisions/card_notices_test.exs` | A new card, its reminder or a given card whose bell notice misses one of the people it asks (by name, role or permission), reaches someone it does not ask or someone of another site, or ignores a site's or a person's notice setting being off. |
 | Every plugin point is probed | `test/mishka_automation/plugin_points_test.exs` | An event of `MishkaAutomation.Events` with no probe test that installs a hook and sees Automation use its answer, a probe file that no longer installs its hook, or an event with no row in `docs/testing-plugins.md`. |
+| The agent files hold | `test/mishka_automation/agent_files_test.exs` | `AGENTS.md` over its size, a hard rule's number gone, a pointer to a file that is not there, a page of `docs/agents/` nobody points at, a private extension named in the agent files, a deny rule taken out, and the git hook: what it lets through and what it refuses. |
