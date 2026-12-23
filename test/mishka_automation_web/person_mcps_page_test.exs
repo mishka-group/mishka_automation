@@ -549,6 +549,13 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       refute has_element?(view, "#hub-mcp-window")
     end
 
+    test "below 1180 px a row is a card: no head, the name over two of its four columns", ctx do
+      view = open_tab(ctx.site_admin_conn, ctx.staff)
+      assert has_element?(view, ~S([data-testid=person-mcp-row].max-\[1180px\]\:grid-cols-4))
+      assert has_element?(view, ~S(.max-\[1180px\]\:col-span-2 [data-testid=person-mcp-name]))
+      assert has_element?(view, ~S([data-testid=person-mcp-table] > .max-\[1180px\]\:hidden))
+    end
+
     test "on a phone the buttons fold into one Manage access menu", ctx do
       view = open_tab(ctx.site_admin_conn, ctx.staff)
 
