@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   end
 
   @doc """
-  What the page follows for `site_id`: the site's MCPs, their lists, its clients and calls, and
+  What the page follows for `site_id`: the site's MCPs, their lists, its clients, calls and rules, and
   the site's and All sites' settings (`MishkaAutomation.Settings.Store.topics/1`): the sites a
   master opened to MCPs without sign-in and a built-in MCP turned off or on.
   """
@@ -110,6 +110,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
     do:
       Topics.hub_mcps(site_id) ++
         Topics.hub_mcp_people(site_id) ++
+        Topics.hub_rules(site_id) ++
         Topics.hub(site_id) ++ MishkaAutomation.Settings.Store.topics(site_id)
 
   defp load(socket) do
@@ -307,6 +308,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
+
+  # A rule of the MCP, the site or All sites changed, here or in another tab: what an agent gets is
+  # counted again.
+  def handle_info({:hub_rules, _site_id, _source}, %{assigns: %{view: %{}}} = socket),
+    do: {:noreply, LivePage.soon(socket, &load/1)}
 
   # A built-in MCP turned off or on, here or in another tab: its state and buttons follow at once.
   def handle_info({:automation_settings, _site_id, "automation.hub.group_off." <> key}, socket) do
