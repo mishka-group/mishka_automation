@@ -241,6 +241,19 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert Enum.count(nodes, &String.starts_with?(&1.id, "prov:")) == 3
       assert %{name: more} = Enum.find(nodes, &(&1.id == "more:providers"))
       assert unmarked(more) == "+2 more"
+
+      master = create_admin("more-models@example.com")
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      for user <- [ctx.admin, master] do
+        view = open(user)
+
+        assert has_element?(
+                 view,
+                 ~s([data-testid=control-node][data-id="more:providers"]),
+                 words("+2 more")
+               )
+      end
     end
 
     test "the tool calls a minute and the hub's servers are the call log's and the site's",
