@@ -218,6 +218,7 @@ defmodule MishkaAutomation.EvalSuite do
                   :reader,
                   :shown_name,
                   :unready,
+                  :could_not,
                   :cases_count,
                   :current_run,
                   last_run: [:by]
@@ -683,6 +684,16 @@ defmodule MishkaAutomation.EvalSuite do
       description "Its newest finished run: what its button and pill say."
     end
 
+    has_one :newest_run, MishkaAutomation.EvalRun do
+      public? true
+      read_action :everywhere
+      destination_attribute :suite_id
+      from_many? true
+      filter expr(state in [:done, :failed])
+      sort finished_at: :desc
+      description "Its newest run that nobody stopped, whether it finished or could not run."
+    end
+
     has_many :recent_runs, MishkaAutomation.EvalRun do
       public? true
       read_action :everywhere
@@ -716,6 +727,7 @@ defmodule MishkaAutomation.EvalSuite do
               :integer,
               expr(
                 cond do
+                  newest_run.state == :failed -> -1
                   last_run.under_bar or last_run.worse > 0 -> -1
                   kind == :made -> 0
                   kind == :workflow -> 100
@@ -724,7 +736,15 @@ defmodule MishkaAutomation.EvalSuite do
               ) do
       public? true
 
-      description "Where it stands on the Evals page: one whose last run is under its bar or got worse, one a person made, a part's, then a workflow's."
+      description "Where it stands on the Evals page: one whose newest run could not run, is under its bar or got worse, one a person made, a part's, then a workflow's."
+    end
+
+    calculate :could_not,
+              :string,
+              expr(if newest_run.state == :failed, do: newest_run.failure, else: nil) do
+      public? true
+
+      description "Why its newest run could not run, nil when it ran: what it said before is not checked now."
     end
 
     calculate :unready, :map, MishkaAutomation.Resources.Calculations.EvalUnready do

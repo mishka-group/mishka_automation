@@ -716,7 +716,9 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       budget = spent_out!(ctx)
 
       assert %{state: :failed, failure: failure} = run!(suite)
-      assert failure == "Searched by words alone. #{@spent}"
+
+      assert failure ==
+               "A search gave less than it has to give. Searched by words alone. #{@spent}"
 
       raise!(ctx, budget)
       assert %{state: :done, about: %{"mode" => "hybrid"}, passing: 1} = run!(suite)

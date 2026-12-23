@@ -125,6 +125,16 @@ time the page is opened, with no example yet, and a suite of your own needs no l
 - `unready/1` is handed the ids of the sites on the page and answers a map of those where nothing
   can be checked now to the reason, in a few words ("no model"). Their rows read "Not checked" with
   it, they are left out of the share that passes, and "Run every suite" passes them by.
+- A run your `prepare/2` refuses, or an `outcome/2` that answers `{:stop, sentence}`, could not run.
+  The row and the suite say "Not checked" with that sentence until a run gets through, whatever the
+  one before it gave. `remedy/1` is handed the suite and answers the one page that puts it right,
+  `%{label: "Open the catalogue", path: "/admin/..."}`, or nil when nothing is wrong now, and the
+  suite then offers "Run it again".
+- `names/2` of a check says what an example names, in the words a person knows: the titles of the
+  products it expects, not their ids. It is handed the options of all the examples shown and reads
+  them once, as `context.actor` may.
+- `provided: false` is for a subject that only has the suites someone makes: no site gets one by
+  itself.
 - `step_types/0` gives a suite to each workflow that holds one of those steps, as
   `workflow.steps` does, instead of one for the site.
 

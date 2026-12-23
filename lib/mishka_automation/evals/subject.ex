@@ -132,6 +132,12 @@ defmodule MishkaAutomation.Evals.Subject do
       derives: "validate(list)",
       doc: "What a failure of its suite can stop, besides nothing: `:space`, `:publish`."
 
+    field :provided, boolean(),
+      default: true,
+      derives: "validate(boolean)",
+      doc:
+        "Whether every site gets a suite of it by itself; false for one that only has the suites someone makes."
+
     field :changes, String.t(),
       translate: true,
       doc:
@@ -188,6 +194,11 @@ defmodule MishkaAutomation.Evals.Subject do
     callback :unready, [site_ids :: [String.t()]], %{optional(String.t()) => String.t()},
       doc:
         "The sites its examples cannot be checked on now, each with why in two or three words (\"no model\"), read for all of them at once.",
+      optional: true
+
+    callback :remedy, [suite :: struct()], %{label: String.t(), path: String.t()} | nil,
+      doc:
+        "The page that puts right what keeps its examples from running now, and what its button says; nil when nothing is wrong now, so a new run is what to press.",
       optional: true
 
     callback :settings_key, [], String.t(),

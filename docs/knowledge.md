@@ -819,8 +819,14 @@ a permission of its own and shows Knowledge's row and numbers only to a person w
 Knowledge; who reads Knowledge opens the suite from the button without Evals' permission. The
 Knowledge page keeps that button and nothing else: one read of the last run. `MishkaAutomation.Test.KnowledgeEval` gives an outside developer
 `suite!/3`, `case!/3`, `run!/2`, `drain!/0`, `results/1` and `assert_case/3`. The dev seed keeps
-its cases over its notes (`Dev.EvalSamples`), and `dev_samples_test.exs` holds the place each of
+its cases over its notes (`Dev.EvalSamples`), each named "A sample", and `dev_samples_test.exs` holds the place each of
 them came at before the suite moved.
+
+A live space whose model cannot be asked gives every question the hits of words alone, which would
+say nothing about the search in use. So a run begins by asking whether it can (`Embedding.usable/1`)
+and ends there when it cannot, with nothing tried: the page says "Not checked" with the reason and
+the button that opens the model for embeddings (`remedy/1`). The tile Pieces and the built-in
+system's drawer say the same of the space: "all embedded, stopped", or how many wait.
 
 ## MCP, Lua and workflows
 

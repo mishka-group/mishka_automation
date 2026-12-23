@@ -49,6 +49,9 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def passing(%{unready: %{gone?: true}}), do: none(gettext("n/a"), gettext("not installed"))
   def passing(%{unready: %{why: why}}), do: none(gettext("Not checked"), why)
 
+  def passing(%{could_not: why}) when is_binary(why),
+    do: none(gettext("Not checked"), gettext("could not run"))
+
   def passing(%{last_run: nil, cases_count: 0}),
     do: none(gettext("n/a"), gettext("no example yet"))
 
@@ -175,6 +178,24 @@ defmodule MishkaAutomationWeb.Evals.Words do
     first ++ (said |> Map.drop(@first) |> Enum.sort() |> Enum.flat_map(&elem(&1, 1)))
   end
 
+  @doc """
+  What a run that did not reach its end tried, from its kept results: how many of its cases, and
+  how many of those pass. A run that could not begin says that nothing was tried.
+  """
+  @spec tried(map(), [map()]) :: String.t()
+  def tried(_run, []), do: gettext("No case was tried, so nothing of it counts.")
+
+  def tried(run, results) do
+    counted = Enum.reject(results, &(&1.state == :no_result))
+
+    gettext("It tried {$tried} of its {$cases} cases before it ended: {$passing} of {$of} pass.",
+      tried: length(results),
+      cases: run.cases,
+      passing: Enum.count(counted, & &1.passed),
+      of: length(counted)
+    )
+  end
+
   @doc "The time a running run still needs at its pace so far, or nil before its first result."
   @spec left(map(), DateTime.t()) :: String.t() | nil
   def left(run, now \\ DateTime.utc_now())
@@ -230,8 +251,10 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def case_tone(%{state: state}) when state in [:fail, :unsteady], do: :warn
   def case_tone(_none), do: :mute
 
-  @doc "Where a case comes from."
+  @doc "Where a case comes from; one the development seed wrote is a sample, whoever may change it."
   @spec origin(map()) :: String.t()
+  def origin(%{origin: :hand, source: "samples"}), do: gettext("A sample")
+
   def origin(%{origin: :plugin, input: %{"source" => source}}) when is_binary(source),
     do: gettext("A plugin, for {$source}", source: source)
 

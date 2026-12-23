@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Resources.Preparations.EvalSuiteList do
     :shipped_count,
     :shipped_by,
     :unready,
+    :could_not,
     last_run: [:under_bar],
     current_run: [],
     recent_runs: []

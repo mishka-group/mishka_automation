@@ -14,13 +14,14 @@ defmodule MishkaAutomation.Evals.Overview do
     * `full_run/2`, the suites of one full run, when its drawer opens.
 
   A share is counted from the newest finished run of each suite, over the examples that gave a
-  result, and leaves out a suite that cannot be checked now (`MishkaAutomation.EvalSuite`,
-  `unready`): what no model answers today is not "passing on the models in use".
+  result, and leaves out a suite that cannot be checked now or whose newest run could not run
+  (`MishkaAutomation.EvalSuite`, `unready` and `could_not`): what no model answers today is not
+  "passing on the models in use".
   """
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalCase, EvalFullRun, EvalResult, EvalRun, EvalSuite}
+  alias MishkaAutomation.{EvalCase, EvalFullRun, EvalResult, EvalRun, Evals, EvalSuite}
   alias MishkaAutomation.Resources.Preparations.EvalSuiteList
 
   @worse 20
@@ -78,7 +79,9 @@ defmodule MishkaAutomation.Evals.Overview do
   defp of_view(:workflows), do: Ash.Query.filter(EvalRun, suite.kind == :workflow)
   defp of_view(_every), do: Ash.Query.new(EvalRun)
 
-  defp checked(runs), do: Enum.filter(runs, &is_nil(&1.suite.unready))
+  defp checked(runs),
+    do: Enum.filter(runs, &(is_nil(&1.suite.unready) and is_nil(&1.suite.could_not)))
+
   defp passing(runs), do: Enum.sum_by(runs, & &1.passing)
   defp counted(runs), do: Enum.sum_by(runs, &(&1.cases - &1.no_result))
 
@@ -146,7 +149,7 @@ defmodule MishkaAutomation.Evals.Overview do
   defp suite do
     EvalSuite
     |> Ash.Query.select(@suite)
-    |> Ash.Query.load([:shown_name, :unready])
+    |> Ash.Query.load([:shown_name, :unready, :could_not])
   end
 
   # The examples that passed in the run before and do not in the newest one.
@@ -155,16 +158,31 @@ defmodule MishkaAutomation.Evals.Overview do
   defp broke(runs, opts) do
     by_id = Map.new(runs, &{&1.id, &1})
 
-    EvalResult
-    |> Ash.Query.for_read(:everywhere, %{}, opts)
-    |> Ash.Query.filter(run_id in ^Map.keys(by_id) and change == :broke)
-    |> Ash.Query.sort(inserted_at: :desc, name: :asc)
-    |> Ash.Query.select([:id, :run_id, :case_id, :name, :state, :change, :passed, :verdicts])
-    |> Ash.Query.limit(@worse)
-    |> Ash.Query.load(case: Ash.Query.select(EvalCase, [:id, :expect, :origin]))
-    |> Ash.read!(opts)
-    |> Enum.map(
-      &%{result: &1, run: by_id[&1.run_id], suite: by_id[&1.run_id].suite, kase: &1.case}
+    results =
+      EvalResult
+      |> Ash.Query.for_read(:everywhere, %{}, opts)
+      |> Ash.Query.filter(run_id in ^Map.keys(by_id) and change == :broke)
+      |> Ash.Query.sort(inserted_at: :desc, name: :asc)
+      |> Ash.Query.select([:id, :run_id, :case_id, :name, :state, :change, :passed, :verdicts])
+      |> Ash.Query.limit(@worse)
+      |> Ash.Query.load(case: Ash.Query.select(EvalCase, [:id, :site_id, :expect, :origin]))
+      |> Ash.read!(opts)
+
+    names =
+      results
+      |> Enum.map(& &1.case)
+      |> Enum.reject(&is_nil/1)
+      |> Evals.named(opts[:actor])
+
+    Enum.map(
+      results,
+      &%{
+        result: &1,
+        run: by_id[&1.run_id],
+        suite: by_id[&1.run_id].suite,
+        kase: &1.case,
+        names: names[&1.case_id] || []
+      }
     )
   end
 

@@ -55,8 +55,13 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubDefaultRules
   ]
 
-  # The role accounts of a development site's seed (`installer:seed`).
-  @seed [MishkaAutomation.Hooks.Seed]
+  # The role accounts of a development site's seed (`installer:seed`), and what its sample eval suites
+  # test, which a production build does not have (`automation:eval:subjects`, `automation:checks`).
+  @seed [
+    MishkaAutomation.Hooks.Seed,
+    MishkaAutomation.Dev.EvalStandIn.Subjects,
+    MishkaAutomation.Dev.EvalStandIn.Checks
+  ]
 
   # Elixir as a script language, offered as an extension would (`automation:script_languages`),
   # and Knowledge's search and save inside a Lua script step (`automation:script_api`, #240).

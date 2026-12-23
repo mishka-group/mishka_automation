@@ -129,8 +129,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     socket
     |> assign(suite: suite, missing: nil, page_title: suite.shown_name, context: context)
     |> assign(reader: user, may_manage?: may_manage?(suite, user), case_form: case_form(suite))
-    |> assign(tabs: PageParts.all(@page, :tab, context))
+    |> assign(tabs: PageParts.all(@page, :tab, context), remedy: remedy(suite))
   end
+
+  defp remedy(%{unready: nil, could_not: nil}), do: nil
+  defp remedy(suite), do: Evals.remedy(suite)
 
   defp read_suite(user, by) do
     opts = Overview.reader(user)
@@ -153,7 +156,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     Enum.find_value(Plugins.all(:eval_subjects), fn subject ->
       values = Plugins.values(subject)
 
-      if values.part == part and values.key in readable and
+      if values.part == part and values.provided and values.key in readable and
            not function_exported?(subject, :step_types, 0),
          do: values.key
     end)
@@ -390,7 +393,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           site_id: suite.site_id
         })
 
-      Map.put(kase, :subject, place)
+      names = Evals.named([kase], socket.assigns.reader)
+
+      kase
+      |> Map.put(:subject, place)
+      |> Ash.Resource.put_metadata(:names, names[kase.id] || [])
     else
       _none -> nil
     end
@@ -574,7 +581,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
             </Components.action_button>
           </span>
         </:actions>
-        <.banner suite={@suite} last={@last} running={@running} may?={@may_manage?} />
+        <.banner
+          suite={@suite}
+          last={@last}
+          running={@running}
+          remedy={@remedy}
+          may?={@may_manage?}
+        />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part
           :if={@tab}
@@ -631,7 +644,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {tone, label} =
       cond do
         suite.current_run not in [nil, %Ash.NotLoaded{}] -> {:info, gettext("Running…")}
-        is_map(suite.unready) -> {:mute, gettext("Not checked")}
+        is_map(suite.unready) or is_binary(suite.could_not) -> {:mute, gettext("Not checked")}
         is_nil(last) -> {:mute, gettext("Not run yet")}
         true -> {Words.tone(last), Words.result(last)}
       end
@@ -653,6 +666,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   attr(:suite, :map, required: true)
   attr(:last, :map, default: nil)
   attr(:running, :map, default: nil)
+  attr(:remedy, :map, default: nil)
   attr(:may?, :boolean, default: false)
 
   defp banner(%{running: %{}} = assigns) do
@@ -699,6 +713,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     ~H"""
     <Components.banner tone={:mute} icon="info" testid="eval-suite-banner-unready">
       {unready_text(@suite.unready)}
+      <:actions :if={@may? and @remedy != nil}>
+        <.remedy_button remedy={@remedy} />
+      </:actions>
+    </Components.banner>
+    """
+  end
+
+  defp banner(%{suite: %{could_not: why}} = assigns) when is_binary(why) do
+    ~H"""
+    <Components.banner tone={:warn} icon="warn" testid="eval-suite-banner-could-not">
+      {gettext("Not checked, since its last run could not run: {$why}", why: @suite.could_not)}
+      <span :if={@last} data-testid="eval-suite-before">
+        {gettext("The last time it ran, {$result}.", result: Words.result(@last))}
+      </span>
+      <:actions :if={@may?}>
+        <.remedy_button :if={@remedy} remedy={@remedy} />
+        <Components.action_button
+          :if={is_nil(@remedy) and @suite.cases_count > 0}
+          icon="play"
+          phx-click="eval_run_now"
+          phx-disable-with={gettext("Starting…")}
+          data-testid="eval-suite-again"
+        >
+          {gettext("Run it again")}
+        </Components.action_button>
+      </:actions>
     </Components.banner>
     """
   end
@@ -732,6 +772,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     >
       {Enum.join(@said, " ")}
     </Components.banner>
+    """
+  end
+
+  attr(:remedy, :map, required: true)
+
+  defp remedy_button(assigns) do
+    ~H"""
+    <Components.action_button navigate={@remedy.path} data-testid="eval-suite-remedy">
+      {@remedy.label}
+    </Components.action_button>
     """
   end
 
@@ -807,6 +857,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       |> assign(:result, result)
       |> assign(:verdict, Words.verdict(result))
       |> assign(:checks, Evals.checks(assigns.kase.expect))
+      |> assign(:names, assigns.kase.__metadata__[:names] || [])
 
     ~H"""
     <div class="flex flex-col gap-3 text-[12.5px]" data-testid="eval-case-drawer-body">
@@ -819,6 +870,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         <p :for={check <- @checks} class="m-0 mt-1 font-semibold" data-testid="eval-case-check">
           {check.expects}
         </p>
+        <ul
+          :if={@names != []}
+          class="m-0 mt-1 flex list-none flex-col gap-1 p-0"
+          data-testid="eval-case-names"
+        >
+          <li :for={name <- @names} class="flex items-center gap-1.5 text-[#17161a]">
+            <Components.glyph name="book" size={12} />
+            <span class="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+          </li>
+        </ul>
         <p class="m-0 mt-1 text-[#6f6d68]">
           {(@kase.subject &&
               gettext("Asked in {$memory} · {$origin}",
@@ -884,6 +945,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
     assigns =
       assigns
+      |> assign(:results, results)
+      |> assign(:tried, Words.tried(assigns.run, results))
       |> assign(:failing, Enum.reject(results, & &1.passed))
       |> assign(:said, Words.said(assigns.run, assigns.suite))
       |> assign(:ranks, ranks)
@@ -908,10 +971,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       >
         {gate}
       </p>
-      <dl class={[
-        "m-0 grid gap-x-4 gap-y-1.5",
-        (@unranked && "grid-cols-[1fr_auto_auto_auto]") || "grid-cols-[1fr_auto_auto]"
-      ]}>
+      <p
+        :if={@run.state != :done}
+        class="m-0 font-semibold text-[#17161a]"
+        data-testid="eval-run-tried"
+      >
+        {@tried}
+      </p>
+      <dl
+        :if={@run.state == :done}
+        class={[
+          "m-0 grid gap-x-4 gap-y-1.5",
+          (@unranked && "grid-cols-[1fr_auto_auto_auto]") || "grid-cols-[1fr_auto_auto]"
+        ]}
+      >
         <dt class="font-bold text-[#6f6d68]"></dt>
         <dd class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("This run")}</dd>
         <dd class="m-0 text-[11px] font-bold text-[#6f6d68]">{@words && gettext("Words alone")}</dd>
@@ -943,10 +1016,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         <dd class="m-0"></dd>
         <dd :if={@unranked} class="m-0"></dd>
       </dl>
-      <p :if={@run.about["reranker"]} class="m-0 text-[#6f6d68]" data-testid="eval-run-reranker">
+      <p
+        :if={@results != [] and @run.about["reranker"]}
+        class="m-0 text-[#6f6d68]"
+        data-testid="eval-run-reranker"
+      >
         {gettext("Reranker: {$reranker}", reranker: @run.about["reranker"])}
       </p>
-      <p class="m-0 text-[#6f6d68]">
+      <p :if={@results != []} class="m-0 text-[#6f6d68]" data-testid="eval-run-model">
         {gettext("Model: {$model} · {$time}",
           model: @run.model || (@ranks && gettext("words alone")) || gettext("none was needed"),
           time: Words.time(@run.ms)

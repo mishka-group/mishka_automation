@@ -82,6 +82,11 @@ defmodule MishkaAutomation.Evals.Grader do
         "What a good answer has with these options, in one sentence; its summary when not given.",
       optional: true
 
+    callback :names, [options :: [struct() | map()], context :: map()], [[String.t()]],
+      doc:
+        "What each of the examples' options names, by the names a person knows (the titles of its notes), as `context.actor` may read them on `context.site_id`: read for all of them at once, one list each.",
+      optional: true
+
     callback :version, [options :: struct() | map()], String.t(),
       doc: "Which reading this is with these options; its `version` when not given.",
       optional: true

@@ -28,6 +28,7 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
 
   alias MishkaAutomation.AI.Models
   alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.Routes
 
   @impl true
   def suite,
@@ -46,6 +47,12 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
 
   @impl true
   def unready(site_ids), do: site_ids |> Models.without() |> Map.new(&{&1, gettext("no model")})
+
+  @impl true
+  def remedy(%{site_id: site_id}) do
+    if Models.without([site_id]) != [],
+      do: %{label: gettext("Connect a model"), path: Routes.settings_path("models")}
+  end
 
   @impl true
   def prepare(_suite, _asked),

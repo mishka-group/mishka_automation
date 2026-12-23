@@ -30,7 +30,9 @@ defmodule MishkaAutomation.Evals.Provide do
   @spec missing(String.t() | nil) :: [String.t()]
   def missing(site_id) do
     {of_workflows, of_parts} =
-      Plugins.all(:eval_subjects) |> Enum.split_with(&function_exported?(&1, :step_types, 0))
+      Plugins.all(:eval_subjects)
+      |> Enum.filter(&Plugins.values(&1).provided)
+      |> Enum.split_with(&function_exported?(&1, :step_types, 0))
 
     parts(of_parts, site_id) ++ Enum.flat_map(of_workflows, &workflows(&1, site_id))
   end

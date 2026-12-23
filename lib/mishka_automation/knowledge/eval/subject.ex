@@ -61,8 +61,9 @@ defmodule MishkaAutomation.Knowledge.Eval.Subject do
 
   require Ash.Query
 
-  alias MishkaAutomation.Knowledge.{Eval, Reader, Reranker, Search, Spaces}
+  alias MishkaAutomation.Knowledge.{Embedding, Eval, Reader, Reranker, Search, Spaces}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeSpace}
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -78,8 +79,10 @@ defmodule MishkaAutomation.Knowledge.Eval.Subject do
 
   @impl true
   def prepare(suite, asked) do
-    with {:ok, reader} <- reader(suite) do
-      space = space(suite.site_id, asked["space_id"])
+    space = space(suite.site_id, asked["space_id"])
+
+    with {:ok, reader} <- reader(suite),
+         :ok <- answers(space) do
       reranker = reranker(suite.site_id)
 
       {:ok,
@@ -121,6 +124,29 @@ defmodule MishkaAutomation.Knowledge.Eval.Subject do
 
       _missing ->
         {:error, said(gettext_noop("The person it reads as is not here any more."))}
+    end
+  end
+
+  # A space whose model cannot be asked would give every question the hits of words alone.
+  defp answers(nil), do: :ok
+
+  defp answers(space) do
+    case Embedding.usable(space) do
+      {:ok, _embedder, _model} ->
+        :ok
+
+      {:unusable, why} ->
+        {:error, said(gettext_noop("Search by meaning cannot ask its model. {$why}"), why: why)}
+    end
+  end
+
+  @impl true
+  def remedy(suite) do
+    with %{} = space <- Spaces.live(suite.site_id),
+         {:unusable, _why} <- Embedding.usable(space) do
+      %{label: gettext("Open the model for embeddings"), path: Routes.settings_path("knowledge")}
+    else
+      _answers -> nil
     end
   end
 
@@ -211,11 +237,14 @@ defmodule MishkaAutomation.Knowledge.Eval.Subject do
   defp searched(question, memories, state, opts) do
     case found(question, memories, state, opts) do
       {:ok, %{said: nil, hits: hits}} -> {:ok, Enum.map(hits, &hit/1)}
-      {:ok, %{said: sentence}} -> {:stop, sentence}
+      {:ok, %{said: why}} -> {:stop, less(why)}
       {:refused, :plugin, _sentence} -> {:ok, []}
       {:refused, _failed, sentence} -> {:stop, sentence}
     end
   end
+
+  defp less(why),
+    do: said(gettext_noop("A search gave less than it has to give. {$why}"), why: why)
 
   defp arm(_question, [], _state, _opts), do: []
 

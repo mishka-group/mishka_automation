@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
 
   require Ash.Query
 
-  import MishkaAutomation.Test.Knowledge, only: [index!: 1]
+  import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, stub_embedder: 2]
 
   import MishkaAutomation.Test.KnowledgeEval,
     only: [drain!: 0, last_run: 1, suite!: 2, case!: 3, run!: 1]
@@ -271,10 +271,83 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert rank > 3
     assert length(titles) == rank - 1
 
+    assert text(view, "[data-testid=eval-case-check]") == "This note is in the first 3 results"
+    assert text(view, "[data-testid=eval-case-names]") == "Money back"
+
     assert text(view, "[data-testid=eval-case-expected]") =~ "Money back came at #{rank}"
     above = text(view, "[data-testid=eval-case-above] li")
     for title <- titles, do: assert(above =~ title)
     refute above =~ "Money back"
+  end
+
+  test "a run that could not run is told on top, with what to press, and counts nothing", ctx do
+    note = note!(ctx, title: "Refund policy", text: "Refunds take fourteen days to arrive.")
+    index!(ctx.site)
+    suite = suite!(ctx.site, ctx.site_admin)
+    case!(suite, "refunds", question: "how many days do refunds take", expect: [note])
+    assert %{state: :done} = run!(suite)
+
+    space = stub_embedder(ctx.site, [["refund", "money back"]])
+    embed!(ctx.site)
+    space = Ash.Seed.update!(space, %{model: "gone"})
+    MishkaAutomation.Knowledge.Spaces.forget(ctx.site.id)
+    assert %{state: :failed, cases: 0, model: nil, results: []} = run!(suite)
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {view, _html} = open(conn)
+      assert text(view, "[data-testid=eval-suite-pill]") == "Not checked"
+      told = text(view, "[data-testid=eval-suite-banner-could-not]")
+
+      assert told =~
+               "Not checked, since its last run could not run: Search by meaning cannot ask its model."
+
+      assert told =~ "The last time it ran, 1 of 1 pass."
+
+      assert view |> element("[data-testid=eval-suite-remedy]") |> render() =~
+               Routes.settings_path("knowledge")
+
+      {runs, _html} = open(conn, Routes.eval_suite_path("knowledge", "runs"))
+      runs |> element("[data-testid=eval-run][data-state=failed]") |> render_click()
+
+      assert text(runs, "[data-testid=eval-run-tried]") ==
+               "No case was tried, so nothing of it counts."
+
+      refute has_element?(runs, "[data-testid=eval-run-model]")
+      refute text(runs, "[data-testid=eval-run-drawer-body]") =~ "Cases that pass"
+    end
+
+    Ash.Seed.update!(space, %{model: "concepts"})
+    MishkaAutomation.Knowledge.Spaces.forget(ctx.site.id)
+    {view, _html} = open(ctx.site_admin_conn)
+    refute has_element?(view, "[data-testid=eval-suite-remedy]")
+    view |> element("[data-testid=eval-suite-again]") |> render_click()
+    drain!()
+    assert %{state: :done, passing: 1} = last_run(suite)
+  end
+
+  test "a case names no note the person may not read", ctx do
+    writer = [
+      "admin:dashboard:automation:knowledge",
+      "admin:dashboard:automation:knowledge:write"
+    ]
+
+    owner = MishkaAutomation.Test.Knowledge.reader(ctx.site, permissions: writer)
+    other = MishkaAutomation.Test.Knowledge.reader(ctx.site, permissions: writer)
+    hidden = note!(ctx, title: "Owner's own", text: "For one person.", actor: owner)
+    seen = note!(ctx, title: "Everyone's", text: "For the site.")
+    suite = suite!(ctx.site, ctx.site_admin)
+    one = case!(suite, "one", question: "whose is it", expect: [hidden, seen])
+    two = case!(suite, "two", question: "a page", expect: [%{title: "Opening hours"}])
+
+    {names, reads} =
+      queries(fn -> MishkaAutomation.Evals.named([one, two], other) end)
+
+    assert names == %{
+             one.id => ["A note you can't read", "Everyone's"],
+             two.id => ["Opening hours"]
+           }
+
+    assert reads == ["mishka_automation_knowledge_notes"]
   end
 
   test "a case's note the person may not read is named as one, never by its id", ctx do

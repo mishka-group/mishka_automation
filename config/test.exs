@@ -251,3 +251,7 @@ config :mishka_automation, MishkaAutomation.Knowledge.Source.Crawl, delay: 0
 # script in the suite, so a test runs where Poppler is not installed.
 config :mishka_automation, MishkaAutomation.Knowledge.Parser.Pdf,
   command: Path.expand("../test/support/fixtures/knowledge/pdftotext", __DIR__)
+
+# The stand-in of the sample eval suites (`MishkaAutomation.Dev.EvalStandIn`) takes two seconds a
+# case on a development site, so a person sees its run go on; in the suite it takes none.
+config :mishka_automation, eval_stand_in: [seconds: 0]

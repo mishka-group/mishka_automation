@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.Templates.EvalSuites do
       |> assign(:q, q)
       |> assign(:every?, q in [nil, ""] and Helpers.filter_value(state, :view) in [nil, "parts"])
       |> assign(:loading?, state.loading in [:initial, :loading] and state.loading_type != :more)
-      |> assign(:failed?, state.loading == :error)
+      |> assign(:failed?, state.loading == :error and counts.shown == 0)
 
     ~H"""
     <div id={@static.id}>
@@ -152,16 +152,15 @@ defmodule MishkaAutomationWeb.Templates.EvalSuites do
         class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3 max-[980px]:px-0"
       >
         {render_slot(@table_footer, @counts)}
-        <button
-          :if={@counts.more?}
-          type="button"
-          phx-click="load_more"
-          phx-target={@myself}
-          class={[@button, "h-8"]}
-          data-testid="evals-more"
-        >
-          {gettext("Show 20 more")}
-        </button>
+        <div :if={@counts.more?} data-testid="evals-more">
+          <Helpers.load_more
+            static={@static}
+            state={@state}
+            myself={@myself}
+            label={gettext("Show 20 more")}
+            class={"#{@button} h-8"}
+          />
+        </div>
       </div>
       {Shared.render_overlays(assigns)}
     </div>
@@ -279,7 +278,7 @@ defmodule MishkaAutomationWeb.Templates.EvalSuites do
             (@passing.tone == :ok && "text-[#17161a]") ||
               ((@passing.tone == :warn && "text-[#8a5a00]") || "text-[#6f6d68]")
           ]}
-          title={Words.counts(@record.last_run)}
+          title={@record.could_not || Words.counts(@record.last_run)}
           data-role="share"
         >
           {@passing.share}

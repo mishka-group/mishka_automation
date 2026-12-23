@@ -22,6 +22,15 @@ The plan is the last long comment on #25; this is its second stage, after
   opens by an id or a part's name.
 - **The switch** `:evals` of `Settings.Features` is on; off, the pages, the menu entry and the pills go.
 
+- **A run that could not run** is not hidden behind the last good one: the suite's `could_not` is why
+  its newest run failed, so its row says "Not checked", it stands first and is in no share, and its
+  page says the reason with one button, the subject's `remedy/1` or "Run it again". A run's drawer
+  counts only what was tried.
+- **A case names its notes**: a check's `names/2`, as the reader may read them.
+- **Each state with no key**: the seed makes three sample suites of `Dev.EvalStandIn`, two seconds a
+  case: one to watch and stop, one below its bar that gets worse on its second run, one that cannot
+  finish. A production build does not have the stand-in.
+
 ## A host that updates
 
 One `mix ash.codegen` and `mix ash.migrate`: a table for the full runs, new columns on the suites and

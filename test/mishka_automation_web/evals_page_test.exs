@@ -74,6 +74,41 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
     run!(suite)
   end
 
+  defp rename!(from, to) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    Ecto.Adapters.SQL.query!(repo, "ALTER TABLE #{from} RENAME TO #{to}")
+  end
+
+  test "a next page that could not be read keeps the rows drawn and is asked again", ctx do
+    admin = admin(ctx)
+
+    for n <- 1..24 do
+      params = %{name: "Suite #{n}", proves: "It works.", subject: "probe.search"}
+      {:ok, _made} = Scope.create(EvalSuite, :make, params, admin, ctx.site.id)
+    end
+
+    _made = MishkaAutomation.Evals.Provide.missing(ctx.site.id)
+    view = open(admin)
+    assert length(names(view)) == 20
+
+    rename!("mishka_automation_eval_suites", "mishka_automation_eval_suites_gone")
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      view |> element("[data-testid=evals-more] button") |> render_click()
+      settled(view)
+    end)
+
+    assert has_element?(view, "[data-testid=load-more-error]")
+    refute has_element?(view, "[data-testid=evals-error]")
+    assert length(names(view)) == 20
+
+    rename!("mishka_automation_eval_suites_gone", "mishka_automation_eval_suites")
+    view |> element("[data-testid=load-more-retry]") |> render_click()
+    settled(view)
+    refute has_element?(view, "[data-testid=load-more-error]")
+    assert length(names(view)) > 24
+  end
+
   describe "who sees what" do
     test "a site admin reads their site, a master on All sites each suite with its site's name",
          ctx do

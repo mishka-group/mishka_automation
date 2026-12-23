@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Evals do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalRun, EvalSuite, Events, Plugins}
+  alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite, Events, Plugins}
   alias MishkaAutomation.Evals.Example.Expected
   alias MishkaAutomation.Evals.{Grader, Subject, Verdict}
   alias MishkaAutomation.Helpers.Chain
@@ -337,6 +337,60 @@ defmodule MishkaAutomation.Evals do
         _none ->
           %{key: key, label: key, expects: gettext("This check is not installed now.")}
       end
+    end
+  end
+
+  @doc """
+  What the checks of `cases` name (`MishkaAutomation.EvalCase`s with their `expect`), by the case's
+  id: the titles of the notes a question must bring back, as `actor` may read them. A case whose
+  checks name nothing is not here. One read a kind of check and a site.
+  """
+  @spec named([EvalCase.t()], map()) :: %{String.t() => [String.t()]}
+  def named(cases, actor) do
+    cases
+    |> Enum.flat_map(&naming/1)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.flat_map(fn {{grader, site_id}, asked} ->
+      {ids, options} = Enum.unzip(asked)
+      Enum.zip(ids, names(grader, options, %{actor: actor, site_id: site_id}))
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {id, names} -> {id, names |> Enum.concat() |> Enum.uniq()} end)
+  end
+
+  defp naming(kase) do
+    for %{check: key, options: given} <- Enum.map(kase.expect, &Expected.load/1),
+        {:ok, grader} <- [Plugins.fetch(:checks, key)],
+        function_exported?(grader, :names, 2),
+        {:ok, options} <- [Grader.options(grader, given)],
+        do: {{grader, kase.site_id}, {kase.id, options}}
+  end
+
+  defp names(grader, options, context) do
+    name = fn -> grader.names(options, context) end
+
+    case Chain.attempt(
+           Events.checks(),
+           grader,
+           name,
+           &(is_list(&1) and length(&1) == length(options))
+         ) do
+      {:ok, names} -> names
+      :failed -> Enum.map(options, fn _none -> [] end)
+    end
+  end
+
+  @doc """
+  What puts right why `suite` cannot be checked now, as its subject says it: the words of a button
+  and the page it opens, or nil when a new run is what to press.
+  """
+  @spec remedy(EvalSuite.t()) :: %{label: String.t(), path: String.t()} | nil
+  def remedy(suite) do
+    with {:ok, module} <- Plugins.fetch(:eval_subjects, suite.subject),
+         true <- function_exported?(module, :remedy, 1) do
+      module.remedy(suite)
+    else
+      _none -> nil
     end
   end
 

@@ -620,7 +620,12 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   @doc "The built parts of Automation no installed subject tests."
   @spec missing_parts() :: [atom()]
   def missing_parts do
-    tested = for subject <- Plugins.all(:eval_subjects), do: Plugins.values(subject).part
+    tested =
+      for subject <- Plugins.all(:eval_subjects),
+          values = Plugins.values(subject),
+          values.provided,
+          do: values.part
+
     (EvalSuite.parts() -- [:bots, :coding]) -- tested
   end
 
@@ -758,7 +763,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
             <span class="block rounded-[9px] bg-[#edf7f1] px-2.5 py-2">
               <span class="block text-[10px] font-bold text-[#177a53]">{gettext("Expected")}</span>
               <span class="mt-0.5 block text-xs font-medium text-[#17161a] [overflow-wrap:anywhere]">
-                {expected(one.kase)}
+                {expected(one.kase, one.names)}
               </span>
             </span>
             <span class="block rounded-[9px] bg-[#fdf3dc] px-2.5 py-2">
@@ -792,10 +797,18 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   defp worse_count(cases, suites),
     do: gettext("{$cases} cases in {$suites} suites", cases: cases, suites: suites)
 
-  @doc "What a good answer has, in the words of the checks of a case."
-  @spec expected(map() | nil) :: String.t()
-  def expected(nil), do: gettext("The case was removed since.")
-  def expected(kase), do: kase.expect |> Evals.checks() |> Enum.map_join(" ", & &1.expects)
+  @doc ~s(What a good answer has, in the words of the checks of a case, with what they name: "This note is in the first 3 results: Refund policy".)
+  @spec expected(map() | nil, [String.t()]) :: String.t()
+  def expected(nil, _names), do: gettext("The case was removed since.")
+
+  def expected(kase, names) do
+    said = kase.expect |> Evals.checks() |> Enum.map_join(" ", & &1.expects)
+
+    case names do
+      [] -> said
+      names -> gettext("{$said}: {$names}", said: said, names: Enum.join(names, ", "))
+    end
+  end
 
   @doc "What came instead, as the check that decided it said."
   @spec got(map()) :: String.t()
@@ -1156,7 +1169,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
     ~H"""
     <div class="flex flex-col gap-4 text-[12.5px]" data-testid="evals-drawer-broke">
       <Components.drawer_section title={gettext("Expected")}>
-        <p class="m-0 font-medium text-[#17161a]">{expected(@one.kase)}</p>
+        <p class="m-0 font-medium text-[#17161a]">{expected(@one.kase, @one.names)}</p>
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Got")}>
         <p class="m-0 font-medium text-[#17161a]">{got(@one.result)}</p>

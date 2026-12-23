@@ -1193,7 +1193,8 @@ _Avoid_: batch, global run
 
 **Not checked**:
 What the page says of a suite whose examples cannot run now, with why ("no model"), and of a run
-with no result at all. Never a pass, never a failure, and left out of every share.
+with no result at all. A suite whose newest run could not run is not checked either, whatever the run
+before it gave. Never a pass, never a failure, and left out of every share.
 _Avoid_: skipped, error, passed
 
 **Eval case**, in code **Example**:

@@ -22,8 +22,11 @@ defmodule MishkaAutomation.Knowledge.Eval.FoundWithin do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Evals.Verdict
   alias MishkaAutomation.Knowledge.Eval
+  alias MishkaAutomation.KnowledgeNote
 
   @shown 3
 
@@ -35,9 +38,7 @@ defmodule MishkaAutomation.Knowledge.Eval.FoundWithin do
   def expect(any_of, within) do
     named =
       Enum.map(any_of, fn wanted ->
-        wanted
-        |> Map.new(fn {key, value} -> {to_string(key), value} end)
-        |> Map.take(Eval.matched())
+        wanted |> by_text() |> Map.take(Eval.matched())
       end)
 
     %{"check" => "knowledge.found_within", "options" => %{"any_of" => named, "within" => within}}
@@ -89,7 +90,36 @@ defmodule MishkaAutomation.Knowledge.Eval.FoundWithin do
 
   @impl true
   def expects(options),
-    do: gettext("An expected note is in the first {$n} results", n: options.within)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{This note is in the first {$n} results}}\n* {{One of these notes is in the first {$n} results}}",
+        count: length(options.any_of),
+        n: options.within
+      )
+
+  @impl true
+  def names(options, context) do
+    asked = Enum.map(options, fn %{any_of: any_of} -> Enum.map(any_of, &by_text/1) end)
+    titles = asked |> Enum.concat() |> titles(context)
+    Enum.map(asked, fn any_of -> Enum.map(any_of, &name(&1, titles)) end)
+  end
+
+  defp by_text(wanted), do: Map.new(wanted, fn {key, value} -> {to_string(key), value} end)
+
+  defp titles(wanted, %{actor: actor, site_id: site_id}) do
+    ids = for %{"note_id" => id} <- wanted, uniq: true, do: id
+
+    KnowledgeNote
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.select([:id, :title])
+    |> Ash.read!(actor: actor, tenant: site_id)
+    |> Map.new(&{&1.id, &1.title})
+  end
+
+  defp name(%{"note_id" => id}, titles), do: titles[id] || gettext("A note you can't read")
+
+  defp name(wanted, _titles),
+    do: wanted["title"] || wanted["address"] || wanted["slug"] || gettext("A linked record")
 end
 
 defmodule MishkaAutomation.Knowledge.Eval.FoundWithin.Options do
