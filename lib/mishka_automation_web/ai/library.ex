@@ -108,12 +108,18 @@ defmodule MishkaAutomationWeb.AI.Library do
         socket
         |> assign(:shelf, :reading)
         |> Messages.start_async(:shelf, fn ->
-          kind |> Shelf.read(site_id, viewer) |> Enum.sort_by(&{Shelf.place(&1), &1.name})
+          kind
+          |> Shelf.read(site_id, viewer, about(kind, session))
+          |> Enum.sort_by(&{Shelf.place(&1), &1.name})
         end)
     end
   end
 
   defp read(socket), do: socket
+
+  # Whose workflow it is matters to a skill kept for some of them; a tool is given to any.
+  defp about(:skills, session), do: [workflow_id: session.resource_id]
+  defp about(:tools, _session), do: []
 
   @impl Phoenix.LiveComponent
   def handle_async(:shelf, result, socket), do: {:noreply, Picks.shelved(socket, result)}
@@ -141,11 +147,10 @@ defmodule MishkaAutomationWeb.AI.Library do
       {_entry, false} when is_binary(refused) ->
         KindHost.flash(:error, refused)
 
-      {%{held: held}, false} when held in [:never, :person, :blocked] ->
-        KindHost.flash(:error, Picks.held_words(held))
-
       {entry, false} ->
-        give(entry, socket.assigns)
+        if Shelf.shut?(entry),
+          do: KindHost.flash(:error, Picks.held_words(entry.held)),
+          else: give(entry, socket.assigns)
     end
 
     {:noreply, socket}
@@ -329,7 +334,7 @@ defmodule MishkaAutomationWeb.AI.Library do
               kind={@kind}
               entry={entry}
               given?={given?(@step, @kind, entry.name)}
-              off?={@refused != nil or entry.held in [:never, :person, :blocked]}
+              off?={@refused != nil or Shelf.shut?(entry)}
               target={@myself}
             />
           </div>
@@ -415,7 +420,7 @@ defmodule MishkaAutomationWeb.AI.Library do
       <span class="min-w-0 flex-1">
         <span class="block break-words">{@entry.name}</span>
         <span
-          :if={@entry.held in [:never, :person, :blocked]}
+          :if={Shelf.shut?(@entry)}
           class="block text-[11px] text-(--pb-warning-6)"
           data-testid="ai-library-held"
         >

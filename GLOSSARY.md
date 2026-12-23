@@ -1573,6 +1573,11 @@ files `SKILL.md` points to. A site's own, a global one every site reads, or a pl
 read-only). Only `SKILL.md` goes in the stable prefix; another file is read when the model asks.
 _Avoid_: prompt template, macro, recipe, plugin (a plugin may ship skills)
 
+**Who may use a skill**:
+Which workflows may start to name it: every one, those of some projects, or its owner's. It is
+asked where a skill is picked and at a publish, so a workflow that uses it already goes on.
+_Avoid_: skill permission (it opens no page and reads nothing)
+
 **Skill version**:
 One upload of a skill's folder: a draft, live (the one steps send) or replaced. Going live is one
 action, and the live version before it is replaced. A run keeps the one live when it started; an

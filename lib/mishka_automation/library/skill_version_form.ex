@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
   written over. `opened`, the version it opened on (hidden), refuses the save when a newer one was
   saved since, and the form keeps what was written.
 
-  Its title and category are the skill's own and change with the save, the live version's too. The
+  Its title, its category and who may use it are the skill's own and change with the save, not with
+  the version. The
   answer is the skill, its `skill`.
   """
 
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
         end
 
         group :about do
-          fields [:note, :title, :category]
+          fields [:note, :title, :category, :who, :project_ids]
 
           ui do
             columns 2
@@ -131,6 +132,41 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
             label fn -> dgettext("mishka_gervaz", "Category") end
           end
         end
+
+        field :who, :segmented do
+          default "site"
+          options &SkillFiles.who_options/0
+          visible &SkillFiles.one_site?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Who may use it") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Which workflows may start to use it. One that uses it already goes on, and its Audit says so. Changes at once, not with the version."
+              )
+            end
+          end
+        end
+
+        field :project_ids, :relation do
+          resource MishkaAutomation.Project
+          display_field :name
+          search_field :name
+          mode :search_multi
+          load_action :pick
+          load &MishkaAutomationWeb.Pickers.site_projects/2
+          visible &SkillFiles.names_projects?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "These projects") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No project of this site matches") end
+          end
+        end
       end
 
       layout do
@@ -164,7 +200,7 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
     defaults [:read]
 
     create :save do
-      accept [:skill_id, :opened, :md, :files, :note, :title, :category]
+      accept [:skill_id, :opened, :md, :files, :note, :title, :category, :who, :project_ids]
       manual MishkaAutomation.Library.SkillVersionForm.Save
     end
   end
@@ -192,6 +228,8 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
       constraints: [min_length: 1, max_length: 50]
 
     attribute :category, :string, allow_nil?: false, public?: true
+    attribute :who, :string, public?: true, default: "site"
+    attribute :project_ids, {:array, :uuid}, public?: true, default: []
 
     attribute :skill, :struct,
       public?: true,
@@ -224,6 +262,8 @@ defmodule MishkaAutomation.Library.SkillVersionForm.Save do
                note: form.note,
                title: form.title,
                category: form.category,
+               who: form.who,
+               project_ids: SkillFiles.project_ids(form),
                opened: form.opened
              },
              actor

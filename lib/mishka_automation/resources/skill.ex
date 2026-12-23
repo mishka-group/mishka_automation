@@ -24,6 +24,9 @@ defmodule MishkaAutomation.Skill do
       a skill's history is rewritten.
     * `:turn_off` keeps every step from loading it, with why and who, until `:turn_on`: a step that
       names it goes on without its rules (`MishkaAutomation.Skills.live/3`).
+    * `who` says which workflows may start to use it (`MishkaAutomation.Skills.Access`): every one
+      (`:site`), those of some projects (`:projects`, `project_ids`) or those of one person
+      (`:owner`). It changes at once, and a workflow that uses it already goes on.
     * `:destroy` removes a skill no workflow names, with its versions and files
       (`MishkaAutomation.Resources.Validations.SkillUnused`); the uses its runs kept stay with the
       runs.
@@ -46,7 +49,7 @@ defmodule MishkaAutomation.Skill do
 
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.Master
-  alias MishkaAutomation.Resources.Validations.SkillUnused
+  alias MishkaAutomation.Resources.Validations.{ConnectionUsers, SkillUnused}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Preparations.SiteWithGlobals
@@ -64,6 +67,7 @@ defmodule MishkaAutomation.Skill do
     references do
       reference :site, on_delete: :delete
       reference :off_by, on_delete: :nilify
+      reference :owner, on_delete: :nilify
     end
   end
 
@@ -92,12 +96,12 @@ defmodule MishkaAutomation.Skill do
       description "The Library's skills of a site and the global ones (every site's for a master), with their live files and tokens: the system's own."
       multitenancy :bypass
       argument :site_id, :uuid, allow_nil?: true
+      argument :q, :string, allow_nil?: true, description: "Words its name, title or text holds."
+      argument :category, :atom, allow_nil?: true, constraints: [one_of: @categories]
       prepare MishkaAutomation.Resources.Preparations.SkillLibrary
     end
 
     read :taken do
-      argument :q, :string, allow_nil?: true, description: "Words its name, title or text holds."
-      argument :category, :atom, allow_nil?: true, constraints: [one_of: @categories]
       description "The skills that hold a name a new skill of a site (nil: a global one) would take: the system's own."
       multitenancy :bypass
       argument :slug, :string, allow_nil?: false
@@ -112,25 +116,29 @@ defmodule MishkaAutomation.Skill do
     create :create do
       description "Adds a skill to the person's own site from its folder's files, as a draft (version 1). Its name and when it applies come from SKILL.md."
       primary? true
-      accept [:title, :category]
+      accept [:title, :category, :who, :project_ids]
       argument :files, {:array, :map}, allow_nil?: false
       validate {TenantContext, require_master: false}
+      validate ConnectionUsers
+      change Changes.SkillKeptFor
       change Changes.SkillFolder
     end
 
     create :master_create do
       description "Adds a skill to the site site_id, or a global one every site reads when site_id is nil: a master."
-      accept [:site_id, :title, :category]
+      accept [:site_id, :title, :category, :who, :project_ids]
       argument :files, {:array, :map}, allow_nil?: false
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate ConnectionUsers
+      change Changes.SkillKeptFor
       change Changes.SkillFolder
     end
 
     update :new_version do
       description "Adds a new version of a skill of the person's own site from its folder's files, as a draft; the live one keeps working."
       require_atomic? false
-      accept [:title, :category]
+      accept [:title, :category, :who, :project_ids]
       argument :files, {:array, :map}, allow_nil?: false
 
       argument :note, :string,
@@ -142,19 +150,23 @@ defmodule MishkaAutomation.Skill do
           "The version this one was written from: refused when a newer one was saved since."
 
       validate {TenantContext, require_master: false}
+      validate ConnectionUsers
+      change Changes.SkillKeptFor
       change Changes.SkillFolder
     end
 
     update :master_new_version do
       description "Adds a new version of a skill of any site or a global one, as a draft: a master."
       require_atomic? false
-      accept [:title, :category]
+      accept [:title, :category, :who, :project_ids]
       multitenancy :bypass
       argument :files, {:array, :map}, allow_nil?: false
       argument :note, :string, constraints: [max_length: 120]
       argument :opened, :uuid
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate ConnectionUsers
+      change Changes.SkillKeptFor
       change Changes.SkillFolder
     end
 
@@ -373,6 +385,22 @@ defmodule MishkaAutomation.Skill do
       description "The number of its live version, the one a step sends; nil while only a draft exists."
     end
 
+    attribute :who, :atom do
+      allow_nil? false
+      public? true
+      default :site
+      constraints one_of: [:site, :projects, :owner]
+
+      description "Which workflows may start to use it: every one of the site, those of `project_ids`, or those `owner` owns. One that uses it already goes on."
+    end
+
+    attribute :project_ids, {:array, :uuid} do
+      allow_nil? false
+      public? true
+      default []
+      description "The projects whose workflows may use it, when `who` is `:projects`."
+    end
+
     attribute :off_at, :utc_datetime_usec do
       public? true
       description "When it was turned off; nil while its steps load it."
@@ -403,6 +431,13 @@ defmodule MishkaAutomation.Skill do
       description "Who turned it off."
     end
 
+    belongs_to :owner, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      read_action :related
+      public? true
+      description "The person \"Only me\" names: who kept it for their own workflows."
+    end
+
     has_many :versions, MishkaAutomation.SkillVersion do
       public? true
       sort number: :desc
@@ -417,6 +452,13 @@ defmodule MishkaAutomation.Skill do
 
     has_many :uses, MishkaAutomation.SkillUse do
       public? true
+    end
+  end
+
+  calculations do
+    calculate :site_name, :string, expr(site.name) do
+      public? true
+      description "Its site's name, read in the skill's own query; nil for a global one."
     end
   end
 
@@ -455,13 +497,6 @@ defmodule MishkaAutomation.Skill do
   end
 
   identities do
-  calculations do
-    calculate :site_name, :string, expr(site.name) do
-      public? true
-      description "Its site's name, read in the skill's own query; nil for a global one."
-    end
-  end
-
     identity :one_name, [:slug] do
       nils_distinct? false
       message "A skill with this folder name exists."

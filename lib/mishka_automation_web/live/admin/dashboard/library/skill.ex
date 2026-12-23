@@ -451,7 +451,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       files: SkillFiles.rows(files),
       note: if(skill.draft, do: newest.note),
       title: skill.title,
-      category: skill.category
+      category: skill.category,
+      who: Atom.to_string(skill.row.who),
+      project_ids: skill.row.project_ids
     }
 
     socket

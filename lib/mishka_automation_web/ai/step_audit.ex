@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
   | `ai_never_allowed` | an agent step that names a tool the site never allows in a workflow, at any level (`MishkaAutomation.BlockRule`): its model never sees it and no approval changes it. Said once a step, each tool named |
   | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.AI.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
+  | `ai_skill_kept` | a step names a skill its site keeps for other workflows (`MishkaAutomation.Skills.Access`), as its live version does: it goes on using it. A step that newly names one is the to-do item of the same rule, which holds the publish |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
   | `ai_no_budget` | a start from outside reaches an AI step, and no budget holds the workflow: none of its own, its project's or the site's (`MishkaAutomation.Budget`). Said once, on the first such step |
 
@@ -40,6 +41,8 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   asked for when an agent names a tool, and is in memory (`MishkaAutomation.Hub.Rules.Kept.never/1`);
   then the workflow's owner is read too (one query, and theirs when the viewer is somebody else).
   A start from outside that reaches an AI step asks once whether a budget holds it (one query).
+  A step that names a skill asks once whether one is kept for some workflows (one query, and the
+  workflow with its live version then).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -52,6 +55,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.{Providers, SiteLimits}
+  alias MishkaAutomation.Skills.Access
   alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Definition, Draft}
@@ -97,6 +101,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
 
     Enum.flat_map(steps, &not_given/1) ++
       no_key(steps, site_id) ++
+      kept_skills(steps, site_id, ctx) ++
       Enum.flat_map(steps, &judge(&1, site_id)) ++
       caps(agents, site_id) ++
       over_rounds(agents, SiteLimits.agent_rounds(site_id)) ++
@@ -193,6 +198,34 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   end
 
   defp named(settings), do: settings |> Offers.named() |> Offers.of()
+
+  ## A skill kept for other workflows that its live version uses already
+
+  defp kept_skills(steps, site_id, ctx) do
+    for %{live?: true} = kept <-
+          steps |> Enum.map(& &1.step) |> Access.shut(ctx[:id], site_id, ctx[:actor]) do
+      %{
+        key: "ai-skill-kept-#{kept.step}-#{kept.slug}",
+        rule: "ai_skill_kept",
+        group: gettext("Steps"),
+        node: kept.step,
+        field: "skills",
+        message:
+          gettext("It uses \"{$title}\", which is now kept for other workflows",
+            title: kept.title
+          ),
+        detail:
+          gettext(
+            "Its \"Who may use it\" leaves this workflow out. The live version uses it already, so the step goes on with it, and so does a new version."
+          ),
+        suggestion:
+          gettext(
+            "Nothing has to change. Take it off the step when its rules are no longer meant for this work."
+          ),
+        fixes: []
+      }
+    end
+  end
 
   ## A judge that grades its own work
 

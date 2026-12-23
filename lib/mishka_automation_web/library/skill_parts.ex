@@ -234,6 +234,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       {gettext("Category"), category(skill.category)},
       {gettext("Came from"), came_from(skill), "skill-source"},
       {gettext("Evals of the parts that use it"),
+      {gettext("Who may use it"), kept_for(skill.kept), "skill-kept"},
        gettext("none yet: no eval suite checks a skill")}
     ]
   end
@@ -247,6 +248,20 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   defp came_from(%{source: :site}), do: gettext("This site")
 
   defp sent(skill) do
+  defp kept_for(nil), do: gettext("Every workflow it reaches")
+
+  defp kept_for(%{who: :projects, names: []}),
+    do: gettext("Workflows of projects that are gone, so none can start to")
+
+  defp kept_for(%{who: :projects, names: names}),
+    do: gettext("Workflows of {$projects}", projects: Enum.join(names, ", "))
+
+  defp kept_for(%{who: :owner, names: []}),
+    do: gettext("Workflows of a person who is gone, so none can start to")
+
+  defp kept_for(%{who: :owner, names: [name]}),
+    do: gettext("Workflows {$name} owns", name: name)
+
     [
       %{
         title: gettext("With every call of a step that names it: SKILL.md"),

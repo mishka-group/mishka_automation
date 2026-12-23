@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomation.Resources.Validations.ConnectionUsers do
   @moduledoc """
-  A connection's "Who may use it" (`MishkaAutomation.Connection`'s `who` and `project_ids`) names
-  what it can: "People of these projects" needs at least one project, and every project is one of
-  the connection's own site, read in one count. Everyone on the site and Only me name no project.
+  A connection's or a skill's "Who may use it" (the `who` and `project_ids` of
+  `MishkaAutomation.Connection` and `MishkaAutomation.Skill`) names what it can: "People of these
+  projects" needs at least one project, and every project is one of the record's own site, read in
+  one count. Everyone on the site and Only me name no project.
   """
 
   use Ash.Resource.Validation

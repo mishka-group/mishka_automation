@@ -12,9 +12,10 @@ defmodule MishkaAutomation.Library.SkillForm do
   when it applies and the rules (`skill_md/3`). A master on All sites picks the site it belongs to,
   or leaves it for every site. The answer is the skill, its `skill`.
 
-  The design's "Who may use it", "Tools its scripts may call" and "Check it with evals" are not
-  here: a skill belongs to its whole site, its scripts are text nothing runs, and no eval suite
-  checks a skill yet (#43).
+  "Who may use it" keeps it for some projects' workflows or the person's own
+  (`MishkaAutomation.Skills.Access`). The design's "Tools its scripts may call" and "Check it with
+  evals" are not here: its scripts are text nothing runs, and no eval suite checks a skill yet
+  (#43).
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -40,7 +41,7 @@ defmodule MishkaAutomation.Library.SkillForm do
 
       groups do
         group :what do
-          fields [:site_id, :title, :slug, :applies, :category]
+          fields [:site_id, :title, :slug, :applies, :category, :who, :project_ids]
 
           ui do
             columns 2
@@ -134,6 +135,41 @@ defmodule MishkaAutomation.Library.SkillForm do
           end
         end
 
+        field :who, :segmented do
+          default "site"
+          options &SkillFiles.who_options/0
+          visible &SkillFiles.one_site?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Who may use it") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Which workflows may start to use it. One that uses it already goes on, and its Audit says so."
+              )
+            end
+          end
+        end
+
+        field :project_ids, :relation do
+          resource MishkaAutomation.Project
+          display_field :name
+          search_field :name
+          mode :search_multi
+          load_action :pick
+          load &MishkaAutomationWeb.Pickers.site_projects/2
+          visible &SkillFiles.names_projects?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "These projects") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No project of this site matches") end
+          end
+        end
+
         field :md, :textarea do
           required true
           max_length 100_000
@@ -214,7 +250,17 @@ defmodule MishkaAutomation.Library.SkillForm do
     defaults [:read]
 
     create :save do
-      accept [:site_id, :title, :slug, :applies, :category, :md, :files]
+      accept [
+        :site_id,
+        :title,
+        :slug,
+        :applies,
+        :category,
+        :who,
+        :project_ids,
+        :md,
+        :files
+      ]
 
       validate match(:slug, ~r/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/) do
         message dgettext_noop(
@@ -246,6 +292,8 @@ defmodule MishkaAutomation.Library.SkillForm do
       constraints: [min_length: 1, max_length: 200]
 
     attribute :category, :string, public?: true, default: "writing"
+    attribute :who, :string, public?: true, default: "site"
+    attribute :project_ids, {:array, :uuid}, public?: true, default: []
 
     attribute :md, :string,
       allow_nil?: false,
@@ -305,7 +353,13 @@ defmodule MishkaAutomation.Library.SkillForm.Save do
            Scope.create(
              Skill,
              :create,
-             %{title: form.title, category: form.category, files: files},
+             %{
+               title: form.title,
+               category: form.category,
+               who: form.who,
+               project_ids: SkillFiles.project_ids(form),
+               files: files
+             },
              actor,
              site_id
            ) do

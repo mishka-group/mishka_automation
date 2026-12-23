@@ -92,8 +92,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Library
 
-- [ ] **Test it on a draft** (a skill's page): one text answered with the skill and without it. Not built; the page has no button for it. Issue: [#65](https://github.com/mishka-group/mishka_automation/issues/65). `live/admin/dashboard/library/skill.ex`
-- [ ] **Who may use a skill** (New skill, Upload a new version): a skill belongs to its whole site, or to every site; no part keeps it to one project or person, so the forms do not ask. Issue: [#65](https://github.com/mishka-group/mishka_automation/issues/65). `library/skill_form.ex`
 - [ ] **A skill card's bots count** is 0 until bots exist (#58). `library/parts.ex`
 - [ ] **Evals button** ("Evals: x of y pass"): a sample count; pressing it says so. Real once eval suites exist. `library/sample.ex` `evals/0`, `live/admin/dashboard/library/index.ex` (#35)
 - [ ] **How many bots may call a tool** (a tool's page, "One thing, used three ways"): a sample made from the tool's name. Real once bots exist. `library/sample.ex` `bots/1` (#35)
