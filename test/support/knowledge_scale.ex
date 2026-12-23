@@ -144,6 +144,10 @@ defmodule MishkaAutomation.Test.KnowledgeScale do
     definition = hnsw_definition()
     sql!("DROP INDEX #{@hnsw}")
     result = write.()
+
+    # Parallel workers keep all of maintenance_work_mem (64 MB) in shared memory, and a Postgres in
+    # Docker has no more than that (its /dev/shm): one process builds the index in its own memory.
+    sql!("SET LOCAL max_parallel_maintenance_workers = 0")
     # A partitioned table's index is told as `ON ONLY`, which would leave its partitions without.
     definition |> String.replace(" ON ONLY ", " ON ", global: false) |> sql!()
     ^definition = hnsw_definition()
