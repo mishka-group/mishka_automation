@@ -20,8 +20,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample}
-  alias MishkaCmsCoreWeb.Live.Admin.Windows
+  alias MishkaCmsCoreWeb.Live.Admin.{RecordPage, Windows}
   alias MishkaGervaz.UIAdapters.Tailwind
+  alias Phoenix.LiveView.JS
 
   @run_window "workflow-run-window"
   @publish_drawer "workflow-publish-drawer"
@@ -146,6 +147,79 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   end
 
   ## On a phone
+
+  @doc """
+  One workflow's tabs. Up to 640px wide they are the three of a phone (board "Mobile"): "The lane"
+  and "Facts", the two halves of Overview (`?view=facts` for the second), and "Runs"; every other
+  tab waits under "More", which carries the name of the one that is open. Wider, they are the
+  core's own row, and Overview shows both halves. `tabs`, `tab` and `guard` are those of
+  `MishkaCmsCoreWeb.Live.Admin.RecordPage.tabs/1`.
+  """
+  attr(:tabs, :list, required: true)
+  attr(:tab, :string, default: nil)
+  attr(:view, :string, default: nil, doc: "`facts`: the half of Overview a phone shows")
+  attr(:guard, :boolean, default: false)
+
+  def tabs(assigns) do
+    {first, rest} = Enum.split_with(assigns.tabs, &(&1.key in ["overview", "runs"]))
+
+    assigns =
+      assign(assigns,
+        first: Enum.flat_map(first, &phone_tab/1),
+        shown:
+          if(assigns.tab == "overview" and assigns.view == "facts",
+            do: "facts",
+            else: assigns.tab
+          ),
+        rest: rest,
+        open: Enum.find(rest, &(&1.key == assigns.tab))
+      )
+
+    ~H"""
+    <div class="max-[640px]:hidden">
+      <RecordPage.tabs tabs={@tabs} tab={@tab} guard={@guard} />
+    </div>
+    <div class="hidden items-center gap-2 max-[640px]:flex" data-testid="workflow-phone-tabs">
+      <div class="min-w-0 flex-auto [&_nav]:flex-nowrap [&_[role=tab]]:min-h-11 [&_nav]:[scrollbar-width:none]">
+        <RecordPage.tabs tabs={@first} tab={@shown} guard={@guard} testid="phone-tabs" />
+      </div>
+      <div
+        :if={@rest != []}
+        class="flex-none [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:py-3"
+      >
+        <RecordPage.more id="workflow-phone-more" label={(@open && @open.label) || gettext("More")}>
+          <button
+            :for={tab <- @rest}
+            type="button"
+            role="menuitem"
+            aria-current={tab.key == @tab && "page"}
+            phx-click={open_tab(tab.patch, @guard)}
+            data-testid={"phone-tab-#{tab.key}"}
+          >
+            {tab.label}
+            <span :if={tab.count not in [nil, 0]} class="ml-1 text-[#6f6d68]">{tab.count}</span>
+          </button>
+        </RecordPage.more>
+      </div>
+    </div>
+    """
+  end
+
+  defp phone_tab(%{key: "overview", patch: patch} = tab) do
+    [
+      %{tab | label: gettext("The lane")},
+      %{tab | key: "facts", label: gettext("Facts"), patch: patch <> "&view=facts"}
+    ]
+  end
+
+  defp phone_tab(tab), do: [tab]
+
+  # A typed form on the open tab is asked about first, as on the core's row.
+  defp open_tab(patch, true), do: "change_tab" |> JS.push(value: %{to: patch}) |> close_more()
+  defp open_tab(patch, false), do: patch |> JS.patch() |> close_more()
+
+  defp close_more(js),
+    do: JS.set_attribute(js, {"hidden", "hidden"}, to: "#workflow-phone-more-menu")
 
   @doc """
   One workflow's status box on a phone (board "Mobile"): its state, its level and what it does

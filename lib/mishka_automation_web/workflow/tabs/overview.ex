@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   The Overview tab of One workflow (#56): on the left the lane of its steps, each with its state
   in the newest run (a step opens its drawer on the page), its activity and its latest runs; on the
   right its facts (with its budget this month and who answers its cards), what it uses and its
-  proof. A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
+  proof. A phone shows one half at a time, the right one for `?view=facts`
+  (`MishkaAutomationWeb.Workflow.Parts.tabs/1`). A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
   What Automation keeps no record of yet (cost, budget, checks and evals) comes from `MishkaAutomationWeb.Workflow.Sample`; its tools, skills and models are
   read from its steps, a "Use a CMS tool" step naming the Library tool it calls and an AI step the
@@ -171,6 +172,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
     """
   end
 
+  # Which half a phone shows; a wider screen shows both.
+  defp facts?(context), do: context[:view] == "facts"
+
   defp answer(key, {:ok, value}), do: {:ok, %{key => value}}
   defp answer(_key, {:error, reason}), do: {:error, reason}
 
@@ -181,7 +185,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]"
       data-testid="workflow-overview"
     >
-      <div class="flex min-w-0 flex-col gap-4">
+      <div class={["flex min-w-0 flex-col gap-4", facts?(@context) && "max-[640px]:hidden"]}>
         <section class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
           <div class="flex flex-wrap items-center justify-between gap-2.5">
             <div>
@@ -426,7 +430,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
         </section>
       </div>
 
-      <div class="flex min-w-0 flex-col gap-4">
+      <div
+        class={["flex min-w-0 flex-col gap-4", !facts?(@context) && "max-[640px]:hidden"]}
+        data-testid="overview-facts"
+      >
         <section
           class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
           data-testid="workflow-facts"

@@ -241,7 +241,57 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "#workflow-run-window input[type=checkbox][checked]")
   end
 
-  test "on a phone: a status box, the tabs scroll, and Run now and Pause sit at the bottom",
+  test "on a phone: the lane, Facts and Runs are the tabs, and the rest wait under More", ctx do
+    workflow = live!(ctx)
+    view = open(ctx.conn, workflow)
+
+    tabs = fn ->
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=phone-tabs] [role=tab]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
+    end
+
+    assert [lane, facts, runs] = tabs.()
+    assert {lane, facts} == {"The lane", "Facts"}
+    assert runs =~ "Runs"
+    assert has_element?(view, "#workflow-phone-more [data-testid=record-more]", "More")
+
+    # The lane shows its own half of Overview, Facts the other; a wide screen shows both.
+    assert has_element?(view, "[data-testid=phone-tabs-overview][aria-selected=true]")
+    assert has_element?(view, "[data-testid=overview-facts][class*='max-[640px]:hidden']")
+    view |> element("[data-testid=phone-tabs-facts]") |> render_click()
+    assert has_element?(view, "[data-testid=phone-tabs-facts][aria-selected=true]")
+    refute has_element?(view, "[data-testid=overview-facts][class*='max-[640px]:hidden']")
+    assert has_element?(view, "[data-testid=record-tabs-overview][aria-selected=true]")
+
+    for key <- ~w(versions trust checks settings) do
+      view |> element("[data-testid=phone-tab-#{key}]") |> render_click()
+      assert has_element?(view, "[data-testid=record-tabs-#{key}][aria-selected=true]")
+      assert has_element?(view, "[data-testid=phone-tab-#{key}][aria-current=page]")
+      refute has_element?(view, "[data-testid=phone-tabs] [aria-selected=true]")
+    end
+
+    # The open one names the button, so a phone says where it is.
+    assert has_element?(view, "#workflow-phone-more [data-testid=record-more]", "Settings")
+  end
+
+  test "on a phone: a tab under More asks before a typed form is lost", ctx do
+    workflow = live!(ctx)
+    view = open(ctx.conn, workflow, "?tab=settings")
+
+    view
+    |> form("[id^=workflow-settings] form")
+    |> render_change(%{"form" => %{"keep_days" => "120"}})
+
+    render(view)
+    view |> element("[data-testid=phone-tab-versions]") |> render_click()
+    assert unmarked(render(view)) =~ "Discard your changes?"
+    assert has_element?(view, "[data-testid=record-tabs-settings][aria-selected=true]")
+  end
+
+  test "on a phone: a status box, and Run now and Pause sit at the bottom",
        ctx do
     workflow = live!(ctx)
     run!(ctx, workflow, %{state: "succeeded", steps_done: 2})
@@ -642,9 +692,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     assert has_element?(view, "h1", "Weekly digest")
 
-    for button <- ~w(workflow-run-now workflow-pause workflow-edit workflow-publish record-more) do
+    for button <- ~w(workflow-run-now workflow-pause workflow-edit workflow-publish) do
       refute has_element?(view, "[data-testid=#{button}]"), button
     end
+
+    refute has_element?(view, "#workflow-more")
   end
 
   test "More actions: Duplicate makes a draft copy, Archive asks why", ctx do
