@@ -103,14 +103,44 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
     assert made(%{"t" => rule}) == %{"t" => "One, Two, Three"}
   end
 
-  test "a path the run does not have, or a rule it does not know, is left out" do
+  test "a path may stand in braces, as a text writes it" do
+    assert made(%{
+             "count" => %{"length" => "{{input.posts}}"},
+             "titles" => %{"join" => " {{ input.posts }} ", "field" => "title"}
+           }) == %{"count" => 3, "titles" => "One, Two, Three"}
+  end
+
+  test "a list, or a map that is no rule, is a value as it is, its texts filled" do
+    assert made(%{
+             "pages" => ["https://example.com", "{{input.title}}", 3],
+             "one" => %{"name" => "{{input.title}}", "tags" => "{{input.tags}}"}
+           }) == %{
+             "pages" => ["https://example.com", "Spring", 3],
+             "one" => %{"name" => "Spring", "tags" => ["b", "a", "c"]}
+           }
+  end
+
+  test "a rule that would make nothing is refused by the name of its value" do
+    refused = fn rule ->
+      {:error, sentence} = Transform.check_settings(%{set: %{"ok" => "x", "bad" => rule}})
+      sentence
+    end
+
+    assert refused.(%{"path" => 12}) =~ "bad"
+    assert refused.(%{"join" => "all the titles"}) =~ "takes the path of a value"
+    assert refused.(%{"filter" => "input.posts"}) =~ "filter needs where"
+    assert refused.(%{"links" => "input.page"}) =~ "links needs of"
+    assert :ok = Transform.check_settings(%{set: %{"a" => %{"what" => "x"}, "b" => ["y"]}})
+    assert :ok = Transform.check_settings(%{set: nil})
+  end
+
+  test "a path the run does not have is left out" do
     assert made(%{
              "a" => "{{input.none}}",
              "b" => %{"length" => "input.none"},
              "c" => %{"join" => "input.title"},
              "d" => %{"sort" => "input.none"},
              "e" => %{"filter" => "input.title", "where" => %{"x" => 1}},
-             "f" => %{"what" => "input.title"},
              "g" => %{"path" => 12}
            }) == %{}
 

@@ -36,9 +36,12 @@ defmodule MishkaAutomation.StepType.Transform do
     * `%{"cut" => path, "most" => 120}`: a text cut to at most `most` letters (120 unless given),
       after its last whole word that fits, or inside a word that is longer than that. Letters are
       counted as the database counts them (code points), and one is never split from its marks;
+    * a list, or a map that is no rule, as it is, with the texts in it filled;
     * a number, a true or false, or nil, as it is.
 
-  A field may be a path of its own (`"output.reason"`).
+  A path may stand in braces, `"{{steps.page.output.body}}"`, as a text writes it. A field may be a
+  path of its own (`"output.reason"`). A rule that misses what it needs, or whose path is none, is
+  refused when the step is set up (`check_settings/1`): nothing would say in a run why it is empty.
 
   A path the run does not have gives nothing: its name is left out of the output, never a crash.
   It reads only (`effect: :none`, `repeat: :harmless`), so a sandbox run runs it too.
@@ -60,6 +63,7 @@ defmodule MishkaAutomation.StepType.Transform do
   alias MishkaAutomation.Knowledge.Parser.Html
   alias MishkaAutomation.StepType.{Condition, Helpers}
 
+  @rules ~w(path length join sort filter words links cut)
   @most_words 100_000
   @most_links 500
 
@@ -68,9 +72,55 @@ defmodule MishkaAutomation.StepType.Transform do
     use GuardedStruct
 
     guardedstruct authorized_fields: true do
-      dynamic_field :set, doc: "Each name, then the value it holds (see the step type's doc)."
+      dynamic_field :set,
+        doc:
+          ~s(Each name, then its value: a text filled from the run, "{{path}}" alone keeps a list as it is, a list of texts as it is, or one rule: {"path": path}, {"length": path}, {"join": path, "as": "{{field}}: {{field}}", "with": ", "}, {"sort": path, "by": field}, {"filter": path, "where": {field: value}}, {"words": path of a page's HTML}, {"links": path of a page's HTML, "of": the page's address} for the pages of that site it links to, {"cut": path, "most": letters}. A field of an item may be a path in it, such as output.status, also in where, by and as: {"filter": "steps.each__join.output", "where": {"output.healthy": false}}, then {"join": that list, "as": "{{output.url}} {{output.reason}}"}.)
     end
   end
+
+  @impl MishkaAutomation.StepType
+  @doc "The paths its rules read; those of a text are the text's own."
+  def reads(%{"set" => %{} = set}) do
+    for {_name, %{} = rule} <- set, key <- ["total" | @rules], path = bare(rule[key]), do: path
+  end
+
+  def reads(_settings), do: []
+
+  @impl MishkaAutomation.StepType
+  @doc "Refuses the first rule that would make nothing, by the name of its value."
+  def check_settings(%{set: %{} = set}) do
+    Enum.find_value(set, :ok, fn {name, rule} ->
+      case broken(rule) do
+        nil -> nil
+        why -> {:error, gettext("The value {$name}: {$why}", name: to_string(name), why: why)}
+      end
+    end)
+  end
+
+  def check_settings(_settings), do: :ok
+
+  defp broken(%{} = rule) do
+    key = Enum.find(@rules, &is_map_key(rule, &1))
+
+    cond do
+      key == nil ->
+        nil
+
+      bare(rule[key]) == nil ->
+        gettext("{$rule} takes the path of a value, such as steps.fetch.output.items.", rule: key)
+
+      key == "filter" and not is_map(rule["where"]) ->
+        gettext("filter needs where, the fields an item must hold.")
+
+      key == "links" and not is_binary(rule["of"]) ->
+        gettext("links needs of, the address of the page.")
+
+      true ->
+        nil
+    end
+  end
+
+  defp broken(_text_or_value), do: nil
 
   @impl MishkaAutomation.StepType
   @doc "The words of its Setup's fields."
@@ -145,11 +195,29 @@ defmodule MishkaAutomation.StepType.Transform do
   defp value(%{"cut" => path} = rule, data),
     do: data |> read(path) |> shortened(rule["most"]) |> present()
 
+  defp value(value, data) when is_list(value) or is_map(value),
+    do: %{"v" => value} |> Helpers.filled(data) |> Map.fetch!("v")
+
   defp value(value, _data) when is_number(value) or is_boolean(value), do: value
   defp value(_rule, _data), do: nil
 
-  defp read(data, path) when is_binary(path), do: Condition.read(data, path)
-  defp read(_data, _path), do: nil
+  defp read(data, path) do
+    case bare(path) do
+      nil -> nil
+      path -> Condition.read(data, path)
+    end
+  end
+
+  # A path as it stands or in braces; nil for a text that is none.
+  defp bare(text) when is_binary(text) do
+    case text |> String.trim() |> Helpers.parts() do
+      [{:path, path, _written}] -> path
+      [{:text, path}] -> if(String.match?(path, ~r/^[\w-]+(\.[\w-]+)*$/u), do: path)
+      _words -> nil
+    end
+  end
+
+  defp bare(_none), do: nil
 
   defp present(""), do: nil
   defp present(value), do: value
