@@ -1170,6 +1170,53 @@ MishkaAutomation.ask(%{
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside
   a database transaction or in a LiveView's own process: use `start_async/3`.
 
+## The assistant of the workflow builder (#323)
+
+A person says what they want about a workflow, and one message changes its draft as that person
+(ADR 0053). There is no page of it yet (#324); a page asks and listens:
+
+```elixir
+{:ok, answer} = MishkaAutomation.AI.Assistant.ask(
+  %{kind: "automation.workflow", id: workflow.id, token: session.token},
+  "Every Monday collect the new blog posts and send me a summary to approve.",
+  user
+)
+
+# On MishkaAutomation.Topics.assistant(workflow.id), as it goes on and ends:
+# answer.changed  ["It now starts so: Every Monday at 09:00.", "Added the step \"Read new posts\" to \"Main\"."]
+# answer.to_do    [%{"level" => "warning", "message" => "Never tried in the sandbox"}]
+```
+
+- **It is a run** with one `ai.agent` step on the model job `assistant` (falls to `default`), in the
+  project of the workflow, so its cost counts there. With no model, or the step off:
+  `{:error, :not_available}`, and nothing is kept.
+- **Its tools** are `workflows.read_graph`, `workflows.step_types`, `workflows.apply` and
+  `workflows.check`. It never publishes, starts a real run, raises a level or a limit, reads a secret,
+  makes a connection or touches another workflow.
+- **Its limits**: 8 model calls, 20 tool calls, 3 minutes, and what one message may cost (the site's
+  setting under Settings, Limits; 0.30 US dollars unless set), each answer of at most 16,384 tokens, since
+  a small model thinks long before it writes a whole workflow. The last six messages go with it, each
+  cut to 2,000 letters. At a limit it ends `stopped` and says which one; what landed stays, as one undo
+  step.
+- **One message at a time** for a workflow. `Assistant.stop/2` ends the answer that works,
+  `Assistant.clear/2` the talk. What looks like a key in a message is hidden before it is kept or sent.
+- **How it builds** is the skill `building-a-workflow`; a site's own skill of that name takes its place.
+- **It asks back**, or says that no step does what is wanted, and then changes nothing.
+- **An answer always says where the person stands** (`Resources.Actions.EndAnswer`):
+
+  | It ended | When | What the person reads |
+  |---|---|---|
+  | `done` | the draft changed, or a question of theirs was answered | `text`, `changed`, `to_do` |
+  | `asks` | a wish changed nothing, or the answer ends with a question back | `text`, with a question in `next` when the model wrote none |
+  | `stopped` | a limit, or a person | `note` which one; `changed` what landed and stays; with nothing landed, `tried` (each change it sent, and why it was refused); `next` what to say now |
+  | `failed` | the provider, or no answer | `note` why, `tried`, `next` |
+- **Queries of a message**: two inserts, one read of the last six messages, one read and one update as
+  it ends, one read a tool call and one update a change that lands or is refused, beside the run's own.
+
+Tests: `ai/assistant_test.exs` (each limit and each way it ends), `scenarios/assistant_workflow_test.exs`
+(asked, published by a person, run) and `ai/assistant_recorded_test.exs` (six wishes with a real cheap
+model, replayed). They need mishka_cms_builder 0.0.6 and are skipped without it.
+
 ## The summary and tags of a captured note (#312)
 
 `AI.Enricher.CapturedNote` is the first caller of `ask/1` in Automation itself: one private

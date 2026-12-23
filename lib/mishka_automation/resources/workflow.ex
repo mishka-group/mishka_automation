@@ -722,6 +722,7 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: false}
       validate MishkaAutomation.Resources.Validations.MayDelete
       change Changes.DropRuns
+      change Changes.DropTalk
     end
 
     destroy :master_destroy do
@@ -732,6 +733,7 @@ defmodule MishkaAutomation.Workflow do
       change TenantFromSite
       validate {MishkaAutomation.Resources.Validations.MayDelete, master: true}
       change Changes.DropRuns
+      change Changes.DropTalk
     end
   end
 

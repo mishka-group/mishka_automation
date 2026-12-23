@@ -382,6 +382,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.UsageDay
     resource MishkaAutomation.SpendHold
     resource MishkaAutomation.AgentTurn
+    resource MishkaAutomation.AssistantMessage
 
     resource MishkaAutomation.Budget do
       define :set_budget, action: :set

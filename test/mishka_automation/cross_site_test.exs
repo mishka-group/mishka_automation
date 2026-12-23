@@ -454,6 +454,21 @@ defmodule MishkaAutomation.CrossSiteTest do
       context: @engine
     )
 
+    # What a person asked of the assistant about the workflow.
+    MishkaAutomation.AssistantMessage
+    |> Ash.Changeset.for_create(
+      :say,
+      %{
+        document_kind: "automation.workflow",
+        document_id: workflow.id,
+        person_id: admin.id,
+        text: "Every Monday."
+      },
+      tenant: site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+
     # A keyed call's claim (`MishkaAutomation.Hub.Claims`).
     MishkaAutomation.HubClaim
     |> Ash.Changeset.for_create(
@@ -737,7 +752,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     workflow_state: :paused,
     hash: "no such state",
     slugs: ["house-style"],
-    subject: "knowledge.search"
+    subject: "knowledge.search",
+    document_kind: "automation.workflow"
   }
 
   defp args(resource, action, world, which) do
@@ -1766,6 +1782,12 @@ defmodule MishkaAutomation.CrossSiteTest do
     # written only by the skill's own actions.
     {MishkaAutomation.SkillUse, :record},
     {MishkaAutomation.AgentTurn, :save},
+    # The talk with the assistant is written by it (`MishkaAutomation.AI.Assistant`), which checks
+    # the person's right to the document first, and so is the hidden draft its run belongs to.
+    {MishkaAutomation.AssistantMessage, :say},
+    {MishkaAutomation.AssistantMessage, :answer},
+    {MishkaAutomation.AssistantMessage, :landed},
+    {Workflow, :create_ask},
     {MishkaAutomation.SkillVersion, :write},
     # What a call in flight may still cost is held by the budget gate alone.
     {MishkaAutomation.SpendHold, :hold},

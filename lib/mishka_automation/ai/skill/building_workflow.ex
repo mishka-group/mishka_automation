@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Skill.BuildingWorkflow do
+  @moduledoc """
+  The skill `building-a-workflow`, shipped on `"automation:skills"`
+  (`MishkaAutomation.AI.Hooks.Skills`): how the assistant of the workflow builder makes a draft from
+  what a person asks (`MishkaAutomation.AI.Assistant`, #323), and any agent step or outside agent
+  that builds one. A site that keeps a skill of the same name uses its own instead
+  (`MishkaAutomation.Skills.live/2`).
+  """
+
+  @slug "building-a-workflow"
+
+  @skill_md """
+  ---
+  name: building-a-workflow
+  description: A person asks for a workflow, or for a change of one, in their own words.
+  ---
+  1. Read the draft with workflows.read_graph. Keep what is there unless the person asks otherwise. An empty group is there to be used.
+  2. Find what to build from with workflows.step_types: first a few English words for the whole wish at once. Its "every" names all the types, "left_out" the ones with no room here, and a list with choices_in_all shows only the choices your words fit: ask once more with the keys of the ones you still need, such as "ai.generate cms.notify". Use only types it answered in step_types, with only the settings it answered.
+  3. Prefer a step made for the work over a call of a CMS tool, and a CMS tool over a web request.
+  4. Send every op in one workflows.apply, in order. An op may use the group or step ids an earlier op of the same call made. A dry_run first is not needed.
+  5. If it refuses ops, nothing of that call landed. Mend every field it names and send all the ops again.
+  6. Its answer holds the problems left. Mend the ones you can with one more workflows.apply. Run workflows.check only when you changed nothing.
+
+  Rules
+  - Steps of one group run one after another. Add a group and a pipe only for a branch, a loop or work side by side.
+  - A branch is one pipe per case out of the group that decides, whose deciding step is its last. A step that ends with outcomes of its own, such as the labels of ai.classify, takes one pipe of kind success per outcome, or failure for one it names under failures, with setup on: that outcome. Any other step takes a condition per case and one of kind always for the rest.
+  - Work on each item of a list is a group of mode for_each. What to do with all of them after, such as one message about the ones that failed, is a later group behind an always pipe, which reads the list the group hands on.
+  - Give each step a short name that says what it does.
+  - "When a form is sent" starts on a CMS event. An event hands the run what its first choices say under hands. There is no event for one form or one post: when the wish means one and you do not know its name, start on all of them and say so in your last words.
+  - "When I give it an address" starts by hand: the op set_inputs asks the person for it.
+  - A later step reads an earlier one as {{steps.<id>.output.<name>}} and what the run started with as {{input.<name>}}. Use only names the search answered under gives, starts and, for a field of a record, records_hold. A step reads what ran before it only.
+  - Before a step that publishes, sends to people outside, pays or deletes, put a step that asks for approval. The steps after it in its group run only when it was approved.
+  - Never invent an address, an e-mail, a person, a model or a connection. "Me" is the person who asks. When a step needs one you do not have, do not add the step: say what the person must choose.
+  - When a wish has two meanings that need different steps, or names something no step can do, change nothing and ask one short question.
+  - When the wish is clear, build it. Do not ask to be allowed to.
+  """
+
+  @doc "Its name, as a step names it in its `skills`."
+  @spec slug() :: String.t()
+  def slug, do: @slug
+
+  @doc "Its folder, as `MishkaAutomation.Skills.plugins/0` reads it."
+  @spec skill() :: map()
+  def skill,
+    do: %{
+      title: "Building a workflow",
+      category: "engineering",
+      files: [%{path: "SKILL.md", text: @skill_md}]
+    }
+end

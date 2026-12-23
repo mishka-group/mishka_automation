@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Plugins do
   | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
-  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge` |
+  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant` |
   | `:ai_conformance` | `"automation:ai:conformance"` | `MishkaAutomation.AI.Conformance.Check` | `text`, `usage`, `session_header`, `stream`, `typed_output`, `tool_call`, `thinking`, `prompt_cache`, `tool_search`, `refusal` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
@@ -362,7 +362,7 @@ defmodule MishkaAutomation.Plugins do
     model_jobs: %{
       event: Events.model_jobs(),
       behaviour: Job,
-      core: [Job.Default, Job.FastCheap, Job.Writing, Job.Hardest, Job.Judge]
+      core: [Job.Default, Job.FastCheap, Job.Writing, Job.Hardest, Job.Judge, Job.Assistant]
     },
     ai_conformance: %{
       event: Events.ai_conformance(),

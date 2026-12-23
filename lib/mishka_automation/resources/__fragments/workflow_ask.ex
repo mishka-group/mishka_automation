@@ -7,6 +7,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAsk do
   The hidden draft a question asked in one call runs as (`MishkaAutomation.ask/1`, #45, #269). A
   run needs its workflow, so the call makes a draft of its one step and runs it in the sandbox.
   Only the system makes one (`authorize?: false`): no person and no tool does.
+  A message to the assistant makes one too, in the project of the workflow it is about
+  (`MishkaAutomation.AI.Assistant`, #323).
   `MishkaAutomation.Resources.Changes.AskDraft` says where it goes; the sweep of template tries
   (`:sweep_template_try`) removes it with its run a day later.
   """
@@ -21,6 +23,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAsk do
       description "Makes the hidden one-step draft of a question asked in one call."
       accept [:name]
       argument :draft, :map, allow_nil?: false
+
+      argument :project_id, :uuid do
+        description "The project its cost counts in; the site's oldest when empty."
+      end
 
       validate {TenantContext, require_master: false}
       change Changes.AskDraft

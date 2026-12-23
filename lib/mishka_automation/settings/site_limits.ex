@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Row | Setting | Shown in | Read by |
   |---|---|---|---|
   | Rounds in one AI agent step | `automation.ai.max_rounds` | rounds, 1 to 20 | an agent step before each new turn (`agent_rounds/1`); a step's own "Most rounds" may be lower |
+  | Most one message to the assistant may cost | `automation.assistant.max_cost_cents` | US cents, 1 to 1,000 | the assistant's run before each model call (`MishkaAutomation.AI.Assistant`, `assistant_cost/1`) |
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
@@ -87,6 +88,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @receipt_shipped 7
   @agent_rounds "automation.ai.max_rounds"
   @agent_rounds_shipped 12
+  @assistant_cost "automation.assistant.max_cost_cents"
+  @assistant_cost_shipped 30
   # Not obeyed yet (TODO.md, Settings): the checks plugin hands a failed check to a person after
   # this many fix rounds
   @fix_rounds "automation.checks.fix_rounds"
@@ -188,6 +191,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@agent_rounds, nil, site_id) do
       rounds when is_integer(rounds) and rounds > 0 -> rounds
       _unset -> @agent_rounds_shipped
+    end
+  end
+
+  @doc """
+  The most one message to the assistant of `site_id` may cost, in US dollars
+  (`MishkaAutomation.AI.Assistant`): 0.30 unless set.
+  """
+  @spec assistant_cost(String.t() | nil) :: float()
+  def assistant_cost(site_id) do
+    case Settings.get(@assistant_cost, nil, site_id) do
+      cents when is_integer(cents) and cents > 0 -> cents / 100
+      _unset -> @assistant_cost_shipped / 100
     end
   end
 
@@ -323,6 +338,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 20,
         default: @agent_rounds_shipped,
         order: 10
+      },
+      %Row{
+        name: "assistant_cost",
+        key: @assistant_cost,
+        type: :integer,
+        label: gettext_noop("Most one message to the assistant may cost"),
+        note: gettext_noop("then it stops and says so; what it changed stays"),
+        unit: gettext_noop("US cents"),
+        min: 1,
+        max: 1000,
+        default: @assistant_cost_shipped,
+        order: 15
       },
       %Row{
         name: "loop_items",

@@ -1519,6 +1519,16 @@ An `ai.agent` step: a model given a goal and some of the hub's tools, calling th
 rounds as the person who started the run (ADR 0043).
 _Avoid_: bot, autonomous agent, assistant
 
+**Assistant** (of the workflow builder):
+What a person talks to about a workflow's draft. One message is one run with one agent step, as that
+person, and it changes that draft alone (ADR 0053). What it says it changed is computed.
+_Avoid_: copilot, chatbot, AI agent
+
+**Talk**:
+What was asked of the assistant about one workflow and what it answered
+(`MishkaAutomation.AssistantMessage`). Whoever may edit the workflow reads it and may clear it.
+_Avoid_: chat, thread, conversation history
+
 **Turn** (of an agent step):
 One model call and the tools it asked for, kept as a `MishkaAutomation.AgentTurn` row; drawn on
 One run's Turns tab.

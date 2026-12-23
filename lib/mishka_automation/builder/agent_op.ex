@@ -154,7 +154,8 @@ defmodule MishkaAutomation.Builder.AgentOp do
   defp rule_keys,
     do: %{
       "kind" =>
-        "beside setup, not in it: " <> offered(:pipe_kinds) <> "; left out for a condition",
+        "beside setup, not in it: " <>
+          offered(:pipe_kinds) <> "; left out: a condition with a setup, always without",
       "value" => "a condition: the path it reads, like steps.check.output.label",
       "is" => Enum.map_join(Condition.operators(), ", ", &elem(&1, 1)),
       "compared_with" => "the value it is compared with",
@@ -268,6 +269,11 @@ defmodule MishkaAutomation.Builder.AgentOp do
     with {:ok, id} <- container(document, op.group, :group),
          do: {:ok, [%{"kind" => "remove_container", "id" => id}]}
   end
+
+  # A pipe said with no kind and no rule is the plain one, as the canvas draws it.
+  def graph_ops(%{op: "add_pipe", kind: nil, setup: setup} = op, document, ctx)
+      when setup in [nil, %{}],
+      do: graph_ops(%{op | kind: "always"}, document, ctx)
 
   # A condition and a loop have a form of their own, below.
   def graph_ops(%{op: "add_pipe", kind: kind} = op, document, _ctx)

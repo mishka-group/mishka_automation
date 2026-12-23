@@ -7,7 +7,8 @@ defmodule MishkaAutomation.AI.Job do
   A kind of job an AI step names instead of a model (`docs/ai.md`): "Fast and cheap", "Writing",
   "Judge". A site says which of its models does each job, with what effort and what it falls back
   to, in a `MishkaAutomation.ModelJob` row; a step names only the job, so a change of model is one
-  change for every step. The core's are `default`, `fast_cheap`, `writing`, `hardest` and `judge`.
+  change for every step. The core's are `default`, `fast_cheap`, `writing`, `hardest`, `judge`
+  and `assistant`.
   An extension adds its own on `"automation:model_jobs"` (`MishkaAutomation.Plugins`, kind
   `:model_jobs`):
 
@@ -182,5 +183,24 @@ defmodule MishkaAutomation.AI.Job.Judge do
 
   @impl true
   def picks([_writer, _ | _rest] = models), do: models |> Enum.drop(1) |> first()
+  def picks(models), do: first(models)
+end
+
+defmodule MishkaAutomation.AI.Job.Assistant do
+  @moduledoc """
+  The core job `assistant`: the assistant of the workflow builder (`MishkaAutomation.AI.Assistant`,
+  #323). A site that set no model for it is answered by its `default`.
+  """
+  use MishkaAutomation.AI.Job,
+    key: "assistant",
+    label: "Assistant",
+    summary: "changes a workflow's draft as you ask it to",
+    effort: :medium,
+    icon: "chat",
+    tone: :b
+
+  import MishkaAutomation.AI.Job, only: [first: 1]
+
+  @impl true
   def picks(models), do: first(models)
 end

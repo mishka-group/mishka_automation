@@ -39,6 +39,16 @@ Another agent's call is not found, on this site or another. A card a workflow's 
 not reached: it belongs to the run. Each of the two leaves a line in the hub's log, with the call's
 id and never the words (`MishkaAutomation.Hub.AskedCard`).
 
+## Building a workflow
+
+- **`workflows.step_types`** `{"input": {"words": "send email approve"}}` finds what a workflow may be
+  built from: `step_types`, ten a page, each with its `settings` (what a field takes, its choices),
+  its `outcomes` and what it `gives` a later step, and on page one `starts`, the ways a workflow
+  starts. `every` names every step type; a type named by its key comes first. A CMS tool or a CMS event
+  is a choice of its step or start, those that fit the words, with `choices_in_all` for how many there are.
+- **`workflows.read_graph`**, **`workflows.apply`** and **`workflows.check`** read, change and check the
+  draft while a person has turned agents on for it (ADR 0031).
+
 ## A run's answer
 
 An agent that started a run with `runs.start` asks for its answer with **`runs.answer`**

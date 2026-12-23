@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Topics do
   | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:created`, `…:updated`, `…:destroyed` |
   | `{site}:connections` | `provider_tests/1` | `automation:<site>:connections` (a model provider's conformance test: its three steps, each check, its end, `{:automation_conformance, provider_id, event}`, #263) |
+  | the assistant's talk | `assistant/1` | `automation:assistant:<document_id>` (a message kept, a change that landed, an answer ended, the talk cleared, `MishkaAutomation.AssistantMessage`, #323) |
   | `channels` | `channels/1` | `automation:channel:<site>:created`, `…:updated`, `…:destroyed` |
   | `skills` | `skills/1` | `automation:skill:<site>:created`, `…:updated`, `…:destroyed` |
   | `skill_uses` | `skill_uses/1` | `automation:skill_use:<site>:recorded` |
@@ -126,6 +127,13 @@ defmodule MishkaAutomation.Topics do
   """
   @spec agent(String.t()) :: String.t()
   def agent(run_id), do: "automation:agent:#{run_id}"
+
+  @doc """
+  The talk with the assistant about a document (`MishkaAutomation.AssistantMessage`, #323): each
+  message kept, each change of it that landed and how it ended.
+  """
+  @spec assistant(String.t()) :: [String.t()]
+  def assistant(document_id), do: ["automation:assistant:#{document_id}"]
 
   @doc "The lines of a run's journal and of its steps' logs (`MishkaAutomation.RunEvent`)."
   @spec run_events(String.t()) :: String.t()

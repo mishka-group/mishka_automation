@@ -81,6 +81,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   alias MishkaAutomation.AI.Skills
   alias MishkaAutomation.AI.StepType.Extract
+  alias MishkaAutomation.AssistantMessage
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Tool}
@@ -568,7 +569,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @doc """
   Runs the call of `entry` with `args` as `plan` decided it (`decide/2`): the refusal told to the
   model, or the hub's door as the run's person on the run's site (`asked:`
-  when a person approved it). A write in a sandbox try is not run.
+  when a person approved it). A write in a sandbox try is not run, but for the one change the
+  site's assistant is there for (`MishkaAutomation.AI.Assistant`): `workflows.apply` in the run of
+  an answer that is still working, which the builder holds to the draft it was asked about.
   """
   @spec run(plan(), map(), map()) :: {:ok, String.t()} | {:error, String.t()}
   def run(plan, entry, args) do
@@ -579,10 +582,26 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     end
   end
 
-  defp ran(%{sandbox: true}, %{effect: effect}, _args, _call) when effect != :none,
-    do: {:error, error(gettext("In a sandbox try only reads run; this tool changes something."))}
+  defp ran(%{sandbox: true} = plan, %{effect: effect} = entry, args, call)
+       when effect != :none do
+    case answers?(plan, entry) do
+      true ->
+        through(plan, entry, args, call)
 
-  defp ran(plan, entry, args, %{id: id, asked: asked?}) do
+      false ->
+        {:error, error(gettext("In a sandbox try only reads run; this tool changes something."))}
+    end
+  end
+
+  defp ran(plan, entry, args, call), do: through(plan, entry, args, call)
+
+  defp answers?(%{about: %{run_id: run_id, site_id: site_id}}, %{name: "workflows.apply"})
+       when is_binary(run_id) and is_binary(site_id),
+       do: match?(%{state: :working}, AssistantMessage.of_run(run_id, site_id))
+
+  defp answers?(_plan, _entry), do: false
+
+  defp through(plan, entry, args, %{id: id, asked: asked?}) do
     case Call.run(plan.caller, entry.name, arguments(args),
            asked: asked?,
            asked_first: asked?,

@@ -445,6 +445,10 @@ defmodule MyExtension.TriggerType.Inbox do
 
   @impl true
   def code(_settings, _context), do: "support@site.test"
+
+  # What a run of it starts with, as {{input.<name>}}: an agent that builds a workflow reads it.
+  @impl true
+  def gives, do: [%{name: "subject", doc: "The email's subject."}]
 end
 
 defmodule MyExtension.AutomationTriggers do

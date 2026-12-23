@@ -1,0 +1,162 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Builder.Changed do
+  @moduledoc """
+  What one op of an agent did to a workflow's draft, as a sentence for a person (#323): "Added the
+  step "Ask a person" to "Main".", "Set up "Fetch the page": Address, Method.". It is read from the op
+  that landed and the draft before and after it (`MishkaAutomation.Builder.AgentOp`), with the names
+  and the field labels the canvas shows, so nothing a model says is in it.
+
+  The sentences are kept in rows and read by agents, so they are plain text.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Shapes
+  alias MishkaAutomationWeb.Builder.{Helpers, TriggerPart}
+
+  @doc "The sentence for `op`, which changed the graph `before` into `after_it`."
+  @spec words(map(), map(), map()) :: String.t()
+  def words(%{op: "add_step"} = op, before, after_it) do
+    said(gettext_noop(~s(Added the step "{$step}" to "{$group}".)),
+      step: name(added(before.nodes, after_it.nodes)),
+      group: group(after_it, op.group)
+    )
+  end
+
+  def words(%{op: "set_up_step"} = op, before, _after_it) do
+    said(gettext_noop(~s(Set up "{$step}": {$fields}.)),
+      step: step(before, op.step),
+      fields: fields(op, node(before, op.step))
+    )
+  end
+
+  def words(%{op: "rename_step"} = op, before, _after_it),
+    do: renamed(step(before, op.step), op.name)
+
+  def words(%{op: "move_step"} = op, before, after_it),
+    do:
+      said(gettext_noop(~s(Moved "{$step}" to "{$group}".)),
+        step: step(before, op.step),
+        group: group(after_it, op.group)
+      )
+
+  def words(%{op: "remove_step"} = op, before, _after_it),
+    do: said(gettext_noop(~s(Removed the step "{$step}".)), step: step(before, op.step))
+
+  def words(%{op: "add_group"}, before, after_it),
+    do:
+      said(gettext_noop(~s(Added the group "{$group}".)),
+        group: name(added(before.containers, after_it.containers))
+      )
+
+  def words(%{op: "set_up_group"} = op, before, _after_it),
+    do: said(gettext_noop(~s(Set up the group "{$group}".)), group: group(before, op.group))
+
+  def words(%{op: "rename_group"} = op, before, _after_it),
+    do: renamed(group(before, op.group), op.name)
+
+  def words(%{op: "remove_group"} = op, before, _after_it),
+    do: said(gettext_noop(~s(Removed the group "{$group}".)), group: group(before, op.group))
+
+  def words(%{op: "add_pipe"} = op, _before, after_it),
+    do:
+      said(gettext_noop(~s(Added a pipe from "{$from}" to "{$to}".)),
+        from: group(after_it, op.from),
+        to: group(after_it, op.to)
+      )
+
+  def words(%{op: "set_up_pipe"} = op, before, _after_it),
+    do: said(gettext_noop(~s(Set up the pipe from "{$from}" to "{$to}".)), ends(before, op.pipe))
+
+  def words(%{op: "remove_pipe"} = op, before, _after_it),
+    do: said(gettext_noop(~s(Removed the pipe from "{$from}" to "{$to}".)), ends(before, op.pipe))
+
+  def words(%{op: "set_trigger"}, _before, after_it) do
+    said(gettext_noop("It now starts so: {$start}."),
+      start: after_it |> node(TriggerPart.main_id()) |> start()
+    )
+  end
+
+  def words(%{op: "set_inputs"} = op, _before, _after_it) do
+    case for(%{} = row <- op.fields, name = Shapes.to_data(row)["name"], do: name) do
+      [] ->
+        said(gettext_noop("It asks for nothing when it starts."), [])
+
+      names ->
+        said(gettext_noop("It asks for these when it starts: {$inputs}."),
+          inputs: Enum.join(names, ", ")
+        )
+    end
+  end
+
+  defp renamed(from, to),
+    do: said(gettext_noop(~s(Renamed "{$from}" to "{$to}".)), from: from, to: to)
+
+  defp start(nil), do: TriggerPart.label(nil)
+
+  defp start(node) do
+    %{"type" => type} = trigger = TriggerPart.of_node(node)
+
+    case Plugins.fetch(:trigger_types, type) do
+      {:ok, module} -> module.title(trigger["settings"] || %{})
+      :error -> TriggerPart.label(type)
+    end
+  end
+
+  # The fields it set, by the labels its Setup and its Guard draw.
+  defp fields(op, node) do
+    labels = labels(node)
+
+    names =
+      Map.keys(op.settings || %{}) ++ Map.keys(op.setup || %{})
+
+    names
+    |> Enum.map(&to_string/1)
+    |> Enum.uniq()
+    |> Enum.map_join(", ", &Map.get(labels, &1, Draft.label(&1)))
+  end
+
+  defp labels(nil), do: %{}
+
+  defp labels(node) do
+    with {:ok, module} <- Plugins.fetch(:step_types, Helpers.field(node, :type)),
+         true <- function_exported?(module, :labels, 0) do
+      Map.new(module.labels(), fn {name, label} -> {to_string(name), label} end)
+    else
+      _no_words_of_its_own -> %{}
+    end
+  end
+
+  defp ends(document, id) do
+    pipe = Enum.find(document.edges, &(Helpers.field(&1, :id) == id))
+    from = pipe && Helpers.field(pipe, :from)
+    to = pipe && Helpers.field(pipe, :to)
+    [from: group(document, from), to: group(document, to)]
+  end
+
+  # The part an op added: one goes anywhere among its group's, never surely last.
+  defp added(before, after_it) do
+    had = MapSet.new(before, &Helpers.field(&1, :id))
+    Enum.find(after_it, &(Helpers.field(&1, :id) not in had))
+  end
+
+  defp step(document, id), do: document |> node(id) |> name()
+
+  defp group(document, id) do
+    document.containers |> Enum.find(&(Helpers.field(&1, :id) == id)) |> name()
+  end
+
+  defp node(document, id), do: Enum.find(document.nodes, &(Helpers.field(&1, :id) == id))
+
+  defp name(nil), do: ""
+  defp name(part), do: Helpers.field(part, :label) || Helpers.field(part, :id)
+
+  defp said(sentence, bindings), do: plain("default", sentence, bindings)
+end

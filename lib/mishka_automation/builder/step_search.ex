@@ -169,7 +169,7 @@ defmodule MishkaAutomation.Builder.StepSearch do
 
     held
     |> Enum.sort_by(
-      fn {_item, key, all} -> (key ++ all) |> Enum.map(weight) |> Enum.sum() end,
+      fn {_item, key, all} -> Enum.sum_by(key ++ all, weight) end,
       :desc
     )
     |> Enum.map(&elem(&1, 0))
