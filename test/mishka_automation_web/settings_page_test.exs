@@ -748,7 +748,13 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
         assert has_element?(pipeline, hook <> ":has(" <> dot <> ")", name)
 
         {:ok, _off} =
-          MishkaAutomation.Settings.Installed.set(ctx.admin, ctx.site.id, "live_hook_test", false)
+          MishkaAutomation.Settings.Installed.set(
+            ctx.admin,
+            ctx.site.id,
+            "live_hook_test",
+            false,
+            "Not now"
+          )
 
         settled(plugins)
         settled(pipeline)

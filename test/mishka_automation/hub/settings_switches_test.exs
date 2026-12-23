@@ -132,6 +132,28 @@ defmodule MishkaAutomation.Hub.SettingsSwitchesTest do
              })
   end
 
+  test "a plugin workflows use is switched off with a reason, which the state gives", ctx do
+    hub = hub(ctx.admin, ctx.site)
+    off = %{"plugin" => Installed.budget(), "on" => false}
+    project = create_project!(actor: ctx.admin, tenant: ctx.site.id)
+    create_workflow!(%{project_id: project.id}, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert {:failed, "reason: is needed: workflows use this plugin"} =
+             approved(hub, tool("plugin"), %{"input" => off})
+
+    assert Installed.budget_on?(ctx.site.id)
+
+    hub
+    |> approved(tool("plugin"), %{"input" => Map.put(off, "reason", "A flat plan now")})
+    |> assert_allowed()
+
+    refute Installed.budget_on?(ctx.site.id)
+    assert %{"plugins" => plugins} = hub |> call_tool(tool("state")) |> assert_allowed()
+
+    assert %{"why" => %{"reason" => "A flat plan now"}} =
+             Enum.find(plugins, &(&1["id"] == Installed.budget()))
+  end
+
   test "Automation's own plugin is always on, by the agent as on the page", ctx do
     assert {:failed, "plugin: takes an installed plugin" <> _} =
              ctx.admin

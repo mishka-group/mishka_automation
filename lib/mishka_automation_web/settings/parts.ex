@@ -29,7 +29,8 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   hears that is not its own (a gervaz form's `{:form_dirty, ...}` and `{:form_saved, ...}`, a
   setting saved elsewhere) as `send_update(component, id: id, heard: message)`, and asks a
   question for it when the part sends `{:settings_ask, confirm, fun}` (`MishkaCmsCoreWeb.Live.Admin.Ask`,
-  `fun` answers the page's socket), and opens or closes a window the part draws when it sends
+  `fun` answers the page's socket), or `{:settings_ask, confirm, event, params}` when it asks for a
+  reason (the page's `event` hands the answer back to the part), and opens or closes a window the part draws when it sends
   `{:settings_window, :open | :close, id}` (`MishkaCmsCoreWeb.Live.Admin.Windows`). Its `count` is
   called with the record.
   """

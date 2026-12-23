@@ -22,3 +22,5 @@
 - A workflow is not published while a step's tool is off, set to Never or always stopped by a rule.
   The refusal says how to change it, and a version that is live already stays live.
 - A try of a template or of a step ends with the page that made it.
+- Turning off a plugin that workflows use asks for a reason, on Settings, on the plugin's page and
+  for an agent. The page says who turned it off, when and why.

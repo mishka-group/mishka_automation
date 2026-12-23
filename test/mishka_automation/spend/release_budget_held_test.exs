@@ -146,11 +146,11 @@ defmodule MishkaAutomation.Spend.ReleaseBudgetHeldTest do
     usage!(ctx.site, cost: "1.00")
     runs = held!(ctx, budget.id, ["1.00", "1.00"])
 
-    {:ok, _off} = Installed.set(other.admin, other.site.id, Installed.budget(), false)
+    {:ok, _off} = Installed.set(other.admin, other.site.id, Installed.budget(), false, "Not now")
     drain()
     assert states(ctx, runs) == [:waiting, :waiting]
 
-    {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false)
+    {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false, "Not now")
     drain()
     assert states(ctx, runs) == [:succeeded, :succeeded]
   end

@@ -37,6 +37,10 @@ defmodule MishkaAutomation.Settings.Installed do
   (`:stopped`, `:held`) is off everywhere, and only the installer turns it on again
   (`installer_off?`).
 
+  Switching one off that workflows use needs a reason (`needs_reason?/2`), kept with who gave it
+  and when under `automation.plugins.off.why` (`%{package => why}`) for the others to read
+  (`why/3`).
+
   Budget off, the site's model calls and starts are held by no budget and no provider's cap
   (`budget_on?/1`, read by the budget gate itself: the other plugins of
   `"automation:ai:before_call"` keep running, since a master may rely on one). What each call cost
@@ -55,10 +59,11 @@ defmodule MishkaAutomation.Settings.Installed do
   alias MishkaAutomation.{Coding, Events, Plugins, StepFamily}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Actions.ReleaseBudgetHeld
-  alias MishkaAutomation.Settings.{PluginSettings, Store}
+  alias MishkaAutomation.Settings.{PluginSettings, Store, Why}
   alias MishkaAutomation.Workflow.Trust
 
   @off "automation.plugins.off"
+  @why "automation.plugins.off.why"
   @core "mishka_automation"
   @budget "mishka_automation_budget"
   @coding Coding.plugin()
@@ -273,18 +278,60 @@ defmodule MishkaAutomation.Settings.Installed do
     for {id, true} <- Store.map(@off, site_id), into: MapSet.new(), do: id
   end
 
-  @doc "Switches the plugin `id` on or off for `site_id`, as `actor`; Automation's own are always on."
-  @spec set(map(), String.t() | nil, String.t(), boolean()) :: {:ok, map()} | {:error, term()}
-  def set(actor, site_id, id, on?) do
+  @doc "Whether switching `plugin` off on `site_id` needs a reason: a workflow uses it. One count for a plugin every workflow uses."
+  @spec needs_reason?(plugin(), String.t() | nil) :: boolean()
+  def needs_reason?(%{used: :all}, site_id), do: workflow_count(site_id) > 0
+  def needs_reason?(%{used: count}, _site_id), do: count > 0
+
+  @doc """
+  Who switched `plugin` off for `site_id`, when and why, named as `reader` may read them
+  (`t:MishkaAutomation.Settings.Why.t/0`), or nil while it is on or the installer holds it. One
+  query, only while it is off.
+  """
+  @spec why(plugin(), String.t() | nil, map() | nil) :: Why.t() | nil
+  def why(plugin, site_id, reader) do
+    case Map.get(Store.map(@off, site_id), plugin.id) do
+      true -> @why |> Store.map(site_id) |> Map.get(plugin.id) |> Why.named(reader)
+      _on -> nil
+    end
+  end
+
+  @doc """
+  Switches the plugin `id` on or off for `site_id`, as `actor`; Automation's own are always on.
+  Off with no `reason` while a workflow uses it is `{:error, :reason}`.
+  """
+  @spec set(map(), String.t() | nil, String.t(), boolean(), String.t() | nil) ::
+          {:ok, map()} | {:error, term()}
+  def set(actor, site_id, id, on?, reason \\ nil) do
     case fetch(id, site_id) do
-      %{core?: false, installer_off?: false} ->
-        actor
-        |> Store.put(site_id, @off, Map.put(Store.map(@off, site_id), id, not on?))
-        |> switched(id, on?)
+      %{core?: false, installer_off?: false} = plugin ->
+        with :ok <- reasoned(plugin, site_id, on?, reason),
+             :ok <- explained(actor, site_id, id, on?, reason) do
+          actor
+          |> Store.put(site_id, @off, Map.put(Store.map(@off, site_id), id, not on?))
+          |> switched(id, on?)
+        end
 
       _engine_stopped_or_unknown ->
         {:error, :refused}
     end
+  end
+
+  defp reasoned(_plugin, _site_id, true, _reason), do: :ok
+
+  defp reasoned(plugin, site_id, false, reason) do
+    case Why.words(reason) == nil and needs_reason?(plugin, site_id) do
+      true -> {:error, :reason}
+      false -> :ok
+    end
+  end
+
+  # Before the switch, so who hears of the switch reads its words.
+  defp explained(_actor, _site_id, _id, true, _reason), do: :ok
+
+  defp explained(actor, site_id, id, false, reason) do
+    whys = @why |> Store.map(site_id) |> Map.put(id, Why.of(actor, reason))
+    with {:ok, _whys} <- Store.put(actor, site_id, @why, whys), do: :ok
   end
 
   defp switched({:ok, _switches} = saved, @budget, false) do

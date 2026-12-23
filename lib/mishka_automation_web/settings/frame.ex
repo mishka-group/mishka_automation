@@ -287,6 +287,20 @@ defmodule MishkaAutomationWeb.Settings.Frame do
     """
   end
 
+  @doc "The line that says who switched something off and why (`t:MishkaAutomation.Settings.Why.t/0`), or nil when nobody is known and no reason was given."
+  @spec why_line(map() | nil) :: String.t() | nil
+  def why_line(%{"reason" => reason, "by" => by})
+      when reason not in [nil, ""] and by not in [nil, ""],
+      do: gettext("Switched off by {$by}: {$reason}", by: by, reason: reason)
+
+  def why_line(%{"reason" => reason}) when reason not in [nil, ""],
+    do: gettext("Why: {$reason}", reason: reason)
+
+  def why_line(%{"by" => by}) when by not in [nil, ""],
+    do: gettext("Switched off by {$by}.", by: by)
+
+  def why_line(_why), do: nil
+
   @doc "A number with a comma between its thousands, as the design writes them (14,194)."
   @spec number(integer()) :: String.t()
   def number(value) when is_integer(value) and value < 0, do: "-" <> number(-value)

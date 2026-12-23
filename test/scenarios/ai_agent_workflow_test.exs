@@ -894,7 +894,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     test "a plugin whose package the site switched off is skipped on that site", ctx do
       policy!(ctx, @create, :alone)
       :ok = plug_in(Events.ai_tool_before_call(), NoCreate, %{extension: :fence_test})
-      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, "fence_test", false)
+      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, "fence_test", false, "Not now")
       assert Pipeline.chain(Events.ai_tool_before_call(), ctx.site.id) == []
       create_called(ctx)
 

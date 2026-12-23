@@ -32,7 +32,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   engine, and its Autonomy levels, whose runs, runs in a row and drop
   `MishkaAutomation.Workflow.Trust.rule/1` reads, always on, or Budget, which a site may switch off) or a package the installer holds
   hooks of on Automation's events (its switch skips its hooks on the site's runs,
-  `MishkaAutomation.Settings.Installed.set/4`). A package that is no longer installed while the site's workflows still name its step types is
+  `MishkaAutomation.Settings.Installed.set/5`; turning off one that workflows use asks for a
+  reason, and the band shows it to the others with who gave it). A package that is no longer installed while the site's workflows still name its step types is
   `MishkaAutomation.Settings.Installed.missing/2`'s: it shows as not installed, with no switch,
   the step types it would bring and the workflows that name them. Any other name is not here.
 
@@ -166,17 +167,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp first_read(%{assigns: %{plugin_id: id}} = socket, id), do: socket
 
   defp first_read(socket, id) do
-    site_id = socket.assigns.current_user.site_id
+    user = socket.assigns.current_user
 
     socket
     |> assign(plugin_id: id)
-    |> PageRead.start(:plugin_read, fn -> read(id, site_id) end)
+    |> PageRead.start(:plugin_read, fn -> read(id, user) end)
   end
 
-  defp read(id, site_id) do
+  defp read(id, %{site_id: site_id} = user) do
     case Installed.fetch(id, site_id) || Installed.missing(id, site_id) do
       nil -> nil
-      plugin -> {plugin, fresh_values(plugin, site_id)}
+      plugin -> {plugin, fresh_values(plugin, user)}
     end
   end
 
@@ -244,16 +245,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp fresh(socket) do
     %{plugin: plugin, current_user: user} = socket.assigns
-    assign(socket, fresh_values(plugin, user.site_id))
+    assign(socket, fresh_values(plugin, user))
   end
 
-  defp fresh_values(plugin, site_id) do
+  defp fresh_values(plugin, %{site_id: site_id} = reader) do
     count = every_count(plugin, site_id)
 
     %{
       on?: Installed.on?(plugin, site_id),
       used_text: PluginsPart.used(plugin, count),
-      used_count: used_count(plugin, count),
+      used_count: PluginsPart.used_count(plugin, count),
+      why: Installed.why(plugin, site_id, reader),
       values: StandIns.plugin_settings(plugin, site_id),
       limits: limits(plugin, site_id),
       hooks: hooks(plugin, site_id)
@@ -271,9 +273,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp every_count(%{used: :all}, site_id), do: Installed.workflow_count(site_id)
   defp every_count(_plugin, _site_id), do: 0
-
-  defp used_count(%{used: :all}, count), do: count
-  defp used_count(%{used: count}, _workflows), do: count
 
   @doc "The plugin's hooks in the site's step pipeline, each with its place and its priority."
   @spec hooks(map(), String.t() | nil) :: [map()]
@@ -315,11 +314,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       body: body <> " " <> off_reach(socket.assigns.current_user),
       tone: (count == 0 && :warn) || :danger,
       confirm_label: gettext("Turn it off"),
-      cancel_label: gettext("Cancel")
+      cancel_label: gettext("Cancel"),
+      reason: PluginsPart.off_reason(count > 0)
     ]
 
-    {:noreply, Ask.ask(socket, confirm, nil, &switch(&1, false))}
+    {:noreply, Ask.ask(socket, confirm, nil, "do_off")}
   end
+
+  def handle_event("do_off", params, socket),
+    do: {:noreply, switch(socket, false, params["reason"])}
 
   def handle_event("on", _params, socket), do: {:noreply, switch(socket, true)}
 
@@ -387,10 +390,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     push_patch(socket, to: RecordPage.tab_path(path, params, "used"))
   end
 
-  defp switch(socket, on?) do
+  defp switch(socket, on?, reason \\ nil) do
     %{plugin: plugin, current_user: user} = socket.assigns
 
-    case Installed.set(user, user.site_id, plugin.id, on?) do
+    case Installed.set(user, user.site_id, plugin.id, on?, reason) do
       {:ok, _off} when on? ->
         socket
         |> fresh()
@@ -401,10 +404,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         |> fresh()
         |> Toast.push(:warn, off_toast(user, plugin), undo: :plugin_on)
 
-      {:error, _refused} ->
+      {:error, error} ->
         socket
         |> load(plugin.id)
-        |> Toast.push(:error, gettext("You may not change the plugins of this site."))
+        |> Toast.push(:error, PluginsPart.refused(error))
     end
   end
 
@@ -630,6 +633,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           </div>
           <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
             {off_text(@plugin, @used_count, @used_text)}
+          </div>
+          <div
+            :if={Frame.why_line(@why)}
+            class="mt-1 text-xs font-semibold text-[#3a382f]"
+            data-testid="plugin-off-why"
+          >
+            {Frame.why_line(@why)}
           </div>
         </div>
         <Components.action_button variant={:primary} phx-click="on" class="h-9! text-[12.5px]!">
