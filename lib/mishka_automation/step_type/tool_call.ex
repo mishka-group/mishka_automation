@@ -63,6 +63,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
   there are more than `limit`). With `since` (a time, or `{{path}}` to one, such as a schedule's
   `{{input.since}}`) it reads only the records made since then (`inserted_at`); a tool whose
   records keep no such time fails the step with a sentence. An empty `since` reads them all.
+  `since_done` names a later step: it reads on from when this step last read in a run in which that
+  step did its work, and `since` counts only until then (`MishkaAutomation.StepType.Since`).
   `by` names another time of its records to go by, such as `published_at`; `older_than_days`
   reads only the ones older than that; `order` hands on the newest or the oldest first.
 
@@ -89,7 +91,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Shapes
-  alias MishkaAutomation.StepType.{Helpers, Human, Made}
+  alias MishkaAutomation.StepType.{Helpers, Human, Made, Since}
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Handed, Run}
   alias MishkaAutomation.Triggers.Events
@@ -122,6 +124,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
         derives: "sanitize(trim) validate(optional=[string, max_len=200])",
         doc: "A read: only records made since this time; {{path}} takes it from the run."
 
+      field :since_done, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+        doc:
+          "A read: the id of a later step, such as the one that sends; only records made since that step last did its work."
+
       field :by, String.t(),
         derives:
           "sanitize(trim) validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*$])",
@@ -153,6 +160,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
       answered_by: gettext("Who answers when it asks first"),
       about: gettext("What its card says first"),
       since: gettext("Only records made since (a read)"),
+      since_done: gettext("Only records since this step last did its work (a read)"),
       by: gettext("The time it goes by (a read)"),
       older_than_days: gettext("Only records older than days (a read)"),
       order: gettext("Newest or oldest first (a read)"),
@@ -323,7 +331,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
     do: {:ok, %{wait: %{decision: decision(tool, settings, data, context)}}}
 
   defp asked(tool, settings, data, context, %{"answer" => "approved"} = answer) do
-    case Map.get(answer, "handed", :unsealed) in [:unsealed, seal(tool, settings, data)] do
+    case Map.get(answer, "handed", :unsealed) in [:unsealed, seal(tool, settings, data, context)] do
       true -> call(tool, settings, data, context)
       false -> asks_again(decision(tool, settings, data, context))
     end
@@ -377,10 +385,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
         about
         |> Enum.map(fn {name, value} -> Handed.line(name, value, place(), 1_000) end)
         |> Kernel.++(Handed.lines(shown, place()))
-        |> Kernel.++(bounds_said(tool, settings, data))
+        |> Kernel.++(bounds_said(tool, settings, data, context))
         |> Enum.join("\n"),
       look: Handed.listed(about ++ Enum.sort(shown), place()),
-      handed: seal(tool, settings, data),
+      handed: seal(tool, settings, data, context),
       outside: Servers.only_prefix([tool.name])
     }
   end
@@ -400,13 +408,13 @@ defmodule MishkaAutomation.StepType.ToolCall do
     end
   end
 
-  defp bounds_said(%{risk: :read, name: name}, settings, data) do
+  defp bounds_said(%{risk: :read, name: name}, settings, data, context) do
     case by_door?(name) do
       true ->
         []
 
       false ->
-        bounds = bounds(settings, Lines.received(data))
+        bounds = bounds(settings, Lines.received(data), context)
 
         for {label, value} <- [
               {gettext("Only records made since"), bounds.since},
@@ -420,12 +428,17 @@ defmodule MishkaAutomation.StepType.ToolCall do
     end
   end
 
-  defp bounds_said(_change, _settings, _data), do: []
+  defp bounds_said(_change, _settings, _data, _context), do: []
 
   defp place, do: gettext("What it hands the tool")
 
-  defp seal(tool, settings, data),
-    do: Handed.seal([tool.name, Helpers.filled(settings.args, data), bounds(settings, data)])
+  defp seal(tool, settings, data, context),
+    do:
+      Handed.seal([
+        tool.name,
+        Helpers.filled(settings.args, data),
+        bounds(settings, data, context)
+      ])
 
   defp answerers([_one | _more] = names, _actor), do: names
   defp answerers(_none, %{id: id}), do: ["user:" <> id]
@@ -470,15 +483,26 @@ defmodule MishkaAutomation.StepType.ToolCall do
     opts = Origin.opts(context, tenant: context[:site_id], actor: context[:actor])
 
     tool
-    |> Run.call(args, opts, bounds(settings, data))
+    |> Run.call(args, opts, bounds(settings, data, context))
     |> answered(tool)
   end
 
-  defp bounds(settings, data) do
+  defp bounds(settings, data, context) do
     settings
     |> Map.take([:by, :older_than_days, :order])
-    |> Map.merge(%{since: Helpers.written(settings.since, data), limit: settings.limit || 50})
+    |> Map.merge(%{since: since(settings, data, context), limit: settings.limit || 50})
   end
+
+  defp since(%{since_done: done} = settings, data, %{run_id: run_id, site_id: site_id} = context)
+       when is_binary(done) and done != "" and is_binary(run_id) do
+    case Since.last(run_id, context[:step_id], done, site_id) do
+      {:done, at} -> DateTime.to_iso8601(at)
+      {:first, first} -> Helpers.written(settings.since, first)
+      nil -> Helpers.written(settings.since, data)
+    end
+  end
+
+  defp since(settings, data, _context), do: Helpers.written(settings.since, data)
 
   defp answered({:ok, {:read, records, count}}, tool),
     do:

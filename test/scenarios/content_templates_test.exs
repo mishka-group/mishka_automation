@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
     * "Comment moderation" approves or marks a comment as spam once its person said yes on a card
       that shows it, and only tells them of one that needs a person, is unsure or was refused;
     * "Share a published post" sends the message through the site's channel after one approval;
-    * "Weekly newsletter draft" writes from the posts since the last run and sends what was
+    * "Weekly newsletter draft" writes from the posts since the last issue it sent and sends what was
       approved, with changes asked for in between; a week with no post asks no model;
     * "Refresh an old post" takes the post nobody changed for the longest and changes it only once
       approved;
@@ -28,6 +28,8 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.{BlogDesk, DocumentDesk}
   alias MishkaAutomation.Tools
+
+  require Ash.Query
 
   setup :set_req_test_to_shared
 
@@ -60,7 +62,7 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
       {comment, run} = sorted!(ctx, "Is there a blue one too?", "fine")
 
       card = card!(ctx, run)
-      assert unmarked(card.decision["body"]) =~ "About: Ana: Is there a blue one too? (Because.)"
+      assert unmarked(card.decision["body"]) =~ "About: Is there a blue one too? (Because.)"
       assert BlogDesk.comment(comment).status == :pending
 
       assert answer!(ctx, run, @approved).state == :succeeded
@@ -89,7 +91,7 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
         {comment, run} = sorted!(ctx, "You owe me an answer.", label, workflow)
         assert run.state == :succeeded
         assert card!(ctx, run) == nil
-        assert output(run, "notify")["text"] =~ "Ana: You owe me an answer."
+        assert output(run, "notify")["text"] =~ ~r/^You owe me an answer\./
         assert BlogDesk.comment(comment).status == :pending
       end
     end
@@ -208,10 +210,75 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
       assert %{"to" => "list@example.org", "subject" => "Mugs and hours"} = output(run, "send")
     end
 
+    test "tells no post twice: a run goes on from the last issue that was sent", ctx do
+      posts!(ctx)
+      workflow = made!(ctx, "newsletter_draft", %{"to" => "list@example.org"}, 4)
+      issue = %{"subject" => "Mugs", "text" => "Two news."}
+
+      # Turned down: its posts are still news, whether by hand or on the schedule.
+      answers!(ctx, issue)
+      run = run!(ctx, workflow, @since)
+      assert answer!(ctx, run, %{"answer" => "rejected", "note" => "No."}).state == :cancelled
+      asked(ctx)
+
+      # Waits for its answer: not sent yet either.
+      answers!(ctx, issue)
+      waits = run!(ctx, workflow)
+      {wrote, _system} = asked(ctx)
+      assert wrote =~ "Title: Blue mugs"
+      refute wrote =~ "Old news"
+
+      # It read an hour ago; a post came half an hour later, while its card waited.
+      now = DateTime.utc_now()
+
+      read =
+        MishkaAutomation.StepRun
+        |> Ash.Query.filter(run_id == ^waits.id and step_id == "read")
+        |> Ash.read_one!(opts(ctx))
+
+      Ash.Seed.update!(read, %{finished_at: DateTime.add(now, -60, :minute)}, tenant: ctx.site.id)
+
+      BlogDesk.post!(ctx.site.id, %{
+        title: "Gift cards",
+        excerpt: "New.",
+        published_at: DateTime.add(now, -30, :minute)
+      })
+
+      assert answer!(ctx, waits, @approved).state == :succeeded
+
+      # That post is in the next one, the sent ones are not.
+      answers!(ctx, issue)
+      run = run!(ctx, workflow, @since)
+      {wrote, _system} = asked(ctx)
+      assert wrote =~ "Title: Gift cards"
+      refute wrote =~ "Blue mugs"
+      assert answer!(ctx, run, @approved).state == :succeeded
+
+      for input <- [%{}, @since] do
+        run = run!(ctx, workflow, input)
+        assert run.state == :succeeded
+        assert line(run, "no_posts") =~ "no post was published since the last issue"
+      end
+
+      refute_received {:ai_stand_in, _port, _seen}
+    end
+
+    test "a try in the sandbox moves nothing", ctx do
+      posts!(ctx)
+      workflow = made!(ctx, "newsletter_draft", %{}, 4)
+      start_run!(%{workflow_id: workflow.id, sandbox: true, input: @since}, opts(ctx))
+      drain()
+
+      answers!(ctx, %{"subject" => "Mugs", "text" => "Two news."})
+      run!(ctx, workflow, @since)
+      {wrote, _system} = asked(ctx)
+      assert wrote =~ "Title: Blue mugs"
+    end
+
     test "with no new post says so and asks no model", ctx do
       run = run!(ctx, made!(ctx, "newsletter_draft"), @since)
       assert run.state == :succeeded
-      assert line(run, "no_posts") =~ "no post was published since the last run"
+      assert line(run, "no_posts") =~ "no post was published since the last issue"
       refute_received {:ai_stand_in, _port, _seen}
     end
 

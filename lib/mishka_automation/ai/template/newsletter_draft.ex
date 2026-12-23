@@ -4,12 +4,15 @@
 
 defmodule MishkaAutomation.AI.Template.NewsletterDraft do
   @moduledoc """
-  "Weekly newsletter draft" (#34): on its schedule it reads the posts the blog published since its
-  last run (`blog:blog_post:published`), a model writes one short email about them, and a person
+  "Weekly newsletter draft" (#34): on its schedule it reads the posts the blog published since the
+  last issue it sent (`blog:blog_post:published`), a model writes one short email about them, and a
+  person
   reads it. Approved, it is sent to one address, such as the mailing list's; "Ask for changes" goes
   back to the writing step with the note, as many rounds as the engine allows.
 
     * A week with no post ends on a log line and asks no model.
+    * An issue that was turned down, or that no one answered, was not sent: its posts come again. A run
+      started by hand reads on from the last issue too (`MishkaAutomation.StepType.Since`).
     * The posts reach the model between fences (`MishkaAutomation.AI.Fence`), at most
       20 of them, and it names no post that is not there.
     * It asks where the posts live, since a post does not hold its own address; each post's link is
@@ -92,7 +95,13 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
   @impl true
   def setup_keys(context) do
     [
-      [name: :to, type: :text, label: gettext("Which address does it go to?"), required: true],
+      [
+        name: :to,
+        type: :text,
+        label: gettext("Which address does it go to?"),
+        placeholder: "newsletter@example.com",
+        required: true
+      ],
       [
         name: :posts_at,
         type: :text,
@@ -164,11 +173,12 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
         "id" => "read",
         "group" => "collect",
         "type" => "cms.tool_call",
-        "name" => gettext("Read the posts since last time"),
+        "name" => gettext("Read the posts since the last issue"),
         "settings" => %{
           "tool" => @tool,
           "args" => %{},
           "since" => "{{input.since}}",
+          "since_done" => "send",
           "by" => "published_at",
           "order" => "newest",
           "limit" => @posts
@@ -200,7 +210,7 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
         "settings" => %{
           "level" => "info",
           "message" =>
-            gettext("No newsletter this time: no post was published since the last run.")
+            gettext("No newsletter this time: no post was published since the last issue.")
         }
       }
     ]
@@ -273,11 +283,11 @@ defmodule MishkaAutomation.AI.Template.NewsletterDraft do
     {{steps.list.output.posts}}
     posts>>>
 
-    Of several posts, open with one sentence that says in your own words what is new, taking in more \
-    than one of them; of a single post, begin with the post. Then give each post, the \
-    most useful first: its title on one line, one or two sentences with what the reader learns or \
-    can do, and its link on a line of its own, exactly as given. Speak to the reader; never write \
-    "this issue", "this post" or "read this". End after the last link: no greeting, no closing line.
+    Begin with the first post, with no line before it that sums them up. Give each post, the most \
+    useful first: its title on one line, one or two sentences with what the reader learns or can do, \
+    and its link on a line of its own, exactly as given. Never tell of two posts in one sentence \
+    unless they are about the same thing. Speak to the reader; never write "this issue", "this \
+    post" or "read this". End after the last link: no greeting, no closing line.
 
     """ <> Parts.ask_again("approve", "write", ["subject", "text"])
   end

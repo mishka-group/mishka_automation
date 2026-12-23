@@ -163,7 +163,7 @@ defmodule MishkaAutomation.AI.Template.ModerateComments do
           "settings" => %{
             "to" => [answers.approver],
             "title" => gettext("A comment waits for you"),
-            "text" => "{{input.guest_name}}: {{input.content}}
+            "text" => "{{input.content}}
 
 {{steps.sort.output.why}}"
           }
@@ -192,7 +192,7 @@ defmodule MishkaAutomation.AI.Template.ModerateComments do
       "settings" => %{
         "tool" => tool,
         "args" => %{"id" => "{{input.id}}"},
-        "about" => "{{input.guest_name}}: {{input.content}} ({{steps.sort.output.why}})",
+        "about" => "{{input.content}} ({{steps.sort.output.why}})",
         "answered_by" => [answers.approver]
       }
     }

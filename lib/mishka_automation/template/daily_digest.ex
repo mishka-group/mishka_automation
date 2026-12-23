@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Template.DailyDigest do
   "Daily digest" (#156), the version with no AI: every morning it reads the site's records through
   a tool of the Library (`MishkaAutomation.StepType.ToolCall`, the posts of the blog through
   `blog:blog_post:read`, which Mishka Blog declares, unless the person picks another tool that
-  reads), only those made since its last run (the schedule's `since`, a day back for its first),
+  reads), only those made since the last digest it sent (`MishkaAutomation.StepType.Since`; the
+  schedule's `since`, a day back, for its first),
   at most 20 of them, counts them and joins their titles with no code, ending with "and N more"
   when there were more
   (`MishkaAutomation.StepType.Transform`), and sends one email
@@ -77,7 +78,13 @@ defmodule MishkaAutomation.Template.DailyDigest do
   @impl true
   def setup_keys(_context) do
     [
-      [name: :to, type: :text, label: gettext("Who gets the digest?"), required: true],
+      [
+        name: :to,
+        type: :text,
+        label: gettext("Who gets the digest?"),
+        placeholder: "editors@example.com",
+        required: true
+      ],
       [
         name: :tool,
         type: :text,
@@ -125,6 +132,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
             "tool" => answers.tool,
             "args" => %{},
             "since" => "{{input.since}}",
+            "since_done" => "send",
             "limit" => @listed
           }
         },

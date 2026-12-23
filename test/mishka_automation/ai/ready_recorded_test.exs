@@ -121,6 +121,10 @@ defmodule MishkaAutomation.AI.ReadyRecordedTest do
 
       refute text =~ ~r/this (issue|post|newsletter)|read this/i
       assert text =~ "79"
+
+      assert text |> String.split("\n") |> hd() =~
+               ~r/^(How we|The Fjord|Meet Lena|Our shop|Descale a|Three lamps)/,
+             "a title is its first line"
     end
 
     test "of one German post is short and German" do
@@ -377,6 +381,7 @@ defmodule MishkaAutomation.AI.ReadyRecordedTest do
                  tagged!(unquote(call), unquote(subject), unquote(text))
 
         if unquote(topic) != "bug", do: assert(urgency in ["urgency-low", "urgency-normal"])
+        if unquote(topic) == "praise", do: assert(urgency == "urgency-low")
       end
     end
 
