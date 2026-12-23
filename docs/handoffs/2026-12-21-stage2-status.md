@@ -2,7 +2,17 @@
 
 Start here when you continue Stage 2 (#18, milestone 0.0.3) in a fresh session. Each stage has its own handoff in this folder. This page says what is done, what is next and what to watch.
 
-## Where it stopped on 2026-12-22 (read this first)
+## Closed on 2026-12-23 (read this first)
+
+Stage 2 is done: #266, #269, #73 and #18 are closed. Every look in Chrome that the lists below name was taken, as a master and a site admin, with real models; the full suite was green on `2ddf001d`. What goes on from here:
+
+- Small display points: #306. Counting a call that a person stopped: #320.
+- Knowledge with AI: #247, its last parts #316 and #317. The assistant: the plan on #195, #322 to #327.
+- Waiting for other libraries: #270, #280.
+
+The rest of this page is the history of the stage.
+
+## Where it stopped on 2026-12-22
 
 Everything planned is built and on master. These things are left before #266, #269 and #18 can close:
 
