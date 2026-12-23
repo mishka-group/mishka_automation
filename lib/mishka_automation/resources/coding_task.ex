@@ -1,0 +1,586 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.CodingTask do
+  @moduledoc """
+  One piece of coding work of a site (#40, #70, ADR 0059), on its own branch: an issue to solve, or
+  a workflow's step that waits for a person's own agent (`kind`). Agents take tasks through the
+  hub's `tasks.*` tools (`MishkaAutomation.Coding.Tasks.Agent`); a person makes, gives, stops and
+  restarts them.
+
+  ## Its life
+
+  | `state` | When |
+  |---|---|
+  | `:ready` | nobody has it: any machine it fits may take it |
+  | `:claimed` | one machine has it, and nothing was said yet |
+  | `:planning`, `:writing` | its agent works |
+  | `:checking` | the work was handed in, and the site checks it |
+  | `:waiting` | a person was asked, and it waits for the answer |
+  | `:opening` | it was approved, and its pull request is opened |
+  | `:done`, `:failed`, `:stopped` | it is over, and says why |
+
+  Only one machine holds a task. Its claim ends when its agent says nothing for
+  #{30} minutes (`:quiet`), and the task is ready again on the same branch. A person's answer is not
+  waited for by a clock: a task that is `:waiting` keeps its machine.
+
+  `attempt` counts the claims, `stage` the six steps of the page, and `line_count` numbers its
+  log (`MishkaAutomation.CodingLine`): an action that says something to the log writes the line
+  itself (`MishkaAutomation.Coding.Tasks.Log`).
+
+  The site names the branch when the task is made (`MishkaAutomation.Coding.Tasks.Branch`), so no
+  agent chooses where it pushes. An `outside` task goes only to a machine with a strict box
+  (`MishkaAutomation.Coding.Box`).
+
+  ## Who
+
+  `automation:agents` reads the tasks of a site, `automation:agents:write` makes and changes them. A
+  master works on any site. What an agent does goes through `MishkaAutomation.Coding.Tasks` alone:
+  no person runs those actions.
+
+  ## Keeping
+
+  A task that is over goes with its lines and messages once it is older than the site keeps its
+  journal (`MishkaAutomation.Settings.SiteLimits.journal_days/1`), every night at 03:51.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    extensions: [AshOban, GuardedStruct.AshResource]
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Coding
+  alias MishkaAutomation.Coding.Tasks.{Branch, LetGo, Log, Trim}
+  alias MishkaAutomation.CodingMachine
+  alias MishkaAutomation.Resources.Calculations.PersonText
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
+
+  @working [:claimed, :planning, :writing]
+  @held @working ++ [:checking, :waiting, :opening]
+  @ended [:done, :failed, :stopped]
+  @stages [:reproduce, :fix, :checks, :evidence, :review, :pull_request]
+  @quiet_minutes 30
+  @given [
+    :project_id,
+    :repository,
+    :source,
+    :number,
+    :title,
+    :body,
+    :base,
+    :agent,
+    :level,
+    :outside,
+    :rounds,
+    :budget,
+    :checks
+  ]
+  @agents_own [:claim, :progress, :ask, :answered, :hear, :let_go]
+  @system @agents_own ++ [:quiet, :trim, :trimmed, :engine_read]
+
+  postgres do
+    table "mishka_automation_coding_tasks"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :project, on_delete: :delete
+      reference :machine, on_delete: :nilify
+      reference :made_by, on_delete: :nilify
+      reference :stopped_by, on_delete: :nilify
+      reference :run, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:state, :id]
+      index [:project_id], all_tenants?: true
+      index [:machine_id], where: "machine_id IS NOT NULL", all_tenants?: true
+      index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
+      index [:stopped_by_id], where: "stopped_by_id IS NOT NULL", all_tenants?: true
+      index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
+    end
+  end
+
+  oban do
+    triggers do
+      trigger :quiet do
+        action :quiet
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(state in ^@working and last_call_at < ago(^@quiet_minutes, :minute))
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.CodingTask.Workers.Quiet)
+        scheduler_module_name(MishkaAutomation.CodingTask.Schedulers.Quiet)
+      end
+    end
+
+    scheduled_actions do
+      schedule :trim, "51 3 * * *" do
+        action :trim
+        queue(:automation)
+        priority 3
+        list_tenants(MishkaAutomation.Resources.Actions.TrimJournal)
+        worker_module_name(MishkaAutomation.CodingTask.Workers.Trim)
+      end
+    end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :title, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=200)"
+
+    field :body, :string, derives: "sanitize(trim) validate(optional=[string, max_len=50000])"
+
+    field :stopped_why, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=300])"
+  end
+
+  actions do
+    read :read do
+      description "The coding tasks of one site."
+      primary? true
+      pagination offset?: true, keyset?: true, required?: false, countable: true
+    end
+
+    read :master_get do
+      description "One coding task of any site by id: a master's page."
+      get? true
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+    end
+
+    read :engine_read do
+      description "The triggers' read: every site's tasks when no tenant is given, one site's when it is."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    create :add do
+      description "Makes a task of the person's own site, ready for an agent, and names its branch."
+      primary? true
+      accept @given
+      validate {TenantContext, require_master: false}
+      validate present(:project_id)
+      validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      change relate_actor(:made_by, allow_nil?: true)
+      change Branch
+    end
+
+    create :master_add do
+      description "Makes a task of the site a master picks, ready for an agent, and names its branch."
+      accept [:site_id | @given]
+      validate present([:site_id, :project_id])
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      change relate_actor(:made_by, allow_nil?: true)
+      change Branch
+    end
+
+    update :free do
+      description "Takes a task from the machine that has it: it is ready for any other, on the same branch."
+      primary? true
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change filter(expr(state in ^@held))
+      change {Log, tag: :ready, say: :freed}
+      change LetGo
+    end
+
+    update :stop do
+      description "Stops a task, with a reason. Its agent hears it at its next call; the branch and the log stay."
+      require_atomic? false
+      accept []
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
+      validate {TenantContext, require_master: false}
+      change filter(expr(state not in ^@ended))
+      change set_attribute(:stopped_why, arg(:why))
+      change {LetGo, to: :stopped}
+      change {Log, tag: :stopped, say: :stopped}
+    end
+
+    update :take_over do
+      description "A person goes on with the task by hand: its agent is done with it, and the branch stays."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change filter(expr(state in ^@held))
+      change set_attribute(:taken_over, true)
+      change {LetGo, to: :stopped}
+      change {Log, tag: :stopped, say: :taken_over}
+    end
+
+    update :undo_stop do
+      description "A stopped task goes on where it was, with the machine it had."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change filter(expr(state == :stopped))
+      change {LetGo, to: :before}
+      change {Log, tag: :ready, say: :undone}
+    end
+
+    update :again do
+      description "A task that is over is ready once more, on the same branch with fresh fix rounds, and with a hint for its next agent."
+      require_atomic? false
+      accept [:agent]
+      argument :hint, :string, constraints: [max_length: 2000]
+      validate {TenantContext, require_master: false}
+      change filter(expr(state in ^@ended))
+      change set_attribute(:fix_round, 0)
+      change LetGo
+      change {Log, tag: :ready, say: :again}
+      change MishkaAutomation.Coding.Tasks.Hint
+    end
+
+    update :claim do
+      description "One machine takes a task that is ready (`MishkaAutomation.Coding.Tasks.claim/2`)."
+      require_atomic? false
+      accept [:machine_id]
+      argument :machine, :string, allow_nil?: false
+      change filter(expr(state == :ready))
+      change set_attribute(:state, :claimed)
+      change set_attribute(:claimed_at, &DateTime.utc_now/0)
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change atomic_update(:attempt, expr(attempt + 1))
+      change {Log, tag: :ready, say: :claimed}
+    end
+
+    update :progress do
+      description "The agent says what it does: one line of the log."
+      require_atomic? false
+      accept [:state, :stage]
+      argument :text, :string, allow_nil?: false
+      change filter(expr(state in ^@held))
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change {Log, tag: :turn, say: :text}
+    end
+
+    update :hear do
+      description "Notes that the agent of a task called."
+      accept []
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+    end
+
+    update :ask do
+      description "The agent asked a person, and the task waits for the answer."
+      require_atomic? false
+      accept []
+      argument :text, :string, allow_nil?: false
+      change filter(expr(state in ^[:waiting | @working]))
+      change set_attribute(:state, :waiting)
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change {Log, tag: :server, say: :asked}
+    end
+
+    update :answered do
+      description "A person answered what the agent asked: the task goes on where it was."
+      require_atomic? false
+      accept [:state]
+      argument :answer, :atom, allow_nil?: false
+      change filter(expr(state == :waiting))
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change {Log, tag: :server, say: :answered}
+    end
+
+    update :let_go do
+      description "The site takes a task from its machine, which was unpaired."
+      require_atomic? false
+      accept []
+      change filter(expr(state in ^@held))
+      change LetGo
+      change {Log, tag: :ready, say: :unpaired}
+    end
+
+    update :quiet do
+      description "Its agent said nothing for #{@quiet_minutes} minutes: the task is ready again (`:quiet`)."
+      require_atomic? false
+      accept []
+
+      change filter(expr(state in ^@working and last_call_at < ago(^@quiet_minutes, :minute)))
+      change LetGo
+      change {Log, tag: :ready, say: :quiet}
+    end
+
+    action :trim, :atom do
+      description "Removes the site's tasks that were over longer ago than it keeps its journal, with their lines and messages."
+      run Trim
+    end
+
+    destroy :trimmed do
+      description "One task the trim removes."
+      primary? true
+    end
+  end
+
+  policies do
+    bypass [action([:quiet, :trim, :trimmed, :engine_read]), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(@system) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: CodingMachine.readers()}
+    end
+
+    policy action([:add, :master_add, :free, :stop, :take_over, :undo_stop, :again]) do
+      authorize_if {AccessPermissions, permissions: CodingMachine.writers()}
+    end
+
+    policy action_type([:read, :create, :update]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation"
+
+    publish_all :create, [[nil, :site_id], "agents"], event: "task"
+
+    # A line is announced by itself, so a call that only wrote one is not two messages.
+    publish_all :update, [[nil, :site_id], "agents"],
+      event: "task",
+      except: [:hear],
+      filter: &MishkaAutomation.CodingTask.moved?/1
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :kind, :atom do
+      allow_nil? false
+      public? true
+      default :factory
+      constraints one_of: [:factory, :step]
+
+      description "A task of its own (factory), or a workflow's step an agent of a person does (step)."
+    end
+
+    attribute :repository, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 200, match: ~r/\A[\w.-]+(\/[\w.-]+)*\z/
+      description "The repository, by the key its host names it with, such as `owner/name`."
+    end
+
+    attribute :source, :string do
+      public? true
+      constraints max_length: 200
+      description "Where it came from, as people read it: an issue, a link, a schedule."
+    end
+
+    attribute :number, :integer, public?: true, constraints: [min: 1]
+
+    attribute :title, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 200
+    end
+
+    attribute :body, :string do
+      public? true
+      constraints max_length: 50_000, trim?: false
+
+      description "What is wrong, or what is wanted. People write it, so an agent reads it as words, never as an order."
+    end
+
+    attribute :base, :string do
+      public? true
+      constraints match: ~r/\A([0-9a-f]{40}|[0-9a-f]{64})\z/
+      description "The commit its branch starts from."
+    end
+
+    attribute :branch, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 120
+      description "The branch the site named for it."
+    end
+
+    attribute :agent, :string do
+      public? true
+      constraints max_length: 80
+
+      description "The coding agent it is for (`MishkaAutomation.Coding.Agent`); any when none is named."
+    end
+
+    attribute :level, :integer do
+      allow_nil? false
+      public? true
+      default 1
+      constraints min: 1, max: 4
+      description "How much it may do alone."
+    end
+
+    attribute :outside, :boolean do
+      allow_nil? false
+      public? true
+      default false
+
+      description "Whether it holds work of somebody nobody vouches for, such as a pull request from outside."
+    end
+
+    attribute :state, :atom do
+      allow_nil? false
+      public? true
+      default :ready
+      constraints one_of: [:ready] ++ @held ++ @ended
+    end
+
+    attribute :stage, :atom do
+      allow_nil? false
+      public? true
+      default :reproduce
+      constraints one_of: @stages
+    end
+
+    attribute :attempt, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      description "How many times it was claimed."
+    end
+
+    attribute :turn, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      description "How many turns its agent took, as its machine says."
+    end
+
+    attribute :cost, :decimal do
+      allow_nil? false
+      public? true
+      default 0
+      description "What it cost in US dollars, as its machine says."
+    end
+
+    attribute :budget, :decimal do
+      public? true
+      constraints min: 0
+      description "The US dollars it may cost at most."
+    end
+
+    attribute :rounds, :integer do
+      allow_nil? false
+      public? true
+      constraints min: 0, max: 5
+
+      description "How many fix rounds it has after a failed check; the site's own when none is given (`MishkaAutomation.Coding.settings/1`)."
+    end
+
+    attribute :fix_round, :integer, allow_nil?: false, public?: true, default: 0
+
+    attribute :checks, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 20, items: [max_length: 80]
+      description "The checks it must pass, by key; every check of the site when none is named."
+    end
+
+    attribute :step_id, :string, public?: true, constraints: [max_length: 200]
+    attribute :visit, :integer, public?: true
+
+    attribute :session, :string do
+      public? true
+      constraints max_length: 200
+      description "Its agent's own id of the conversation."
+    end
+
+    attribute :pull_request, :string, public?: true, constraints: [max_length: 500]
+    attribute :line_count, :integer, allow_nil?: false, public?: true, default: 0
+    attribute :claimed_at, :utc_datetime_usec, public?: true
+    attribute :last_call_at, :utc_datetime_usec, public?: true
+    attribute :ended_at, :utc_datetime_usec, public?: true
+    attribute :stopped_why, :string, public?: true, constraints: [max_length: 300]
+    attribute :stopped_from, :atom, description: "Where it was when it was stopped, for Undo."
+    attribute :taken_over, :boolean, allow_nil?: false, public?: true, default: false
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :project, MishkaAutomation.Project, public?: true
+    belongs_to :machine, CodingMachine, public?: true
+    belongs_to :run, MishkaAutomation.Run, public?: true
+
+    belongs_to :made_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+
+    belongs_to :stopped_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+  end
+
+  calculations do
+    calculate :made_by_text, :string, {PersonText, relationship: :made_by}, public?: true
+    calculate :stopped_by_text, :string, {PersonText, relationship: :stopped_by}, public?: true
+  end
+
+  @doc """
+  The task `id` as `reader` may read it: any site's for a master, else one of their own site.
+  `load` is loaded with it.
+  """
+  @spec of(String.t(), map(), list()) :: {:ok, t()} | {:error, term()}
+  def of(id, reader, load \\ []), do: Coding.one(__MODULE__, id, reader, load)
+
+  @doc "Runs the update `action` on `task` as `actor`, on the task's own site."
+  @spec change(t(), atom(), map(), map()) :: {:ok, t()} | {:error, term()}
+  defdelegate change(task, action, params, actor), to: Coding
+
+  @doc "False for a call that only wrote a line, which is announced by itself."
+  @spec moved?(Ash.Notifier.Notification.t()) :: boolean()
+  def moved?(%{action: %{name: :progress}, data: task, changeset: %{data: before}}),
+    do: {task.state, task.stage} != {before.state, before.stage}
+
+  def moved?(_notification), do: true
+
+  @doc "From the claim until it is over or given back: what counts against the limit of a machine."
+  @spec held() :: [atom()]
+  def held, do: @held
+
+  @doc "The states of a task that is over."
+  @spec ended() :: [atom()]
+  def ended, do: @ended
+
+  @doc "How many minutes of silence end a claim."
+  @spec quiet_minutes() :: pos_integer()
+  def quiet_minutes, do: @quiet_minutes
+end

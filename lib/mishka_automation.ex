@@ -213,6 +213,13 @@ defmodule MishkaAutomation do
       define :pair_coding_machine, action: :pair
     end
 
+    resource MishkaAutomation.CodingTask do
+      define :add_coding_task, action: :add
+    end
+
+    resource MishkaAutomation.CodingLine
+    resource MishkaAutomation.CodingMessage
+    resource MishkaAutomation.Coding.Tasks.Agent
     resource MishkaAutomation.Coding.Machines.PairForm
     resource MishkaAutomation.Coding.Machines.EditForm
 

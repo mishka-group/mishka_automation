@@ -3,8 +3,9 @@
 Claude Code, Codex and OpenCode take work from a site and do it on a machine that is not the CMS
 (`MishkaAutomation.Coding`, [ADR 0059](adr/0059-the-site-decides-and-a-machine-only-works.md)).
 **Built today:** the three kinds of plugin, the plugin with its switch and settings, the two shapes, the
-machines with their pairing and pages, and the runner with its three agents, its container and its checks.
-**Not built yet:** tasks, the way out of the container, the checks' page and GitHub (#24).
+machines with their pairing and pages, the tasks with the six tools of an agent, and the runner with its three
+agents, its container and its checks. **Not built yet:** the pages of the tasks, work sent to a runner, the way
+out of the container, the checks' page and GitHub (#24).
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -99,10 +100,52 @@ A master changes any site's machine on that site; its owner may unpair it withou
 | Call | Sends | Gets |
 |---|---|---|
 | `POST /automation/runner/pair` | `Hello` and the code | the machine's id and name, its key, the public key its work is signed with, the hub's address |
-| `POST /automation/runner/poll` | `Hello`, with the key as a bearer | whether it is paused, its limit, its work and orders (both empty until tasks exist), when to call again |
+| `POST /automation/runner/poll` | `Hello`, with the key as a bearer | whether it is paused, its limit, its work and orders (both empty until the site sends work), when to call again |
 
 `401` is a key that no longer works, `404` a code that is not valid or a site that switched the plugin off,
 `429` too many calls, with `retry-after`.
+
+## Tasks
+
+A task (`MishkaAutomation.CodingTask`) is one piece of work in one repository, on a branch the site names when
+the task is made. A person makes it; a machine takes it.
+
+```text
+ready ▶ claimed ▶ planning ▶ writing ▶ checking ▶ waiting ▶ opening ▶ done
+  ▲        │ freed, silent for 30 minutes, or its machine unpaired          failed, stopped
+  └────────┴── Run it again: the same branch, fresh fix rounds, a hint ◀────────┘
+```
+
+**Who takes what** (`Coding.Tasks`): a machine sees the ready tasks of its projects, for its agent or for any.
+It takes none while it is paused, outside its hours, or while it has as many as it may. Work from outside goes
+only to a machine with a strict box. A claim locks the machine, then the task, so one machine gets it.
+
+### The six tools
+
+In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.Agent`):
+
+| Tool | Does |
+|---|---|
+| `tasks.list` | the tasks it may take, those it has, and why it may take none now |
+| `tasks.claim` | takes one; a second claim is refused |
+| `tasks.context` | what is wrong, the repository, the branch, the checks, how to work |
+| `tasks.progress` | writes one numbered line to the log of the task |
+| `tasks.ask` | opens one card in Decisions and waits up to 25 seconds; the same words are the same card, and a yes is for once |
+| `tasks.submit` | hands the work in. Until a site has a place to run checks it answers `no_result`, and the task stays where it is |
+
+Each call notes the time and brings what people wrote to the agent since the last one (`CodingMessage`). After
+Stop, every call about the task answers who stopped it and why. What an agent writes is kept with its keys
+hidden.
+
+### Who answers `tasks.ask`
+
+Whoever holds `automation:agents:write` and whoever made the task, by the one rule of Decisions. The card is
+the plugin's, so being the person of the agent gives nobody a say. A task that waits for a person keeps its
+machine, however long that takes.
+
+### Keeping
+
+A task that is over goes with its lines and messages after the days the site keeps its journal.
 
 ## What passes between a site and a machine
 

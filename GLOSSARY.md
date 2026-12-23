@@ -359,7 +359,7 @@ One piece of coding work in one repository, on a branch of its own.
 _Avoid_: job (that is a queue's), run (that is a workflow's), decision
 
 **Claim** (a task):
-To take a ready task, so nobody else does.
+To take a ready task, so nobody else does. It ends after thirty minutes with no call.
 
 **Bot**:
 A worker of a site with one narrow job, its own account, tools, level and caps, and an owner who answers for

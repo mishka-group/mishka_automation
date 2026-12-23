@@ -1,0 +1,420 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Coding.TasksTest do
+  @moduledoc """
+  The coding tasks and the six tools of an agent (#40), each called through the hub's door: one
+  machine holds a task, silence frees it, a machine takes only what it may, a request is one card
+  whose answer is the tool's, and a stop answers every later call.
+  """
+
+  # The hub counts its calls on a table of the node.
+  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.HubToolCase, module: MishkaAutomation.Hooks.CodingTools
+
+  import MishkaAutomation.Test.Factory, only: [create_project!: 2]
+  import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+
+  import MishkaAutomation.Dev.Generator,
+    only: [generate: 1, coding_machine: 1, coding_message: 1, coding_task: 1]
+
+  import MishkaCmsCore.Test.Factory, only: [create_user_with_permissions!: 2]
+
+  alias MishkaAutomation.Coding
+  alias MishkaAutomation.Coding.{Machines, Tasks}
+  alias MishkaAutomation.Coding.Tasks.Ask
+  alias MishkaAutomation.{CodingLine, CodingMachine, CodingMessage, CodingTask}
+  alias MishkaAutomation.{Topics, Wait}
+
+  require Ash.Query
+
+  doctest Tasks, import: true
+
+  setup do
+    people = people!(["admin:dashboard:automation:*"])
+    project = create_project!([name: "Shop"], actor: people.admin, tenant: people.site.id)
+    ctx = Map.merge(people, %{project: project})
+    Map.merge(ctx, agent!(ctx))
+  end
+
+  # A paired machine and the agent that calls as it.
+  defp agent!(ctx, opts \\ []) do
+    key = hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id)
+
+    machine =
+      [project_ids: [ctx.project.id], actor: ctx.admin, tenant: ctx.site.id]
+      |> Keyword.merge(opts)
+      |> coding_machine()
+      |> generate()
+
+    {:ok, machine} =
+      Machines.pair_agent(
+        %{site_id: ctx.site.id, client_id: key.id, user_id: ctx.admin.id},
+        machine.__metadata__.code
+      )
+
+    agent = caller(ctx.admin, ctx.site.id, client_id: key.id, group: "dev", read_only: false)
+    %{machine: machine, agent: agent}
+  end
+
+  defp task!(ctx, opts \\ []) do
+    [project_id: ctx.project.id, actor: ctx.admin, tenant: ctx.site.id]
+    |> Keyword.merge(opts)
+    |> coding_task()
+    |> generate()
+  end
+
+  defp claimed!(ctx, opts \\ []) do
+    task = task!(ctx, opts)
+    call!(ctx.agent, "tasks.claim", %{"task_id" => task.id})
+    read(task)
+  end
+
+  defp call!(agent, tool, input \\ %{}),
+    do: agent |> call_tool(tool, input) |> assert_allowed() |> Map.delete("made") |> named()
+
+  defp named(%{} = answer) when not is_struct(answer),
+    do: Map.new(answer, fn {key, value} -> {String.to_existing_atom(key), named(value)} end)
+
+  defp named(list) when is_list(list), do: Enum.map(list, &named/1)
+  defp named(value), do: value
+
+  defp refused(agent, tool, input),
+    do:
+      agent
+      |> call_tool(tool, input)
+      |> assert_denied()
+      |> inspect(limit: :infinity, printable_limit: :infinity)
+
+  defp read(%{id: id, site_id: site_id}),
+    do: Ash.get!(CodingTask, id, tenant: site_id, authorize?: false)
+
+  defp lines(task) do
+    CodingLine
+    |> Ash.Query.filter(task_id == ^task.id)
+    |> Ash.Query.sort(number: :asc)
+    |> Ash.read!(tenant: task.site_id, authorize?: false)
+  end
+
+  defp cards(ctx) do
+    Wait
+    |> Ash.Query.filter(purpose == :extension and state == :open)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp answer!(card, actor, answer) do
+    card
+    |> Ash.Changeset.for_update(:answer, %{answer: answer},
+      actor: actor,
+      tenant: card.site_id
+    )
+    |> Ash.update!()
+  end
+
+  defp listen(ctx) do
+    [topic] = Topics.coding(ctx.site.id)
+    :ok = Application.fetch_env!(:mishka_cms_core, :endpoint).subscribe(topic)
+  end
+
+  # The row's own times are its actions', so a test that needs an earlier hour writes them.
+  defp quiet!(task),
+    do: Ash.Seed.update!(task, %{last_call_at: DateTime.add(DateTime.utc_now(), -31, :minute)})
+
+  defp sweep(task) do
+    AshOban.run_trigger(task, :quiet)
+    Oban.drain_queue(queue: :automation)
+  end
+
+  describe "a new task" do
+    test "gets its branch from the site, plain letters only, and the site's fix rounds", ctx do
+      task = task!(ctx, number: 341, title: "--Force; Ünïcode & \"quotes\" --help", rounds: nil)
+      assert task.branch =~ ~r/\Aauto\/341-[a-z0-9]+(-[a-z0-9]+)*\z/
+      assert task.rounds == Coding.settings(ctx.site.id).rounds
+      assert task.state == :ready
+      assert task!(ctx, title: "شكرا").branch =~ ~r/\Aauto\/[a-z0-9]+(-[a-z0-9]+)*\z/
+    end
+
+    test "is a writer's to make, on a project of the site", ctx do
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:agents"], site_id: ctx.site.id)
+
+      assert_raise Ash.Error.Forbidden, fn -> task!(ctx, actor: reader) end
+      assert task!(ctx, actor: ctx.master, tenant: nil, site_id: ctx.site.id).made_by_id
+      assert {:ok, _read} = ctx |> task!() |> Map.fetch!(:id) |> CodingTask.of(ctx.master)
+    end
+  end
+
+  describe "tasks.list and tasks.claim" do
+    test "offer what fits the machine, the oldest first, and what it has", ctx do
+      first = task!(ctx, title: "First")
+      second = task!(ctx, title: "Second", repository: "mishka-group/blog")
+      theirs = create_project!([name: "Other"], actor: ctx.admin, tenant: ctx.site.id)
+      task!(ctx, title: "Of a project it has not", project_id: theirs.id)
+      task!(ctx, title: "For another agent", agent: "codex")
+      task!(ctx, title: "From outside", outside: true)
+
+      assert %{ready: ready, yours: [], more: false, why: nil} = call!(ctx.agent, "tasks.list")
+      assert Enum.map(ready, & &1.task_id) == [first.id, second.id]
+
+      assert %{ready: [%{title: "Second"}]} =
+               call!(ctx.agent, "tasks.list", %{"repository" => "mishka-group/blog"})
+
+      assert %{branch: branch} = call!(ctx.agent, "tasks.claim", %{"task_id" => second.id})
+      assert branch == second.branch
+
+      assert %{yours: [%{title: "Second"}], ready: [], why: why} = call!(ctx.agent, "tasks.list")
+      assert why =~ "as many tasks as it may"
+    end
+
+    test "give a task to one of two machines that ask at once", ctx do
+      task = task!(ctx)
+      other = agent!(ctx)
+
+      answers =
+        [ctx.machine, other.machine]
+        |> Task.async_stream(&Tasks.claim(&1, task.id))
+        |> Enum.map(fn {:ok, answer} -> answer end)
+
+      assert [ok: %{machine_id: held}] = Enum.filter(answers, &match?({:ok, _task}, &1))
+      assert [error: sentence] = Enum.filter(answers, &match?({:error, _why}, &1))
+      assert sentence =~ "not ready for you"
+      assert read(task).machine_id == held
+      assert [%{number: 1, tag: :ready}] = lines(task)
+    end
+
+    test "never pass the machine's own limit, not even at once", ctx do
+      [one, two] = [task!(ctx), task!(ctx)]
+
+      answers =
+        [one, two]
+        |> Task.async_stream(&Tasks.claim(ctx.machine, &1.id))
+        |> Enum.map(fn {:ok, answer} -> answer end)
+
+      assert Enum.count(answers, &match?({:ok, _task}, &1)) == 1
+    end
+
+    test "give nothing to a machine that is paused, unpaired or not there", ctx do
+      task = task!(ctx)
+      {:ok, paused} = CodingMachine.change(ctx.machine, :pause, %{}, ctx.admin)
+      assert %{ready: [], why: why} = call!(ctx.agent, "tasks.list")
+      assert why =~ "paused"
+      assert refused(ctx.agent, "tasks.claim", %{"task_id" => task.id}) =~ "paused"
+
+      {:ok, _gone} = CodingMachine.change(paused, :unpair, %{why: "Sold"}, ctx.admin)
+      assert {:error, _none} = Tasks.claim(ctx.machine, task.id)
+
+      stranger = caller(ctx.admin, ctx.site.id, group: "dev", read_only: false)
+      assert refused(stranger, "tasks.claim", %{"task_id" => task.id}) =~ "signed in to the hub"
+      assert read(task).state == :ready
+    end
+  end
+
+  describe "a task an agent has" do
+    test "tells it what the task names and nothing else", ctx do
+      task = claimed!(ctx, body: "GET /blog lists drafts.", checks: ["tests"])
+      context = call!(ctx.agent, "tasks.context", %{"task_id" => task.id})
+
+      assert context |> Map.keys() |> Enum.sort() ==
+               ~w(attempt base body branch checks fix_rounds_left how level number repository source state task_id title)a
+
+      assert %{body: "GET /blog lists drafts.", checks: ["tests"], attempt: 1} = context
+      assert context.branch == task.branch
+    end
+
+    test "writes one numbered line and one message for each word, with its keys hidden", ctx do
+      task = claimed!(ctx)
+      listen(ctx)
+      say = &call!(ctx.agent, "tasks.progress", Map.put(&1, "task_id", task.id))
+
+      assert %{line: 2} = say.(%{"text" => "Reads the feed", "doing" => "writing"})
+      assert_receive %{event: "line", payload: %{data: %{number: 2, text: "Reads the feed"}}}
+      assert_receive %{event: "task", payload: %{data: %{state: :writing, stage: :fix}}}
+
+      sample = "ghp_" <> String.duplicate("abc123", 6)
+      assert %{line: 3} = say.(%{"text" => "Uses token=" <> sample})
+      assert_receive %{event: "line", payload: %{data: %{number: 3, text: text}}}
+      refute text =~ sample
+      refute_received %{event: "task"}
+    end
+
+    test "is ready again after thirty minutes with no call, and not while a person is asked",
+         ctx do
+      task = ctx |> claimed!() |> quiet!()
+      assert %{success: 1} = sweep(task)
+      assert %{state: :ready, machine_id: nil, attempt: 1} = read(task)
+
+      assert refused(ctx.agent, "tasks.context", %{"task_id" => task.id}) =~ "not yours"
+      call!(ctx.agent, "tasks.claim", %{"task_id" => task.id})
+      assert %{attempt: 2, branch: branch} = read(task)
+      assert branch == task.branch
+
+      ask!(ctx, task)
+      task |> read() |> quiet!()
+      sweep(task)
+      assert read(task).state == :waiting
+    end
+
+    test "reads what a person wrote once, with its next call", ctx do
+      task = claimed!(ctx)
+      generate(coding_message(task_id: task.id, actor: ctx.admin, tenant: ctx.site.id))
+
+      assert %{messages: ["Look at the feed first."]} =
+               call!(ctx.agent, "tasks.context", %{"task_id" => task.id})
+
+      refute ctx.agent
+             |> call!("tasks.context", %{"task_id" => task.id})
+             |> Map.has_key?(:messages)
+
+      free = task!(ctx)
+      assert {:error, error} = CodingMessage.say(free, "Anybody?", ctx.admin)
+      assert Exception.message(error) =~ "No agent has this task"
+    end
+
+    test "can't be passed: with no place to run the checks, handing it in says so", ctx do
+      task = claimed!(ctx)
+
+      assert %{result: "no_result", why: why} =
+               call!(ctx.agent, "tasks.submit", %{"task_id" => task.id, "summary" => "Filters"})
+
+      assert why =~ "no place to run the checks"
+      assert List.last(lines(task)).text =~ "Filters"
+      assert read(task).state in CodingTask.held()
+    end
+  end
+
+  defp ask!(ctx, task, opts \\ %{}) do
+    call!(
+      ctx.agent,
+      "tasks.ask",
+      Map.merge(
+        %{
+          "task_id" => task.id,
+          "what" => "Install a package",
+          "why" => "The test needs it",
+          "wait_seconds" => 0
+        },
+        opts
+      )
+    )
+  end
+
+  describe "tasks.ask" do
+    test "opens one card for the same words, and its answer is the tool's, once", ctx do
+      task = claimed!(ctx)
+      assert %{answer: "waiting"} = ask!(ctx, task)
+      assert %{answer: "waiting"} = ask!(ctx, task, %{"what" => "install  a PACKAGE"})
+      assert [card] = cards(ctx)
+      assert read(task).state == :waiting
+
+      assert answer!(card, ctx.admin, %{"answer" => "approved"})
+      assert read(task).state == :planning
+      assert %{answer: "approved"} = ask!(ctx, task)
+
+      assert %{answer: "waiting"} = ask!(ctx, task)
+      assert [second] = cards(ctx)
+      answer!(second, ctx.admin, %{"answer" => "rejected", "note" => "Use what is there."})
+      assert %{answer: "refused", reason: "Use what is there."} = ask!(ctx, task)
+    end
+
+    test "gets the answer while it waits", ctx do
+      task = claimed!(ctx)
+      ref = :telemetry_test.attach_event_handlers(self(), [Ask.asking_event()])
+      asking = Task.async(fn -> ask!(ctx, task, %{"wait_seconds" => 25}) end)
+      assert_receive {_event, ^ref, _count, _meta}
+      [card] = cards(ctx)
+      answer!(card, ctx.admin, %{"answer" => "approved"})
+      assert %{answer: "approved"} = Task.await(asking)
+    end
+
+    test "is answered by who may change the agents, not by whoever only reads them", ctx do
+      task = claimed!(ctx)
+      ask!(ctx, task)
+      [card] = cards(ctx)
+
+      reader =
+        create_user_with_permissions!(
+          ["admin:dashboard:automation:agents", "admin:dashboard:automation:decision"],
+          site_id: ctx.site.id
+        )
+
+      assert_raise Ash.Error.Invalid, fn -> answer!(card, reader, %{"answer" => "approved"}) end
+    end
+  end
+
+  describe "a person" do
+    test "stops a task: every later call says who and why, and Undo gives it back", ctx do
+      task = claimed!(ctx)
+      ask!(ctx, task)
+
+      {:ok, stopped} =
+        task |> read() |> CodingTask.change(:stop, %{why: "Not wanted any more"}, ctx.admin)
+
+      assert %{state: :stopped, stopped_by_id: by} = stopped
+      assert by == ctx.admin.id
+      assert cards(ctx) == []
+
+      for {tool, more} <- [
+            {"tasks.context", %{}},
+            {"tasks.progress", %{"text" => "On"}},
+            {"tasks.ask", %{"what" => "Go on"}},
+            {"tasks.submit", %{"summary" => "Done"}}
+          ],
+          do:
+            assert(
+              refused(ctx.agent, tool, Map.put(more, "task_id", task.id)) =~ "Not wanted any more"
+            )
+
+      {:ok, back} = CodingTask.change(stopped, :undo_stop, %{}, ctx.admin)
+      assert %{state: :planning, machine_id: machine_id, stopped_why: nil} = back
+      assert machine_id == ctx.machine.id
+      call!(ctx.agent, "tasks.context", %{"task_id" => task.id})
+      assert {:error, _not_stopped} = CodingTask.change(back, :undo_stop, %{}, ctx.admin)
+    end
+
+    test "frees one, takes one over, and starts it again with a hint", ctx do
+      task = claimed!(ctx)
+      {:ok, freed} = CodingTask.change(task, :free, %{}, ctx.admin)
+      assert %{state: :ready, machine_id: nil} = freed
+
+      call!(ctx.agent, "tasks.claim", %{"task_id" => task.id})
+      {:ok, mine} = task |> read() |> CodingTask.change(:take_over, %{}, ctx.master)
+      assert %{state: :stopped, taken_over: true} = mine
+      assert refused(ctx.agent, "tasks.context", %{"task_id" => task.id}) =~ "by hand"
+
+      {:ok, again} = CodingTask.change(mine, :again, %{hint: "Start with the feed"}, ctx.admin)
+      assert %{state: :ready, taken_over: false, branch: branch} = again
+      assert branch == task.branch
+
+      assert %{messages: ["Start with the feed"]} =
+               call!(ctx.agent, "tasks.claim", %{"task_id" => task.id})
+    end
+
+    test "unpairs a machine, and what it held is ready for another", ctx do
+      task = claimed!(ctx)
+      {:ok, _gone} = CodingMachine.change(ctx.machine, :unpair, %{why: "Sold"}, ctx.admin)
+      assert %{state: :ready, machine_id: nil} = read(task)
+    end
+
+    test "of another site reaches none of it", ctx do
+      task = claimed!(ctx)
+      assert {:error, _none} = CodingTask.of(task.id, ctx.stranger)
+      assert {:error, _none} = CodingTask.change(task, :stop, %{why: "No"}, ctx.stranger)
+      assert {:error, _none} = CodingMessage.say(task, "Hello", ctx.stranger)
+    end
+  end
+
+  test "a task that was over goes with its lines once the site keeps it no more", ctx do
+    old = claimed!(ctx)
+    {:ok, old} = CodingTask.change(old, :stop, %{why: "No"}, ctx.admin)
+    Ash.Seed.update!(old, %{ended_at: DateTime.add(DateTime.utc_now(), -5000, :day)})
+    {:ok, kept} = ctx |> task!() |> CodingTask.change(:stop, %{why: "No"}, ctx.admin)
+
+    CodingTask
+    |> Ash.ActionInput.for_action(:trim, %{}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.run_action!()
+
+    assert lines(old) == []
+    assert read(kept).state == :stopped
+  end
+end

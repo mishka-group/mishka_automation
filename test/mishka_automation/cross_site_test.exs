@@ -37,7 +37,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     Bot,
     BotItem,
     Branch,
+    CodingLine,
     CodingMachine,
+    CodingMessage,
+    CodingTask,
     Connection,
     ConnectionCall,
     ConnectionChange,
@@ -724,6 +727,15 @@ defmodule MishkaAutomation.CrossSiteTest do
         hello
       )
 
+    # A task that machine took, with the line of it and a word for its agent.
+    ready = [project_id: project.id] |> Keyword.merge(opts) |> Generator.coding_task()
+    {:ok, task} = MishkaAutomation.Coding.Tasks.claim(machine, Generator.generate(ready).id)
+
+    [task_id: task.id]
+    |> Keyword.merge(opts)
+    |> Generator.coding_message()
+    |> Generator.generate()
+
     %{
       site: site,
       bot: bot,
@@ -743,6 +755,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       server: server,
       mcp: mcp,
       machine: machine,
+      task: task,
       rule: rule,
       site_memory: site_memory,
       note: note,
@@ -1531,6 +1544,20 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {CodingTask, [:add, :master_add], "makes a coding task in a project of another site",
+       fn actor, home, there ->
+         Scope.create(
+           CodingTask,
+           :add,
+           %{title: "Theirs", repository: "a/b", project_id: there.project.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {CodingMessage, [:say], "writes to the agent of a task of another site",
+       fn actor, home, there ->
+         CodingMessage.say(%{id: there.task.id, site_id: home.site.id}, "Hello", actor)
+       end},
       {CodingMachine, [:edit], "gives a machine to a person of another site",
        fn actor, home, there ->
          CodingMachine.change(home.machine, :edit, %{owner_id: there.newcomer.id}, actor)
@@ -1995,6 +2022,12 @@ defmodule MishkaAutomation.CrossSiteTest do
     # An agent's row and a call's log row are the hub's own; the OAuth rows the OAuth server's.
     {HubClient, :sign_in},
     {CodingMachine, :bind},
+    # A task's lines, hints and requests are the site's and its agent's own.
+    {CodingLine, :write},
+    {CodingMessage, :hint},
+    {CodingMessage, :ask},
+    {CodingMessage, :answer},
+    {CodingTask, :claim},
     {HubCall, :log},
     {MishkaAutomation.HubClaim, :start},
     {MishkaAutomation.HubClaim, :wait},
