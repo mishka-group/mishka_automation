@@ -589,6 +589,36 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     refute html =~ "the 0 sites"
   end
 
+  test "a bulk start says how many it skips, and starts only the workflows that can run", ctx do
+    lanes = for n <- 1..2, do: workflow(ctx, "Lane #{n}")
+    draft = workflow(ctx, "Only a draft", false)
+
+    paused =
+      ctx
+      |> workflow("Paused")
+      |> MishkaAutomation.pause_workflow!(%{reason: "Holiday"}, opts(ctx))
+
+    view = open(ctx.conn)
+    Enum.each([draft, paused | lanes], &tick(view, &1))
+    view |> element("[data-testid=workflows-bulk-run_now]") |> render_click()
+
+    asked = unmarked(render(view))
+    assert asked =~ "Run 2 workflows now?"
+    assert asked =~ "2 of the 4 are paused or drafts and are skipped."
+    render_submit(view, "question_confirm", %{})
+
+    assert unmarked(render(view)) =~ "2 runs started. 2 were skipped: paused or a draft."
+    started = MishkaAutomation.Run |> Ash.read!(opts(ctx)) |> Enum.map(& &1.workflow_id)
+    assert Enum.sort(started) == lanes |> Enum.map(& &1.id) |> Enum.sort()
+
+    # With nothing that can run it asks nothing and starts nothing.
+    view = open(ctx.conn)
+    Enum.each([draft, paused], &tick(view, &1))
+    view |> element("[data-testid=workflows-bulk-run_now]") |> render_click()
+    assert unmarked(render(view)) =~ "All 2 are paused or drafts, so nothing can run."
+    assert MishkaAutomation.Run |> Ash.read!(opts(ctx)) |> Enum.count() == 2
+  end
+
   test "three ticked rows pause together, and Undo turns them on again", ctx do
     workflows = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
     workflow(ctx, "Untouched")
