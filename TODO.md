@@ -14,7 +14,6 @@ grep -rn "# TODO" lib
 
 Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
 
-- [ ] **Settings:** Plugins, Pipeline and one plugin's Used by: mishka_installer broadcasts `"event"` `:start`/`:stop`/`:purge_create` and `"installer"` `:install` on `mishka:plugin:*`, but no part follows them yet. (#76)
 
 ## Workflows list
 

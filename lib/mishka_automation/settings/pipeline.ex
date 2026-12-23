@@ -154,6 +154,19 @@ defmodule MishkaAutomation.Settings.Pipeline do
     pin ++ rest
   end
 
+  @doc """
+  A `draft` a person has not saved, over the `hooks/1` read now: their order and switches, without
+  the hooks that are gone and with the new ones at the end of their place.
+  """
+  @spec redrafted(%{atom() => [map()]}, %{atom() => [map()]}) :: %{atom() => [map()]}
+  def redrafted(hooks, draft) do
+    Map.new(hooks, fn {place, now} ->
+      off = for %{plugin_off?: true, plugin: plugin} <- now, into: MapSet.new(), do: plugin
+      wanted = for hook <- Map.get(draft, place, []), do: entry(hook)
+      {place, now |> ordered(wanted) |> plugin_off(off)}
+    end)
+  end
+
   # A hook of a package the site switched off, or the installer stopped, shows as off whatever its
   # own switch says; `own_on?` keeps that switch, so a save does not lose it.
   defp plugin_off(hooks, off) do
@@ -177,12 +190,13 @@ defmodule MishkaAutomation.Settings.Pipeline do
   def save(actor, site_id, hooks) do
     stored =
       Map.new(@places, fn place ->
-        {to_string(place),
-         for(hook <- Map.get(hooks, place, []), do: %{"key" => hook.key, "on" => own_on?(hook)})}
+        {to_string(place), for(hook <- Map.get(hooks, place, []), do: entry(hook))}
       end)
 
     Store.put(actor, site_id, @key, stored)
   end
+
+  defp entry(hook), do: %{"key" => hook.key, "on" => own_on?(hook)}
 
   defp own_on?(%{plugin_off?: true} = hook), do: hook.own_on?
   defp own_on?(%{installer_off?: true} = hook), do: hook.own_on?

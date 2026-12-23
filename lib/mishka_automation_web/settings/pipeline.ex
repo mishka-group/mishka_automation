@@ -15,24 +15,37 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   The engine's own acts cannot be switched off, and "Permission and site" always runs first. The
   hooks are `MishkaAutomation.Settings.Pipeline.hooks/1`'s: the engine's acts and the installed
   plugins' hooks.
+
+  An order saved elsewhere, a plugin switched for the site, and a hook the installer starts or
+  stops draw the lists again; a draft keeps what the person moved and switched in it
+  (`MishkaAutomation.Settings.Pipeline.redrafted/2`).
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Settings.Installed
   alias MishkaAutomation.Settings.Pipeline, as: SitePipeline
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaGervaz.Toast
 
   @places [:before, :after, :error]
+  @follows ["automation.pipeline", Installed.off_key()]
 
   @impl true
   def mount(socket), do: {:ok, assign(socket, saved: nil, draft: nil)}
 
   @impl true
-  def update(%{heard: {:settings_changed, "automation.pipeline"}}, socket),
-    do: {:ok, fresh(socket)}
+  def update(%{heard: {:settings_changed, key}}, socket) when key in @follows,
+    do: {:ok, moved(socket)}
+
+  def update(%{heard: {:settings_moved, kinds}}, socket) do
+    case MapSet.member?(kinds, :plugins) do
+      true -> {:ok, moved(socket)}
+      false -> {:ok, socket}
+    end
+  end
 
   def update(%{heard: _message}, socket), do: {:ok, socket}
 
@@ -40,6 +53,17 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
 
   defp fresh(socket),
     do: assign(socket, :saved, SitePipeline.hooks(socket.assigns.context[:site_id]))
+
+  defp moved(%{assigns: %{draft: nil}} = socket), do: fresh(socket)
+
+  defp moved(%{assigns: %{draft: draft}} = socket) do
+    %{assigns: %{saved: saved}} = new_socket = fresh(socket)
+
+    case SitePipeline.redrafted(saved, draft) do
+      ^saved -> assign(new_socket, :draft, nil)
+      next -> assign(new_socket, :draft, next)
+    end
+  end
 
   defp lists(%{draft: nil, saved: saved}), do: saved
   defp lists(%{draft: draft}), do: draft

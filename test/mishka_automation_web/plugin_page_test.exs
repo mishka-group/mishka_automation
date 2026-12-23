@@ -359,6 +359,36 @@ defmodule MishkaAutomationWeb.PluginPageTest do
     end
   end
 
+  test "a workflow made elsewhere and a hook the installer starts move the open page", ctx do
+    view = used_tab(ctx.site_conn, @package)
+    master = used_tab(ctx.conn, @package)
+    row = "[data-testid=plugin-used-row]"
+    refute has_element?(view, row)
+
+    workflow!("Nightly sync", ["test.work"], ctx)
+
+    for open <- [view, master] do
+      render(open)
+      render_async(open)
+      assert has_element?(open, row, "Nightly sync")
+
+      assert open |> element("[data-testid=plugin-used-foot]") |> render() |> unmarked() =~
+               "1–1 of 1"
+    end
+
+    limit = "[data-testid=plugin-limit]"
+    {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path(@package, "settings"))
+    refute has_element?(view, limit)
+
+    :ok = plug_in(SiteLimits.event(), AddsLimit, %{extension: :test})
+    render(view)
+    assert has_element?(view, limit, "Longest crawl")
+
+    {:ok, _removed} = MishkaInstaller.Event.Event.unregister(:name, AddsLimit, false)
+    render(view)
+    refute has_element?(view, limit)
+  end
+
   test "Budget is switched off for the site, and for every site by a master on All sites", ctx do
     budget = Installed.budget()
     on_exit(fn -> MishkaCmsCore.Settings.put(Installed.off_key(), %{}) end)

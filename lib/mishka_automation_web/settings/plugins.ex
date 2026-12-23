@@ -16,6 +16,9 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   next step. Undo is in the toast; turning it on asks nothing. The engine and the levels are always on, and a
   plugin the installer stopped has no switch here. A band says which plugins are off while
   workflows use them. On All sites the switches set every site's.
+
+  A switch made elsewhere, a plugin the installer starts or stops, and a workflow that starts or
+  stops using one draw the list again (`{:settings_moved, kinds}` with `:plugins` or `:workflows`).
   """
 
   use Phoenix.LiveComponent
@@ -32,6 +35,13 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   @impl true
   def update(%{heard: {:settings_changed, "automation.plugins." <> _key}}, socket),
     do: {:ok, fresh(socket)}
+
+  def update(%{heard: {:settings_moved, kinds}}, socket) do
+    case Enum.any?([:plugins, :workflows], &(&1 in kinds)) do
+      true -> {:ok, fresh(socket)}
+      false -> {:ok, socket}
+    end
+  end
 
   def update(%{heard: {:toast_undo, {:plugin_on, id}}}, socket),
     do: {:ok, switch(socket, id, true)}

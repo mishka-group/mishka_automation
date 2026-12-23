@@ -43,8 +43,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   permissions, its connections and its workflows. A burst of those counts the menu's numbers again
   once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`) and tells the shown part what moved
   (`heard: {:settings_moved, kinds}`, a set of `:members`, `:people`, `:connections`,
-  `:channels`, `:workflows` and `:models`), which reads its own part again: Who may use it its people, Chat channels its
-  connections, Triggers its kind tiles, Models and providers its providers and jobs. The gervaz tables of the parts follow their own rows.
+  `:channels`, `:workflows`, `:models` and `:plugins`), which reads its own part again: Who may use it its people, Chat channels its
+  connections, Triggers its kind tiles, Models and providers its providers and jobs, Plugins its
+  list, Pipeline its hooks. `:plugins` is the installer's: a hook of one of Automation's events
+  started or stopped (mishka_installer's `:purge_create` of the event). The gervaz tables of the
+  parts follow their own rows.
 
   `/admin/dashboard/automation/settings/connections`, the address above a connection's own page,
   sends the person here, to the Connections part.
@@ -91,6 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
     if connected?(socket) do
       Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic(site_id))
+      MishkaInstaller.subscribe("event")
 
       # A site's page also hears what a master keeps for every site (the master-only lists),
       # announced once on All sites' topic, not on each site's.
@@ -363,6 +367,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
         {:noreply, new_socket}
     end
+  end
+
+  def handle_info(
+        %{channel: "event", status: :purge_create, data: "automation:" <> _} = message,
+        socket
+      ) do
+    new_socket =
+      socket
+      |> update(:moved, &MapSet.put(&1, :plugins))
+      |> LivePage.heard_row(message, %{}, &moved/1)
+
+    {:noreply, new_socket}
   end
 
   def handle_info(message, socket) do

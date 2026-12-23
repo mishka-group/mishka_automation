@@ -36,8 +36,9 @@ Settings, plus the Library tool page's Calls today for a master on All sites (#1
 
 ## Open
 
-- TODO.md keeps one Settings line: Plugins, Pipeline and a plugin's Used by do not follow the
-  installer's broadcasts yet (#76).
+Nothing. Since 2026-12-23 Plugins, Pipeline and a plugin's page follow the installer's `"event"`
+broadcasts (a hook started or stopped) and the site's workflows too (#76); a pipeline order not
+saved yet keeps what the person moved (`Settings.Pipeline.redrafted/2`).
 
 ## Checks
 
