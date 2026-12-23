@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   `name`, `project_id` and `projects` (`{name, id}` pairs the page read once) in its `defaults`.
   Each change is handed to the page as `{:template_answers, form_id, answers}` and
   `{:template_meta, form_id, %{name:, project_id:}}` (`changed/2`), so the answers stay when the
-  person goes back a step and returns.
+  person goes back a step and returns, and kept for a reload (`MishkaAutomation.Template.Page.Kept`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.Template
+  alias MishkaAutomation.Template.Page.Kept
   alias MishkaGervaz.Form.Types.Field.KeyMap
 
   mishka_gervaz do
@@ -216,11 +217,18 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
           do: {key, values[key]}
 
     if meta != %{}, do: send(self(), {:template_meta, state.static.id, meta})
+    keep(defaults, answers, meta)
 
     params
   end
 
   def changed(params, _state), do: params
+
+  defp keep(%{template: template, actor: %{id: id}}, answers, meta)
+       when answers != %{} or meta != %{},
+       do: Kept.put(id, template, %{answers: answers, meta: meta})
+
+  defp keep(_defaults, _answers, _meta), do: :ok
 
   defp typed(%{} = given, keys), do: KeyMap.parse_params(given, %{keys: keys})
   defp typed(_none, _keys), do: %{}

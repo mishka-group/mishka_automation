@@ -51,6 +51,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
   (`MishkaAutomation.Template.Page.Try`). A site admin, or a master with one site picked in the
   top bar, has no Site field and works on that site through the site's own actions.
 
+  What was typed in the questions opens with the panel after a reload
+  (`MishkaAutomation.Template.Page.Kept`), until the workflow is made or another card is chosen.
+
   The order rule: a mark before or at the current step goes back to it, the next one is the main
   button (the questions are checked), one further on says `Finish "{step}" first.`
   """
@@ -61,7 +64,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   alias MishkaAutomation.{Connection, Template}
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Resources.Changes.FromTemplate
-  alias MishkaAutomation.Template.Page.{AnswersForm, SiteForm, Try}
+  alias MishkaAutomation.Template.Page.{AnswersForm, Kept, SiteForm, Try}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.Parts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -144,24 +147,37 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   defp chosen(socket, entry) do
     Try.drop(socket.assigns.workflow, opts(socket))
+    typed = typed(socket, entry)
+    actor = socket.assigns.context.actor
 
     socket
     |> assign(
       entry: entry,
       done: [],
-      answers: Template.default_answers(entry),
+      answers: entry |> Template.default_answers() |> Map.merge(typed.answers),
       round: socket.assigns.round + 1,
       workflow: nil,
       run: nil,
       created: false,
       try_error: nil
     )
-    |> assign(:needs, Template.needs(entry, site_id(socket), socket.assigns.context.actor))
-    |> assign(:lacking, Template.lacking(entry, site_id(socket), socket.assigns.context.actor))
+    |> assign(:needs, Template.needs(entry, site_id(socket), actor, Kept.answers(typed, entry)))
+    |> assign(:lacking, Template.lacking(entry, site_id(socket), actor))
     |> assign(:try_steps, Try.steps(entry, nil, []))
-    |> assign(:meta, %{name: entry.name, project_id: nil})
+    |> assign(:meta, %{
+      name: typed.meta["name"] || entry.name,
+      project_id: typed.meta["project_id"]
+    })
     |> projects()
   end
+
+  # What was typed before a reload; a card chosen in place of another starts over.
+  defp typed(%{assigns: %{entry: %{key: before}, context: %{actor: %{id: id}}}}, _entry) do
+    Kept.drop(id, before)
+    Kept.nothing()
+  end
+
+  defp typed(%{assigns: %{context: %{actor: %{id: id}}}}, entry), do: Kept.get(id, entry.key)
 
   # The projects the person may add the workflow to, read once per template and site; the one
   # picked so far stays when it is still one of them.
@@ -393,6 +409,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp create(%{assigns: %{workflow: workflow, entry: entry}} = socket) when workflow != nil do
     case Try.create(workflow, opts(socket)) do
       {:ok, kept} ->
+        Kept.drop(socket.assigns.context.actor.id, entry.key)
+
         message =
           gettext("\"{$name}\" was created as a draft from the template.", name: entry.name)
 

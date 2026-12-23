@@ -920,6 +920,56 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     end
   end
 
+  describe "a reload" do
+    @typed %{"address" => @public, "approver" => "role:publisher"}
+
+    test "keeps what was typed in the setup's questions, until another card is chosen", ctx do
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+      form = "[data-testid=template-questions] form"
+
+      view
+      |> element(form)
+      |> render_change(%{"form" => %{"name" => "Shop watch", "answers" => @typed}})
+
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+      assert has_element?(view, ~s(#{form} input[name="form[name]"][value="Shop watch"]))
+
+      assert has_element?(
+               view,
+               ~s(#{form} input[name="form[answers][address]"][value="#{@public}"])
+             )
+
+      other = narrow_conn(ctx.site, ["admin:dashboard:automation:*"])
+      {theirs, _html} = open(%{ctx | site_conn: other}, "?template=watch_site&step=3")
+      refute render(theirs) =~ "Shop watch"
+
+      view |> element("[data-testid=template-card-call_after_approval]") |> render_click()
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+      refute render(view) =~ "Shop watch"
+    end
+
+    test "keeps what was typed in the Use window, until the workflow is made", ctx do
+      {view, _html} = open(ctx, "?template=watch_site&use=1")
+      form = "[data-testid=template-use-window] form[phx-submit=save]"
+      typed = %{"form" => %{"name" => "Shop watch", "answers" => @typed}}
+      view |> element(form) |> render_change(typed)
+
+      {view, _html} = open(ctx, "?template=watch_site&use=1")
+      assert has_element?(view, ~s(#{form} input[name="form[name]"][value="Shop watch"]))
+
+      assert has_element?(
+               view,
+               ~s(#{form} input[name="form[answers][address]"][value="#{@public}"])
+             )
+
+      view |> element(form) |> render_submit(typed)
+      assert_redirect(view)
+
+      {view, _html} = open(ctx, "?template=watch_site&use=1")
+      refute render(view) =~ "Shop watch"
+    end
+  end
+
   describe "every option in the setup" do
     test "Fill in holds the name, the project and More options; each reaches the workflow", ctx do
       stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))

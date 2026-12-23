@@ -88,7 +88,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
   alias MishkaAutomation.{Plugins, SavedTemplate, Scope, Template, TemplateFeature, Topics}
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomation.Template.Page.{SiteForm, UseForm}
+  alias MishkaAutomation.Template.Page.{Kept, SiteForm, UseForm}
   alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -124,6 +124,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         use_featured: false,
         may_feature: false,
         use_answers: %{},
+        use_typed: Kept.nothing(),
         renaming: nil,
         followed: MapSet.new(),
         form_round: 0,
@@ -180,11 +181,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   defp use_window(%{assigns: %{entry: %{} = entry, use_context: context}} = socket, true) do
     case connected?(socket) and not Windows.open?(socket.assigns, UseWindow.window()) do
       true ->
+        typed = Kept.get(context.actor.id, entry.key)
+        answers = Kept.answers(typed, entry)
+
         socket
         |> assign(
           used: true,
-          use_answers: %{},
-          use_needs: Template.needs(entry, context[:site_id], context.actor),
+          use_typed: typed,
+          use_answers: answers || %{},
+          use_needs: Template.needs(entry, context[:site_id], context.actor, answers),
           use_lacking: Template.lacking(entry, context[:site_id], context.actor)
         )
         |> feature_state()
@@ -221,6 +226,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       false ->
         new_socket
     end
+  end
+
+  # What was typed in the window is gone with the workflow made of it, or thrown away.
+  defp forget(%{assigns: %{entry: %{key: key}, current_user: user}} = socket) do
+    Kept.drop(user.id, key)
+    socket
   end
 
   # Whether the template of the Use window is featured on its site, and whether the person may
@@ -367,7 +378,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
 
       true ->
         body = gettext("What you typed in this window is lost.")
-        discard = &(&1 |> Windows.discard(UseWindow.window()) |> patch(%{"use" => nil}))
+
+        discard =
+          &(&1 |> Windows.discard(UseWindow.window()) |> forget() |> patch(%{"use" => nil}))
+
         {:noreply, Ask.discard(socket, body, discard)}
     end
   end
@@ -528,6 +542,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   def handle_info({:form_saved, :create, %UseForm{workflow_id: workflow_id, name: name}}, socket) do
     new_socket =
       socket
+      |> forget()
       |> Windows.close(UseWindow.window())
       |> put_flash(
         :info,
@@ -712,6 +727,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         lacking={@use_lacking}
         usual={@usual}
         context={@use_context}
+        typed={@use_typed}
         featured={@use_featured}
         may_feature={@may_feature}
         round={@form_round}

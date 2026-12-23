@@ -235,6 +235,7 @@ defmodule MishkaAutomation.Application do
         MishkaAutomation.Receipts.Writer,
         MishkaAutomation.Hub.Lua.Docs,
         MishkaAutomation.Hub.Rules.Kept,
+        MishkaAutomation.Template.Page.Kept,
         MishkaAutomation.Memory.Supervisor,
         MishkaAutomation.Knowledge.Spaces,
         MishkaAutomation.Knowledge.RunReaders,

@@ -24,6 +24,9 @@ SPDX-License-Identifier: Apache-2.0
   error, and `Engine.Sandbox` writes a "sample answer" line. A name the steps read into
   (`input.pull_request.title`) is typed as JSON (`Schema.read_groups/2`), filled with the template's
   `sample_input`.
+- What a person typed in a template's questions is kept on the node for an hour, per person and
+  template, until the workflow is made or the window is closed with Discard (`template/__page/kept.ex`), so a
+  reload opens the window with it.
 
 ## Open
 
