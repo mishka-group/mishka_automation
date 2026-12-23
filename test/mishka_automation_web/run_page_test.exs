@@ -264,6 +264,49 @@ defmodule MishkaAutomationWeb.RunPageTest do
            )
   end
 
+  test "a finished try says which answers were samples, to a master and to the site's admin",
+       ctx do
+    step = fn id, name, type, settings ->
+      %{"id" => id, "group" => "go", "type" => type, "name" => name, "settings" => settings}
+    end
+
+    draft = %{
+      "meta" => %{"name" => "Tells"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "go", "name" => "Go"}],
+      "steps" => [
+        step.("save", "Save it", "cms.tool_call", %{
+          "tool" => "knowledge.save",
+          "args" => %{"title" => "Hours", "body" => "Nine to five"}
+        }),
+        step.("tell", "Tell them", "http", %{"url" => "https://example.com/", "method" => "POST"})
+      ]
+    }
+
+    workflow =
+      create_workflow!(%{project_id: ctx.project.id, name: "Tells", draft: draft}, ctx.opts)
+
+    run = start_run!(%{workflow_id: workflow.id, sandbox: true, input: %{}}, ctx.opts)
+    drain()
+
+    for conn <- [ctx.conn, narrow_conn(ctx.site, ["admin:dashboard:automation:*"])] do
+      {:ok, view, _html} = live(conn, @root <> run.id)
+
+      listed =
+        view
+        |> element("[data-testid=run-would]")
+        |> render()
+        |> unmarked()
+        |> String.replace("&quot;", ~s("))
+
+      assert listed =~ ~s("Save it" would have run: recorded, not done. Its answer is a sample.)
+      assert listed =~ ~r/"Tell them" would have run: recorded, not done\s*</
+
+      refute has_element?(view, "[data-testid=run-sandbox-text]", "Every read was real")
+      assert has_element?(view, "[data-testid=run-sandbox-text]", "A step not named here ran")
+    end
+  end
+
   test "with the sandbox turned off, Stand-in outputs hide and a real run starts without them",
        ctx do
     run = run!(ctx)

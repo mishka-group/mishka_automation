@@ -22,7 +22,8 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     * a step given an answer: which one, and a **warning** when it answers `"error"` and no pipe
       follows its error path, so the run fails there;
     * a step picked to run for real: a **warning** that it reaches outside for real;
-    * a step whose connection the site does not have yet: a **warning** that it answers with a sample;
+    * a step whose connection the site does not have yet: a **warning** that a try only writes it
+      down and a real run needs it;
     * what its step type asks to set up (`c:MishkaAutomation.StepType.sandbox_warnings/2`).
 
   A type's own words name no step, so the workflow's lines say them once with the names of every step
@@ -63,7 +64,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
         name: name || id,
         steps: [name || id],
         level: :warning,
-        text: message <> " " <> gettext("A try answers with a sample; a real run needs it.")
+        text: message <> " " <> gettext("A try works without it; a real run needs it.")
       }
     end
   end

@@ -782,13 +782,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp sandbox_text([]),
     do:
       gettext(
-        "Every read was real. Every outside action was only written down, so you can see what it would have done."
+        "Every outside action was only written down, so you can see what it would have done. A step not named here ran as in a real run."
       )
 
   defp sandbox_text(_for_real),
     do:
       gettext(
-        "Every read was real, and so was each step set to run for real. Every other outside action was only written down, so you can see what it would have done."
+        "Each step set to run for real did. Every other outside action was only written down, so you can see what it would have done. A step not named here ran as in a real run."
       )
 
   defp for_real(step, :model),
@@ -804,18 +804,19 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp stand_in?(%{recorded: true, output: %{"stand_in" => true}}), do: true
   defp stand_in?(_step_run), do: false
 
-  defp would(%{step_run: step_run, name: name}) do
-    case stand_in?(step_run) do
-      true ->
-        gettext("\"{$step}\" answered its stand-in: {$outcome}",
-          step: name,
-          outcome: step_run.outcome
-        )
+  # A step the sandbox answered with the stand-in the run was given, or wrote down, with its type's
+  # sample as its answer when it has one (`MishkaAutomation.Engine.Sandbox`).
+  defp would(%{step_run: %{output: %{"stand_in" => true}, outcome: outcome}, name: name}),
+    do: gettext("\"{$step}\" answered its stand-in: {$outcome}", step: name, outcome: outcome)
 
-      false ->
-        gettext("\"{$step}\" would have run: recorded, not done", step: name)
-    end
-  end
+  defp would(%{step_run: %{output: %{"sample" => true}}, name: name}),
+    do:
+      gettext("\"{$step}\" would have run: recorded, not done. Its answer is a sample.",
+        step: name
+      )
+
+  defp would(%{name: name}),
+    do: gettext("\"{$step}\" would have run: recorded, not done", step: name)
 
   @doc "The Input and output tab: what the attempt received and what it handed on, cut when long."
   attr(:part, :any, default: nil)

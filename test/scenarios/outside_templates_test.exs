@@ -323,6 +323,8 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
                |> Enum.filter(&(unmarked(&1.text) =~ "is not connected yet"))
 
       assert warned.level == :warning and length(warned.steps) == 2
+      # The next lines say what a later step reads of it, so this one promises no sample.
+      assert unmarked(warned.text) =~ "A try works without it; a real run needs it."
 
       server!(%{})
       typed = event("opened", false) |> Map.update!("pull_request", &JSON.encode!/1)
@@ -347,7 +349,7 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
         |> Ash.read!(tenant: ctx.site.id, authorize?: false)
         |> Enum.map(&unmarked(&1.message))
 
-      assert ~s(Read its diff: A sample answer: "GitHub" is not connected yet.) in said
+      assert ~s(Read its diff: Only written down: "GitHub" is not connected yet.) in said
       refute_received {:called, _call, _body, _query}
     end
 
