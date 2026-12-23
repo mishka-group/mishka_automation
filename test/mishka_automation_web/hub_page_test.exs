@@ -12,6 +12,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  import MishkaAutomation.ConnCase, only: [press_escape: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Key}
@@ -367,6 +369,20 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :clients, nil, state: "connected")
       refute has_element?(view, "[data-testid=hub-client-name]", "ci-read")
       assert has_element?(view, "[data-testid=hub-client-empty]", "No client matches")
+    end
+
+    test "Escape on a typed access key asks before it is lost", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
+      render_async(view)
+
+      view
+      |> form("[id^=hub-key-form] form")
+      |> render_change(%{"form" => %{"name" => "laptop"}})
+
+      render(view)
+      assert press_escape(view) =~ "Discard your changes?"
+      assert has_element?(view, "[id^=hub-key-form] form")
     end
 
     test "making a key shows the clear key once, then never again", ctx do

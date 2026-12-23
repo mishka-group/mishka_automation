@@ -1165,6 +1165,22 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert render(view) =~ "Discard your changes?"
     end
 
+    test "Escape asks first too, and closes at once when nothing was typed", ctx do
+      view = open_new(ctx.conn)
+      refute press_escape(view) =~ "Discard your changes?"
+      assert_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
+
+      view = open_new(ctx.conn)
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"name" => "Half typed"}})
+
+      assert press_escape(view) =~ "Discard your changes?"
+      refute_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
+      assert has_element?(view, "[id^=new-workflow-form] input[value='Half typed']")
+    end
+
     test "Create the draft saves the form from any tab", ctx do
       view = ctx.conn |> open_new() |> pick_site(ctx.site) |> pick_project(ctx.project)
 

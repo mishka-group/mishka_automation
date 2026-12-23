@@ -448,6 +448,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, Calls.open(socket, id)}
 
+  # Escape reaches every window of the page, the hidden ones too: a drawer with no key closes nothing.
+  def handle_event("hub_key_done", _params, %{assigns: %{new_key: nil}} = socket),
+    do: {:noreply, socket}
+
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
       socket
