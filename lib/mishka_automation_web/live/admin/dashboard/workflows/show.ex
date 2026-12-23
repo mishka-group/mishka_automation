@@ -682,7 +682,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       />
       <RecordPage.head
         title={@workflow.name}
-        title_class={Components.serif_font()}
+        title_class={[Components.serif_font(), "[overflow-wrap:anywhere]"]}
         trail={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
           %{label: gettext("Workflows"), navigate: "/admin/dashboard/automation/workflows"},
@@ -698,7 +698,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
             {Page.version_chip(@workflow)}
           </Components.chip>
         </:pill>
-        <:sub :if={description(@workflow)}>{description(@workflow)}</:sub>
+        <:sub :if={description(@workflow)}>
+          <span class="[overflow-wrap:anywhere]" data-testid="workflow-head-description">
+            {description(@workflow)}
+          </span>
+        </:sub>
         <:actions>
           <MishkaAutomationWeb.Live.switch held={@live_held} />
           <Components.action_button

@@ -419,7 +419,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
       />
       <RecordPage.head
         title={@record.label}
-        title_class={Components.serif_font()}
+        title_class={[Components.serif_font(), "[overflow-wrap:anywhere]"]}
         trail={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
           %{label: gettext("Library"), navigate: Routes.library_path()},
@@ -435,7 +435,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
             {@record.shelf}
           </Components.chip>
         </:pill>
-        <:sub>{@record.summary}</:sub>
+        <:sub><span class="[overflow-wrap:anywhere]">{@record.summary}</span></:sub>
         <:actions>
           <MishkaAutomationWeb.Live.switch held={@live_held} />
           <Components.action_button

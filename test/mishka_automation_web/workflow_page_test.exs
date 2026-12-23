@@ -277,6 +277,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "#workflow-phone-more [data-testid=record-more]", "Settings")
   end
 
+  test "a long word of its name or its description breaks inside the head", ctx do
+    view = open(ctx.conn, live!(ctx), "")
+    breaks = ~s([class*="overflow-wrap:anywhere"])
+
+    assert has_element?(view, "[data-testid=page-head] h1" <> breaks, "Weekly digest")
+    assert has_element?(view, "[data-testid=workflow-head-description]" <> breaks)
+  end
+
   test "on a phone: a tab under More asks before a typed form is lost", ctx do
     workflow = live!(ctx)
     view = open(ctx.conn, workflow, "?tab=settings")

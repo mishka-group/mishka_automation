@@ -663,7 +663,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
           <Components.chip>{SkillParts.category(@skill.category)}</Components.chip>
         </:pill>
         <:sub>
-          {@skill.summary}
+          <span class="[overflow-wrap:anywhere]" data-testid="skill-head-when">{@skill.summary}</span>
           <Components.site_label :if={@whose} name={@whose} testid="skill-site-name" />
         </:sub>
         <:actions>
