@@ -189,6 +189,8 @@ defmodule MishkaAutomationWeb.HubServerPagePartsTest do
              :paused
 
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    # Undo is a message the toast sends to the page; the next render follows it.
+    render(view)
 
     refute Ash.get!(HubServer, server.id, tenant: ctx.site.id, authorize?: false).health ==
              :paused
