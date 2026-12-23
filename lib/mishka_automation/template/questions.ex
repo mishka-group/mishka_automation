@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Template.Questions do
 
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.StepType.Net
   alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
@@ -202,6 +203,33 @@ defmodule MishkaAutomation.Template.Questions do
   """
   @spec given(map(), atom()) :: term()
   def given(attrs, key), do: Map.get(attrs, key, Map.get(attrs, Atom.to_string(key)))
+
+  @doc """
+  `attrs` when the answer `key` holds a text, else `sentence` under its question: for an answer no
+  default can give, such as a channel of the site. A form's empty answer is not among `attrs`; no
+  answers at all pass, since the questions as they start are read so.
+  """
+  @spec needed(map(), atom(), String.t()) :: {:ok, map()} | {:error, map()}
+  def needed(attrs, key, sentence) do
+    case attrs == %{} or given(attrs, key) not in [nil, ""] do
+      true -> {:ok, attrs}
+      false -> {:error, %{field: key, action: :needed, message: sentence}}
+    end
+  end
+
+  @doc """
+  `attrs` when the answer `key` is a web address or is not among them (its default is taken), else
+  why it is none, under its question.
+  """
+  @spec web_address(map(), atom()) :: {:ok, map()} | {:error, map()}
+  def web_address(attrs, key) do
+    with url when is_binary(url) <- given(attrs, key),
+         {:error, %{message: message}} <- Net.url_setting(%{url: url}) do
+      {:error, %{field: key, action: :url, message: message}}
+    else
+      _none_or_checked -> {:ok, attrs}
+    end
+  end
 
   defp named({:ok, _name, value}), do: {:ok, value}
   defp named({:error, field, message}), do: {:error, %{field: field, message: message}}

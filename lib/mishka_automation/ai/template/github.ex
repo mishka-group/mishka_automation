@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.Template.GitHub do
+  @moduledoc """
+  What the templates that work on a GitHub repository share (#34): their answers, the fragment
+  `MishkaAutomation.AI.Template.GitHub.Asks` (the repository as `owner/name`, and the site's connection
+  that signs in, "GitHub" unless the person picks another), their keys, the connection they need
+  and one call of its API (`call/4`).
+
+  They start on GitHub's own webhook. GitHub signs its calls its own way, so the start keeps its
+  secret in the webhook's address (`verify: "address"`); the person copies that address from the
+  workflow's Triggers into the repository's webhook settings, content type JSON.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Template.Questions
+
+  @connection "GitHub"
+
+  defmodule Asks do
+    @moduledoc "The repository a template works on, and the connection it signs in with."
+    use Spark.Dsl.Fragment, of: GuardedStruct
+    import GuardedStruct, only: [guardedstruct: 2]
+
+    guardedstruct authorized_fields: true do
+      field :repo, String.t(),
+        default: "owner/name",
+        derives:
+          "sanitize(trim) validate(string, max_len=140, regex=^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$)"
+
+      field :connection, String.t(),
+        default: "GitHub",
+        derives: "sanitize(trim) validate(string, not_empty, max_len=40)"
+    end
+  end
+
+  @doc "The name of the connection they sign in with, unless the person picks another."
+  @spec connection() :: String.t()
+  def connection, do: @connection
+
+  @doc "The key of the repository."
+  @spec repo_key() :: keyword()
+  def repo_key do
+    [
+      name: :repo,
+      type: :text,
+      label: gettext("Which repository?"),
+      placeholder: "owner/name",
+      required: true
+    ]
+  end
+
+  @doc "The key of the connection, under \"More options\"."
+  @spec connection_key(map()) :: keyword()
+  def connection_key(context), do: Questions.service_key(context, @connection)
+
+  @doc "The start both take: GitHub's webhook, its secret in the address."
+  @spec trigger() :: map()
+  def trigger, do: %{"type" => "webhook", "settings" => %{"verify" => "address"}}
+
+  @doc """
+  The settings of a call of the repository's API: `path` after `/repos/<owner>/<name>`, with
+  `more` over them (`"body"`, `"headers"`, `"expect_status"`).
+  """
+  @spec call(map(), String.t(), String.t(), map()) :: map()
+  def call(answers, method, path, more \\ %{}) do
+    Map.merge(
+      %{
+        "method" => method,
+        "connection" => answers.connection,
+        "url" => "/repos/" <> answers.repo <> path,
+        "headers" => %{
+          "accept" => "application/vnd.github+json",
+          "content-type" => "application/json"
+        },
+        "timeout_ms" => 20_000
+      },
+      more
+    )
+  end
+end

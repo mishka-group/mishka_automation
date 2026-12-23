@@ -8,6 +8,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Template.{CallAfterApproval, NightlyCveCheck}
@@ -63,8 +64,12 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     |> Map.new(&{&1.step_id, &1})
   end
 
-  test "every core template builds, publishes and lists its steps", ctx do
-    # The connections the templates offer by default: a publish refuses one the site does not have.
+  # The connections the templates offer by default, and the answers no default can give: a channel
+  # of the site.
+  defp needed(ctx) do
+    MishkaAutomation.Test.BlogDesk.install!()
+
+    # A publish refuses a connection the site does not have.
     for name <- [CallAfterApproval.connection(), NightlyCveCheck.connection()] do
       MishkaAutomation.create_connection!(
         %{
@@ -77,9 +82,21 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       )
     end
 
+    channel =
+      [name: "News", connection: CallAfterApproval.connection()]
+      |> Keyword.merge(ctx.opts)
+      |> Generator.channel()
+      |> Generator.generate()
+
+    %{"share_post" => %{"channel" => MishkaAutomation.Channel.key(channel)}}
+  end
+
+  test "every core template builds, publishes and lists its steps", ctx do
+    needed = needed(ctx)
+
     for module <- MishkaAutomation.Template.Core.templates() do
       key = Plugins.key(module)
-      workflow = make(ctx, key, %{})
+      workflow = make(ctx, key, needed[key] || %{})
       assert workflow.draft_problems == [], "#{key}: #{inspect(workflow.draft_problems)}"
 
       assert {:ok, %{state: :active}} =
@@ -89,9 +106,11 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   test "no core template gives a group the id of a step or a start, so opening it renames nothing",
        ctx do
+    needed = needed(ctx)
+
     for module <- MishkaAutomation.Template.Core.templates() do
       key = Plugins.key(module)
-      draft = make(ctx, key, %{}).draft
+      draft = make(ctx, key, needed[key] || %{}).draft
 
       starts =
         for start <- MishkaAutomation.Workflow.Draft.starts(draft), start.key, do: start.key

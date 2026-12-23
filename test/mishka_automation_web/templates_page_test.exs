@@ -56,11 +56,16 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     {view, html} = open(ctx)
 
     for key <-
-          ~w(watch_site call_after_approval check_addresses welcome_email daily_digest nightly_cve_check),
+          ~w(watch_site call_after_approval check_addresses welcome_email daily_digest nightly_cve_check
+             share_post moderate_comments),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "7")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "16")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "3")
+    assert has_element?(view, "[data-testid=templates-chip-Engineering]", "2")
+    refute has_element?(view, "[data-testid=template-card-review_pull]")
+    view |> element("[data-testid=templates-more]") |> render_click()
+    assert has_element?(view, "[data-testid=template-card-review_pull]")
     refute has_element?(view, "[data-testid=templates-more]")
     assert html =~ "Describe what you want"
 
@@ -815,7 +820,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   end
 
   describe "a template that does what the person may not (#318)" do
-    @may_not "The person this runs as may not create a post."
+    @may_not "The person this runs as may not create a blog post."
 
     defp taken(conn, query) do
       {:ok, view, _html} = live(conn, @root <> "?template=url_to_draft" <> query)

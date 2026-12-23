@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Template.Core do
     * `MishkaAutomation.Template.DailyDigest`: every morning, the day's records read through a
       Library tool, counted and listed in one email, with no AI;
     * `MishkaAutomation.Template.NightlyCveCheck`: every night, an advisory feed asked through
-      the site's connection "The advisory feed", and a person told when a package is listed.
+      the site's connection "The advisory feed", and a person told when a package is listed;
+    * `MishkaAutomation.Template.SharePost`: a post of the blog goes live, one approval, then a
+      message to a channel of the site.
   """
 
   @doc "The core's template modules, in the gallery's order."
@@ -30,6 +32,7 @@ defmodule MishkaAutomation.Template.Core do
       MishkaAutomation.Template.CheckAddresses,
       MishkaAutomation.Template.WelcomeEmail,
       MishkaAutomation.Template.DailyDigest,
-      MishkaAutomation.Template.NightlyCveCheck
+      MishkaAutomation.Template.NightlyCveCheck,
+      MishkaAutomation.Template.SharePost
     ]
 end

@@ -25,11 +25,9 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
   import MishkaAutomation.Test.UrlToDraft
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.Test.{AI, AIStandIn, BlogDesk, GoGateway}
+  alias MishkaAutomation.Test.{AI, AIStandIn, BlogDesk, Ready}
 
-  @fixtures "test/fixtures/ai/opencode_go/openai_chat"
-  @model "deepseek-v4.1-flash"
+  @model Ready.recorded_model()
   @page """
   <!doctype html>
   <html lang="en">
@@ -63,53 +61,13 @@ defmodule MishkaAutomation.AI.TemplateRecordedTest do
 
   setup ctx do
     BlogDesk.install!()
-    plug_in("automation:models", GoGateway.Models)
-    site = create_site!()
+    calls = Map.get(ctx, :calls, ["facts", "write"])
 
-    admin =
-      create_user_with_permissions!(
-        ["admin:dashboard:automation:*", "admin:dashboard:blog:post"],
-        site_id: site.id
-      )
-
-    base = [actor: admin, tenant: site.id]
-    key = (AI.recording?() && AI.real_env()["OPENCODE_API_KEY"]) || "sk-test-recorded"
-
-    stand_in =
-      ctx
-      |> Map.get(:calls, ["facts", "write"])
-      |> Enum.map(&turn/1)
-      |> AI.stand_in!()
-
-    %{models: models} =
-      AI.provider!(
-        stand_in,
-        [
-          kind: "test.opencode_go",
-          wire: :openai_chat,
-          keys: [key],
-          models: [@model],
-          prices: %{@model => {"0.20", "0.80"}},
-          session_header: "x-opencode-session",
-          fallback: false,
-          effort: :low
-        ] ++ base
-      )
-
-    [job: "fast_cheap", model_id: models[@model].id, effort: :low]
-    |> Kernel.++(base)
-    |> Generator.model_job()
-    |> Generator.generate()
-
-    %{site: site, admin: admin, project: create_project!(base), stand_in: stand_in}
+    Ready.site!(["admin:dashboard:blog:post"], Enum.map(calls, &turn/1))
   end
 
-  defp turn({:replayed, call}), do: {:recorded, fixture(call)}
-
-  defp turn(call),
-    do: AI.recorded("OPENCODE_OPENAI_BASE_URL", "OPENCODE_API_KEY", fixture(call))
-
-  defp fixture(call), do: Path.join(@fixtures, "url_to_draft_#{call}.json")
+  defp turn({:replayed, call}), do: {:replayed, "url_to_draft_#{call}"}
+  defp turn(call), do: "url_to_draft_#{call}"
 
   test "a page of product news becomes a draft post, on a real model's answers", ctx do
     page!(@page)

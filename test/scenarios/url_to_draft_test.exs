@@ -472,7 +472,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     assert {:error, refused} = MishkaAutomation.start_run(start, opts(ctx, starter))
 
     assert unmarked(Exception.message(refused)) =~
-             "The person this runs as may not create a post."
+             "The person this runs as may not create a blog post."
 
     assert MishkaAutomation.list_runs!(opts(ctx)) == []
   end

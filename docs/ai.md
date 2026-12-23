@@ -407,7 +407,7 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | Step | Settings | Outcomes | Output |
 |---|---|---|---|
 | `ai.generate` (Generate) | the shared ones below | `ok`, `refused` | `text` |
-| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, `most`, the letters a text may have, and `choices`, the only answers it may be, apart by commas) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
 | `ai.classify` (Classify) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
 | `ai.answer` (Answer from notes, #313) | the shared ones without `prompt`, `question` and `sources` (one `{{path}}`: the hits of a Search Knowledge step) | `answered`, `no_answer`, `refused` | `answer`, `text`, `sentences`, `cited`, `removed`, `why` |
 
@@ -1052,6 +1052,36 @@ marked lines (the notes and the question of `ai.answer`). A fence is one wall:
 the steps of this template hold no tool, and what they write waits for a person. An agent's goal is
 fenced the same way, and its system prompt says a tool's answer is data. What a model that obeys the
 text anyway can still do is in [ai-security-review.md](ai-security-review.md).
+
+## The other templates that ask a model (#34)
+
+Offered by `AI.Hooks.Templates`, each a module under `ai/template/` that shares its questions and its
+ends with `AI.Template.Parts`. The model never acts: what it writes reaches a fixed step.
+
+| Template | Starts on | The model | Who decides |
+|---|---|---|---|
+| Comment moderation (`moderate_comments`) | a new Blog comment that is pending | sorts it: fine, spam, needs a person | the tools' own cards; one it is not sure of tells the person |
+| Weekly newsletter draft (`newsletter_draft`) | a schedule | writes the posts since the last run as an email | Approve, Ask for changes, Reject, then the email |
+| Refresh an old post (`refresh_post`) | a schedule | writes the oldest post again, with what it changed and what to check | the card of the blog's tool, with the new text on it |
+| Translate new docs pages (`translate_docs`) | a published docs section | translates the title, then the page | saved as a draft |
+| Weekly site audit (`site_audit`) | a schedule | puts what the checks found in order | nobody: it only sends the report |
+| Tag new tickets (`tag_tickets`) | the help desk's webhook | picks a topic of the words given, the language, the urgency | "not sure" writes no tag and tells the person |
+| Release notes (`release_notes`) | GitHub's webhook for a new tag | writes them from the commits | Approve, Ask for changes, Reject, then a draft release |
+| Review a pull request (`review_pull`) | GitHub's webhook | reads the diff | one comment, never a verdict of GitHub's |
+
+- **Ordinary steps find what is wrong, the model only says it.** The audit's pages are asked and
+  read by `health_check` steps, so its list is right whatever the model writes, and with every page
+  well no model is asked.
+- **The prompt names the fields too** (`AI.StepType.Extract`, every step that uses it): each with its
+  kind, its help and the `choices` it may be, since a provider may hold an answer to its schema and
+  never show the schema to the model.
+- **A text a person reads on a card is asked for in whole sentences** ("never yes or no"), and a pick
+  from words has a way out ("not sure") that ends at a person, never at a wrong tag.
+- **Recorded on a real model:** `ai/ready_recorded_test.exs` replays each on `deepseek-v4.1-flash`
+  with a short and a long input (the ticket with six), and holds the shape and the facts of the answer.
+- **Not offered yet:** Issue to pull request (a coding agent, #24), Support triage and Answer from the
+  docs (a chat bot, #22), the four of a shop (no shop extension), Describe new images (no AI step reads a
+  picture) and Find flaky tests (no step reads a build's results).
 
 ## Ask a model in one call (#269)
 
