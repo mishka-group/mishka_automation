@@ -1157,7 +1157,10 @@ defmodule MishkaAutomationWeb.Library.Parts do
               )}
             </span>
           </div>
-          <div class="mt-[3px] min-h-[54px] text-xs font-medium leading-normal text-[#3a382f]">
+          <div
+            class="mt-[3px] min-h-[54px] text-xs font-medium leading-normal text-[#3a382f] [overflow-wrap:anywhere]"
+            data-testid="library-skill-when"
+          >
             {skill.when}
           </div>
           <div class="mt-[9px] flex items-center gap-2">

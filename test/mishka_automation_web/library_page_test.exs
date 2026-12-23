@@ -1024,6 +1024,12 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
                "tokens a call"
              )
 
+      # A long word of its description breaks inside its card.
+      assert has_element?(
+               view,
+               ~s([data-skill="house-style"] [data-testid=library-skill-when][class*="overflow-wrap:anywhere"])
+             )
+
       assert render(view) =~ "instructions that go with every call of the steps that name it"
       refute render(view) =~ "secret-style"
 
