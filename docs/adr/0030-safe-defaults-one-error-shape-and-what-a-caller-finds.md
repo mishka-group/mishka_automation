@@ -156,3 +156,22 @@ call for the same request, and answers that told an agent untrue or unreadable t
    second value (`return collectgarbage("count")` answers two) is told to return one, since
    `ash_lua` reads a second value as the script's error.
 5. **No site user's summary speaks of a master.** The core's `AgentActionsCase` fails on one.
+
+## Amendment, 2026-12-23: what real agents ran into
+
+Claude Code and OpenCode worked on a real site through the hub, and three of their loops came from
+its sentences.
+
+1. **What can be known to fail is refused before a person is asked.** `Hub.DryRun.check/3` built the
+   action's changeset; it now also asks the action's changes what they refuse only once they run
+   (`Resources.Changes.Helpers.foreseen/2`: a run of a workflow that was never published, a publish
+   of a draft that cannot run, a stop of a run that has ended). A new change that refuses in a
+   `before_action` registers its refusal there, once, and the action and the card use the same one.
+2. **A refusal says what is missing and what to do.** The refusing policy's own `error_message`
+   first ("Agents are off for this workflow…"), then the permissions one of which the person lacks
+   (`Hub.Reach.missing/2`). A record the caller cannot read stays the same `not_found` as one that is
+   not there: no sentence says that it exists.
+3. **The card shows the values.** `Hub.DryRun.writes/4` hands what the call writes, beside what the
+   record holds, to the parts a workflow step's card uses (`Tools.Handed`).
+4. **A dry run of a refused tool** answers `{:refused, {:check, sentence}}` where it answered
+   `{:refused, :forbidden}`.
