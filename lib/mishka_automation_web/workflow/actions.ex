@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   require Ash.Query
 
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Helpers.{RunStart, Value}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Scope, Workflow}
@@ -314,7 +314,8 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   read under `input`, else `input`) with each box's placeholder
   (`MishkaAutomation.Schema.input_rows/2`), and the
   sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox"). Given the
-  `input` of an earlier run, its values fill the boxes (a value that is not text as JSON), and a
+  `input` of an earlier run, its values fill the boxes (a value that is not text as JSON, sent as
+  it was when nobody changes the box, `MishkaAutomation.Helpers.RunStart`), and a
   name the input shape lacks gets a row of its own, so the person can change any of them first. A
   value a run's record hides (`MishkaAutomation.Engine.Lines.hides?/1`: a password, a token) is
   never filled: its box is empty and its placeholder asks for it again.
@@ -335,7 +336,8 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       sandbox: sandbox? or workflow.state == :draft,
       input_rows: Enum.map(rows ++ Enum.sort_by(more, & &1.name), &asked_again(&1, hidden)),
       file_id: Enum.find_value(rows, &(&1[:kind] == :file && input[&1.name])),
-      input: Map.new(shown, fn {name, value} -> {name, boxed(value)} end)
+      input: Map.new(shown, fn {name, value} -> {name, RunStart.boxed(value)} end),
+      input_given: shown
     }
     |> stand_ins(stand_ins)
   end
@@ -358,9 +360,6 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   defp input_rows(_shape, _input, read),
     do: for(name <- read, do: %{name: name, placeholder: "value"})
-
-  defp boxed(value) when is_binary(value), do: value
-  defp boxed(value), do: JSON.encode!(value)
 
   @doc """
   What to set up before a sandbox run of `workflow` (`MishkaAutomation.Engine.Sandbox.Ready`), its

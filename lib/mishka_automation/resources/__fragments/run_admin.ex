@@ -20,13 +20,15 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
 
   "Stand-in outputs" (`stand_ins`) shows only while the sandbox is on; a run page fills it from its
   run's answers (`stand_ins` in `defaults`). A run sent with the sandbox off starts without them,
-  whatever the field held before it was hidden.
+  whatever the field held before it was hidden. "Run again" opens it with an earlier run's input
+  (`input_given` in `defaults`): a box nobody changed sends the value that run had, a number or a
+  list among them, not the text the box shows (`MishkaAutomation.Helpers.RunStart`).
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.Helpers.{RunStart, SiteField}
   alias MishkaAutomationWeb.FieldTypes.RunInput
 
   mishka_gervaz do
@@ -145,11 +147,12 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
       end
 
       hooks do
-        before_save fn %{"form" => values} = params, _state ->
-          case values["sandbox"] in ["true", true] do
-            true -> params
-            false -> Map.put(params, "form", Map.put(values, "stand_ins", %{}))
-          end
+        before_save fn %{"form" => values} = params, state ->
+          Map.put(
+            params,
+            "form",
+            values |> RunStart.unchanged(state.defaults) |> RunStart.stand_ins()
+          )
         end
       end
 
