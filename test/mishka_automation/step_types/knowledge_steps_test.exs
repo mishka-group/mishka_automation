@@ -20,28 +20,39 @@ defmodule MishkaAutomation.StepTypes.KnowledgeSaveContractTest do
     output: %{"title" => "Asked", "scope" => "workflow", "memory_id" => "m", "tags" => []}
 end
 
+defmodule MishkaAutomation.StepTypes.KnowledgeReadFileContractTest do
+  @moduledoc "Read a file (`knowledge.read_file`, #317) keeps the step type contract."
+  use MishkaAutomation.Test.Case, async: false
+
+  use MishkaAutomation.Test.StepTypeCase,
+    module: MishkaAutomation.StepType.KnowledgeReadFile,
+    output: %{"title" => "Planning", "text" => "We ship.", "source" => "planning.txt"}
+end
+
 defmodule MishkaAutomation.StepTypes.KnowledgeStepsTest do
   @moduledoc """
-  Knowledge's two step types (#241): the Knowledge shelf and its two types arrive on their
+  Knowledge's three step types (#241, #317): the Knowledge shelf and its types arrive on their
   events, their settings are checked, the memories a step reads and writes follow the step and
-  its workflow, and a search runs in a memory run.
+  its workflow, a search runs in a memory run, a note takes its tags, summary and link from the
+  run, and a file is read as the run's person.
   """
   # The step types are plugins on global events.
   use MishkaAutomation.Test.Case, async: false
 
-  import MishkaAutomation.Test.Knowledge, only: [memory!: 2, note!: 2, index!: 1]
+  import MishkaAutomation.Test.Knowledge, only: [memory!: 2, note!: 2, index!: 1, media_file!: 3]
 
   alias MishkaAutomation.{Knowledge, Plugins}
   alias MishkaAutomation.Knowledge.{RunReaders, Search}
   alias MishkaAutomation.StepFamily
-  alias MishkaAutomation.StepType.{KnowledgeSave, KnowledgeSearch}
+  alias MishkaAutomation.StepType.{KnowledgeReadFile, KnowledgeSave, KnowledgeSearch}
   alias MishkaAutomation.Test.StepTypeCase
 
   setup :automation_site
 
-  test "both types arrive on automation:step_types and sit on the Knowledge shelf" do
+  test "the three types arrive on automation:step_types and sit on the Knowledge shelf" do
     assert {:ok, KnowledgeSearch} = Plugins.fetch(:step_types, "knowledge.search")
     assert {:ok, KnowledgeSave} = Plugins.fetch(:step_types, "knowledge.save")
+    assert {:ok, KnowledgeReadFile} = Plugins.fetch(:step_types, "knowledge.read_file")
     assert StepFamily.Knowledge in Plugins.all(:step_families)
 
     assert %{kind: :tool, effect: :none, repeat: :harmless, memory: true} =
@@ -88,6 +99,102 @@ defmodule MishkaAutomation.StepTypes.KnowledgeStepsTest do
     assert {:error, _sentence} = KnowledgeSave.check_settings(empty)
     assert {:error, _} = KnowledgeSave.Settings.builder(%{"title" => "x", "scope" => "everyone"})
     assert {:error, _} = KnowledgeSave.Settings.builder(%{"title" => "x", "link" => "not a link"})
+  end
+
+  test "a link and a tag are typed, or are a value of the run" do
+    build = &KnowledgeSave.Settings.builder(Map.merge(%{"title" => "x", "text" => "y"}, &1))
+
+    assert {:ok, %{link: "{{input.url}}", tags: ["{{steps.facts.output.tags}}"]}} =
+             build.(%{"link" => "{{input.url}}", "tags" => ["{{steps.facts.output.tags}}"]})
+
+    assert {:error, _} = build.(%{"link" => "javascript:alert(1)"})
+    assert {:error, _} = build.(%{"tags" => [String.duplicate("a", 41)]})
+  end
+
+  test "a note's tags, summary and link come from the run, cut to what a note takes", ctx do
+    {:ok, settings} =
+      KnowledgeSave.Settings.builder(%{
+        "title" => "{{steps.facts.output.title}}",
+        "text" => "{{steps.facts.output.text}}",
+        "summary" => "{{steps.facts.output.summary}}",
+        "link" => "{{input.url}}",
+        "tags" => ["{{steps.facts.output.tags}}", "Kept"]
+      })
+
+    facts = %{
+      "title" => String.duplicate("t", 250),
+      "text" => "All of it.",
+      "summary" => " In short. ",
+      "tags" => ["Prices", "prices", 7, " ", String.duplicate("a", 41), "Kept"]
+    }
+
+    run = fn facts, url ->
+      input = %{
+        "input" => %{"url" => url},
+        "steps" => %{"facts" => %{"output" => facts}}
+      }
+
+      KnowledgeSave.run(%{settings: settings, input: input}, of_a_run(ctx, "keep"))
+    end
+
+    assert {:ok, %{effects: [%{payload: %{"note" => note}}]}} =
+             run.(facts, "https://example.com/a")
+
+    assert note["title"] == String.duplicate("t", 200)
+    assert {note["summary"], note["tags"]} == {"In short.", ["prices", "kept"]}
+    assert note["source"] == "https://example.com/a"
+
+    assert {:ok, %{effects: [%{payload: %{"note" => bare}}]}} =
+             run.(Map.delete(facts, "summary"), nil)
+
+    assert {bare["summary"], bare["source"]} == {nil, nil}
+
+    for gone <- ["title", "text"] do
+      assert {:error, %{message: said}} = run.(Map.delete(facts, gone), nil)
+      assert said =~ "The note has no #{gone}"
+    end
+  end
+
+  test "a file is read as the run's person: its words, or why it was not", ctx do
+    person =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:*", "admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    file = media_file!(ctx.site, "planning.txt", "We ship on Friday.")
+    {:ok, settings} = KnowledgeReadFile.Settings.builder(%{"file" => "{{input.file}}"})
+
+    read = fn id ->
+      KnowledgeReadFile.run(
+        %{settings: settings, input: %{"input" => %{"file" => id}}},
+        of_a_run(%{ctx | admin: person}, "read")
+      )
+    end
+
+    assert {:ok, %{outcome: "read", output: output}} = read.(file.id)
+    assert %{"text" => "We ship on Friday.", "seconds" => nil} = output
+
+    other = create_site!()
+    theirs = media_file!(other, "planning.txt", "We ship on Friday.")
+
+    assert {:error, %{message: said, retryable: false}} = read.(theirs.id)
+    assert said =~ "not in the media library of this site"
+
+    assert {:error, %{message: "Choose a file first."}} = read.(nil)
+  end
+
+  # The context of the step `id` of a run of the context's project, as its admin.
+  defp of_a_run(ctx, id) do
+    workflow =
+      create_workflow!(%{project_id: ctx.project.id}, actor: ctx.admin, tenant: ctx.site.id)
+
+    StepTypeCase.context(site_id: ctx.site.id, actor: ctx.admin, step_id: id)
+    |> Map.merge(%{
+      memory: true,
+      origin: %{workflow_id: workflow.id, run_id: "run-key", depth: 0},
+      knowledge: %{"reads" => []}
+    })
   end
 
   test "a search runs in a memory run, as the run's person, with no run to keep reads in", ctx do

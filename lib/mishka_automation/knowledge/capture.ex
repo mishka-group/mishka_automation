@@ -240,8 +240,9 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   A recording is written out only for a caller that says so with `context.write_out`, who it is
   for (`t:MishkaAutomation.AI.OnProvider.who/0`), since it is a paid call that takes a while: a
-  capture a person starts does, "Add a note" and a source's own round do not. `seconds` is its
-  length, nil for anything else.
+  capture a person starts does, "Add a note" and a source's own round do not. `:sample`, for a run
+  in the sandbox, asks no model: a sentence stands in for its words. `seconds` is its length, nil for
+  anything else.
 
       Capture.read("file", %{media_id: id}, %{actor: actor, site_id: site_id, write_out: %{actor_id: actor.id}})
   """
@@ -292,6 +293,10 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
       {_parser, nil} ->
         {:error, gettext("Keep a recording with Capture, where it is written out.")}
+
+      {_parser, :sample} ->
+        said = gettext("The words said in the recording stand here in a real run.")
+        {:ok, %{title: nil, language: nil, blocks: nil, text: said}}
 
       {parser, who} ->
         Parser.parse(parser, bytes, %{

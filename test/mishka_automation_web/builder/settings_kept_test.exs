@@ -168,6 +168,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "scope" => "site",
       "memory_id" => "0199b1f0-0000-7000-8000-000000000001"
     },
+    "knowledge.read_file" => %{"file" => "{{input.file}}"},
     "knowledge.search" => %{
       "query" => "{{input.text}}",
       "widest" => "project",
@@ -240,6 +241,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "delay" => {"settings", {"seconds", "45"}},
     "http" => {"settings", {"timeout_ms", "4000"}},
     "health_check" => {"settings", {"timeout_ms", "4000"}},
+    "knowledge.read_file" => {"settings", {"file", "{{input.other}}"}},
     "knowledge.save" => {"settings", {"title", "Another title"}},
     "knowledge.search" => {"settings", {"limit", "5"}},
     "flow.log" => {"settings", {"message", "Another text"}},
@@ -262,6 +264,9 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "welcome_email" => %{},
     "daily_digest" => %{},
     "nightly_cve_check" => %{},
+    "save_article" => %{"reach" => "site"},
+    "meeting_notes" => %{"reach" => "workflow"},
+    "ask_notes" => %{},
     "share_post" => %{"channel" => "gone-channel"},
     "url_to_draft" => %{"voice" => "Warm and plain."},
     "moderate_comments" => %{"voice" => "We sell mugs."},

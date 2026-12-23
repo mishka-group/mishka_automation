@@ -8,14 +8,17 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   on as `saved`, so a later run (or a later step of this one) finds it.
 
   The note goes to the step's memory, else the one the workflow writes
-  (`MishkaAutomation.Workflow.Definition.Knowledge`), else its project's memory
-  (`MishkaAutomation.Knowledge.StepMemories`), with the scope the step sets (`workflow` unless
+  (`MishkaAutomation.Workflow.Definition.Knowledge`), else its project's memory, or the site's for
+  a note of the whole site (`MishkaAutomation.Knowledge.StepMemories`), with the scope the step sets (`workflow` unless
   set: `site`, `project`, `workflow`, `run` or `step`), the run's ids filling what the scope
   names. A note a run keeps is an agent's (the run's origin, `MishkaAutomation.Engine.Origin`): it
   waits for a person while the memory says so (`bot_notes_wait`), and it never starts its own
   workflow again through a CMS event. A note of the `run` or `step` scope is read by that run
-  alone. Its `title` and `text` may hold `{{path}}` placeholders, filled from the run; a `link`
-  is kept as its source, and a link with no text is kept as a web page whose text is the link.
+  alone. Its `title`, `text`, `summary` and `link` may hold `{{path}}` placeholders, filled from the
+  run; so may a tag, and a tag that is one placeholder of a list gives each of its texts, so an AI
+  step before it writes the summary and the tags. The `link` is kept as its source, a web address
+  or, from the run, any line that says where it came from; a link with no text is kept as a web
+  page whose text is the link.
 
   The step keeps nothing itself (`repeat: :ours`): it answers one effect
   (`MishkaAutomation.Effect`), which the engine writes once by the step's key (the run, the step
@@ -54,14 +57,22 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   alias MishkaCmsCore.Accounts.AdminSite
 
   @saved [:mishka_cms, :automation_knowledge, :step, :saved]
+  @most_tags 20
+  @most_letters 40
 
   defmodule Settings do
     @moduledoc """
     The note a Keep a note step keeps: its `title`, its `text` or a `link` (one of them), its
-    `tags`, its `scope` (`workflow` unless set) and the memory it goes to (none: the workflow's,
-    else its project's). `{{path}}` in the title and text takes a value of the run.
+    `summary` (none: the first lines of its text), its `tags`, its `scope` (`workflow` unless set)
+    and the memory it goes to (none: the workflow's, else its project's or, for the whole site,
+    the site's). `{{path}}` in all but the last two takes a value of the run.
     """
     use GuardedStruct
+    use Gettext, backend: MishkaCmsCore.Gettext
+
+    alias MishkaAutomation.StepType.Helpers
+
+    @most_letters 40
 
     guardedstruct authorized_fields: true do
       field :title, String.t(),
@@ -72,12 +83,17 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
         derives: "sanitize(trim) validate(optional=[string, max_len=200000])"
 
       field :link, String.t(),
-        derives: "sanitize(trim) validate(optional=[string, url, max_len=300])"
+        derives: "sanitize(trim) validate(optional=[string, max_len=300])",
+        validator: {__MODULE__, :link}
+
+      field :summary, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=1000])"
 
       field :tags, list(String.t()),
         default: [],
         derives:
-          "sanitize(each=[trim, downcase], reject_empty, uniq) validate(list, max_len=20, each=[string, max_len=40])"
+          "sanitize(each=[trim], reject_empty, uniq) validate(list, max_len=20, each=[string, max_len=200])",
+        validator: {__MODULE__, :tags}
 
       field :scope, String.t(),
         default: "workflow",
@@ -86,6 +102,46 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
 
       field :memory_id, String.t(), derives: "validate(optional=[uuid])"
     end
+
+    @doc false
+    def link(name, value) when value in [nil, ""], do: {:ok, name, value}
+
+    def link(name, value) do
+      case Helpers.placeholders(value) != [] or web?(URI.new(value)) do
+        true -> {:ok, name, value}
+        false -> {:error, name, gettext("Enter a web address, or a value of the run.")}
+      end
+    end
+
+    defp web?({:ok, %URI{scheme: scheme, host: host}}) when scheme in ["http", "https"],
+      do: host not in [nil, ""]
+
+    defp web?(_none), do: false
+
+    # A tag typed by hand is one word or two, in small letters; the path of a value of the run may
+    # be longer and is kept as it is.
+    @doc false
+    def tags(name, tags) when is_list(tags) do
+      case Enum.all?(tags, &tag?/1) do
+        true ->
+          {:ok, name, tags |> Enum.map(&small/1) |> Enum.uniq()}
+
+        false ->
+          {:error, name, gettext("A tag has at most {$n} letters.", n: @most_letters)}
+      end
+    end
+
+    def tags(name, tags), do: {:ok, name, tags}
+
+    defp tag?(tag) when is_binary(tag),
+      do: String.length(tag) <= @most_letters or Helpers.placeholders(tag) != []
+
+    defp tag?(_tag), do: true
+
+    defp small(tag) when is_binary(tag),
+      do: if(Helpers.placeholders(tag) == [], do: String.downcase(tag), else: tag)
+
+    defp small(tag), do: tag
   end
 
   defmodule Output do
@@ -169,6 +225,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
       title: gettext("Title"),
       text: gettext("Text"),
       link: gettext("Link"),
+      summary: gettext("Summary"),
       tags: gettext("Tags"),
       scope: gettext("Who it is for"),
       memory_id: gettext("Keep it in")
@@ -182,7 +239,10 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   @doc "What a sandbox run writes down: the note it would keep, its text filled."
   @spec preview(struct(), map()) :: map()
   def preview(settings, context),
-    do: settings |> filled(context[:data] || %{}) |> Map.take(~w(title text source tags scope))
+    do:
+      settings
+      |> filled(context[:data] || %{})
+      |> Map.take(~w(title text summary source tags scope))
 
   @impl MishkaAutomation.StepType
   @doc "An output like a real one, so the steps after it read its fields in the sandbox."
@@ -202,8 +262,8 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   def run(%{settings: settings, input: data}, %{site_id: site_id, run_id: run_id} = context)
       when is_binary(site_id) and is_binary(run_id) do
     with {:ok, made} <- RunReaders.for_step(context),
-         {:ok, note, effect} <-
-           settings |> filled(data) |> asked(settings.memory_id, made, context) do
+         {:ok, note} <- settings |> filled(data) |> written(),
+         {:ok, note, effect} <- asked(note, settings.memory_id, made, context) do
       {:ok,
        %{
          outcome: "saved",
@@ -228,7 +288,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   @spec asked(map(), String.t() | nil, RunReaders.made(), map()) ::
           {:ok, map(), map()} | {:error, String.t()}
   def asked(note, memory_id, made, context) do
-    with {:ok, memory_id} <- memory(memory_id, made) do
+    with {:ok, memory_id} <- memory(memory_id, note["scope"], made) do
       note =
         Map.merge(note, %{
           "memory_id" => memory_id,
@@ -245,24 +305,56 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
 
   defp filled(settings, data) do
     text = Helpers.written(settings.text, data)
-    link = settings.link
+    link = line(settings.link, data, 300)
 
     %{
-      "title" => Helpers.written(settings.title, data),
+      "title" => line(settings.title, data, 200) || "",
       "text" => if(text == "", do: link, else: text),
       "source" => link,
+      "summary" => line(settings.summary, data, 1000),
       "kind" => if(text == "" and is_binary(link), do: "web_page", else: "article"),
-      "tags" => settings.tags,
+      "tags" => tags(settings.tags, data),
       "scope" => settings.scope
     }
   end
 
-  # The memory it keeps in (the step's, the workflow's, or the project's own) must be one the run
+  # What the run filled in may be empty: such a note could not be kept once the run is done.
+  defp written(%{"title" => ""}),
+    do: {:error, gettext("The note has no title: the value of the run it takes is empty.")}
+
+  defp written(%{"text" => nil}),
+    do: {:error, gettext("The note has no text: the value of the run it takes is empty.")}
+
+  defp written(note), do: {:ok, note}
+
+  # A value of the run may be longer than the note takes.
+  defp line(setting, data, most) do
+    case setting |> Helpers.written(data) |> String.slice(0, most) |> String.trim() do
+      "" -> nil
+      text -> text
+    end
+  end
+
+  # A tag that is one placeholder takes its value as it is, so a list of the run gives each of its
+  # texts; what is no text, or too long for a tag, is left out.
+  defp tags(tags, data) do
+    %{"tags" => tags}
+    |> Helpers.filled(data)
+    |> Map.fetch!("tags")
+    |> List.flatten()
+    |> Enum.filter(&is_binary/1)
+    |> Enum.map(&(&1 |> String.trim() |> String.downcase()))
+    |> Enum.reject(&(&1 == "" or String.length(&1) > @most_letters))
+    |> Enum.uniq()
+    |> Enum.take(@most_tags)
+  end
+
+  # The memory it keeps in (the step's, the workflow's, or the project's or the site's own) must be one the run
   # reads and its person may keep notes in, and not a linked system's, which keeps no notes: the
   # step fails here with the reason, before an effect that could only fail after the run is done.
   # One read.
-  defp memory(memory_id, %{reader: reader, knowledge: knowledge}) do
-    case StepMemories.writes(memory_id, knowledge.writes) || project_memory(reader) do
+  defp memory(memory_id, scope, %{reader: reader, knowledge: knowledge}) do
+    case StepMemories.writes(memory_id, knowledge.writes) || own_memory(scope, reader) do
       id when is_binary(id) ->
         case id in reader.memory_ids do
           true -> writable(id, reader)
@@ -301,9 +393,22 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
     end
   end
 
-  defp project_memory(%{project_id: project_id, site_id: site_id}) when is_binary(project_id) do
+  # With no memory named, a note of the whole site goes to the Site memory, which everyone of the
+  # site reads, and any other one to its project's.
+  defp own_memory("site", %{site_id: site_id}),
+    do: KnowledgeMemory |> Ash.Query.filter(origin == :site) |> memory_of(site_id)
+
+  defp own_memory(_scope, %{project_id: project_id, site_id: site_id})
+       when is_binary(project_id) do
     KnowledgeMemory
     |> Ash.Query.filter(origin == :project and project_id == ^project_id)
+    |> memory_of(site_id)
+  end
+
+  defp own_memory(_scope, _reader), do: nil
+
+  defp memory_of(query, site_id) do
+    query
     |> Ash.Query.select([:id])
     |> Ash.read_one(tenant: site_id, authorize?: false)
     |> case do
@@ -311,8 +416,6 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
       _none -> nil
     end
   end
-
-  defp project_memory(_reader), do: nil
 
   @impl MishkaAutomation.StepType
   @doc """
