@@ -106,6 +106,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **No task can be made:** the floor, the MCP command with its tools and "Working now" are pale, "New task" is disabled, and One task says that nothing is there. Issues: [#40](https://github.com/mishka-group/mishka_automation/issues/40), [#70](https://github.com/mishka-group/mishka_automation/issues/70). `live/admin/dashboard/agents/`
 - [ ] **The workspace rules** are pale until the server runs the checks. The three settings of the plugin are kept and nothing reads them yet. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding.ex`
 - [ ] **A runner starts Claude Code alone:** Codex and OpenCode say that a person starts them. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/agent/`
+- [ ] **The runner refuses every task until it has a box,** and the allowed hosts of the work are read and not used yet. The container comes with the check place. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/box.ex`
 
 ## Library
 

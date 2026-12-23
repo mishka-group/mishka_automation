@@ -1,0 +1,393 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaRunner.LoopTest do
+  use ExUnit.Case
+
+  import ExUnit.CaptureLog
+
+  alias MishkaRunner.{Envelope, Loop, Pairing, Session, Try}
+  alias MishkaRunner.Test.StandInSite
+
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: tmp_dir} do
+    repository = Path.join(tmp_dir, "shop")
+    base = repository(repository)
+    settings = Path.join(tmp_dir, "gitconfig")
+
+    # The address the site gives stands for a folder here, so git asks no other machine.
+    File.write!(
+      settings,
+      ~s([url "file://#{repository}"]\n\tinsteadOf = https://code.test/shop\n)
+    )
+
+    env = %{"GIT_CONFIG_GLOBAL" => settings, "ANTHROPIC_API_KEY" => "key-of-the-model"}
+    before = Map.new(env, fn {name, _value} -> {name, System.get_env(name)} end)
+    System.put_env(env)
+    on_exit(fn -> System.put_env(before) end)
+
+    site = StandInSite.new()
+    home = Path.join(tmp_dir, "home")
+    Pairing.keep(site.pairing, home)
+    %{site: site, home: home, base: base}
+  end
+
+  defp repository(folder) do
+    File.mkdir_p!(folder)
+
+    git = fn args ->
+      {said, 0} =
+        System.cmd("git", ["-C", folder, "-c", "user.name=a", "-c", "user.email=a@b.test" | args])
+
+      String.trim(said)
+    end
+
+    git.(["init", "--quiet", "--initial-branch", "main"])
+    git.(["commit", "--quiet", "--allow-empty", "-m", "first"])
+    git.(["rev-parse", "HEAD"])
+  end
+
+  defp start(%{site: site, home: home}, opts \\ []) do
+    [home: home, pairing: site.pairing, http: StandInSite.http(site), report_ms: 0, retry_ms: 1]
+    |> Keyword.merge(opts)
+    |> then(&start_supervised!(%{id: :runner, start: {Loop, :start, [&1]}, type: :supervisor}))
+
+    assert_receive {"poll", _first, _conn}
+  end
+
+  defp work(%{site: site, base: base}, changes),
+    do: StandInSite.work(site, [base: base] ++ changes)
+
+  # Everything the site was told of `task`, up to its end.
+  defp told(task, before \\ []) do
+    receive do
+      {"report", %{"task" => ^task} = report, _conn} ->
+        if report["ended"],
+          do: Enum.reverse([report | before]),
+          else: told(task, [report | before])
+    after
+      15_000 -> flunk("The end of the try was not told, only: #{inspect(before)}")
+    end
+  end
+
+  defp texts(reports), do: for(report <- reports, line <- report["lines"], do: line["text"])
+  defp seen(home, task), do: home |> Session.folder(task) |> Path.join("seen") |> File.read!()
+
+  defp until_it_says(task, text) do
+    receive do
+      {"report", %{"task" => ^task, "lines" => lines} = report, _conn} ->
+        if Enum.any?(lines, &(&1["text"] == text)), do: report, else: until_it_says(task, text)
+    after
+      15_000 -> flunk("It never said #{text}")
+    end
+  end
+
+  test "a task runs from its start to its end", context do
+    %{site: site, home: home} = context
+    start(context)
+    work = work(context, [])
+    task = StandInSite.task(work)
+    StandInSite.hand(site, [work])
+
+    reports = told(task)
+    last = List.last(reports)
+    assert {last["ended"], last["turn"], last["cost"], last["why"]} == {"done", 2, 0.25, nil}
+
+    assert texts(reports) == [
+             "I read the search.",
+             "All done.",
+             "1 commit on agent/12-fix-the-search"
+           ]
+
+    lines = Enum.flat_map(reports, & &1["lines"])
+    assert Enum.map(lines, & &1["number"]) == [1, 2, 3]
+    assert Enum.map(lines, & &1["turn"]) == [1, 2, 2]
+    assert Enum.map(lines, & &1["tag"]) == ["turn", "turn", "git"]
+
+    assert [started] = home |> seen(task) |> String.split("\n", trim: true)
+    assert started =~ "--session-id #{last["session"]}"
+    assert started =~ "--max-budget-usd 2.5000"
+    assert started =~ "| work on it"
+  end
+
+  test "the agent gets nothing of this program's secrets, and says none it has", context do
+    %{site: site, home: home} = context
+    System.put_env("SOME_OTHER_SECRET", "of-this-machine")
+    on_exit(fn -> System.delete_env("SOME_OTHER_SECRET") end)
+
+    start(context)
+    work = work(context, prompt: "leak")
+    task = StandInSite.task(work)
+    StandInSite.hand(site, [work])
+    assert ["[hidden] [hidden]", "All done."] = task |> told() |> texts()
+
+    env = File.read!(Path.join(Session.folder(home, task), "seen.env"))
+    assert env =~ "ANTHROPIC_API_KEY=key-of-the-model"
+    refute env =~ "SOME_OTHER_SECRET"
+    refute env =~ site.pairing.key
+    refute env =~ "token-of-one-task"
+
+    # The token is gone from the disk once the try is over.
+    stop_supervised!(:runner)
+    {found, 1} = System.cmd("grep", ["-r", "token-of-one-task", home])
+    assert found == ""
+  end
+
+  test "a stop of the site ends the agent and all it started", context do
+    %{site: site, home: home} = context
+    start(context)
+    work = work(context, prompt: "wait")
+    task = StandInSite.task(work)
+    StandInSite.hand(site, [work])
+    until_it_says(task, "I wait.")
+
+    order = %{order: "stop", task: task, attempt: 1, why: "Mona stopped it."}
+    StandInSite.hand(site, [], [%{order | attempt: 7}, order])
+
+    assert %{"ended" => "stopped", "why" => "Mona stopped it."} = task |> told() |> List.last()
+    assert seen(home, task) =~ "ended"
+  end
+
+  test "an agent that does not listen is ended all the same", context do
+    start(context, grace: 1)
+    work = work(context, prompt: "stubborn")
+    task = StandInSite.task(work)
+    StandInSite.hand(context.site, [work])
+    until_it_says(task, "I do not listen.")
+
+    # An order also comes back with a report.
+    StandInSite.hand(context.site, [], [%{order: "stop", task: task, attempt: 1}])
+    assert %{"ended" => "stopped"} = task |> told() |> List.last()
+  end
+
+  test "an agent that falls over goes on with the same conversation", context do
+    %{site: site, home: home} = context
+    start(context)
+    work = work(context, prompt: "crash")
+    task = StandInSite.task(work)
+    StandInSite.hand(site, [work])
+
+    reports = told(task)
+    last = List.last(reports)
+    assert {last["ended"], last["turn"], last["cost"]} == {"done", 2, 0.5}
+    assert texts(reports) == ["I fall over.", "All done."]
+
+    assert [first, second] = home |> seen(task) |> String.split("\n", trim: true)
+    assert first =~ "--session-id #{last["session"]}"
+    assert second =~ "--resume #{last["session"]}"
+    assert second =~ "| You were interrupted."
+  end
+
+  test "an agent that never begins is given up, with what it said last", context do
+    start(context)
+    work = work(context, prompt: "broken")
+    StandInSite.hand(context.site, [work])
+
+    assert %{"ended" => "failed", "why" => why} =
+             work |> StandInSite.task() |> told() |> List.last()
+
+    assert why == "The agent stopped 4 times. It said last: no key was given"
+  end
+
+  test "a restart ends the program and goes on", context do
+    start(context)
+    work = work(context, prompt: "wait")
+    task = StandInSite.task(work)
+    StandInSite.hand(context.site, [work])
+    until_it_says(task, "I wait.")
+    StandInSite.hand(context.site, [], [%{order: "restart", task: task, attempt: 1}])
+
+    assert %{"ended" => "done"} = task |> told() |> List.last()
+
+    assert [_first, "ended", second] =
+             context.home |> seen(task) |> String.split("\n", trim: true)
+
+    assert second =~ "--resume"
+  end
+
+  test "a runner that starts again goes on with what was open, and takes no number twice",
+       context do
+    %{site: site, home: home} = context
+    start(context)
+    work = work(context, prompt: "wait")
+    task = StandInSite.task(work)
+    StandInSite.hand(site, [work])
+    until_it_says(task, "I wait.")
+    stop_supervised!(:runner)
+
+    start(context)
+    reports = told(task)
+    assert %{"ended" => "done", "turn" => 2} = List.last(reports)
+    assert [_first, "ended", second] = home |> seen(task) |> String.split("\n", trim: true)
+    assert second =~ "--resume"
+
+    log = capture_log(fn -> StandInSite.handed(site, [work]) end)
+    assert log =~ "Work was refused: used."
+  end
+
+  test "two tasks run at once and a third is told there is no place", context do
+    start(context)
+    [one, two, three] = for _task <- 1..3, do: work(context, prompt: "wait")
+    StandInSite.hand(context.site, [one, two, three])
+
+    for work <- [one, two], do: work |> StandInSite.task() |> until_it_says("I wait.")
+
+    assert %{"ended" => "failed", "why" => "This machine does as many" <> _rest} =
+             three |> StandInSite.task() |> told() |> List.last()
+
+    orders =
+      for work <- [one, two], do: %{order: "stop", task: StandInSite.task(work), attempt: 1}
+
+    StandInSite.hand(context.site, [], orders)
+
+    for work <- [one, two],
+        do: assert(%{"ended" => "stopped"} = work |> StandInSite.task() |> told() |> List.last())
+  end
+
+  test "a report the site did not take is sent again", context do
+    start(context)
+    for _time <- 1..2, do: StandInSite.answers(context.site, "report", 503, %{})
+    work = work(context, [])
+
+    log =
+      capture_log(fn ->
+        StandInSite.hand(context.site, [work])
+        reports = work |> StandInSite.task() |> told()
+        assert %{"ended" => "done"} = List.last(reports)
+
+        assert reports |> Enum.flat_map(& &1["lines"]) |> Enum.map(& &1["number"]) |> Enum.uniq() ==
+                 [1, 2, 3]
+      end)
+
+    assert log =~ "The site answered 503."
+  end
+
+  test "the dollars and the minutes are a limit", context do
+    %{site: site, home: home} = context
+    dear = work(context, prompt: "dear")
+    late = work(context, prompt: "wait")
+    {:ok, envelope} = Envelope.read(late.body)
+    Try.keep(Try.new(late.body, envelope, 0), Session.folder(home, envelope.task))
+
+    start(context)
+    assert %{"ended" => "limit", "why" => why} = envelope.task |> told() |> List.last()
+    assert why == "Its minutes were used up."
+
+    spent = work(context, dollars: 0.001)
+    StandInSite.hand(site, [dear, spent])
+
+    assert %{"ended" => "limit", "turn" => 0} =
+             spent |> StandInSite.task() |> told() |> List.last()
+
+    assert %{"ended" => "limit", "cost" => 2.5} =
+             dear |> StandInSite.task() |> told() |> List.last()
+  end
+
+  test "a later try of a task goes on with its conversation in the same copy", context do
+    %{site: site, home: home} = context
+    start(context)
+    first = work(context, [])
+    task = StandInSite.task(first)
+    StandInSite.hand(site, [first])
+    session = task |> told() |> List.last() |> Map.fetch!("session")
+
+    # The first try has left when its machine asks without it.
+    for {pid, _value} <- Registry.lookup(MishkaRunner.Sessions, task), do: assert_down(pid)
+
+    again =
+      work(context,
+        task: task,
+        attempt: 2,
+        kind: "resume",
+        session: session,
+        prompt: "more tests"
+      )
+
+    StandInSite.hand(site, [again])
+
+    assert %{"ended" => "done", "attempt" => 2, "session" => ^session} =
+             task |> told() |> List.last()
+
+    assert [_first, second] = home |> seen(task) |> String.split("\n", trim: true)
+    assert second =~ "--resume #{session}"
+    assert second =~ "| more tests"
+  end
+
+  defp assert_down(pid) do
+    ref = Process.monitor(pid)
+    assert_receive {:DOWN, ^ref, :process, _pid, _reason}
+  end
+
+  test "work for an agent or a box that is not here ends with the reason", context do
+    start(context)
+    agent = work(context, agent: "another")
+    box = work(context, box: "gvisor")
+    lost = work(context, repository: "https://code.test/shop/gone")
+    StandInSite.hand(context.site, [agent, box])
+
+    for {work, word} <- [{agent, "agent"}, {box, "box"}] do
+      assert %{"ended" => "failed", "why" => why} =
+               work |> StandInSite.task() |> told() |> List.last()
+
+      assert why == "This machine does not have the #{word} the task asks for."
+    end
+
+    StandInSite.hand(context.site, [lost])
+
+    assert %{"ended" => "failed", "why" => "Git could not copy the repository" <> _rest} =
+             lost |> StandInSite.task() |> told() |> List.last()
+  end
+
+  test "work nobody signed for this machine is dropped and the site hears nothing", context do
+    start(context)
+    work = %{work(context, []) | signature: Base.encode64(:binary.copy(<<0>>, 64))}
+
+    log =
+      capture_log(fn ->
+        assert {%{"sessions" => []}, _conn} = StandInSite.handed(context.site, [work])
+      end)
+
+    assert log =~ "Work was refused: unsigned."
+    assert Path.wildcard(Session.folder(context.home, "*")) == []
+  end
+
+  test "a heartbeat says what the machine has and does", context do
+    start(context)
+    work = work(context, prompt: "wait")
+    task = StandInSite.task(work)
+    {asks, conn} = StandInSite.handed(context.site, [work])
+
+    assert asks == %{
+             "version" => MishkaRunner.version(),
+             "agents" => ["claude_code"],
+             "boxes" => ["container"],
+             "sessions" => [%{"task" => task, "attempt" => 1}]
+           }
+
+    assert Plug.Conn.get_req_header(conn, "authorization") == [
+             "Bearer " <> context.site.pairing.key
+           ]
+  end
+
+  test "a key that works no more ends everything and is forgotten", context do
+    start(context)
+    work = work(context, prompt: "wait")
+    task = StandInSite.task(work)
+    StandInSite.hand(context.site, [work])
+    until_it_says(task, "I wait.")
+    [{session, _value}] = Registry.lookup(MishkaRunner.Sessions, task)
+    ref = Process.monitor(session)
+
+    log =
+      capture_log(fn ->
+        StandInSite.answers(context.site, "poll", 401, %{error: "not_valid"})
+        Loop.ask()
+        assert_receive {:DOWN, ^ref, :process, _pid, _reason}
+      end)
+
+    assert log =~ "does not know this machine any more"
+    assert Pairing.read(context.home) == :none
+  end
+end

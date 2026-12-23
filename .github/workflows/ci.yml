@@ -34,3 +34,5 @@ jobs:
       pre-test: mix ash.codegen ci
       # Four machines, each with its own Postgres, share the test files.
       partitions: 4
+      # The runner of the coding agents is a program of its own, with none of the CMS.
+      subprojects: '["runner"]'

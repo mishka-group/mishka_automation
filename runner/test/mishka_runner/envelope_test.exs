@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaRunner.EnvelopeTest do
+  use ExUnit.Case, async: true
+
+  alias MishkaRunner.{Envelope, Pairing}
+  alias MishkaRunner.Test.StandInSite
+
+  @fixture Path.expand("../../../test/fixtures/coding/envelope.json", __DIR__)
+
+  setup do
+    site = StandInSite.new()
+    %{site: site, now: System.os_time(:second)}
+  end
+
+  defp open(site, work, now, used \\ []),
+    do: work |> strings() |> Envelope.open(site.pairing, now, &(&1 in used))
+
+  defp strings(work), do: Map.new(work, fn {key, value} -> {to_string(key), value} end)
+
+  test "the envelope both sides are tested against opens" do
+    fixture = @fixture |> File.read!() |> JSON.decode!()
+    sent = JSON.decode!(fixture["body"])
+
+    pairing = %Pairing{
+      site: "https://site.test",
+      machine: sent["machine"],
+      name: "desk",
+      key: "key",
+      public_key: Base.decode64!(fixture["public_key"])
+    }
+
+    assert {:ok, envelope} =
+             Envelope.open(fixture, pairing, sent["ends"], fn _number -> false end)
+
+    for {name, value} <- sent,
+        do: assert(Map.fetch!(envelope, String.to_existing_atom(name)) == value)
+  end
+
+  test "work for this machine opens", %{site: site, now: now} do
+    assert {:ok, %Envelope{prompt: "work on it", session: nil}} =
+             open(site, StandInSite.work(site), now)
+  end
+
+  test "a changed body, another key's signature and none at all are not signed", context do
+    %{site: site, now: now} = context
+    work = StandInSite.work(site)
+    other = StandInSite.new()
+
+    for wrong <- [
+          %{work | body: String.replace(work.body, "work on it", "work on me")},
+          %{work | body: work.body <> " "},
+          %{work | signature: StandInSite.sign(work.body, other.private_key)},
+          %{work | signature: Base.encode64("short")},
+          %{work | signature: "not base64"},
+          Map.delete(work, :signature),
+          %{}
+        ],
+        do: assert(open(site, wrong, now) == {:error, :unsigned})
+  end
+
+  test "another machine's work, late work and a used number are refused", context do
+    %{site: site, now: now} = context
+
+    assert open(site, StandInSite.work(site, machine: StandInSite.id()), now) ==
+             {:error, :other_machine}
+
+    assert {:ok, _envelope} = open(site, StandInSite.work(site, ends: now), now)
+    assert open(site, StandInSite.work(site, ends: now - 1), now) == {:error, :late}
+
+    number = StandInSite.id()
+    assert open(site, StandInSite.work(site, number: number), now, [number]) == {:error, :used}
+  end
+
+  test "signed work with a field that is not what it should be is refused", context do
+    %{site: site, now: now} = context
+
+    for wrong <- [
+          [task: "../../home"],
+          [attempt: 0],
+          [kind: "delete"],
+          [session: "--dangerously-skip-permissions"],
+          [repository: "http://code.test/shop"],
+          [repository: "ext::sh -c id"],
+          [repository: "https://me:secret@code.test/shop"],
+          [base: "--upload-pack=id"],
+          [branch: "-f"],
+          [branch: "a..b"],
+          [prompt: "  "],
+          [minutes: 1.5],
+          [dollars: -1],
+          [hosts: "all"],
+          [hub: "file:///etc/passwd"],
+          [ends: "soon"]
+        ] do
+      assert {wrong, open(site, StandInSite.work(site, wrong), now)} ==
+               {wrong, {:error, :unreadable}}
+    end
+  end
+end
