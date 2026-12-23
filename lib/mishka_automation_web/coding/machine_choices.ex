@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Coding.MachineChoices do
+  @moduledoc """
+  What the forms of a machine offer and when a field of them is drawn
+  (`MishkaAutomation.Coding.Machines.PairForm`, `MishkaAutomation.Coding.Machines.EditForm`): the
+  words of its kinds, agents, hours and what a step does after the wait. Nothing here reads a row.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Coding.Machines.Fits
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.FormState
+
+  @doc "How work reaches a machine, as the cards of the form."
+  @spec kinds() :: [keyword()]
+  def kinds,
+    do: [
+      [
+        value: "mcp",
+        label: gettext("Its agent pulls the work"),
+        description:
+          gettext(
+            "MCP mode. A person starts the agent with their own login, and the agent claims a task."
+          )
+      ],
+      [
+        value: "runner",
+        label: gettext("A runner takes signed tasks"),
+        description:
+          gettext(
+            "Nobody has to be there. The runner calls out, takes a signed task and starts the agent with a key on that machine."
+          )
+      ]
+    ]
+
+  @doc "The agents the picked kind can be paired with: a runner only those it can start."
+  @spec agents(map()) :: [{String.t(), String.t()}]
+  def agents(state) do
+    for module <- Plugins.all(:coding_agents),
+        info = module.info(),
+        pulls?(state) or :push in info.ways,
+        do: {info.label, info.key}
+  end
+
+  @doc "When a machine may work."
+  @spec hours() :: [{String.t(), String.t()}]
+  def hours, do: Enum.map([:any, :day, :night], &{hours_text(&1), Atom.to_string(&1)})
+
+  @doc "One choice of `hours/0` in words."
+  @spec hours_text(atom()) :: String.t()
+  def hours_text(:any), do: gettext("Any time")
+  def hours_text(:day), do: gettext("Working hours, 08:00 to 18:00")
+  def hours_text(:night), do: gettext("Nights only, 20:00 to 06:00")
+
+  @doc "What a step does after the wait."
+  @spec after_wait() :: [{String.t(), String.t()}]
+  def after_wait,
+    do: [
+      {gettext("Use the API model"), "api"},
+      {gettext("Stop the step and tell its owner"), "stop"}
+    ]
+
+  @doc "Whether the picked kind is an agent a person starts."
+  @spec pulls?(map()) :: boolean()
+  def pulls?(state), do: kind(state) == "mcp"
+
+  @doc "Whether the picked kind is a runner."
+  @spec runs?(map()) :: boolean()
+  def runs?(state), do: not pulls?(state)
+
+  @doc "Whether the pair form asks how work reaches the machine: not for the server runner."
+  @spec kind_asked?(map()) :: boolean()
+  def kind_asked?(state), do: kind(state) != "server"
+
+  @doc "Whether the edit form draws the name."
+  @spec named?(map()) :: boolean()
+  def named?(state), do: part(state) in ["name", "all"]
+
+  @doc "Whether the edit form draws the limits."
+  @spec limited?(map()) :: boolean()
+  def limited?(state), do: part(state) in ["limits", "all"]
+
+  @doc "Whether the edit form draws every field."
+  @spec whole?(map()) :: boolean()
+  def whole?(state), do: part(state) == "all"
+
+  @doc "The line under Tasks at once: the most this machine takes."
+  @spec most_text(map()) :: String.t()
+  def most_text(state), do: gettext("Between 1 and {$most}.", most: value(state, :most, "8"))
+
+  @doc "The most tasks `machine` takes at once, as the form keeps it."
+  @spec most(map()) :: String.t()
+  def most(%{kind: kind}), do: kind |> Fits.most() |> to_string()
+
+  defp kind(state), do: value(state, :kind, "mcp")
+  defp part(state), do: value(state, :part, "all")
+  defp value(state, key, default), do: state |> FormState.value(key, default) |> to_string()
+end

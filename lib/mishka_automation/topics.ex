@@ -167,9 +167,12 @@ defmodule MishkaAutomation.Topics do
   change there under the name of what changed, `"machine"` (paired, connected, idle, paused or
   unpaired, too), `"task"`, `"line"` or `"message"`, its record as the notification's data:
 
-      publish_all :update, [:site_id, "agents"], event: "machine"
+      publish_all :update, [[nil, :site_id], "agents"], event: "machine"
+
+  `nil` is every site's, for a master on All sites.
   """
-  @spec coding(String.t()) :: [String.t()]
+  @spec coding(String.t() | nil) :: [String.t()]
+  def coding(nil), do: ["automation:agents"]
   def coding(site_id), do: ["automation:#{site_id}:agents"]
 
   @doc """

@@ -338,6 +338,10 @@ _Avoid_: AI agent (that is an agent step of a workflow), bot, own agent (that is
 A computer paired with a site, where coding agents work.
 _Avoid_: runner (that is the program on it), node (that is of the CMS)
 
+**Pairing code**:
+Six letters and digits, shown once, that make a computer one of a site's machines.
+_Avoid_: token, password, key (that is what a paired machine holds)
+
 **Runner**:
 The small program on a machine that starts a coding agent in a box and calls the site.
 

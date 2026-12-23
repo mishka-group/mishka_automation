@@ -1,0 +1,204 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Coding.Machines do
+  @moduledoc """
+  The machines of the coding agents (#71): pairing one with its code, and hearing a runner. What a
+  person does to a machine is an action of `MishkaAutomation.CodingMachine`.
+
+  ## A wrong code
+
+  A wrong, used, late or foreign code is answered with the same words. Wrong ones are counted for
+  the site and for who sent them (`MishkaCmsCore.Runtime.States.RateLimitState`): whoever sent five
+  in ten minutes is not heard again for the rest of them, and every fifth of a site ends every open
+  code of that site, since six letters must not be guessed at leisure. A page then shows the
+  machine as not paired, and a new code is one press away.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_coding, :paired]` a machine was paired, with the metadata
+      `:site_id`, `:machine_id` and `:kind`;
+    * `[:mishka_cms, :automation_coding, :wrong_code]` a code was not valid, with `:site_id` and
+      `:burned`, whether it ended the open codes of the site.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Coding
+  alias MishkaAutomation.Coding.Machines.{Code, Hello}
+  alias MishkaAutomation.CodingMachine
+  alias MishkaCmsCore.Runtime.States.RateLimitState
+
+  @paired [:mishka_cms, :automation_coding, :paired]
+  @wrong [:mishka_cms, :automation_coding, :wrong_code]
+  @window to_timeout(minute: Code.minutes())
+  @tries 5
+  @hear_seconds 60
+
+  @typedoc "An agent's call of the hub: its site, its hub client and its person."
+  @type caller :: %{
+          site_id: String.t(),
+          client_id: String.t() | nil,
+          user_id: String.t() | nil
+        }
+
+  @doc "The telemetry event of a paired machine."
+  @spec paired_event() :: [atom()]
+  def paired_event, do: @paired
+
+  @doc "The telemetry event of a code that was not valid."
+  @spec wrong_event() :: [atom()]
+  def wrong_event, do: @wrong
+
+  @doc """
+  Pairs the machine whose code is `code` with the agent of `caller`, or answers why not. A machine
+  that has an owner is paired only by that person's own agent.
+  """
+  @spec pair_agent(caller(), String.t()) :: {:ok, CodingMachine.t()} | {:error, String.t()}
+  def pair_agent(%{client_id: nil}, _code),
+    do: {:error, gettext("Only an agent that is signed in to the hub can be paired.")}
+
+  def pair_agent(%{site_id: site_id, client_id: client_id, user_id: user_id}, code) do
+    case bound(site_id, client_id) do
+      nil ->
+        CodingMachine
+        |> Ash.Query.filter(kind == :mcp and (is_nil(owner_id) or owner_id == ^user_id))
+        |> take(site_id, client_id, code, :bind, %{hub_client_id: client_id})
+
+      machine ->
+        {:error, gettext("This agent is the machine \"{$name}\" already.", name: machine.name)}
+    end
+  end
+
+  @doc """
+  Pairs the runner that sent `code` from `address`: the machine, with its new key once in its
+  metadata as `key` and the public key its work is signed with as `public_key`.
+  """
+  @spec pair_runner(String.t(), String.t(), String.t(), Hello.t()) ::
+          {:ok, CodingMachine.t()} | {:error, String.t()}
+  def pair_runner(site_id, address, code, %Hello{} = hello) do
+    key = Code.key()
+    key_hash = Code.key_hash(key)
+    said = hello |> Map.take([:version, :agents, :boxes]) |> Map.put(:key_hash, key_hash)
+
+    with {:ok, machine} <-
+           CodingMachine
+           |> Ash.Query.filter(kind in [:runner, :server])
+           |> take(site_id, address, code, :exchange, said) do
+      {public, _private} = Code.signing_pair(key_hash)
+      {:ok, Ash.Resource.set_metadata(machine, %{key: key, public_key: Base.encode64(public)})}
+    end
+  end
+
+  @doc "The live machine of `site_id` a runner's `key` belongs to, or nil. One read."
+  @spec of_key(String.t(), String.t()) :: CodingMachine.t() | nil
+  def of_key(site_id, key) do
+    CodingMachine
+    |> Ash.Query.for_read(:by_key, %{key_hash: Code.key_hash(key)}, authorize?: false)
+    |> Ash.read_one!(tenant: site_id)
+  end
+
+  @doc """
+  Notes that the runner of `machine` called. It is written once a minute, and at once when what the
+  machine has changed, so a call every few seconds costs one read.
+  """
+  @spec heard(CodingMachine.t(), Hello.t()) :: {:ok, CodingMachine.t()} | {:error, term()}
+  def heard(machine, %Hello{} = hello) do
+    said = Map.take(hello, [:version, :agents, :boxes])
+
+    case Map.take(machine, [:version, :agents, :boxes]) == said and fresh?(machine) do
+      true ->
+        {:ok, machine}
+
+      false ->
+        machine
+        |> Ash.Changeset.for_update(:hear, said, tenant: machine.site_id, authorize?: false)
+        |> Ash.update()
+    end
+  end
+
+  defp fresh?(%{last_seen_at: nil}), do: false
+
+  defp fresh?(%{last_seen_at: at}),
+    do: DateTime.diff(DateTime.utc_now(), at, :second) < @hear_seconds
+
+  @doc "How many machines of `site_id` are connected, and how many are idle. One query."
+  @spec counts(String.t() | nil) :: %{connected: non_neg_integer(), idle: non_neg_integer()}
+  def counts(nil), do: %{connected: 0, idle: 0}
+
+  def counts(site_id) do
+    counts =
+      for state <- [:connected, :idle], do: {state, :count, query: [filter: [state: state]]}
+
+    Ash.aggregate!(CodingMachine, counts, tenant: site_id, authorize?: false)
+  end
+
+  @doc "The live machine of `site_id` that `client_id`, a hub client, is, or nil. One read."
+  @spec bound(String.t(), String.t()) :: CodingMachine.t() | nil
+  def bound(site_id, client_id) do
+    CodingMachine
+    |> Ash.Query.filter(hub_client_id == ^client_id and is_nil(unpaired_at))
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+  end
+
+  ## The code
+
+  # One statement finds the open code and uses it up, so two calls with one code pair one machine.
+  defp take(query, site_id, from, code, action, params) do
+    with {:on, true} <- {:on, Coding.on?(site_id) and heard?(site_id, from)},
+         %{status: :success, records: [machine]} <-
+           query
+           |> Ash.Query.filter(
+             code_hash == ^Code.hash(code, site_id) and code_ends_at > now() and
+               is_nil(unpaired_at)
+           )
+           |> Ash.bulk_update(action, params,
+             tenant: site_id,
+             authorize?: false,
+             strategy: :atomic,
+             return_records?: true,
+             return_errors?: true,
+             notify?: true
+           ) do
+      :telemetry.execute(@paired, %{count: 1}, %{
+        site_id: site_id,
+        machine_id: machine.id,
+        kind: machine.kind
+      })
+
+      {:ok, machine}
+    else
+      {:on, false} -> not_valid()
+      _none -> wrong(site_id, from)
+    end
+  end
+
+  defp heard?(site_id, from), do: RateLimitState.get(from_key(site_id, from), @window) < @tries
+
+  defp wrong(site_id, from) do
+    RateLimitState.inc(from_key(site_id, from), @window)
+    burned? = rem(RateLimitState.inc("coding:code:" <> site_id, @window), @tries) == 0
+    if burned?, do: burn(site_id)
+    :telemetry.execute(@wrong, %{count: 1}, %{site_id: site_id, burned: burned?})
+    not_valid()
+  end
+
+  defp not_valid,
+    do: {:error, gettext("This code is not valid. Make a new one on the page Coding agents.")}
+
+  defp from_key(site_id, from), do: "coding:code:#{site_id}:#{from}"
+
+  defp burn(site_id) do
+    CodingMachine
+    |> Ash.Query.filter(not is_nil(code_hash))
+    |> Ash.bulk_update!(:burn, %{},
+      tenant: site_id,
+      authorize?: false,
+      strategy: :atomic,
+      notify?: true
+    )
+  end
+end

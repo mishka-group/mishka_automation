@@ -7,18 +7,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   Coding agents (#40, design board Agents) at `/admin/dashboard/automation/agents`: where the
   agents of a site run, the tasks they do and the rules of the box they work in.
 
-  The agents and the boxes are real: every one this installation has
-  (`MishkaAutomation.Coding.Agent`, `MishkaAutomation.Coding.Box`). A part that is not built is pale
-  with what it waits for (`MishkaAutomationWeb.Components.later/1`), and a site whose plugin is off
-  sees that alone.
+  Real: the machines, read off the first paint, searched (`?q=`) and paged (`?page=`), with
+  "Pair a machine" (`MishkaAutomationWeb.Coding.Pairing`), and every agent this installation has
+  (`MishkaAutomation.Coding.Agent`). A part that is not built is pale with what it waits for
+  (`MishkaAutomationWeb.Components.later/1`), and a site whose plugin is off sees that alone.
 
-  Live: it follows `MishkaAutomation.Topics.coding/1`.
+  Live: it follows `MishkaAutomation.Topics.coding/1`, and reads the machines again once a minute,
+  since one that stops calling says nothing (`MishkaAutomationWeb.Coding.Parts.look_again/1`).
 
   ## Test ids
 
   `automation-agents-page`, `agents-off`, `agents-pair`, `agents-new-task`, `agents-later-mcp`,
-  `agents-later-machines`, `agents-later-floor`, `agents-later-now`, `agents-later-rules`; the
-  agents' own in `MishkaAutomationWeb.Coding.Parts`.
+  `agents-later-floor`, `agents-later-now`, `agents-later-rules`; the agents' own in
+  `MishkaAutomationWeb.Coding.Parts`, the machines' in `MishkaAutomationWeb.Coding.MachinesCard`
+  and the pairing's in `MishkaAutomationWeb.Coding.Pairing`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -30,23 +32,120 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Coding, Topics}
-  alias MishkaAutomationWeb.Coding.Parts
-  alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias MishkaAutomation.{Coding, CodingMachine, Topics}
+  alias MishkaAutomation.Coding.Machines.PairForm
+  alias MishkaAutomationWeb.Coding.{MachinesCard, Pairing, Parts}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.Live.Refresh
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaGervaz.Toast
 
   @impl true
   def mount(_params, _session, socket) do
+    user = AccessPermissions.with_permissions(socket.assigns.current_user)
+
     new_socket =
       socket
-      |> assign(:page_title, gettext("Coding agents"))
-      |> assign(:on?, Coding.on?(socket.assigns.current_user.site_id))
+      |> assign(page_title: gettext("Coding agents"), current_user: user)
+      |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
+      |> assign(machines: nil, failed?: false, q: nil, number: 1, form_round: 0)
+      |> Pairing.attach()
+      |> Ask.attach()
+      |> Windows.attach(start_over: :form_round)
+      |> Toast.attach()
       |> LivePage.follow(&Topics.coding/1)
 
     {:ok, new_socket}
   end
 
   @impl true
+  def handle_params(params, _uri, socket) do
+    new_socket =
+      socket
+      |> assign(q: Helpers.search_text(params["q"]), number: number(params["page"]))
+      |> read()
+
+    {:noreply, new_socket}
+  end
+
+  defp number(text) do
+    case Integer.parse(text || "") do
+      {number, ""} when number in 1..100_000 -> number
+      _none -> 1
+    end
+  end
+
+  defp read(%{assigns: %{on?: false}} = socket), do: socket
+  defp read(socket), do: Refresh.refresh(socket, &task/1, now: true)
+
+  defp refresh(socket), do: Refresh.refresh(socket, &task/1)
+
+  defp task(%{assigns: %{current_user: user, q: q, number: number}}) do
+    fn -> {{q, number}, MachinesCard.read(user, q, number)} end
+  end
+
+  # What was read for another search or page is not shown: the read after it is on its way.
+  @impl true
+  def handle_async(:refresh, {:ok, {asked, page}}, socket) do
+    new_socket =
+      case asked == {socket.assigns.q, socket.assigns.number} do
+        true -> assign(socket, machines: page, failed?: false)
+        false -> socket
+      end
+
+    {:noreply, new_socket |> Parts.look_again() |> Refresh.refreshed(&task/1)}
+  end
+
+  def handle_async(:refresh, {:exit, _reason}, socket),
+    do: {:noreply, socket |> assign(:failed?, true) |> Refresh.refreshed(&task/1)}
+
+  @impl true
+  def handle_event("coding_find", %{"q" => q}, socket),
+    do: {:noreply, go(socket, q: Helpers.search_text(q))}
+
+  def handle_event("coding_page", %{"page" => page}, socket),
+    do: {:noreply, go(socket, q: socket.assigns.q, page: number(page))}
+
+  def handle_event("coding_retry", _params, socket), do: {:noreply, read(socket)}
+
+  def handle_event("coding_code", %{"id" => id}, %{assigns: %{may_write?: true}} = socket),
+    do: {:noreply, new_code(socket, Helpers.uuid(id))}
+
+  def handle_event(event, params, socket),
+    do: {:noreply, Pairing.press(event, params, socket) || socket}
+
+  defp go(socket, query) do
+    query
+    |> Enum.reject(fn {key, value} -> value in [nil, ""] or {key, value} == {:page, 1} end)
+    |> Routes.agents_path()
+    |> then(&push_patch(socket, to: &1, replace: true))
+  end
+
+  defp new_code(socket, nil), do: socket
+
+  defp new_code(%{assigns: %{current_user: user}} = socket, id) do
+    with {:ok, machine} <- CodingMachine.of(id, user),
+         {:ok, machine} <- CodingMachine.change(machine, :new_code, %{}, user) do
+      Pairing.show(socket, machine)
+    else
+      {:error, _error} ->
+        Toast.push(socket, :warn, gettext("No new code was made. It may be paired by now."))
+    end
+  end
+
+  @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
+    do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+
+  def handle_info(:refresh_due, socket), do: {:noreply, Refresh.due(socket, &task/1)}
+  def handle_info(:coding_look_again, socket), do: {:noreply, read(socket)}
+
+  def handle_info({:form_saved, :create, %PairForm{machine: machine}}, socket),
+    do: {:noreply, socket |> Pairing.made(machine) |> read()}
+
+  def handle_info({:form_cancelled, PairForm}, socket), do: {:noreply, Pairing.cancelled(socket)}
   def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
@@ -77,10 +176,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
         </:sub>
         <:actions :if={@on?}>
           <Components.action_button
+            :if={@may_write?}
             icon="laptop"
             class="h-10!"
-            disabled
-            title={gettext("Machines cannot be paired yet.")}
+            phx-click="coding_pair"
             data-testid="agents-pair"
           >
             {gettext("Pair a machine")}
@@ -111,16 +210,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
           why={gettext("Not built yet. It comes with the tasks.")}
           testid="agents-later-mcp"
         />
-        <Components.later
-          icon="laptop"
-          title={gettext("Where agents run")}
-          text={
-            gettext(
-              "On the server through the runner, or on a developer's own machine, each with what it has open."
-            )
-          }
-          why={gettext("Not built yet. It comes first.")}
-          testid="agents-later-machines"
+        <MachinesCard.card
+          page={@machines}
+          failed?={@failed?}
+          q={@q}
+          user={@current_user}
+          may_write?={@may_write?}
         />
         <Components.later
           icon="git"
@@ -152,6 +247,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       </div>
 
       <Parts.agents :if={@on?} />
+
+      <Pairing.window pairing={@pairing} round={@form_round} user={@current_user} />
+      <Pairing.drawer new_code={@new_code} />
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
     """
   end

@@ -79,7 +79,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Settings
 
-- [ ] **Coding agent machines** ("1 machine is connected, 1 is idle"): a sample count. Real once the coding agents plugin pairs machines. `settings/sample.ex` `machines/0` (#31)
 - [ ] **Access keys and bots** (Who may use it counts): sample key and bot counts. Real once Automation issues keys and keeps bots. `settings/roles.ex` (#31)
 - [ ] **What a connection is for** (the Kind column of the connections list: Model provider, Chat channel, OAuth app, Webhook secret, HTTP key): "Model provider" is real since #255 (the connection is a provider's key); a chat channel or an OAuth app is the connection a platform of an installed plugin names (`Settings.Channels`). Real once every kind says what it is for. `settings/connection_cells.ex` `service/2` (#31)
 - [ ] **`log: false` of the key pages:** the six key/secret pages set it by overriding `@phoenix_live_opts`, until the core with [mishka_cms_core#234](https://github.com/mishka-group/mishka_cms_core/pull/234) is released; then each says `use MishkaCmsCore.ExtensionLiveView, log: false` ([#280](https://github.com/mishka-group/mishka_automation/issues/280)). `settings/{index,provider,connection}.ex`, `templates/index.ex`, `hub/{index,server}.ex`
@@ -102,7 +101,8 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
-- [ ] **No machine can be paired:** Coding agents draws where agents run pale, "Pair a machine" is disabled, and One machine says that nothing is there. Issues: [#40](https://github.com/mishka-group/mishka_automation/issues/40), [#71](https://github.com/mishka-group/mishka_automation/issues/71). `live/admin/dashboard/agents/`
+- [ ] **What a machine does** is pale on its page until tasks and steps reach it: its tasks, the steps set to run on it, their two counts and the cost of a server runner, and "Restart the runner". Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
+- [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`
 - [ ] **No task can be made:** the floor, the MCP command with its tools and "Working now" are pale, "New task" is disabled, and One task says that nothing is there. Issues: [#40](https://github.com/mishka-group/mishka_automation/issues/40), [#70](https://github.com/mishka-group/mishka_automation/issues/70). `live/admin/dashboard/agents/`
 - [ ] **The workspace rules** are pale until the server runs the checks. The three settings of the plugin are kept and nothing reads them yet. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding.ex`
 - [ ] **A runner starts Claude Code alone:** Codex and OpenCode say that a person starts them. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/agent/`

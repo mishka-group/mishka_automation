@@ -4,14 +4,27 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   @moduledoc """
-  One machine a coding agent works on (#71, design board Machine) at `/admin/dashboard/automation/agents/machines/:id`.
+  One machine a coding agent works on (#71, design board Machine) at
+  `/admin/dashboard/automation/agents/machines/:id?tab=`: its state and kind, a banner for a state
+  that needs a word, four numbers, and the tabs of `automation.agents.machine`
+  (`MishkaAutomation.Hooks.MachinePage`).
 
-  No site has one yet, so every address says that it is not here, with the way back to Coding
-  agents. A site whose plugin is off sees that instead.
+  Whoever holds `automation:agents:write` renames it, sets its limits, pauses it, pairs it and makes
+  its new key; its owner may unpair it too. Unpairing and a new key ask why, and unpairing has an
+  Undo until its key is ended for good (`MishkaAutomation.CodingMachine`). A site admin opens their
+  site's machines, a master those of any site by the address.
+
+  Live: it follows the site's machines and the hub's calls, and reads the machine again once a
+  minute, since one that stops calling says nothing.
 
   ## Test ids
 
-  `automation-agent-machine-page`, `agent-machine-not-here`, `agents-off`.
+  `automation-agent-machine-page`, `agent-machine-not-here`, `agents-off`, `machine-pill`,
+  `machine-kind`, `machine-pair`, `machine-rename`, `machine-limits`, `machine-pause`,
+  `machine-unpair`, `machine-restart`, `machine-banner` (with `data-state`), `machine-banner-act`,
+  `machine-stat-steps`, `machine-stat-tasks`, `machine-stat-cost`, `machine-stat-seen`,
+  `machine-form-window`, `machine-form-save`, `machine-runner-drawer`; the tabs' in
+  `MishkaAutomationWeb.Coding.MachineTabs`, the new code's in `MishkaAutomationWeb.Coding.Pairing`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -24,23 +37,290 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Coding
-  alias MishkaAutomationWeb.Coding.Parts
-  alias MishkaAutomationWeb.Routes
-  alias MishkaCmsCoreWeb.Live.Admin.RecordPage
+  alias MishkaAutomation.{Coding, CodingMachine, Topics}
+  alias MishkaAutomation.Coding.Machines.EditForm
+  alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
+  alias MishkaAutomationWeb.{Components, Live, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Hub.Calls
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaGervaz.Toast
+
+  @page MishkaAutomation.Events.machine_page()
+  @window "machine-form-window"
+  @runner "machine-runner-drawer"
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(%{"id" => id}, _session, socket) do
+    user = AccessPermissions.with_permissions(socket.assigns.current_user)
+
     new_socket =
       socket
-      |> assign(:page_title, gettext("Machine"))
-      |> assign(:on?, Coding.on?(socket.assigns.current_user.site_id))
+      |> assign(page_title: gettext("Machine"), current_user: user, at: Helpers.uuid(id))
+      |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
+      |> assign(part: nil, form_round: 0, dirty?: false, call: nil, log: "all", tab: nil)
+      |> Pairing.attach()
+      |> Ask.attach()
+      |> Windows.attach(start_over: :form_round, inline: [MachineTabs.form()])
+      |> Toast.attach()
+      |> load()
+      |> Parts.look_again()
+      |> Live.tables(&topics/1, &load/1, halt: false)
 
     {:ok, new_socket}
   end
 
+  defp topics(site_id), do: Topics.coding(site_id) ++ Topics.hub_calls(site_id)
+
+  defp load(%{assigns: %{on?: true, at: id, current_user: user}} = socket) when is_binary(id) do
+    case CodingMachine.of(id, user, MachineWords.loads()) do
+      {:ok, machine} -> found(socket, machine)
+      {:error, _gone} -> missing(socket)
+    end
+  end
+
+  defp load(socket), do: missing(socket)
+
+  defp missing(socket), do: assign(socket, machine: nil, tabs: [], context: %{})
+
+  defp found(%{assigns: %{current_user: user}} = socket, machine) do
+    context = %{actor: user, site_id: machine.site_id, record: machine}
+
+    assign(socket,
+      machine: machine,
+      page_title: to_string(machine.name),
+      context: context,
+      may_unpair?: socket.assigns.may_write? or machine.owner_id == user.id,
+      tabs: PageParts.all(@page, :tab, context)
+    )
+  end
+
   @impl true
-  def render(assigns) do
+  def handle_params(params, _uri, socket) do
+    new_socket =
+      assign(socket,
+        tab: RecordPage.tab(socket.assigns.tabs, params),
+        log: Helpers.pick(params["log"], ~w(all refused), "all"),
+        dirty?: false
+      )
+
+    {:noreply, new_socket}
+  end
+
+  ## Presses
+
+  @impl true
+  def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Calls.open(socket, id)}
+
+  def handle_event("machine_runner", _params, socket),
+    do: {:noreply, Windows.open(socket, @runner, :drawer)}
+
+  def handle_event(event, params, %{assigns: %{machine: %{} = machine}} = socket),
+    do: {:noreply, press(event, params, machine, socket)}
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp press(
+         "machine_edit",
+         %{"part" => part},
+         _machine,
+         %{assigns: %{may_write?: true}} = socket
+       )
+       when part in ~w(name limits),
+       do: socket |> assign(:part, part) |> Windows.open(@window)
+
+  defp press("machine_code", _params, machine, %{assigns: %{may_write?: true}} = socket) do
+    case CodingMachine.change(machine, :new_code, %{}, socket.assigns.current_user) do
+      {:ok, machine} ->
+        socket |> load() |> Pairing.show(machine)
+
+      {:error, _error} ->
+        Toast.push(socket, :warn, gettext("No new code was made. It may be paired by now."))
+    end
+  end
+
+  defp press("machine_pause", _params, machine, socket) do
+    confirm = [
+      title: gettext("Pause \"{$name}\"?", name: machine.name),
+      body:
+        gettext(
+          "It takes no new task. A task it holds now goes on. Steps that are set to run here wait, then use the API model if you allowed that."
+        ),
+      tone: :warn,
+      confirm_label: gettext("Pause it")
+    ]
+
+    Ask.ask(socket, confirm, machine, "machine_paused")
+  end
+
+  defp press("machine_paused", _params, machine, socket) do
+    did(socket, machine, :pause, %{}, gettext("\"{$name}\" is paused.", name: machine.name),
+      undo: "machine_resume"
+    )
+  end
+
+  defp press("machine_resume", _params, machine, socket) do
+    did(
+      socket,
+      machine,
+      :resume,
+      %{},
+      gettext("\"{$name}\" takes work again.", name: machine.name)
+    )
+  end
+
+  defp press("machine_unpair", _params, machine, socket) do
+    confirm = [
+      title: gettext("Unpair \"{$name}\"?", name: machine.name),
+      body:
+        gettext(
+          "Its key stops at once and it leaves the list. To use the machine again, pair it with a new code."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Unpair it"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The laptop was replaced"),
+        required: true
+      ]
+    ]
+
+    Ask.ask(socket, confirm, machine, "machine_unpaired")
+  end
+
+  defp press("machine_unpaired", %{"reason" => why}, machine, socket) do
+    did(
+      socket,
+      machine,
+      :unpair,
+      %{why: why},
+      gettext("\"{$name}\" was unpaired.", name: machine.name),
+      undo: "machine_undo",
+      navigate: Routes.agents_path(),
+      link_label: gettext("Back to Coding agents")
+    )
+  end
+
+  defp press("machine_undo", _params, machine, socket) do
+    did(
+      socket,
+      machine,
+      :undo_unpair,
+      %{},
+      gettext("\"{$name}\" is paired again.", name: machine.name)
+    )
+  end
+
+  defp press("machine_new_key", _params, machine, socket) do
+    confirm = [
+      title: gettext("Make a new key for \"{$name}\"?", name: machine.name),
+      body:
+        gettext(
+          "The old key stops at once, so the machine drops off until it is paired again. Use this when the machine was lost or its key may have leaked."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Make a new key"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The laptop was left on a train"),
+        required: true
+      ]
+    ]
+
+    Ask.ask(socket, confirm, machine, "machine_rekeyed")
+  end
+
+  defp press("machine_rekeyed", %{"reason" => why}, machine, socket) do
+    case CodingMachine.change(machine, :new_key, %{why: why}, socket.assigns.current_user) do
+      {:ok, machine} ->
+        socket
+        |> load()
+        |> Pairing.show(machine)
+        |> Toast.push(
+          :warn,
+          gettext("The old key was revoked. Pair the machine again with the new code.")
+        )
+
+      {:error, _error} ->
+        not_changed(socket)
+    end
+  end
+
+  defp press("machine_discard", _params, _machine, %{assigns: %{dirty?: true}} = socket) do
+    socket
+    |> assign(:dirty?, false)
+    |> update(:form_round, &(&1 + 1))
+    |> Toast.push(:info, gettext("Your changes were discarded."))
+  end
+
+  defp press("machine_discard", _params, _machine, socket),
+    do: Toast.push(socket, :info, gettext("There is nothing to discard."))
+
+  defp press(event, params, _machine, socket), do: Pairing.press(event, params, socket) || socket
+
+  # The resource's policies decide; the page only hides what the person may not press.
+  defp did(socket, machine, action, params, text, opts \\ []) do
+    case CodingMachine.change(machine, action, params, socket.assigns.current_user) do
+      {:ok, _machine} -> socket |> load() |> Toast.push(:ok, text, opts)
+      {:error, _error} -> not_changed(socket)
+    end
+  end
+
+  defp not_changed(socket),
+    do:
+      socket
+      |> load()
+      |> Toast.push(
+        :error,
+        gettext("Nothing was changed. The machine may have changed meanwhile.")
+      )
+
+  ## What the page hears
+
+  @impl true
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
+    do: {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
+
+  def handle_info(:coding_look_again, socket),
+    do: {:noreply, socket |> load() |> Parts.look_again()}
+
+  def handle_info({:toast_undo, event}, %{assigns: %{machine: %{} = machine}} = socket),
+    do: {:noreply, press(event, %{}, machine, socket)}
+
+  def handle_info({:form_dirty, _form, dirty?}, socket),
+    do: {:noreply, assign(socket, :dirty?, dirty?)}
+
+  def handle_info({:form_saved, :create, %EditForm{} = form}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@window)
+      |> assign(part: nil, dirty?: false)
+      |> update(:form_round, &(&1 + 1))
+      |> load()
+      |> Toast.push(:ok, saved(form))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, EditForm}, socket),
+    do: {:noreply, socket |> Windows.close(@window) |> assign(:part, nil)}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp saved(%{part: :name, machine: machine}),
+    do: gettext("It is called \"{$name}\" now.", name: machine.name)
+
+  defp saved(%{part: :limits, machine: machine}),
+    do: gettext("The limits of \"{$name}\" are saved.", name: machine.name)
+
+  defp saved(_all), do: gettext("The settings of this machine are saved.")
+
+  ## The page
+
+  @impl true
+  def render(%{machine: nil} = assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="automation-agent-machine-page">
       <Parts.off :if={!@on?} />
@@ -55,4 +335,432 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     </div>
     """
   end
+
+  def render(assigns) do
+    path = Routes.machine_path(assigns.machine.id)
+    tab = (assigns.tab && %{"tab" => assigns.tab.key}) || %{}
+
+    assigns =
+      assigns
+      |> assign(:tab_links, RecordPage.tab_links(assigns.tabs, assigns.machine, path, tab))
+      |> assign(
+        :part_context,
+        Map.merge(assigns.context, Map.take(assigns, [:may_write?, :form_round, :dirty?, :log]))
+      )
+
+    ~H"""
+    <div
+      class={["flex flex-col gap-4", Components.design_text()]}
+      data-testid="automation-agent-machine-page"
+    >
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+        counts={assigns[:sidebar_counts]}
+      />
+      <RecordPage.frame
+        title={to_string(@machine.name)}
+        trail={[
+          %{label: gettext("Automation"), navigate: Routes.overview_path()},
+          %{label: gettext("Coding agents"), navigate: Routes.agents_path()},
+          %{label: gettext("Machine")}
+        ]}
+        title_class={Components.serif_font()}
+        testid="machine"
+      >
+        <:pill>
+          <Components.pill entry={MachineWords.state(@machine)} testid="machine-pill" />
+          <Components.chip testid="machine-kind">{MachineWords.kind(@machine)}</Components.chip>
+          <Components.site_label :if={is_nil(@current_user.site_id)} name={@machine.site.name} />
+        </:pill>
+        <:sub>
+          {gettext("{$line}. What it took, what it did, and which steps run on it.",
+            line: MachineWords.line(@machine)
+          )}
+        </:sub>
+        <:actions>
+          <.actions machine={@machine} may_write?={@may_write?} may_unpair?={@may_unpair?} />
+        </:actions>
+
+        <.banner machine={@machine} may_write?={@may_write?} may_unpair?={@may_unpair?} />
+        <.stats machine={@machine} />
+        <RecordPage.tabs
+          tabs={@tab_links}
+          tab={@tab && @tab.key}
+          guard={Windows.inline_dirty?(assigns)}
+        />
+        <PageParts.part
+          :if={@tab}
+          part={@tab}
+          id={"machine-tab-" <> @tab.key}
+          record={@machine}
+          context={@part_context}
+        />
+      </RecordPage.frame>
+
+      <.form_window
+        :if={@part}
+        part={@part}
+        round={@form_round}
+        machine={@machine}
+        user={@current_user}
+      />
+      <Pairing.drawer new_code={@new_code} here={@machine.id} />
+      <.runner_drawer machine={@machine} />
+      <Calls.drawer call={@call} />
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
+    </div>
+    """
+  end
+
+  attr(:machine, :map, required: true)
+  attr(:may_write?, :boolean, required: true)
+  attr(:may_unpair?, :boolean, required: true)
+
+  defp actions(assigns) do
+    ~H"""
+    <Components.action_button
+      :if={@may_write? and @machine.state == :not_paired}
+      variant={:primary}
+      icon="plug"
+      phx-click="machine_code"
+      data-testid="machine-pair"
+    >
+      {gettext("Pair it")}
+    </Components.action_button>
+    <Components.action_button
+      :if={@may_write? and @machine.state not in [:not_paired, :unpaired]}
+      icon="edit"
+      class="h-10!"
+      phx-click="machine_edit"
+      phx-value-part="name"
+      data-testid="machine-rename"
+    >
+      {gettext("Rename")}
+    </Components.action_button>
+    <Components.action_button
+      :if={@may_write? and @machine.state not in [:not_paired, :unpaired]}
+      icon="sliders"
+      class="h-10!"
+      phx-click="machine_edit"
+      phx-value-part="limits"
+      data-testid="machine-limits"
+    >
+      {gettext("Limits")}
+    </Components.action_button>
+    <Components.action_button
+      :if={@may_write? and @machine.state in [:connected, :idle]}
+      icon="pause"
+      class="h-10!"
+      phx-click="machine_pause"
+      data-testid="machine-pause"
+    >
+      {gettext("Pause it")}
+    </Components.action_button>
+    <Components.action_button
+      :if={@may_write? and @machine.state == :paused}
+      icon="play"
+      class="h-10!"
+      phx-click="machine_resume"
+      data-testid="machine-pause"
+    >
+      {gettext("Take work again")}
+    </Components.action_button>
+    <Components.action_button
+      :if={
+        @may_unpair? and @machine.kind != :server and @machine.state not in [:not_paired, :unpaired]
+      }
+      variant={:danger_outline}
+      icon="x"
+      phx-click="machine_unpair"
+      data-testid="machine-unpair"
+    >
+      {gettext("Unpair")}
+    </Components.action_button>
+    <Components.action_button
+      :if={
+        @may_write? and @machine.kind == :server and @machine.state in [:connected, :idle, :paused]
+      }
+      icon="refresh"
+      class="h-10!"
+      disabled
+      title={gettext("Not built yet. It comes with the tasks sent to a runner.")}
+      data-testid="machine-restart"
+    >
+      {gettext("Restart the runner")}
+    </Components.action_button>
+    """
+  end
+
+  attr(:machine, :map, required: true)
+  attr(:may_write?, :boolean, required: true)
+  attr(:may_unpair?, :boolean, required: true)
+
+  defp banner(assigns) do
+    assigns = assign(assigns, :says, says(assigns.machine))
+
+    ~H"""
+    <div :if={@says} data-state={@machine.state}>
+      <Components.banner tone={@says.tone} icon={@says.icon} testid="machine-banner">
+        <b class="block text-[15px] font-semibold text-[#17161a]">{@says.title}</b>
+        {@says.text}
+        <:actions :if={
+          @says[:act] && (@may_write? or (@says.event == "machine_undo" and @may_unpair?))
+        }>
+          <Components.action_button phx-click={@says.event} data-testid="machine-banner-act">
+            {@says.act}
+          </Components.action_button>
+        </:actions>
+      </Components.banner>
+    </div>
+    """
+  end
+
+  defp says(%{state: :unpaired, closed_at: nil} = machine),
+    do: %{
+      tone: :bad,
+      icon: "x",
+      title: gettext("This machine was unpaired"),
+      text: gettext("Its key no longer works. The reason: {$why}", why: machine.unpaired_why),
+      act: gettext("Undo"),
+      event: "machine_undo"
+    }
+
+  defp says(%{state: :unpaired} = machine),
+    do: %{
+      tone: :bad,
+      icon: "x",
+      title: gettext("This machine was unpaired"),
+      text:
+        gettext("Its key ended for good. The reason: {$why} Pair it again to use it.",
+          why: machine.unpaired_why
+        ),
+      act: gettext("Pair it again"),
+      event: "machine_code"
+    }
+
+  defp says(%{state: :not_paired}),
+    do: %{
+      tone: :info,
+      icon: "plug",
+      title: gettext("Not paired yet"),
+      text:
+        gettext(
+          "Its last code ended before it was used. Make a new one, and run the command on the machine."
+        ),
+      act: gettext("Pair it"),
+      event: "machine_code"
+    }
+
+  defp says(%{state: :waiting} = machine),
+    do: %{
+      tone: :warn,
+      icon: "clock",
+      title: gettext("Waiting for its first call"),
+      text:
+        gettext(
+          "Its {$ends}. Run the command on the machine. Until then nothing can be sent to it. A code is shown once: showing the command again makes a new one.",
+          ends: MachineWords.code_ends(machine)
+        ),
+      act: gettext("Show the command"),
+      event: "machine_code"
+    }
+
+  defp says(%{state: :paused}),
+    do: %{
+      tone: :mute,
+      icon: "pause",
+      title: gettext("Paused"),
+      text:
+        gettext(
+          "It takes no new task. Steps that are set to run here wait, then use the API model if you allowed that."
+        ),
+      act: gettext("Take work again"),
+      event: "machine_resume"
+    }
+
+  defp says(%{state: :idle, kind: :mcp} = machine),
+    do: %{
+      tone: :mute,
+      icon: "clock",
+      title:
+        gettext("The agent is closed. It was last seen {$when}.",
+          when: MachineWords.seen(machine)
+        ),
+      text: gettext("A task it claimed does not move until the agent opens again.")
+    }
+
+  defp says(%{state: :idle} = machine),
+    do: %{
+      tone: :mute,
+      icon: "clock",
+      title:
+        gettext("The runner does not call. It was last seen {$when}.",
+          when: MachineWords.seen(machine)
+        ),
+      text: gettext("Start it again on the machine. Its key still works.")
+    }
+
+  defp says(_machine), do: nil
+
+  attr(:machine, :map, required: true)
+
+  defp stats(assigns) do
+    ~H"""
+    <div class="grid grid-cols-4 gap-3 max-[980px]:grid-cols-2">
+      <Components.stat_tile
+        :if={@machine.kind == :server}
+        label={gettext("Sessions now")}
+        value="–"
+        note={gettext("comes with the tasks sent to a runner")}
+        testid="machine-stat-steps"
+      />
+      <Components.stat_tile
+        :if={@machine.kind != :server}
+        label={gettext("Steps set to run here")}
+        value="–"
+        note={gettext("comes with the steps an own agent does")}
+        testid="machine-stat-steps"
+      />
+      <Components.stat_tile
+        label={gettext("Tasks today")}
+        value="–"
+        note={gettext("comes with the tasks")}
+        testid="machine-stat-tasks"
+      />
+      <Components.stat_tile
+        :if={@machine.kind == :server}
+        label={gettext("Cost on the site key")}
+        value="–"
+        note={gettext("comes with the tasks")}
+        testid="machine-stat-cost"
+      />
+      <Components.stat_tile
+        :if={@machine.kind != :server}
+        label={gettext("Cost on the site key")}
+        value="$0.00"
+        note={gettext("it uses its own login or key")}
+        testid="machine-stat-cost"
+      />
+      <Components.stat_tile
+        label={gettext("Last seen")}
+        value={MachineWords.seen(@machine)}
+        note={seen_note(@machine)}
+        testid="machine-stat-seen"
+      />
+    </div>
+    """
+  end
+
+  defp seen_note(%{state: :waiting} = machine), do: MachineWords.code_ends(machine)
+  defp seen_note(%{state: :not_paired}), do: gettext("waiting for its first call")
+  defp seen_note(%{state: :connected, kind: :mcp}), do: gettext("the agent is open")
+  defp seen_note(%{state: :connected}), do: gettext("the runner calls every 10 s")
+  defp seen_note(%{kind: :mcp}), do: gettext("the agent is closed")
+  defp seen_note(_machine), do: gettext("the runner does not call")
+
+  attr(:part, :string, required: true)
+  attr(:round, :integer, required: true)
+  attr(:machine, :map, required: true)
+  attr(:user, :map, required: true)
+
+  defp form_window(assigns) do
+    assigns = assign(assigns, form_id: "machine-form-#{assigns.round}", resource: EditForm)
+
+    ~H"""
+    <UIAdapter.window
+      id="machine-form-window"
+      icon={(@part == "name" && "edit") || "sliders"}
+      title={
+        (@part == "name" && gettext("Rename this machine")) ||
+          gettext("Limits of \"{$name}\"", name: @machine.name)
+      }
+      sub={
+        (@part == "name" && gettext("The name shows on steps, tasks and in the activity log.")) ||
+          gettext("How much work it may take, and what happens when it is off.")
+      }
+      request_close={Windows.ask_close("machine-form-window")}
+      class={
+        (@part == "name" && "sm:w-[min(520px,calc(100vw-48px))]") ||
+          "sm:w-[min(640px,calc(100vw-48px))]"
+      }
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        submit={:external}
+        notify_dirty
+        defaults={MachineTabs.form_values(@machine, @part)}
+      />
+      <:footer>
+        <Components.action_button phx-click={Windows.ask_close("machine-form-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          phx-disable-with={gettext("Saving…")}
+          data-testid="machine-form-save"
+        >
+          {(@part == "name" && gettext("Save the name")) || gettext("Save the limits")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  attr(:machine, :map, required: true)
+
+  defp runner_drawer(assigns) do
+    ~H"""
+    <UIAdapter.drawer
+      id="machine-runner-drawer"
+      title={gettext("Add the runner to \"{$name}\"", name: @machine.name)}
+      sub={gettext("With the runner, steps can run here when nobody is there.")}
+      icon="plug"
+      request_close={Windows.ask_close("machine-runner-drawer")}
+      data-testid="machine-runner-drawer"
+    >
+      <div class="flex flex-col gap-4">
+        <Components.drawer_note>
+          {gettext(
+            "The runner's download is not released yet. Once it is, pair it as a machine of its own, of the kind \"A runner takes signed tasks\"."
+          )}
+        </Components.drawer_note>
+        <Components.drawer_section title={gettext("What changes")}>
+          <Components.drawer_list items={runner_changes()} />
+        </Components.drawer_section>
+      </div>
+      <:actions>
+        <Components.action_button phx-click={Windows.ask_close("machine-runner-drawer")}>
+          {gettext("Close")}
+        </Components.action_button>
+      </:actions>
+    </UIAdapter.drawer>
+    """
+  end
+
+  defp runner_changes,
+    do: [
+      %{
+        title: gettext("It signs in with a key or a local model on that machine"),
+        note: gettext("A subscription login cannot be used by the runner."),
+        tone: :warn
+      },
+      %{
+        title: gettext("Work is pushed to it as signed tasks"),
+        note: gettext("The runner calls out. Nothing is opened on its network."),
+        tone: :info
+      },
+      %{
+        title: gettext("The same rules apply"),
+        note: gettext("Tools go through the hub, and only the server checks pass a task."),
+        tone: :ok
+      }
+    ]
 end

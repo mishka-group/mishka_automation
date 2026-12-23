@@ -30,10 +30,13 @@ defmodule MishkaAutomationWeb.Settings.Models do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Settings.{JobsForm, Providers, Sample}
+  alias MishkaAutomation.Coding.Machines
+  alias MishkaAutomation.CodingMachine
+  alias MishkaAutomation.Settings.{JobsForm, Providers}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Helpers, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
@@ -51,7 +54,8 @@ defmodule MishkaAutomationWeb.Settings.Models do
   def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :jobs, &fresh/1)}
 
   defp fresh(socket) do
-    site_id = socket.assigns.context[:site_id]
+    %{actor: actor} = context = socket.assigns.context
+    site_id = context[:site_id]
     providers = Providers.list(site_id)
     jobs = Providers.jobs(site_id, providers)
 
@@ -63,7 +67,9 @@ defmodule MishkaAutomationWeb.Settings.Models do
       missing: Providers.addable(providers),
       jobs: jobs,
       models: Providers.job_models(providers),
-      reads?: SpendPage.reads?(socket.assigns.context.actor)
+      machines: Machines.counts(site_id),
+      agents?: AccessPermissions.match?(actor, %{}, permissions: CodingMachine.readers()),
+      reads?: SpendPage.reads?(actor)
     )
     |> numbers(&read_numbers/1)
   end
@@ -196,7 +202,6 @@ defmodule MishkaAutomationWeb.Settings.Models do
       assign(assigns,
         form_id: "site-jobs-#{assigns.round}",
         facts: Enum.with_index(facts(assigns)),
-        machines: Sample.machines(),
         add: @add,
         fact_id: @fact
       )
@@ -291,7 +296,14 @@ defmodule MishkaAutomationWeb.Settings.Models do
             {gettext("A step can also run on your own agent instead of a model key.")}
             {machines_text(@machines)}
           </span>
-          <span class="font-extrabold text-[#4f4bcc]">{gettext("Coding agents")}</span>
+          <.link
+            :if={@agents?}
+            navigate={Routes.agents_path()}
+            class="font-extrabold text-[#4f4bcc] hover:underline"
+            data-testid="settings-models-agents-open"
+          >
+            {gettext("Coding agents")}
+          </.link>
         </div>
 
         <div class="mt-[18px] flex flex-wrap items-center justify-between gap-2.5">

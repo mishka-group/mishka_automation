@@ -1,0 +1,365 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Coding.MachineTabs do
+  @moduledoc """
+  The tabs of a machine's page (#71, design board Machine), parts of `automation.agents.machine`
+  (`MishkaAutomation.Hooks.MachinePage`), given the machine as `record`.
+
+  Real: its facts, what it may do, the calls its agent made through the hub (the hub's own log kept
+  to its client, `MishkaAutomation.HubCall`) and its settings. The tasks it took and the steps set to
+  run on it are pale with what they wait for.
+
+  ## Test ids
+
+  `machine-facts`, `machine-owner`, `machine-hub`, `machine-add-runner`, `machine-rules`,
+  `machine-now`, `machine-later-tasks`, `machine-later-steps`, `machine-activity`,
+  `machine-log-all`, `machine-log-refused`, `machine-no-log`, `machine-settings`,
+  `machine-settings-dirty`, `machine-settings-discard`, `machine-settings-save`,
+  `machine-new-key`, `machine-danger-unpair`, `machine-open-plugin`.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Coding
+  alias MishkaAutomation.Coding.Machines.EditForm
+  alias MishkaAutomation.HubCall
+  alias MishkaAutomationWeb.Coding.{MachineChoices, MachineWords}
+  alias MishkaAutomationWeb.{Components, Design, Routes}
+
+  @form "machine-settings-"
+
+  @doc "What the ids of the Settings tab's form start with."
+  @spec form() :: String.t()
+  def form, do: @form
+
+  @doc "The Overview tab."
+  def overview(assigns) do
+    ~H"""
+    <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-start gap-4 max-[980px]:grid-cols-1">
+      <div class="flex flex-col gap-4">
+        <Components.block title={gettext("Facts")} testid="machine-facts">
+          <Components.facts rows={MachineWords.facts(@record)} />
+          <div class="flex flex-wrap gap-2 px-5 pb-5">
+            <Components.action_button
+              :if={@record.owner_text && @record.owner_id}
+              icon="user"
+              navigate={Routes.person_path(@record.owner_id)}
+              data-testid="machine-owner"
+            >
+              {gettext("Profile of {$name}", name: @record.owner_text)}
+            </Components.action_button>
+            <Components.action_button
+              icon="server"
+              navigate={Routes.hub_path()}
+              data-testid="machine-hub"
+            >
+              {gettext("The hub address it uses")}
+            </Components.action_button>
+            <Components.action_button
+              :if={@record.kind == :mcp and @record.state != :unpaired}
+              icon="plug"
+              phx-click="machine_runner"
+              data-testid="machine-add-runner"
+            >
+              {gettext("Add the runner")}
+            </Components.action_button>
+          </div>
+        </Components.block>
+        <Components.block
+          title={gettext("What it may do")}
+          sub={gettext("The machine is only a place to work. The rules stay on the server.")}
+          testid="machine-rules"
+        >
+          <div class="flex flex-col gap-1.5 px-5 pb-5">
+            <div
+              :for={{rule, answer, tone} <- MachineWords.rules(@record)}
+              class="flex items-center justify-between gap-2 rounded-xl border border-[#f0efea] bg-[#faf9f6] px-[11px] py-2"
+            >
+              <span class="text-[12.5px] font-semibold text-[#17161a]">{rule}</span>
+              <Components.pill entry={Map.put(Design.tone(tone), :label, answer)} />
+            </div>
+          </div>
+        </Components.block>
+      </div>
+      <Components.block
+        title={gettext("On it now")}
+        sub={now_sub(@record)}
+        testid="machine-now"
+      >
+        <:actions><Components.pill entry={live(@record)} /></:actions>
+        <div class="flex flex-col items-center gap-1.5 border-t border-[#f0efea] px-5 py-[30px] text-center">
+          <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
+            <Components.glyph name="pause" size={18} />
+          </span>
+          <p class="m-0 text-sm font-bold text-[#17161a]">{elem(now(@record), 0)}</p>
+          <p class="m-0 max-w-[380px] text-xs font-medium text-[#6f6d68]">
+            {elem(now(@record), 1)}
+          </p>
+        </div>
+      </Components.block>
+    </div>
+    """
+  end
+
+  defp now_sub(%{state: :connected}), do: gettext("What its agent holds right now.")
+  defp now_sub(_machine), do: gettext("Nothing moves on it right now.")
+
+  defp live(%{state: :connected}),
+    do: :ok |> Design.tone() |> Map.merge(%{label: gettext("Live"), pulse: "mk-pulse-g"})
+
+  defp live(_machine), do: Map.put(Design.tone(:mute), :label, gettext("Not connected"))
+
+  defp now(%{state: :connected}),
+    do:
+      {gettext("It holds nothing right now"),
+       gettext("A task shows here as soon as its agent claims one.")}
+
+  defp now(%{state: state}) when state in [:waiting, :not_paired, :unpaired],
+    do: {gettext("It is not paired"), gettext("Pair it first. Then work can be sent to it.")}
+
+  defp now(%{state: :paused}),
+    do: {gettext("It is paused"), gettext("It takes no new task until it takes work again.")}
+
+  defp now(%{kind: :mcp}),
+    do:
+      {gettext("Its agent is closed"),
+       gettext("Work shows here when the agent opens again and claims a task.")}
+
+  defp now(_runner),
+    do:
+      {gettext("Its runner does not answer"),
+       gettext("Work shows here when the runner calls again.")}
+
+  @doc "The Tasks tab: pale until a site can make tasks."
+  def tasks(assigns) do
+    ~H"""
+    <Components.later
+      icon="git"
+      title={gettext("Tasks it took")}
+      text={gettext("Only the server's checks pass a task, whoever did the work.")}
+      why={gettext("Not built yet. It comes with the tasks.")}
+      testid="machine-later-tasks"
+    />
+    """
+  end
+
+  @doc "The Steps here tab: pale until a step can name a machine."
+  def steps(assigns) do
+    ~H"""
+    <Components.later
+      icon="flow"
+      title={gettext("Steps set to run here")}
+      text={gettext("In the builder, \"Who does the work\" of a step will name this machine.")}
+      why={gettext("Not built yet. It comes with the steps an own agent does.")}
+      testid="machine-later-steps"
+    />
+    """
+  end
+
+  @doc "The Activity tab: every call its agent made through the hub."
+  def activity(assigns) do
+    assigns = assign(assigns, resource: HubCall, refused?: assigns.context.log == "refused")
+
+    ~H"""
+    <Components.dark_block
+      tag="section"
+      class="rounded-2xl px-5 py-[18px] text-white"
+      data-testid="machine-activity"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <h2 class="m-0 text-[13px] font-bold text-white">{gettext("What its agent did")}</h2>
+        <div class="flex gap-1.5">
+          <.link
+            :for={
+              {key, label, on?} <- [
+                {"all", gettext("All"), !@refused?},
+                {"refused", gettext("Refused"), @refused?}
+              ]
+            }
+            patch={Routes.machine_path(@record.id, "activity") <> log_query(key)}
+            aria-current={on? && "page"}
+            class={[
+              "inline-flex h-7 items-center rounded-lg px-3 text-xs font-bold no-underline",
+              (on? && "bg-[#2c2a31] text-white") || "text-[#a8a5a0]"
+            ]}
+            data-testid={"machine-log-" <> key}
+          >
+            {label}
+          </.link>
+        </div>
+      </div>
+      <p class="mt-[5px] mb-0 text-xs font-medium leading-[1.5] text-[#b3b0a8]">
+        {gettext(
+          "Every call of the agent goes through the hub, so it is all here, whoever owns the machine. The log keeps {$days} days.",
+          days: HubCall.keep_days()
+        )}
+      </p>
+      <div :if={@record.hub_client_id} class="mt-3">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={"machine-calls-" <> @context.log}
+          resource={@resource}
+          current_user={@context.actor}
+          fixed_filters={
+            Map.merge(
+              %{client: @record.hub_client_id},
+              (@refused? && %{outcome: "refused"}) || %{}
+            )
+          }
+        />
+      </div>
+      <p
+        :if={is_nil(@record.hub_client_id)}
+        class="mt-3 mb-0 rounded-[10px] border border-dashed border-[#3a3842] p-3.5 text-center text-xs font-semibold text-[#a8a5a0]"
+        data-testid="machine-no-log"
+      >
+        {no_log(@record)}
+      </p>
+    </Components.dark_block>
+    """
+  end
+
+  defp log_query("refused"), do: "&log=refused"
+  defp log_query(_all), do: ""
+
+  defp no_log(%{kind: :mcp}), do: gettext("It did nothing yet.")
+  defp no_log(_runner), do: gettext("A runner's agent calls the hub once tasks are sent to it.")
+
+  @doc "The Settings tab, and its danger zone."
+  def settings(assigns) do
+    assigns = assign(assigns, form_id: @form <> "#{assigns.context.form_round}", form: EditForm)
+
+    ~H"""
+    <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
+      <Components.block
+        title={gettext("Settings of this machine")}
+        sub={gettext("They are kept on the server. The machine itself holds only its key.")}
+        testid="machine-settings"
+      >
+        <:actions>
+          <span
+            :if={@context.dirty?}
+            class="mk-in rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
+            data-testid="machine-settings-dirty"
+          >
+            {gettext("Changes not saved")}
+          </span>
+        </:actions>
+        <div class="px-5 pb-5">
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={@form_id}
+            resource={@form}
+            current_user={@context.actor}
+            submit={:external}
+            notify_dirty
+            defaults={form_values(@record, "all")}
+          />
+          <div class="mt-[18px] flex justify-end gap-2">
+            <Components.action_button
+              class="h-10!"
+              phx-click="machine_discard"
+              data-testid="machine-settings-discard"
+            >
+              {gettext("Discard")}
+            </Components.action_button>
+            <Components.action_button
+              variant={:primary}
+              type="submit"
+              form={@form_id <> "-form"}
+              phx-disable-with={gettext("Saving…")}
+              data-testid="machine-settings-save"
+            >
+              {gettext("Save changes")}
+            </Components.action_button>
+          </div>
+        </div>
+      </Components.block>
+      <Components.block title={gettext("Danger zone")} testid="machine-danger">
+        <div class="flex flex-col gap-2.5 px-5 pb-5">
+          <.danger
+            title={gettext("Make a new key")}
+            text={
+              gettext("The old key stops at once. The machine must be paired again with a new code.")
+            }
+          >
+            <Components.action_button
+              class="border-[#f0d5dc]! text-[#a23a52]!"
+              phx-click="machine_new_key"
+              disabled={@record.state == :unpaired}
+              data-testid="machine-new-key"
+            >
+              {gettext("New key")}
+            </Components.action_button>
+          </.danger>
+          <.danger
+            :if={@record.kind != :server}
+            title={gettext("Unpair this machine")}
+            text={gettext("Its key stops at once and it leaves the list.")}
+          >
+            <Components.action_button
+              class="border-[#f0d5dc]! text-[#a23a52]!"
+              phx-click="machine_unpair"
+              disabled={@record.state == :unpaired}
+              data-testid="machine-danger-unpair"
+            >
+              {gettext("Unpair")}
+            </Components.action_button>
+          </.danger>
+          <.danger
+            :if={@record.kind == :server}
+            title={gettext("The server runner cannot be unpaired")}
+            text={
+              gettext(
+                "It is part of this install. Turn off the plugin \"Coding agents\" in Settings to stop it."
+              )
+            }
+          >
+            <Components.action_button
+              navigate={Routes.plugin_path(Coding.plugin())}
+              data-testid="machine-open-plugin"
+            >
+              {gettext("Open the plugin")}
+            </Components.action_button>
+          </.danger>
+        </div>
+      </Components.block>
+    </div>
+    """
+  end
+
+  attr(:title, :string, required: true)
+  attr(:text, :string, required: true)
+  slot(:inner_block, required: true)
+
+  defp danger(assigns) do
+    ~H"""
+    <div class="flex items-center gap-3 rounded-xl border border-[#f0efea] bg-[#faf9f6] px-3 py-[11px]">
+      <div class="min-w-0 flex-1">
+        <h3 class="m-0 text-[12.5px] font-bold text-[#17161a]">{@title}</h3>
+        <p class="m-0 text-[11.5px] font-medium text-[#6f6d68]">{@text}</p>
+      </div>
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
+  @doc "The values `MishkaAutomation.Coding.Machines.EditForm` opens with, for its `part`."
+  @spec form_values(map(), String.t()) :: map()
+  def form_values(machine, part) do
+    machine
+    |> Map.take([:owner_id, :at_once, :wait_hours, :project_ids])
+    |> Map.merge(%{
+      machine_id: machine.id,
+      site_id: machine.site_id,
+      part: part,
+      most: MachineChoices.most(machine),
+      name: to_string(machine.name),
+      hours: to_string(machine.hours),
+      when_off: to_string(machine.when_off)
+    })
+  end
+end

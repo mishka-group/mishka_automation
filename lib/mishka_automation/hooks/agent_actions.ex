@@ -45,6 +45,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **The talk with the assistant** (`AssistantMessage`, #323): a person's own words and what was
       answered, written by `MishkaAutomation.AI.Assistant` and read and cleared on the builder's
       page; another agent changes the draft with `workflows.apply` and has its own talk.
+    * **A machine's pairing code** (`CodingMachine :pair`, `:new_code`, `:new_key`, #71): shown
+      once to the person who made it, so no agent asks for one. `machines.pair`, hand-written
+      (`MishkaAutomation.Hooks.CodingTools`), is where an agent uses it.
     * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
       `HubOAuthClient`, `HubSignIn`'s token rows, `HubClient :sign_in` and `:touch`) are written by
       the sign-in, the consent page and the agent's own registration, never on anyone's behalf.
@@ -142,6 +145,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       MCP turned off or on, the sites with open MCPs and their ceilings (`ToolChange`, whose Ash
       rules say the same, `MishkaAutomation.Hub.AgentRules`). One action turns a built-in MCP
       off and on, and turning it on widens the hub, so both wait for a person.
+    * `:person`: the machines of the coding agents (`CodingMachine`): changing one, giving it work
+      again and unpairing it say where an agent may work and with what.
     * `:person`: people and trust. A person's roles and their removal from Automation
       (`ProjectMember`, `Removal`); answering, giving or taking back a decision card and its
       proof (`Wait :answer`, `:give`, `:take_back`, `:put_evidence`, `:undo_level_answer`);
@@ -213,6 +218,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     ChannelAccount,
     ChannelEvent,
     ChannelRoom,
+    CodingMachine,
     Connection,
     ConnectionCall,
     ConnectionChange,
@@ -394,6 +400,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Knowledge.Page.ShareAskForm, "KnowledgeShareRequest :ask"},
     {MishkaAutomation.Knowledge.Page.ShareApproveForm, "Wait :answer"},
     {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},
+    {MishkaAutomation.Coding.Machines.PairForm, "CodingMachine :pair, which a person does"},
+    {MishkaAutomation.Coding.Machines.EditForm, "CodingMachine :edit"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
     {MishkaAutomation.Settings.SitesForm,
      "ScriptSitesChange :record, MemoryAction :control_sites and ToolChange :closed_sites"}
@@ -663,6 +671,15 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {HubClient, [:note_prefix],
            "a new key's first letters, written by the key's own making"},
           {HubClient, [:sign_in, :touch], @sign_in},
+          {HubClient, [:end_at], "moved only by the machine the client is (`CodingMachine`)"},
+          {CodingMachine, [:read], @primary},
+          {CodingMachine, [:master_get], @one_row},
+          {CodingMachine, [:pair, :new_code, :new_key],
+           "hands a pairing code once to the person on the page"},
+          {CodingMachine, [:pair_agent], "the hand-written machines.pair"},
+          {CodingMachine,
+           [:by_key, :engine_read, :bind, :exchange, :hear, :burn, :close, :forget],
+           "a pairing, a runner's call and the machines' own sweeps: its policy refuses every person"},
           {HubCall, [:read], @primary},
           {HubCall, [:master_get], @one_row},
           {HubCall, [:engine_read, :log, :claim, :settle, :flush_open, :forget], @engine},
@@ -793,6 +810,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
 
   @person [
     {HubClient, [:issue, :rotate, :revoke, :change_scope]},
+    {CodingMachine, [:edit, :resume, :unpair, :undo_unpair]},
     {HubMcp, [:add, :edit, :resume, :remove]},
     {HubMcpPerson, [:add, :remove]},
     {HubServer, [:add, :edit, :limits, :rotate_key, :resume, :remove]},

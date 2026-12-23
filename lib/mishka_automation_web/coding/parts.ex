@@ -19,6 +19,18 @@ defmodule MishkaAutomationWeb.Coding.Parts do
   alias MishkaAutomation.{Coding, Plugins}
   alias MishkaAutomationWeb.{Components, Routes}
 
+  @look_again to_timeout(minute: 1)
+
+  @doc """
+  Sends the page `:coding_look_again` a minute from now, and only once however often it is called: a
+  machine that stops calling is idle five minutes later, which nothing announces.
+  """
+  @spec look_again(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def look_again(socket) do
+    if timer = socket.assigns[:look_again], do: Process.cancel_timer(timer)
+    assign(socket, :look_again, Process.send_after(self(), :coding_look_again, @look_again))
+  end
+
   @doc "The plugin Coding agents is off for this site, with the way to its page."
   def off(assigns) do
     ~H"""

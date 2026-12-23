@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Routes do
   @impl true
   @hub MishkaAutomationWeb.Hub.HubController
   @oauth MishkaAutomationWeb.Hub.OAuthController
+  @runner MishkaAutomationWeb.Coding.RunnerController
   @consent MishkaAutomationWeb.Hub.ConsentController
 
   def routes(:admin) do
@@ -126,7 +127,8 @@ defmodule MishkaAutomationWeb.Routes do
   # Track E: a webhook trigger's address, mounted by the host's `:extension_api` pipeline (the
   # site from the host, no CSRF, no sign-in): the call proves itself
   # (`MishkaAutomationWeb.Triggers.WebhookController`). The MCP hub's address and the OAuth
-  # sign-in's (#174, #175) prove themselves too (`MishkaAutomationWeb.Hub.HubController`).
+  # sign-in's (#174, #175) prove themselves too (`MishkaAutomationWeb.Hub.HubController`), and so
+  # does the runner of a paired machine (#71), whose calls write no log line: one holds a code.
   def routes(:api) do
     [
       {:post, "/webhooks/automation/:id/:token", MishkaAutomationWeb.Triggers.WebhookController,
@@ -146,7 +148,9 @@ defmodule MishkaAutomationWeb.Routes do
        private: %{accepts: :any}},
       {:post, "/oauth/token", @oauth, :token, private: %{accepts: :any}},
       {:post, "/oauth/revoke", @oauth, :revoke, private: %{accepts: :any}},
-      {:post, "/oauth/register", @oauth, :register, private: %{accepts: :any}}
+      {:post, "/oauth/register", @oauth, :register, private: %{accepts: :any}},
+      {:post, "/automation/runner/pair", @runner, :pair, private: %{accepts: :any}, log: false},
+      {:post, "/automation/runner/poll", @runner, :poll, private: %{accepts: :any}, log: false}
     ]
   end
 

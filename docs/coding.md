@@ -3,8 +3,8 @@
 Claude Code, Codex and OpenCode take work from a site and do it on a machine that is not the CMS
 (`MishkaAutomation.Coding`, [ADR 0059](adr/0059-the-site-decides-and-a-machine-only-works.md)).
 **Built today:** the three kinds of plugin, the plugin with its switch and settings, the two shapes, the
-live topic, the permissions, the pages' addresses and the runner with Claude Code. **Not built yet:**
-machines, tasks, a box, the checks and GitHub (#24).
+machines with their pairing and pages, and the runner with Claude Code. **Not built yet:** tasks, a box, the
+checks and GitHub (#24).
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -46,6 +46,43 @@ own terminal, which takes tasks over MCP, is that person's program and is not to
 On the page of the plugin, Settings, Plugins, Coding agents, for each site; `Coding.settings/1` reads them:
 the sandbox by default (container), the fix rounds after a failed check (2, at most 5) and the hours a step
 waits for a machine (2, at most 72). Off, the three pages say so and nothing takes work.
+
+## Machines and pairing
+
+A machine (`MishkaAutomation.CodingMachine`) is one site's. How work reaches it is its kind: `:mcp`, a person
+starts the agent and it takes work through the hub; `:runner`, the runner on that computer takes signed work;
+`:server`, the runner beside the CMS, one for a site.
+
+```text
+Pair a machine ▶ a code, shown once ▶ the agent calls machines.pair   ▶ paired: its hub client is the machine
+                                    ▶ the runner posts it to its door ▶ paired: the answer holds its own key
+```
+
+A code works once, for ten minutes, on its site and for its kind; a person's machine is paired only by that
+person's own agent. Only a hash is kept, of the code and of a runner's key. A wrong, used or late code gets one
+answer, and wrong ones are counted (`Coding.Machines`).
+
+| State | When |
+|---|---|
+| `:waiting`, `:not_paired` | its code still works, or ended before it was used |
+| `:connected`, `:idle` | it called in the last five minutes, or not |
+| `:paused` | a person paused it: it takes no new work |
+| `:unpaired` | its key does nothing; Undo gives it back for ten minutes, then the `close` trigger ends it for good |
+
+"New key" ends the old key at once and shows a new code. A machine whose code was never used goes after a day.
+A master changes any site's machine on that site; its owner may unpair it without the permission.
+
+### The runner's door
+
+`RunnerController` is all a runner may call, with a key that opens nothing else:
+
+| Call | Sends | Gets |
+|---|---|---|
+| `POST /automation/runner/pair` | `Hello` and the code | the machine's id and name, its key, the public key its work is signed with, the hub's address |
+| `POST /automation/runner/poll` | `Hello`, with the key as a bearer | whether it is paused, its limit, its work and orders (both empty until tasks exist), when to call again |
+
+`401` is a key that no longer works, `404` a code that is not valid or a site that switched the plugin off,
+`429` too many calls, with `retry-after`.
 
 ## What passes between a site and a machine
 

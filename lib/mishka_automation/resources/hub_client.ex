@@ -121,7 +121,8 @@ defmodule MishkaAutomation.HubClient do
     :touch,
     :note_app,
     :engine_read,
-    :remind
+    :remind,
+    :end_at
   ]
   @sign_in_loads [user: [permissions: [:name]]]
   @fields [:name, :group, :calls_a_minute, :list_mode]
@@ -331,6 +332,12 @@ defmodule MishkaAutomation.HubClient do
       change set_attribute(:scope_why, arg(:why))
     end
 
+    update :end_at do
+      description "Moves when a client ends, for the machine it is (`MishkaAutomation.Coding.Machines.Client`): now while the machine is unpaired, and back when that is undone."
+      accept [:ends_at]
+      change filter(expr(is_nil(revoked_at)))
+    end
+
     update :note_prefix do
       description "Writes a new key's first 12 letters, right after `:issue` made its key (`MishkaAutomation.Resources.Changes.HubKey`)."
       accept [:prefix]
@@ -411,6 +418,7 @@ defmodule MishkaAutomation.HubClient do
     publish :rotate, [:site_id]
     publish :revoke, [:site_id]
     publish :change_scope, [:site_id]
+    publish :end_at, [:site_id]
   end
 
   multitenancy do

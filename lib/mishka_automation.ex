@@ -208,6 +208,14 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Run.Agent
     resource MishkaAutomation.Receipts.Agent
 
+    resource MishkaAutomation.CodingMachine do
+      define :list_coding_machines, action: :list
+      define :pair_coding_machine, action: :pair
+    end
+
+    resource MishkaAutomation.Coding.Machines.PairForm
+    resource MishkaAutomation.Coding.Machines.EditForm
+
     resource MishkaAutomation.Project do
       define :create_project, action: :create
       define :get_project, action: :read, get_by: :id

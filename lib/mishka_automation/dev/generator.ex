@@ -64,6 +64,7 @@ defmodule MishkaAutomation.Dev.Generator do
     Budget,
     Channel,
     ChannelAccount,
+    CodingMachine,
     Connection,
     ConnectionCall,
     HubClient,
@@ -803,6 +804,33 @@ defmodule MishkaAutomation.Dev.Generator do
         master_tools: false,
         people: [],
         why: nil,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  A machine a coding agent works on (`MishkaAutomation.CodingMachine`, `:pair`; a master's
+  `:master_pair` names the site), waiting for its first call; its pairing code is in
+  `__metadata__.code`. `project_ids` is needed, projects of its site:
+
+      generate(coding_machine(kind: :runner, project_ids: [project.id], actor: admin, tenant: site.id))
+  """
+  @spec coding_machine(keyword()) :: Ash.Generator.stream_data()
+  def coding_machine(opts \\ []) do
+    changeset_generator(
+      CodingMachine,
+      twin(CodingMachine, :pair, opts),
+      options(opts,
+        name: sequence(:automation_coding_machine, &"Machine #{&1}"),
+        kind: :mcp,
+        owner_id: nil,
+        agent: "claude_code",
+        at_once: 1,
+        hours: :any,
+        wait_hours: 2,
+        when_off: :api,
+        project_ids: [],
         site_id: nil
       )
     )

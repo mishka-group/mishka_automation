@@ -195,8 +195,15 @@ defmodule MishkaAutomation.Application do
   # and their source in the Control room's log (`automation:event:write`).
   @receipts [MishkaAutomation.Hooks.SaveReceipts, MishkaAutomation.Hooks.ReceiptSource]
 
-  # The three settings of the coding agents (`automation:plugin:settings`).
-  @coding [MishkaAutomation.Coding.Settings]
+  # The coding agents: their three settings (`automation:plugin:settings`), the hub tools an agent
+  # works with (`hub:tools`), what a runner's key starts with (`agent:secret_shapes`) and the tabs of
+  # a machine's page (`dashboard:page_parts`).
+  @coding [
+    MishkaAutomation.Coding.Settings,
+    MishkaAutomation.Hooks.CodingTools,
+    MishkaAutomation.Hooks.CodingSecretShapes,
+    MishkaAutomation.Hooks.MachinePage
+  ]
 
   @doc """
   Every mishka_installer hook this extension ships, all of which `start/2` supervises, the AI

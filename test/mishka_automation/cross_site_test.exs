@@ -37,6 +37,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     Bot,
     BotItem,
     Branch,
+    CodingMachine,
     Connection,
     ConnectionCall,
     ConnectionChange,
@@ -700,6 +701,29 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Generator.bot_item()
     |> Generator.generate()
 
+    # A runner that holds its key, sent work for the site's project.
+    paired =
+      Generator.generate(
+        Generator.coding_machine(
+          [kind: :runner, owner_id: admin.id, project_ids: [project.id]] ++ opts
+        )
+      )
+
+    {:ok, hello} =
+      MishkaAutomation.Coding.Machines.Hello.builder(%{
+        "version" => "0.1.0",
+        "agents" => ["claude_code"],
+        "boxes" => []
+      })
+
+    {:ok, machine} =
+      MishkaAutomation.Coding.Machines.pair_runner(
+        site.id,
+        "cross-site",
+        paired.__metadata__.code,
+        hello
+      )
+
     %{
       site: site,
       bot: bot,
@@ -718,6 +742,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       sign_in: agent.sign_in,
       server: server,
       mcp: mcp,
+      machine: machine,
       rule: rule,
       site_memory: site_memory,
       note: note,
@@ -759,6 +784,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       receipt_id: hd(rows[MishkaAutomation.Receipt]).receipt_id,
       api_key: world.api_key,
       sign_in: world.sign_in,
+      key_hash: world.machine.key_hash,
       user_id: world.admin.id,
       server_ids: [world.server.id],
       memory_id: world.site_memory.id,
@@ -1485,6 +1511,34 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {CodingMachine, [:pair, :master_pair], "pairs a machine for a project of another site",
+       fn actor, home, there ->
+         Scope.create(
+           CodingMachine,
+           :pair,
+           %{name: "theirs", owner_id: home.newcomer.id, project_ids: [there.project.id]},
+           actor,
+           home.site.id
+         )
+       end},
+      {CodingMachine, [:pair, :master_pair], "pairs a machine of a person of another site",
+       fn actor, home, there ->
+         Scope.create(
+           CodingMachine,
+           :pair,
+           %{name: "its", owner_id: there.newcomer.id, project_ids: [home.project.id]},
+           actor,
+           home.site.id
+         )
+       end},
+      {CodingMachine, [:edit], "gives a machine to a person of another site",
+       fn actor, home, there ->
+         CodingMachine.change(home.machine, :edit, %{owner_id: there.newcomer.id}, actor)
+       end},
+      {CodingMachine, [:edit], "sends a machine the work of a project of another site",
+       fn actor, home, there ->
+         CodingMachine.change(home.machine, :edit, %{project_ids: [there.project.id]}, actor)
+       end},
       {HubMcpPerson, [:add, :master_add], "lists a person on an MCP of another site",
        fn actor, home, there ->
          Scope.create(
@@ -1940,6 +1994,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.SpendHold, :hold},
     # An agent's row and a call's log row are the hub's own; the OAuth rows the OAuth server's.
     {HubClient, :sign_in},
+    {CodingMachine, :bind},
     {HubCall, :log},
     {MishkaAutomation.HubClaim, :start},
     {HubOAuthCode, :create},

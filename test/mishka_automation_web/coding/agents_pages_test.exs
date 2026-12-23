@@ -46,9 +46,9 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
       |> Enum.flat_map(&LazyHTML.attribute(&1, "data-testid"))
 
     assert later ==
-             ~w(agents-later-mcp agents-later-machines agents-later-floor agents-later-now agents-later-rules)
+             ~w(agents-later-mcp agents-later-floor agents-later-now agents-later-rules)
 
-    assert has_element?(view, "[data-testid=agents-pair][disabled]")
+    refute has_element?(view, "[data-testid=agents-pair]"), "a reader pairs nothing"
     assert has_element?(view, "[data-testid=agents-new-task][disabled]")
     refute has_element?(view, "[data-agent=claude_code] [data-testid=coding-agent-push]")
     assert has_element?(view, "[data-agent=codex] [data-testid=coding-agent-push]")

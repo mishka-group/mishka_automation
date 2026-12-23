@@ -151,6 +151,7 @@ defmodule MishkaAutomation.Events do
   | `knowledge_page/0` | `"automation.knowledge"` | Knowledge |
   | `knowledge_note_page/0` | `"automation.knowledge.note"` | One note of Knowledge |
   | `eval_suite_page/0` | `"automation.eval_suite"` | One eval suite: its tabs (#69, #242) |
+  | `machine_page/0` | `"automation.agents.machine"` | One machine of the coding agents: its tabs (#71) |
 
   A function here is read where the name is needed, and in a module attribute where a pattern
   matches on it (`@page Events.workflow_page()`, then `%{page: @page}`).
@@ -466,6 +467,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The page key of one eval suite: `"automation.eval_suite"`.)
   @spec eval_suite_page() :: String.t()
   def eval_suite_page, do: "automation.eval_suite"
+
+  @doc ~s(The page key of one machine of the coding agents: `"automation.agents.machine"`.)
+  @spec machine_page() :: String.t()
+  def machine_page, do: "automation.agents.machine"
 
   @doc ~s(The sections of the hub's pages to hide or reorder: `"hub:sections"`.)
   @spec hub_sections() :: String.t()
