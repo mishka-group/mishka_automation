@@ -19,14 +19,14 @@ defmodule MishkaAutomation.Template.SharePost do
     use GuardedStruct,
       fragments: [MishkaAutomation.Template.Asks.Approver, MishkaAutomation.Template.Asks.Card]
 
-    use Gettext, backend: MishkaCmsCore.Gettext
-
     alias MishkaAutomation.Template.Questions
 
     guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
+      # No channel has the default's name: the form asks for one, and the Audit of a draft made
+      # without one names it.
       field :channel, String.t(),
-        default: "",
-        derives: "sanitize(trim) validate(string, max_len=80)"
+        default: "pick-a-channel",
+        derives: "sanitize(trim) validate(string, not_empty, max_len=80)"
 
       field :posts_at, String.t(),
         default: "https://example.com/blog",
@@ -38,15 +38,7 @@ defmodule MishkaAutomation.Template.SharePost do
     end
 
     @doc false
-    def check(attrs) do
-      with {:ok, attrs} <-
-             Questions.needed(
-               attrs,
-               :channel,
-               gettext("Pick a channel. An admin makes one under Settings, Channels.")
-             ),
-           do: Questions.web_address(attrs, :posts_at)
-    end
+    def check(attrs), do: Questions.web_address(attrs, :posts_at)
   end
 
   @event "blog:post:published"

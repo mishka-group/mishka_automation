@@ -257,6 +257,12 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
              "The address must start with http:// or https://."
            )
 
+    view
+    |> element(form)
+    |> render_submit(%{"form" => %{"name" => "Mine", "answers" => %{good | "address" => ""}}})
+
+    assert has_element?(view, "[data-testid=template-use-window]", "This is needed.")
+
     assert [] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
     refute render(view) =~ "was created"
   end

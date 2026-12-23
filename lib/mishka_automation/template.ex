@@ -235,9 +235,9 @@ defmodule MishkaAutomation.Template do
   def saved_group, do: gettext("Saved here")
 
   @doc """
-  Every template of the gallery for `context` (`%{actor:, site_id:}`): the modules first, in their
-  order, then the entries the plugins added (the saved ones, newest first,
-  `MishkaAutomation.Hooks.SavedTemplates`). A master on All sites (`site_id` nil) sees the saved
+  Every template of the gallery for `context` (`%{actor:, site_id:}`): the ones people saved first,
+  newest first (`MishkaAutomation.Hooks.SavedTemplates`), so a person sees theirs among the first
+  cards, then the modules in their order, then the other entries the plugins added. A master on All sites (`site_id` nil) sees the saved
   templates of every site, each of its own site. When a module and an entry have one
   key, the module wins.
   """
@@ -250,6 +250,7 @@ defmodule MishkaAutomation.Template do
       (Enum.map(modules, &Entry.of_module/1) ++ added)
       |> Enum.uniq_by(& &1.key)
       |> Enum.map(&%{&1 | featured_at: Map.get(featured, &1.key)})
+      |> Enum.sort_by(&(not &1.saved?))
 
     :telemetry.execute(
       @listed,

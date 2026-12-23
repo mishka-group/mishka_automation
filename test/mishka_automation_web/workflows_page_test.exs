@@ -1183,7 +1183,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert length(offered(view)) == 15
 
       view |> element(@picker) |> render_hook("relation_load_more", %{"filter" => "template"})
-      assert length(offered(view)) == 22
+
+      usable =
+        %{actor: ctx.admin, site_id: ctx.site.id}
+        |> MishkaAutomation.Template.list()
+        |> Enum.count(&is_nil(&1.refused))
+
+      assert usable > 16
+      assert length(offered(view)) == min(usable, 30)
     end
 
     test "the three newest templates sit under the search, a saved one first, and one press opens it",

@@ -12,6 +12,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Template.{CallAfterApproval, NightlyCveCheck}
+  alias MishkaAutomation.Template.Page.AnswersForm
 
   require Ash.Query
 
@@ -102,6 +103,36 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       assert {:ok, %{state: :active}} =
                MishkaAutomation.publish_workflow(workflow, %{}, ctx.opts)
     end
+  end
+
+  test "a needed question left empty is refused, in the form and from code, for every template",
+       ctx do
+    for module <- Plugins.all(:templates), key = Plugins.key(module) do
+      asked = %{template: key, actor: ctx.opts[:actor], site_id: ctx.opts[:tenant]}
+
+      {:ok, entry} = MishkaAutomation.Template.fetch(key, asked)
+      answers = MishkaAutomation.Template.default_answers(entry)
+
+      # What no default can answer: a channel of the site.
+      unpicked = for %{field: field} <- AnswersForm.unanswered(asked, answers), do: field
+      assert {key, unpicked} == {key, if(key == "share_post", do: [:channel], else: [])}
+
+      for question <- AnswersForm.keys(asked), question[:required], name = question[:name] do
+        open = AnswersForm.unanswered(asked, Map.delete(answers, to_string(name)))
+
+        assert {key, name, true} ==
+                 {key, name, %{field: name, message: "This is needed."} in open}
+      end
+    end
+
+    assert {:error, error} =
+             MishkaAutomation.create_from_template(
+               "watch_site",
+               %{answers: %{"address" => ""}},
+               ctx.opts
+             )
+
+    assert Exception.message(error) =~ "address: This is needed."
   end
 
   test "no core template gives a group the id of a step or a start, so opening it renames nothing",

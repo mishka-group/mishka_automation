@@ -296,7 +296,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
     run = run!(ctx, [post], 1, input: %{"title" => "ZZ last tool card 1619"})
 
     [card] = cards(ctx, run)
-    assert unmarked(card.title) == ~s(Let this workflow use "Create a post"?)
+    assert unmarked(card.title) == ~s(Let this workflow use "Create a blog post"?)
 
     assert whole(card) == %{
              "Title" => "ZZ last tool card 1619",

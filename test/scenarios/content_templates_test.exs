@@ -142,7 +142,7 @@ defmodule MishkaAutomation.Scenarios.ContentTemplatesTest do
 
     test "it asks for a channel, and for an address that is one", ctx do
       for {answer, said} <- [
-            {%{"channel" => ""}, "Pick a channel."},
+            {%{"channel" => ""}, "channel: This is needed."},
             {%{"posts_at" => "my blog"}, "http"}
           ] do
         assert {:error, error} =

@@ -205,19 +205,6 @@ defmodule MishkaAutomation.Template.Questions do
   def given(attrs, key), do: Map.get(attrs, key, Map.get(attrs, Atom.to_string(key)))
 
   @doc """
-  `attrs` when the answer `key` holds a text, else `sentence` under its question: for an answer no
-  default can give, such as a channel of the site. A form's empty answer is not among `attrs`; no
-  answers at all pass, since the questions as they start are read so.
-  """
-  @spec needed(map(), atom(), String.t()) :: {:ok, map()} | {:error, map()}
-  def needed(attrs, key, sentence) do
-    case attrs == %{} or given(attrs, key) not in [nil, ""] do
-      true -> {:ok, attrs}
-      false -> {:error, %{field: key, action: :needed, message: sentence}}
-    end
-  end
-
-  @doc """
   `attrs` when the answer `key` is a web address or is not among them (its default is taken), else
   why it is none, under its question.
   """
