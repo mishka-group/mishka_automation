@@ -129,7 +129,8 @@ _Avoid_: guard, start role
 How many times in a row one connection was refused to one workflow's runs (401 or 403, or "Who may
 use it", `MishkaAutomation.RefusedStreak`). At the workflow's "Refused calls before its runs are
 skipped" (else the site's, 3) the workflow skips its runs; a test, a new secret, a call the other
-side takes or the trial every 15 minutes clears it.
+side takes or the trial every 15 minutes clears it. A 429, a 5xx or no answer neither adds to it
+nor clears it: it says nothing about the secret.
 _Avoid_: failure count, error streak
 
 **Deep stops**:

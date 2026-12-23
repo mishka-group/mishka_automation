@@ -40,8 +40,9 @@ defmodule MishkaAutomation.StepType.Http do
   429 and a 5xx are tried again as the rule says.
 
   A 401 or 403 from the other side, and a refusal of who may use it, count toward the workflow
-  skipping its runs while the connection is refused; an answer of any other status after one
-  makes the connection work again (`MishkaAutomation.Connection.Skips`, ADR 0020).
+  skipping its runs while the connection is refused; an answer after one that took the secret
+  makes the connection work again (`MishkaAutomation.Connection.Skips`, ADR 0020), and a 429, a 5xx
+  or no answer says nothing about it.
 
   A call to the site's own address (`MishkaAutomation.Engine.Origin.own_address?/2`) carries the
   run's origin in a signed `x-mishka-origin` header, so a workflow it starts through the site's
@@ -585,7 +586,7 @@ defmodule MishkaAutomation.StepType.Http do
   defp refused(sentence, _refusal), do: {:error, sentence}
 
   defp used(connection, status) do
-    MishkaAutomation.connection_used!(connection, status in [401, 403],
+    MishkaAutomation.connection_used!(connection, Skips.refused?(status),
       tenant: connection.site_id,
       authorize?: false
     )

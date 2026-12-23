@@ -100,12 +100,20 @@ defmodule MishkaAutomation.AI.Auth do
   def secret(_site_id, nil, _url), do: {:ok, "", nil}
   def secret(site_id, name, url), do: key(site_id, name, url)
 
-  @doc "Writes a key's \"Last used\" once a call ends, at most once a minute; nothing for no key."
+  @doc """
+  Writes a key's "Last used" once a call ends, at most once a minute; nothing for no key. A key the
+  provider refused reads refused until a call with it is answered: a call that failed any other
+  way (a limit, no answer) says nothing about the key.
+  """
   @spec noted(struct() | nil, term()) :: :ok
   def noted(nil, _result), do: :ok
 
   def noted(connection, result),
-    do: Connections.noted(connection, match?({:key_refused, _sentence}, result))
+    do: Connections.noted(connection, refused?(result))
+
+  defp refused?({:key_refused, _sentence}), do: true
+  defp refused?({:ok, _answer}), do: false
+  defp refused?(_failed), do: nil
 
   @doc """
   `[base_url: url, address: ip]` when `url` is an address a call may go to (see the moduledoc),

@@ -14,8 +14,9 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
       that its secret still opens.
 
   The request goes out before the transaction, never inside it. The result is kept twice: the
-  connection's `refused_at` is set by a 401 or 403 and cleared by any other answer (a call that got
-  no answer leaves it as it was), its `last_used_at` is now, and the call is written as a `MishkaAutomation.ConnectionCall`
+  connection's `refused_at` is set by a 401 or 403 and cleared by an answer that took the secret
+  (`MishkaAutomation.Connection.Skips.verdict/1`: a 429, a 5xx and no answer are a `:failed` test
+  that leaves it as it was), its `last_used_at` is now, and the call is written as a `MishkaAutomation.ConnectionCall`
   (`source: :test`, with who pressed it), so it is on top of the page's Calls. The record answered
   carries what came back in its metadata `:test`: `%{outcome:, status:, ms:, message:}`, and so
   does the changeset's context (`:connection_test`), for the connection's history
@@ -59,6 +60,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidArgument
   alias MishkaAutomation.{Connection, ConnectionCall}
+  alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.StepType.Net
 
@@ -226,14 +228,27 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
     end
   end
 
-  defp result({:ok, %{status: status}}, ms) when status in [401, 403],
-    do: %{outcome: :refused, status: status, ms: ms, message: refused_text(status)}
-
-  defp result({:ok, %{status: status}}, ms),
-    do: %{outcome: :answered, status: status, ms: ms, message: nil}
+  defp result({:ok, %{status: status}}, ms) do
+    {outcome, message} = heard(Skips.verdict(status), status)
+    %{outcome: outcome, status: status, ms: ms, message: message}
+  end
 
   defp result({why, reason}, ms) when why in [:refused, :error],
     do: %{outcome: :failed, status: nil, ms: ms, message: String.slice(reason, 0, 500)}
+
+  defp heard(:taken, _status), do: {:answered, nil}
+  defp heard(:refused, status), do: {:refused, refused_text(status)}
+
+  defp heard(:unknown, status),
+    do:
+      {:failed,
+       plain(
+         "default",
+         gettext_noop(
+           "It answered {$status}, which says nothing about the secret. Try again in a while."
+         ),
+         status: status
+       )}
 
   defp refused_text(status),
     do:

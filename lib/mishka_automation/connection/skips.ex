@@ -21,6 +21,10 @@ defmodule MishkaAutomation.Connection.Skips do
   (`answered/1`, its `refused_at` or `skipping_since` is set on the row the call already read),
   so a call that goes well costs nothing more.
 
+  Three answers are told apart (`verdict/1`). A 401 or 403 is a refusal. A 429, any 5xx and no
+  answer at all say nothing about the secret: they neither add to a streak nor clear one, and
+  leave the connection as it was. Every other answer is the other side taking the secret.
+
   ## Working again
 
   `cleared/1` deletes the connection's streaks, clears the flag of every workflow it skips and
@@ -82,13 +86,38 @@ defmodule MishkaAutomation.Connection.Skips do
         }
 
   @doc """
-  After a call through `connection` for `run` answered `status`: one more refusal for a 401 or
-  403 (`refused/2`), `answered/1` for any other answer, and nothing when no answer came back.
+  What the answer `status` (nil for no answer) says about a connection's secret: `:refused` for a
+  401 or 403, `:unknown` for a 429, a 5xx and no answer, since the other side may not have looked
+  at it, and `:taken` for any other.
+  """
+  @spec verdict(integer() | nil) :: :taken | :refused | :unknown
+  def verdict(status) when status in [401, 403], do: :refused
+  def verdict(status) when is_nil(status) or status == 429 or status >= 500, do: :unknown
+  def verdict(_status), do: :taken
+
+  @doc "Whether the other side refused the secret with `status`: nil when it does not say (`verdict/1`)."
+  @spec refused?(integer() | nil) :: boolean() | nil
+  def refused?(status) do
+    case verdict(status) do
+      :refused -> true
+      :taken -> false
+      :unknown -> nil
+    end
+  end
+
+  @doc """
+  After a call through `connection` for `run` answered `status` (nil for no answer): one more
+  refusal (`refused/2`), `answered/1` when it was taken, and nothing when the answer says nothing
+  about the secret (`verdict/1`).
   """
   @spec called(Connection.t(), run(), integer() | nil) :: :ok
-  def called(connection, run, status) when status in [401, 403], do: refused(connection, run)
-  def called(connection, _run, status) when is_integer(status), do: answered(connection)
-  def called(_connection, _run, _no_answer), do: :ok
+  def called(connection, run, status) do
+    case verdict(status) do
+      :refused -> refused(connection, run)
+      :taken -> answered(connection)
+      :unknown -> :ok
+    end
+  end
 
   @doc """
   One more refusal of `connection` to the runs of `run`'s workflow: its streak grows by one, and

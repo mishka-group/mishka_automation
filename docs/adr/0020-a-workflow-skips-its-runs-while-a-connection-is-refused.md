@@ -41,8 +41,16 @@ skipped start leaves behind.
    the streaks only when the connection row it already read says it was refused (`refused_at`) or
    skips runs (`skipping_since`). Counting and skipping write only on a refusal.
 
+5. **An unknown answer decides nothing** (2026-12-23). A 429, a 5xx and no answer do not say
+   whether the other side takes the secret, so they neither count nor clear
+   (`MishkaAutomation.Connection.Skips.verdict/1`). Before, a 503 during the trial woke every
+   skipping workflow, whose next runs were refused again, and a timeout took the connection's
+   "refused" away. "Test it" says so too: a 503 is a test that failed, not one that passed.
+
 ## Consequences
 
+- A service whose own address always answers 500 is never passed by the trial. A new secret, a
+  change of "Who may use it" or a run started by hand whose call is taken still ends the skipping.
 - A call the other side takes clears every workflow's streak of the connection, not only the
   caller's: a key the other side takes again works for everyone. A refusal of "Who may use it" is
   only the workflow's, so for it the cure is the change of "Who may use it", a test or a new

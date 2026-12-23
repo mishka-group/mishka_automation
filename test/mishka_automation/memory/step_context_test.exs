@@ -285,6 +285,14 @@ defmodule MishkaAutomation.Memory.StepContextTest do
       assert %{outcome: :refused, status: 401, run_id: nil, step_id: "send"} = call
       assert call.workflow_id == ctx.plan.workflow_id
 
+      # A 503 says nothing about the secret, so it stays refused, and is used all the same.
+      Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 503, "down"))
+      assert {:failed, _answer} = Memory.call(ctx.plan, %{})
+      :ok = Connections.flush()
+      {down, _calls} = read(ctx)
+      assert down.refused_at == refused.refused_at
+      assert DateTime.compare(down.last_used_at, refused.last_used_at) == :gt
+
       Req.Test.stub(Net, &Req.Test.json(&1, %{"sent" => true}))
       assert {:ok, _answer} = Memory.call(ctx.plan, %{})
       assert {:ok, _answer} = Memory.call(ctx.plan, %{})
