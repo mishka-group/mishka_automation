@@ -31,7 +31,7 @@ defmodule Mix.Tasks.MishkaAutomation.Ai.Record do
   def run(args) do
     {program, arguments, env} = args |> files() |> command(System.get_env("MISHKA_AI_TEST_ENV"))
 
-    case System.cmd(program, arguments, env: env, into: IO.stream(), stderr_to_stdout: true) do
+    case System.cmd(program, arguments, env: env, into: IO.binstream(), stderr_to_stdout: true) do
       {_output, 0} -> :ok
       {_output, status} -> Mix.raise("The recording run ended with status #{status}.")
     end
