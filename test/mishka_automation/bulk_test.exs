@@ -216,12 +216,72 @@ defmodule MishkaAutomation.BulkTest do
     go()
 
     assert %{state: :stopped, done: 2, left: 3} = again(work)
-    assert [_done, _too, {_, :left, why}, {_, :left, why}, {_, :left, why}] = rows(work)
+    assert [_done, _too, {_, :not_reached, why}, {_, _, why}, {_, _, why}] = rows(work)
     assert why == "It was stopped before its turn."
     assert ctx |> states() |> Enum.count(fn {_name, state} -> state == :paused end) == 2
 
     # Stopped already: the second press changes nothing.
     assert {:error, _stale} = Bulk.stop(again(work), ctx.admin)
+  end
+
+  test "a stopped work goes on with exactly the rows its stop came before", ctx do
+    [one, two, three, four] = workflows(ctx, 4)
+    draft = workflow(ctx, "Only a draft", false)
+    work = start!(ctx, :pause, [draft, one, two, three, four])
+    stop_after(work, 3, ctx)
+    go()
+
+    assert %{state: :stopped, done: 2, left: 3} = stopped = again(work)
+    assert [%{not_reached: 2} = shown] = Bulk.open(ctx.admin)
+    assert Bulk.go_on?(shown)
+
+    assert {:ok, %{state: :working, done: 2, left: 1, finished_at: nil}} =
+             Bulk.go_on(stopped, ctx.admin)
+
+    assert {:error, _works_again} = Bulk.go_on(stopped, ctx.admin)
+    refute Bulk.go_on?(shown |> again() |> Ash.load!(:not_reached, authorize?: false))
+    go()
+
+    assert %{state: :done, done: 4, left: 1} = again(work)
+    assert [{"Only a draft", :left, _why} | rest] = rows(work)
+    assert Enum.all?(rest, &match?({_name, :done, nil}, &1))
+    assert {:error, _done} = Bulk.go_on(again(work), ctx.admin)
+  end
+
+  test "an undo that was stopped goes on until every row it was for is back", ctx do
+    lanes = workflows(ctx, 5)
+    mine = workflow(ctx, "Archived by hand")
+    MishkaAutomation.archive_workflow!(mine, %{reason: "Mine"}, ctx.opts)
+    work = start!(ctx, :archive, lanes, %{"reason" => "Done"})
+    go()
+
+    {:ok, back} = Bulk.undo(again(work), ctx.admin)
+    stop_after(back, 2, ctx)
+    go()
+    assert %{state: :stopped, done: 2, left: 3} = again(back)
+
+    # What its person brings back by hand meanwhile is left alone, and says so.
+    three = Ash.get!(Workflow, Enum.at(lanes, 2).id, ctx.opts)
+    MishkaAutomation.unarchive_workflow!(three, %{}, ctx.opts)
+    {:ok, _working} = Bulk.go_on(again(back), ctx.admin)
+    go()
+
+    assert %{state: :done, done: 4, left: 1} = again(back)
+    assert [{"Lane 3", :left, why}] = back |> rows() |> Enum.filter(&(elem(&1, 1) == :left))
+    assert why == "It is in the list already, paused. Turn it on there if it should run."
+
+    assert [%{name: name}] =
+             Workflow |> Ash.read!(ctx.opts) |> Enum.filter(&(&1.state == :archived))
+
+    assert to_string(name) == "Archived by hand"
+  end
+
+  # Once: a work that goes on is not stopped again.
+  defp stop_after(work, row, ctx) do
+    each_row(fn
+      ^row, _meta -> {:ok, _stopped} = Bulk.stop(again(work), ctx.admin)
+      _row, _meta -> :ok
+    end)
   end
 
   test "a job that dies in the middle loses and doubles nothing: the next one goes on", ctx do
@@ -324,6 +384,8 @@ defmodule MishkaAutomation.BulkTest do
       assert [] = Bulk.open(ctx.seller)
       assert {:error, _not_theirs} = Bulk.undo(again(work), ctx.seller)
       assert {:error, _not_theirs} = Bulk.stop(again(work), ctx.seller)
+      stopped = Ash.Seed.update!(again(work), %{state: :stopped})
+      assert {:error, _not_theirs} = Bulk.go_on(stopped, ctx.seller)
       assert [] = Ash.read!(BulkRow, actor: ctx.seller, tenant: ctx.shop.id)
       assert [] = Ash.read!(BulkRow, actor: ctx.seller, tenant: ctx.site.id)
     end

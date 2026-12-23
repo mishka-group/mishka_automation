@@ -382,8 +382,8 @@ _Avoid_: this minute, per-minute window
 
 **Bulk work**:
 One action of a person over more workflows than a page changes at once (50), done in the background
-as that person: its rows end done or left as they were, each with its reason
-(`MishkaAutomation.BulkWork`). Not the bulk processing of a run's items (#143).
+as that person: its rows end done or left as they were, each with its reason; one stopped goes on
+with the rows it had not reached (`MishkaAutomation.BulkWork`). Not the bulk processing of a run's items (#143).
 _Avoid_: batch, mass action, bulk job
 
 **Server cap (memory runs)**:

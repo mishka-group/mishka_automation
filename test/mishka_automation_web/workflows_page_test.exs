@@ -942,7 +942,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-testid=bulk-work]")
     end
 
-    test "Stop leaves the rest as it was", ctx do
+    test "Stop leaves the rest as it was, and Go on does it", ctx do
       lanes = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
       view = open(ctx.conn)
       pause(view, lanes)
@@ -951,6 +951,16 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       assert has_element?(view, "[data-testid=bulk-work][data-state=stopped]", words("Stopped."))
       assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.state == :active))
+
+      press(view, "bulk-go-on")
+      assert has_element?(view, "[data-testid=bulk-work][data-state=working]")
+      refute has_element?(view, "[data-testid=bulk-go-on]")
+      bulk_job()
+      render(view)
+
+      assert has_element?(view, "[data-testid=bulk-work]", words("3 workflows are paused."))
+      refute has_element?(view, "[data-testid=bulk-go-on]")
+      assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.state == :paused))
     end
 
     test "a master on All sites changes both sites' workflows, and sees each one's site", ctx do

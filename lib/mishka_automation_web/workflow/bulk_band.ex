@@ -5,16 +5,17 @@
 defmodule MishkaAutomationWeb.Workflow.BulkBand do
   @moduledoc """
   The person's bulk works (`MishkaAutomation.BulkWork`, #143) at the top of the Workflows page: how
-  far each one is with its Stop, then what it did, what it left as it was and why, and its Undo.
+  far each one is with its Stop, then what it did, what it left as it was and why, its Undo, and
+  after a Stop its Go on, which does the rest.
 
   A page attaches it once (`attach/1`): it assigns `:bulk_works`, reads them when the page connects
   (one query), follows them (`MishkaAutomation.Topics.bulk/1`), and answers the band's own events
-  (`bulk_stop`, `bulk_undo`, `bulk_close`, `bulk_left` and `bulk_left_close`), so the page writes no
+  (`bulk_stop`, `bulk_go_on`, `bulk_undo`, `bulk_close`, `bulk_left` and `bulk_left_close`), so the page writes no
   handler. A reload, another tab and another day show the same work.
 
   ## Test ids
 
-  `bulk-work` (with `data-state`), `bulk-progress`, `bulk-stop`, `bulk-undo`, `bulk-close`,
+  `bulk-work` (with `data-state`), `bulk-progress`, `bulk-stop`, `bulk-go-on`, `bulk-undo`, `bulk-close`,
   `bulk-left`; the window's own in `MishkaAutomationWeb.Templates.BulkLeftRows`.
   """
 
@@ -63,6 +64,7 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
   defp heard(_message, socket), do: {:cont, socket}
 
   defp event("bulk_stop", params, socket), do: {:halt, press(socket, params, &Bulk.stop/2)}
+  defp event("bulk_go_on", params, socket), do: {:halt, press(socket, params, &Bulk.go_on/2)}
   defp event("bulk_undo", params, socket), do: {:halt, press(socket, params, &Bulk.undo/2)}
   defp event("bulk_close", params, socket), do: {:halt, press(socket, params, &Bulk.close/2)}
 
@@ -119,6 +121,13 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
           data-testid="bulk-left"
         >
           {gettext("See which and why")}
+        </Components.action_button>
+        <Components.action_button
+          :if={Bulk.go_on?(work)}
+          phx-click={JS.push("bulk_go_on", value: %{id: work.id})}
+          data-testid="bulk-go-on"
+        >
+          {gettext("Go on")}
         </Components.action_button>
         <Components.action_button
           :if={Bulk.undo?(work)}

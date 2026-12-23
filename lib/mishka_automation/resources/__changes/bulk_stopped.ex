@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Resources.Changes.BulkStopped do
   @moduledoc """
-  The rows a stopped bulk work (`MishkaAutomation.BulkWork`'s `:stop`) had not reached are `left`,
-  with "It was stopped before its turn.", in one statement of the stop's own transaction. The stop
+  The rows a stopped bulk work (`MishkaAutomation.BulkWork`'s `:stop`) had not reached are
+  `not_reached`, with "It was stopped before its turn.", in one statement of the stop's own transaction. The stop
   has the work's row first, as each row's own transaction has, so none is done meanwhile.
   """
 
@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Resources.Changes.BulkStopped do
         |> Ash.Query.filter(work_id == ^work.id and state == :waiting)
         |> Ash.bulk_update(
           :mark,
-          %{state: :left, why: gettext("It was stopped before its turn.")},
+          %{state: :not_reached, why: gettext("It was stopped before its turn.")},
           context: @engine,
           strategy: [:atomic],
           return_errors?: true

@@ -9,6 +9,7 @@
 - **A bulk action over more than 50 workflows goes on in the background** (part of #143):
   `MishkaAutomation.Bulk`, `BulkWork`, `BulkRow`, `Bulk.Walk` and the page's `BulkBand`. 11 queries
   a workflow, 31 s for 1,000. `bulk_test.exs`, `workflows_page_test.exs`. Two new tables.
+  A work that was stopped, an undo too, offers "Go on": the rows it had not reached (`not_reached`).
 - **An outage says nothing about a connection's secret** (part of #54, ADR 0020 point 5):
   `Connection.Skips.verdict/1`. `connection/skips_test.exs`.
 

@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.BulkRow do
   @moduledoc """
   One workflow of a bulk work (`MishkaAutomation.BulkWork`): `waiting` for its turn, `done`, or
-  `left` as it was with the sentence that says why (`why`). It keeps the workflow's name, so a
+  `left` as it was with the sentence that says why (`why`), or `not_reached` when the work was
+  stopped before it, until the work goes on (`:wait_again`). It keeps the workflow's name, so a
   workflow deleted since is still named.
 
   Only the engine writes it. The person who asked for the work reads it: the ones left out are the
@@ -109,7 +110,7 @@ defmodule MishkaAutomation.BulkRow do
       multitenancy :bypass
       argument :work_id, :uuid, allow_nil?: false
       argument :q, :string, constraints: [max_length: 120]
-      filter expr(work_id == ^arg(:work_id) and state == :left)
+      filter expr(work_id == ^arg(:work_id) and state in [:left, :not_reached])
 
       filter expr(is_nil(^arg(:q)) or contains(name, ^arg(:q)) or contains(why, ^arg(:q)))
 
@@ -131,6 +132,14 @@ defmodule MishkaAutomation.BulkRow do
       description "The engine says how a row ended, once."
       accept [:state, :why]
       change filter(expr(state == :waiting))
+    end
+
+    update :wait_again do
+      description "The engine: its work goes on, so it waits for its turn again."
+      accept []
+      change filter(expr(state == :not_reached))
+      change set_attribute(:state, :waiting)
+      change set_attribute(:why, nil)
     end
   end
 
@@ -165,7 +174,7 @@ defmodule MishkaAutomation.BulkRow do
       allow_nil? false
       public? true
       default :waiting
-      constraints one_of: [:waiting, :done, :left]
+      constraints one_of: [:waiting, :done, :left, :not_reached]
     end
 
     attribute :why, :ci_string,
