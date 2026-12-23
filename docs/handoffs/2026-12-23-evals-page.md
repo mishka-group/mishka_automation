@@ -31,6 +31,28 @@ The plan is the last long comment on #25; this is its second stage, after
   case: one to watch and stop, one below its bar that gets worse on its second run, one that cannot
   finish. A production build does not have the stand-in.
 
+## Proven on real answers
+
+No shipped suite sends a prompt yet (a workflow's is #330's), so a throwaway subject did: 30 ordinary
+messages of a publishing site's inbox, each asked three times a run and sorted to one of four desks,
+on `deepseek-v4.1-flash`. 17 runs, 1,530 calls, all answered.
+
+| The change | The page said |
+|---|---|
+| None, the same prompt again | "No example changed." or "1 got worse, 0 got better. That can be luck." |
+| One sentence reworded | "No example changed." |
+| One house rule more (23 of 30) | "3 got better, 0 got worse. It looks better, but 30 examples cannot prove it." |
+| All the house rules (30 of 30) | "7 got better, 0 got worse. That is unlikely to be luck." |
+| The rules taken away (21 of 30) | "9 got worse, 0 got better. That is unlikely to be luck." |
+
+Each run's cost was the sum of its 90 usage rows to the last digit ($0.0037 to $0.0047), and its time
+the time it took (33 to 45 seconds). It is OpenCode's own list price too, but for two runs with one
+answer read from the cache, which are counted at the full price and so $0.00004 higher.
+
+It found two things, both fixed: a model answer's plain-number cost made every example "no result",
+and one unsteady example read "It looks better" with nothing changed. This model is steady (at most 2
+of 30 changed between tries); a wobblier one would test the last sentence harder.
+
 ## A host that updates
 
 One `mix ash.codegen` and `mix ash.migrate`: a table for the full runs, new columns on the suites and

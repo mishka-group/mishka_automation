@@ -16,15 +16,16 @@ defmodule MishkaAutomation.Evals.Numbers do
       20, for every split. 6 against 0, 8 against 1 and 10 against 2 are proven; 5 against 0, 7
       against 1 and 9 against 2 are not. It is worked out in whole numbers, so no rounding decides.
 
-  Under `least/0` examples nothing is said of either.
+  Under `least/0` examples nothing is said of either, and nothing is made of a split luck alone
+  always gives (1 against 0, 2 against 1): one unsteady example does that with nothing changed.
   """
 
   @z 1.959963984540054
   @least 6
 
-  @typedoc "What a comparison says: proven, only looks so, the same, or too few to say."
+  @typedoc "What a comparison says: proven, only looks so, luck as well, the same, or too few to say."
   @type compared ::
-          :better | :worse | :looks_better | :looks_worse | :even | :same | :too_few
+          :better | :worse | :looks_better | :looks_worse | :luck | :even | :same | :too_few
 
   @doc "The fewest examples anything is said of."
   @spec least() :: pos_integer()
@@ -65,6 +66,8 @@ defmodule MishkaAutomation.Evals.Numbers do
       :worse
       iex> MishkaAutomation.Evals.Numbers.compare(1, 7, 30)
       :looks_better
+      iex> MishkaAutomation.Evals.Numbers.compare(1, 0, 30)
+      :luck
       iex> MishkaAutomation.Evals.Numbers.compare(1, 0, 3)
       :too_few
   """
@@ -75,7 +78,13 @@ defmodule MishkaAutomation.Evals.Numbers do
   def compare(broke, fixed, _of) when broke > fixed, do: say(broke, fixed, :worse, :looks_worse)
   def compare(broke, fixed, _of), do: say(broke, fixed, :better, :looks_better)
 
-  defp say(broke, fixed, proven, looks), do: if(proven?(broke, fixed), do: proven, else: looks)
+  defp say(broke, fixed, proven, looks) do
+    case luck(broke, fixed) do
+      {all, all} -> :luck
+      {ways, all} when 20 * ways < all -> proven
+      _between -> looks
+    end
+  end
 
   @doc """
   Whether a split of `broke` against `fixed` is unlikely to be luck: two versions as good as each
