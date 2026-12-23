@@ -69,6 +69,7 @@ defmodule MishkaAutomation.Hub.Servers do
 
   alias MishkaAutomation.{Events, HubServer, HubSignIn, Tools}
   alias MishkaAutomation.Hub.{Caller, ServerAuth, ServerKind, Strict, Tool}
+  alias MishkaAutomation.Hub.Page.ToolInputs
   alias MishkaAutomation.Hub.Servers.{Definition, ReadClaim}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Runtime.Idna
@@ -419,12 +420,8 @@ defmodule MishkaAutomation.Hub.Servers do
       gives: nil
     }
 
-  defp takes(%Tool{input_schema: %{"properties" => %{} = inputs}} = tool) do
-    needed = Tool.needed(tool)
-    for name <- inputs |> Map.keys() |> Enum.sort(), do: %{name: name, needed?: name in needed}
-  end
-
-  defp takes(_tool), do: []
+  # The same things its Try it draws a field for, the needed ones first.
+  defp takes(tool), do: for(input <- ToolInputs.of(tool), do: Map.take(input, [:name, :needed?]))
 
   defp live(site_id) when is_binary(site_id),
     do: HubServer |> Ash.Query.for_read(:live) |> Ash.read!(authorize?: false, tenant: site_id)
