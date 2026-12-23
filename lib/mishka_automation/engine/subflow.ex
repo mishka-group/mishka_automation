@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Engine.Subflow do
   require Ash.Query
   require Logger
 
+  alias Ash.Error.Changes.StaleRecord
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Actions.Fire
 
@@ -44,9 +45,11 @@ defmodule MishkaAutomation.Engine.Subflow do
   @doc """
   Starts the child `asked` names (`%{workflow_id:, input:, depth:}`) for the cursor `state`, and
   opens its wait with `open` (handed the wait's attributes), in one transaction. Answers the wait,
-  or `{:error, sentence}` when the child could not start; then nothing is written.
+  `{:error, sentence}` when the child could not start, or `:over` when `open` says that the run that
+  asks has ended; then nothing is written.
   """
-  @spec start(map(), map(), (map() -> struct())) :: struct() | {:error, String.t()}
+  @spec start(map(), map(), (map() -> struct() | :over)) ::
+          struct() | :over | {:error, String.t()}
   def start(state, %{workflow_id: workflow_id} = asked, open) do
     run = state.run
 
@@ -59,6 +62,7 @@ defmodule MishkaAutomation.Engine.Subflow do
   end
 
   # A child its own checks refused rolls the start lock's transaction back with their error.
+  defp refused({:error, %StaleRecord{}}), do: :over
   defp refused({:error, error}), do: {:error, sentence(error)}
   defp refused(wait), do: wait
 
@@ -149,7 +153,11 @@ defmodule MishkaAutomation.Engine.Subflow do
     end
   end
 
-  defp opened({:ok, child}, open), do: open.(%{kind: :subflow, child_run_id: child.id})
+  defp opened({:ok, child}, open) do
+    with :over <- open.(%{kind: :subflow, child_run_id: child.id}),
+         do: {:error, StaleRecord.exception(resource: MishkaAutomation.Wait)}
+  end
+
   defp opened(error, _open), do: error
 
   defp acting(nil),

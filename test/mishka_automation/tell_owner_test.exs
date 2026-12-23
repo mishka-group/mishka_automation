@@ -89,13 +89,14 @@ defmodule MishkaAutomation.TellOwnerTest do
     run = ran!(ctx, workflow!(ctx), %{"fail_steps" => ["a"]})
     assert [_once] = told(ctx, "automation:run:failed")
 
-    run
-    |> Ash.Changeset.for_update(:fail, %{error: "The job failed for good."},
-      tenant: ctx.site.id,
-      context: %{private: %{ash_oban?: true}},
-      authorize?: false
-    )
-    |> Ash.update!()
+    assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} =
+             run
+             |> Ash.Changeset.for_update(:fail, %{error: "The job failed for good."},
+               tenant: ctx.site.id,
+               context: %{private: %{ash_oban?: true}},
+               authorize?: false
+             )
+             |> Ash.update()
 
     drain()
 

@@ -11,13 +11,17 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   that ended here, or now waits, emits `:run_ended` (`MishkaAutomation.Engine.Signals`): a waiting
   run holds no place in its site's "Runs at once", so a held run of the site may start.
 
+  That write lets a run alone that ended while the job worked (a person stopped it): the job is then
+  cancelled quietly, and nothing after it happens. The journal's last line is written once the run
+  has ended, so it never says an end that lost.
+
   A job whose site already runs its "steps at once" walks nothing and snoozes
   (`MishkaAutomation.Engine.Limits.steps_room/1`); a sandbox run is never held back.
   """
 
   use Ash.Resource.Change
 
-  alias MishkaAutomation.Engine.Limits
+  alias MishkaAutomation.Engine.{Limits, Lines}
 
   @impl true
   def change(changeset, _opts, context) do
@@ -40,6 +44,7 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
             successor: true
           )
 
+      :ok = told(run)
       with {:ok, run} <- ended(changeset, run), do: parked(run, context.actor)
     end)
   end
@@ -60,6 +65,13 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
     |> Ash.Changeset.put_context(:yield, yield)
     |> Ash.Changeset.force_change_attributes(attributes)
   end
+
+  defp told(%{state: :cancelled} = run), do: Lines.run_stopped(run, run.error)
+
+  defp told(%{state: state} = run) when state in [:succeeded, :failed],
+    do: Lines.run_ended(run, run.error, run.warned)
+
+  defp told(_run), do: :ok
 
   defp ended(changeset, %{state: state} = run)
        when state in [:waiting, :succeeded, :failed, :cancelled] do

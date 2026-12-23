@@ -29,6 +29,9 @@ defmodule MishkaAutomation.Engine.Step do
   An item of a chunk a step plugin stopped (`:stop` in the context, the plugin's sentence) fails
   with that sentence and the step type is not called (`MishkaAutomation.Engine.Chunks`).
 
+  For a run marked as ended (`MishkaAutomation.Engine.Actor.ended/2`) nothing is called: the piece of
+  a run that ended while it worked is only finished, to be deleted.
+
   In a sandbox run (`:sandbox` in the context) `MishkaAutomation.Engine.Sandbox` answers first:
   a step with an outside effect, or one that asks a person, is written down instead of run, and a
   step the run gave a stand-in for (`:stand_in`) answers it.
@@ -46,7 +49,14 @@ defmodule MishkaAutomation.Engine.Step do
   alias MishkaAutomation.Engine.{Actor, Sandbox}
 
   @impl true
-  def run(params, _context), do: params |> context() |> run_step(params)
+  def run(params, _context) do
+    context = context(params)
+
+    case Actor.ended?(context[:run_id]) do
+      false -> run_step(context, params)
+      true -> {:error, %{message: gettext("The run had ended."), retryable: false}}
+    end
+  end
 
   defp run_step(%{stop: stop}, _params) when is_binary(stop), do: {:error, stop}
 

@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
       ("A person approved one step. One card ended with no answer."), and `tool_card_ends`, how the
       cards of its agents' tools did, which are no steps, with `allowed_refused`, how many of the
       calls a person allowed there were refused after it (a rule added since, a right taken away);
+    * `cut_at_work`, whether a stop came while one of its steps worked, in any branch: a service
+      outside may still have got that step's call;
     * `:start_from`, "Run again from this step": a new run of the same workflow with the same
       input and sandbox, whose steps before the failed one are kept, not run again
       (`MishkaAutomation.Resources.Changes.StartFrom`).
@@ -146,6 +148,20 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
       authorize? false
 
       description "How each card an agent's tools waited on ended: the answer's kind, nil for one nobody answered in time."
+    end
+
+    exists :cut_at_work, :step_runs do
+      public? true
+
+      filter expr(
+               state == :cancelled and branches_total == 0 and not is_nil(finished_at) and
+                 not is_nil(risk_kind)
+             )
+
+      multitenancy :bypass
+      authorize? false
+
+      description "Whether the run was stopped while a step of it worked, in any branch. A step that only steers the run asks nobody outside."
     end
 
     count :allowed_refused, :hub_calls do

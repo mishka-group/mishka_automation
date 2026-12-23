@@ -52,6 +52,23 @@ defmodule MishkaAutomation.Test.Engine do
   end
 
   @doc """
+  Puts `run` back to `running`, as a node that went down before the run's last write leaves it, and
+  answers it: what the engine writes about a run it writes only while the run goes.
+  """
+  @spec going!(Ash.Resource.Record.t()) :: Ash.Resource.Record.t()
+  def going!(run) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    id = Ecto.UUID.dump!(run.id)
+
+    repo.query!(
+      "UPDATE mishka_automation_runs SET state = 'running', finished_at = NULL WHERE id = $1",
+      [id]
+    )
+
+    %{run | state: :running, finished_at: nil}
+  end
+
+  @doc """
   Runs the job of `run` (`MishkaAutomation.Engine.Advance.run/2` as `actor`) and kills it the
   moment its first step answered, before the engine writes that answer down: a crash after a step
   acted. Answers once the job is dead; the next `drain/0` runs the step again.

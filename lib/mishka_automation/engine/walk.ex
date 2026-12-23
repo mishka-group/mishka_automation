@@ -13,7 +13,10 @@ defmodule MishkaAutomation.Engine.Walk do
 
   ## What it writes, and when
 
-    * A `MishkaAutomation.StepRun` for each piece before it runs, settled after.
+    * A `MishkaAutomation.StepRun` for each piece before it runs, settled after (`settle/3`). A run
+      that ended while its step worked, stopped by a person or with its branch's group, takes
+      nothing from it: the write is refused by the database, what the step brought back stays on its
+      step run, and no step, try, wait, effect or outcome follows (`c:over/1`, ADR 0047).
     * The owner's progress when the cursor takes an edge, so a page follows it live and a job that
       is run again starts where this one stopped. Running a piece again returns its saved answer,
       so a repeat never runs a step twice.
@@ -127,7 +130,7 @@ defmodule MishkaAutomation.Engine.Walk do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Engine.{EndedOn, Hooks, Limits, Lines, Piece, Step, Subflow}
 
-  import MishkaAutomation.Engine.Helpers, only: [step_name: 1, step_name: 2]
+  import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1, step_name: 2]
   alias MishkaAutomation.{BlockRule, People, Shapes, StepType}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Tools.Use
@@ -178,6 +181,12 @@ defmodule MishkaAutomation.Engine.Walk do
 
   @doc "A person refused the current step and nothing follows that answer: the cursor stops, why."
   @callback stopped(state(), reason :: String.t()) :: term()
+
+  @doc """
+  The cursor's run (or its branch) ended while its step worked, so what the step brought back was
+  refused (`settle/3`): the job ends here and changes nothing.
+  """
+  @callback over(state()) :: term()
 
   @doc "Walks the cursor from its current step and answers what its owner ends with."
   @spec walk(state()) :: term()
@@ -299,9 +308,14 @@ defmodule MishkaAutomation.Engine.Walk do
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
-    step_run =
-      record!(state, Map.put(piece, :input, received(piece, state)), place, facts, gated(way))
+    recorded = Map.put(piece, :input, received(piece, state))
 
+    recorded(state, recorded, place, {facts, gated(way)}, fn step_run ->
+      step_at(step_run, piece, {step, place, facts, way}, {answer, resume}, state)
+    end)
+  end
+
+  defp step_at(step_run, piece, {step, place, facts, way}, {answer, resume}, state) do
     told_answer(state, {step, place}, step_run, answer || resume)
     started(state.run, step, step_run, piece)
 
@@ -328,8 +342,9 @@ defmodule MishkaAutomation.Engine.Walk do
         blocked_to_run(step_run, piece, state, rule)
 
       _go ->
-        state = clear(state, way, id, visit, answer)
-        run_piece(step_run, step, Map.put(piece, :let, let(state, id, visit)), state)
+        state = clear(state, way, step["id"], piece.visit, answer)
+        let = let(state, step["id"], piece.visit)
+        run_piece(step_run, step, Map.put(piece, :let, let), state)
     end
   end
 
@@ -532,7 +547,6 @@ defmodule MishkaAutomation.Engine.Walk do
   # instead (`purpose: :review`), whatever the level says. `card` is what the step's type says of
   # what it will do, or nil: then the card names the step only.
   defp ask_person(step_run, piece, state, card) do
-    settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
     {purpose, key, look} = held_by(review(piece.step))
 
     decision =
@@ -551,17 +565,17 @@ defmodule MishkaAutomation.Engine.Walk do
         expires_at: nil
       })
 
-    wait =
-      open_wait!(state, piece, %{
-        kind: :decision,
-        purpose: purpose,
-        until: nil,
-        decision: decision,
-        key: Piece.durable_id(piece) <> key
-      })
+    asked = %{
+      kind: :decision,
+      purpose: purpose,
+      until: nil,
+      decision: decision,
+      key: Piece.durable_id(piece) <> key
+    }
 
-    Lines.waiting(state.run, piece.step, step_run, :decision, wait)
-    state |> state.owner.asked() |> wait()
+    settled(state, piece, step_run, %{state: :waiting}, fn step_run ->
+      parked(state, piece, step_run, asked)
+    end)
   end
 
   defp answerers(%{answered_by: [_one | _more] = named}), do: named
@@ -600,32 +614,28 @@ defmodule MishkaAutomation.Engine.Walk do
   defp refused_to_run(step_run, %{step: %{"id" => id} = step} = piece, state, reason, answer) do
     case answer["handed"] && edge(state, id, "rejected") do
       nil ->
-        step_run =
-          settle!(state, step_run, %{
-            state: :failed,
-            error: reason,
-            ran_ms: 0,
-            level_gate: :refused
-          })
+        attributes = %{state: :failed, error: reason, level_gate: :refused}
 
-        Lines.step_failed(state.run, step, step_run, reason)
-        state.owner.stopped(state, reason)
+        settled(state, piece, step_run, attributes, fn step_run ->
+          Lines.step_failed(state.run, step, step_run, reason)
+          state.owner.stopped(state, reason)
+        end)
 
       _pipe ->
         output = Map.take(answer, ["note", "by"])
 
-        step_run =
-          settle!(state, step_run, %{
-            state: :succeeded,
-            outcome: "rejected",
-            output: output,
-            ran_ms: 0,
-            level_gate: :refused
-          })
+        attributes = %{
+          state: :succeeded,
+          outcome: "rejected",
+          output: output,
+          level_gate: :refused
+        }
 
-        woke = woke_by(Map.put(piece, :resume, answer), "rejected", state)
-        Lines.step_done(state.run, step, step_run, "rejected", false, 0, woke, [])
-        state |> put_step(id, "rejected", output) |> follow("rejected")
+        settled(state, piece, step_run, attributes, fn step_run ->
+          woke = woke_by(Map.put(piece, :resume, answer), "rejected", state)
+          Lines.step_done(state.run, step, step_run, "rejected", false, 0, woke, [])
+          state |> put_step(id, "rejected", output) |> follow("rejected")
+        end)
     end
   end
 
@@ -635,17 +645,17 @@ defmodule MishkaAutomation.Engine.Walk do
   defp blocked_to_run(step_run, piece, state, rule) do
     reason = blocked_reason(piece.step, rule)
 
-    step_run =
-      settle!(state, step_run, %{
-        state: :failed,
-        error: reason,
-        ran_ms: 0,
-        level_gate: :blocked,
-        blocked_by: rule.pattern
-      })
+    attributes = %{
+      state: :failed,
+      error: reason,
+      level_gate: :blocked,
+      blocked_by: rule.pattern
+    }
 
-    Lines.step_failed(state.run, piece.step, step_run, reason)
-    state.owner.stopped(state, reason)
+    settled(state, piece, step_run, attributes, fn step_run ->
+      Lines.step_failed(state.run, piece.step, step_run, reason)
+      state.owner.stopped(state, reason)
+    end)
   end
 
   @doc """
@@ -832,26 +842,26 @@ defmodule MishkaAutomation.Engine.Walk do
   # nothing. A new card says what it would do. The step run moves to its next slice, so the piece the
   # next yes runs is a Durable execution of its own, and the card has a key of its own.
   defp answered({:wait, %{asks_again: card}}, step_run, piece, state) do
-    moved = slice!(state, step_run, step_run.checkpoint, 0)
-
-    ask_person(
-      moved,
-      Map.put(piece, :slice, moved.slices),
-      uncleared(state, piece.step["id"]),
-      card
-    )
+    sliced(state, piece, step_run, {step_run.checkpoint, 0}, fn moved ->
+      ask_person(
+        moved,
+        Map.put(piece, :slice, moved.slices),
+        uncleared(state, piece.step["id"]),
+        card
+      )
+    end)
   end
 
   defp answered({:continue, checkpoint}, step_run, piece, state) do
-    sliced = slice!(state, step_run, Shapes.to_data(checkpoint), piece.ran_ms)
+    sliced(state, piece, step_run, {Shapes.to_data(checkpoint), piece.ran_ms}, fn sliced ->
+      :telemetry.execute(
+        [:mishka_cms, :automation_piece, :sliced],
+        %{slice: sliced.slices, run_ms: sliced.run_ms},
+        %{run_id: state.run.id, step_id: piece.step["id"], branch_id: state.place.branch_id}
+      )
 
-    :telemetry.execute(
-      [:mishka_cms, :automation_piece, :sliced],
-      %{slice: sliced.slices, run_ms: sliced.run_ms},
-      %{run_id: state.run.id, step_id: piece.step["id"], branch_id: state.place.branch_id}
-    )
-
-    walk(state)
+      walk(state)
+    end)
   end
 
   # A piece that woke from a wait and waits again (an agent's second card, a call held once more)
@@ -860,32 +870,37 @@ defmodule MishkaAutomation.Engine.Walk do
   # waited. Its wait may hand on a `checkpoint` to go on from.
   defp answered({:wait, asked}, %{slices: slices} = step_run, %{resume: resume} = piece, state)
        when is_map(resume) and not is_map_key(piece, :moved) do
-    moved = slice!(state, step_run, checkpoint(asked, step_run), 0)
-    answered({:wait, asked}, moved, Map.merge(piece, %{moved: slices + 1}), state)
+    sliced(state, piece, step_run, {checkpoint(asked, step_run), 0}, fn moved ->
+      answered({:wait, asked}, moved, Map.merge(piece, %{moved: slices + 1}), state)
+    end)
   end
 
   defp answered({:wait, %{until: until}}, step_run, piece, state) do
-    settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
-    wait = open_wait!(state, piece, %{kind: :timer, until: until})
-    Lines.waiting(state.run, piece.step, step_run, :timer, wait)
-    wait(state)
+    settled(state, piece, step_run, %{state: :waiting}, fn step_run ->
+      waited(state, piece, %{kind: :timer, until: until}, fn wait ->
+        Lines.waiting(state.run, piece.step, step_run, :timer, wait)
+        wait(state)
+      end)
+    end)
   end
 
   # A model call no budget has room for (`MishkaAutomation.Resources.Fragments.WaitBudget`).
   defp answered({:wait, %{budget: hold}}, step_run, piece, state) do
-    settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
-
-    open_wait!(state, piece, %{
+    asked = %{
       kind: :timer,
       purpose: :budget,
       until: nil,
       held_by_id: hold.id,
       held_amount: hold.amount,
       run_left_ms: run_left(state.run)
-    })
+    }
 
-    Lines.waiting(state.run, piece.step, step_run, :budget, hold.said)
-    wait(state)
+    settled(state, piece, step_run, %{state: :waiting}, fn step_run ->
+      waited(state, piece, asked, fn _wait ->
+        Lines.waiting(state.run, piece.step, step_run, :budget, hold.said)
+        wait(state)
+      end)
+    end)
   end
 
   # A "Run another workflow" step: the engine starts the run it asks for and the wait that names it,
@@ -893,59 +908,71 @@ defmodule MishkaAutomation.Engine.Walk do
   # the piece's key and starts no second run. A run that could not start fails the step at once.
   defp answered({:wait, %{subflow: asked}}, step_run, piece, state) do
     key = Piece.durable_id(piece)
-    open = &open_new!(state, piece, Map.put(&1, :key, key))
+    open = &open_new(state, piece, Map.put(&1, :key, key))
 
-    case opened(state, key) || Subflow.start(state, asked, open) do
+    case with(nil <- opened(state, key), do: Subflow.start(state, asked, open)) do
       {:error, message} ->
         answered({:final, message}, step_run, piece, state)
 
+      :over ->
+        over(state, piece, step_run, %{})
+
       wait ->
-        settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
-        Lines.waiting(state.run, piece.step, step_run, :subflow, wait)
-        wait(state)
+        settled(state, piece, step_run, %{state: :waiting}, fn step_run ->
+          Lines.waiting(state.run, piece.step, step_run, :subflow, wait)
+          wait(state)
+        end)
     end
   end
 
   # The card reads the steps done from the run's row (`MishkaAutomation.Decisions.Card`), so where
   # the cursor is gets written first, even between steps that are harmless to repeat.
   defp answered({:wait, %{decision: decision}}, step_run, piece, state) do
-    settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
-    state = progress(state, true)
+    asked = %{
+      kind: :decision,
+      until: decision.expires_at,
+      decision: Shapes.to_data(decision)
+    }
 
-    wait =
-      open_wait!(state, piece, %{
-        kind: :decision,
-        until: decision.expires_at,
-        decision: Shapes.to_data(decision)
-      })
-
-    Lines.waiting(state.run, piece.step, step_run, :decision, wait)
-
-    state |> state.owner.asked() |> wait()
+    settled(state, piece, step_run, %{state: :waiting}, fn step_run ->
+      state |> progress(true) |> parked(piece, step_run, asked)
+    end)
   end
 
   defp answered({kind, message}, step_run, piece, state)
        when kind in [:failed, :final, :uncertain] do
-    step_run =
-      settle!(state, step_run, %{state: :failed, error: message, ran_ms: ran_ms(piece)})
+    settled(state, piece, step_run, %{state: :failed, error: message}, fn step_run ->
+      :ok = Hooks.on_error(state.run, piece.step, step_run, message)
+      retry = piece.step["retry"]
 
-    :ok = Hooks.on_error(state.run, piece.step, step_run, message)
-    retry = piece.step["retry"]
-
-    again(
-      kind != :final and piece.attempt < retry["max_attempts"] and
-        StepType.repeat(piece.step) != :unsafe,
-      retry,
-      message,
-      piece,
-      Map.put(state, :failed, step_run)
-    )
+      again(
+        kind != :final and piece.attempt < retry["max_attempts"] and
+          StepType.repeat(piece.step) != :unsafe,
+        retry,
+        message,
+        piece,
+        Map.put(state, :failed, step_run)
+      )
+    end)
   end
 
-  defp slice!(state, step_run, checkpoint, ran_ms) do
+  # A card of the step is opened and the cursor waits for its answer.
+  defp parked(state, piece, step_run, asked) do
+    waited(state, piece, asked, fn wait ->
+      Lines.waiting(state.run, piece.step, step_run, :decision, wait)
+      state |> state.owner.asked() |> wait()
+    end)
+  end
+
+  defp sliced(state, piece, step_run, {checkpoint, ran_ms}, then) do
     step_run
     |> Ash.Changeset.for_update(:slice, %{checkpoint: checkpoint, ran_ms: ran_ms}, state.opts)
-    |> Ash.update!()
+    |> Ash.update()
+    |> moved()
+    |> case do
+      {:ok, moved} -> then.(moved)
+      :stale -> over(state, piece, step_run, %{})
+    end
   end
 
   defp checkpoint(%{checkpoint: checkpoint}, _step_run), do: Shapes.to_data(checkpoint)
@@ -957,37 +984,33 @@ defmodule MishkaAutomation.Engine.Walk do
     do: max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 0)
 
   defp done(recorded?, outcome, output, step_run, piece, state) do
-    settled =
-      settle!(
-        state,
+    attributes = %{
+      state: :succeeded,
+      outcome: outcome,
+      output: output,
+      recorded: recorded?,
+      effects: piece.effects
+    }
+
+    settled(state, piece, step_run, attributes, fn step_run ->
+      Lines.step_done(
+        state.run,
+        piece.step,
         step_run,
-        %{
-          state: :succeeded,
-          outcome: outcome,
-          output: output,
-          recorded: recorded?,
-          ran_ms: ran_ms(piece)
-        },
-        piece.effects
+        outcome,
+        recorded?,
+        Map.get(piece, :ran_ms),
+        woke_by(piece, outcome, state),
+        piece.log
       )
 
-    Lines.step_done(
-      state.run,
-      piece.step,
-      settled,
-      outcome,
-      recorded?,
-      Map.get(piece, :ran_ms),
-      woke_by(piece, outcome, state),
-      piece.log
-    )
+      state = put_step(state, piece.step["id"], outcome, output)
 
-    state = put_step(state, piece.step["id"], outcome, output)
-
-    case looks(state, piece.step) do
-      "result" -> look_at(state, piece, settled, %{"on" => "result", "outcome" => outcome})
-      _none -> go_on(state, outcome, output)
-    end
+      case looks(state, piece.step) do
+        "result" -> look_at(state, piece, step_run, %{"on" => "result", "outcome" => outcome})
+        _none -> go_on(state, outcome, output)
+      end
+    end)
   end
 
   # "After" and "If it fails": the step is settled, and a person looks at it before the run goes
@@ -998,22 +1021,18 @@ defmodule MishkaAutomation.Engine.Walk do
     id = piece.step["id"]
     on = review["on"]
 
-    state =
-      state
-      |> put_in_data(["reviewing", id], Map.put(review, "visit", piece.visit))
-      |> progress(true)
+    asked = %{
+      kind: :decision,
+      purpose: :review,
+      until: nil,
+      decision: looked_at(on, piece.step, review),
+      key: Piece.durable_id(piece) <> ":review_" <> on
+    }
 
-    wait =
-      open_wait!(state, piece, %{
-        kind: :decision,
-        purpose: :review,
-        until: nil,
-        decision: looked_at(on, piece.step, review),
-        key: Piece.durable_id(piece) <> ":review_" <> on
-      })
-
-    Lines.waiting(state.run, piece.step, step_run, :decision, wait)
-    state |> state.owner.asked() |> wait()
+    state
+    |> put_in_data(["reviewing", id], Map.put(review, "visit", piece.visit))
+    |> progress(true)
+    |> parked(piece, step_run, asked)
   end
 
   # A sandbox run is never held by a person's look, as the level gate never holds it.
@@ -1186,11 +1205,12 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp again(true, retry, message, piece, state) do
     delay = retry["backoff_seconds"] * Integer.pow(2, piece.attempt - 1)
-    Lines.step_retried(state.run, piece.step, state.failed, message, delay)
     until = DateTime.add(DateTime.utc_now(), delay, :second)
-    state = put_in_data(state, ["attempts", piece.step["id"]], piece.attempt + 1)
-    open_wait!(state, piece, %{kind: :timer, until: until, purpose: :retry})
-    wait(state)
+
+    waited(state, piece, %{kind: :timer, until: until, purpose: :retry}, fn _wait ->
+      Lines.step_retried(state.run, piece.step, state.failed, message, delay)
+      state |> put_in_data(["attempts", piece.step["id"]], piece.attempt + 1) |> wait()
+    end)
   end
 
   defp again(false, _retry, message, piece, state) do
@@ -1396,10 +1416,11 @@ defmodule MishkaAutomation.Engine.Walk do
 
   @doc """
   Records the current step as settled when its owner ran it itself (a join), with `attributes`
-  (`state`, `outcome`, `output`, `error`).
+  (`state`, `outcome`, `output`, `error`), and goes on with `then`, handed its step run; when the
+  run ended meanwhile the cursor stops here (`settle/3`).
   """
-  @spec record_step!(state(), map()) :: MishkaAutomation.StepRun.t()
-  def record_step!(%{current: id, owner: owner} = state, attributes) do
+  @spec record_step(state(), map(), (MishkaAutomation.StepRun.t() -> term())) :: term()
+  def record_step(%{current: id, owner: owner} = state, attributes, then) do
     place = owner.place(state)
 
     piece = %{
@@ -1410,7 +1431,9 @@ defmodule MishkaAutomation.Engine.Walk do
       attempt: 1
     }
 
-    state |> record!(piece, place) |> then(&settle!(state, &1, attributes))
+    recorded(state, piece, place, {Gate.of(piece.step), nil}, fn step_run ->
+      settled(Map.put(state, :place, place), piece, step_run, attributes, then)
+    end)
   end
 
   @doc "Moves the cursor to `to` (a new visit), writes where it is, and walks on."
@@ -1427,9 +1450,9 @@ defmodule MishkaAutomation.Engine.Walk do
     |> state.owner.waiting()
   end
 
-  defp record!(state, piece, place, facts \\ nil, level_gate \\ nil) do
-    facts = facts || Gate.of(piece.step)
-
+  # The step run of a piece, written before it runs. The database writes it stopped when its run or
+  # branch ended a moment before (`MishkaAutomation.StepRun :record`), and then nothing runs.
+  defp recorded(state, piece, place, {facts, level_gate}, then) do
     MishkaAutomation.StepRun
     |> Ash.Changeset.for_create(
       :record,
@@ -1451,44 +1474,91 @@ defmodule MishkaAutomation.Engine.Walk do
       state.opts
     )
     |> Ash.create!(upsert?: true, upsert_identity: :one_per_execution)
+    |> case do
+      %{state: stopped} when stopped in [:cancelled, :skipped] -> state.owner.over(state)
+      step_run -> then.(step_run)
+    end
   end
 
   # The time the piece's last call ran; nothing for a piece stopped before it ran.
   defp ran_ms(piece), do: Map.get(piece, :ran_ms, 0)
 
   @doc """
-  Writes how `step_run` ended (`:settle` of `MishkaAutomation.StepRun`), with the time now as its
-  end, in the engine's options of `state`. With `effects` (a step whose effects are ours) it is
-  `:settle_with_effects`, which writes them in the same transaction (`MishkaAutomation.Effect`).
+  Writes how `step_run` ended, and answers `{:ok, step_run}`, or `:over` when nothing may follow it
+  any more: its run ended (a person stopped it, #319), its branch did, or the step run itself was
+  stopped with one of them. The database decides that in the write (`:settle` of
+  `MishkaAutomation.StepRun`), so of a stop and an answer in the same moment exactly one wins.
+
+  With `effects` (a step whose effects are ours) it is `:settle_with_effects`, which writes them in
+  the same transaction (`MishkaAutomation.Effect`): an answer that lost has none. What a step
+  brought back too late is kept on its step run (`:late`), and the step's log says so.
   """
-  @spec settle!(map(), Ash.Resource.Record.t(), map(), [map()]) :: Ash.Resource.Record.t()
-  def settle!(state, step_run, attributes, effects \\ [])
+  @spec settle(map(), Ash.Resource.Record.t(), map()) :: {:ok, Ash.Resource.Record.t()} | :over
+  def settle(state, step_run, attributes) do
+    {action, input} = settling(attributes)
 
-  def settle!(state, step_run, attributes, []),
-    do: settled!(state, step_run, :settle, attributes)
+    step_run
+    |> Ash.Changeset.for_update(action, input, state.opts)
+    |> Ash.update()
+    |> moved()
+    |> case do
+      {:ok, settled} -> {:ok, settled}
+      :stale -> late(state, step_run, attributes)
+    end
+  end
 
-  def settle!(state, step_run, attributes, effects),
-    do: settled!(state, step_run, :settle_with_effects, Map.put(attributes, :effects, effects))
+  defp settling(%{effects: [_one | _more]} = attributes),
+    do: {:settle_with_effects, Map.put(attributes, :finished_at, DateTime.utc_now())}
 
-  defp settled!(state, step_run, action, attributes) do
+  defp settling(attributes),
+    do: {:settle, attributes |> Map.delete(:effects) |> Map.put(:finished_at, DateTime.utc_now())}
+
+  # The run's row or its branch's may be gone too (its workflow was deleted): nothing is kept then.
+  defp late(state, step_run, attributes) do
     step_run
     |> Ash.Changeset.for_update(
-      action,
-      Map.put(attributes, :finished_at, DateTime.utc_now()),
+      :late,
+      attributes
+      |> Map.take([:outcome, :output, :error, :ran_ms])
+      |> Map.put(:state, if(step_run.branch_id, do: :skipped, else: :cancelled)),
       state.opts
     )
-    |> Ash.update!()
+    |> Ash.update()
+    |> moved()
+    |> case do
+      {:ok, kept} -> Lines.step_late(state.run, state.steps[kept.step_id], kept)
+      :stale -> :ok
+    end
+
+    :over
+  end
+
+  # Settles the step run of `piece` and goes on with `then`, unless the cursor is over.
+  defp settled(state, piece, step_run, attributes, then) do
+    case settle(state, step_run, Map.put(attributes, :ran_ms, ran_ms(piece))) do
+      {:ok, settled} -> then.(settled)
+      :over -> state.owner.over(state)
+    end
+  end
+
+  defp over(state, piece, step_run, attributes) do
+    :over = late(state, step_run, Map.put(attributes, :ran_ms, ran_ms(piece)))
+    state.owner.over(state)
   end
 
   # A wait carries the key of the piece that opened it: a job that runs again (a crash before its
   # last write, then Oban's retry) gets the saved answer of the piece and finds its wait, so it
   # opens no second card and queues nothing again.
-  defp open_wait!(state, piece, attributes) do
+  # `then` goes on with it; a cursor whose run or branch ended opens none and is over.
+  defp waited(state, piece, attributes, then) do
     {key, attributes} = Map.pop_lazy(attributes, :key, fn -> Piece.durable_id(piece) end)
 
-    case opened(state, key) do
-      nil -> open_new!(state, piece, Map.put(attributes, :key, key))
-      wait -> wait
+    case with(
+           nil <- opened(state, key),
+           do: open_new(state, piece, Map.put(attributes, :key, key))
+         ) do
+      :over -> state.owner.over(state)
+      wait -> then.(wait)
     end
   end
 
@@ -1499,23 +1569,29 @@ defmodule MishkaAutomation.Engine.Walk do
     |> Ash.read_one!()
   end
 
-  defp open_new!(state, piece, attributes) do
+  defp open_new(state, piece, attributes) do
     attributes = Map.update(attributes, :until, nil, &earliest(&1, wait_cap(state, attributes)))
 
-    wait =
-      MishkaAutomation.Wait
-      |> Ash.Changeset.for_create(
-        :open,
-        Map.merge(attributes, %{
-          run_id: piece.run_id,
-          branch_id: state.place.branch_id,
-          step_id: piece.step["id"],
-          visit: piece.visit
-        }),
-        state.opts
-      )
-      |> Ash.create!()
+    MishkaAutomation.Wait
+    |> Ash.Changeset.for_create(
+      :open,
+      Map.merge(attributes, %{
+        run_id: piece.run_id,
+        branch_id: state.place.branch_id,
+        step_id: piece.step["id"],
+        visit: piece.visit
+      }),
+      state.opts
+    )
+    |> Ash.create()
+    |> moved()
+    |> case do
+      {:ok, wait} -> opened_new(wait)
+      :stale -> :over
+    end
+  end
 
+  defp opened_new(wait) do
     :ok = wake_at(wait)
 
     :telemetry.execute(

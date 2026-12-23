@@ -142,7 +142,8 @@ defmodule MishkaAutomation.RunTest do
     assert {:ok, _cancelled} = cancel.("First", ctx.admin)
 
     for actor <- [ctx.admin, create_user_with_permissions!(["admin:dashboard:*"])] do
-      assert {:error, %{errors: [%Ash.Error.Changes.StaleRecord{}]}} = cancel.("Again", actor)
+      assert {:error, error} = cancel.("Again", actor)
+      assert Exception.message(error) =~ "This run had already ended"
       assert %{error: "First"} = MishkaAutomation.get_run!(run.id, opts(ctx, ctx.admin))
     end
   end

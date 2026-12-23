@@ -20,6 +20,8 @@ defmodule MishkaAutomation.Spend.InFlight do
       a stop), and the gate's `Release` once the call's usage row is kept
       (`"automation:spend:recorded"`). One query, none for a process that holds nothing.
 
+    * `release_run/2` lets every hold of a run go: its steps' processes were ended with it.
+
   A process makes one call at a time, so it lets its last hold go before it takes the next. A
   killed call releases nothing: its hold counts until its `until`, then for nothing, and
   `MishkaAutomation.SpendHold`'s `:forget` deletes the row.
@@ -108,15 +110,19 @@ defmodule MishkaAutomation.Spend.InFlight do
   @spec release() :: :ok
   def release do
     case Process.delete(@mine) do
-      {site_id, id} -> let_go(site_id, id)
+      {site_id, id} -> SpendHold |> Ash.Query.filter(id == ^id) |> let_go(site_id)
       nil -> :ok
     end
   end
 
+  @doc "Lets every hold of the run `run_id` go (`MishkaAutomation.Resources.Actions.EndWork`). One query."
+  @spec release_run(String.t(), String.t()) :: :ok
+  def release_run(site_id, run_id),
+    do: SpendHold |> Ash.Query.filter(run_id == ^run_id) |> let_go(site_id)
+
   # A hold that cannot be deleted now stops counting at its `until`: the call's answer matters more.
-  defp let_go(site_id, id) do
-    SpendHold
-    |> Ash.Query.filter(id == ^id)
+  defp let_go(holds, site_id) do
+    holds
     |> Ash.bulk_destroy(:release, %{},
       tenant: site_id,
       authorize?: false,

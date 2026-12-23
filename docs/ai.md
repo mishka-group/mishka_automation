@@ -724,6 +724,9 @@ the design; the parts:
   it (`Agent.Wire.rebuilt/2`), so an Anthropic fallback's signed blocks go back in
   their order in the next round's request. The turn also keeps why the job's own model did not
   answer (`fell_back`), which the step's output, its log and One run's Facts say.
+- **A stopped run makes no further call** (ADR 0047): the call under way is closed, what it held of a
+  budget is given back, and an answer that came all the same is followed by no tool and no turn. A call
+  that is cut leaves no usage row, so what the provider charges for it is not counted.
 - **Rounds:** the smaller of the step's `rounds` and the site's "Rounds in one AI agent step"
   (Settings, Limits; 1 to 20, 12 when unset) stops it, asked before each turn from the settings kept
   in memory. `capped` is then `rounds` or `site_rounds`, and the log says which. The Prompt chip says

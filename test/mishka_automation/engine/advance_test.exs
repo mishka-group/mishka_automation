@@ -356,6 +356,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
 
     lost =
       run
+      |> going!()
       |> Ash.Changeset.for_update(
         :progress,
         %{data: %{}, current_step_id: nil, steps_done: 0},

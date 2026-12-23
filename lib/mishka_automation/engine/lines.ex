@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `step_started` | what held a step in a budget has room again | "{step}: goes on" |
   | `log_debug`, `log_info`, `log_warn`, `log_error` | a step answered lines to write (`log:`, `MishkaAutomation.StepType.Log`) | "{step}: {its line}", at the level it named |
   | `wait_opened` | a step asks a person | "{step}: a card was sent. The run is parked." |
+  | `step_late` | a step ended after its run was stopped, or its group ended without it | "{step}: ended after the run had stopped it. Nothing followed." |
   | `card_answered` | a step goes on after a card that is not a person's step's own (the level's gate, an agent's tools) | "{step}: {who} approved the card", "{step}: {who} rejected the card: {their words}", "{step}: nobody answered the card in time" |
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
@@ -288,6 +289,22 @@ defmodule MishkaAutomation.Engine.Lines do
       )
 
     write(run, "step_failed", message, step_run, at(step_run), once("step_failed", step_run))
+  end
+
+  @doc """
+  What a step brought back after its run was stopped, or its group ended without it: it is kept on
+  the step run, and nothing followed.
+  """
+  @spec step_late(map(), map(), map()) :: :ok
+  def step_late(run, step, step_run) do
+    message =
+      plain(
+        "default",
+        gettext_noop("{$step}: ended after the run had stopped it. Nothing followed."),
+        step: step_name(step)
+      )
+
+    write(run, "step_late", message, step_run, at(step_run), once("step_late", step_run))
   end
 
   @doc "What held a step's model call in a budget has room again, so its step goes on."

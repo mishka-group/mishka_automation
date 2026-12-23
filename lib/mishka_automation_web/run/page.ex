@@ -71,6 +71,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       :card_ends,
       :tool_card_ends,
       :allowed_refused,
+      :cut_at_work,
       :child_count,
       :cost,
       :model_calls,

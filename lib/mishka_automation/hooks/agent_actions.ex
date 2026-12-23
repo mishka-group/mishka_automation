@@ -429,6 +429,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :release,
              :release_held,
              :stop_children,
+             :end_work,
              :release_all_held,
              :progress,
              :ask,
@@ -459,6 +460,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :slice,
              :settle,
              :settle_with_effects,
+             :late,
+             :at_work_of_run,
+             :stop,
              :keep,
              :forget
            ], @engine},

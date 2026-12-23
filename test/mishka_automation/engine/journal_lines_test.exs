@@ -258,9 +258,10 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
     assert [%RunEvent{kind: "run_failed", message: message}] = journal(ctx, run)
     assert message =~ "The database went away"
 
-    failed
-    |> Ash.Changeset.for_update(:fail, %{error: "Again."}, engine)
-    |> Ash.update!()
+    assert {:error, %Ash.Error.Invalid{errors: [%Ash.Error.Changes.StaleRecord{}]}} =
+             failed
+             |> Ash.Changeset.for_update(:fail, %{error: "Again."}, engine)
+             |> Ash.update()
 
     assert [%RunEvent{kind: "run_failed"}] = journal(ctx, run)
   end

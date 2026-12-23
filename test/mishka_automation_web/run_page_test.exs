@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   require Ash.Query
 
   alias MishkaAutomation.{RunEvent, StepRun}
-  alias MishkaAutomation.Test.{StaleVersion, Work}
+  alias MishkaAutomation.Test.{AtWork, StaleVersion, Work}
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show
@@ -735,6 +735,82 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     assert MishkaAutomation.get_run!(run.id, ctx.opts).state == :cancelled
     assert has_element?(view, "[data-testid=run-panel][data-panel=stopped]")
+  end
+
+  describe "a run stopped while its step works" do
+    setup do
+      :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.AtWorkSteps)
+      AtWork.listen()
+    end
+
+    defp at_work!(ctx) do
+      step = %{"id" => "send", "group" => "main", "type" => "test.at_work", "name" => "Send"}
+
+      draft = %{
+        "meta" => %{"name" => "Send it"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [step, %{step | "id" => "next", "name" => "Next"}]
+      }
+
+      workflow =
+        %{project_id: ctx.project.id, draft: draft}
+        |> published_workflow!(ctx.opts)
+        |> at_level!(4)
+
+      run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+      jobs = Task.async(fn -> drain() end)
+      assert_receive {:at_work, "send", working}
+      {run, jobs, working}
+    end
+
+    test "both windows say it is stopped, before the step ends and after, and what may have left",
+         ctx do
+      {run, jobs, working} = at_work!(ctx)
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      {:ok, mine, _html} = live(ctx.conn, @root <> run.id)
+      {:ok, theirs, _html} = live(build_conn_for_host() |> log_in(master), @root <> run.id)
+
+      Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, MishkaAutomation.Topics.run_events(run.id))
+      mine |> element("[data-testid=run-stop]") |> render_click()
+      render_submit(mine, "question_confirm", %{})
+      assert_receive %Phoenix.Socket.Broadcast{payload: %{data: %{kind: "run_cancelled"}}}
+
+      stopped = fn view ->
+        render(view)
+        render_async(view)
+        assert has_element?(view, "[data-testid=run-panel][data-panel=stopped]")
+        assert has_element?(view, "[data-testid=run-lane-step-send][data-state=stopped]")
+        assert has_element?(view, "[data-testid=run-stopped-at-work]", "may still have got the")
+        refute has_element?(view, "[data-testid=run-stop]")
+      end
+
+      for view <- [mine, theirs], do: stopped.(view)
+
+      AtWork.finish(working, {:ok, %{outcome: "ok", output: %{"n" => 1}}})
+      Task.await(jobs)
+      drain(scheduled: true)
+      assert_receive %Phoenix.Socket.Broadcast{payload: %{data: %{kind: "step_late"}}}
+
+      for view <- [mine, theirs] do
+        stopped.(view)
+        assert has_element?(view, "[data-testid=run-journal-line]", "Nothing followed")
+      end
+    end
+
+    @tag :capture_log
+    test "a Stop that comes after the end says so", ctx do
+      {run, jobs, working} = at_work!(ctx)
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+      AtWork.finish(working, {:error, %{message: "Never.", retryable: false}})
+      Task.await(jobs)
+
+      render_hook(view, "do_stop", %{})
+      render(view)
+      assert has_element?(view, "[data-role=gervaz-toast][data-tone=error]", "had already ended")
+      assert has_element?(view, "[data-testid=run-panel][data-panel=failed]")
+      refute has_element?(view, "[data-testid=run-stopped-at-work]")
+    end
   end
 
   test "a Stop the run refuses says the rule's sentence in the toast, never \"Validation failed\"",

@@ -298,6 +298,11 @@ _Avoid_: inputs/outputs (a workflow's inputs are another thing), variables, bind
 One execution of one workflow version; every step run is a row written before and after the step.
 _Avoid_: execution, job, instance
 
+**Late answer**:
+What a step brings back after its run was stopped, or its group ended without it (ADR 0047): kept on
+its step run and told in its log, and followed by nothing.
+_Avoid_: ignored result, orphan step, zombie
+
 **Run mode**:
 How a workflow's live version runs, chosen in its Settings and frozen in the version
 (`limits.run_mode`): `durable` (every step a row, waits and retries survive a restart) or `memory`

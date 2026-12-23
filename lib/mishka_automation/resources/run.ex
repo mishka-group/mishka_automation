@@ -318,9 +318,10 @@ defmodule MishkaAutomation.Run do
     end
 
     update :advance do
-      description "The engine's job: runs the run as far as it goes (MishkaAutomation.Engine.Advance)."
+      description "The engine's job: runs the run as far as it goes (MishkaAutomation.Engine.Advance). A run that ended meanwhile stays as it ended."
       require_atomic? false
       transaction? false
+      change filter(expr(state in [:queued, :running]))
       change set_attribute(:state, :running)
       emit MishkaAutomation.Engine.Signals, :run_ended, dynamic?: true
       change Changes.Advance
@@ -348,14 +349,21 @@ defmodule MishkaAutomation.Run do
       run MishkaAutomation.Resources.Actions.StopChildren
     end
 
+    action :end_work do
+      description "A run was stopped (`:run_cancelled`): the jobs that still run its steps are ended, and what its model calls held of the budgets is given back (`MishkaAutomation.Resources.Actions.EndWork`)."
+      argument :signal, MishkaAutomation.Engine.Signals.RunCancelled, allow_nil?: false
+      run MishkaAutomation.Resources.Actions.EndWork
+    end
+
     action :release_all_held do
       description "The safety net, every five minutes: the oldest held runs of the site start while their workflow and the site have free slots."
       run MishkaAutomation.Resources.Actions.ReleaseHeld
     end
 
     update :progress do
-      description "The engine's progress after each step."
+      description "The engine's progress after each step, while the run goes."
       require_atomic? false
+      change filter(expr(state in [:queued, :running, :waiting]))
       accept [:data, :current_step_id, :steps_done]
     end
 
@@ -371,6 +379,7 @@ defmodule MishkaAutomation.Run do
       argument :visit, :integer, allow_nil?: false
       argument :payload, :map
       validate attribute_equals(:state, :waiting)
+      change filter(expr(state == :waiting))
       change set_attribute(:state, :running)
       change Changes.PutResume
       change Changes.EnqueueAdvance
@@ -407,8 +416,9 @@ defmodule MishkaAutomation.Run do
     end
 
     update :fail do
-      description "The job failed for good: the run fails with its error, and its journal says so."
+      description "The job failed for good: the run fails with its error, and its journal says so. A run that ended meanwhile stays as it ended."
       require_atomic? false
+      change filter(expr(state in [:queued, :running, :waiting]))
       argument :error, :term
       change set_attribute(:state, :failed)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
@@ -428,8 +438,7 @@ defmodule MishkaAutomation.Run do
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :reason, :string, constraints: [max_length: 500]
-      validate attribute_in(:state, [:held, :queued, :running, :waiting])
-      change filter(expr(state in [:held, :queued, :running, :waiting]))
+      change Changes.StopOnce
       change set_attribute(:state, :cancelled)
       change set_attribute(:error, arg(:reason))
       change set_attribute(:finished_at, &DateTime.utc_now/0)
@@ -446,8 +455,7 @@ defmodule MishkaAutomation.Run do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
-      validate attribute_in(:state, [:held, :queued, :running, :waiting])
-      change filter(expr(state in [:held, :queued, :running, :waiting]))
+      change Changes.StopOnce
       change set_attribute(:state, :cancelled)
       change set_attribute(:error, arg(:reason))
       change set_attribute(:finished_at, &DateTime.utc_now/0)
@@ -494,6 +502,10 @@ defmodule MishkaAutomation.Run do
       authorize_if always()
     end
 
+    bypass [action(:end_work), signal_in(MishkaAutomation.Engine.Signals, :run_cancelled)] do
+      authorize_if always()
+    end
+
     policy action(:engine_read) do
       forbid_if always()
     end
@@ -512,6 +524,7 @@ defmodule MishkaAutomation.Run do
              :release,
              :release_held,
              :stop_children,
+             :end_work,
              :release_all_held,
              :keep_memory
            ]) do
@@ -759,6 +772,7 @@ defmodule MishkaAutomation.Run do
       on :wait_ended, :wake, get_by: [id: :run_id], inputs: [:step_id, :visit, :payload]
       on :run_ended, :release_held, delivery: {AshOban.Signals, queue: :automation}
       on :run_ended, :stop_children, delivery: {AshOban.Signals, queue: :automation}
+      on :run_cancelled, :end_work, delivery: {AshOban.Signals, queue: :automation}
     end
   end
 

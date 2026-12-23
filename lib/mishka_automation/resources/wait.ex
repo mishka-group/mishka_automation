@@ -198,7 +198,7 @@ defmodule MishkaAutomation.Wait do
     end
 
     create :open do
-      description "The engine opens a wait when a step asks for one."
+      description "The engine opens a wait when a step asks for one; refused once its run or its branch ended."
 
       accept [
         :run_id,
@@ -215,6 +215,8 @@ defmodule MishkaAutomation.Wait do
         :held_amount,
         :run_left_ms
       ]
+
+      change MishkaAutomation.Resources.Changes.StillGoing
     end
 
     create :open_level do

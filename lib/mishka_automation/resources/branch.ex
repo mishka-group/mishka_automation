@@ -214,6 +214,7 @@ defmodule MishkaAutomation.Branch do
       argument :visit, :integer, allow_nil?: false
       argument :payload, :map
       validate attribute_equals(:state, :waiting)
+      change filter(expr(state == :waiting))
       change set_attribute(:state, :ready)
       change Changes.PutResume
       change Changes.EnqueueBranch

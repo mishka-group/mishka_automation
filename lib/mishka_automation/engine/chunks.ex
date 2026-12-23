@@ -183,8 +183,11 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   defp next(:go, open, cursors, state, check) do
     id = open |> hd() |> Map.fetch!(:current)
-    stepped = step(state, id, Enum.filter(open, &(&1.current == id)))
-    cursors |> Enum.map(&Map.get(stepped, &1.index, &1)) |> walk(state, check)
+
+    case step(state, id, Enum.filter(open, &(&1.current == id))) do
+      :over -> :skipped
+      stepped -> cursors |> Enum.map(&Map.get(stepped, &1.index, &1)) |> walk(state, check)
+    end
   end
 
   defp step(state, id, cursors) do
@@ -236,22 +239,24 @@ defmodule MishkaAutomation.Engine.Chunks do
 
     failed = Enum.count(results, &match?(%{status: :error}, &1))
     ended = Map.merge(gate(blocked), %{state: settled(failed), ran_ms: 0})
-    Walk.settle!(state, step_run, ended)
-    :ok = Lines.chunk_step(state.run, step, state.branch, length(items), failed)
 
-    :telemetry.execute(
-      [:mishka_cms, :automation_chunk, :step],
-      %{items: length(items), failed: failed},
-      %{
-        run_id: state.run.id,
-        branch_id: state.branch.id,
-        step_id: id
-      }
-    )
+    with {:ok, _settled} <- Walk.settle(state, step_run, ended) do
+      :ok = Lines.chunk_step(state.run, step, state.branch, length(items), failed)
 
-    cursors
-    |> Enum.zip(results)
-    |> Map.new(fn {cursor, result} -> {cursor.index, moved(cursor, result, state, id)} end)
+      :telemetry.execute(
+        [:mishka_cms, :automation_chunk, :step],
+        %{items: length(items), failed: failed},
+        %{
+          run_id: state.run.id,
+          branch_id: state.branch.id,
+          step_id: id
+        }
+      )
+
+      cursors
+      |> Enum.zip(results)
+      |> Map.new(fn {cursor, result} -> {cursor.index, moved(cursor, result, state, id)} end)
+    end
   end
 
   defp durable!(state, durable_id, items) do

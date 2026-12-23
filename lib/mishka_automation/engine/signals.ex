@@ -17,8 +17,10 @@ defmodule MishkaAutomation.Engine.Signals do
       refuses, and the answer rolls back. `:wait_ended` never carries a branch's wait, so a run
       is never woken by one.
     * `:run_cancelled`: a `MishkaAutomation.Run` was cancelled. `MishkaAutomation.Wait` closes the
-      run's open waits with `:close`, inline; `MishkaAutomation.StepRun :cancel_gate` closes its
-      open gates as cancelled after commit (`AshOban.Signals`), which skips their branches.
+      run's open waits with `:close`, inline, and the step its cursor works on is stopped with
+      `MishkaAutomation.StepRun :stop`, inline; `MishkaAutomation.StepRun :cancel_gate` closes its
+      open gates as cancelled after commit (`AshOban.Signals`), which skips their branches, and
+      `MishkaAutomation.Run :end_work` ends the jobs that still work on it, after commit too.
     * `:run_ended`: a `MishkaAutomation.Run` finished, failed, was cancelled or now waits (a
       waiting run holds no place in its site's "Runs at once"). The oldest held
       runs of its site start while their workflow and the site have free slots
@@ -115,6 +117,9 @@ defmodule MishkaAutomation.Engine.Signals do
     signal :gate_closed do
       description "A gate closed; the branches still open are skipped."
       argument :gate_id, :uuid, allow_nil?: false
+
+      argument :closed_as, :atom,
+        description: "How it closed: `cancelled` when it was stopped, not decided."
     end
 
     # Track C

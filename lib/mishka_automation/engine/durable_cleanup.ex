@@ -12,10 +12,13 @@ defmodule MishkaAutomation.Engine.DurableCleanup do
 
   A piece is done when Jido deletes it or already has none (`{:error, :not_found}`, a second
   delete). One Jido keeps is left for the next sweep: another job holds it
-  (`:execution_busy`), it has not finished (`:not_finished`), or its storage failed, which Jido
-  asks to retry with the same id. `delete/2` then answers `{:later, count}` and logs one warning
-  for the run, so `MishkaAutomation.Resources.Changes.ForgetPieces` leaves the run unmarked and
-  the `:forget_pieces` scheduler tries it again.
+  (`:execution_busy`), or its storage failed, which Jido asks to retry with the same id. One that
+  has not finished (`:not_finished`: its job was ended with a stopped run, or its node went down) is
+  finished first, with its run marked as ended (`MishkaAutomation.Engine.Actor.ended/2`), so its step
+  does nothing, and then deleted; what Jido still cannot finish is left. `delete/2` then answers
+  `{:later, count}` and logs one warning for the run, so
+  `MishkaAutomation.Resources.Changes.ForgetPieces` leaves the run unmarked and the `:forget_pieces`
+  scheduler tries it again.
 
   ## Telemetry
 
@@ -27,6 +30,7 @@ defmodule MishkaAutomation.Engine.DurableCleanup do
   require Logger
 
   alias MishkaAutomation.Engine
+  alias MishkaAutomation.Engine.Actor
 
   @doc """
   Deletes the Durable records of `execution_ids` (the `execution_id` of each step run): `:ok` when
@@ -36,7 +40,7 @@ defmodule MishkaAutomation.Engine.DurableCleanup do
   def delete(run, execution_ids) do
     :ok = Engine.ensure_started()
     instance = Engine.instance()
-    left = Enum.count(execution_ids, &(not gone?(instance, &1)))
+    left = Enum.count(execution_ids, &(not gone?(instance, run.id, &1)))
 
     :telemetry.execute(
       [:mishka_cms, :automation_durable, :deleted],
@@ -47,11 +51,14 @@ defmodule MishkaAutomation.Engine.DurableCleanup do
     later(run, left)
   end
 
-  defp gone?(instance, id) do
+  defp gone?(instance, run_id, id) do
     {:ok, ref} = Jido.Durable.ref(instance, id)
 
-    instance
-    |> Jido.Durable.delete(ref)
+    with {:error, :not_finished} <- Jido.Durable.delete(instance, ref),
+         {:ok, _finished} <-
+           Actor.ended(run_id, fn -> Jido.Durable.resume(instance, ref) end) do
+      Jido.Durable.delete(instance, ref)
+    end
     |> done?()
   end
 

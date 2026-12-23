@@ -46,6 +46,16 @@ defmodule MishkaAutomation.StepRun do
   alias MishkaAutomation.Engine.Signals
   alias MishkaAutomation.Resources.Changes
 
+  # A piece's write goes through while its run goes, its branch still runs and nobody stopped the
+  # step itself: the database decides it with the write (`MishkaAutomation.Engine.Walk.settle/3`).
+  import Ash.Expr, only: [expr: 1]
+
+  @still_going expr(
+                 state not in [:cancelled, :skipped] and
+                   exists(run, state in [:queued, :running, :waiting]) and
+                   (is_nil(branch_id) or exists(branch, state == :running))
+               )
+
   postgres do
     table "mishka_automation_step_runs"
     repo Application.compile_env!(:mishka_cms_core, :repo)
@@ -82,7 +92,7 @@ defmodule MishkaAutomation.StepRun do
     defaults [:read]
 
     create :record do
-      description "The engine records a piece before it runs; running it again finds the same row."
+      description "The engine records a piece before it runs; running it again finds the same row. One whose run or branch ended a moment before is written `cancelled`, and never runs."
 
       accept [
         :run_id,
@@ -101,6 +111,7 @@ defmodule MishkaAutomation.StepRun do
         :tool
       ]
 
+      change Changes.RunningWhileGoing
       upsert? true
       upsert_identity :one_per_execution
       upsert_fields []
@@ -128,6 +139,7 @@ defmodule MishkaAutomation.StepRun do
         :deadline_at
       ]
 
+      change Changes.StillGoing
       change set_attribute(:state, :waiting)
       upsert? true
       upsert_identity :one_per_execution
@@ -184,14 +196,21 @@ defmodule MishkaAutomation.StepRun do
     end
 
     read :open_in_gate do
-      description "The step runs still running or waiting in a gate's branches that have not ended, each at its branch's current step: the ones `:gate_closed` skips. A card's step that woke and went on keeps its waiting row."
+      description "The step runs still running, or waiting at their branch's current step, in a gate's branches that have not ended: the ones `:gate_closed` skips. A card's step that woke and went on keeps its waiting row."
       argument :gate_id, :uuid, allow_nil?: false
 
       filter expr(
-               branch.gate_id == ^arg(:gate_id) and state in [:running, :waiting] and
+               branch.gate_id == ^arg(:gate_id) and
                  branch.state not in [:succeeded, :failed] and
-                 branch.current_step_id == step_id
+                 (state == :running or
+                    (state == :waiting and branch.current_step_id == step_id))
              )
+    end
+
+    read :at_work_of_run do
+      description "The step a run's own cursor works on, the one `:run_cancelled` stops; those of its branches are skipped with their gate."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id) and state == :running and is_nil(branch_id))
     end
 
     update :count_branch do
@@ -225,7 +244,7 @@ defmodule MishkaAutomation.StepRun do
       change set_attribute(:state, arg(:closed_as))
       change set_attribute(:closed_at, &DateTime.utc_now/0)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
-      emit Signals, :gate_closed, fields: [gate_id: :id]
+      emit Signals, :gate_closed, fields: [gate_id: :id, closed_as: :closed_as]
       emit Signals, :wait_ended, dynamic?: true
       emit Signals, :inner_gate_closed, dynamic?: true
       change Changes.WakeJoin
@@ -240,14 +259,55 @@ defmodule MishkaAutomation.StepRun do
       change set_attribute(:state, :cancelled)
       change set_attribute(:closed_at, &DateTime.utc_now/0)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
-      emit Signals, :gate_closed, fields: [gate_id: :id]
+      emit Signals, :gate_closed, fields: [gate_id: :id, closed_as: :closed_as]
       change Changes.WakeJoin
     end
 
     update :skip do
-      description "Its branch's gate closed while it ran or waited (`:gate_closed`)."
-      change set_attribute(:state, :skipped)
+      description "Its branch's gate closed while it ran or waited (`:gate_closed`). One that worked when the gate was stopped is `cancelled`, as a stopped run's own step is."
+      argument :closed_as, :atom
+
+      change atomic_update(
+               :state,
+               expr(
+                 if state == :running and ^arg(:closed_as) == :cancelled,
+                   do: :cancelled,
+                   else: :skipped
+               )
+             )
+
       change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
+
+    update :stop do
+      description "Its run was stopped while it worked (`:run_cancelled`)."
+      change set_attribute(:state, :cancelled)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
+
+    update :late do
+      description "What it brought back after its run or its branch had ended: kept to be read, and followed by nothing."
+      accept [:outcome, :output, :error]
+
+      argument :state, :atom,
+        allow_nil?: false,
+        constraints: [one_of: [:cancelled, :skipped]]
+
+      argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
+
+      change atomic_update(
+               :state,
+               expr(
+                 cond do
+                   state != :running -> state
+                   exists(run, state == :cancelled) -> :cancelled
+                   true -> ^arg(:state)
+                 end
+               )
+             )
+
+      change atomic_update(:finished_at, expr(finished_at || now()))
+      change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
     end
 
     update :slice do
@@ -255,13 +315,14 @@ defmodule MishkaAutomation.StepRun do
       require_atomic? false
       argument :checkpoint, :map
       argument :ran_ms, :integer, allow_nil?: false
+      change filter(@still_going)
       change set_attribute(:checkpoint, arg(:checkpoint))
       change atomic_update(:slices, expr(slices + 1))
       change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
     end
 
     update :settle do
-      description "The engine writes how the piece ended, and adds the time its last call ran."
+      description "The engine writes how the piece ended, and adds the time its last call ran; refused once its run or its branch ended."
 
       accept [
         :state,
@@ -275,6 +336,7 @@ defmodule MishkaAutomation.StepRun do
       ]
 
       argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
+      change filter(@still_going)
       change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
     end
 
@@ -295,6 +357,7 @@ defmodule MishkaAutomation.StepRun do
 
       argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
       argument :effects, {:array, :map}, allow_nil?: false, default: []
+      change filter(@still_going)
       change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
       change Changes.WriteEffects
     end
@@ -306,7 +369,7 @@ defmodule MishkaAutomation.StepRun do
     end
 
     bypass [
-      action([:record, :open_gate, :slice, :settle, :settle_with_effects, :close_gate]),
+      action([:record, :open_gate, :slice, :settle, :settle_with_effects, :late, :close_gate]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -330,7 +393,10 @@ defmodule MishkaAutomation.StepRun do
       authorize_if always()
     end
 
-    bypass [action([:open_gates_of_run, :cancel_gate]), signal_in(Signals, :run_cancelled)] do
+    bypass [
+      action([:open_gates_of_run, :cancel_gate, :at_work_of_run, :stop]),
+      signal_in(Signals, :run_cancelled)
+    ] do
       authorize_if always()
     end
 
@@ -354,6 +420,9 @@ defmodule MishkaAutomation.StepRun do
              :slice,
              :settle,
              :settle_with_effects,
+             :late,
+             :at_work_of_run,
+             :stop,
              :count_branch,
              :close_gate,
              :cancel_gate,
@@ -539,13 +608,19 @@ defmodule MishkaAutomation.StepRun do
   signals_in do
     from Signals do
       on :branch_ended, :count_branch, get_by: [id: :gate_id], inputs: [:ok, :refused, :failed]
-      on :gate_closed, :skip, read_action: :open_in_gate, args: [:gate_id]
+
+      on :gate_closed, :skip,
+        read_action: :open_in_gate,
+        args: [:gate_id],
+        inputs: [:closed_as]
 
       on :gate_closed, :cancel_inner_gates,
         action: :cancel_gate,
         read_action: :open_gates_under,
         args: [:gate_id],
         delivery: {AshOban.Signals, queue: :automation}
+
+      on :run_cancelled, :stop, read_action: :at_work_of_run, args: [:run_id]
 
       on :run_cancelled, :cancel_gate,
         read_action: :open_gates_of_run,

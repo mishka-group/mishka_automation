@@ -344,6 +344,15 @@ defmodule MishkaAutomationWeb.Run.Parts do
           )}
           <span :if={@run.error}>{gettext("Why: {$reason}", reason: Errors.readable(@run.error))}</span>
         </p>
+        <p
+          :if={@run.cut_at_work == true}
+          class="m-0 mt-1 text-[12.5px] font-medium"
+          data-testid="run-stopped-at-work"
+        >
+          {gettext(
+            "A step was at work when it was stopped. If it was calling an outside service, that service may still have got the call."
+          )}
+        </p>
         <:actions :if={@may.run}>
           <Components.action_button icon="play" phx-click="run_again" data-testid="run-again-panel">
             {gettext("Run again")}
@@ -653,8 +662,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def dot(kind) when kind in ["step_done", "run_finished", "gate_closed"], do: "bg-[#1f9d6b]"
   def dot(kind) when kind in ["step_failed", "run_failed"], do: "bg-[#c8546d]"
 
-  def dot(kind) when kind in ["step_retried", "run_resumed", "run_cancelled", "run_warned"],
-    do: "bg-[#e0a23a]"
+  def dot(kind)
+      when kind in ["step_retried", "step_late", "run_resumed", "run_cancelled", "run_warned"],
+      do: "bg-[#e0a23a]"
 
   def dot(kind) when kind in ["wait_opened", "card_answered", "step_waiting"],
     do: "bg-[#8b6bd6]"
@@ -1316,6 +1326,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp journal_tone(kind)
        when kind in [
               "step_failed",
+              "step_late",
               "run_failed",
               "step_retried",
               "run_resumed",
