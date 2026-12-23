@@ -438,6 +438,13 @@ defmodule MishkaAutomationWeb.Routes do
         site: site_id
       )
 
+  @doc "The address of the tool `name`'s page with its Try it open on the call the card `card_id` asked for."
+  @spec tried_tool_path(String.t(), String.t(), String.t() | nil) :: String.t()
+  def tried_tool_path(name, card_id, site_id) do
+    path = tool_path(name, nil, site_id)
+    path <> if(String.contains?(path, "?"), do: "&", else: "?") <> "card=" <> card_id
+  end
+
   @doc "The address of one step type's page, by its key (`http`, `my_extension.seo`)."
   @spec step_type_path(String.t()) :: String.t()
   def step_type_path(key), do: "/admin/dashboard/automation/library/steps/#{URI.encode(key)}"

@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   alias MishkaAutomation.Hub.Page.{Facts, ToolArgs}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Settings, as: HubSettings
-  alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics}
+  alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
 
@@ -120,6 +120,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     McpWindow,
     RuleWindow,
     Sections,
+    Tried,
     Tryout
   }
 
@@ -178,6 +179,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def hub_topics(site_id),
     do:
       Topics.hub(site_id) ++
+        Topics.cards(site_id) ++
         Topics.hub_mcps(site_id) ++ Topics.hub_rules(site_id) ++ StandIns.topics(site_id)
 
   @doc """
@@ -205,7 +207,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(origin: Facts.origin(socket.assigns.current_user.site_id))
       |> assign(servers: Helpers.pick(params["servers"], ~w(all in out), "all"))
       |> assign(clients: Helpers.pick(params["clients"], ~w(connected all), "connected"))
-      |> assign(try: tried(params["try"]))
+      |> assign(try: tried(params["try"]), tried_card: Helpers.uuid(params["card"]))
       |> read_first()
       |> asked_to_add(params["add"])
 
@@ -635,6 +637,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:noreply, new_socket}
   end
 
+  # The card a tried call waits for was answered: Try it shows the answer.
+  def handle_info(%Phoenix.Socket.Broadcast{payload: %{data: %Wait{id: id}}}, socket) do
+    :ok = Tried.changed(Tryout.component(), id)
+    {:noreply, socket}
+  end
+
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_soon/1)}
 
@@ -691,6 +699,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         servers: assigns.servers,
         clients: assigns.clients,
         try: assigns[:try],
+        card: assigns[:tried_card],
         live_held: assigns[:live_held],
         agent: %{source: assigns.agent_source, shown: assigns.agent_shown}
       })

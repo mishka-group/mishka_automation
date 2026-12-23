@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
   use MishkaAutomation.Test.HubPageCase
 
   alias MishkaAutomation.Hub.Catalog
-  alias MishkaAutomation.{HubServer, Tools}
+  alias MishkaAutomation.{HubServer, Scope, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.OutsideServer
   alias MishkaAutomationWeb.Routes
@@ -48,16 +48,7 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
         end
       )
 
-    server =
-      HubServer
-      |> Ash.Changeset.for_create(
-        :add,
-        %{name: "Docs", url: outside.url, auth: "none", prefix: "docs", group: "dev"},
-        actor: ctx.site_admin,
-        tenant: ctx.site.id
-      )
-      |> Ash.create!()
-
+    server = docs!(outside, ctx.site_admin, ctx.site.id)
     :ok = MishkaAutomation.Test.Engine.drain()
     :ok = OutsideServer.confirm!(@ask, ctx.master, ctx.site.id)
     :ok = AdminSite.keep(ctx.master, ctx.site.id)
@@ -101,6 +92,7 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
   test "a changing tool has the same fields on its own page, and its call asks first", ctx do
     for conn <- [ctx.site_admin_conn, ctx.master_conn] do
       {:ok, view, _html} = open_hub(conn, :tool, @write)
+      assert has_element?(view, "[data-testid=tool-facts]", "question *, limit, repo")
       view |> element("[data-testid=tool-try]") |> render_click()
 
       try_it = fn args, run ->
@@ -122,6 +114,116 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
       refute_received {:called, _name, _args}
     end
   end
+
+  test "a tried call that asks first shows its answer once its card is approved, here or through the card",
+       ctx do
+    {:ok, _set} = StandIns.set_tool_policy(ctx.master, ctx.site.id, tool(ctx, @ask), :ask)
+
+    admin = decider!(ctx)
+
+    for {conn, person} <- [
+          {log_in(build_conn_for_host(), admin), admin},
+          {ctx.master_conn, ctx.master}
+        ],
+        {name, open, result} <- [
+          {@ask, &on_hub/2, "[data-testid=hub-tryout-result]"},
+          {@write, &on_page/2, "[data-testid=tool-try-result]"}
+        ] do
+      # The box is still open: it shows the answer by itself.
+      view = open.(conn, name)
+      assert has_element?(view, "#{result}[data-tone=asked]", "it waits for a person")
+      card = waiting(ctx)
+      assert has_element?(view, "#{result} a[href='#{Routes.decisions_path(card.id)}']")
+      refute_received {:called, _name, _args}
+
+      answer!(card, "approved", person)
+      render(view)
+      assert has_element?(view, "#{result}[data-tone=ok]", "the answer")
+      assert_received {:called, _name, %{"question" => "Now?"}}
+
+      # The box was left: the approved card leads back to it, and the call runs once.
+      GenServer.stop(open.(conn, name).pid)
+      card = waiting(ctx)
+      answer!(card, "approved", person)
+      refute_received {:called, _name, _args}
+      {:ok, decisions, _html} = live(conn, Routes.decisions_path(card.id))
+      render_async(decisions)
+      [path] = decisions |> element("[data-testid=result-tried]") |> render() |> hrefs()
+
+      for {tone, said} <- [{"ok", "the answer"}, {"ok", "it ran already"}] do
+        {:ok, view, _html} = live(conn, path)
+        render_async(view)
+        assert has_element?(view, "#{result}[data-tone=#{tone}]", said)
+      end
+
+      assert_received {:called, _name, _args}
+      refute_received {:called, _name, _args}
+
+      # A no is said in words.
+      view = open.(conn, name)
+      ctx |> waiting() |> answer!("rejected", person)
+      render(view)
+      assert has_element?(view, "#{result}[data-tone=refused]", "A person said no")
+      refute_received {:called, _name, _args}
+    end
+  end
+
+  defp docs!(outside, actor, site_id) do
+    HubServer
+    |> Ash.Changeset.for_create(
+      :add,
+      %{name: "Docs", url: outside.url, auth: "none", prefix: "docs", group: "dev"},
+      actor: actor,
+      tenant: site_id
+    )
+    |> Ash.create!()
+  end
+
+  defp decider!(ctx) do
+    create_admin("d#{System.unique_integer([:positive])}@example.com", ctx.site.id, [
+      "admin:dashboard:automation:*"
+    ])
+  end
+
+  defp on_hub(conn, name) do
+    view = try_named(conn, name)
+    view |> form(@fields, form: %{args: %{question: "Now?"}}) |> render_submit()
+    render(view)
+    view
+  end
+
+  defp on_page(conn, name) do
+    {:ok, view, _html} = open_hub(conn, :tool, name)
+    view |> element("[data-testid=tool-try]") |> render_click()
+
+    view
+    |> form("#tool-try-args-form", form: %{args: %{question: "Now?"}, key: "change"})
+    |> render_submit(%{form: %{run: "call"}})
+
+    render(view)
+    view
+  end
+
+  defp waiting(ctx) do
+    [card] =
+      for %{state: :open} = card <- Ash.read!(Wait, authorize?: false, tenant: ctx.site.id),
+          do: card
+
+    card
+  end
+
+  defp answer!(card, answer, person) do
+    given =
+      Map.merge(
+        %{"answer" => answer},
+        if(answer == "rejected", do: %{"note" => "No."}, else: %{})
+      )
+
+    {:ok, card} = Scope.update(card, :answer, %{answer: given}, person)
+    card
+  end
+
+  defp hrefs(html), do: html |> LazyHTML.from_fragment() |> LazyHTML.attribute("href")
 
   test "a tool that cannot be tried says why, and where to go on", ctx do
     why = "[data-testid=hub-tryout-why]"

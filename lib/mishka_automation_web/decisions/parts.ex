@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Hub.Tried
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
@@ -556,6 +557,14 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         <span :if={note(@card)} data-testid="result-words">{words(@card, note(@card), @me)}</span>
         {done_text(@card)}
       </div>
+      <.link
+        :if={path = Tried.answer_path(@card, @me)}
+        navigate={path}
+        class="mt-1.5 inline-block text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+        data-testid="result-tried"
+      >
+        {gettext("See its answer")}
+      </.link>
     </div>
     """
   end

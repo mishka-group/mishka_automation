@@ -298,6 +298,8 @@ defmodule MishkaAutomation.Hub.Call do
   0016), so step 5 does not ask again; every other step still runs. `key: "…"`, the caller's own
   name for this very call, so a call sent again under it runs once (see "A key" in the moduledoc).
   `tool_step: true` and `asked_first: true` are kept on its row (`MishkaAutomation.HubCall`).
+  `tried_on: :hub` or `:tool`, the page whose Try it sent it: the card of a call that asks first
+  keeps it, so the card leads back to where its answer shows.
   """
   @spec run(Caller.t(), String.t(), map(), keyword()) :: answer()
   def run(%Caller{} = caller, name, args, opts \\ []) when is_binary(name) and is_map(args) do
@@ -416,6 +418,23 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
+  @doc """
+  How the asked call of `caller` whose card is `card_id` stands, as `status/2`: what the page a
+  person tried a tool on asks when the card changes, or when the card leads back to it.
+  """
+  @spec card_status(Caller.t(), String.t()) :: answer() | {:done, atom()}
+  def card_status(%Caller{} = caller, card_id) when is_binary(card_id) do
+    HubCall
+    |> Ash.Query.filter(card_id == ^card_id)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(authorize?: false, tenant: caller.site_id)
+    |> case do
+      nil -> {:refused, :call_not_found}
+      %{id: id} -> status(caller, id)
+    end
+  end
+
   defp door(caller, name, args, opts) do
     started = System.monotonic_time()
     asked? = opts[:asked] == true
@@ -427,7 +446,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
       case {ask?, asked?} do
-        {true, false} -> ask(caller, tool, args, verdict)
+        {true, false} -> ask(caller, tool, args, verdict, opts)
         _alone_or_asked -> ran(caller, tool, args, site_id, started, opts)
       end
     else
@@ -737,12 +756,12 @@ defmodule MishkaAutomation.Hub.Call do
         []
       )
 
-  defp ask(caller, tool, args, verdict) do
+  defp ask(caller, tool, args, verdict, opts) do
     if verdict.cap == :ask, do: capped(caller, tool.name, verdict)
 
     case waiting(caller, tool.name, args) do
       %HubCall{} = call -> asked_again(caller, tool, args, call)
-      nil -> asked_anew(caller, tool, args, verdict)
+      nil -> asked_anew(caller, tool, args, verdict, opts)
     end
   end
 
@@ -784,10 +803,10 @@ defmodule MishkaAutomation.Hub.Call do
     {:asked, %{call: call.id, card: call.card_id, status: "waiting"}}
   end
 
-  defp asked_anew(caller, tool, args, verdict) do
+  defp asked_anew(caller, tool, args, verdict, opts) do
     asking = asking(caller, tool, verdict)
 
-    with {:ok, card} <- card(caller, tool, args, asking),
+    with {:ok, card} <- card(caller, tool, args, asking, opts[:tried_on]),
          {:ok, call} <-
            log(caller, tool.name, :asked, %{
              args: args,
@@ -834,14 +853,15 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp asking(_caller, _tool, %{source: source}), do: "rule:#{source}"
 
-  # The card's "Why it asks", from the same source as the row's reason.
-  defp why(asking),
-    do:
-      plain(
-        "default",
-        gettext_noop("{$why} Approved, it runs once, when the agent looks again."),
-        why: plain("default", why_line(asking), [])
-      )
+  # The card's "Why it asks", from the same source as the row's reason, and what a yes does.
+  defp why(asking, tried_on),
+    do: plain("default", then_line(tried_on), why: plain("default", why_line(asking), []))
+
+  defp then_line(nil),
+    do: gettext_noop("{$why} Approved, it runs once, when the agent looks again.")
+
+  defp then_line(_page),
+    do: gettext_noop("{$why} Approved, it runs once, and its answer shows where it was tried.")
 
   defp why_line("library"),
     do:
@@ -858,7 +878,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp why_line("check"), do: gettext_noop("A check of the hub asks first for this call.")
   defp why_line(_rule), do: gettext_noop("The extension of this tool asks first for it.")
 
-  defp card(caller, tool, args, asking) do
+  defp card(caller, tool, args, asking, tried_on) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
@@ -888,7 +908,8 @@ defmodule MishkaAutomation.Hub.Call do
         "next" => [],
         "back_to" => [],
         "may_send_back" => false,
-        "why" => why(asking),
+        "why" => why(asking, tried_on),
+        "tried_on" => tried_on && Atom.to_string(tried_on),
         "card_class" => "hub",
         "acts_as" => caller.user.id,
         "answered_by" => people,

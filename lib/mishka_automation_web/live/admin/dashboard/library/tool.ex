@@ -83,7 +83,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{BlockRule, Events, HubServer, People, Tools, Topics}
+  alias MishkaAutomation.{BlockRule, Events, HubServer, People, Tools, Topics, Wait}
   alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.{Agent, Facts, ToolArgs, ToolSiteForm}
   alias MishkaAutomation.Hub.Rules
@@ -93,7 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
-  alias MishkaAutomationWeb.Hub.ToolTry
+  alias MishkaAutomationWeb.Hub.{ToolTry, Tried}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(scope: Numbers.scope(user, user.site_id))
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
-      |> assign(confirming: nil)
+      |> assign(confirming: nil, tried_card: nil)
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
       |> Ask.attach()
       |> Windows.attach()
@@ -162,6 +162,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do:
       StandIns.topics(site_id) ++
         Topics.tool_calls(site_id) ++
+        Topics.cards(site_id) ++
         Topics.hub_calls(site_id) ++
         Topics.hub_rules(site_id) ++ Topics.block_rules(site_id) ++ Topics.hub_servers(site_id)
 
@@ -186,9 +187,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> read(String.slice(name, 0, 200))
       |> start_use()
       |> pick_tab(params["tab"])
+      |> tried_card(Params.uuid(params["card"]))
 
     {:noreply, new_socket}
   end
+
+  # The card of a tried call leads back here: Try it opens on its answer
+  # (`MishkaAutomationWeb.Hub.Tried`).
+  defp tried_card(socket, card_id) when is_binary(card_id) do
+    case connected?(socket) and not socket.assigns.tool.missing? do
+      true ->
+        socket
+        |> assign(trying?: true, tried_card: card_id)
+        |> Windows.open(ToolTry.id())
+
+      false ->
+        socket
+    end
+  end
+
+  defp tried_card(socket, _none), do: socket
 
   # A tool nobody has holds no policy, so its page has no Policy tab.
   defp pick_tab(%{assigns: %{tool: tool}} = socket, tab) do
@@ -573,6 +591,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     {:noreply, socket}
   end
 
+  def handle_info(%Phoenix.Socket.Broadcast{payload: %{data: %Wait{id: id}}}, socket) do
+    :ok = Tried.changed(ToolTry.component(), id)
+    {:noreply, socket}
+  end
+
   def handle_info({:toast_undo, {:tool_policy, policy}}, socket),
     do: {:noreply, set_policy(socket, policy, ToolChanges.undo_reason(), false)}
 
@@ -849,6 +872,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         tool={@tool}
         actor={@current_user}
         site_id={@site_id}
+        card={@tried_card}
       />
 
       <Windows.drawer

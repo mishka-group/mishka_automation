@@ -140,10 +140,15 @@ defmodule MishkaAutomation.Hub.Error do
     do: table("invalid", [entry("invalid_input", sentence)])
 
   def of({:refused, reason}) when is_atom(reason),
-    do:
-      table("forbidden", [
-        entry(Atom.to_string(reason), said(gettext_noop("The call was not run.")))
-      ])
+    do: table("forbidden", [entry(Atom.to_string(reason), said(not_run(reason)))])
+
+  defp not_run(:rejected), do: gettext_noop("A person said no, so the call was not run.")
+  defp not_run(:expired), do: gettext_noop("Nobody answered in time, so the call was not run.")
+
+  defp not_run(:taken_back),
+    do: gettext_noop("The question was taken back, so the call was not run.")
+
+  defp not_run(_reason), do: gettext_noop("The call was not run.")
 
   @doc """
   The error table of an action's own failure, Ash AI's `text` (see the moduledoc):

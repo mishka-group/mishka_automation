@@ -12,6 +12,9 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       in the group `all`), the best first, at most three shown;
     * pressing one describes it (`MishkaAutomation.Hub.Catalog.describe/3`): what it takes, its
       risk and what this site lets it do alone;
+    * a tool that asks first opens a decision card, and the box shows the answer once it is
+      approved (`MishkaAutomationWeb.Hub.Tried`), here at once or through the card's own link
+      (`?try=<name>&card=<id>`);
     * `call_tool` runs it through the hub's door (`MishkaAutomation.Hub.Call.run/3`) as a
       read-only caller named "Try it": only a tool that reads can be found, and the call is a line
       of the call log like an agent's. What the tool takes is a form drawn from its input schema
@@ -36,17 +39,18 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   ## Test ids
 
   `hub-tryout`, `hub-tryout-query`, `hub-tryout-found` (each `hub-tryout-tool`),
-  `hub-tryout-none`, `hub-tryout-why`, `hub-tryout-way`, `hub-tryout-arrived`, `hub-tryout-picked`, `hub-tryout-call`, `hub-tryout-result`,
+  `hub-tryout-none`, `hub-tryout-why`, `hub-tryout-way`, `hub-tryout-arrived`, `hub-tryout-picked`, `hub-tryout-call`, `hub-tryout-result`, `hub-tryout-card`,
   `hub-tryout-site`, `hub-tryout-count`, `hub-more-<keys|oauth|sign_ins|long>`.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error}
   alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Hub.Tried
   alias Phoenix.LiveView.JS
 
   @shown 3
@@ -63,10 +67,15 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
     :ok
   end
 
+  @doc "This component, for `MishkaAutomationWeb.Hub.Tried.changed/2`."
+  @spec component() :: {module(), String.t()}
+  def component, do: {__MODULE__, @id}
+
   @impl true
   def mount(socket) do
     {:ok,
      assign(socket,
+       card: nil,
        q: "",
        found: [],
        picked: nil,
@@ -91,13 +100,37 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
     {:ok, new_socket}
   end
 
+  def update(%{card_changed: id}, %{assigns: %{result: %{card: id}}} = socket),
+    do: {:ok, answered(socket, id)}
+
+  def update(%{card_changed: _another}, socket), do: {:ok, socket}
+
   def update(assigns, socket) do
     new_socket =
       socket
       |> assign(Map.take(assigns, [:id, :part, :record, :context]))
       |> try_named()
+      |> tried_card()
 
     {:ok, new_socket}
+  end
+
+  # A card's link names the card: its call's answer is shown once, when the page is live.
+  defp tried_card(%{assigns: %{context: %{card: id}, card: before}} = socket)
+       when is_binary(id) and id != before do
+    case connected?(socket) and is_map(socket.assigns.picked) do
+      true -> socket |> assign(:card, id) |> answered(id)
+      false -> socket
+    end
+  end
+
+  defp tried_card(socket), do: socket
+
+  defp answered(socket, card_id) do
+    case caller(socket) do
+      {:ok, caller} -> assign(socket, :result, Tried.answer(caller, card_id, &shown/1))
+      _no_site -> socket
+    end
   end
 
   # The page's `try` (a tool's own page sends its name): described once, as a press on it would.
@@ -149,7 +182,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   defp call(%{assigns: %{picked: %{name: name}}} = socket, args) do
     result =
       case caller(socket) do
-        {:ok, caller} -> caller |> Call.run(name, args) |> shown()
+        {:ok, caller} -> caller |> Call.run(name, args, tried_on: :hub) |> shown()
         _no_site -> nil
       end
 
@@ -223,21 +256,49 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
   @doc """
   What the door answered, as the result panel draws it: `%{tone: :ok | :asked | :refused, title:,
-  body:}` (also the tool page's Try it, `MishkaAutomationWeb.Hub.ToolTry`).
+  body:}`, with the `card:` of a call that waits for a person (also the tool page's Try it, `MishkaAutomationWeb.Hub.ToolTry`).
   """
-  @spec shown(Call.answer()) :: %{tone: atom(), title: String.t(), body: String.t()}
+  @spec shown(Call.answer() | {:done, atom()}) :: %{
+          required(:tone) => atom(),
+          required(:title) => String.t(),
+          required(:body) => String.t(),
+          optional(:card) => String.t()
+        }
   def shown({:ok, answer}),
     do: %{tone: :ok, title: gettext("call_tool · answered"), body: pretty(answer)}
 
-  def shown({:asked, %{call: call}}),
+  def shown({:asked, %{call: call, card: card}}),
     do: %{
       tone: :asked,
+      card: card,
       title: gettext("call_tool · it waits for a person"),
       body:
         gettext(
-          "A decision card went to you in Decisions. The call {$id} goes on when it is approved.",
+          "A decision card went to you in Decisions. Once it is approved, the call {$id} runs once and its answer shows here.",
           id: call
         )
+    }
+
+  def shown({:done, :ok}),
+    do: %{
+      tone: :ok,
+      title: gettext("call_tool · it ran already"),
+      body: gettext("A yes runs it once. Its line is in the calls of the tool.")
+    }
+
+  def shown({:done, _refused_or_failed}),
+    do: %{
+      tone: :refused,
+      title: gettext("call_tool · it ended already"),
+      body: gettext("It does not run any more. Its line is in the calls of the tool.")
+    }
+
+  def shown({:refused, :call_not_found}),
+    do: %{
+      tone: :refused,
+      title: gettext("call_tool · no such call"),
+      body:
+        gettext("This card's call is not yours on this site. Pick its site, then open it again.")
     }
 
   def shown({:refused, reason}),
@@ -260,7 +321,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   defp refused({:slow_down, ms}),
     do: gettext("Too many calls a minute. Try again in {$s} s.", s: div(ms, 1000) + 1)
 
-  defp refused(other), do: inspect(other)
+  defp refused(other), do: {:refused, other} |> Error.of() |> Error.sentence_of()
 
   defp pretty(answer) do
     answer
@@ -523,6 +584,14 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           ]}>
             {@result.body}
           </div>
+          <.link
+            :if={@result[:card]}
+            navigate={Routes.decisions_path(@result.card)}
+            class="mt-1.5 inline-block text-xs font-extrabold text-[#b9b6ff] no-underline"
+            data-testid="hub-tryout-card"
+          >
+            {gettext("Open its card")}
+          </.link>
         </div>
       </div>
 

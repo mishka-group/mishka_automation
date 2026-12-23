@@ -13,7 +13,9 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
       refused under its field and nothing is called.
     * **Call it as**: a key that may change things, or a read-only key. A read-only key, a person
       without the tool's permission, Never on this site or a check is refused by the door; Ask
-      first opens a decision card for the person and the call waits for it.
+      first opens a decision card for the person and the call waits for it. Once it is approved
+      the call runs and its answer shows here, at once while the window is open, or when the
+      card's own link opens it (`?card=<id>`, `MishkaAutomationWeb.Hub.Tried`).
 
   **Dry run** sends the same arguments to `MishkaAutomation.Hub.Call.dry_run/3` instead: the
   door's checks hold as for the call, then the action's inputs, validations and policies are
@@ -32,7 +34,7 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
 
   `tool-try-window` (the window's id), `tool-try-args-form` (the form's id),
   `tool-try-result` with `data-tone` `ok`, `asked`, `refused` or `dry` (a dry run that would
-  run), `tool-try-no-site`, `tool-try-call`, `tool-try-dry-run`.
+  run), `tool-try-card`, `tool-try-no-site`, `tool-try-call`, `tool-try-dry-run`.
   """
 
   use Phoenix.LiveComponent
@@ -40,8 +42,8 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group}
   alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
-  alias MishkaAutomationWeb.{Components, UIAdapter}
-  alias MishkaAutomationWeb.Hub.Tryout
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Hub.{Tried, Tryout}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
@@ -62,11 +64,23 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
     :ok
   end
 
+  @doc "This component, for `MishkaAutomationWeb.Hub.Tried.changed/2`."
+  @spec component() :: {module(), String.t()}
+  def component, do: {__MODULE__, @part}
+
   @impl true
-  def mount(socket),
-    do:
-      {:ok,
-       assign(socket, typed: %{}, key: "change", result: nil, tool: nil, held: nil, keys: [])}
+  def mount(socket) do
+    {:ok,
+     assign(socket,
+       typed: %{},
+       key: "change",
+       result: nil,
+       tool: nil,
+       held: nil,
+       keys: [],
+       looked: nil
+     )}
+  end
 
   @impl true
   def update(%{form: %ToolArgs{tool: name} = form}, %{assigns: %{tool: %{name: name}}} = socket) do
@@ -78,10 +92,32 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
 
   def update(%{form: %ToolArgs{}}, socket), do: {:ok, socket}
 
+  def update(%{card_changed: id}, %{assigns: %{result: %{card: id}}} = socket),
+    do: {:ok, answered(socket, id)}
+
+  def update(%{card_changed: _another}, socket), do: {:ok, socket}
+
   def update(%{tool: tool, site_id: site_id} = assigns, socket) do
     asked = {socket.assigns.tool && socket.assigns.tool.name, socket.assigns[:site_id]}
-    new_socket = socket |> assign(assigns) |> held(asked == {tool.name, site_id})
+
+    new_socket =
+      socket |> assign(assigns) |> held(asked == {tool.name, site_id}) |> tried_card()
+
     {:ok, new_socket}
+  end
+
+  # A card's link names the card: its call's answer is shown once.
+  defp tried_card(%{assigns: %{card: id, looked: looked}} = socket)
+       when is_binary(id) and id != looked,
+       do: socket |> assign(:looked, id) |> answered(id)
+
+  defp tried_card(socket), do: socket
+
+  defp answered(%{assigns: assigns} = socket, card_id) do
+    case caller(assigns, false) do
+      {:ok, caller} -> assign(socket, :result, Tried.answer(caller, card_id, &Tryout.shown/1))
+      _no_site_or_group -> socket
+    end
   end
 
   # The tool as the hub holds it and its fields, read once for a tool of a site.
@@ -93,38 +129,44 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
   end
 
   defp called(assigns, args, read_only?, dry?) do
-    %{tool: tool, actor: actor, site_id: site_id} = assigns
+    tool = assigns.tool
 
-    with %Group{key: group} <- group(assigns.held),
-         {:ok, caller} <-
-           Caller.builder(%{
-             user: actor,
-             site_id: site_id,
-             client_name: Localized.plain("default", gettext_noop("Try it")),
-             group: group,
-             read_only: read_only?
-           }) do
-      case dry? do
-        true ->
-          caller |> Call.dry_run(tool.name, args) |> told(caller, tool) |> dry_shown(read_only?)
+    case {caller(assigns, read_only?), dry?} do
+      {{:ok, caller}, true} ->
+        caller |> Call.dry_run(tool.name, args) |> told(caller, tool) |> dry_shown(read_only?)
 
-        false ->
-          caller |> Call.run(tool.name, args) |> told(caller, tool) |> shown(read_only?)
-      end
-    else
-      nil ->
+      {{:ok, caller}, false} ->
+        caller
+        |> Call.run(tool.name, args, tried_on: :tool)
+        |> told(caller, tool)
+        |> shown(read_only?)
+
+      {nil, _dry?} ->
         %{
           tone: :refused,
           title: gettext("Not on the hub"),
           body: gettext("No group of the MCP hub holds this tool.")
         }
 
-      _invalid ->
+      {_invalid, _dry?} ->
         %{
           tone: :refused,
           title: gettext("Not called"),
           body: gettext("It could not be called as you.")
         }
+    end
+  end
+
+  # The person of the page as the hub's caller; nil when no group of the hub holds the tool.
+  defp caller(assigns, read_only?) do
+    with %Group{key: group} <- group(assigns.held) do
+      Caller.builder(%{
+        user: assigns.actor,
+        site_id: assigns.site_id,
+        client_name: Localized.plain("default", gettext_noop("Try it")),
+        group: group,
+        read_only: read_only?
+      })
     end
   end
 
@@ -233,6 +275,14 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
         >
           <span class="text-[12.5px] font-bold text-[#17161a]">{@result.title}</span>
           <pre class="m-0 whitespace-pre-wrap break-all text-[12px] text-[#5c5a54]">{@result.body}</pre>
+          <.link
+            :if={@result[:card]}
+            navigate={Routes.decisions_path(@result.card)}
+            class="text-xs font-extrabold text-[#4f4bcc] no-underline"
+            data-testid="tool-try-card"
+          >
+            {gettext("Open its card")}
+          </.link>
         </div>
         <:footer>
           <span class="flex-auto"></span>
