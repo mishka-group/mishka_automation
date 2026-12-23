@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
   | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
   | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time. One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
+  | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
@@ -141,7 +142,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
         no_connection(draft, Document.site_of(ctx)) ++
-        tool_rights(draft, Document.site_of(ctx), ctx) ++
+        tool_rights(draft, document, Document.site_of(ctx), ctx) ++
         tool_inputs(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
@@ -1115,12 +1116,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   # A tool step whose tool no run may use here, or the person the workflow runs as may not: the
   # person and their rights are read once.
-  defp tool_rights(_draft, nil, _ctx), do: []
+  defp tool_rights(_draft, _document, nil, _ctx), do: []
 
-  defp tool_rights(draft, site_id, ctx) do
-    case for step <- List.wrap(draft["steps"]),
-             tool = Use.tool_of(step),
-             do: {step["id"], tool} do
+  defp tool_rights(draft, document, site_id, ctx) do
+    steps = for step <- List.wrap(draft["steps"]), tool = Use.tool_of(step), do: {step, tool}
+
+    case for {step, tool} <- steps, do: {step["id"], tool} do
       [] ->
         []
 
@@ -1130,9 +1131,87 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           |> Rights.runs_as(site_id, ctx[:actor])
           |> AccessPermissions.with_permissions()
 
-        tool_stopped(calls, site_id, owner) ++ no_right(calls, site_id, owner)
+        tool_stopped(calls, site_id, owner) ++
+          tool_values(steps, places(document), site_id, owner) ++ no_right(calls, site_id, owner)
     end
   end
+
+  defp tool_values(steps, at, site_id, owner) do
+    for {step, name} <- steps,
+        found <- [
+          name |> Tools.of(site_id) |> ToolCall.by_input(site_id, owner, step["settings"]["args"])
+        ],
+        not is_nil(found) do
+      found
+      |> value_finding(name)
+      |> Map.merge(%{rule: "tool_values", group: steps_group(), node: step["id"], fixes: []})
+      |> focus(%{"step" => step["id"], "field" => "args"}, at)
+    end
+  end
+
+  defp value_finding({:now, %{cap: :ask} = rule}, tool),
+    do: %{
+      level: :note,
+      message: gettext("Its tool asks a person first with these values"),
+      detail:
+        gettext("A rule on {$tool} asks before each such call, at every level: {$values}.",
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: who_answers()
+    }
+
+  defp value_finding({:may, %{cap: :ask} = rule, names}, tool),
+    do: %{
+      level: :note,
+      message: gettext("Its tool may ask a person first"),
+      detail:
+        gettext(
+          "The run gives the value of {$inputs}. A rule on {$tool} asks first, at every level: {$values}.",
+          inputs: Enum.join(names, ", "),
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: who_answers()
+    }
+
+  defp value_finding({:now, rule}, tool),
+    do: %{
+      level: :warning,
+      message: gettext("A rule stops its tool with these values"),
+      detail:
+        gettext("Every run fails at this step. The rule on {$tool}: {$values}.",
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: gettext("Hand the tool another value, or take the step out.")
+    }
+
+  defp value_finding({:may, rule, names}, tool),
+    do: %{
+      level: :warning,
+      message: gettext("A rule may stop its tool"),
+      detail:
+        gettext(
+          "The run gives the value of {$inputs}, and fails at this step when a rule on {$tool} stops it: {$values}.",
+          inputs: Enum.join(names, ", "),
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: gettext("Hand the tool another value, or take the step out.")
+    }
+
+  defp who_answers,
+    do:
+      gettext(
+        "Say in the step's Setup who answers its card. With nobody there, the person the run acts as does."
+      )
+
+  defp values_said(%{when: wanted}),
+    do:
+      Enum.map_join(wanted, "; ", fn {name, values} ->
+        gettext("{$input} is {$values}", input: name, values: Enum.join(values, ", "))
+      end)
 
   defp tool_stopped(calls, site_id, owner) do
     stands =

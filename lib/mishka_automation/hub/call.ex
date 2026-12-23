@@ -1227,7 +1227,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp stricter(verdict, there),
     do: if(Rules.looser?(verdict.cap, there), do: there, else: verdict)
 
-  # The rules about some input (`MishkaAutomation.Hub.Rules.with_input/6`, a derived tool's
+  # The rules about some input (`MishkaAutomation.Hub.Rules.called/5`, a derived tool's
   # `rule_when`) the call's own input matches, on the address's site and on the one it names:
   # only ever stricter. A rule that keeps it for a person, or Never, refuses it as step 2 does.
   defp matched(_caller, %Tool{server_id: server_id}, _args, _site_id, verdict)
@@ -1235,16 +1235,7 @@ defmodule MishkaAutomation.Hub.Call do
        do: {:ok, verdict}
 
   defp matched(caller, tool, args, site_id, verdict) do
-    input = args["input"]
-
-    matched =
-      [caller.site_id, site_id]
-      |> Enum.uniq()
-      |> Enum.reduce(verdict, fn site, held ->
-        site |> Rules.of() |> Rules.with_input(held, tool, input, %{caller | site_id: site})
-      end)
-
-    case matched do
+    case Rules.called(verdict, tool, args["input"], caller, [caller.site_id, site_id]) do
       ^verdict ->
         {:ok, verdict}
 

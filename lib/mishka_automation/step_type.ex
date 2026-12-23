@@ -416,8 +416,8 @@ defmodule MishkaAutomation.StepType do
       Why a step cannot run now whoever lets it, as a sentence, or nil when it can: what it calls is
       turned off, never allowed or gone. The engine asks it before it opens the card of the level
       gate or of the step's Guard, and a step that cannot run fails with the sentence, so nobody is
-      asked for a yes that changes nothing. `context` holds `:site_id` and `:actor`. `run/2` still
-      checks the same, since it may change while the card waits.
+      asked for a yes that changes nothing. `context` holds `:site_id`, `:actor` and the run's
+      `:data`. `run/2` still checks the same, since it may change while the card waits.
       """
 
     callback :sample, [settings :: struct() | nil, context :: map()], map(),

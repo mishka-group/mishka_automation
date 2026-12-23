@@ -749,8 +749,9 @@ _Avoid_: generated tool, auto tool
 
 **Rule about input** (`when`, an extension's `rule_when`):
 A rule that holds only for a call whose input has one of the named values
-(`{:ask, when: [status: ["published"]]}`): left out of a tool's verdict, added by the door when
-the call matches, an input the call leaves out read as the action's default (ADR 0030 point 3).
+(`{:ask, when: [status: ["published"]]}`): left out of a tool's verdict, added by the door,
+and by a workflow's tool step, when the call matches, an input the call leaves out read as the
+action's default (ADR 0030 point 3).
 _Avoid_: conditional policy, rule filter
 
 **The hub's defaults** (`MishkaAutomation.Hooks.HubDefaultRules`):

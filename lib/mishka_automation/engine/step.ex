@@ -164,14 +164,16 @@ defmodule MishkaAutomation.Engine.Step do
   end
 
   @doc """
-  Why `step`, as its run keeps it, cannot run on `site_id` whoever lets it, acting as `actor`
-  (`MishkaAutomation.StepType.cannot/3`), or nil: then a person may be asked.
+  Why `step`, as its run keeps it, cannot run whoever lets it (`MishkaAutomation.StepType.cannot/3`),
+  or nil: then a person may be asked. `context` is its `:site_id`, the person it acts as (`:actor`)
+  and the run's `:data`.
   """
-  @spec cannot(map(), String.t(), struct() | nil) :: String.t() | nil
-  def cannot(%{"type" => type} = step, site_id, actor) do
+  @spec cannot(map(), %{site_id: String.t(), actor: struct() | nil, data: map()}) ::
+          String.t() | nil
+  def cannot(%{"type" => type} = step, context) do
     with {:ok, module} <- Plugins.fetch(:step_types, type),
          {:ok, settings} <- settings(Plugins.values(module).settings, step["settings"]) do
-      StepType.cannot(module, settings, %{site_id: site_id, actor: actor})
+      StepType.cannot(module, settings, context)
     else
       _its_run_says_why -> nil
     end

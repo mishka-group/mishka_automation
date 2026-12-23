@@ -9,8 +9,9 @@ defmodule MishkaAutomation.Test.BlogDesk do
   named `mishka_blog` for the test and declares the blog's tool `blog:blog_post:create` on a
   resource that takes what the blog's `:create` takes (title, slug, content, language and status,
   the same limits, one slug a site) and asks the same permission, beside `blog:blog_post:destroy`,
-  its undo, so it is a change that runs without asking, as the blog's is, and its read
-  `blog:blog_post:read`. Its posts are kept in
+  its undo, so it is a change that runs without asking, as the blog's is, unless it publishes or
+  schedules the post: that asks a person first, by the blog's own rule. Its update and its read
+  `blog:blog_post:read` are declared too. Its posts are kept in
   ETS, so the suite needs no table.
 
   Its other actions are declared as the blog declares them, on `agent:actions`
@@ -263,6 +264,10 @@ defmodule MishkaAutomation.Test.BlogDesk.Actions do
     prefix: "blog",
     group: "content",
     rules: [
+      {MishkaAutomation.Test.BlogDesk.BlogPost, :create,
+       {:ask, when: [status: ["published", "scheduled"]]}},
+      {MishkaAutomation.Test.BlogDesk.BlogPost, :update,
+       {:ask, when: [status: ["published", "scheduled"]]}},
       {MishkaBlog.Comment, :approve, :ask},
       {MishkaBlog.Comment, :mark_spam, :ask}
     ]
@@ -278,6 +283,7 @@ defmodule MishkaAutomation.Test.BlogDesk.Operations do
   def operations do
     for {action, about} <- [
           create: "Creates a blog post, a draft unless status says otherwise.",
+          update: "Changes a blog post.",
           destroy: "Archives a blog post.",
           read: "Reads the site's blog posts."
         ] do

@@ -183,17 +183,22 @@ defmodule MishkaAutomation.Tools do
   defp hub_tools(_name, _site_id), do: Catalog.tools()
 
   @doc """
-  The tool named `name`, a tool only the MCP hub's plugins declare among them
-  (`MishkaAutomation.Hub.Catalog.library/1`), or a missing one built from the name.
+  The tool named `name` as the Library lists it (`MishkaAutomation.Hub.Catalog.listed/1`), with the
+  rule its extension declared for the action, a tool only the MCP hub's plugins declare among them;
+  an operation nobody can call, as it is declared; or a missing one built from the name.
   """
   @spec of(String.t()) :: t()
   def of(name) when is_binary(name) do
+    Catalog.listed(name) || uncallable(name) ||
+      %__MODULE__{name: name, missing?: true, summary: missing_summary()}
+  end
+
+  defp uncallable(name) do
     operations = Operation.all()
 
     case Enum.find(operations, &(&1.name == name)) do
       nil ->
-        Enum.find(Catalog.library(nil), &(&1.name == name)) ||
-          %__MODULE__{name: name, missing?: true, summary: missing_summary()}
+        nil
 
       operation ->
         operation |> tool(MapSet.new(operations, & &1.name)) |> List.wrap() |> classed() |> hd()

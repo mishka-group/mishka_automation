@@ -180,7 +180,7 @@ What was tried against a rule under "Never allowed, at any level", in the code a
 | A workflow another one runs, or one a tool starts | Its own run is asked the same | "holds for the agent of a workflow that another one runs" |
 | A tool of an outside server, already approved by its step | The server is never reached | `hub/never_allowed_test.exs` "of a tool of an outside server" |
 | Code mode (`lua_eval`) called from a run | Each inner call is refused | same file, "a script's calls" |
-| A "Use a CMS tool" step whose tool a plugin changed, or whose rule came while its card waited | The step asks the same verdict as it runs | `step_type/tool_call.ex` `verdict/3` |
+| A "Use a CMS tool" step whose tool a plugin changed, or whose rule came while its card waited | The step asks the same verdict as it runs | `step_type/tool_call.ex` `stands/4`, `step_types/tool_call_input_rules_test.exs` |
 | A "Use a CMS tool" step whose values a plugin changed while its card waited | It runs nothing and asks again with a new card (`Tools.Handed.seal/1`), a hidden value too | `step_types/tool_call_card_test.exs` "what runs is what was shown" |
 | **Fixed:** a "Call a web address" step that calls its own site's hub with a key | It was an agent from outside there. Its signed origin makes it a run's call | `hub_rules_door_test.exs` "a run that calls its own site's hub with a key" |
 | **Fixed:** `knowledge.save` and `knowledge.search` of a Lua script, with a rule on those names | Refused, with the sentence | `script_api_test.exs` "a script is no way around" |

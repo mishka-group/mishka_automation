@@ -12,7 +12,9 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   It obeys the site's choices in the Library (`MishkaAutomation.Settings.StandIns`) and the hub's
   rules for a workflow's step (`MishkaAutomation.Hub.Rules.verdict/4` with `{:workflow, actor}`,
-  #193), read again each time it runs:
+  #193) with the values it hands the tool (`MishkaAutomation.Hub.Rules.called/5`, the question the
+  hub's door asks: the blog's `create` asks when it publishes), read again each time it runs, on
+  the run's site and on one its values name (`site_id`):
 
     * a tool turned off ("Turn it off") fails the step with "This tool is off.", never tried
       again;
@@ -87,8 +89,9 @@ defmodule MishkaAutomation.StepType.ToolCall do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Lines, Origin}
-  alias MishkaAutomation.Hub.{Call, Caller, Error, Rules, Servers}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Rule, Rules, Servers}
   alias MishkaAutomation.Hub.Error.Raised
+  alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType.{Helpers, Human, Made, Since}
@@ -96,6 +99,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   alias MishkaAutomation.Tools.{Handed, Run}
   alias MishkaAutomation.Triggers.Events
   alias MishkaCmsCore.Agent.{Actions, Operation}
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   defmodule Settings do
     @moduledoc "The tool it calls, by name, what it hands it, and who answers when it asks first."
@@ -258,7 +262,9 @@ defmodule MishkaAutomation.StepType.ToolCall do
   @impl MishkaAutomation.StepType
   @doc "Why no yes lets it run now: its tool is gone, off, never allowed here or a person's only."
   def cannot(settings, context) do
-    case settings.tool |> Tools.of(context[:site_id]) |> usable(context) do
+    args = Helpers.filled(settings.args, context[:data] || %{})
+
+    case settings.tool |> Tools.of(context[:site_id]) |> usable(args, context) do
       {:error, %{message: why}} -> why
       {:ok, _verdict} -> nil
     end
@@ -278,8 +284,9 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   def run(%{settings: settings, input: data}, context) do
     tool = Tools.of(settings.tool, context[:site_id])
+    args = Helpers.filled(settings.args, data)
 
-    with {:ok, verdict} <- usable(tool, context) do
+    with {:ok, verdict} <- usable(tool, args, context) do
       case {verdict, context[:resume]} do
         {%{cap: cap}, nil} when cap == :alone or is_map_key(context, :let) ->
           call(tool, settings, data, context)
@@ -293,23 +300,94 @@ defmodule MishkaAutomation.StepType.ToolCall do
   @doc """
   How `tool` (a `MishkaAutomation.Tools` entry) stands for a workflow's step on `site_id` whose run
   acts as `actor`: `:missing` (nothing installed has it), `:off` (its switch in the Library), or the
-  rule that holds (`MishkaAutomation.Hub.Rules.verdict/4`), whose `cap` `:never` or `:person` no step
-  passes. The step asks it each time it runs, and the editor's Audit before that.
+  rule that holds, whose `cap` `:never` or `:person` no step passes. With the `args` the step hands
+  it, the rules about its input too (`MishkaAutomation.Hub.Rules.called/5`); without them (nil) the
+  tool as it stands whatever it is handed. The step asks it each time it runs, and the editor's Audit
+  before that.
   """
-  @spec stands(map(), String.t() | nil, map() | nil) ::
-          :missing | :off | MishkaAutomation.Hub.Rule.t()
-  def stands(%{missing?: true}, _site_id, _actor), do: :missing
+  @spec stands(map(), String.t() | nil, map() | nil, map() | nil) ::
+          :missing | :off | Rule.t()
+  def stands(tool, site_id, actor, args \\ nil)
+  def stands(%{missing?: true}, _site_id, _actor, _args), do: :missing
 
-  def stands(%{name: name} = tool, site_id, actor) do
-    case MapSet.member?(StandIns.tools_off(site_id), name) do
+  def stands(tool, site_id, actor, args) do
+    [site_id | elsewhere(args)]
+    |> Enum.uniq()
+    |> Enum.map(&stands_on(tool, &1, actor))
+    |> Enum.reduce(&stricter/2)
+    |> with_args(tool, site_id, actor, args)
+  end
+
+  defp stands_on(tool, site_id, actor) do
+    case MapSet.member?(StandIns.tools_off(site_id), tool.name) do
       true -> :off
-      false -> verdict(tool, site_id, actor)
+      false -> site_id |> Rules.of({:workflow, actor}) |> Rules.verdict(tool, {:workflow, actor})
     end
   end
 
-  # What the site and the hub's rules say of the tool now, or why no step may use it.
-  defp usable(tool, context) do
-    case stands(tool, context[:site_id], context[:actor]) do
+  defp stricter(there, here) when :off in [there, here], do: :off
+  defp stricter(there, here), do: if(Rules.looser?(here.cap, there), do: there, else: here)
+
+  defp with_args(standing, _tool, _site_id, _actor, args) when standing == :off or is_nil(args),
+    do: standing
+
+  defp with_args(verdict, tool, site_id, actor, args) do
+    input = args |> arranged(tool) |> Map.delete("id")
+    Rules.called(verdict, tool, input, {:workflow, actor}, [site_id | elsewhere(args)])
+  end
+
+  @doc """
+  What a rule about the input of `tool` says of the values a step is set to, before any run, for the
+  editor's Audit: `{:now, rule}` when a value written in the step falls under it,
+  `{:may, rule, names}` when the input it is about (`names`) takes its value from the run, or nil when
+  the tool stands as it does whatever it is handed.
+  """
+  @spec by_input(map(), String.t() | nil, map() | nil, map() | nil) ::
+          {:now, Rule.t()} | {:may, Rule.t(), [String.t()]} | nil
+  def by_input(tool, site_id, actor, args) do
+    case stands(tool, site_id, actor) do
+      %Rule{} = verdict -> by_input(verdict, tool, site_id, actor, args || %{})
+      _missing_or_off -> nil
+    end
+  end
+
+  defp by_input(verdict, tool, site_id, actor, args) do
+    input = arranged(args, tool)
+    later = for {name, value} <- input, Helpers.from_run?(value), do: name
+    known = Map.merge(input, Map.new(later, &{&1, nil}))
+    asker = {:workflow, actor}
+
+    case Rules.called(verdict, tool, Map.delete(known, "id"), asker, [site_id]) do
+      ^verdict -> verdict |> Rules.could_be(tool, later, asker, site_id) |> may(verdict, later)
+      rule -> {:now, rule}
+    end
+  end
+
+  defp may(verdict, verdict, _later), do: nil
+
+  defp may(rule, _verdict, later),
+    do: {:may, rule, Enum.filter(later, &is_map_key(rule.when, &1))}
+
+  # Another site the values name: its rules hold too. A site of no such id has no rules to ask.
+  defp elsewhere(%{"site_id" => site_id}) when is_binary(site_id),
+    do: if(SiteState.exists?(site_id), do: [site_id], else: [])
+
+  defp elsewhere(_own_site), do: []
+
+  # The values the tool's own inputs get: a tool the door runs may take them under "input".
+  defp arranged(args, %{name: name}) do
+    with true <- by_door?(name),
+         %{} = tool <- Enum.find(Catalog.tools(), &(&1.name == name)),
+         {:ok, %{"input" => %{} = input}} <- HubTool.arranged(tool, args) do
+      input
+    else
+      _flat_or_refused_by_the_door -> args
+    end
+  end
+
+  # What the site and the hub's rules say of the tool and its values now, or why no step may use it.
+  defp usable(tool, args, context) do
+    case stands(tool, context[:site_id], context[:actor], args) do
       :missing ->
         refused(
           plain("default", gettext_noop("No installed extension has the tool {$name}."),
@@ -361,12 +439,6 @@ defmodule MishkaAutomation.StepType.ToolCall do
        log: [%{level: "warn", message: changed}]
      }}
   end
-
-  # What the tool may do from a workflow's step on `site_id`, as the person `actor` the run acts
-  # as: the site's choice in the Library is its base, the hub's rules for `via: :workflow`, and
-  # what the site never allows, as it stands now, also after a card.
-  defp verdict(tool, site_id, actor),
-    do: site_id |> Rules.of({:workflow, actor}) |> Rules.verdict(tool, {:workflow, actor})
 
   defp decision(tool, settings, data, context) do
     Human.decision(

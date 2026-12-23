@@ -23,6 +23,15 @@ defmodule MishkaAutomation.Test.AuditToDoPlugin do
   end
 end
 
+defmodule MishkaAutomation.Test.AuditNeverScheduled do
+  @moduledoc false
+
+  def call(%{rules: rules} = data) do
+    rule = %{tool: "blog:blog_post:*", cap: :never, when: %{"status" => ["scheduled"]}}
+    {:reply, %{data | rules: rules ++ [rule]}}
+  end
+end
+
 defmodule MishkaAutomationWeb.Builder.AuditTest do
   @moduledoc """
   The workflow editor's Audit: every finding at once (E-06), each with its rule, group, detail,
@@ -32,6 +41,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaCmsCore.Test.Admin, only: [create_admin: 1]
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias MishkaAutomation.Settings.StandIns
@@ -1786,6 +1796,59 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       assert input_findings(ctx, "blog:blog_post:destroy", %{"id" => "{{input.id}}"}) == []
       assert input_findings(ctx, "blog:gone:create", %{}) == []
+    end
+  end
+
+  describe "a tool step whose values fall under a rule" do
+    setup do
+      MishkaAutomation.Test.BlogDesk.install!()
+    end
+
+    defp value_findings(ctx, status, actor) do
+      args = %{"title" => "Mugs", "slug" => "mugs", "content" => "a", "status" => status}
+
+      call = %{
+        "id" => "make",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Make the post",
+        "settings" => %{"tool" => "blog:blog_post:create", "args" => args}
+      }
+
+      [call, Enum.at(@draft["steps"], 1)]
+      |> with_steps()
+      |> document()
+      |> Audit.findings(%{actor: actor, site_id: ctx.site.id})
+      |> ruled("tool_values")
+    end
+
+    test "says before a run that it asks, and that it may when the run gives the value", ctx do
+      master = create_admin("m#{System.unique_integer([:positive])}@example.com")
+
+      for actor <- [ctx.admin, master] do
+        assert [%{level: :note, node: "make", field: "settings"} = found] =
+                 value_findings(ctx, "published", actor)
+
+        assert found.message == "Its tool asks a person first with these values"
+        assert unmarked(found.detail) =~ "blog:blog_post:create"
+        assert unmarked(found.detail) =~ "status is published, scheduled"
+
+        assert [%{level: :note, message: "Its tool may ask a person first"} = found] =
+                 value_findings(ctx, "{{input.status}}", actor)
+
+        assert unmarked(found.detail) =~ "The run gives the value of status."
+        assert value_findings(ctx, "draft", actor) == []
+      end
+    end
+
+    test "says a value a rule never lets through stops every run", ctx do
+      :ok = plug_in("hub:rules", MishkaAutomation.Test.AuditNeverScheduled)
+
+      assert [%{level: :warning, message: "A rule stops its tool with these values"}] =
+               value_findings(ctx, "scheduled", ctx.admin)
+
+      assert [%{level: :warning, message: "A rule may stop its tool"}] =
+               value_findings(ctx, "{{input.status}}", ctx.admin)
     end
   end
 

@@ -37,7 +37,11 @@ guarded_struct's `__derive_ops__`.
    the action's own default for an input the call left out. So `Run :start` with
    `{:ask, when: [sandbox: [false]]}` asks first for a call that sends no `sandbox`, and a
    sandbox run of stand-ins runs alone. A dry run says which rule matched (`"rule"`). With no
-   conditional rule there is nothing to read and no lookup.
+   conditional rule there is nothing to read and no lookup. A workflow's tool step asks the same
+   question (`Rules.called/5`) with the values it hands its tool, for the run's site and for one
+   the values name, and the editor's Audit says before a run what a fixed value will do and what a
+   value of the run may do. `hub/input_rules_contract_test.exs` holds every file that calls a tool
+   to it, so a new way in needs its case there.
 4. **The catalogue leaves out what a caller certainly cannot run, with no query.**
    `Hub.Reach.plan/2` keeps each action's policies when the catalogue builds. `refused?/2` then
    runs, per caller, only the checks it can answer without a record or a query:

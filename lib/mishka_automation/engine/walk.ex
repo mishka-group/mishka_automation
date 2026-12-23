@@ -304,7 +304,11 @@ defmodule MishkaAutomation.Engine.Walk do
     place = owner.place(state)
     facts = Gate.of(step, state.run.site_id)
     state = state |> with_blocks() |> with_actor()
-    way = state |> way(step, facts, answer, visit) |> unless_cannot(state, step)
+
+    given =
+      state |> owner.given() |> Map.put("round", visit) |> with_back(state.data, step["id"])
+
+    way = state |> way(step, facts, answer, visit) |> unless_cannot(state, step, given)
 
     piece = %{
       run_id: state.run.id,
@@ -316,8 +320,7 @@ defmodule MishkaAutomation.Engine.Walk do
       step: step,
       visit: visit,
       attempt: attempt,
-      data:
-        state |> owner.given() |> Map.put("round", visit) |> with_back(state.data, step["id"]),
+      data: given,
       resume: resume,
       sandbox: state.run.sandbox,
       stand_in: stand_in(state.run, step),
@@ -473,14 +476,16 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   # Nobody is asked to let a step run that cannot run at all.
-  defp unless_cannot(:ask, state, step) do
-    case Step.cannot(step, state.run.site_id, state.run_actor) do
+  defp unless_cannot(:ask, state, step, given) do
+    context = %{site_id: state.run.site_id, actor: state.run_actor, data: given}
+
+    case Step.cannot(step, context) do
       nil -> :ask
       reason -> {:cannot, reason}
     end
   end
 
-  defp unless_cannot(way, _state, _step), do: way
+  defp unless_cannot(way, _state, _step, _given), do: way
 
   # "Before" asks a person whatever the level says; otherwise the level decides.
   defp before("before", _state, _step, _facts), do: :ask
