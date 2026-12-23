@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Hub.CatalogMcpTest do
   import MishkaAutomation.Test.Hub
 
   alias MishkaAutomation.Hooks.HubMadeGroups
-  alias MishkaAutomation.Hub.{Caller, Catalog, Group}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Rules}
   alias MishkaAutomation.HubServer
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
@@ -202,6 +202,8 @@ defmodule MishkaAutomation.Hub.CatalogMcpTest do
   describe "what it reads" do
     test "a group in code reads nothing; a made MCP its one row", ctx do
       ref = watch_telemetry([HubMadeGroups.event()])
+      # The node's first read of the rules takes every scope's, whichever test asks first.
+      _rules = Rules.of(ctx.site.id)
 
       assert {%Group{key: "content"}, []} = queries(fn -> Catalog.at(ctx.site.id, "content") end)
 
