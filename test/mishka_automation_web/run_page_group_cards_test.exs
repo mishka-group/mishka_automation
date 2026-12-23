@@ -245,7 +245,9 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
     test "a loop over 200 items says a count and the first three, never a line for each", ctx do
       items = for n <- 1..200, do: %{"outcome" => if(rem(n, 10) == 3, do: "capped", else: "ok")}
       group = %{"name" => "Mails", "mode" => "for_each", "rules" => %{"items" => "input.items"}}
-      steps = [{"look", "test.look"}, {"save", "test.work"}]
+      # Both harmless to repeat: a step with an effect outside runs as a Durable execution, 38
+      # statements an item more for nothing this page shows.
+      steps = [{"look", "test.look"}, {"save", "test.look"}]
       run = looked!(ctx, group, steps, %{"items" => items})
 
       for view <- seen(ctx, run) do
