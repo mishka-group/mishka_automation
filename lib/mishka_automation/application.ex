@@ -49,6 +49,8 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubSecretShapes,
     MishkaAutomation.Hooks.HubLimits,
     MishkaAutomation.Hooks.HubTools,
+    MishkaAutomation.Hooks.BuilderEditTool,
+    MishkaAutomation.Hooks.BuilderEditCheck,
     MishkaAutomation.Hooks.AgentActions,
     MishkaAutomation.Hooks.KnowledgePrechecks,
     MishkaAutomation.Hooks.KnowledgeLessons,

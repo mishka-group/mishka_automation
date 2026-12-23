@@ -29,8 +29,9 @@ policy hides a tool whatever its plugin says. A rule only takes away and the str
 ## A tool
 
 A tool is a plain map, so a package that must not depend on Automation can still declare one. A
-map that names an existing Library tool adds facts to it; any other map is a new tool and names
-its Ash `resource` and `action`.
+map that names an existing Library tool adds facts to it, an `example` of its input among them (the
+builder's `builder:document:apply` gets one edit of each kind this way); any other map is a new tool
+and names its Ash `resource` and `action`.
 
 ```elixir
 defmodule MyShop.Hub.Tools do

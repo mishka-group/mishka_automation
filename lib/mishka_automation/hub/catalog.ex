@@ -124,8 +124,8 @@ defmodule MishkaAutomation.Hub.Catalog do
   @event [:mishka_cms, :automation_hub, :catalog]
   @dropped [:mishka_cms, :automation_hub, :tool, :dropped]
   @built [:mishka_cms, :automation_hub, :catalog, :built]
-  @facts [:group, :open_to, :summary, :needs, :open_fields, :open_args]
-  @own [:get_by, :fixed, :loads, :example, :default, :master_action]
+  @facts [:group, :open_to, :summary, :needs, :open_fields, :open_args, :example]
+  @own [:get_by, :fixed, :loads, :default, :master_action]
   @kept {__MODULE__, :offered}
   @stamped [
     "agent:operations",

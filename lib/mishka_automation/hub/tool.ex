@@ -86,9 +86,9 @@ defmodule MishkaAutomation.Hub.Tool do
       listed; its action is `MishkaAutomation.HubServer`'s `:call_tool`, and `describe_tool`
       answers that schema as it is.
 
-  `get_by`, `fixed`, `loads`, `example` and `default` are a new tool's own; a map that names an operation adds only
-  `group`, `open_to`, `summary`, `needs`, `open_fields` and `open_args`, and keeps the Library's
-  `default`.
+  `get_by`, `fixed`, `loads` and `default` are a new tool's own; a map that names an operation adds only
+  `group`, `open_to`, `summary`, `needs`, `open_fields`, `open_args` and `example`, and keeps the
+  Library's `default`.
 
   ## The site option
 
