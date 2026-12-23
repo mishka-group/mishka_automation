@@ -458,12 +458,13 @@ defmodule MishkaAutomation.Hub.Call do
 
   @doc """
   Writes the row of a call of `caller` its run did not let through to the door, so nothing ran:
-  `reason` is `"rejected"` (a person said no on the run's card), `"expired"` (nobody answered it)
-  or `"check"` (a plugin of the run's step refused it).
+  `reason` is `"rejected"` (a person said no on the run's card), `"expired"` (nobody answered it),
+  `"server_removed"` (its outside server was removed while the card waited) or `"check"` (a plugin
+  of the run's step refused it).
   """
   @spec not_let(Caller.t(), String.t(), map(), String.t()) :: :ok
   def not_let(%Caller{} = caller, name, args, reason)
-      when reason in ["rejected", "expired", "check"] do
+      when reason in ["rejected", "expired", "server_removed", "check"] do
     log(caller, name, :refused, %{reason: reason, args: args, asked_first: reason != "check"})
     :ok
   end

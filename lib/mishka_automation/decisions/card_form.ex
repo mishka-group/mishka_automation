@@ -75,7 +75,7 @@ defmodule MishkaAutomation.Decisions.CardForm do
 
   def settled_text(%{state: :taken_back} = card, _actor), do: Card.taken_back_text(card) <> "."
 
-  def settled_text(%{state: :cancelled, purpose: :hub} = card, _actor),
+  def settled_text(%{state: :cancelled, decision: %{"gone" => _server}} = card, _actor),
     do: Card.gone_text(card) <> "."
 
   def settled_text(_ended, _actor), do: gettext("This card ended with no answer.")

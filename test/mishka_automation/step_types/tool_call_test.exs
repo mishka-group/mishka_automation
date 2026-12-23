@@ -430,17 +430,23 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
           answer: fn "Close Issue", %{"number" => n}, _headers -> {:ok, "closed #{n}"} end
         )
 
+      server = issues!(outside, opts(ctx))
+      drain()
+      %{outside: outside, server: server}
+    end
+
+    defp issues!(outside, opts) do
       MishkaAutomation.HubServer
       |> Ash.Changeset.for_create(
         :add,
         %{name: "Issues", url: outside.url, auth: "none", prefix: "issues"},
-        opts(ctx)
+        opts
       )
       |> Ash.create!()
-
-      drain()
-      %{outside: outside}
     end
+
+    defp the_card(ctx, run),
+      do: ctx |> opts() |> MishkaAutomation.list_waits!() |> Enum.find(&(&1.run_id == run.id))
 
     test "is in the site's Library as its own source", ctx do
       assert %Tools{source: "Outside: Issues", default: :ask, missing?: false} =
@@ -477,6 +483,56 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
       assert [%MishkaAutomation.HubCall{tool: "outside:issues:close_issue", outcome: :ok}] =
                Ash.read!(MishkaAutomation.HubCall, authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "its card ends when the server is removed, whoever asks, and its run stops with why",
+         ctx do
+      tool = "outside:issues:close_issue"
+      other = automation_site(%{})
+      :ok = Extensions.mark_installed!(other.site.id, :mishka_automation, "0.0.1")
+      issues!(ctx.outside, opts(other))
+      drain()
+
+      # The tool's policy asks at level 4, the level at level 1; a tool of the CMS asks too.
+      own = run!(ctx, tool, %{"number" => 1})
+      level = run!(ctx, tool, %{"number" => 2}, %{}, 1)
+      ours = run!(ctx, @create, %{"name" => "Asked"}, %{}, 1)
+      theirs = run!(other, tool, %{"number" => 3})
+      answered = run!(ctx, tool, %{"number" => 4})
+      cards = for run <- [own, level], do: the_card(ctx, run)
+      assert Enum.map(cards, & &1.purpose) == [:step, :level_gate]
+
+      no = %{answer: %{"answer" => "rejected", "note" => "So."}}
+
+      {:ok, said_no} =
+        MishkaAutomation.Scope.update(the_card(ctx, answered), :answer, no, ctx.admin)
+
+      ctx.server
+      |> Ash.Changeset.for_update(:remove, %{why: "Not used"}, opts(ctx))
+      |> Ash.update!()
+
+      yes = %{answer: %{"answer" => "approved"}}
+
+      for card <- cards do
+        ended = Ash.reload!(card, opts(ctx))
+        assert %{state: :cancelled, decision: %{"gone" => %{"server" => "Issues"}}} = ended
+        assert {:error, _ended} = MishkaAutomation.Scope.update(card, :answer, yes, ctx.admin)
+      end
+
+      drain()
+
+      for run <- [own, level] do
+        run = Ash.get!(Run, run.id, opts(ctx))
+        assert run.state == :failed
+        assert unmarked(run.error) =~ ~s(server "Issues")
+        assert unmarked(run.error) =~ "was removed"
+      end
+
+      assert Ash.reload!(said_no, opts(ctx)).state == :answered
+      assert the_card(ctx, ours).state == :open
+      assert the_card(other, theirs).state == :open
+      assert Ash.get!(Run, theirs.id, opts(other)).state == :waiting
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
     end
 
     test "set to run alone, it runs at once", ctx do

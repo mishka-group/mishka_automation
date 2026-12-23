@@ -54,6 +54,9 @@ defmodule MishkaAutomation.Decisions.Card do
       line (`MishkaAutomation.Workflow.Draft.own_steps/2`), as the run counts them;
     * `handed`: the mark of the values the step showed on the card, which it gets back with the
       answer (`MishkaAutomation.Resources.Changes.EmitWaitEnded`), so it runs only what was shown;
+    * `outside`: the prefix of the outside server (`MishkaAutomation.HubServer`) whose tools a yes
+      runs, when it runs no other tool: the card ends when that server is removed
+      (`MishkaAutomation.Hub.AskedCard.server_removed/1`);
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
       steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
       shows it to them alone and only they answer it.
@@ -126,6 +129,10 @@ defmodule MishkaAutomation.Decisions.Card do
       derives: "validate(optional=[string, max_len=64])",
       doc:
         "A mark of the values the card showed, given back to the step with the answer (`MishkaAutomation.Tools.Handed.seal/1`)."
+
+    field :outside, String.t(),
+      derives: "validate(optional=[string, max_len=80])",
+      doc: "The prefix of the one outside server whose tools a yes runs."
 
     sub_field :next, list(struct()), structs: true do
       field :id, String.t(), derives: "validate(optional=[string, max_len=40])"

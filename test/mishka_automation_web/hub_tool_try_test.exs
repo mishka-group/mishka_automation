@@ -240,6 +240,68 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
     refute_received {:called, _name, _args}
   end
 
+  test "the card of a workflow's step ends the same way when its server is removed", ctx do
+    admin = decider!(ctx)
+    project = create_project!(actor: admin, tenant: ctx.site.id)
+
+    step = %{
+      "id" => "use",
+      "group" => "g",
+      "type" => "cms.tool_call",
+      "name" => "Use",
+      "settings" => %{"tool" => @write, "args" => %{"question" => "Now?"}}
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Ask the docs"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "g", "name" => "g"}],
+      "steps" => [step]
+    }
+
+    opts = [actor: admin, tenant: ctx.site.id]
+    workflow = published_workflow!(%{project_id: project.id, draft: draft}, opts)
+    run = start_run!(%{workflow_id: workflow.id}, opts)
+    :ok = MishkaAutomation.Test.Engine.drain()
+    [card] = opts |> MishkaAutomation.list_waits!() |> Enum.filter(&(&1.run_id == run.id))
+    conns = [log_in(build_conn_for_host(), admin), ctx.master_conn]
+
+    decks =
+      for conn <- conns do
+        {:ok, deck, _html} = live(conn, Routes.decisions_path(card.id))
+        render_async(deck)
+        assert has_element?(deck, "[data-testid=chosen-approve]")
+        deck
+      end
+
+    ctx.server
+    |> Ash.Changeset.for_update(:remove, %{why: "Not used"},
+      actor: ctx.site_admin,
+      tenant: ctx.site.id
+    )
+    |> Ash.update!()
+
+    :ok = MishkaAutomation.Test.Engine.drain()
+
+    for deck <- decks do
+      render_async(deck)
+      refute has_element?(deck, "[data-testid=chosen-approve]")
+    end
+
+    for conn <- conns do
+      {:ok, ended, _html} = live(conn, Routes.decisions_path(card.id) <> "&tab=expired")
+      render_async(ended)
+      kind = "#row-#{card.id} [data-testid=card-kind]"
+      assert has_element?(ended, kind, "Can't happen any more")
+
+      assert has_element?(
+               ended,
+               "[data-testid=drawer-gone]",
+               words(~s(server "Docs" was removed))
+             )
+    end
+  end
+
   defp calls(site_id), do: Ash.read!(HubCall, authorize?: false, tenant: site_id)
 
   defp docs!(outside, actor, site_id) do

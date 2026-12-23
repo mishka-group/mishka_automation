@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
   use MishkaAutomation.Test.Case, async: false
 
   import ExUnit.CaptureLog, only: [with_log: 1]
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   require Ash.Query
 
@@ -52,7 +53,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
   }
 
   alias MishkaAutomation.Settings.{Installed, Pipeline, SiteLimits, StandIns}
-  alias MishkaAutomation.Test.{AI, Knowledge, Memory}
+  alias MishkaAutomation.Test.{AI, Knowledge, Memory, OutsideServer}
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations}
   alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Tools
@@ -421,6 +422,60 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
                List.last(turns(ctx, run)).calls ++ hd(turns(ctx, run)).calls,
                &(&1["state"] == "denied")
              )
+    end
+
+    test "a card for a removed server's tools ends and the model is told; one for others too stays",
+         ctx do
+      outside = OutsideServer.start!(tools: [OutsideServer.tool("close")])
+
+      server =
+        MishkaAutomation.HubServer
+        |> Ash.Changeset.for_create(
+          :add,
+          %{name: "Issues", url: outside.url, auth: "none", prefix: "issues"},
+          opts(ctx)
+        )
+        |> Ash.create!()
+
+      drain()
+      close = {"outside-issues-close", %{}}
+      make = {"hub_test-project-create", %{"input" => %{"name" => "Launch"}}}
+      workflow = workflow!(ctx, %{"tools" => [@create, "outside:issues:close"]})
+
+      AI.expect_call(ctx.stand_in, {:tool_calls, [close]})
+      alone = run!(ctx, workflow)
+      _asked = AI.assert_asked(ctx.stand_in)
+      AI.expect_call(ctx.stand_in, {:tool_calls, [close, make]})
+      both = run!(ctx, workflow)
+      _asked = AI.assert_asked(ctx.stand_in)
+      assert [card] = cards(ctx, alone)
+      assert [mixed] = cards(ctx, both)
+
+      AI.expect_call(ctx.stand_in, {:text, "I could not close it."})
+      server |> Ash.Changeset.for_update(:remove, %{why: "Not used"}, opts(ctx)) |> Ash.update!()
+      drain()
+
+      assert Ash.reload!(card, opts(ctx)).state == :cancelled
+      %{body: told} = AI.assert_asked(ctx.stand_in)
+      assert [result] = tool_results(told)
+      assert unmarked(inspect(result["content"])) =~ "was removed"
+      assert reload(ctx, alone).state == :succeeded
+      assert [%{calls: [%{"state" => "refused"}]} | _last] = turns(ctx, alone)
+
+      # The yes to the other card makes the project and closes nothing.
+      assert [%{id: id}] = cards(ctx, both)
+      assert id == mixed.id
+      AI.expect_call(ctx.stand_in, {:text, "Made it, closed nothing."})
+      answer!(ctx, mixed, "approved")
+      _asked = AI.assert_asked(ctx.stand_in)
+      assert [_one] = projects(ctx, "Launch")
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
+
+      assert ["server_removed"] =
+               HubCall
+               |> Ash.Query.filter(run_id == ^alone.id)
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+               |> Enum.map(& &1.reason)
     end
 
     test "a second card in the same step waits again and goes on once answered", ctx do
