@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   nil (nothing shown) for a template with an AI step whose developer said nothing, as a sample
   figure would not be true.
   """
-  @spec cost_of(map(), Phoenix.LiveView.AsyncResult.t() | nil) :: String.t() | nil
+  @spec cost_of(map(), struct() | nil) :: String.t() | nil
   def cost_of(entry, usual \\ nil)
 
   def cost_of(%{key: key}, %{result: %{key: key, usual: %{"runs" => runs} = usual}}),
