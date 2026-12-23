@@ -27,6 +27,10 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   its memory runs with no read at all. A run a full limit refused is dropped and counted, or queued as a durable one when the
   workflow says `on_full: "spill"`.
 
+  A trigger of a workflow with as many starts waiting as may gets no job: the event is turned away
+  and counted (`MishkaAutomation.Triggers.TurnedAway`), and nobody else is told, as an event has no
+  caller to answer.
+
   When no trigger took it, it emits `MishkaAutomation.Resources.Actions.Fire.unmatched_event/0`
   and a `Logger.debug` line, and stores no signal.
   """
@@ -42,7 +46,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   alias MishkaAutomation.Memory.Triggers, as: MemoryTriggers
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Trigger
-  alias MishkaAutomation.Triggers.OnlyWhen
+  alias MishkaAutomation.Triggers.{OnlyWhen, TurnedAway}
 
   @engine %{private: %{ash_oban?: true}}
 
@@ -166,13 +170,16 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   end
 
   defp queue(triggers, arguments) do
+    {full, room} = Enum.split_with(triggers, &TurnedAway.full?(&1.workflow_id))
+    Enum.each(full, &TurnedAway.count(&1, :turned_away))
+
     action_arguments =
       arguments
       |> Map.take([:event_id, :payload, :depth, :once, :origin])
       |> Map.reject(fn {_name, value} -> is_nil(value) end)
 
-    Enum.each(triggers, &AshOban.run_trigger(&1, :hear, action_arguments: action_arguments))
-    triggers
+    Enum.each(room, &AshOban.run_trigger(&1, :hear, action_arguments: action_arguments))
+    room
   end
 
   defp unmatched([], listening, meta) do

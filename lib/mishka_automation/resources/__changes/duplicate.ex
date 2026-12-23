@@ -35,6 +35,8 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
     :keep_days,
     :memory_at_once,
     :refused_before_skip,
+    :starts_wait_most,
+    :starts_wait_hours,
     :starter_permission
   ]
 

@@ -30,6 +30,9 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   "Make a new secret?") replaces the secret through `:new_secret`, so the old address and
   signature stop, and shows the new address and secret once, the same way.
 
+  Above the cards it says how many starts wait and for how long, what was turned away, and which
+  starts waited too long (`Words.waiting/1`, `MishkaAutomation.Triggers.Waiting`).
+
   It follows `automation:trigger:<workflow_id>` and the site's signals; the page hands it what it hears (`heard:`), and
   `changed:`/`retry:` read it again. Adding, changing, switching and removing need the publisher
   role in the workflow's project; a viewer sees the cards only.
@@ -38,7 +41,10 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Resources.Changes.SyncTriggers
+  alias MishkaAutomation.Resources.Fragments.WorkflowStarts
   alias MishkaAutomation.{Scope, Topics, Trigger}
   alias MishkaAutomation.Triggers.{TriggerForm, Unstarted}
   alias MishkaAutomation.TriggerType.Webhook
@@ -57,6 +63,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
      assign(socket,
        triggers: nil,
        unstarted: %{},
+       starts: nil,
        today: Date.utc_today(),
        editing: nil,
        removing: nil,
@@ -112,6 +119,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         assign(socket,
           triggers: triggers,
           unstarted: Unstarted.by_trigger(triggers, workflow.site_id),
+          starts: starts(workflow, context.actor),
           today: Date.utc_today(),
           host: Words.host(workflow.site_id),
           may?: may?(workflow, context.actor),
@@ -127,6 +135,19 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           may?: false,
           error?: true
         )
+    end
+  end
+
+  # What waits and what was turned away, in one read; nil when the reader may not see it.
+  defp starts(workflow, actor) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(id == ^workflow.id)
+    |> Ash.Query.select([:id, :site_id, :starts_wait_most, :starts_wait_hours])
+    |> Ash.Query.load([:unlogged_today | WorkflowStarts.shown()])
+    |> Ash.read_one(actor: actor, tenant: workflow.site_id)
+    |> case do
+      {:ok, starts} -> starts
+      {:error, _refused} -> nil
     end
   end
 
@@ -377,6 +398,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   def render(assigns) do
     assigns =
       assign(assigns,
+        waiting: Words.waiting(assigns.starts || %{}),
+        unlogged: Words.unlogged(assigns.starts || %{}),
         builder: builder_row(assigns.triggers || []),
         starts: start_names(assigns.record.draft)
       )
@@ -401,6 +424,27 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       <Components.banner :if={@error?} tone={:bad} icon="info" testid="triggers-error">
         {gettext("The triggers could not be read.")}
       </Components.banner>
+
+      <div
+        :if={@waiting != [] or @unlogged}
+        class="flex flex-col gap-1"
+        data-testid="triggers-waiting"
+      >
+        <p
+          :for={sentence <- @waiting}
+          class="m-0 text-xs font-semibold text-[#8a6414]"
+          data-testid="triggers-waiting-line"
+        >
+          {sentence}
+        </p>
+        <p
+          :if={@unlogged}
+          class="m-0 text-xs font-medium text-[#6f6d68]"
+          data-testid="triggers-unlogged"
+        >
+          {@unlogged}
+        </p>
+      </div>
 
       <section
         :if={@secret}

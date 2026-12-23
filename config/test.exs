@@ -115,9 +115,11 @@ config :mishka_automation, MishkaAutomation.Workflow.Trust,
 # The Trust page counts its head again at once in tests, never waiting the 2 s it waits in use.
 config :mishka_automation, MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index, head_every: 0
 
-# The counted depth stops (`MishkaAutomation.Triggers.DeepStops`) are written when a test calls
+# The counted depth stops (`MishkaAutomation.Triggers.DeepStops`) and the calls turned away
+# (`MishkaAutomation.Triggers.TurnedAway`) are written when a test calls
 # `flush/0`: its own timer would write after the counting test's sandbox connection is gone.
 config :mishka_automation, MishkaAutomation.Triggers.DeepStops, every: to_timeout(day: 1)
+config :mishka_automation, MishkaAutomation.Triggers.TurnedAway, every: to_timeout(day: 1)
 
 # Boot-time settings seeding announces itself over PubSub; tests neither need nor assert it.
 config :mishka_cms_core, seed_announce: false

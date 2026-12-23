@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Triggers.Defaults do
   | `signed` | `automation.triggers.signed` | on | a new webhook may not choose "Nothing" |
   | `dedupe_hours` | `automation.triggers.dedupe_hours` | 24 | 1 to 168 |
   | `per_minute` | `automation.triggers.per_minute` | 60 | 1 to 6000 starts of one workflow a minute |
+  | `starts_wait_most` | `automation.triggers.starts_wait_most` | 5000 | 100 to 50000 starts of one workflow that wait; past them events and calls are turned away (`MishkaAutomation.Triggers.Waiting`) |
+  | `starts_wait_hours` | `automation.triggers.starts_wait_hours` | 24 | 1 to 168 hours a start waits at most |
   | `signal_days` | `automation.triggers.signal_days` | 30 | 1 to 365 days a signal is kept |
 
   ## Telemetry
@@ -37,10 +39,18 @@ defmodule MishkaAutomation.Triggers.Defaults do
     "signed" => true,
     "dedupe_hours" => 24,
     "per_minute" => 60,
+    "starts_wait_most" => 5000,
+    "starts_wait_hours" => 24,
     "signal_days" => 30
   }
 
-  @ranges %{"dedupe_hours" => 1..168, "per_minute" => 1..6000, "signal_days" => 1..365}
+  @ranges %{
+    "dedupe_hours" => 1..168,
+    "per_minute" => 1..6000,
+    "starts_wait_most" => 100..50_000,
+    "starts_wait_hours" => 1..168,
+    "signal_days" => 1..365
+  }
 
   @doc "The telemetry event of a save, see the moduledoc."
   @spec saved_event() :: [atom()]

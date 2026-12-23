@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowSkips do
       change set_attribute(:skipping_name, nil)
       change set_attribute(:skipping_count, nil)
       change set_attribute(:skipping_since, nil)
+      change MishkaAutomation.Resources.Changes.LetWaitingBegin
     end
   end
 

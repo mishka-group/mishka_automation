@@ -39,11 +39,17 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   | `202` | a run started, or waits for a free slot: `%{result: "started" or "queued", run: number}` |
   | `200` | stored, but nothing started: `%{result: outcome, note: sentence}` |
   | `401` | refused: not signed, signed wrong, or too old |
+  | `429` | turned away: as many starts of the workflow wait as may (`MishkaAutomation.Triggers.Waiting`), `%{error: "busy", reason: "starts_waiting"}` with `retry-after: 60`; send it again then |
   | `404` | no such webhook on this site |
   | `400` | no body could be read |
 
   The trigger and its workflow are read from the node's cache
   (`MishkaAutomation.Memory.Triggers`), so a call reads no row until it starts a run.
+
+  **A flood.** While a node knows that the workflow is full, a call is counted and answered 429
+  before any row is read or written (`MishkaAutomation.Triggers.TurnedAway`). A call refused for its
+  signature is kept as a signal at most 60 times a minute for a trigger and counted past that, so
+  whoever knows an address cannot fill the log.
 
   ## With the run's answer
 
@@ -96,7 +102,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   alias MishkaAutomation.{Run, Signal}
   alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.Settings.Switch
-  alias MishkaAutomation.Triggers.Secret
+  alias MishkaAutomation.Triggers.{Secret, TurnedAway}
 
   @engine %{private: %{ash_oban?: true}}
   @window 300
@@ -179,8 +185,22 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     end
   end
 
-  defp start(conn, %{trigger: trigger}, event_id, payload, origin),
-    do: hear(conn, trigger, event_id, payload, origin)
+  defp start(conn, %{trigger: trigger}, event_id, payload, origin) do
+    case TurnedAway.full?(trigger.workflow_id) do
+      true ->
+        :ok = TurnedAway.count(trigger, :turned_away)
+        turned_away(conn)
+
+      false ->
+        hear(conn, trigger, event_id, payload, origin)
+    end
+  end
+
+  defp turned_away(conn) do
+    conn
+    |> put_resp_header("retry-after", "60")
+    |> reply(429, %{error: "busy", reason: "starts_waiting"})
+  end
 
   defp memory_reply(conn, {:started, key}),
     do: reply(conn, 202, %{result: "started", run: key})
@@ -282,6 +302,9 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     |> heard(conn, trigger, event_id)
   end
 
+  defp heard({:ok, %{__metadata__: %{signal: %{outcome: :turned_away}}}}, conn, _trigger, _id),
+    do: turned_away(conn)
+
   defp heard({:ok, %{__metadata__: %{signal: signal}}}, conn, trigger, event_id) do
     case answers?(trigger) and answering(signal, trigger, event_id) do
       run_id when is_binary(run_id) -> told(conn, run_id, trigger.site_id, Answer.usual())
@@ -370,18 +393,20 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   end
 
   defp refuse(conn, trigger, note, payload) do
-    MishkaAutomation.store_refused_signal(
-      %{
-        source: "webhook",
-        kind: trigger.type,
-        note: note,
-        payload: payload,
-        trigger_id: trigger.id,
-        workflow_id: trigger.workflow_id
-      },
-      tenant: trigger.site_id,
-      context: @engine
-    )
+    if TurnedAway.logs?(trigger) do
+      MishkaAutomation.store_refused_signal(
+        %{
+          source: "webhook",
+          kind: trigger.type,
+          note: note,
+          payload: payload,
+          trigger_id: trigger.id,
+          workflow_id: trigger.workflow_id
+        },
+        tenant: trigger.site_id,
+        context: @engine
+      )
+    end
 
     reply(conn, 401, %{error: "refused", note: note})
   end

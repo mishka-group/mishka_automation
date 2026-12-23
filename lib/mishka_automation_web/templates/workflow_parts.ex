@@ -208,6 +208,18 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp finished(run),
     do: gettext("Finished {$when}", when: ago(run.finished_at || run.updated_at))
 
+  @doc """
+  The line a row adds while starts of its triggers wait or are turned away, or some waited too long
+  today (`MishkaAutomationWeb.Triggers.Words.waiting/1`); nil on a quiet day.
+  """
+  @spec waiting_line(map()) :: String.t() | nil
+  def waiting_line(workflow) do
+    case MishkaAutomationWeb.Triggers.Words.waiting(workflow) do
+      [] -> nil
+      sentences -> Enum.join(sentences, " ")
+    end
+  end
+
   @doc ~s(The step a run is at, by its name, else its id, else "its first step" for a run not started.)
   @spec step_name(map() | nil) :: String.t()
   def step_name(%{current_step_name: name}) when is_binary(name), do: name

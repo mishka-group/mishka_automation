@@ -463,26 +463,18 @@ defmodule MishkaAutomation.Triggers.FireTest do
       refute Enum.any?(runs(ctx), &(&1.state == :held))
     end
 
-    test "held runs of a workflow that is no longer live are cancelled", ctx do
+    test "held runs of an archived workflow are cancelled", ctx do
       parallel(ctx, 1)
       at_once(ctx.row, ~w(a))
       at_once(ctx.row, ~w(b))
 
-      MishkaAutomation.pause_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
+      MishkaAutomation.archive_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
       AshOban.schedule(Run, :release_all_held)
       Engine.drain()
 
       assert [held] = Enum.filter(runs(ctx), &(&1.state == :cancelled))
       assert held.error =~ "stopped being live"
     end
-  end
-
-  test "a site's starts a minute hold a busy workflow", ctx do
-    Settings.put(MishkaAutomation.Triggers.Defaults.key("per_minute"), 1, site_id: ctx.site.id)
-    assert {:ok, %{outcome: :started}} = fire(ctx.row, %{event_id: "a"})
-    cancel_all(ctx)
-    assert {:ok, %{outcome: :skipped, note: note}} = fire(ctx.row, %{event_id: "b"})
-    assert note =~ "starts a minute"
   end
 
   test "a CMS event starts a run in the record's site only, when its condition holds", ctx do

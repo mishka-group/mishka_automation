@@ -470,7 +470,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   @doc """
   Why a held run waits, as its panel says it: the site's "Runs at once on this site", or its
-  workflow's own runs at once (`held_for`).
+  workflow's own runs at once or its starts a minute (`held_for`).
   """
   @spec held_text(map()) :: String.t()
   def held_text(%{held_for: :site, site_id: site_id}),
@@ -478,6 +478,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
       gettext(
         "This site runs at most {$count} at once (Settings, Limits). This run starts by itself when one of them ends, oldest first.",
         count: MishkaAutomation.Settings.Defaults.at_once(site_id)
+      )
+
+  def held_text(%{held_for: :per_minute, site_id: site_id}),
+    do:
+      gettext(
+        "The triggers of its workflow start at most {$count} runs a minute (Settings, Triggers). This run starts by itself when its minute comes, oldest first.",
+        count: MishkaAutomation.Triggers.Defaults.get("per_minute", site_id)
       )
 
   def held_text(_run),

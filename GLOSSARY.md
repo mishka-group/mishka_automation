@@ -508,6 +508,18 @@ The stretch from a workflow's first held run until none of its runs is held; its
 per spell, not once per held run.
 _Avoid_: backlog, queue (the engine's queue is another thing)
 
+**Waiting start**:
+A held run a trigger started: it waits for the workflow's starts a minute, or for a slot, and begins
+in the order it came. How many may wait and how long are the site's limits, a workflow's own under
+them (`MishkaAutomation.Triggers.Waiting`, ADR 0050).
+_Avoid_: queued event, backlog, pending start
+
+**Turned away**:
+An event or a call that came while as many starts waited as may: no run and no signal, one more in a
+count (`MishkaAutomation.StartCount`), and a webhook's caller hears 429 and may try again. A start
+that waited too long is not turned away: it is a cancelled run, with its input, and counted beside.
+_Avoid_: dropped, lost, rejected, refused (a call nobody signed is refused)
+
 **Approved branch**:
 A branch of a group that finished and was not refused (`JoinRule.approved/1`: finished well minus
 refused); join rules that count approvals count only these.

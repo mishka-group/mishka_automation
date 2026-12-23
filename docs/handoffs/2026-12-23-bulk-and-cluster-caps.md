@@ -15,9 +15,8 @@
 
 ## Open
 
-- #143: the Broadway part waits for the owner (Options A to D). `MishkaAutomation.Bulk` is taken, so
-  its modules need another name. An event over `per_minute` is still lost; holding it needs a limit
-  on how many wait, since `per_minute` also bounds what a flooded webhook can write.
+- #143: events in bulk are #343 (done) and #344, without Broadway: see
+  `2026-12-23-events-that-wait.md` and ADR 0050.
 - #54: connectors themselves. First question for the owner: HTTP only, or a browser too.
 
 ## Gotchas

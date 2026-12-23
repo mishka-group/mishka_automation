@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
 
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
+  alias MishkaAutomationWeb.Templates.WorkflowLanes
   alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -281,6 +282,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
         ]}>
           {Parts.latest_line(@record, @state.current_user)}
         </span>
+        <WorkflowLanes.waiting_line line={Parts.waiting_line(@record)} />
       </.link>
     </div>
     """

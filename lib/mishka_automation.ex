@@ -373,6 +373,7 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.RefusedStreak
+    resource MishkaAutomation.StartCount
 
     resource MishkaAutomation.Usage
     resource MishkaAutomation.UsageDay

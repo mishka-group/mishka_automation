@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Run.Log do
   | Level | Kinds |
   |---|---|
   | error | `run_failed`, `step_failed`, `log_error` |
-  | warn | `step_retried`, `step_late`, `run_cancelled`, `wait_opened`, `card_passed`, `log_warn` |
+  | warn | `step_retried`, `step_late`, `run_cancelled`, `wait_opened`, `card_passed`, `log_warn`, `starts_turned_away` |
   | debug | `step_started`, `step_done`, `step_kept`, `chunk_step`, `gate_opened`, `log_debug` |
   | info | every other kind |
 
@@ -46,7 +46,7 @@ defmodule MishkaAutomation.Run.Log do
   alias MishkaAutomation.Run.Helpers
 
   @errors ~w(run_failed step_failed log_error)
-  @warns ~w(step_retried step_late run_cancelled wait_opened card_passed log_warn)
+  @warns ~w(step_retried step_late run_cancelled wait_opened card_passed log_warn starts_turned_away)
   @debugs ~w(step_started step_done step_kept chunk_step gate_opened log_debug)
   @decision_kinds ~w(wait_opened card_passed card_answered)
   @step_kinds ~w(step_started step_done step_retried step_failed step_late step_kept step_waiting gate_opened gate_closed chunk_step log log_debug log_info log_warn log_error)

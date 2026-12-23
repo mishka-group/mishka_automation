@@ -227,6 +227,7 @@ defmodule MishkaAutomation.Application do
         MishkaAutomation.Knowledge.Spaces,
         MishkaAutomation.Knowledge.RunReaders,
         MishkaAutomation.Triggers.DeepStops,
+        MishkaAutomation.Triggers.TurnedAway,
         {AshAuthentication.Oauth2Server.Supervisor,
          otp_app: :mishka_automation, list_tenants: &MishkaAutomation.Hub.OAuth.site_ids/0}
       ] ++
@@ -244,11 +245,13 @@ defmodule MishkaAutomation.Application do
   @doc """
   Before the app's supervisors stop (a deploy), drains this node's memory runs
   (`MishkaAutomation.Memory.drain/1`): no new one starts, and those in flight get up to the app's
-  `:memory` `drain_ms` to end.
+  `:memory` `drain_ms` to end. Then the calls it counted are written
+  (`MishkaAutomation.Triggers.TurnedAway.flush/0`).
   """
   @impl true
   def prep_stop(state) do
     _left = MishkaAutomation.Memory.drain()
+    :ok = MishkaAutomation.Triggers.TurnedAway.flush()
     state
   end
 end

@@ -115,7 +115,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
       {why, spell} ->
         changeset
-        |> Changeset.force_change_attributes(%{state: :held, held_for: why})
+        |> Changeset.force_change_attributes(%{state: :held, held_for: why, started_at: nil})
         |> Changeset.set_context(%{held_spell: spell})
     end
   end

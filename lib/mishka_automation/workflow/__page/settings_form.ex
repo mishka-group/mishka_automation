@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   The Settings tab's inline form of One workflow (#56) as mishka_gervaz declares it: the
   workflow's name, its sentence, its project and owner, and how it runs, its run mode among them
   (`run_modes/1`) and the refused calls before its runs are skipped (ADR 0020, empty for the
-  site's). It holds nothing of its
+  site's), how many of its triggers' starts may wait and for how long. It holds nothing of its
   own: `:save` (`MishkaAutomation.Workflow.Page.SettingsForm.Save`) saves the workflow through
   `:update_settings`, as the person, and says whether anything changed.
 
@@ -24,9 +24,11 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Triggers
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Tabs.Settings, as: Tab
+  alias MishkaCmsCore.Localized
 
   @fields [
     :name,
@@ -40,6 +42,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     :max_run_seconds,
     :keep_days,
     :refused_before_skip,
+    :starts_wait_most,
+    :starts_wait_hours,
     :starter_permission,
     :run_mode
   ]
@@ -74,6 +78,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             :max_run_seconds,
             :keep_days,
             :refused_before_skip,
+            :starts_wait_most,
+            :starts_wait_hours,
             :starter_permission,
             :run_mode
           ]
@@ -308,6 +314,36 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
           end
         end
 
+        field :starts_wait_most, :select do
+          options &__MODULE__.wait_most_choices/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Starts that may wait") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "When its triggers start more than may run, the rest wait and start in order. Past this number new events and calls are turned away and counted."
+              )
+            end
+          end
+        end
+
+        field :starts_wait_hours, :select do
+          options &__MODULE__.wait_hours_choices/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A start waits at most") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "One that waited so long is not started. Its run is kept, so you can start it by hand."
+              )
+            end
+          end
+        end
+
         field :starter_permission, :relation do
           resource MishkaCmsCore.Accounts.Permission
           display_field &MishkaAutomation.Workflow.StarterPermission.label/1
@@ -385,6 +421,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     attribute :max_run_seconds, :integer, public?: true
     attribute :keep_days, :integer, public?: true
     attribute :refused_before_skip, :integer, public?: true
+    attribute :starts_wait_most, :integer, public?: true
+    attribute :starts_wait_hours, :integer, public?: true
     attribute :starter_permission, :string, public?: true
     attribute :run_mode, :atom, public?: true, constraints: [one_of: [:durable, :memory]]
 
@@ -393,6 +431,40 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
       default false
       description "Whether the save changed anything."
     end
+  end
+
+  @doc """
+  The choices of "Starts that may wait": the site's, and those under it, as the site's caps a
+  workflow's own (`MishkaAutomation.Triggers.Waiting.limits/1`); a value kept from before the site
+  lowered its own stays, so a save changes nothing unseen.
+  """
+  @spec wait_most_choices(map()) :: [{String.t(), String.t()}]
+  def wait_most_choices(state) do
+    under_site(
+      state,
+      :starts_wait_most,
+      [100, 1_000, 5_000, 10_000, 50_000],
+      &Localized.number/1
+    )
+  end
+
+  @doc ~s(The choices of "A start waits at most", as `wait_most_choices/1`.)
+  @spec wait_hours_choices(map()) :: [{String.t(), String.t()}]
+  def wait_hours_choices(state),
+    do: under_site(state, :starts_wait_hours, [1, 4, 24, 72, 168], &Tab.duration(&1 * 3600))
+
+  defp under_site(state, field, values, words) do
+    site = site(state)[field] || Triggers.Defaults.shipped()[to_string(field)]
+    own = number((state.defaults || %{})[field])
+
+    [
+      {dgettext("mishka_gervaz", "The site default, {$value}", value: words.(site)), ""}
+      | for(
+          value <- values,
+          value < site or value == own,
+          do: {words.(value), to_string(value)}
+        )
+    ]
   end
 
   @doc """

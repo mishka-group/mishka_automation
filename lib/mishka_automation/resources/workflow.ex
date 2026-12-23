@@ -112,7 +112,8 @@ defmodule MishkaAutomation.Workflow do
       MishkaAutomation.Resources.Fragments.WorkflowTemplate,
       MishkaAutomation.Resources.Fragments.WorkflowAsk,
       MishkaAutomation.Resources.Fragments.WorkflowTrust,
-      MishkaAutomation.Resources.Fragments.WorkflowSkips
+      MishkaAutomation.Resources.Fragments.WorkflowSkips,
+      MishkaAutomation.Resources.Fragments.WorkflowStarts
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -571,6 +572,7 @@ defmodule MishkaAutomation.Workflow do
       change transition_state(:active)
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
+      change Changes.LetWaitingBegin
     end
 
     update :master_resume do
@@ -582,6 +584,7 @@ defmodule MishkaAutomation.Workflow do
       change transition_state(:active)
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
+      change Changes.LetWaitingBegin
     end
 
     update :archive do
@@ -732,7 +735,13 @@ defmodule MishkaAutomation.Workflow do
 
   policies do
     bypass [
-      action([:engine_read, :drop_level, :sweep_template_try, :count_workflows]),
+      action([
+        :engine_read,
+        :drop_level,
+        :sweep_template_try,
+        :count_workflows,
+        :start_waiting
+      ]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -749,7 +758,16 @@ defmodule MishkaAutomation.Workflow do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action([:hand_over, :count_workflows, :skip_runs, :stop_skipping]) do
+    policy action([
+             :hand_over,
+             :count_workflows,
+             :skip_runs,
+             :stop_skipping,
+             :start_waiting,
+             :turning_away,
+             :turned_away_over,
+             :too_old_told
+           ]) do
       forbid_if always()
     end
 
