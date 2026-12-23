@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Edits
+  alias MishkaAutomationWeb.FieldTypes.RunInput
 
   mishka_gervaz do
     form do
@@ -59,11 +60,8 @@ defmodule MishkaAutomation.Builder.TryDraft do
           end
         end
 
-        field :input, MishkaAutomationWeb.FieldTypes.RunInput do
-          options fn state ->
-            for row <- state.defaults[:input_rows] || MishkaAutomation.Schema.input_rows(nil),
-                do: [name: row.name, type: :text, label: row.name, placeholder: row.placeholder]
-          end
+        field :input, RunInput do
+          options &RunInput.rows/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Sample input") end
@@ -72,6 +70,26 @@ defmodule MishkaAutomation.Builder.TryDraft do
               dgettext(
                 "mishka_gervaz",
                 "The names come from the trigger. A missing value stops the run at its first step."
+              )
+            end
+          end
+        end
+
+        field :file_id, :relation do
+          resource MishkaCmsCore.Runtime.Media
+          display_field :name
+          search_field :name
+          mode :search
+          load &RunInput.files/2
+          visible &RunInput.file?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Or a file") end
+
+            placeholder fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Choose a file from the media library (PDF, text, Markdown, CSV, a recording)"
               )
             end
           end
@@ -127,7 +145,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
     defaults [:read]
 
     create :ask do
-      accept [:workflow_id, :start_key, :input, :reason, :people]
+      accept [:workflow_id, :start_key, :input, :file_id, :reason, :people]
       manual MishkaAutomation.Builder.TryDraft.Check
 
       validate string_length(:reason, max: 120),
@@ -140,6 +158,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
     attribute :workflow_id, :uuid, public?: true
     attribute :start_key, :string, public?: true, constraints: [max_length: 40]
     attribute :input, :map, public?: true, default: %{}
+    attribute :file_id, :uuid, public?: true
     attribute :reason, :string, public?: true
 
     attribute :people, :atom do
@@ -171,7 +190,7 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
     given = drop_blank(Changeset.get_attribute(changeset, :input) || %{})
 
     with {:ok, workflow} <- read(id, actor),
-         {:ok, input} <- checked(workflow, given) do
+         {:ok, input} <- checked(workflow, given, Changeset.get_attribute(changeset, :file_id)) do
       {:ok,
        struct(changeset.resource,
          id: Ash.UUID.generate(),
@@ -198,9 +217,9 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
     end
   end
 
-  defp checked(workflow, given) do
+  defp checked(workflow, given, file_id) do
     case Draft.definition(workflow.draft, workflow.site_id) do
-      {:ok, %{inputs: %{} = shape}} -> cast(shape, given)
+      {:ok, %{inputs: %{} = shape}} -> cast(shape, Schema.with_file(shape, given, file_id))
       _no_shape -> {:ok, given}
     end
   end

@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   workflow's level, the number of steps, its time limit (the shorter of the workflow's own
   `max_run_seconds` and the site's, `MishkaAutomation.Settings.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
   (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
-  input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
+  input (`path: [:input]`), so a form draws it under that name. The `file_id` argument (a file picked
+  on the form) goes in under the shape's field of the format `file` (`MishkaAutomation.Schema.with_file/3`). A paused or archived workflow starts
   nothing; a draft starts only in the sandbox. With `draft: true` (the builder's Preview) a
   sandbox run of a published workflow runs its draft, not its live version, and keeps that draft
   as a never-published one's does; a run that is not in the sandbox is refused, so the draft never
@@ -76,8 +77,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
          :ok <- rights(workflow, definition, key, changeset, context, sandbox),
-         {:ok, input} <-
-           input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}),
+         {:ok, input} <- input(definition.inputs, typed(changeset, definition.inputs)),
          {:ok, stand_ins} <-
            (Changeset.get_attribute(changeset, :stand_ins) || %{})
            |> stand_ins(sandbox, definition)
@@ -355,6 +355,12 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         _other_rule -> nil
       end
     end)
+  end
+
+  # The input as given, with the file picked on the form under the name that takes one.
+  defp typed(changeset, shape) do
+    file_id = Changeset.get_argument(changeset, :file_id)
+    Schema.with_file(shape, Changeset.get_attribute(changeset, :input) || %{}, file_id)
   end
 
   defp input(nil, given), do: {:ok, given}

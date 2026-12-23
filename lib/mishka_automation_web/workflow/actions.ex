@@ -334,6 +334,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       site_id: workflow.site_id,
       sandbox: sandbox? or workflow.state == :draft,
       input_rows: Enum.map(rows ++ Enum.sort_by(more, & &1.name), &asked_again(&1, hidden)),
+      file_id: Enum.find_value(rows, &(&1[:kind] == :file && input[&1.name])),
       input: Map.new(shown, fn {name, value} -> {name, boxed(value)} end)
     }
     |> stand_ins(stand_ins)

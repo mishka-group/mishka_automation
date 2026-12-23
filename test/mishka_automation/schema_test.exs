@@ -360,6 +360,33 @@ defmodule MishkaAutomation.SchemaTest do
     end
   end
 
+  describe "a field of the format file" do
+    setup do
+      {:ok, shape} =
+        Schema.builder(%{
+          "fields" => [
+            %{"name" => "note", "label" => "Note", "type" => "string"},
+            %{"name" => "file", "label" => "File", "type" => "string", "format" => "file"}
+          ]
+        })
+
+      %{shape: shape}
+    end
+
+    test "takes the id of a file and nothing else", %{shape: shape} do
+      id = Ecto.UUID.generate()
+      assert {:ok, %{"file" => ^id}} = Schema.cast(shape, %{"file" => id})
+      assert {:ok, _empty} = Schema.cast(shape, %{"note" => "a"})
+      assert {:error, _sentences} = Schema.cast(shape, %{"file" => "planning.mp3"})
+    end
+
+    test "takes the file picked on a form; a shape with no such field leaves it", %{shape: shape} do
+      assert Schema.with_file(shape, %{"note" => "a"}, "id") == %{"note" => "a", "file" => "id"}
+      assert Schema.with_file(shape, %{"note" => "a"}, nil) == %{"note" => "a"}
+      assert Schema.with_file(nil, %{"note" => "a"}, "id") == %{"note" => "a"}
+    end
+  end
+
   describe "input_rows/1" do
     test "a list or a group shows its shape as JSON; a plain field and no shape say value" do
       shape = %{
@@ -379,6 +406,20 @@ defmodule MishkaAutomation.SchemaTest do
              ]
 
       assert Schema.input_rows(nil) == [%{name: "input", placeholder: "value"}]
+    end
+
+    test "a long text is a box, a file is picked, and a field with help shows it" do
+      shape = %{
+        "fields" => [
+          %{"name" => "said", "type" => "text", "help" => "Paste the transcript."},
+          %{"name" => "file", "type" => "string", "format" => "file"}
+        ]
+      }
+
+      assert Schema.input_rows(shape) == [
+               %{name: "said", placeholder: "Paste the transcript.", kind: :lines},
+               %{name: "file", placeholder: "value", kind: :file}
+             ]
     end
 
     test "with no shape, the names the steps read come before the one generic row" do

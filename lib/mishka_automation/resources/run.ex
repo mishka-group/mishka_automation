@@ -239,6 +239,10 @@ defmodule MishkaAutomation.Run do
         description "The key of the start it begins at (`MishkaAutomation.Workflow.Trigger`); the main one when empty."
       end
 
+      argument :file_id, :uuid do
+        description "A file of the site's media library, picked on the form, for a workflow whose input takes one (a field of the format `file`)."
+      end
+
       argument :ask_people, :boolean do
         default false
 
@@ -293,6 +297,10 @@ defmodule MishkaAutomation.Run do
         constraints max_length: 40
 
         description "The key of the start it begins at (`MishkaAutomation.Workflow.Trigger`); the main one when empty."
+      end
+
+      argument :file_id, :uuid do
+        description "A file of the site's media library, picked on the form, for a workflow whose input takes one (a field of the format `file`)."
       end
 
       argument :ask_people, :boolean do

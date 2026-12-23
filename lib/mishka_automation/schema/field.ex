@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Schema.Field do
   alias MishkaAutomation.Shapes
 
   @types ~w(string text integer float boolean date datetime select multi_select group list)
-  @formats ~w(email url slug hostname uuid hex_color)
+  @formats ~w(email url slug hostname uuid hex_color file)
   @max_depth 3
 
   guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
@@ -52,8 +52,9 @@ defmodule MishkaAutomation.Schema.Field do
 
     field :format, String.t(),
       derives:
-        "sanitize(trim, downcase) validate(optional=[enum=String[email::url::slug::hostname::uuid::hex_color]])",
-      doc: "A fixed format for `string`: email, url, slug, hostname, uuid or hex_color."
+        "sanitize(trim, downcase) validate(optional=[enum=String[email::url::slug::hostname::uuid::hex_color::file]])",
+      doc:
+        "A fixed format for `string`: email, url, slug, hostname, uuid, hex_color or file, the id of a file of the site's media library, which a form lets a person pick."
 
     field :min, number(),
       derives: "validate(optional=[number])",
