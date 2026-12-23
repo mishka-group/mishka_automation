@@ -754,6 +754,18 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read) <> "?tab=policy")
     assert has_element?(view, "[data-testid=tool-safe-read-only]", "A read-only key may call it")
     refute has_element?(view, "[data-testid=tool-safe-ask]")
+    safe = view |> element("[data-testid=tool-safe]") |> render() |> unmarked()
+    assert safe =~ "The caller needs:"
+    refute safe =~ "admin:dashboard"
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@read), :never)
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read) <> "?tab=policy")
+    assert has_element?(view, "[data-testid=tool-safe-read-only]", "No key may call it")
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@read), nil)
+    {:ok, _set} = StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of(@read), false)
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read) <> "?tab=policy")
+    assert has_element?(view, "[data-testid=tool-safe-read-only]", "No key may call it")
   end
 
   describe "Try it of a tool that changes things" do

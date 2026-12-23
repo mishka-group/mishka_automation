@@ -989,7 +989,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       gettext(
         "\"{$name}\" is unreachable since {$time}, so every call fails. The hub tries again by itself.",
         name: name,
-        time: clock(since)
+        time: Calendar.strftime(since, "%-d %b %Y, %H:%M UTC")
       )
 
   defp down_text(%{server: name}),
@@ -1255,7 +1255,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   end
 
   defp needs([]), do: gettext("Signed in")
-  defp needs(permissions), do: Enum.join(permissions, ", ")
+  defp needs(permissions), do: Tools.needs_words(permissions)
 
   defp takes([]), do: gettext("nothing")
 
@@ -1769,7 +1769,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       >
         <div class="mt-3 flex flex-col">
           <.safe
-            title={gettext("The caller needs \"{$needs}\"", needs: needs(@tool.needs))}
+            title={gettext("The caller needs: {$needs}", needs: needs(@tool.needs))}
             note={gettext("A caller without it does not even see the tool in its list")}
             tone={:ok}
           />
@@ -1801,7 +1801,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             testid="tool-safe-read-only"
           />
           <.safe
-            :if={@tool.risk == :read}
+            :if={@tool.risk == :read and (@off? or not open?(@here.agent))}
+            title={gettext("No key may call it")}
+            note={
+              gettext("What this site lets it do keeps it from every agent, also one that only reads")
+            }
+            tone={:ok}
+            testid="tool-safe-read-only"
+          />
+          <.safe
+            :if={@tool.risk == :read and not @off? and open?(@here.agent)}
             title={gettext("A read-only key may call it")}
             note={gettext("It only reads, so every key of a group that holds it finds it")}
             tone={:mute}
@@ -1831,6 +1840,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     </div>
     """
   end
+
+  defp open?(%{cap: cap}), do: cap in [:alone, :ask]
 
   attr(:claim, :map, required: true)
   attr(:by, :any, required: true)

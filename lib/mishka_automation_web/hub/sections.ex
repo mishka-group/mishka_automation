@@ -736,7 +736,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     gettext(
       ".input {$count :number}\n.match $count\none {{Unreachable since {$time}. Its 1 tool is off the hub. The hub tries again by itself, and you can try now.}}\n* {{Unreachable since {$time}. Its {$count} tools are off the hub. The hub tries again by itself, and you can try now.}}",
       count: server.tools,
-      time: Calendar.strftime(since, "%H:%M")
+      time: Calendar.strftime(since, "%-d %b %Y, %H:%M UTC")
     )
   end
 

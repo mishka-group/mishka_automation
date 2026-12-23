@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.People
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
@@ -474,7 +475,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp why_text({:needs, needs}, person),
     do:
       gettext("Needs {$needs}, which {$name} does not hold",
-        needs: Enum.join(needs, ", "),
+        needs: Tools.needs_words(needs),
         name: People.display(person)
       )
 end

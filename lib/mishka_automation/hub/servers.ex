@@ -311,6 +311,10 @@ defmodule MishkaAutomation.Hub.Servers do
   @spec library(String.t() | nil) :: [Tools.t()]
   def library(site_id), do: site_id |> site_tools() |> Enum.map(&library_tool/1)
 
+  @doc "The prefixes of the servers of `site_id` that are not removed. One query."
+  @spec prefixes(String.t()) :: MapSet.t()
+  def prefixes(site_id), do: site_id |> live() |> MapSet.new(& &1.prefix)
+
   @doc """
   The hub tools of every server of `site_id` that is not removed (`MishkaAutomation.Hub.Tool`),
   whoever asks: what the site offers, as `library/1` lists it. One query; none for All sites.

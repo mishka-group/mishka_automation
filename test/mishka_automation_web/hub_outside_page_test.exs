@@ -202,7 +202,11 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
              words("\"Issues\" does not answer")
            )
 
-    assert has_element?(view, "[data-testid=hub-down-banner]", words("since 13:52"))
+    assert has_element?(
+             view,
+             "[data-testid=hub-down-banner]",
+             words("since 13 Dec 2026, 13:52 UTC")
+           )
 
     assert has_element?(
              view,
@@ -443,7 +447,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
         # The page heard every change once it answers, and has read them once it answers again.
         render(view)
         assert has_element?(view, "[data-testid=tool-state]", "Server unreachable")
-        since = Calendar.strftime(server.down_since, "%H:%M:%S")
+        since = Calendar.strftime(server.down_since, "%-d %b %Y, %H:%M UTC")
 
         assert has_element?(
                  view,
