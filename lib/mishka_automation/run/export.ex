@@ -124,6 +124,10 @@ defmodule MishkaAutomation.Run.Export do
   @spec expires_at() :: DateTime.t()
   def expires_at, do: DateTime.add(DateTime.utc_now(), @kept_days, :day)
 
+  @doc "The keys of the groups that are on until the maker picks others: the steps and the cost."
+  @spec usual() :: [String.t()]
+  def usual, do: ["steps", "cost"]
+
   @doc "Every column group, the core's first, one per key."
   @spec groups() :: [Group.t()]
   def groups do

@@ -147,7 +147,11 @@ SPDX-License-Identifier: Apache-2.0
       submit={:external}
       notify_dirty
       defaults={
-        %{range: export_range(RunList.range(@params["range"])), format: "csv", columns: ["steps"]}
+        %{
+          range: export_range(RunList.range(@params["range"])),
+          format: "csv",
+          columns: Export.usual()
+        }
       }
     />
     <:footer>

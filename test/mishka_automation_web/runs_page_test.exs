@@ -547,6 +547,30 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert render(view) =~ "The export was started. You get a link when it is ready."
   end
 
+  test "Export opens with Steps and Cost on, and the file has both", ctx do
+    run(ctx)
+    master = create_user_with_permissions!(["*"])
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+    for user <- [ctx.admin, master] do
+      view = open(log_in(build_conn_for_host(), user))
+      view |> element("[data-testid=runs-header-export]") |> render_click()
+      on = "[id^=export-form] input[name='form[columns][]'][checked]"
+
+      for key <- ["steps", "cost"], do: assert(has_element?(view, "#{on}[value='#{key}']"))
+      for key <- ["started_by", "io"], do: refute(has_element?(view, "#{on}[value='#{key}']"))
+
+      view |> form("[id^=export-form] form") |> render_submit()
+      assert render(view) =~ "The file with 1 run is ready."
+    end
+
+    for export <- Ash.read!(MishkaAutomation.RunExport, opts(ctx)) do
+      [head | _lines] = String.split(export.body, "\n")
+      assert head =~ "steps_done"
+      assert head =~ "unpriced_calls"
+    end
+  end
+
   test "Export with no run says there is nothing to export and keeps no file", ctx do
     view = open(log_in(build_conn_for_host(), ctx.admin))
 
