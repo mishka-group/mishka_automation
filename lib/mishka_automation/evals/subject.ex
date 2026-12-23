@@ -78,7 +78,7 @@ defmodule MishkaAutomation.Evals.Subject do
   @type case_form :: module()
 
   @typedoc "What one try gave: the data the checks read, and what it cost when it cost something."
-  @type outcome :: %{required(:data) => map(), optional(:cost) => Decimal.t() | nil}
+  @type outcome :: %{required(:data) => map(), optional(:cost) => Decimal.t() | number() | nil}
 
   guardedstruct do
     field :part, atom(),

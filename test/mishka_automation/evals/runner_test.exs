@@ -130,6 +130,16 @@ defmodule MishkaAutomation.Evals.RunnerTest do
       assert %{"of" => 3, "no_result" => 7, "unsteady" => 1} = run.report["range"]
     end
 
+    test "what a try cost is counted when it is a model answer's plain number", ctx do
+      ProbeEvals.play(fn example -> {:ok, %{data: example.input, cost: 0.00002745}} end)
+      suite = suite!(ctx.site, "probe.search")
+      example!(suite, "passes", input: %{"good" => true}, expect: @says)
+
+      run = run!(suite)
+      assert_example(run, "passes", state: :pass)
+      assert Decimal.equal?(run.cost, "0.03008235")
+    end
+
     test "a check that went away since is no result, and says which", ctx do
       suite = suite!(ctx.site, "probe.search")
       [example] = examples!(suite, 1)
