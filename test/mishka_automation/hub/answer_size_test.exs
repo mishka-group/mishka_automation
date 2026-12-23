@@ -73,6 +73,46 @@ defmodule MishkaAutomation.Hub.AnswerSizeTest do
     assert unmarked(note) =~ "entries was left out"
   end
 
+  test "a long text of a list is cut and named, and reading on gives the rest of it", ctx do
+    long = Enum.map_join(1..4_000, &"#{&1},")
+
+    entry =
+      Ash.Seed.seed!(Entry, %{site_id: ctx.site.id, book_id: ctx.book.id, title: "Z" <> long})
+
+    put_caps(bytes: 8_000)
+    first = ctx.caller |> call_tool(@entries) |> assert_allowed()
+    assert length(first["records"]) == 7
+    assert byte_size(JSON.encode!(first["records"])) <= 8_000
+    assert unmarked(first["note"]) =~ "Long texts were cut after"
+    assert unmarked(first["note"]) =~ "in title: never save such a text back"
+    assert %{"title" => cut} = Enum.find(first["records"], &(&1["id"] == entry.id))
+    assert unmarked(cut) =~ ~r/… \[cut: \d+ of #{String.length("Z" <> long)} letters\]$/
+
+    one = %{"filter" => %{"id" => %{"eq" => entry.id}}, "fields" => ["title"]}
+    assert whole(ctx.caller, one, 0, "") == "Z" <> long
+  end
+
+  test "a list leaves out its big objects, unless the call named them" do
+    records = for n <- 1..5, do: %{"id" => n, "draft" => Map.new(1..200, &{"k#{&1}", &1})}
+
+    assert {shown, %{objects: ["draft"]} = cut} = AnswerSize.fitted(records, 3_000, [])
+    assert Enum.map(shown, & &1["id"]) == [1, 2, 3, 4, 5]
+    assert unmarked(AnswerSize.note(cut)) =~ "leaves out draft"
+
+    assert {[%{"draft" => %{}} | _more], %{kept: {_kept, 5}}} =
+             AnswerSize.fitted(records, 3_000, [], named: true)
+
+    # One record is answered whole: an object cut in half is no object.
+    [record | _rest] = records
+    assert {[^record], cut} = AnswerSize.fitted([record], 1_000, [])
+    refute Map.has_key?(cut, :objects)
+  end
+
+  test "an answer stays under what Claude Code reads without a warning" do
+    # 10,000 tokens, about three letters each in JSON.
+    assert AnswerSize.limits()[:bytes] <= 30_000
+  end
+
   test "a relationship longer than include answers says that it goes on", ctx do
     put_env(:hub_include, related: 2)
 
@@ -104,6 +144,23 @@ defmodule MishkaAutomation.Hub.AnswerSizeTest do
 
     assert {:ok, %{"records" => [_one], "more" => true}} =
              Call.run(ctx.caller, @entries, %{}, most: 800)
+  end
+
+  # Reads the title on from where each answer says it was cut.
+  defp whole(caller, args, from, read) do
+    answer =
+      caller |> call_tool(@entries, Map.put(args, "text_from", from)) |> assert_allowed()
+
+    [%{"title" => text}] = answer["records"]
+
+    case Regex.run(~r/go on with text_from (\d+)/, unmarked(answer["note"] || "")) do
+      [_said, next] ->
+        next = String.to_integer(next)
+        whole(caller, args, next, read <> String.slice(text, 0, next - from))
+
+      nil ->
+        read <> text
+    end
   end
 
   defp read_on(caller, ids) do

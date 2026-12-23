@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   use Lua.API, scope: "hub"
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Call, Error}
+  alias MishkaAutomation.Hub.{AnswerSize, Call, Error}
   alias MishkaAutomation.Script
 
   @stopped {__MODULE__, :stopped}
@@ -100,7 +100,13 @@ defmodule MishkaAutomation.Hub.Lua.Api do
     do: runtime_exception!(gettext("hub.call needs a tool name."))
 
   defp kept_call(caller, name, arguments) do
-    task = Task.Supervisor.async_nolink(Script.tasks(), Call, :run, [caller, name, arguments])
+    task =
+      Task.Supervisor.async_nolink(Script.tasks(), Call, :run, [
+        caller,
+        name,
+        arguments,
+        [most: AnswerSize.limits()[:script]]
+      ])
 
     case Task.yield(task, :infinity) do
       {:ok, answer} -> answer

@@ -54,3 +54,8 @@ selects less than one without. The checks are pure and run before anything reads
    agent the call and tell it nothing.
 5. **Held by a test that knows no resource.** `nested_answers_test` seeds a row of each resource on
    two sites, with references that cross them, and asks every read for everything it takes.
+6. **The default size is one an agent can read.** Claude Code warns of an answer over 10,000 tokens
+   and keeps one over 50,000 letters in a file, so `bytes` is 30,000. An answer over it first loses
+   the big objects of a list that named no `fields`, then the end of its long texts, then its last
+   records. `text_from` reads a long text on. A call of a script keeps the larger `script` size: the
+   script reads it, not the model.

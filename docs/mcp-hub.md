@@ -177,9 +177,14 @@ calculation answers and what a version kept (`MishkaAutomation.Hub.Call.unsecret
 path and field it takes, as a site admin and as a master, and looks for a sensitive value and for
 another site's record: a new resource is in it with no line added.
 
-An answer has a biggest size. One over it holds its first records, says `more`, and its `note` says
-what was cut and how to ask for less: name `fields`, include less, or send a smaller `limit`. The
-next page goes on from the last record shown. A workflow's tool step gets its page whole.
+An answer has a biggest size, 30,000 bytes unless a developer sets another: Claude Code warns of an
+answer over 10,000 tokens and keeps one over 50,000 letters in a file in place of showing it. In one
+over it the long texts are cut, each saying so at its end; a list whose call named no `fields` leaves
+out the big objects of its records; and what is still too long holds its first records and says
+`more`. Its `note` says what was cut and how to ask for less or read on: name `fields`, include
+less, send a smaller `limit`, or send **`text_from`**, the letter to go on from in the long texts of
+one record. The next page goes on from the last record shown. A call of a script answers up to
+`script` bytes, and a workflow's tool step gets its page whole.
 
 A developer sets the caps in `config.exs` (`related` of `:hub_answer` is the most related records
 one page may load, so a page with many paths is shorter):
@@ -187,7 +192,7 @@ one page may load, so a page with many paths is shorter):
 ```elixir
 config :mishka_automation, :hub_include, paths: 10, depth: 2, related: 20
 config :mishka_automation, :hub_page_size, 100
-config :mishka_automation, :hub_answer, bytes: 200_000, related: 5_000
+config :mishka_automation, :hub_answer, bytes: 30_000, script: 200_000, related: 5_000
 ```
 
 `MishkaAutomation.Hub.Parity.gaps/0` lists every place a tool answers less than the JSON:API (a

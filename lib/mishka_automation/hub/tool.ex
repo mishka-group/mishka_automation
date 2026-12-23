@@ -133,7 +133,8 @@ defmodule MishkaAutomation.Hub.Tool do
     arguments of the calculations `fields` names, by type then calculation (checked by
     `MishkaAutomation.Hub.Tool.arranged/2` too), `include` a list of at most #{100} relationship paths (a read's own
     check is `MishkaAutomation.Hub.Tool.arranged/2`: each a path `include_names/1` lists, at
-    most `include_limits/0`'s `paths`), and `site` the site a master acts
+    most `include_limits/0`'s `paths`), `text_from` a whole number, where a read goes on in the long
+    texts it cut (`MishkaAutomation.Hub.AnswerSize`), and `site` the site a master acts
     on (ADR 0027): a site's id (a UUID) or its host, nothing else (a host written in Unicode is
     read in its ACE form, `MishkaCmsCore.Runtime.Idna.host/1`); the door refuses it for anyone
     who is not a master (`MishkaAutomation.Hub.Call`). A record's `id` and a tool's `get_by` fields
@@ -158,6 +159,9 @@ defmodule MishkaAutomation.Hub.Tool do
       field :include, list(), derives: "validate(optional=[list, max_len=100])"
       field :field_inputs, map(), derives: "validate(optional=[map, tool_input])"
       field :site, String.t(), validator: {__MODULE__, :site}
+
+      field :text_from, integer(),
+        derives: "validate(optional=[integer, min_len=0, max_len=10000000])"
     end
 
     @doc """
@@ -1004,6 +1008,7 @@ defmodule MishkaAutomation.Hub.Tool do
     |> without(hidden(tool))
     |> Limits.put(tool.resource, tool.action)
     |> with_page(tool)
+    |> with_text_from(tool)
     |> with_fields(tool)
     |> with_include(tool)
     |> with_inputs_schema(tool)
@@ -1080,6 +1085,29 @@ defmodule MishkaAutomation.Hub.Tool do
   end
 
   defp with_page(schema, _tool), do: schema
+
+  # Where a read goes on in a text its answer cut (`MishkaAutomation.Hub.AnswerSize`).
+  defp with_text_from(schema, tool) do
+    case text_option(tool) do
+      [] ->
+        schema
+
+      [name] ->
+        put_in(schema, ["properties", name], %{
+          "type" => "integer",
+          "minimum" => 0,
+          "description" =>
+            "Read on in a long text: answers each text longer than this from that letter on. An answer that cut a text says the number."
+        })
+    end
+  end
+
+  defp text_option(%__MODULE__{resource: resource, action: action}) do
+    case Ash.Resource.Info.action(resource, action) do
+      %{type: :read} -> ["text_from"]
+      _changes -> []
+    end
+  end
 
   @doc """
   The most records one read of `tool` answers, the bound of its `limit`: the read's own
@@ -1528,7 +1556,12 @@ defmodule MishkaAutomation.Hub.Tool do
       properties["properties"]
       |> Map.delete("input")
       |> names()
-      |> MapSet.union(MapSet.new(["_meta", "site" | fields_option(tool) ++ include_option(tool)]))
+      |> MapSet.union(
+        MapSet.new([
+          "_meta",
+          "site" | text_option(tool) ++ fields_option(tool) ++ include_option(tool)
+        ])
+      )
 
     arranged =
       case {args["input"], MapSet.member?(own, "input")} do

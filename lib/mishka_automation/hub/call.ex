@@ -1340,7 +1340,9 @@ defmodule MishkaAutomation.Hub.Call do
       Tool.on_site(
         tool,
         site_id,
-        tool |> Tool.args(args) |> Map.drop(["site", "fields", "include", "field_inputs"])
+        tool
+        |> Tool.args(args)
+        |> Map.drop(["site", "fields", "include", "field_inputs", "text_from"])
       )
 
     context = %{
@@ -1380,9 +1382,12 @@ defmodule MishkaAutomation.Hub.Call do
     answered
     |> explained(tool, Map.take(sited, ["id", "input"]), context)
     |> unsecreted(answered(action, tool.resource))
+    |> read_on(args["text_from"])
     |> shaped(action, tool, args)
     |> fitted(ran, %{
       bytes: how[:bytes],
+      named: args["fields"] not in [nil, []],
+      text_from: args["text_from"],
       paths: Enum.map(paths, &Atom.to_string(hd(&1))),
       page: if(page < asked, do: page),
       first_only: first_only
@@ -1402,6 +1407,9 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   defp explained(answered, _tool, _args, _context), do: answered
+
+  defp read_on({:ok, answer, raw}, from), do: {:ok, AnswerSize.from(answer, from), raw}
+  defp read_on(failed, _from), do: failed
 
   # A read has nothing to prove. A change of a tool an extension declares as an operation leaves a
   # receipt where the CMS keeps them (`MishkaAutomation.Receipts.ToolReceipt`).
@@ -1475,7 +1483,14 @@ defmodule MishkaAutomation.Hub.Call do
 
     case answer do
       %{"records" => records} ->
-        {shown, cut} = AnswerSize.fitted(records, bytes, paths)
+        {shown, cut} =
+          AnswerSize.fitted(
+            records,
+            bytes,
+            paths,
+            Map.take(how, [:named, :text_from]) |> Map.to_list()
+          )
+
         answer = shortened(answer, shown, cut, raw)
         kept = %{kept | count: length(shown), more: answer["more"]}
         page = if answer["more"], do: how.page
@@ -1484,7 +1499,7 @@ defmodule MishkaAutomation.Hub.Call do
          kept}
 
       %{"record" => record} ->
-        {[record], cut} = AnswerSize.fitted([record], bytes, paths)
+        {[record], cut} = AnswerSize.fitted([record], bytes, paths, text_from: how.text_from)
         cut = Map.put(cut, :first_only, how.first_only)
         {:ok, {:ok, noted(%{answer | "record" => record}, cut)}, kept}
 
