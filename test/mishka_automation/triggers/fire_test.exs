@@ -105,6 +105,8 @@ defmodule MishkaAutomation.Triggers.FireTest do
     assert row.last_fired_at
     assert DateTime.compare(row.next_at, ticked_at) == :gt
 
+    # Its next minute may begin while this runs, so it is moved a minute on.
+    due(row, -60)
     tick()
     assert length(signals(ctx)) == 1, "nothing is due until its next time"
   end
