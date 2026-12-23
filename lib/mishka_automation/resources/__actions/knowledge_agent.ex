@@ -41,7 +41,9 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
            Reader.new(context.actor,
              site_id: context.tenant,
              caller: caller(input.context),
-             call: call(input.context)
+             call: call(input.context),
+             # A run reads no personal note, whichever way its step asks (ADR 0037, point 11).
+             personal: not Origin.in_run?(context.actor, input)
            ),
          {:ok, _answer} = answered <-
            opts[:step] |> asked(args.query, reader, search) |> shown() do

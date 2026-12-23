@@ -22,7 +22,7 @@ SPDX-License-Identifier: Apache-2.0
   <div class="max-[640px]:hidden">
     <Components.page_head
       live_held={@live_held}
-      title={gettext("The whole install, live")}
+      title={title(@current_user.site_id)}
       crumbs={[
         %{label: gettext("Overview"), navigate: Routes.overview_path()},
         %{label: gettext("Control room")}

@@ -105,6 +105,7 @@ defmodule MishkaAutomation.HubClient do
     HubWrites
   }
 
+  alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -378,7 +379,7 @@ defmodule MishkaAutomation.HubClient do
     end
 
     policy action_type(:read) do
-      authorize_if expr(user_id == ^actor(:id) or made_by_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id, :made_by_id]}
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
@@ -387,7 +388,7 @@ defmodule MishkaAutomation.HubClient do
     end
 
     policy action([:rotate, :revoke]) do
-      authorize_if expr(user_id == ^actor(:id) or made_by_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id, :made_by_id]}
       authorize_if {AccessPermissions, permissions: @manage}
     end
 

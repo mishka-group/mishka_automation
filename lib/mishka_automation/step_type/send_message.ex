@@ -22,7 +22,9 @@ defmodule MishkaAutomation.StepType.SendMessage do
   the output or the log.
 
   It reaches outside the site and a repeat may send twice (`repeat: :unsafe`), so a step of it is
-  tried once and a sandbox run writes the request down (`preview/2`) and sends nothing. One read
+  tried once. A channel whose service honours a key (`key_header`) gets the step's key in that
+  header, and its step is tried again as its retry rule says (`repeat_on/2`, one read, only once a
+  step failed). A sandbox run writes the request down (`preview/2`) and sends nothing. One read
   of the channel per step, then the connection's own reads.
 
   ## Telemetry
@@ -48,6 +50,7 @@ defmodule MishkaAutomation.StepType.SendMessage do
 
   alias MishkaAutomation.Channel
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Settings.Channels
   alias MishkaAutomation.StepType.{Helpers, Http, Made}
   alias MishkaAutomation.Tools.Handed
 
@@ -90,8 +93,24 @@ defmodule MishkaAutomation.StepType.SendMessage do
   def sent_event, do: @sent
 
   @impl MishkaAutomation.StepType
+  @doc "A channel of the site."
+  def need, do: MishkaAutomation.Template.Channel.need()
+
+  @impl MishkaAutomation.StepType
   @doc "The channel and the answer of its service."
   def output, do: Output
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  What a repeat of a step through its channel does on the site: `:keyed` when the channel's service
+  honours a key, `:unsafe` when it does not, or the site has no such channel.
+  """
+  def repeat_on(settings, site_id) do
+    case channel(site_id, settings["channel"]) do
+      %Channel{key_header: header} when is_binary(header) -> :keyed
+      _tried_once -> :unsafe
+    end
+  end
 
   @impl MishkaAutomation.StepType
   @doc "The words of its Setup's fields."
@@ -114,7 +133,7 @@ defmodule MishkaAutomation.StepType.SendMessage do
       name: :channel,
       type: :select,
       mode: :search,
-      options: choices(context[:site_id], context[:actor]),
+      options: Channels.options(context[:site_id], context[:actor]),
       label: gettext("Channel"),
       span: 2
     ]
@@ -126,19 +145,6 @@ defmodule MishkaAutomation.StepType.SendMessage do
 
     [channel | rest]
   end
-
-  defp choices(site_id, actor) when is_binary(site_id) do
-    Channel
-    |> Ash.Query.select([:id, :name, :slug])
-    |> Ash.Query.sort(name: :asc, id: :asc)
-    |> Ash.read(tenant: site_id, actor: actor, page: false)
-    |> case do
-      {:ok, channels} -> Enum.map(channels, &{to_string(&1.name), Channel.key(&1)})
-      {:error, _not_allowed} -> []
-    end
-  end
-
-  defp choices(_site_id, _actor), do: []
 
   @impl MishkaAutomation.StepType
   @doc "What to set up before a try: a channel the site does not have."
@@ -183,6 +189,10 @@ defmodule MishkaAutomation.StepType.SendMessage do
       message = said(channel, values(settings, Lines.received(data)))
 
       %{
+        prompt:
+          plain("default", gettext_noop("A message through {$channel}"),
+            channel: to_string(channel.name)
+          ),
         body: message |> Handed.lines(place) |> Enum.join("\n"),
         look: Handed.listed(message, place),
         handed: Handed.seal([settings.channel, Map.from_struct(request), values(settings, data)])
@@ -208,7 +218,7 @@ defmodule MishkaAutomation.StepType.SendMessage do
     meta = %{site_id: context[:site_id], run_id: context[:run_id], channel: settings.channel}
 
     with %Channel{} = channel <- channel(context[:site_id], settings.channel),
-         {:ok, request} <- request(channel) do
+         {:ok, request} <- request(channel, context[:key]) do
       %{settings: request, input: values(settings, Map.get(params, :input) || %{})}
       |> Http.run(context)
       |> answered(channel, meta)
@@ -252,15 +262,24 @@ defmodule MishkaAutomation.StepType.SendMessage do
       "subject" => Helpers.written(settings.subject, data)
     }
 
-  defp request(channel),
+  @doc """
+  The HTTP step's settings a send through `channel` has, with `key` in the header its service reads
+  a key in, when it honours one.
+  """
+  @spec request(Channel.t(), String.t() | nil) :: {:ok, struct()} | {:error, term()}
+  def request(channel, key \\ nil),
     do:
       Http.Settings.builder(%{
         method: channel.method |> Atom.to_string() |> String.upcase(),
         connection: to_string(channel.connection),
         url: channel.path,
         body: channel.body,
-        receiver: "ignores"
+        headers: keyed(channel.key_header, key),
+        receiver: if(channel.key_header, do: "honours", else: "ignores")
       })
+
+  defp keyed(header, key) when is_binary(header) and is_binary(key), do: %{header => key}
+  defp keyed(_header, _key), do: %{}
 
   defp channel(site_id, key) when is_binary(site_id) do
     case Channel.slug_of(key) do
@@ -276,6 +295,8 @@ defmodule MishkaAutomation.StepType.SendMessage do
 
   defp channel(_site_id, _key), do: nil
 
-  defp missing,
+  @doc "What a step through a channel the site does not have says."
+  @spec missing() :: String.t()
+  def missing,
     do: gettext("This site has no such channel. Pick one of its channels in the step's Setup.")
 end

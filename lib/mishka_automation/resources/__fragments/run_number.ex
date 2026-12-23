@@ -10,6 +10,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       (`MishkaAutomation.Resources.Changes.PutNumber`), unique in the site;
     * `started_by_label`, the name of what started it when it was not a person by hand: the chat
       ("Telegram"), the source ("GitHub", "the help desk"), the bot or the signal;
+    * `gathered`, how many events it holds when its trigger gathers them
+      (`MishkaAutomation.Triggers.Gather`), else empty;
     * `shown_state`, the state word of the pages: `held` (it waits for a free slot of its
       workflow's `max_parallel_runs`), `run` (queued or running, or waiting with no
       open wait of its own, as a group's join while its branches move), `wait` (an open decision
@@ -54,6 +56,13 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       constraints max_length: 120
 
       description "The name of what started it, when not a person by hand: a chat, a source, a bot, a signal."
+    end
+
+    attribute :gathered, :integer do
+      public? true
+      constraints min: 1
+
+      description "How many events it holds under `input.items`, when its trigger gathered them (#344)."
     end
   end
 

@@ -318,6 +318,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
 
       assert names == [
                "agent_rounds",
+               "assistant_cost",
                "loop_items",
                "fix_rounds",
                "longest_run",

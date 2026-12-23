@@ -19,7 +19,7 @@ and the one about secrets in logs and events.
 | A linked record with a stale tag | Its reach tags filter before ranking, then the hit is read again through its source's own read action as the reader; a refused one is dropped and told on `[..., :hit, :refused]`. **Fixed:** a record its source gave no tag reached every reader before ranking (2). | `linked_test.exs`, `lock_reach_test.exs`, `test/outside_notes/contracts_test.exs`, `security_review_test.exs` |
 | A master on one site | A master names the site (the address or the hub's `site` option); with none, search answers "Name the site to search." | `hub/knowledge_tools_test.exs` |
 | An agent's key, a read-only key | `knowledge.search` and `knowledge.ask` run as the key's person through the one door; `knowledge.save` and `knowledge.add_source` are changes a read-only key never has; `add_source` asks a person first; every call counts against the caller's calls a minute (`Hub.Call`). | `hub/knowledge_tools_test.exs`, `hub/security_review_test.exs` |
-| A held note | A note an agent keeps waits while the memory says so (`bot_notes_wait`); a held or waiting note has no item, so search never finds it; every write path (page, capture, source, linked record, hub, Lua, Keep a note) ends in `Knowledge.Index`, which holds back a key, an email or a phone number until a person approves it, and an edit takes that approval away again. | `index_test.exs`, `capture_test.exs`, `before_save_test.exs`, `hub/knowledge_tools_test.exs` |
+| A held note | A note an agent keeps waits while the memory says so (`bot_notes_wait`); a held or waiting note has no item, so search never finds it; every write path (page, capture, source, linked record, hub, Lua, Keep a note) ends in `Knowledge.Index`, which holds back a key, an email or a phone number until a person approves it, and an edit takes that approval away again. A held note has its request in the same transaction; "Only me" lets it be found by its owner alone, by their own hand, never through an agent or a run (`Changes.KnowledgeNoteHeld`, `:keep_mine`). | `held_note_test.exs`, `index_test.exs`, `capture_test.exs`, `before_save_test.exs`, `hub/knowledge_tools_test.exs` |
 | A crawl or a feed aimed inside the network | Every fetch goes through the core's `SafeFetch` (https, the address pinned, no address inside the network, each redirect checked as the first, at most 3, nothing decompressed, 5 MB and 15 s a page, `robots.txt` 500 KB). A crawl stops at 500 pages or 50 MB and keeps to its host unless the source allows others. A feed that declares a document type or an entity is refused, and `:xmerl_sax_parser` runs with `disallow_entities`, `skip_external_dtd` and `external_entities: :none` (an entity bomb and a `file://` entity both stop it, checked by hand on OTP 29). | `capture_test.exs`, `sources_test.exs`, `source/{crawl,feed,robots}_test.exs` |
 | A plugin that adds a hit | A hit a `"knowledge:search:after"` plugin adds is read again through the reader's filter by its piece and, for a linked record, through its source; `"knowledge:search:before"` may only narrow (the question, a lower limit, a refusal), never the reader. | `search_plugins_test.exs` |
 | A hiding plugin that breaks | The search is refused and names it, whatever way it failed (a raise, a throw, an exit, a call that timed out, a wrong answer), and the log holds neither the question nor a hit. Only a plugin that says `optional?/0` is left out, and one that drops, adds or changes a hit, refuses, or keeps the plugins after it from running is not one (#299). | `search_plugins_test.exs` "a plugin that fails", `chain_test.exs` "a checked chain" |
@@ -65,6 +65,22 @@ and the one about secrets in logs and events.
    through a port: past `:timeout`, or once its text passes `:max_bytes` (20 MB), its OS process
    gets `kill -KILL` and the parse answers only after the OS has ended it
    (`parser/pdf_test.exs`, a slow and an endless stand-in under `test/support/fixtures`).
+
+7. **Fixed: an agent's step inside a run read its person's personal notes.** The hub's
+   `knowledge.search` and `knowledge.ask` made their reader as for a direct call. Called with a
+   run's origin they read none now, as the run's own steps (`KnowledgeAgent`,
+   `held_note_test.exs`).
+
+8. **A run reads no record of one person alone, whichever way it asks.** The rule is each record's
+   read policy (ADR 0037, "whichever way a run reads"). `knowledge/run_reads_test.exs` names every
+   Knowledge resource, with its personal row or with why it has none, and reads each from a step of
+   an extension, a "Use a CMS tool" step, an agent step, a script, a memory run and a child workflow;
+   `run_reads_own_rows_test.exs` does it for the other records of one person, and fails on a new
+   policy that opens rows by the reader's id until it is named.
+
+9. **A source that fills a personal memory is read by its owner alone**, its name and address with it.
+   The memory's own rule decides, so a list, a count, one by its id and a change of it answer nobody
+   else, a master among them (`sources_test.exs` "what leaks", `knowledge_sources_page_test.exs`).
 
 ## Not covered here
 

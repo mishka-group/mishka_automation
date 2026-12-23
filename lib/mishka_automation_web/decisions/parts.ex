@@ -24,7 +24,6 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
-  alias MishkaAutomationWeb.Hub.Tried
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
@@ -129,6 +128,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   @doc ~s(Who left a card with no answer, in two words: "nobody answered", or its agent.)
   @spec unanswered_text(map()) :: String.t()
+  def unanswered_text(%{state: :taken_back, decision: %{"window_closed" => true}}),
+    do: gettext("its window was closed")
+
   def unanswered_text(%{state: :taken_back}), do: gettext("by the agent")
   def unanswered_text(%{state: :cancelled}), do: gettext("its server is gone")
   def unanswered_text(_expired), do: gettext("nobody answered")
@@ -567,14 +569,6 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         <span :if={note(@card)} data-testid="result-words">{words(@card, note(@card), @me)}</span>
         {done_text(@card)}
       </div>
-      <.link
-        :if={path = Tried.answer_path(@card, @me)}
-        navigate={path}
-        class="mt-1.5 inline-block text-[12.5px] font-bold text-[#4f4bcc] no-underline"
-        data-testid="result-tried"
-      >
-        {gettext("See its answer")}
-      </.link>
     </div>
     """
   end
@@ -615,6 +609,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp done_text(%{answer_kind: :approved, purpose: purpose} = card)
        when purpose in [:level, :share, :alert, :extension],
        do: Card.answered_text(card, :approved)
+
+  defp done_text(%{answer_kind: :approved, purpose: :hub, decision: %{"tried_on" => page}})
+       when is_binary(page),
+       do: gettext("The call runs once in the window that asked, and its answer shows there.")
 
   defp done_text(%{answer_kind: :approved, purpose: :hub}),
     do: gettext("The agent may make the call it asked for.")

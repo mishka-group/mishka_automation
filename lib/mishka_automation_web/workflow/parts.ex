@@ -234,7 +234,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   def phone_status(assigns) do
     assigns =
-      assign(assigns, :look, Design.workflow_state(assigns.workflow.shown_state || :paused))
+      assign(assigns, :look, Page.look(assigns.workflow))
 
     ~H"""
     <div
@@ -473,6 +473,32 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       >
         {gettext("Follow the run")}
       </.link>
+    </section>
+    """
+  end
+
+  def banner(%{banner: %{kind: :held}} = assigns) do
+    assigns = styled(assigns)
+
+    ~H"""
+    <section
+      class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#ecebe6] bg-white px-[18px] py-3.5"
+      data-testid="workflow-banner"
+      data-kind="held"
+    >
+      <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#f4f3ef] text-[#6f6d68]">
+        <Components.glyph name="clock" size={17} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
+        <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">{@banner.text}</div>
+      </div>
+      <Components.action_button
+        navigate={RunPage.path(@banner.run.id, %{})}
+        data-testid="workflow-held-run"
+      >
+        {gettext("Open the run")}
+      </Components.action_button>
     </section>
     """
   end

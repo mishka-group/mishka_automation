@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Test.Knowledge,
-    only: [memory!: 2, note!: 2, index!: 1, linked_memory!: 3]
+    only: [memory!: 2, note!: 2, index!: 1, item: 1, linked_memory!: 3, share_request: 1]
 
   require Ash.Query
 
@@ -420,6 +420,30 @@ defmodule MishkaAutomation.Knowledge.WorkflowStepsTest do
     run!(ctx, workflow!(ctx, [save_step()]), %{"order" => 6})
     assert [%{state: :needs_approval, added_through: :workflow} = note] = notes(ctx)
     assert note.held_reason == "A note from a workflow waits for a person."
+    assert %{origin: :held, why: why} = share_request(note)
+    assert why == note.held_reason
+  end
+
+  test "a private text a step keeps is held back for a person, and no later run finds it", ctx do
+    text = "Ask the lantern desk on +971 4 123 4567."
+    keeper = workflow!(ctx, [save_step(%{"text" => text}), search_step()])
+
+    finds = fn order ->
+      ctx
+      |> run!(keeper, %{"order" => order, "question" => "lantern desk"})
+      |> get_in([Access.key(:data), "steps", "find", "output", "hits"])
+      |> Enum.map(& &1["title"])
+    end
+
+    assert finds.(7) == []
+    assert [%{state: :fresh} = note] = notes(ctx)
+    index!(ctx.site)
+    assert %{state: :failed, private: [:phone]} = item = item(note)
+    assert finds.(8) == []
+
+    {:ok, _item} = MishkaAutomation.Scope.update(item, :index_anyway, %{}, ctx.admin)
+    index!(ctx.site)
+    assert finds.(9) == ["Order 7 asked"]
   end
 
   test "a run's job makes its reader once, and Read by runs today hears each search", ctx do

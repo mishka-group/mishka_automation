@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Scenarios.KnowledgeWorkflowTest do
 
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeRead, Run}
   alias MishkaAutomation.StepType.KnowledgeSave
+  alias MishkaAutomation.Test.KnowledgeEval
   alias MishkaAutomationWeb.Routes
 
   @steps [
@@ -170,6 +171,28 @@ defmodule MishkaAutomation.Scenarios.KnowledgeWorkflowTest do
     third = run!(ctx, %{"order" => 44, "question" => question})
     assert "Order 42 asked about refunds" in titles(third)
     assert "Refund policy" in titles(third)
+  end
+
+  test "the note a run kept makes the eval suite run once it is approved, and its question passes",
+       ctx do
+    suite = KnowledgeEval.suite!(ctx.site, ctx.person, after_changes: 1)
+
+    KnowledgeEval.case!(suite, "what the desk learned",
+      question: "order 42 asked how long a refund takes",
+      expect: [%{title: "Order 42 asked about refunds"}]
+    )
+
+    assert %{passing: 0, passed: false} = KnowledgeEval.run!(suite)
+    run!(ctx, %{"order" => 42, "question" => "how long does a refund take"})
+    request = share_request(kept(ctx, "Order 42 asked about refunds"))
+    assert {:ok, %{state: :approved}} = decide_share(request, "approved", ctx.master)
+    index!(ctx.site)
+    KnowledgeEval.drain!()
+
+    assert %{why: "changes", state: :done, passing: 1, better: 1, passed: true} =
+             run = KnowledgeEval.last_run(suite)
+
+    KnowledgeEval.assert_case(run, "what the desk learned", rank: 1, change: :fixed)
   end
 
   test "the read note's Used by runs lists the run to its person and a master, and to no other member",

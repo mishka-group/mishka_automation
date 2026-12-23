@@ -108,7 +108,21 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
       {:ok, socket} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
       {:ok, port} = :inet.port(socket)
       :gen_tcp.close(socket)
-      assert {:error, "connection refused"} = get("http://shop.example:#{port}/")
+      assert {:error, said} = get("http://shop.example:#{port}/")
+      assert unmarked(said) == "The server shop.example takes no connection at this address."
+    end
+  end
+
+  test "a server that hangs up, is late or fails otherwise is a sentence with its name" do
+    for {reason, sentence} <- [
+          closed: "The server shop.example closed the connection without an answer.",
+          timeout: "The server shop.example did not answer in time.",
+          ehostunreach: "The server shop.example could not be reached.",
+          eacces: "The server shop.example could not answer: permission denied"
+        ] do
+      stub_net(&Req.Test.transport_error(&1, reason))
+      assert {:error, said} = get("https://shop.example/")
+      assert unmarked(said) == sentence
     end
   end
 

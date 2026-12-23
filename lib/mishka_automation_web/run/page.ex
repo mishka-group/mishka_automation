@@ -151,9 +151,9 @@ defmodule MishkaAutomationWeb.Run.Page do
       tries = Map.get(attempts, step["id"], [])
       last = List.last(tries) || Map.get(gates, step["group"])
       at = at(last, step, run)
-      state = state(run, step, at)
       kind = MishkaAutomationWeb.Workflow.Sample.kind(step)
       answer = answer(last)
+      state = run |> state(step, at) |> after_answer(answer)
 
       %{
         id: step["id"],
@@ -472,6 +472,10 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp state(_run, _step, nil), do: :todo
   defp state(_run, _step, at), do: StepWords.state(at)
 
+  # Stopped there after a person's no, never well done, whatever the no led to.
+  defp after_answer(_state, %{tone: :bad}), do: :stopped
+  defp after_answer(state, _answer), do: state
+
   # What `StepWords.at/2` asks of the run.
   defp facts(step_run, step, run) do
     %{
@@ -553,7 +557,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   def answer(%{state: :succeeded, type: type} = step_run) do
     case Library.kind(type) do
       :human -> answer_of(step_run)
-      _other -> short_of(step_run)
+      _other -> refused_of(step_run) || short_of(step_run)
     end
   end
 
@@ -570,6 +574,12 @@ defmodule MishkaAutomationWeb.Run.Page do
       _went_well -> nil
     end
   end
+
+  # A step a person did not let run, whose own pipe took the no.
+  defp refused_of(%{outcome: "rejected", level_gate: :refused} = step_run),
+    do: answer_of(step_run)
+
+  defp refused_of(_step_run), do: nil
 
   defp answer_of(%{output: %{"timeout" => true}}), do: ended()
   defp answer_of(%{outcome: "timed_out"}), do: ended()

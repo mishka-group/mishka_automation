@@ -47,6 +47,13 @@ defmodule MishkaAutomation.Schema do
   @typedoc "A checked value: string keys, values of the field types."
   @type value :: %{optional(String.t()) => term()}
 
+  @typedoc "A row of a form that asks for a run's input (`input_rows/2`)."
+  @type input_row :: %{
+          required(:name) => String.t(),
+          required(:placeholder) => String.t(),
+          optional(:kind) => :lines | :file
+        }
+
   @typedoc "One error of `cast/2`."
   @type error :: %{field: String.t(), action: atom(), message: String.t()}
 
@@ -96,26 +103,71 @@ defmodule MishkaAutomation.Schema do
   draft or a version keeps it): each field's name and the placeholder of its box. A field with a
   `default` shows it (text as it is, anything else as JSON), the value an empty box runs with. A
   list or a group without one is typed as JSON, so its placeholder shows the shape, such as
-  `[{"address": "…"}]`; `cast/2` reads that text back. With no shape, one row named `input`.
+  `[{"address": "…"}]`; `cast/2` reads that text back. Any other field shows its `help`. A long
+  text has `kind: :lines`, a box of more than one line, and a field of the format `file` has
+  `kind: :file`, picked from the media library. With no shape, one row named `input`.
   """
-  @spec input_rows(map() | nil) :: [%{name: String.t(), placeholder: String.t()}]
+  @spec input_rows(map() | nil) :: [input_row()]
   def input_rows(%{"fields" => [_ | _] = fields}),
-    do: for(field <- fields, do: %{name: field["name"], placeholder: placeholder(field)})
+    do:
+      for(
+        field <- fields,
+        do: Map.merge(%{name: field["name"], placeholder: placeholder(field)}, kind(field))
+      )
 
   def input_rows(_shape), do: [%{name: "input", placeholder: "value"}]
 
   @doc """
   `input_rows/1`, but a workflow with no input shape asks for `read`, the names its steps read
   under `input` (`MishkaAutomation.Workflow.Definition.input_names/1`), before falling back to one
-  row named `input`.
+  row named `input`. A name of `groups` (`input_groups/1` of the same module) is typed as JSON in a
+  box of more lines, its placeholder the names the steps read in it (`read_groups/2`).
   """
-  @spec input_rows(map() | nil, [String.t()]) :: [%{name: String.t(), placeholder: String.t()}]
-  def input_rows(%{"fields" => [_ | _]} = shape, _read), do: input_rows(shape)
+  @spec input_rows(map() | nil, [String.t()], %{String.t() => [String.t()]}) :: [input_row()]
+  def input_rows(shape, read, groups \\ %{})
+  def input_rows(%{"fields" => [_ | _]} = shape, _read, _groups), do: input_rows(shape)
 
-  def input_rows(_shape, [_ | _] = read),
-    do: for(name <- read, do: %{name: name, placeholder: "value"})
+  def input_rows(_shape, [_ | _] = read, groups) do
+    for name <- read do
+      case groups do
+        %{^name => inner} -> %{name: name, placeholder: named(inner), kind: :lines}
+        _one_value -> %{name: name, placeholder: "value"}
+      end
+    end
+  end
 
-  def input_rows(shape, []), do: input_rows(shape)
+  def input_rows(shape, [], _groups), do: input_rows(shape)
+
+  @doc """
+  `input` as a person typed it for a workflow with no input shape: a text under a name of `groups`
+  (`MishkaAutomation.Workflow.Definition.input_groups/1`) is read as JSON, since the steps read
+  values inside it. Anything else stays as it is; a text that is no group or list is refused.
+  """
+  @spec read_groups(map(), %{String.t() => [String.t()]}) :: {:ok, map()} | {:error, [error()]}
+  def read_groups(input, groups) do
+    Enum.reduce(input, {input, []}, fn {name, value}, {read, errors} ->
+      with true <- is_binary(value) and is_map_key(groups, name),
+           {:ok, decoded} when is_map(decoded) or is_list(decoded) <- JSON.decode(value) do
+        {Map.put(read, name, decoded), errors}
+      else
+        false -> {read, errors}
+        _no_group -> {read, [no_group(name, groups[name]) | errors]}
+      end
+    end)
+    |> collected()
+  end
+
+  defp no_group(name, inner),
+    do: %{
+      field: name,
+      action: :json,
+      message:
+        plain("default", gettext_noop("Write it as JSON, such as {$example}."),
+          example: named(inner)
+        )
+    }
+
+  defp named(inner), do: inner |> Map.new(&{&1, "…"}) |> JSON.encode!()
 
   defp placeholder(%{"default" => default}) when is_binary(default) and default != "",
     do: default
@@ -128,9 +180,28 @@ defmodule MishkaAutomation.Schema do
 
   defp placeholder(%{"type" => type}) when type in ~w(list multi_select), do: ~s(["…"])
   defp placeholder(%{"type" => "group", "fields" => [_ | _] = inner}), do: example(inner)
+  defp placeholder(%{"help" => help}) when is_binary(help) and help != "", do: help
   defp placeholder(_field), do: "value"
 
+  defp kind(%{"type" => "text"}), do: %{kind: :lines}
+  defp kind(%{"format" => "file"}), do: %{kind: :file}
+  defp kind(_field), do: %{}
+
   defp example(fields), do: fields |> Map.new(&{&1["name"], "…"}) |> JSON.encode!()
+
+  @doc """
+  `input` with `file_id`, the file a person picked on a form, under the shape's first field of the
+  format `file`; the input as it is with no file, or a shape that takes none.
+  """
+  @spec with_file(t() | nil, map(), String.t() | nil) :: map()
+  def with_file(%{fields: fields}, input, file_id) when is_binary(file_id) do
+    case Enum.find(fields, &(&1.format == "file")) do
+      %{name: name} -> Map.put(input, name, file_id)
+      nil -> input
+    end
+  end
+
+  def with_file(_shape, input, _file_id), do: input
 
   @doc """
   Checks `value` against a built shape. Keys of `value` may be strings or atoms (a form sends
@@ -175,6 +246,7 @@ defmodule MishkaAutomation.Schema do
   defp format_ops(%{format: format}) when format in ~w(slug hostname uuid hex_color),
     do: [format]
 
+  defp format_ops(%{format: "file"}), do: ["uuid"]
   defp format_ops(_field), do: []
 
   defp cast_fields(fields, value, prefix) do

@@ -40,8 +40,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   #262; on All sites the global ones alone), read with the shelves and again once for a burst of their changes; a card opens the
   skill's page, and New skill, for who may write one, is a form over a window
   (`MishkaAutomation.Library.SkillForm`, #65) that opens the new skill's page. "How one step is put together" is a real AI step of the site
-  (`MishkaAutomationWeb.Library.Anatomy`, #266), read with the shelves. The evals are drawn from
-  `MishkaAutomationWeb.Library.Sample` and say so when pressed.
+  (`MishkaAutomationWeb.Library.Anatomy`, #266), read with the shelves. The evals button counts
+  the real suites (`MishkaAutomationWeb.Evals.Pill`, #329).
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Skill, Skills, StepTypeSwitch, Tools, Topics}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Library.{Anatomy, Page, Parts, Sample, ToolChanges}
+  alias MishkaAutomationWeb.Library.{Anatomy, Page, Parts, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
 
@@ -321,17 +321,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     {:noreply, set_policy(socket, tool, policy, params["reason"], true)}
   end
 
-  # TODO: open the eval suite once eval suites exist
-  def handle_event("evals", _params, socket),
-    do:
-      {:noreply,
-       Toast.push(
-         socket,
-         :info,
-         gettext("Eval suites come with the AI steps. This number is a sample until then."),
-         ms: 5000
-       )}
-
   def handle_event("new_skill", _params, %{assigns: %{writer?: true}} = socket),
     do: {:noreply, Windows.open(socket, @skill_window)}
 
@@ -560,14 +549,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           )}
         </:sub>
         <:actions>
-          <Components.action_button
-            icon="beaker"
-            phx-click="evals"
-            class="h-10 border-[#f0e1b8]! bg-[#fdf8ea]! text-[#7a5200]!"
-            data-testid="library-evals"
-          >
-            {Sample.evals()}
-          </Components.action_button>
+          <.live_component
+            module={MishkaAutomationWeb.Evals.Pill}
+            id="library-evals"
+            user={@current_user}
+            view={:parts}
+          />
           <Components.action_button
             :if={@writer?}
             icon="plus"

@@ -1,0 +1,221 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Evals.Subject do
+  @moduledoc """
+  What a suite tests (#328): the one thing that is handed an example and answers an outcome. The
+  core's is `knowledge.search` (`MishkaAutomation.Knowledge.Eval.Subject`); an extension adds its own
+  on `"automation:eval:subjects"` (`MishkaAutomation.Plugins`, the `:eval_subjects` kind):
+
+      defmodule MyShop.Evals.Search do
+        use MishkaAutomation.Evals.Subject,
+          key: "my_shop.search",
+          label: "Shop search",
+          summary: "What a customer finds for the words they type.",
+          part: :tools,
+          repeatable: true
+
+        @impl true
+        def suite, do: %{name: "Shop search", proves: "Search finds the right product."}
+
+        @impl true
+        def prepare(_suite, _asked), do: {:ok, %{state: MyShop.catalogue(), version: MyShop.version()}}
+
+        @impl true
+        def outcome(example, catalogue),
+          do: {:ok, %{data: %{products: MyShop.search(catalogue, example.input["words"])}}}
+      end
+
+  The runner (`MishkaAutomation.Evals.Runner`) owns the rest: the tries, their time limit, the
+  checks, what is kept, the comparison and the cost.
+
+    * `prepare/2` is called once each time the run's job starts. Its `version` is anything that says
+      what is tested (a settings key, a model, a workflow's version): when it differs from the one
+      the run began with, the run ends as stopped and a new one begins, so one run never mixes two
+      versions. Its `state` is handed to every `outcome/2`; `model` and `about` are kept on the run.
+    * `outcome/2` is called once a try, each in a process of its own, so many run at once. An
+      outcome's `data` is what the checks read. `{:no_result, sentence}` says this one could not be
+      asked and says nothing of the work; `{:stop, sentence}` that none can, and ends the run.
+
+  `readers` and `managers` name the permissions of the part it belongs to
+  (`MishkaAutomation.Resources.Checks.EvalReach`): an example and its result are read only by a
+  person who holds one of `readers`. With none named, the permission of Evals is enough.
+
+  ## Its row on Evals
+
+  A subject has a suite on every site, one row of the Evals page. One that names `step_types/0` has
+  one for each workflow that holds such a step instead (`kind: :workflow`), as the core's
+  `workflow.steps` does: made while the workflow is there and gone with it. `unready/1` says in two
+  or three words what its examples wait for on a site ("no model"), so its row reads "Not checked:
+  no model" and no number. `case_form` is the form behind "Add a case"
+  (`t:case_form/0`); without one its examples come from its sources alone.
+  """
+
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Evals.Example
+
+  @typedoc """
+  What a run needs before its first example: the `state` every try is handed, the `version` that
+  is tested, who it reads as, the model it runs on, and what the page and the reports may say of it.
+  """
+  @type prepared :: %{
+          required(:state) => term(),
+          required(:version) => term(),
+          optional(:reader_id) => String.t() | nil,
+          optional(:model) => String.t() | nil,
+          optional(:about) => map()
+        }
+
+  @typedoc """
+  A gervaz form that writes one example: a resource whose `:save` answers the kept
+  `MishkaAutomation.EvalCase` as its `kept`. The page opens it with the suite's `suite_id` and
+  `site_id`, and with what its own `defaults/1` answers for the example it edits (nil for a new
+  one); `says/0` is the line under the window's title.
+  """
+  @type case_form :: module()
+
+  @typedoc "What one try gave: the data the checks read, and what it cost when it cost something."
+  @type outcome :: %{required(:data) => map(), optional(:cost) => Decimal.t() | nil}
+
+  guardedstruct do
+    field :part, atom(),
+      enforce: true,
+      derives:
+        "validate(enum=Atom[steps::tools::bots::knowledge::hub::coding::checks::builder::safety])",
+      doc: "The part of Automation its suite is listed under (#69)."
+
+    field :work, String.t(),
+      default: "work",
+      translate: true,
+      doc: "What its examples are, in \"On similar work expect…\": questions, posts, calls."
+
+    field :tries, integer(),
+      default: 1,
+      derives: "validate(integer, min_len=1, max_len=5)",
+      doc: "How many times each example runs; it passes when every try passes."
+
+    field :seconds, integer(),
+      default: 60,
+      derives: "validate(integer, min_len=1, max_len=600)",
+      doc: "How long one try may take, its checks included."
+
+    field :at_once, integer(),
+      default: 4,
+      derives: "validate(integer, min_len=1, max_len=16)",
+      doc: "How many tries of one run may be going at a time."
+
+    field :repeatable, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether the same version gives an example the same result, so an example that did not change is not asked again and keeps its last result."
+
+    field :readers, list(String.t()),
+      default: [],
+      derives: "validate(list)",
+      doc: "The permissions of its part that read an example and its result."
+
+    field :managers, list(String.t()),
+      default: [],
+      derives: "validate(list)",
+      doc: "The permissions of its part that change a suite and its examples."
+
+    field :case_form, module(),
+      derives: "validate(atom)",
+      doc: "The form that writes one of its examples by hand (`t:case_form/0`)."
+
+    field :stops, list(atom()),
+      default: [],
+      derives: "validate(list)",
+      doc: "What a failure of its suite can stop, besides nothing: `:space`, `:publish`."
+
+    field :provided, boolean(),
+      default: true,
+      derives: "validate(boolean)",
+      doc:
+        "Whether every site gets a suite of it by itself; false for one that only has the suites someone makes."
+
+    field :changes, String.t(),
+      translate: true,
+      doc:
+        "What `MishkaAutomation.Evals.changed/2` counts for it (\"new notes\"); a suite of a subject that counts nothing has no setting for it."
+
+    field :span, list(atom()),
+      default: [:mishka_cms, :automation_evals, :run],
+      derives: "validate(list, not_empty)",
+      doc: "The telemetry span of its runs."
+
+    callback :suite,
+             [],
+             %{
+               required(:name) => String.t(),
+               optional(:proves) => String.t(),
+               optional(:stops) => atom()
+             },
+             doc: "The first settings of its suite on a site."
+
+    callback :prepare,
+             [suite :: struct(), asked :: map()],
+             {:ok, prepared()} | {:error, String.t()},
+             doc:
+               "Makes ready what a run needs; `asked` is what the run was asked to try. The sentence says why it cannot run."
+
+    callback :outcome,
+             [example :: Example.t(), state :: term()],
+             {:ok, outcome()} | {:no_result, String.t()} | {:stop, String.t()},
+             doc: "Runs one example once."
+
+    callback :input, [input :: map(), context :: map()], {:ok, map()} | {:error, String.t()},
+      doc:
+        "Checks the input of an example a person or a plugin writes, for `context.site_id`; any map is taken when not given.",
+      optional: true
+
+    callback :asks, [input :: map()], String.t(),
+      doc: "What an example asks, in the one line a list shows of it.",
+      optional: true
+
+    callback :place, [input :: map(), context :: map()], String.t() | nil,
+      doc:
+        "Where an example is asked, as `context.actor` may read it on `context.site_id`: the name of a memory, of a project.",
+      optional: true
+
+    callback :reason, [why :: String.t()], String.t() | nil,
+      doc: "The words of a reason of its own that a run was asked for.",
+      optional: true
+
+    callback :step_types, [], [String.t()],
+      doc:
+        "The step types that give a workflow a suite of this subject; the subject has none of its own then.",
+      optional: true
+
+    callback :unready, [site_ids :: [String.t()]], %{optional(String.t()) => String.t()},
+      doc:
+        "The sites its examples cannot be checked on now, each with why in two or three words (\"no model\"), read for all of them at once.",
+      optional: true
+
+    callback :remedy, [suite :: struct()], %{label: String.t(), path: String.t()} | nil,
+      doc:
+        "The page that puts right what keeps its examples from running now, and what its button says; nil when nothing is wrong now, so a new run is what to press.",
+      optional: true
+
+    callback :settings_key, [], String.t(),
+      doc:
+        "A key of the settings in force on this node: as a node starts, a suite whose last run had another key runs again.",
+      optional: true
+
+    callback :measured, [run :: struct()], {map(), map()},
+      doc: "Measurements and metadata added to the stop event of the run's span.",
+      optional: true
+  end
+
+  @doc "The span of a run whose subject names none."
+  @spec span() :: [atom()]
+  def span, do: [:mishka_cms, :automation_evals, :run]
+
+  @doc "The word for a subject's examples when it names none, for the translations."
+  @spec work() :: String.t()
+  def work, do: gettext("work")
+end

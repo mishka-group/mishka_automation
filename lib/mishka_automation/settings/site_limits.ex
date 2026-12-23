@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Row | Setting | Shown in | Read by |
   |---|---|---|---|
   | Rounds in one AI agent step | `automation.ai.max_rounds` | rounds, 1 to 20 | an agent step before each new turn (`agent_rounds/1`); a step's own "Most rounds" may be lower |
+  | Most one message to the assistant may cost | `automation.assistant.max_cost_cents` | US cents, 1 to 1,000 | the assistant's run before each model call (`MishkaAutomation.AI.Assistant`, `assistant_cost/1`) |
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
@@ -25,8 +26,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
   | Keep agent receipts for | `automation.receipts.days` | days, 1 to 90 | the nightly purge of `MishkaAutomation.Receipt` |
   | Days an archived workflow with runs waits before it can be deleted | `automation.workflows.delete_after_days` | days, 0 to 730 | a site admin's Delete (`MishkaAutomation.Resources.Validations.MayDelete`); a master deletes at once |
-  | Keep eval results for | `automation.evals.keep_days` | days | the checks plugin, still to come |
-  | Keep a removed eval case for | `automation.evals.case_keep_days` | days | the checks plugin, still to come |
+  | Keep eval results for | `automation.evals.keep_days` | days | `MishkaAutomation.EvalResult`'s nightly purge |
+  | Keep a removed eval case for | `automation.evals.case_keep_days` | days | still to come |
   | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | a hub call as it passes the door (`MishkaAutomation.Hub.Call`); a key's own limit may be lower |
   | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
   | Count time waiting for a person | `automation.runs.count_waiting` | on or off | a run as it starts |
@@ -87,12 +88,14 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @receipt_shipped 7
   @agent_rounds "automation.ai.max_rounds"
   @agent_rounds_shipped 12
+  @assistant_cost "automation.assistant.max_cost_cents"
+  @assistant_cost_shipped 30
   # Not obeyed yet (TODO.md, Settings): the checks plugin hands a failed check to a person after
   # this many fix rounds
   @fix_rounds "automation.checks.fix_rounds"
-  # Not obeyed yet (TODO.md, Settings): the checks plugin trims its eval results and removed cases
-  # after these
   @eval_days "automation.evals.keep_days"
+  @eval_shipped 365
+  # Not obeyed yet (TODO.md, Settings): a removed case goes at once
   @case_days "automation.evals.case_keep_days"
   @hub_calls "automation.hub.calls_per_minute"
   @hub_calls_shipped 120
@@ -191,6 +194,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     end
   end
 
+  @doc """
+  The most one message to the assistant of `site_id` may cost, in US dollars
+  (`MishkaAutomation.AI.Assistant`): 0.30 unless set.
+  """
+  @spec assistant_cost(String.t() | nil) :: float()
+  def assistant_cost(site_id) do
+    case Settings.get(@assistant_cost, nil, site_id) do
+      cents when is_integer(cents) and cents > 0 -> cents / 100
+      _unset -> @assistant_cost_shipped / 100
+    end
+  end
+
   @doc "How many calls a minute one caller of `site_id`'s MCP hub may make (`MishkaAutomation.Hub.Call`)."
   @spec hub_calls(String.t() | nil) :: pos_integer()
   def hub_calls(site_id) do
@@ -222,6 +237,19 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@candidates, nil, site_id) do
       set when is_integer(set) and set > 0 -> max(set, 50)
       _unset -> @candidates_shipped
+    end
+  end
+
+  @doc "The settings key of how many days eval results are kept."
+  @spec eval_key() :: String.t()
+  def eval_key, do: @eval_days
+
+  @doc "How many days `site_id` keeps the results of its eval runs (`MishkaAutomation.EvalResult`)."
+  @spec eval_days(String.t() | nil) :: pos_integer()
+  def eval_days(site_id) do
+    case Settings.get(@eval_days, nil, site_id) do
+      days when is_integer(days) and days > 0 -> days
+      _unset -> @eval_shipped
     end
   end
 
@@ -310,6 +338,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 20,
         default: @agent_rounds_shipped,
         order: 10
+      },
+      %Row{
+        name: "assistant_cost",
+        key: @assistant_cost,
+        type: :integer,
+        label: gettext_noop("Most one message to the assistant may cost"),
+        note: gettext_noop("then it stops and says so; what it changed stays"),
+        unit: gettext_noop("US cents"),
+        min: 1,
+        max: 1000,
+        default: @assistant_cost_shipped,
+        order: 15
       },
       %Row{
         name: "loop_items",
@@ -465,7 +505,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         unit: gettext_noop("days"),
         min: 30,
         max: 730,
-        default: 365,
+        default: @eval_shipped,
         order: 80
       },
       %Row{

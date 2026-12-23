@@ -54,7 +54,9 @@ defmodule MishkaAutomation.StepType do
     * `:writes`: the CMS records a run of it may change, each the `<app>:<resource>` part of the
       events their change fires (`"blog:blog_post"`), so the Audit warns when a workflow's step
       changes what its own CMS event trigger listens on (`trigger_loop`,
-      `MishkaAutomation.Workflow.Definition.warnings/1`). A type whose records depend on its
+      `MishkaAutomation.Workflow.Definition.warnings/1`). One that is only ever changed or only
+      removed says so (`"blog:comment:update"`, `"blog:comment:destroy"`), so a start on a new
+      record is not taken for a loop. A type whose records depend on its
       settings answers `c:writes_for/1` too. `[]` when not given.
     * `:outcomes`: the names its edges may follow, such as `["ok"]` or `["true", "false"]`.
       `"error"` is always possible and never listed. A type whose outcomes depend on its
@@ -164,7 +166,9 @@ defmodule MishkaAutomation.StepType do
       started. A step acts as them, never as more: pass `tenant: context.site_id, actor:
       context.actor` to every Ash call, so the CMS's policies hold for the step as they hold for
       the person. Both are there for every step, with no query of the step's own; a run whose
-      person is gone fails its step instead of handing it no actor;
+      person is gone fails its step instead of handing it no actor. What belongs to one person
+      alone, such as their personal notes, is not read as them in a run
+      (`MishkaAutomation.Engine.Origin.in_run?/2`);
     * `:origin`, where a write of the step comes from (`MishkaAutomation.Engine.Origin`): a step
       that writes through Ash passes `Origin.opts(context, tenant: ..., actor: ...)`, so the CMS
       event its write fires does not start its own workflow again;
@@ -294,6 +298,29 @@ defmodule MishkaAutomation.StepType do
       type's `:writes`: a CMS action step names the resource of the action it calls.
       """
 
+    callback :asked_by, [], String.t(),
+      optional: true,
+      doc: """
+      English words people ask for this step by that its label and summary do not say, for an agent's
+      search (`workflows.step_types`): "tell me, let me know" for a notification.
+      """
+
+    callback :lists, [settings :: struct()], %{String.t() => [String.t()]},
+      optional: true,
+      doc: """
+      The lists of records its output holds, by name, each with the fields a record has, from its
+      built settings: `%{"records" => ["id", "title"]}`. The Audit then knows a field no record has,
+      inside a loop over the list too. A list it does not name is not judged.
+      """
+
+    callback :reads, [settings :: map()], [String.t()],
+      optional: true,
+      doc: """
+      The paths its settings read beside their `{{path}}` texts, from the settings as data (string
+      keys): the list a rule filters, the address a check takes from an earlier step. The Audit
+      judges them as any path a step reads.
+      """
+
     callback :check_settings, [settings :: struct()], :ok | {:error, String.t()},
       optional: true,
       doc: """
@@ -391,8 +418,8 @@ defmodule MishkaAutomation.StepType do
       Why a step cannot run now whoever lets it, as a sentence, or nil when it can: what it calls is
       turned off, never allowed or gone. The engine asks it before it opens the card of the level
       gate or of the step's Guard, and a step that cannot run fails with the sentence, so nobody is
-      asked for a yes that changes nothing. `context` holds `:site_id` and `:actor`. `run/2` still
-      checks the same, since it may change while the card waits.
+      asked for a yes that changes nothing. `context` holds `:site_id`, `:actor` and the run's
+      `:data`. `run/2` still checks the same, since it may change while the card waits.
       """
 
     callback :sample, [settings :: struct() | nil, context :: map()], map(),
@@ -401,6 +428,16 @@ defmodule MishkaAutomation.StepType do
       An output like a real run's, with string keys, which a step the sandbox writes down hands
       on beside `"recorded"` and `"would"`, so the steps after it read its fields
       (`MishkaAutomation.Engine.Sandbox`). `context` holds the run's data as `:data`.
+      """
+
+    callback :need, [], map(),
+      optional: true,
+      doc: """
+      What a site has to set up before a step of the type can work, such as a model key or a mail
+      provider: `%{kind: :setup, check:, name:, help:}`, its `check` a `MishkaAutomation.Template.Need`,
+      which may answer for what the template's own steps are set to.
+      Every template with such a step says it on its card and in its setup window, one a person saved
+      too.
       """
 
     callback :sandbox_warnings, [settings :: struct() | nil, context :: map()], [String.t()],
@@ -455,6 +492,15 @@ defmodule MishkaAutomation.StepType do
       What a repeat of one step of this type does, from its stored settings (a map with string
       keys), when it depends on them: an HTTP GET is harmless, a POST to a receiver that ignores
       the key is unsafe. One of the four `:repeat` values; without it, the type's `:repeat`.
+      """
+
+    callback :repeat_on, [settings :: map(), site_id :: String.t()], atom(),
+      optional: true,
+      doc: """
+      As `c:repeat_of/1`, when it depends on what the site `site_id` keeps too: a message through
+      a channel whose service honours a key. The engine asks it only once a step failed, so it may
+      read a row. Where no site is known (the Audit of a draft), `c:repeat_of/1` or the type's
+      `:repeat` answers.
       """
 
     callback :reach_of, [settings :: struct() | map() | nil, site_id :: String.t() | nil], atom(),
@@ -517,9 +563,17 @@ defmodule MishkaAutomation.StepType do
       doc: """
       For a type whose effects are ours (`repeat: :ours`): delivers one effect a step of it
       answered (`MishkaAutomation.Effect`), with its `payload` (string keys) and
-      `%{site_id:, run_id:, key:, actor:}`, `key` being the effect's own (the step's stable key).
-      It runs in the effect's job, in the transaction that marks it delivered; `{:error, why}`
-      tries it again later.
+      `%{site_id:, run_id:, step_run_id:, key:, actor:}`, `key` being the effect's own (the step's
+      stable key). It runs in the effect's job, in the transaction that marks it delivered;
+      `{:error, why}` tries it again later.
+      """
+
+    callback :undelivered, [payload :: map(), context :: map(), why :: String.t()], :ok,
+      optional: true,
+      doc: """
+      For a type whose effects are ours: the last try of one effect failed for the reason `why`, a
+      sentence, so the type may say it in what its step handed on. `payload` and the context are
+      `c:deliver/2`'s, without `:actor`; it runs in the transaction that marks the effect failed.
       """
 
     callback :seed, [], map(),
@@ -660,12 +714,13 @@ defmodule MishkaAutomation.StepType do
   @doc """
   What a repeat of `step` (a stored step, `%{"type" => key, "settings" => map}`) does: its type's
   `c:repeat_of/1` on its settings when the type has one, else the type's `:repeat`; `:harmless`
-  for a type with no effect that says nothing, `:unsafe` for a type that is gone.
+  for a type with no effect that says nothing, `:unsafe` for a type that is gone. With the run's
+  `site_id`, a type that asks its site (`c:repeat_on/2`) is asked.
   """
-  @spec repeat(map()) :: repeat()
-  def repeat(%{"type" => type} = step) do
+  @spec repeat(map(), String.t() | nil) :: repeat()
+  def repeat(%{"type" => type} = step, site_id \\ nil) do
     case Plugins.fetch(:step_types, type) do
-      {:ok, module} -> repeat_of(module, Map.get(step, "settings") || %{})
+      {:ok, module} -> repeat_in(module, Map.get(step, "settings") || %{}, site_id)
       :error -> :unsafe
     end
   end
@@ -721,6 +776,13 @@ defmodule MishkaAutomation.StepType do
 
       :error ->
         :none
+    end
+  end
+
+  defp repeat_in(module, settings, site_id) do
+    case is_binary(site_id) and function_exported?(module, :repeat_on, 2) do
+      true -> module.repeat_on(settings, site_id)
+      false -> repeat_of(module, settings)
     end
   end
 
@@ -803,7 +865,8 @@ defmodule MishkaAutomation.StepType do
 
   @doc """
   The CMS records a step of the type `module` with `settings` may change: the type's `:writes`
-  and its `c:writes_for/1`, as `"<app>:<resource>"`.
+  and its `c:writes_for/1`, as `"<app>:<resource>"`, with `:update` or `:destroy` after it when
+  that is all it does.
   """
   @spec writes(module(), struct() | map() | nil) :: [String.t()]
   def writes(module, settings) do

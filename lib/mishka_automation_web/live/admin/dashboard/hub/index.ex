@@ -207,7 +207,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(origin: Facts.origin(socket.assigns.current_user.site_id))
       |> assign(servers: Helpers.pick(params["servers"], ~w(all in out), "all"))
       |> assign(clients: Helpers.pick(params["clients"], ~w(connected all), "connected"))
-      |> assign(try: tried(params["try"]), tried_card: Helpers.uuid(params["card"]))
+      |> assign(:try, tried(params["try"]))
       |> read_first()
       |> asked_to_add(params["add"])
 
@@ -524,6 +524,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:noreply, socket}
   end
 
+  def handle_info({:form_failed, "hub-tryout-args-" <> _tool = form_id, _failure}, socket),
+    do: {:noreply, Tryout.refused(socket, form_id)}
+
   def handle_info({:form_saved, :create, %RuleForm{}}, socket) do
     said =
       case socket.assigns.rule_edit do
@@ -699,7 +702,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         servers: assigns.servers,
         clients: assigns.clients,
         try: assigns[:try],
-        card: assigns[:tried_card],
         live_held: assigns[:live_held],
         agent: %{source: assigns.agent_source, shown: assigns.agent_shown}
       })

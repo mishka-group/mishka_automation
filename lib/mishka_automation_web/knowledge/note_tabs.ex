@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   `knowledge-note-version`, `knowledge-note-replaced-by`, `knowledge-note-edit-version`,
   `knowledge-note-read`, `knowledge-note-reads-empty`, `knowledge-note-who`,
   `knowledge-note-history` (`data-kind`), `knowledge-note-share-ask`, `knowledge-note-take-back`,
-  `knowledge-note-banner-approve`, `knowledge-note-banner-narrow`.
+  `knowledge-note-banner-approve`, `knowledge-note-banner-narrow`, `knowledge-note-banner-only-me`.
   """
 
   use Phoenix.Component
@@ -58,14 +58,19 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   The banner over the numbers: Marked old, Archived or It waits for a person, each with its
   button; a fresh note has none. A held note's says who kept it and why, and that no search finds
   it until a person approves it; a person who may share notes gets Approve and Keep narrow on its
-  open request (`share`), anyone else a link to the requests.
+  open request (`share`), anyone else a link to the requests. The owner of a personal one
+  (`mine?`) has "Only me", their own choice being enough. One nobody is asked about (its request
+  was kept narrow or taken back) offers the choice again: "Ask to share it wider", when the page
+  has that button (`may_ask?`).
   """
   attr(:note, :map, required: true)
   attr(:share, :map, default: nil)
   attr(:decides?, :boolean, default: false)
+  attr(:mine?, :boolean, default: false)
+  attr(:may_ask?, :boolean, default: false)
 
   def banner(assigns) do
-    assigns = assign(assigns, :banner, banner_for(assigns.note, assigns.share, assigns.decides?))
+    assigns = assign(assigns, :banner, banner_for(assigns.note, assigns))
 
     ~H"""
     <section
@@ -109,6 +114,15 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         {@banner.button}
       </button>
       <button
+        :if={@banner[:mine?]}
+        type="button"
+        class={[b2(), "border-[#c3c1f0] bg-[#f2f1fc] text-[#4f4bcc]"]}
+        phx-click="knowledge_only_me"
+        data-testid="knowledge-note-banner-only-me"
+      >
+        {gettext("Only me")}
+      </button>
+      <button
         :if={@banner[:request_id]}
         type="button"
         class={[b2(), "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"]}
@@ -132,36 +146,39 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     """
   end
 
-  defp banner_for(%{state: :needs_approval} = note, share, decides?) do
+  defp banner_for(%{state: :needs_approval} = note, page) do
     held = %{
       frame: "border-[#f3e2b8] bg-[#fdf8ec]",
       tile: "bg-[#fdf3dc] text-[#8a5a00]",
       icon: "user",
       title: gettext("It waits for a person"),
-      text: held_text(note)
+      text: held_text(note, page),
+      mine?: page.mine?
     }
 
-    case {share, decides?} do
-      {%{id: id}, true} ->
+    case page do
+      %{share: %{id: id}, decides?: true} ->
         Map.put(held, :request_id, id)
 
-      _asker ->
+      %{share: %{}} ->
         Map.merge(held, %{
           button: gettext("Open the requests"),
           navigate: Routes.knowledge_path() <> "#share"
         })
+
+      %{may_ask?: true} ->
+        Map.merge(held, %{button: gettext("Ask to share it wider"), event: "share"})
+
+      _nobody_asked ->
+        held
     end
   end
 
-  defp banner_for(note, _share, _decides?), do: banner_for(note)
+  defp banner_for(note, _page), do: banner_for(note)
 
   # The truth of a held note: who kept it, why it waits, and that search finds it nowhere yet.
-  defp held_text(note) do
-    waits =
-      gettext(
-        "No search finds it yet, not even its own {$scope}. A person who may share notes approves it and picks how far it reaches.",
-        scope: note.scope |> Words.scope_name() |> String.downcase()
-      )
+  defp held_text(note, page) do
+    waits = held_words(note, page)
 
     kept =
       case note.held_reason do
@@ -174,6 +191,31 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
     kept <> " " <> waits
   end
+
+  defp held_words(_note, %{mine?: true, share: nil}),
+    do:
+      gettext(
+        "No search finds it yet, and nobody is asked about it. Say who it is for: with Only me your own searches find it."
+      )
+
+  defp held_words(_note, %{mine?: true}),
+    do:
+      gettext(
+        "No search finds it yet. With Only me your own searches find it; a person who may share notes picks anything wider."
+      )
+
+  defp held_words(_note, %{share: nil}),
+    do:
+      gettext(
+        "No search finds it yet, and nobody is asked about it. Ask to share it, and a person who may share notes decides."
+      )
+
+  defp held_words(note, _page),
+    do:
+      gettext(
+        "No search finds it yet, not even its own {$scope}. A person who may share notes approves it and picks how far it reaches.",
+        scope: note.scope |> Words.scope_name() |> String.downcase()
+      )
 
   defp banner_for(%{state: :old}),
     do: %{
@@ -312,14 +354,32 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   # The summary, else the note's own text (a held note's too), else a word to write one.
   defp kept_text(%{summary: summary}) when is_binary(summary) and summary != "", do: summary
 
-  defp kept_text(%{current_version: %{text: text}}) when is_binary(text) and text != "" do
+  defp kept_text(%{current_version: %{text: text}}) when is_binary(text) and text != "",
+    do: first_part(text)
+
+  defp kept_text(_note), do: gettext("No summary was kept yet. Edit the note to write one.")
+
+  # What the note says beside its summary: its text, less the summary when it opens with it. Nil
+  # when there is no more, and when the text already stands in the summary's place.
+  defp rest_text(%{summary: summary, current_version: %{text: text}})
+       when is_binary(summary) and summary != "" and is_binary(text) do
+    case text
+         |> String.trim()
+         |> String.replace_prefix(String.trim(summary), "")
+         |> String.trim() do
+      "" -> nil
+      rest -> first_part(rest)
+    end
+  end
+
+  defp rest_text(_note), do: nil
+
+  defp first_part(text) do
     case String.length(text) > @shown_text do
       true -> String.slice(text, 0, @shown_text) <> "…"
       false -> text
     end
   end
-
-  defp kept_text(_note), do: gettext("No summary was kept yet. Edit the note to write one.")
 
   @doc "The Text tab: what was kept, about it, and its pieces."
   def text(assigns) do
@@ -328,6 +388,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     assigns =
       assign(assigns,
         note: note,
+        rest: rest_text(note),
         written: (ok(assigns.context.numbers) || %{})[:written],
         pieces: assigns.context.blocks[:pieces],
         space: Spaces.live(note.site_id)
@@ -343,9 +404,14 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         <div
           class="whitespace-pre-line px-5 pb-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
           data-testid="knowledge-note-kept"
-        >
-          {kept_text(@note)}
-        </div>
+          phx-no-format
+        >{kept_text(@note)}</div>
+        <div
+          :if={@rest}
+          class="whitespace-pre-line border-t border-[#f0efea] px-5 py-4 text-[13px] font-medium leading-[1.65] text-[#3a382f]"
+          data-testid="knowledge-note-rest"
+          phx-no-format
+        >{@rest}</div>
       </section>
       <section class={[Sections.card_class(), "col-span-5 overflow-hidden max-[900px]:col-span-12"]}>
         <.card_head title={gettext("About it")} />
@@ -506,8 +572,9 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     end
   end
 
-  # A lesson's source is the run whose draft was judged.
-  defp source_path(%{added_through: :person, added_in_run_id: run_id}) when is_binary(run_id),
+  # A lesson's source is the run whose draft was judged. A run is read with the note as its reader
+  # (`MishkaAutomation.Knowledge.NotePage.note/2`), so one they may not open is no link.
+  defp source_path(%{added_through: :person, added_in_run: %{id: run_id}}),
     do: Routes.run_path(run_id)
 
   defp source_path(_note), do: nil
@@ -516,8 +583,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   defp added_by_path(%{added_through: :person, added_by_id: id}) when is_binary(id),
     do: Routes.person_path(id)
 
-  defp added_by_path(%{added_in_run_id: run_id}) when is_binary(run_id),
-    do: Routes.run_path(run_id)
+  defp added_by_path(%{added_in_run: %{id: run_id}}), do: Routes.run_path(run_id)
+  defp added_by_path(%{added_in_run_id: run_id}) when is_binary(run_id), do: nil
 
   defp added_by_path(%{added_by_id: id}) when is_binary(id), do: Routes.person_path(id)
   defp added_by_path(_note), do: nil
@@ -711,15 +778,13 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         <span>{gettext("It was")}</span>
       </div>
       <.skeleton :if={loading?(@block)} />
-      <.link
+      <.run_line
         :for={read <- @reads}
-        navigate={Routes.run_path(read.run_id, step: read.step_id)}
+        read={read}
         class={[
           tr(),
           "grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_130px_130px] text-inherit no-underline"
         ]}
-        data-testid="knowledge-note-read"
-        data-outcome={read.outcome}
       >
         <span class="min-w-0">
           <span class="block truncate font-bold text-[#17161a]">{workflow_name(read)}</span>
@@ -734,7 +799,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
             {(read.outcome == :read && gettext("Read")) || gettext("Not allowed")}
           </span>
         </span>
-      </.link>
+      </.run_line>
       <.empty
         :if={ok(@block) && @reads == []}
         title={runs_empty_title(@note)}
@@ -751,6 +816,32 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         )}
       </div>
     </section>
+    """
+  end
+
+  attr(:read, :map, required: true)
+  attr(:class, :any, required: true)
+  slot(:inner_block, required: true)
+
+  # A line of "Read by": it opens its run for who may open that run, else it only says so.
+  defp run_line(%{read: %{run: %{id: _id}}} = assigns) do
+    ~H"""
+    <.link
+      navigate={Routes.run_path(@read.run_id, step: @read.step_id)}
+      class={@class}
+      data-testid="knowledge-note-read"
+      data-outcome={@read.outcome}
+    >
+      {render_slot(@inner_block)}
+    </.link>
+    """
+  end
+
+  defp run_line(assigns) do
+    ~H"""
+    <div class={@class} data-testid="knowledge-note-read" data-outcome={@read.outcome}>
+      {render_slot(@inner_block)}
+    </div>
     """
   end
 

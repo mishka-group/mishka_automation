@@ -21,6 +21,15 @@ defmodule MishkaAutomation.TriggerType.Event do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
+  def gives,
+    do: [
+      %{
+        name: "<field>",
+        doc: gettext("Each field the event hands, such as a record's id and title.")
+      }
+    ]
+
+  @impl true
   def title(%{"event" => event}) when is_binary(event) do
     case MishkaAutomation.Triggers.Events.fetch(event) do
       {:ok, %{label: label}} -> label

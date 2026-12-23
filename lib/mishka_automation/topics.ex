@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Topics do
   | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
   | `{site}:events` | `events/1` | `automation:<site>:events` (each agent receipt saved, `MishkaAutomation.Receipt`) |
+  | `{site}:bots` | `bots/1` | `automation:<site>:bots` (a bot, a team, an item of its mailbox, a hold, or a site's account or room on a chat platform changed, #38) |
   | `{site}:spend` | `spend/1` | `automation:<site>:spend` (each usage row kept, `MishkaAutomation.Usage`, #257) |
   | `budgets` | `budgets/1` | `automation:budget:<site>:changed` (a budget set, changed or removed, #267) |
   | `log` | `log/1` | `automation:run_event:<site>:created` (every line a site's runs write) |
@@ -35,6 +36,7 @@ defmodule MishkaAutomation.Topics do
   | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:created`, `…:updated`, `…:destroyed` |
   | `{site}:connections` | `provider_tests/1` | `automation:<site>:connections` (a model provider's conformance test: its three steps, each check, its end, `{:automation_conformance, provider_id, event}`, #263) |
+  | the assistant's talk | `assistant/1` | `automation:assistant:<document_id>` (a message kept, a change that landed, an answer ended, the talk cleared, `MishkaAutomation.AssistantMessage`, #323) |
   | `channels` | `channels/1` | `automation:channel:<site>:created`, `…:updated`, `…:destroyed` |
   | `skills` | `skills/1` | `automation:skill:<site>:created`, `…:updated`, `…:destroyed` |
   | `skill_uses` | `skill_uses/1` | `automation:skill_use:<site>:recorded` |
@@ -127,6 +129,13 @@ defmodule MishkaAutomation.Topics do
   @spec agent(String.t()) :: String.t()
   def agent(run_id), do: "automation:agent:#{run_id}"
 
+  @doc """
+  The talk with the assistant about a document (`MishkaAutomation.AssistantMessage`, #323): each
+  message kept, each change of it that landed and how it ended.
+  """
+  @spec assistant(String.t()) :: [String.t()]
+  def assistant(document_id), do: ["automation:assistant:#{document_id}"]
+
   @doc "The lines of a run's journal and of its steps' logs (`MishkaAutomation.RunEvent`)."
   @spec run_events(String.t()) :: String.t()
   def run_events(run_id), do: "automation:run_event:#{run_id}"
@@ -141,6 +150,16 @@ defmodule MishkaAutomation.Topics do
   """
   @spec events(String.t()) :: [String.t()]
   def events(site_id), do: ["automation:#{site_id}:events"]
+
+  @doc """
+  The bots, the teams and the chats of a site (#38, #76), one topic for its five pages. A resource
+  publishes each change there under the name of what changed, `"bot"`, `"team"`, `"item"`, `"hold"`,
+  `"account"`, `"room"` or `"delivery"`, its record as the notification's data:
+
+      publish_all :update, [:site_id, "bots"], event: "bot"
+  """
+  @spec bots(String.t()) :: [String.t()]
+  def bots(site_id), do: ["automation:#{site_id}:bots"]
 
   @doc """
   The spend of a site (#257): each usage row kept once (`MishkaAutomation.Spend.record/1`), the
@@ -364,6 +383,17 @@ defmodule MishkaAutomation.Topics do
       site(site_id, "automation:eval_suite", ~w(changed)) ++
         site(site_id, "automation:eval_case", ~w(changed)) ++
         site(site_id, "automation:eval_run", ~w(changed))
+
+  @doc """
+  What the Evals page follows (#329): the suites, cases and runs of `eval/1`, the runs of every
+  suite (`automation:eval_full_run:<site>:changed`) and the site's workflows, each of which with an
+  AI step has a suite. `nil` is every site's.
+  """
+  @spec evals(String.t() | nil) :: [String.t()]
+  def evals(site_id),
+    do:
+      eval(site_id) ++
+        site(site_id, "automation:eval_full_run", ~w(changed)) ++ workflows(site_id)
 
   @doc """
   The eval runs of a site (#242), started, moved or ended: `automation:eval_run:<site>:changed`.

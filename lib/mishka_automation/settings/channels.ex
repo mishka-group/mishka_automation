@@ -102,6 +102,27 @@ defmodule MishkaAutomation.Settings.Channels do
     end
   end
 
+  @doc """
+  The channels the admin of the site `site_id` made, as `{name, key}`, by name, for a picker of a
+  step or a trigger: those `actor` may read, one read. None without a site.
+  """
+  @spec options(String.t() | nil, map() | nil) :: [{String.t(), String.t()}]
+  def options(site_id, actor) when is_binary(site_id) do
+    MishkaAutomation.Channel
+    |> Ash.Query.select([:id, :name, :slug])
+    |> Ash.Query.sort(name: :asc, id: :asc)
+    |> Ash.read(tenant: site_id, actor: actor, page: false)
+    |> case do
+      {:ok, channels} ->
+        Enum.map(channels, &{to_string(&1.name), MishkaAutomation.Channel.key(&1)})
+
+      {:error, _not_allowed} ->
+        []
+    end
+  end
+
+  def options(_site_id, _actor), do: []
+
   @doc "The platform of `channels` whose account is the connection named `name`, or nil."
   @spec of_connection([Channel.t()], String.t()) :: Channel.t() | nil
   def of_connection(channels, name), do: Enum.find(channels, &(&1.connection == name))

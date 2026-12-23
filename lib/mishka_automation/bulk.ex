@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Bulk do
   @moduledoc """
   One action done to many workflows in the background (#143, `MishkaAutomation.BulkWork`): start
-  it, stop it, take it back, and follow how far it is.
+  it, stop it, let it go on, take it back, and follow how far it is.
 
   A page changes a few workflows at once, inside its own process, as fast as before. More than
   `at_once/0` of them go here: the person may leave the page, the work goes on, and a server that
@@ -13,14 +13,16 @@ defmodule MishkaAutomation.Bulk do
 
       {:ok, work} = Bulk.start(:pause, workflow_ids, %{}, user)
       {:ok, stopped} = Bulk.stop(work, user)
+      {:ok, work} = Bulk.go_on(stopped, user)
       {:ok, back} = Bulk.undo(stopped, user)
 
   `kinds/0` are what it does: `:run_now`, `:pause`, `:resume`, `:archive` (`%{reason: text}`),
   `:lower_level` (`%{level: 1..4, reason: text}`) and `:move` (`%{project_id: id}`); `:unarchive`
-  takes an archive back. Pause, resume and archive have an Undo.
+  takes an archive back. Pause, resume and archive have an Undo; the Undo of an archive puts each
+  workflow back in the state it had, live again too (`MishkaAutomation.Workflow.PutBack`).
 
   Whoever follows a person's works subscribes to `MishkaAutomation.Topics.bulk/1` and hears
-  `{:bulk_moved, work_id}`: when one starts, stops, ends or is closed, and at most twice a second
+  `{:bulk_moved, work_id}`: when one starts, stops, goes on, ends or is closed, and at most twice a second
   while it works.
   """
 
@@ -59,6 +61,17 @@ defmodule MishkaAutomation.Bulk do
   @doc "Stops `work`: the row it is at is finished, the rest is left as it was."
   @spec stop(BulkWork.t(), map()) :: {:ok, BulkWork.t()} | {:error, term()}
   def stop(work, user), do: update(work, :stop, user)
+
+  @doc """
+  Works on with a stopped `work`: only the workflows its stop came before, an undo's as any other's.
+  """
+  @spec go_on(BulkWork.t(), map()) :: {:ok, BulkWork.t()} | {:error, term()}
+  def go_on(work, user), do: update(work, :go_on, user)
+
+  @doc "Whether `work`, as `open/1` reads it, was stopped before it reached every workflow."
+  @spec go_on?(BulkWork.t()) :: boolean()
+  def go_on?(%{state: :stopped, not_reached: count}) when is_integer(count), do: count > 0
+  def go_on?(_work), do: false
 
   @doc "Takes the finished `work` off its person's page."
   @spec close(BulkWork.t(), map()) :: {:ok, BulkWork.t()} | {:error, term()}

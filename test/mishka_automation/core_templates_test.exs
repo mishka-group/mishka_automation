@@ -8,9 +8,11 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Template.{CallAfterApproval, NightlyCveCheck}
+  alias MishkaAutomation.Template.Page.AnswersForm
 
   require Ash.Query
 
@@ -63,8 +65,12 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     |> Map.new(&{&1.step_id, &1})
   end
 
-  test "every core template builds, publishes and lists its steps", ctx do
-    # The connections the templates offer by default: a publish refuses one the site does not have.
+  # The connections the templates offer by default, and the answers no default can give: a channel
+  # of the site.
+  defp needed(ctx) do
+    MishkaAutomation.Test.BlogDesk.install!()
+
+    # A publish refuses a connection the site does not have.
     for name <- [CallAfterApproval.connection(), NightlyCveCheck.connection()] do
       MishkaAutomation.create_connection!(
         %{
@@ -77,9 +83,21 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       )
     end
 
+    channel =
+      [name: "News", connection: CallAfterApproval.connection()]
+      |> Keyword.merge(ctx.opts)
+      |> Generator.channel()
+      |> Generator.generate()
+
+    %{"share_post" => %{"channel" => MishkaAutomation.Channel.key(channel)}}
+  end
+
+  test "every core template builds, publishes and lists its steps", ctx do
+    needed = needed(ctx)
+
     for module <- MishkaAutomation.Template.Core.templates() do
       key = Plugins.key(module)
-      workflow = make(ctx, key, %{})
+      workflow = make(ctx, key, needed[key] || %{})
       assert workflow.draft_problems == [], "#{key}: #{inspect(workflow.draft_problems)}"
 
       assert {:ok, %{state: :active}} =
@@ -87,11 +105,52 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     end
   end
 
+  test "a needed question left empty is refused, in the form and from code, for every template",
+       ctx do
+    for module <- Plugins.all(:templates), key = Plugins.key(module) do
+      asked = %{template: key, actor: ctx.opts[:actor], site_id: ctx.opts[:tenant]}
+
+      {:ok, entry} = MishkaAutomation.Template.fetch(key, asked)
+      answers = MishkaAutomation.Template.default_answers(entry)
+
+      # What no default can answer opens empty and is refused so: an address, a repository or a
+      # channel only an example stands for.
+      examples =
+        for question <- AnswersForm.keys(asked),
+            question[:required] &&
+              (to_string(question[:placeholder]) =~ "example.com" or
+                 question[:name] in [:repo, :channel]),
+            do: question[:name]
+
+      unpicked = for %{field: field} <- AnswersForm.unanswered(asked, answers), do: field
+      assert {key, Enum.sort(unpicked)} == {key, Enum.sort(examples)}
+      assert {key, []} == {key, for(name <- examples, answers[to_string(name)], do: name)}
+
+      for question <- AnswersForm.keys(asked), question[:required], name = question[:name] do
+        open = AnswersForm.unanswered(asked, Map.delete(answers, to_string(name)))
+
+        assert {key, name, true} ==
+                 {key, name, %{field: name, message: "This is needed."} in open}
+      end
+    end
+
+    assert {:error, error} =
+             MishkaAutomation.create_from_template(
+               "watch_site",
+               %{answers: %{"address" => ""}},
+               ctx.opts
+             )
+
+    assert Exception.message(error) =~ "address: This is needed."
+  end
+
   test "no core template gives a group the id of a step or a start, so opening it renames nothing",
        ctx do
+    needed = needed(ctx)
+
     for module <- MishkaAutomation.Template.Core.templates() do
       key = Plugins.key(module)
-      draft = make(ctx, key, %{}).draft
+      draft = make(ctx, key, needed[key] || %{}).draft
 
       starts =
         for start <- MishkaAutomation.Workflow.Draft.starts(draft), start.key, do: start.key
@@ -241,8 +300,11 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
       for n <- 1..21, do: MishkaAutomation.create_project!(%{name: "P#{n}"}, ctx.opts)
       {_run, steps} = ran!(ctx, workflow, %{})
-      assert steps["sum"].output["count"] == 22
-      assert steps["sum"].output["titles"] =~ ~r/\nand 2 more$/
+
+      # The project the first digest told of is not told again.
+      assert steps["sum"].output["count"] == 21
+      refute steps["sum"].output["titles"] =~ "Monitoring"
+      assert steps["sum"].output["titles"] =~ ~r/\nand 1 more$/
     end
 
     test "a daily digest whose tool the site has ask first says why no digest was sent", ctx do

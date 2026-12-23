@@ -753,7 +753,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
       <RecordPage.head
         title={@name}
-        title_class={Components.serif_font()}
+        title_class={[Components.serif_font(), "[overflow-wrap:anywhere]"]}
         trail={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
           %{label: gettext("Settings"), navigate: Routes.settings_path("connections")},
@@ -830,7 +830,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <.came_from came_from={@came_from} connection={@connection} />
 
       <.testing :if={@testing?} />
-      <.tested :if={@tested && !@testing?} test={@tested} />
+      <.tested :if={@tested && !@testing? && @connection.health != :paused} test={@tested} />
       <.replaced :if={@replaced && !@testing?} test={@replaced} />
       <.band
         :if={!@testing?}

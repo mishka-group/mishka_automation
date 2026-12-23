@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Bulk.Walk do
   the work counts the row, which holds the work and does nothing once it is stopped; the row is
   marked `done`, which does nothing when it is not waiting any more; and the action runs as that
   person. Whatever refuses it takes the whole row back, and a second transaction marks it `left` with
-  the refusal's sentence. So a server that stops anywhere leaves the row either done and counted, or
+  the refusal's sentence. One that was live and that an Undo can't bring back live is brought back
+  paused, with that sentence. So a server that stops anywhere leaves the row either done and counted, or
   waiting.
 
   A row that breaks the job itself is tried three times, then left out, so the rest goes on.
@@ -31,7 +32,7 @@ defmodule MishkaAutomation.Bulk.Walk do
   alias Ash.Error.Changes.{InvalidChanges, StaleRecord}
   alias MishkaAutomation.{Bulk, BulkRow, BulkWork, Run, Scope, Workflow}
   alias MishkaAutomation.Engine.{Actor, Limits}
-  alias MishkaAutomation.Workflow.States
+  alias MishkaAutomation.Workflow.{PutBack, States}
 
   @engine %{private: %{ash_oban?: true}}
   @row [:mishka_cms, :automation_bulk, :row]
@@ -39,6 +40,7 @@ defmodule MishkaAutomation.Bulk.Walk do
   @batch 50
   @tries 3
   @tell_ms 500
+  @told [:live_again, :stays_paused]
 
   @doc "The telemetry events of a row done or left, and of a work that ended."
   @spec events() :: %{row: [atom()], finished: [atom()]}
@@ -92,32 +94,52 @@ defmodule MishkaAutomation.Bulk.Walk do
 
   defp one(work, row) do
     case Actor.lookup(%{"id" => work.user_id}) do
-      {:ok, %{} = person} ->
-        [BulkWork, BulkRow, Workflow, Run]
-        |> Ash.transact(fn -> done(work, row, person) end)
-        |> outcome(work, row)
-
-      _nobody ->
-        :ended
+      {:ok, %{} = person} -> attempt(work, row, person, nil)
+      _nobody -> :ended
     end
   end
 
-  defp done(work, row, person) do
+  defp attempt(work, row, person, not_live) do
+    [BulkWork, BulkRow, Workflow, Run]
+    |> Ash.transact(fn -> done(work, row, person, not_live) end)
+    |> outcome(work, row, person, not_live)
+  end
+
+  defp done(work, row, person, not_live) do
     with {:ok, moved} <- write(work, :row_done, %{}),
-         {:ok, _row} <- write(row, :mark, %{state: :done}),
-         {:ok, _acted} <- act(work, row, person),
+         {:ok, workflow} <- workflow(row, person),
+         {:ok, _row} <- write(row, :mark, mark(work, workflow, not_live)),
+         {:ok, _acted} <- act(work, workflow, person, not_live),
          do: moved
   end
 
-  defp outcome({:ok, work}, _work, row), do: told(work, row, :done)
-
-  defp outcome({:error, error}, work, row) do
-    case refusal(error) do
-      :ended -> :ended
-      :taken -> {:ok, work}
-      why -> leave(work, row, why)
+  # The Undo of an archive says which workflows are live again, and why one that was live is not.
+  defp mark(%{kind: :unarchive, undo_of_id: undone}, workflow, not_live) when is_binary(undone) do
+    case PutBack.was_live?(workflow) do
+      true -> %{state: :done, live_again: is_nil(not_live), why: not_live}
+      false -> %{state: :done}
     end
   end
+
+  defp mark(_work, _workflow, _not_live), do: %{state: :done}
+
+  defp outcome({:ok, work}, _work, row, _person, _not_live), do: told(work, row, :done)
+
+  defp outcome({:error, error}, work, row, person, not_live) do
+    case {refusal(error), not_live} do
+      {:ended, _not_live} -> :ended
+      {:taken, _not_live} -> {:ok, work}
+      {why, nil} -> refused(work, row, person, why)
+      {why, _not_live} -> leave(work, row, why)
+    end
+  end
+
+  # What an Undo can't put back as it was is tried once more, paused.
+  defp refused(%{kind: :unarchive, undo_of_id: undone} = work, row, person, why)
+       when is_binary(undone),
+       do: attempt(work, row, person, why)
+
+  defp refused(work, row, _person, why), do: leave(work, row, why)
 
   defp leave(work, row, why) do
     [BulkWork, BulkRow]
@@ -165,33 +187,36 @@ defmodule MishkaAutomation.Bulk.Walk do
 
   ## What is done to a workflow
 
-  defp act(work, row, person) do
+  defp workflow(row, person) do
     case Ash.get(Workflow, row.workflow_id, action: :read_any, actor: person) do
-      {:ok, workflow} ->
-        act(work.kind, work.params, workflow, person)
-
-      {:error, _not_found} ->
-        refuse(gettext("It is not here any more, or you may not open it."))
+      {:ok, workflow} -> {:ok, workflow}
+      {:error, _gone} -> refuse(gettext("It is not here any more, or you may not open it."))
     end
   end
 
-  defp act(:run_now, _params, workflow, person),
+  defp act(%{kind: :unarchive, undo_of_id: undone}, workflow, person, nil)
+       when is_binary(undone),
+       do: PutBack.as_before(workflow, person)
+
+  defp act(work, workflow, person, _not_live), do: do_to(work.kind, work.params, workflow, person)
+
+  defp do_to(:run_now, _params, workflow, person),
     do:
       MishkaAutomation.start_run(%{workflow_id: workflow.id},
         actor: person,
         tenant: workflow.site_id
       )
 
-  defp act(:lower_level, %{"level" => level}, %{level: at}, _person) when at <= level,
+  defp do_to(:lower_level, %{"level" => level}, %{level: at}, _person) when at <= level,
     do:
       "default"
       |> plain(gettext_noop("It is at level {$level} already. Nothing was changed."), level: at)
       |> refuse()
 
-  defp act(:move, %{"project_id" => id}, %{project_id: id}, _person),
+  defp do_to(:move, %{"project_id" => id}, %{project_id: id}, _person),
     do: refuse(gettext("It is in that project already. Nothing was changed."))
 
-  defp act(kind, params, workflow, person),
+  defp do_to(kind, params, workflow, person),
     do: Scope.update(workflow, kind, Map.delete(params, "project"), person)
 
   defp refuse(why), do: {:error, InvalidChanges.exception(message: why)}
@@ -219,7 +244,7 @@ defmodule MishkaAutomation.Bulk.Walk do
 
   defp finish(work) do
     case write(work, :finish, %{}) do
-      {:ok, finished} -> finished(finished)
+      {:ok, finished} -> finished |> Ash.load!(@told, context: @engine) |> finished()
       {:error, _stopped} -> work
     end
   end

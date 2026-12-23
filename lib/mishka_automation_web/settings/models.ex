@@ -249,7 +249,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
           </button>
         </div>
 
-        <div :if={@cards != []} class="mt-3.5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <div :if={@cards != []} class="mt-3.5 grid grid-cols-2 gap-2.5 xl:grid-cols-4">
           <.link
             :for={provider <- @cards}
             navigate={Routes.provider_path(provider.id)}

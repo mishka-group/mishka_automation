@@ -14,18 +14,22 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
   a draft) and `input_rows`,
   the names of the workflow's input with each box's placeholder (`MishkaAutomation.Schema.input_rows/1`:
   its input shape's fields, a list or a group typed as JSON, or `input` when it has none), which
-  become the rows of the Input field (`MishkaAutomationWeb.FieldTypes.RunInput`). The page draws
+  become the rows of the Input field (`MishkaAutomationWeb.FieldTypes.RunInput`); a name that takes a
+  file of the media library is picked in "Or a file" (`file_id`) instead. The page draws
   its buttons in the window's footer bar (`submit={:external}`).
 
   "Stand-in outputs" (`stand_ins`) shows only while the sandbox is on; a run page fills it from its
   run's answers (`stand_ins` in `defaults`). A run sent with the sandbox off starts without them,
-  whatever the field held before it was hidden.
+  whatever the field held before it was hidden. "Run again" opens it with an earlier run's input
+  (`input_given` in `defaults`): a box nobody changed sends the value that run had, a number or a
+  list among them, not the text the box shows (`MishkaAutomation.Helpers.RunStart`).
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.Helpers.{RunStart, SiteField}
+  alias MishkaAutomationWeb.FieldTypes.RunInput
 
   mishka_gervaz do
     form do
@@ -57,11 +61,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
 
         field :workflow_id, :hidden
 
-        field :input, MishkaAutomationWeb.FieldTypes.RunInput do
-          options fn state ->
-            for row <- state.defaults[:input_rows] || MishkaAutomation.Schema.input_rows(nil),
-                do: [name: row.name, type: :text, label: row.name, placeholder: row.placeholder]
-          end
+        field :input, RunInput do
+          options &RunInput.rows/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Input") end
@@ -70,6 +71,27 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
               dgettext(
                 "mishka_gervaz",
                 "The names come from the trigger of the workflow. A missing value stops the run at its first step."
+              )
+            end
+          end
+        end
+
+        field :file_id, :relation do
+          virtual true
+          resource MishkaCmsCore.Runtime.Media
+          display_field :name
+          search_field :name
+          mode :search
+          load &RunInput.files/2
+          visible &RunInput.file?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Or a file") end
+
+            placeholder fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Choose a file from the media library (PDF, text, Markdown, CSV, a recording)"
               )
             end
           end
@@ -125,11 +147,12 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
       end
 
       hooks do
-        before_save fn %{"form" => values} = params, _state ->
-          case values["sandbox"] in ["true", true] do
-            true -> params
-            false -> Map.put(params, "form", Map.put(values, "stand_ins", %{}))
-          end
+        before_save fn %{"form" => values} = params, state ->
+          Map.put(
+            params,
+            "form",
+            values |> RunStart.unchanged(state.defaults) |> RunStart.stand_ins()
+          )
         end
       end
 

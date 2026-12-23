@@ -178,7 +178,6 @@ defmodule MishkaAutomation.Dev.SamplesTest do
        ctx do
     {:ok, suite} = MishkaAutomation.Knowledge.Eval.suite(ctx.site.id)
     assert suite.reader_id == ctx.master.id
-    assert suite.asked_at
 
     cases =
       MishkaAutomation.EvalCase
@@ -193,12 +192,50 @@ defmodule MishkaAutomation.Dev.SamplesTest do
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
       |> MapSet.new(& &1.id)
 
-    assert Enum.all?(cases, fn %{expect: expect} ->
-             expect != [] and Enum.all?(expect, &MapSet.member?(ids, &1["note_id"]))
-           end)
+    asked = fn %{expect: [%{"check" => "knowledge.found_within", "options" => options}]} ->
+      Enum.map(options["any_of"], & &1["note_id"])
+    end
 
-    assert %{expect: [_support, _desk | _rest]} =
-             Enum.find(cases, &(&1.name == "Replies under posts"))
+    assert Enum.all?(cases, &(asked.(&1) != [] and MapSet.subset?(MapSet.new(asked.(&1)), ids)))
+
+    assert [_rules, _style | _rest] =
+             asked.(Enum.find(cases, &(&1.name == "Replies under posts")))
+  end
+
+  # Recorded on the runner Knowledge had of its own, before its suite moved to the generic one
+  # (#328): the place each question's note came at, where it was not the first. Two notes stand
+  # equal for "Money back time", so search answers either of them first.
+  @recorded %{
+    "Agency sites" => [2],
+    "Money back time" => [2, 3],
+    "Parcel day" => [3],
+    "Talk to a person" => [nil]
+  }
+
+  test "the seeded suite gives every question the place it had before the generic runner", ctx do
+    MishkaAutomation.Test.Knowledge.index!(ctx.site)
+    {:ok, suite} = MishkaAutomation.Knowledge.Eval.suite(ctx.site.id)
+    assert suite.asked_at, "the seed asks its first run"
+    run = MishkaAutomation.Test.KnowledgeEval.run!(suite)
+
+    assert %{state: :done, failure: nil, passed: true, cases: 29, passing: 28, worse: 0} = run
+    assert %{about: %{"mode" => "words"}, no_result: 0, unsteady: 0} = run
+
+    ranks = MishkaAutomation.Test.KnowledgeEval.ranks(run)
+
+    for numbers <- [ranks, ranks["memories"]["all"]] do
+      assert_in_delta numbers["recall_3"], 0.9483, 0.0001
+      assert_in_delta numbers["recall_10"], 0.9655, 0.0001
+      assert_in_delta numbers["mrr"], 0.9052, 0.003
+    end
+
+    assert Map.keys(ranks["memories"]) == ["all"]
+
+    for {name, result} <- MishkaAutomation.Test.KnowledgeEval.results(run) do
+      rank = MishkaAutomation.Test.Evals.verdict(result).evidence["rank"]
+      assert rank in Map.get(@recorded, name, [1]), "#{name} came at #{inspect(rank)}"
+      assert {name, result.state} == {name, if(rank, do: :pass, else: :fail)}
+    end
   end
 
   test "Knowledge check runs green on a fresh seed: it finds the editor's release note and keeps what it found",

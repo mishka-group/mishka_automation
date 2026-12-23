@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Test.HubLedger do
   resources do
     resource MishkaAutomation.Test.HubLedger.Entry
     resource MishkaAutomation.Test.HubLedger.Book
+    resource MishkaAutomation.Test.HubLedger.Shelf
   end
 end
 
@@ -148,6 +149,11 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
     read :counted do
       description "Counted by a worker, never by an agent."
     end
+
+    read :paged do
+      description "The site's entries, answered only a page at a time."
+      pagination offset?: true, required?: true
+    end
   end
 
   policies do
@@ -246,16 +252,86 @@ defmodule MishkaAutomation.Test.HubLedger.Book do
   end
 end
 
+defmodule MishkaAutomation.Test.HubLedger.Shelf do
+  @moduledoc """
+  A shelf of one site, which no tool reads: the relationships and the counts an extension's own
+  resource has beside the plain ones. `paged_entries` reads through an action that answers only
+  pages, `master_entries` and the count of them refuse a tenant, and `above`, another shelf of the
+  site, needs one.
+  """
+  use Ash.Resource,
+    domain: MishkaAutomation.Test.HubLedger,
+    otp_app: :mishka_automation_hub_ledger,
+    data_layer: Ash.DataLayer.Ets,
+    authorizers: [Ash.Policy.Authorizer]
+
+  actions do
+    defaults [:read]
+  end
+
+  policies do
+    policy always() do
+      authorize_if actor_present()
+    end
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+    attribute :site_id, :uuid, allow_nil?: false, public?: true
+    attribute :name, :string, public?: true
+    attribute :book_id, :uuid, public?: true
+  end
+
+  relationships do
+    belongs_to :above, MishkaAutomation.Test.HubLedger.Shelf, public?: true
+
+    has_many :entries, MishkaAutomation.Test.HubLedger.Entry do
+      public? true
+      source_attribute :book_id
+      destination_attribute :book_id
+    end
+
+    has_many :paged_entries, MishkaAutomation.Test.HubLedger.Entry do
+      public? true
+      source_attribute :book_id
+      destination_attribute :book_id
+      read_action :paged
+    end
+
+    has_many :master_entries, MishkaAutomation.Test.HubLedger.Entry do
+      public? true
+      source_attribute :book_id
+      destination_attribute :book_id
+      read_action :master_read
+    end
+  end
+
+  aggregates do
+    count :entries_count, :entries, public?: true
+    count :master_entries_count, :master_entries, public?: true
+  end
+end
+
 defmodule MishkaAutomation.Test.Hooks.HubLedgerActions do
   @moduledoc """
-  The test ledger's plugin on `"agent:actions"`: its domain, one read skipped with its reason and
+  The test ledger's plugin on `"agent:actions"`: its domain, what is no tool skipped with its reason and
   the rules the hub carries (#200): removing an entry is a person's, and a change asks first when
   it sets `status` to `final`.
   """
   use MishkaCmsCore.Agent.Actions,
     domains: [MishkaAutomation.Test.HubLedger],
     group: "dev",
-    skip: [{MishkaAutomation.Test.HubLedger.Entry, [:counted], "counted by a worker"}],
+    skip: [
+      {MishkaAutomation.Test.HubLedger.Entry, [:counted], "counted by a worker"},
+      {MishkaAutomation.Test.HubLedger.Entry, [:paged], "read through a shelf"},
+      {MishkaAutomation.Test.HubLedger.Shelf, :all, "read by the tests of include itself"}
+    ],
     rules: [
       {MishkaAutomation.Test.HubLedger.Entry, :destroy, :person},
       {MishkaAutomation.Test.HubLedger.Entry, :update, {:ask, when: [status: ["final"]]}}

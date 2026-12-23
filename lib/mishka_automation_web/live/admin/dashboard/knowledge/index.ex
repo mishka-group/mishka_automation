@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Knowledge.{Capture, NoteForm, Numbers, PageReads, Spaces, Systems}
+  alias MishkaAutomation.Knowledge.{Capture, Eval, NoteForm, Numbers, PageReads, Spaces, Systems}
   alias MishkaAutomation.Knowledge.Page.{CaptureForm, CapturePlaceForm}
 
   alias MishkaAutomation.{
@@ -105,6 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     Topics
   }
 
+  alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -148,7 +149,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(page_title: gettext("Knowledge"), reader: user, filters: %{}, started?: false)
       |> assign(numbers: AsyncResult.loading(), kinds: AsyncResult.loading())
       |> assign(trail: AsyncResult.loading(), find: AsyncResult.ok(nil))
-      |> assign(evals: AsyncResult.loading())
+      |> assign(evals: AsyncResult.loading(), evals_on?: Features.on?(:evals))
       |> assign(notes_state: nil, memories_state: nil, drawer: nil, drawer_memories: [])
       |> assign(drawer_size: AsyncResult.loading())
       |> assign(form_round: 0)
@@ -248,7 +249,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp read_evals(socket) do
     user = socket.assigns.reader
     site_id = site_id(socket)
-    Panel.read(socket, :evals, fn -> MishkaAutomation.Knowledge.Eval.last_run(user, site_id) end)
+
+    case socket.assigns.evals_on? do
+      true -> Panel.read(socket, :evals, fn -> Eval.last_run(user, site_id) end)
+      false -> socket
+    end
   end
 
   defp read_kinds(%{assigns: %{started?: true}} = socket, true) do
@@ -560,12 +565,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   # A capture that found its place: the form starts over, and a toast says where it went.
   defp placed(socket, capture) do
-    tone = if capture.place == :site, do: :warn, else: :ok
+    tone = if capture.place == :site or waits?(capture), do: :warn, else: :ok
 
     socket
     |> answered()
     |> Toast.push(tone, placed_text(capture))
   end
+
+  defp waits?(capture), do: Ash.Resource.get_metadata(capture, :waits) == true
+
+  defp placed_text(%{place: place, title: title, __metadata__: %{waits: true}})
+       when place in [:workflow, :project],
+       do:
+         gettext(
+           "\"{$title}\" was saved to the project. It looks private, so it waits for a person before search finds it.",
+           title: title
+         )
 
   defp placed_text(%{place: :workflow, title: title}),
     do: gettext("\"{$title}\" was saved to this workflow.", title: title)
@@ -737,6 +752,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     end
   end
 
+  # A note archived or marked old leaves the hits a person still looks at: no search finds it now.
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          topic: "automation:knowledge_note:" <> _rest,
+          payload: %{data: %KnowledgeNote{state: state, id: id}}
+        } = message,
+        socket
+      )
+      when state in [:archived, :old],
+      do: {:noreply, socket |> no_hit(id) |> LivePage.heard_row(message, %{}, &read_soon/1)}
+
   def handle_info(
         %Phoenix.Socket.Broadcast{topic: "automation:knowledge_" <> _rest} = message,
         socket
@@ -757,6 +783,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       :skip -> {:noreply, socket}
     end
   end
+
+  defp no_hit(
+         %{assigns: %{find: %{ok?: true, result: %{hits: hits} = found} = find}} = socket,
+         id
+       ) do
+    left = Enum.reject(hits, &(&1.note_id == id))
+    assign(socket, :find, %{find | result: %{found | hits: left}})
+  end
+
+  defp no_hit(socket, _id), do: socket
 
   defp captured(socket, %{state: state} = capture, _shown) when state in [:running, :asking] do
     socket
@@ -828,7 +864,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
           )}
         </:sub>
         <:actions>
-          <.evals_pill :if={is_binary(@current_user.site_id)} evals={@evals} />
+          <.evals_pill :if={@evals_on? and is_binary(@current_user.site_id)} evals={@evals} />
           <Components.action_button
             :for={part <- @header_parts}
             :if={is_binary(@current_user.site_id) and not read_only?(part, @context.memory)}
@@ -1377,6 +1413,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
             <span :if={!@bytes} class="mk-skel inline-block h-3 w-12 rounded"></span>
           </dd>
         </dl>
+        <Components.drawer_note
+          :if={@numbers.pieces[:failure]}
+          tone={:warn}
+          testid="knowledge-system-stopped"
+        >
+          {gettext(
+            "Nothing new is embedded now: {$why} Until it is, a search may read the words alone. The model is in Settings, under Knowledge.",
+            why: @numbers.pieces.failure
+          )}
+        </Components.drawer_note>
       </section>
       <.waiting reader={@reader} source="note" />
     </div>
@@ -1435,7 +1481,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       <Components.glyph name="check" size={14} />
       <span :if={@evals.loading} class="mk-skel h-3 w-20 rounded"></span>
       <span :if={!@evals.loading && @run}>
-        {gettext("Evals: {$passing} of {$cases} pass", passing: @run.passing, cases: @run.cases)}
+        {gettext("Evals: {$passing} of {$cases} pass",
+          passing: @run.passing,
+          cases: @run.cases - @run.no_result
+        )}
       </span>
       <span :if={!@evals.loading && !@run}>{gettext("Evals: not run yet")}</span>
     </.link>

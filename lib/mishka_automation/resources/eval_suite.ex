@@ -4,39 +4,54 @@
 
 defmodule MishkaAutomation.EvalSuite do
   @moduledoc """
-  A set of cases with known answers for one part that uses search or a model, on one site (the
-  Evals boards, #43 and #69): what it proves, its bar (the share of cases that must pass), what a
-  failure stops, when it runs, and who it reads as. Its cases are
-  `MishkaAutomation.EvalCase`, its runs `MishkaAutomation.EvalRun` with one
-  `MishkaAutomation.EvalResult` per case.
+  A set of examples with known answers for one thing that is tested, on one site (the Evals
+  boards, #43 and #69): what it proves, its bar (the share of examples that must pass), what a
+  failure stops, when it runs, and who it reads as. Its examples are `MishkaAutomation.EvalCase`,
+  its runs `MishkaAutomation.EvalRun` with one `MishkaAutomation.EvalResult` per example.
 
-  The part is one of the nine of #69 (`steps`, `tools`, `bots`, `knowledge`, `hub`, `coding`,
-  `checks`, `builder`, `safety`); a site has at most one suite of each (`kind: :part`). Stage 9
-  (#25) adds the suites of workflows and the ones made by hand, the judge and verifier graders,
-  and the Models tab; Knowledge's suite (#242) is the first, run by
-  `MishkaAutomation.Knowledge.Eval`.
+  What it tests is its `subject`, the key of a `MishkaAutomation.Evals.Subject`, and nothing here
+  belongs to one of them (#328): `MishkaAutomation.Evals` asks its runs and
+  `MishkaAutomation.Evals.Runner` runs them for every subject alike. It is listed under a `part`,
+  one of the nine of #69 (`steps`, `tools`, `bots`, `knowledge`, `hub`, `coding`, `checks`,
+  `builder`, `safety`). Its `kind` says where it comes from (#329):
+
+    * `:part`, the one a subject has on each site. Knowledge's (`knowledge.search`, #242) is the
+      first.
+    * `:workflow`, the one a workflow with an AI step has (`workflow.steps`), from the day it is
+      there and gone with it.
+    * `:made`, one a person made on the Evals page (`:make`), with examples of their own, and may
+      remove (`:remove`). A subject's sources ship their examples to its `:part` suite alone.
+
+  The first two are made by `MishkaAutomation.Evals.Provide` when Evals is read.
 
   ## When it runs
 
-  A run is asked (`asked_at`, `asked_why`, and the embedding space to try in `asked_space_id`)
-  and its `:run` job (queue `knowledge_eval`) runs it; asking again while one waits changes
-  nothing, so a burst is one run (debounced, `MishkaAutomation.Knowledge.Eval.settings/0`). One
-  job a suite at a time: a run asked while one runs is run after it. It is asked:
+  A run is asked (`asked_at`, with `asked_why` and what it was asked to try in `asked_for`) and its
+  `:run` job (queue `knowledge_eval`) runs it; asking again while one waits changes nothing, so a
+  burst is one run (debounced, `MishkaAutomation.Evals.settings/0`). A run that begins takes the
+  ask, so one asked while another runs is run after it. One job a suite at a time: it works at
+  most one slice (`MishkaAutomation.Engine.Limits`) and comes back for the rest, and a job that
+  died goes on where it was. It is asked:
 
     * by a person (`:ask`, Run it now), who becomes its reader when it has none;
-    * after its part's memories gained `after_notes` notes (`:noted`, the index job's own);
-    * before a new embedding space goes live, on that space (the swap waits for it,
-      `MishkaAutomation.Knowledge.Embedding`), and after a new model went live without it;
-    * when the search settings changed since its last run (`:settings_changed`, as a node
-      starts), and each night (`:nightly`), unless it runs only by hand (`runs_on: :hand`).
+    * after `after_changes` changes of what it tests (`:changed`, for Knowledge the notes its
+      memories gained, counted by the index job);
+    * by its part, for a reason of its own (`:asked`): for Knowledge, before a new embedding space
+      goes live and after a new model went live;
+    * when the settings it reads with changed since its last run (`:settings_changed`, as a node
+      starts), unless it runs only by hand (`runs_on: :hand`);
+    * as one of a full run of the site (`MishkaAutomation.EvalFullRun`, named in `full_run_id`): by
+      hand on the Evals page, or at night. `:nightly` starts those of the sites whose night it is
+      (`MishkaAutomation.Evals.Night`), looked at each hour.
 
   ## Who reads and writes
 
-  The site (tenant) first, then its permissions: whoever reads Knowledge reads its suite, its
-  cases and its runs; a person who manages Knowledge's memories
-  (`admin:dashboard:automation:knowledge:memory`) changes its settings and asks a run, each with
-  its `master_` twin (ADR 0027). The rest is the system's. A run reads as its `reader`, so it is
-  found what that person may find and nothing more (`MishkaAutomation.Knowledge.Reader`).
+  The site (tenant) first, then `MishkaAutomation.Resources.Checks.EvalReach`: whoever reads the part
+  a suite belongs to reads the suite. The part's managers change its settings and ask a run, and
+  so does a person who may write Evals and read the part; each write has its `master_` twin (ADR
+  0027). A workflow's suite is read by whoever sees the workflow and changed by whoever edits it.
+  The rest is the system's. A run reads as its `reader`, so it finds what that person may find and
+  nothing more.
 
   Changes are broadcast on `automation:eval_suite:<site_id>:changed`.
   """
@@ -47,32 +62,46 @@ defmodule MishkaAutomation.EvalSuite do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshOban],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.EvalSuiteAdmin]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Checks.Master
+  alias MishkaAutomation.Evals
+  alias MishkaAutomation.Resources.Changes.EvalAskedFor
+  alias MishkaAutomation.Resources.Checks.{EvalReach, Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @parts [:steps, :tools, :bots, :knowledge, :hub, :coding, :checks, :builder, :safety]
-  @readers [
-    "admin:dashboard:automation:knowledge",
-    "admin:api:automation:knowledge",
-    "admin:dashboard:automation:knowledge:write",
-    "admin:api:automation:knowledge:write",
-    "admin:dashboard:automation:knowledge:memory",
-    "admin:api:automation:knowledge:memory",
-    "admin:dashboard:automation:knowledge:share",
-    "admin:api:automation:knowledge:share"
+  @order Enum.map(@parts, &to_string/1)
+  @settings [:name, :proves, :bar, :stops, :runs_on, :after_changes]
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @writes [
+    :to_run,
+    :make,
+    :master_make,
+    :remove,
+    :master_remove,
+    :configure,
+    :master_configure,
+    :ask,
+    :master_ask
   ]
-  @managers [
-    "admin:dashboard:automation:knowledge:memory",
-    "admin:api:automation:knowledge:memory"
+  @system [
+    :engine_read,
+    :provide,
+    :provide_workflow,
+    :asked,
+    :unasked,
+    :changed,
+    :begun,
+    :run,
+    :run_failed,
+    :nightly,
+    :settings_changed
   ]
-  @settings [:name, :proves, :bar, :stops, :runs_on, :after_notes]
-  @system [:engine_read, :provide, :asked, :noted, :run, :run_failed, :nightly, :settings_changed]
 
   @doc "The parts a suite may belong to (#69)."
   @spec parts() :: [atom()]
@@ -86,15 +115,20 @@ defmodule MishkaAutomation.EvalSuite do
       reference :site, on_delete: :delete
       reference :reader, on_delete: :nilify
       reference :asked_by, on_delete: :nilify
+      reference :workflow, on_delete: :delete
+      reference :full_run, on_delete: :nilify
     end
 
     custom_indexes do
       index [:asked_at], where: "asked_at IS NOT NULL", all_tenants?: true
       index [:reader_id], where: "reader_id IS NOT NULL", all_tenants?: true
       index [:asked_by_id], where: "asked_by_id IS NOT NULL", all_tenants?: true
+      index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
+      index [:full_run_id], where: "full_run_id IS NOT NULL", all_tenants?: true
+      index [:inserted_at]
     end
 
-    identity_wheres_to_sql one_part: "kind = 'part'"
+    identity_wheres_to_sql one_subject: "kind = 'part'", one_workflow: "kind = 'workflow'"
   end
 
   oban do
@@ -103,13 +137,14 @@ defmodule MishkaAutomation.EvalSuite do
         action :run
         read_action :engine_read
         use_tenant_from_record?(true)
-        where expr(not is_nil(asked_at))
+        where expr(not is_nil(asked_at) or exists(runs, state == :running))
         queue(:knowledge_eval)
         scheduler_queue(:automation)
         worker_priority(5)
         scheduler_cron("*/5 * * * *")
         lock_for_update?(false)
         max_attempts(3)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
         on_error :run_failed
 
         worker_opts(
@@ -120,24 +155,24 @@ defmodule MishkaAutomation.EvalSuite do
           ]
         )
 
-        worker_module_name(MishkaAutomation.Knowledge.Workers.Eval)
-        scheduler_module_name(MishkaAutomation.Knowledge.Schedulers.Eval)
+        worker_module_name(MishkaAutomation.Evals.Workers.Run)
+        scheduler_module_name(MishkaAutomation.Evals.Schedulers.Run)
       end
     end
 
     scheduled_actions do
-      schedule :nightly, "17 2 * * *" do
+      schedule :nightly, "17 * * * *" do
         action :nightly
         queue(:automation)
         max_attempts(3)
-        worker_module_name(MishkaAutomation.Knowledge.Workers.EvalNightly)
+        worker_module_name(MishkaAutomation.Evals.Workers.Nightly)
       end
 
       schedule :settings_changed, "@reboot" do
         action :settings_changed
         queue(:automation)
         max_attempts(3)
-        worker_module_name(MishkaAutomation.Knowledge.Workers.EvalSettings)
+        worker_module_name(MishkaAutomation.Evals.Workers.Settings)
       end
     end
   end
@@ -149,12 +184,69 @@ defmodule MishkaAutomation.EvalSuite do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
-    read :of_part do
-      description "The suite of one part of the person's own site, with its newest finished run."
+    read :of_subject do
+      description "The suite of one subject (`knowledge.search`) of the person's own site, with its newest finished run."
       get? true
-      argument :part, :atom, allow_nil?: false, constraints: [one_of: @parts]
-      filter expr(part == ^arg(:part) and kind == :part)
+      argument :subject, :string, allow_nil?: false
+      filter expr(subject == ^arg(:subject) and kind == :part)
       prepare build(load: [:reader, :cases_count, :current_run, last_run: [:by]])
+    end
+
+    read :everywhere do
+      description "The suites a person may read, of every site for a master on All sites: the suite of a run on the Evals page."
+      multitenancy :allow_global
+      pagination offset?: true, required?: false
+    end
+
+    read :shown do
+      description "One suite as its page shows it, by its `id` or as the first one of a `part`, with its newest finished run."
+      get? true
+      argument :id, :uuid
+      argument :part, :atom, constraints: [one_of: @parts]
+      multitenancy :allow_global
+
+      filter expr(
+               (not is_nil(^arg(:id)) and id == ^arg(:id)) or
+                 (is_nil(^arg(:id)) and kind == :part and part == ^arg(:part))
+             )
+
+      prepare build(
+                sort: [inserted_at: :asc],
+                limit: 1,
+                load: [
+                  :site,
+                  :reader,
+                  :shown_name,
+                  :unready,
+                  :could_not,
+                  :cases_count,
+                  :current_run,
+                  last_run: [:by]
+                ]
+              )
+    end
+
+    read :overview do
+      description "The suites a person may read, a page at a time, those of the parts first, with how each one's last runs went: the Evals page."
+      argument :view, :atom, constraints: [one_of: [:parts, :failing, :plugins, :workflows]]
+      argument :search, :string, constraints: [max_length: 120]
+      argument :parts, {:array, :atom}, constraints: [items: [one_of: @parts]]
+      multitenancy :allow_global
+      prepare MishkaAutomation.Resources.Preparations.EvalSuiteList
+
+      pagination offset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 max_page_size: 60,
+                 required?: false
+    end
+
+    read :to_run do
+      description "The suites of the installed `subjects` a person may run that have an example: what \"Run every suite\" runs."
+      argument :subjects, {:array, :string}, allow_nil?: false, default: []
+      filter expr(subject in ^arg(:subjects) and exists(cases, true))
+
+      prepare build(select: [:id, :site_id, :part, :name, :kind])
     end
 
     read :engine_read do
@@ -164,12 +256,59 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     create :provide do
-      description "Makes the suite of a part on a site once, with its first settings; a second call keeps the first: the system's own."
-      accept [:part, :name, :proves, :stops]
+      description "Makes the suite of a subject on a site once, with its first settings; a second call keeps the first: the system's own."
+      accept [:subject, :part, :name, :proves, :stops]
       upsert? true
-      upsert_identity :one_part
+      upsert_identity :one_subject
       upsert_fields []
       change set_attribute(:kind, :part)
+    end
+
+    create :provide_workflow do
+      description "Makes the suite of a workflow with an AI step once, named after it; a second call keeps the first: the system's own."
+      accept [:subject, :part, :name, :proves, :workflow_id]
+      upsert? true
+      upsert_identity :one_workflow
+      upsert_fields []
+      change set_attribute(:kind, :workflow)
+    end
+
+    create :make do
+      description "Makes a suite of one's own on the person's own site (New suite): what it proves, its bar and when it runs, empty or with the examples of another suite of the same subject. It warns only, and runs as them."
+      accept [:subject, :name, :proves, :bar, :runs_on]
+      argument :copy_of, :uuid
+      validate {TenantContext, require_master: false}
+      change Evals.Made
+    end
+
+    create :master_make do
+      description "Makes a suite of one's own on the site a master names."
+      accept [:site_id, :subject, :name, :proves, :bar, :runs_on]
+      argument :copy_of, :uuid
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Evals.Made
+    end
+
+    destroy :remove do
+      description "Removes a suite a person made on their own site, with its examples and its runs; the suite of a part or of a workflow stays."
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+
+      validate attribute_equals(:kind, :made),
+        message: "Only a suite a person made can be removed."
+    end
+
+    destroy :master_remove do
+      description "Removes a suite a person made, of any site: a master."
+      require_atomic? false
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+
+      validate attribute_equals(:kind, :made),
+        message: "Only a suite a person made can be removed."
     end
 
     update :configure do
@@ -197,7 +336,7 @@ defmodule MishkaAutomation.EvalSuite do
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
-      change MishkaAutomation.Knowledge.Eval.Ask
+      change Evals.Ask
     end
 
     update :master_ask do
@@ -207,37 +346,56 @@ defmodule MishkaAutomation.EvalSuite do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      change MishkaAutomation.Knowledge.Eval.Ask
+      change Evals.Ask
     end
 
     update :asked do
-      description "Asks a run for a reason the system names (by hand for a test, notes, a space, a model, the settings, the night): the system's own."
+      description "Asks a run for a reason the system names (`hand`, `changes`, `settings`, `night`, or one of its part's own), with what to try in `for`; on one site when a tenant is given, on every site at night and as a node starts: the system's own."
+      multitenancy :allow_global
       accept []
+      argument :why, :string, allow_nil?: false, constraints: [max_length: 40]
+      argument :for, :map
+      argument :full_run_id, :uuid
+      argument :by_id, :uuid
 
-      argument :why, :atom,
-        allow_nil?: false,
-        constraints: [one_of: [:hand, :notes, :space, :model, :settings, :night]]
+      change atomic_update(
+               :full_run_id,
+               expr(if is_nil(^arg(:full_run_id)), do: full_run_id, else: ^arg(:full_run_id))
+             )
 
-      argument :space_id, :uuid
+      change atomic_update(
+               :asked_by_id,
+               expr(if is_nil(^arg(:by_id)), do: asked_by_id, else: ^arg(:by_id))
+             )
+
+      change atomic_update(
+               :reader_id,
+               expr(if is_nil(reader_id), do: ^arg(:by_id), else: reader_id)
+             )
 
       change atomic_update(:asked_at, expr(if is_nil(asked_at), do: now(), else: asked_at))
       change atomic_update(:asked_why, expr(if is_nil(asked_at), do: ^arg(:why), else: asked_why))
 
-      change atomic_update(
-               :asked_space_id,
-               expr(if is_nil(^arg(:space_id)), do: asked_space_id, else: ^arg(:space_id))
-             )
+      change {EvalAskedFor, do: :set}
     end
 
-    update :noted do
-      description "Counts one more note its part's memories gained, and asks a run once they reach `after_notes`: the index job's own."
+    update :unasked do
+      description "Takes back the ask of a full run that was stopped before this suite's turn: the full run's own."
       accept []
-      change atomic_update(:notes_since, expr(notes_since + 1))
+      change set_attribute(:asked_at, nil)
+      change set_attribute(:asked_why, nil)
+      change set_attribute(:full_run_id, nil)
+    end
+
+    update :changed do
+      description "Counts one more change of what it tests, and asks a run once they reach `after_changes`: its part's own."
+      accept []
+      change atomic_update(:changes_since, expr(changes_since + 1))
 
       change atomic_update(
                :asked_at,
                expr(
-                 if is_nil(asked_at) and runs_on != :hand and notes_since + 1 >= after_notes,
+                 if is_nil(asked_at) and runs_on != :hand and changes_since + 1 >= after_changes,
                    do: now(),
                    else: asked_at
                )
@@ -246,42 +404,68 @@ defmodule MishkaAutomation.EvalSuite do
       change atomic_update(
                :asked_why,
                expr(
-                 if is_nil(asked_at) and runs_on != :hand and notes_since + 1 >= after_notes,
-                   do: :notes,
+                 if is_nil(asked_at) and runs_on != :hand and changes_since + 1 >= after_changes,
+                   do: "changes",
                    else: asked_why
                )
              )
     end
 
+    update :begun do
+      description "Takes the ask a run began for, and the changes counted until then; an ask made since stays: the suite's run's own."
+      accept [:settings_key]
+      argument :at, :utc_datetime_usec
+      argument :changes, :integer, default: 0
+      argument :full_run_id, :uuid
+
+      change atomic_update(
+               :full_run_id,
+               expr(if full_run_id == ^arg(:full_run_id), do: nil, else: full_run_id)
+             )
+
+      change atomic_update(:asked_why, expr(if asked_at == ^arg(:at), do: nil, else: asked_why))
+      change {EvalAskedFor, do: :take}
+      change atomic_update(:asked_at, expr(if asked_at == ^arg(:at), do: nil, else: asked_at))
+
+      change atomic_update(
+               :changes_since,
+               expr(
+                 if changes_since > ^arg(:changes),
+                   do: changes_since - ^arg(:changes),
+                   else: 0
+               )
+             )
+    end
+
     update :run do
-      description "Runs the cases of the suite as its reader and keeps the run and each case's result: its job's own."
+      description "Runs the examples of the suite as its reader and keeps the run and each one's result, a slice at a time: its job's own."
       require_atomic? false
       transaction? false
       accept []
-      change MishkaAutomation.Knowledge.Eval
+      change Evals.Runner
     end
 
     update :run_failed do
-      description "Keeps why a run's job stopped after its tries, and stops asking: its job's own."
+      description "Keeps that a run could not go on once its job stopped after its tries: its job's own."
       require_atomic? false
       accept []
       argument :error, :term
-      change MishkaAutomation.Knowledge.Eval.Failed
+      change Evals.Failed
     end
 
     action :nightly do
-      description "Asks the nightly run of every suite that does not run only by hand: its schedule's own."
+      description "Starts the full run of each site whose night it is, of its suites that run each night: its schedule's own."
 
       run fn _input, _context ->
-        MishkaAutomation.Knowledge.Eval.ask_all(:night)
+        Evals.FullRuns.nights(DateTime.utc_now())
       end
     end
 
     action :settings_changed do
-      description "Asks a run of every suite whose last run read with other search settings, as a node starts: its schedule's own."
+      description "Asks a run of every suite whose last run read with other settings, as a node starts: its schedule's own."
 
       run fn _input, _context ->
-        MishkaAutomation.Knowledge.Eval.ask_all(:settings)
+        Evals.ask_settings()
       end
     end
   end
@@ -296,14 +480,28 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     policy action_type(:read) do
-      authorize_if {AccessPermissions, permissions: @readers}
+      authorize_if {EvalReach, of: :suite}
     end
 
-    policy action([:configure, :master_configure, :ask, :master_ask]) do
-      authorize_if {AccessPermissions, permissions: @managers}
+    policy action_type(:read) do
+      authorize_if expr(is_nil(workflow_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
     end
 
-    policy action_type([:read, :update]) do
+    policy action(@writes) do
+      authorize_if {EvalReach, of: :suite, write: true}
+    end
+
+    policy action(@writes) do
+      authorize_if expr(is_nil(workflow_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :editor, through: [:workflow]}
+    end
+
+    policy always() do
       authorize_if Master
       authorize_if expr(site_id == ^actor(:site_id))
     end
@@ -315,6 +513,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     publish_all :create, [:site_id, "changed"]
     publish_all :update, [:site_id, "changed"]
+    publish_all :destroy, [:site_id, "changed"]
   end
 
   multitenancy do
@@ -326,11 +525,18 @@ defmodule MishkaAutomation.EvalSuite do
   attributes do
     uuid_v7_primary_key :id
 
+    attribute :subject, :string do
+      allow_nil? false
+      public? true
+      constraints min_length: 1, max_length: 120
+      description "What it tests: the key of a `MishkaAutomation.Evals.Subject`."
+    end
+
     attribute :part, :atom do
       allow_nil? false
       public? true
       constraints one_of: @parts
-      description "The part it proves (#69)."
+      description "The part of Automation it is listed under (#69)."
     end
 
     attribute :kind, :atom do
@@ -339,7 +545,7 @@ defmodule MishkaAutomation.EvalSuite do
       default :part
       constraints one_of: [:part, :workflow, :made]
 
-      description "A part's suite, a workflow's, or one made by hand on Evals (the last two with Stage 9)."
+      description "The suite a subject comes with, a workflow's, or one made by hand on Evals."
     end
 
     attribute :name, :string do
@@ -380,19 +586,20 @@ defmodule MishkaAutomation.EvalSuite do
       description "When it runs by itself: on every change and each night, on every change, or only by hand (and before a new space goes live)."
     end
 
-    attribute :after_notes, :integer do
+    attribute :after_changes, :integer do
       allow_nil? false
       public? true
       default 10
       constraints min: 1, max: 10_000
-      description "How many notes its part's memories gain before it runs again."
+
+      description "How many changes of what it tests it waits for before it runs again: for Knowledge, notes gained."
     end
 
-    attribute :notes_since, :integer do
+    attribute :changes_since, :integer do
       allow_nil? false
       public? true
       default 0
-      description "The notes gained since its last run."
+      description "The changes counted since its last run."
     end
 
     attribute :asked_at, :utc_datetime_usec do
@@ -400,21 +607,24 @@ defmodule MishkaAutomation.EvalSuite do
       description "When a run was asked that has not started yet."
     end
 
-    attribute :asked_why, :atom do
+    attribute :asked_why, :string do
       public? true
-      constraints one_of: [:hand, :notes, :space, :model, :settings, :night]
+      constraints max_length: 40
+
+      description "Why it was asked: `hand`, `changes`, `settings`, `night`, or a reason of its part (`MishkaAutomation.Evals.why/2` has the words)."
     end
 
-    attribute :asked_space_id, :uuid do
+    attribute :asked_for, :map do
       public? true
-      description "The embedding space the asked run tries, before it goes live."
+
+      description "What the asked run is to try in place of what is live: for Knowledge, `%{\"space_id\" => ...}`."
     end
 
     attribute :settings_key, :string do
       public? true
       constraints max_length: 64
 
-      description "The search settings its last run read with (`MishkaAutomation.Knowledge.Eval.settings_key/0`)."
+      description "The settings its last run read with (`MishkaAutomation.Evals.Subject`, `settings_key/0`)."
     end
 
     create_timestamp :inserted_at, public?: true
@@ -443,8 +653,19 @@ defmodule MishkaAutomation.EvalSuite do
       read_action :related
     end
 
+    belongs_to :workflow, MishkaAutomation.Workflow do
+      public? true
+      description "The workflow whose AI steps it tests, for one of kind `:workflow`."
+    end
+
+    belongs_to :full_run, MishkaAutomation.EvalFullRun do
+      public? true
+      description "The full run that asked its next run."
+    end
+
     has_many :cases, MishkaAutomation.EvalCase do
       public? true
+      read_action :everywhere
       destination_attribute :suite_id
     end
 
@@ -455,6 +676,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     has_one :last_run, MishkaAutomation.EvalRun do
       public? true
+      read_action :everywhere
       destination_attribute :suite_id
       from_many? true
       filter expr(state == :done)
@@ -462,8 +684,29 @@ defmodule MishkaAutomation.EvalSuite do
       description "Its newest finished run: what its button and pill say."
     end
 
+    has_one :newest_run, MishkaAutomation.EvalRun do
+      public? true
+      read_action :everywhere
+      destination_attribute :suite_id
+      from_many? true
+      filter expr(state in [:done, :failed])
+      sort finished_at: :desc
+      description "Its newest run that nobody stopped, whether it finished or could not run."
+    end
+
+    has_many :recent_runs, MishkaAutomation.EvalRun do
+      public? true
+      read_action :everywhere
+      destination_attribute :suite_id
+      filter expr(state != :running)
+      sort finished_at: :desc
+      limit 14
+      description "Its last fourteen runs that ended, newest first: the bars of its row."
+    end
+
     has_one :current_run, MishkaAutomation.EvalRun do
       public? true
+      read_action :everywhere
       destination_attribute :suite_id
       from_many? true
       filter expr(state == :running)
@@ -472,14 +715,66 @@ defmodule MishkaAutomation.EvalSuite do
     end
   end
 
+  calculations do
+    calculate :shown_name,
+              :string,
+              expr(if is_nil(workflow_id), do: name, else: workflow.name) do
+      public? true
+      description "Its name, or its workflow's as it is now."
+    end
+
+    calculate :place,
+              :integer,
+              expr(
+                cond do
+                  newest_run.state == :failed -> -1
+                  last_run.under_bar or last_run.worse > 0 -> -1
+                  kind == :made -> 0
+                  kind == :workflow -> 100
+                  true -> fragment("array_position(?::text[], ?::text)", ^@order, part)
+                end
+              ) do
+      public? true
+
+      description "Where it stands on the Evals page: one whose newest run could not run, is under its bar or got worse, one a person made, a part's, then a workflow's."
+    end
+
+    calculate :could_not,
+              :string,
+              expr(if newest_run.state == :failed, do: newest_run.failure, else: nil) do
+      public? true
+
+      description "Why its newest run could not run, nil when it ran: what it said before is not checked now."
+    end
+
+    calculate :unready, :map, MishkaAutomation.Resources.Calculations.EvalUnready do
+      public? true
+      description "What its examples wait for on its site, nil when they can be checked."
+    end
+  end
+
   aggregates do
     count :cases_count, :cases do
       public? true
-      description "Its cases."
+      description "Its examples."
+    end
+
+    count :shipped_count, :cases do
+      public? true
+      filter expr(origin == :plugin)
+      description "Its examples a plugin ships."
+    end
+
+    first :shipped_by, :cases, :source do
+      public? true
+      filter expr(origin == :plugin)
+      sort source: :asc
+      description "The source of those, the first by name when there are several."
     end
   end
 
   identities do
-    identity :one_part, [:part], where: expr(kind == :part)
+    identity :one_subject, [:subject], where: expr(kind == :part)
+    identity :one_workflow, [:workflow_id], where: expr(kind == :workflow)
   end
 end

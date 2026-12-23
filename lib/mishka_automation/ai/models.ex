@@ -50,7 +50,7 @@ defmodule MishkaAutomation.AI.Models do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Model, ModelJob, Plugins}
+  alias MishkaAutomation.{Model, ModelJob, ModelProvider, Plugins}
   alias MishkaAutomation.Resources.Calculations.ModelProviderState
 
   @fell_back [:mishka_cms, :automation_ai, :fell_back]
@@ -198,6 +198,27 @@ defmodule MishkaAutomation.AI.Models do
   @spec usable?(Model.t(), attended: boolean()) :: boolean()
   def usable?(%Model{} = model, attended: attended?),
     do: match?({:ok, _keys}, usable(model, if(attended?, do: :person, else: :itself)))
+
+  @doc """
+  The ones of `site_ids` where no model answers: none that is on at a provider that is on and
+  connected. One query for all of them; a job that needs one of those models may still have none
+  (`unanswered/2`).
+  """
+  @spec without([String.t()]) :: [String.t()]
+  def without([]), do: []
+
+  def without(site_ids) do
+    answering =
+      ModelProvider
+      |> Ash.Query.for_read(:engine_read, %{}, authorize?: false)
+      |> Ash.Query.filter(site_id in ^site_ids and exists(models, is_nil(off_at)))
+      |> Ash.Query.load(:key_count)
+      |> Ash.read!(authorize?: false, page: false)
+      |> Enum.filter(&(ModelProviderState.state(&1) == :connected))
+      |> MapSet.new(& &1.site_id)
+
+    Enum.reject(site_ids, &MapSet.member?(answering, &1))
+  end
 
   @doc """
   The names of the connections that hold `provider`'s keys for a run of `started_by` (`:person`

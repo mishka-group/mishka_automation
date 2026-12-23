@@ -395,8 +395,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
   defp fields_of(_given, nil, _kind), do: []
 
-  defp fields_of(_given, resource, :after),
-    do: for(attribute <- visible(resource), do: to_string(attribute.name))
+  defp fields_of(_given, resource, :after), do: names(resource)
 
   defp fields_of(_given, _resource, _kind), do: []
 
@@ -489,6 +488,10 @@ defmodule MishkaAutomation.Triggers.Events do
       _none -> nil
     end
   end
+
+  @doc "The names of `fields/1` of a record of `resource`, less its relationships, seldom loaded."
+  @spec names(module()) :: [String.t()]
+  def names(resource), do: for(attribute <- visible(resource), do: to_string(attribute.name))
 
   @doc """
   The data of an event as plain data a run takes as its input, with string keys: a record's public

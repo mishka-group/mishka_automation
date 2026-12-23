@@ -78,6 +78,18 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
            }
   end
 
+  test "a list is written a line each under its heading, and an empty one leaves no heading" do
+    list = &made(%{"t" => Map.put(&1, "list", &2)})["t"]
+
+    assert list.(%{"title" => "Tags"}, "input.tags") == "## Tags\n\n- b\n- a\n- c"
+    assert list.(%{}, "input.tags") == "- b\n- a\n- c"
+    assert list.(%{"title" => "Tags"}, "input.none") == nil
+    assert list.(%{"title" => "Tags"}, "input.title") == nil
+
+    assert Transform.made(%{set: %{"t" => %{"list" => "l", "title" => "L"}}}, %{"l" => []})["t"] ==
+             nil
+  end
+
   test "a join with a total larger than its list ends with how many more there are" do
     data = put_in(@data, ["input", "total"], 7)
     rule = %{"join" => "input.posts", "field" => "title", "total" => "input.total"}
@@ -91,18 +103,111 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
     assert made(%{"t" => rule}) == %{"t" => "One, Two, Three"}
   end
 
-  test "a path the run does not have, or a rule it does not know, is left out" do
+  test "a path may stand in braces, as a text writes it" do
+    assert made(%{
+             "count" => %{"length" => "{{input.posts}}"},
+             "titles" => %{"join" => " {{ input.posts }} ", "field" => "title"}
+           }) == %{"count" => 3, "titles" => "One, Two, Three"}
+  end
+
+  test "a list, or a map that is no rule, is a value as it is, its texts filled" do
+    assert made(%{
+             "pages" => ["https://example.com", "{{input.title}}", 3],
+             "one" => %{"name" => "{{input.title}}", "tags" => "{{input.tags}}"}
+           }) == %{
+             "pages" => ["https://example.com", "Spring", 3],
+             "one" => %{"name" => "Spring", "tags" => ["b", "a", "c"]}
+           }
+  end
+
+  test "a rule that would make nothing is refused by the name of its value" do
+    refused = fn rule ->
+      {:error, sentence} = Transform.check_settings(%{set: %{"ok" => "x", "bad" => rule}})
+      sentence
+    end
+
+    assert refused.(%{"path" => 12}) =~ "bad"
+    assert refused.(%{"join" => "all the titles"}) =~ "takes the path of a value"
+    assert refused.(%{"filter" => "input.posts"}) =~ "filter needs where"
+    assert refused.(%{"links" => "input.page"}) =~ "links needs of"
+    assert :ok = Transform.check_settings(%{set: %{"a" => %{"what" => "x"}, "b" => ["y"]}})
+    assert :ok = Transform.check_settings(%{set: nil})
+  end
+
+  test "a path the run does not have is left out" do
     assert made(%{
              "a" => "{{input.none}}",
              "b" => %{"length" => "input.none"},
              "c" => %{"join" => "input.title"},
              "d" => %{"sort" => "input.none"},
              "e" => %{"filter" => "input.title", "where" => %{"x" => 1}},
-             "f" => %{"what" => "input.title"},
              "g" => %{"path" => 12}
            }) == %{}
 
     assert Transform.made(nil, @data) == %{}
+  end
+
+  test "a join writes each item its own way, by a path of its own, or its first line only" do
+    commits = [
+      %{"commit" => %{"message" => "feat: a mug\n\nLong."}, "n" => 1},
+      %{"commit" => %{"message" => "fix: size"}, "n" => 2}
+    ]
+
+    joined = fn rule ->
+      set = %{"v" => Map.merge(%{"join" => "c", "with" => "|"}, rule)}
+      Transform.made(%{set: set}, %{"c" => commits})["v"]
+    end
+
+    assert joined.(%{"field" => "commit.message", "first_line" => true}) ==
+             "feat: a mug|fix: size"
+
+    assert joined.(%{"as" => "{{n}}. {{commit.message}}", "first_line" => true}) ==
+             "1. feat: a mug|2. fix: size"
+
+    assert joined.(%{"as" => "{{gone}}"}) == "|"
+  end
+
+  test "a filter goes by a path of its own" do
+    pages = [%{"output" => %{"ok" => true}, "n" => 1}, %{"output" => %{"ok" => false}, "n" => 2}]
+    set = %{"bad" => %{"filter" => "p", "where" => %{"output.ok" => false}}}
+    assert Transform.made(%{set: set}, %{"p" => pages}) == %{"bad" => [Enum.at(pages, 1)]}
+  end
+
+  describe "the links of a page" do
+    defp links(body, rule \\ %{}) do
+      rule = Map.merge(%{"links" => "b", "of" => "https://shop.example/en/"}, rule)
+      Transform.made(%{set: %{"v" => rule}}, %{"b" => body})["v"]
+    end
+
+    test "are the addresses of its own host, whole and once, the page first" do
+      page = """
+      <a href="/mugs">a</a> <a href="blue#top">b</a> <a href="/mugs#sizes">c</a>
+      <a href="https://elsewhere.example/">d</a> <a href="mailto:a@shop.example">e</a>
+      <a href="javascript:x()">f</a> <a href="ftp://shop.example/x">g</a> <a>h</a>
+      <a href="http://[bad">i</a> <a href="https://shop.example">j</a>
+      """
+
+      assert links(page) == [
+               "https://shop.example/en/",
+               "https://shop.example/mugs",
+               "https://shop.example/en/blue",
+               "https://shop.example/"
+             ]
+    end
+
+    test "are those a sitemap lists, at most as many as it says" do
+      map =
+        "<urlset>" <>
+          Enum.map_join(1..60, &"<url><loc>https://shop.example/#{&1}</loc></url>") <> "</urlset>"
+
+      assert length(links(map)) == 50
+
+      assert links(map, %{"most" => 2}) == ["https://shop.example/en/", "https://shop.example/1"]
+    end
+
+    test "are none for an answer that is no text" do
+      assert links(%{"a" => 1}) == nil
+    end
   end
 
   test "it runs as a step and hands its values on" do

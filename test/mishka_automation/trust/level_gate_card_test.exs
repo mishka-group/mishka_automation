@@ -144,7 +144,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
       assert run.state == :waiting
       assert [%{purpose: :level_gate} = card] = cards(ctx, run)
       assert unmarked(card.title) == ~s(Let this workflow use "Knowledge: save"?)
-      assert card.decision["subject"] == "Knowledge: save"
+      assert card.decision["subject"] == "Step use"
       assert unmarked(card.decision["why"]) =~ "This workflow is at level 1"
 
       assert lines(card) == [
@@ -296,7 +296,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
     run = run!(ctx, [post], 1, input: %{"title" => "ZZ last tool card 1619"})
 
     [card] = cards(ctx, run)
-    assert unmarked(card.title) == ~s(Let this workflow use "Create a post"?)
+    assert unmarked(card.title) == ~s(Let this workflow use "Create a blog post"?)
 
     assert whole(card) == %{
              "Title" => "ZZ last tool card 1619",
@@ -440,6 +440,8 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
                "Body: Say hello with [hidden]"
              ]
 
+      assert unmarked(card.decision["subject"]) == "A call to 93.184.215.14"
+
       assert card.decision["look"]["label"] == "What it sends"
       refute inspect(card.decision) =~ "s3cr3t-value"
 
@@ -465,6 +467,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
 
       [card] = cards(ctx, run)
       assert ["Channel: Team pager", "Text: Orders ship on Monday." <> _rest] = lines(card)
+      assert unmarked(card.decision["subject"]) == "A message through Team pager"
 
       channel |> Ash.Changeset.for_update(:update, %{path: "/two"}, opts(ctx)) |> Ash.update!()
       answer!(ctx, card, "approved")

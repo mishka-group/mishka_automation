@@ -339,10 +339,22 @@ defmodule MishkaAutomation.StepType.Http do
     request = said(settings, Lines.received(data))
 
     %{
+      prompt: calls(settings, data),
       body: request |> Handed.lines(place) |> Enum.join("\n"),
       look: Handed.listed(request, place),
       handed: Handed.seal(said(settings, data) |> Enum.map(&Tuple.to_list/1))
     }
+  end
+
+  # The place it calls, by its name alone: the whole address, a secret hidden, is a line of the card.
+  defp calls(settings, data) do
+    case settings.url |> Helpers.written(Lines.received(data)) |> String.trim() |> URI.new() do
+      {:ok, %URI{host: host}} when is_binary(host) and host != "" ->
+        plain("default", gettext_noop("A call to {$host}"), host: host)
+
+      _no_place_yet ->
+        plain("default", gettext_noop("A call to a web address"), [])
+    end
   end
 
   defp said(settings, data) do
@@ -442,6 +454,23 @@ defmodule MishkaAutomation.StepType.Http do
       true -> request |> send_request(settings, context) |> with_made(request)
       false -> {:error, %{message: filled_header_error(), retryable: false}}
     end
+  end
+
+  @doc """
+  Sends the request of `settings` once outside a run, its placeholders filled from `data`, to the
+  address and with the signature of `signed`: `{response, answer, ms}`, what came back, what a step
+  would make of it, and how long it took. `context` holds the step's `:key` and the `:site_id`.
+  """
+  @spec send_once(struct(), map(), %{url: String.t(), attach: function()}, map()) ::
+          {{:ok, map()} | {:refused | :error, String.t()}, {:ok, map()} | {:error, term()},
+           non_neg_integer()}
+  def send_once(settings, data, signed, context) do
+    request = settings |> filled(data, context) |> Map.merge(signed)
+    started = System.monotonic_time(:millisecond)
+    response = Net.request(request)
+
+    {response, answered(response, settings.expect_status),
+     System.monotonic_time(:millisecond) - started}
   end
 
   # A call to the site's own address carries the run's origin, signed, so a workflow it starts

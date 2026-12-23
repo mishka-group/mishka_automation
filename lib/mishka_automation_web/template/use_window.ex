@@ -48,6 +48,12 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   attr(:usual, :any, default: nil, doc: "the page's read of its last runs' cost")
   attr(:lacking, :list, default: [], doc: "`MishkaAutomation.Template.lacking/3`'s sentences")
   attr(:context, :map, required: true)
+
+  attr(:typed, :map,
+    required: true,
+    doc: "what was typed before a reload (`MishkaAutomation.Template.Page.Kept`)"
+  )
+
   attr(:round, :integer, required: true, doc: "starts the form over when it changes")
   attr(:featured, :boolean, default: false, doc: "whether the site features it")
   attr(:may_feature, :boolean, default: false, doc: "whether the person may change that")
@@ -109,10 +115,15 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             class="m-0 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
             data-testid="template-use-need"
           >
-            {gettext(
-              "{$name} is not connected yet. The workflow is made anyway and asks for it before its first run.",
-              name: need.name
-            )}
+            {need_line(need)}
+            <.link
+              :if={need.kind == :setup}
+              navigate={need.check.path()}
+              data-testid="template-use-need-setup"
+              class="font-bold text-[#4f4bcc]"
+            >
+              {gettext("Set it up")}
+            </.link>
           </p>
         </div>
         <.live_component
@@ -126,9 +137,9 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
               template: @entry.key,
               site_id: @context[:site_id],
               actor: @context.actor,
-              name: @entry.name,
+              name: @typed.meta["name"] || @entry.name,
               asks?: not is_nil(@entry.questions),
-              answers: Template.default_answers(@entry)
+              answers: @entry |> Template.default_answers() |> Map.merge(@typed.answers)
             }
           }
           notify_dirty
@@ -161,4 +172,14 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   # What is missing is known only on a site: before a master picks one, nothing is said.
   defp missing(needs, site_id) when is_binary(site_id), do: Enum.reject(needs, & &1.connected?)
   defp missing(_needs, _site_id), do: []
+
+  defp need_line(%{kind: :setup, name: name, help: help}),
+    do: gettext("{$name} is not set up on this site yet. {$help}", name: name, help: help)
+
+  defp need_line(%{name: name}),
+    do:
+      gettext(
+        "{$name} is not connected yet. The workflow is made anyway and asks for it before its first run.",
+        name: name
+      )
 end

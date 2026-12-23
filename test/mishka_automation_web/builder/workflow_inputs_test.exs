@@ -155,6 +155,24 @@ defmodule MishkaAutomationWeb.Builder.WorkflowInputsTest do
            ]
   end
 
+  test "a workflow made from a template is tried with the template's own sample",
+       %{conn: conn, admin: admin, site: site} = ctx do
+    workflow =
+      MishkaAutomation.create_from_template!(
+        "review_pull",
+        %{answers: %{"repo" => "acme/mugs"}, project_id: ctx.workflow.project_id},
+        actor: admin,
+        tenant: site.id
+      )
+
+    {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id))
+    defaults = Preview.defaults(session(workflow))
+
+    assert %{"title" => _title, "draft" => false} = defaults.input_given["pull_request"]
+    assert JSON.decode!(defaults.input["pull_request"]) == defaults.input_given["pull_request"]
+    assert %{kind: :lines} = Enum.find(defaults.input_rows, &(&1.name == "pull_request"))
+  end
+
   test "a field moves up and down by its press, one undo step, and the form opens on the new order",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))

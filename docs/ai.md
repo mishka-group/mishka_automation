@@ -407,7 +407,7 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 | Step | Settings | Outcomes | Output |
 |---|---|---|---|
 | `ai.generate` (Generate) | the shared ones below | `ok`, `refused` | `text` |
-| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, and `most`, the letters a text may have) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
+| `ai.extract` (Extract) | the shared ones, and `fields` (each `name`, `kind`: text, number, whole_number, yes_no, date or list, `needed`, `help`, `most`, the letters a text may have, and `choices`, the only answers it may be, apart by commas) or `shape` (a guarded_struct module an extension offers: `Extract.shapes/0`, under `shapes` on `"automation:step_types"`), and `heading` (the text field whose line no other text of the answer opens with: one that repeats it has the line taken off) | `ok`, `refused`, `invalid` | one value per field (`errors` and `answer` on `invalid`) |
 | `ai.classify` (Classify) | the shared ones, `labels` (each `key` and what it `means`, two at least) and `unsure` (may answer unsure, on by default) | one per label, `unsure`, `refused` | `label`, `why`, `confidence` (0 to 100) |
 | `ai.answer` (Answer from notes, #313) | the shared ones without `prompt`, `question` and `sources` (one `{{path}}`: the hits of a Search Knowledge step) | `answered`, `no_answer`, `refused` | `answer`, `text`, `sentences`, `cited`, `removed`, `why` |
 
@@ -433,7 +433,9 @@ the step added up) and `card`.
   the run, is the one user message. Words sent to a model carry no gettext bindings (no bidi
   marks).
 - **Typed output** goes as the output format. An extract step's fields become a JSON schema the
-  call sends as is (`AI.Call` takes a map as `schema` and hands the answer back as written); the
+  call sends as is (`AI.Call` takes a map as `schema` and hands the answer back as written), and the
+  task names each field too, with its kind, its help and its choices, since a provider may hold an
+  answer to its schema and not show the schema to the model; the
   answer is checked with guarded_struct (`GuardedStruct.Validate.run/2` with each kind's derive,
   or the shape module's `builder/1`). A classify step's label is an `enum` of its keys; its
   confidence is checked from 0 to 100 after the answer, since Anthropic's output format takes no
@@ -828,9 +830,8 @@ another extension's step type may name one too):
   the canvas, one undo step. What the step has is marked; when nothing can be given (no AI step is
   chosen, a step that calls no tools, the most a step takes, a page that only shows the workflow)
   the line over the list and a press say why. The Library has one search for its three tabs, kept
-  by the builder. `AI.Hooks.Library` adds the tabs on
-  `"builder:components"`; they show with mishka_cms_builder 0.0.6 (`Builder.Library.draws_tabs?/0`),
-  and with an older one the step's own chips are the way.
+  by the builder. `AI.Hooks.Library` adds the tabs on `"builder:components"`; the step's own chips
+  are the other way.
 - The fields of `ai.extract` and the labels of `ai.classify` go up and down a place with
   mishka_gervaz 0.0.17 (`AI.Builder.RowsMove`, #289).
 - A cap that caps nothing is refused by the type's settings struct (`max_cost` is more than 0, the
@@ -1053,6 +1054,75 @@ the steps of this template hold no tool, and what they write waits for a person.
 fenced the same way, and its system prompt says a tool's answer is data. What a model that obeys the
 text anyway can still do is in [ai-security-review.md](ai-security-review.md).
 
+## The other templates that ask a model (#34)
+
+Offered by `AI.Hooks.Templates`, each a module under `ai/template/` that shares its questions and its
+ends with `AI.Template.Parts`. The model never acts: what it writes reaches a fixed step.
+
+| Template | Starts on | The model | Who decides |
+|---|---|---|---|
+| Comment moderation (`moderate_comments`) | a new Blog comment that is pending | sorts it: fine, spam, needs a person | the tools' own cards; one it is not sure of tells the person |
+| Weekly newsletter draft (`newsletter_draft`) | a schedule | writes the posts since the last issue it sent as an email | Approve, Ask for changes, Reject, then the email |
+| Refresh an old post (`refresh_post`) | a schedule | writes the oldest post again, with what it changed and what to check | the card of the blog's tool, with the new text on it |
+| Translate new docs pages (`translate_docs`) | a published docs section | translates the title, then the page | saved as a draft |
+| Weekly site audit (`site_audit`) | a schedule | puts what the checks found in order | nobody: it only sends the report |
+| Tag new tickets (`tag_tickets`) | the help desk's webhook | picks a topic of the words given, the language, the urgency | "not sure" writes no tag and tells the person |
+| Release notes (`release_notes`) | GitHub's webhook for a new tag | writes them from the commits | Approve, Ask for changes, Reject, then a draft release |
+| Review a pull request (`review_pull`) | GitHub's webhook | reads the diff | one comment, never a verdict of GitHub's |
+
+- **Ordinary steps find what is wrong, the model only says it.** The audit's pages are asked and
+  read by `health_check` steps, so its list is right whatever the model writes, and with every page
+  well no model is asked.
+- **The prompt names the fields too** (`AI.StepType.Extract`, every step that uses it): each with its
+  kind, its help and the `choices` it may be, since a provider may hold an answer to its schema and
+  never show the schema to the model.
+- **A text a person reads on a card is asked for in whole sentences** ("never yes or no"), and a pick
+  from words has a way out ("not sure") that ends at a person, never at a wrong tag.
+- **Recorded on a real model:** `ai/ready_recorded_test.exs` replays each on `deepseek-v4.1-flash`
+  with a short and a long input (the ticket with six), and holds the shape and the facts of the answer.
+- **Not offered yet:** Issue to pull request (a coding agent, #24), Support triage and Answer from the
+  docs (a chat bot, #22), the four of a shop (no shop extension), Describe new images (no AI step reads a
+  picture) and Find flaky tests (no step reads a build's results).
+
+## The three "Second brain" templates (#317)
+
+`MishkaAutomation.AI.Template.SaveArticle`, `.MeetingNotes` and `.AskNotes`, in the category "Second
+brain" of Templates, share `AI.Template.SecondBrain`. They are data over the steps above and the two
+Knowledge steps, so everything in them can be changed in the Builder.
+
+| Template | Starts with | Its steps | Ends early when |
+|---|---|---|---|
+| Save an article to the second brain | `url` | a GET, its words, `ai.extract` (title, summary, points, tags), Keep a note | the page is not reached or has no text; the model refused or its answer did not fit |
+| Keep meeting notes | `text`, or `file` (a media id) | Read a file when one came in, `ai.extract` (title, summary, decisions, open questions, who does what, tags), Keep a note | neither came in, or the file cannot be read; as above |
+| Ask your notes | `question` | Search Knowledge, `ai.answer` | nothing was found (no model is asked); the notes do not answer it |
+
+- **Starting one:** Run now, with the form of its inputs. A webhook is added on the workflow's Triggers
+  tab, and its body has the names of the form. A draft has one trigger, since a group takes one.
+- **What the setup asks:** who can read the note (its project, this workflow alone, or the whole site,
+  which waits for a person; "only me" is no answer in a run, ADR 0037), the memory to read for the
+  question, a budget a month and a day, and for the two that keep a note what the model keeps in mind.
+- **Their one need** is a model for the jobs their own steps ask (`fast_cheap` for the two that keep a
+  note, `default` for "Ask your notes"), or the model a step names. No template lists it: every step type that asks a model says so
+  (`StepType` `need/0`, `AI.Template.ModelKey`), as the email step does with the mail provider and the
+  message step with a channel, so each template with such a step has it, one a person saved too. The
+  gallery's card and the setup window say it and lead to where it is set.
+- **The model writes the summary and the tags once.** Keep a note takes them with the link from the run
+  (`docs/knowledge.md`), so the note is not summarized a second time when it is indexed.
+- **A page, a transcript and a note are data:** each stands between fences (`AI.Fence`) and no step
+  acts outside Knowledge.
+- **Which job each asks:** taking facts out of one text is `fast_cheap`; the answer of "Ask your notes" is
+  written for a person from several notes, so it is `default`, as the drafts of the other templates are.
+- **"Try it" needs no key:** the sandbox answers with sample data at each step. The step that gets a web
+  page answers with a sample page (`AI.Template.Parts.sample_page/0`, the step's own "Answer with a sample"
+  in the Builder), here and in "A URL to a draft blog post", so a try goes on to its last step.
+- **Tests:** `test/scenarios/second_brain_test.exs` (the gallery, the sandbox, the real engine on the
+  stand-in, every early end, two sites) and `test/mishka_automation/ai/second_brain_recorded_test.exs`
+  (one recorded answer of `deepseek-v4.1-flash` for each).
+- **A meeting's note invents nothing.** The step writes each thing on its own and gives a reason only when
+  a speaker gave it. `test/fixtures/meetings` holds three meetings where facts stand beside decisions (a
+  tester's, a museum's and a German club's, the last two written by a model asked for a transcript and
+  nothing more), each with its recorded answer: examples for a check of the template (#330).
+
 ## Ask a model in one call (#269)
 
 An extension that needs one answer and not a workflow calls `MishkaAutomation.ask/1`. It names no
@@ -1100,6 +1170,59 @@ MishkaAutomation.ask(%{
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside
   a database transaction or in a LiveView's own process: use `start_async/3`.
 
+## The assistant of the workflow builder (#323)
+
+A person says what they want about a workflow, and one message changes its draft as that person
+(ADR 0053). There is no page of it yet (#324); a page asks and listens:
+
+```elixir
+{:ok, answer} = MishkaAutomation.AI.Assistant.ask(
+  %{kind: "automation.workflow", id: workflow.id, token: session.token},
+  "Every Monday collect the new blog posts and send me a summary to approve.",
+  user
+)
+
+# On MishkaAutomation.Topics.assistant(workflow.id), as it goes on and ends:
+# answer.changed  ["It now starts so: Every Monday at 09:00.", "Added the step \"Read new posts\" to \"Main\"."]
+# answer.to_do    [%{"level" => "warning", "message" => "Never tried in the sandbox"}]
+```
+
+- **It is a run** with one `ai.agent` step on the model job `assistant` (falls to `default`), in the
+  project of the workflow, so its cost counts there. With no model, or the step off:
+  `{:error, :not_available}`, and nothing is kept.
+- **Its tools** are `workflows.read_graph`, `workflows.step_types`, `workflows.apply` and
+  `workflows.check`. It never publishes, starts a real run, raises a level or a limit, reads a secret,
+  makes a connection or touches another workflow.
+- **Its limits**: 8 model calls, 20 tool calls, 3 minutes, and what one message may cost (the site's
+  setting under Settings, Limits; 0.30 US dollars unless set), each answer of at most 16,384 tokens, since
+  a small model thinks long before it writes a whole workflow. The last six messages go with it, each
+  cut to 2,000 letters. At a limit it ends `stopped` and says which one; what landed stays, as one undo
+  step.
+- **One message at a time** for a workflow. `Assistant.stop/2` ends the answer that works,
+  `Assistant.clear/2` the talk. What looks like a key in a message is hidden before it is kept or sent.
+- **How it builds** is the skill `building-a-workflow`; a site's own skill of that name takes its place.
+- **It asks back**, or says that no step does what is wanted, and then changes nothing.
+- **An answer always says where the person stands** (`Resources.Actions.EndAnswer`):
+
+  | It ended | When | What the person reads |
+  |---|---|---|
+  | `done` | the draft changed, or a question of theirs was answered | `text`, `changed`, `to_do` |
+  | `asks` | a wish changed nothing, or the answer ends with a question back | `text`, with a question in `next` when the model wrote none |
+  | `stopped` | a limit, or a person | `note` which one; `changed` what landed and stays; with nothing landed, `tried` (each change it sent, and why it was refused); `next` what to say now |
+  | `failed` | the provider, or no answer | `note` why, `tried`, `next` |
+- **Queries of a message**: two inserts, one read of the last six messages, one read and one update as
+  it ends, one read a tool call and one update a change that lands or is refused, beside the run's own.
+
+**Which model for the job `assistant`:** a cheap one. On 2026-12-23 `deepseek-v4.1-flash` answered five
+wishes nobody had tuned the tools for, three of them right, for $0.0057 a message; Claude Haiku 5.5
+answered two of the same five right for $0.073 a message. Neither showed a wrong draft as a good one. All
+wishes with their results are in the handoff `docs/handoffs/2026-12-23-workflow-assistant.md`.
+
+Tests: `ai/assistant_test.exs` (each limit and each way it ends), `scenarios/assistant_workflow_test.exs`
+(asked, published by a person, run) and `ai/assistant_recorded_test.exs`: 26 wishes answered by a real
+cheap model (`Test.AssistantWishes`), replayed, each draft published and run. What an answer lacks is
+noted beside its wish.
+
 ## The summary and tags of a captured note (#312)
 
 `AI.Enricher.CapturedNote` is the first caller of `ask/1` in Automation itself: one private
@@ -1116,8 +1239,7 @@ config :mishka_automation, MishkaAutomation.AI.Enricher.CapturedNote, timeout: 3
 
 Each has its line in `TODO.md` too.
 
-- **Packages to release:** the Builder library's Tools and Skills tabs wait for
-  mishka_cms_builder 0.0.6 (#284), and rows that move for mishka_gervaz 0.0.17 (#289).
+- **A package to release:** rows that move wait for mishka_gervaz 0.0.17 (#289).
 - **Skills:** the eval suites of a skill
   before it goes live (#43).
 - **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).

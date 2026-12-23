@@ -35,6 +35,14 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
   @spec loads() :: list()
   def loads do
     [
+      :waiting_starts,
+      :oldest_waiting_at,
+      :gathering_events,
+      :oldest_gathering_at,
+      :turned_away_now,
+      :turned_away_before,
+      :turned_away_today,
+      :too_old_today,
       :shown_state,
       :trigger,
       :trigger_kind,

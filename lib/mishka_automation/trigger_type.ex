@@ -78,5 +78,10 @@ defmodule MishkaAutomation.TriggerType do
       doc:
         "When a trigger of this type fires next after `from`, in UTC; nil when it fires by itself.",
       optional: true
+
+    callback :gives, [], [%{name: String.t(), doc: String.t()}],
+      doc:
+        "What it hands the run it starts, read as `{{input.<name>}}`: said to an agent that builds a workflow (`MishkaAutomation.Builder.StepSearch`).",
+      optional: true
   end
 end

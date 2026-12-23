@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Tools.RightsTest do
   alias MishkaCmsCore.Accounts.AdminSite
 
   @tool "blog:blog_post:create"
-  @sentence "The person this runs as may not create a post."
+  @sentence "The person this runs as may not create a blog post."
   @blog "admin:dashboard:blog:post"
   @automation "admin:dashboard:automation:*"
 

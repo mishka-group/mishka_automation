@@ -125,7 +125,7 @@ defmodule MishkaAutomation.Scenarios.KnowledgeEvalsTest do
     assert %{passed: false} = assert_case(last_run(suite(ctx)), "parcels", [])
 
     render_async(page)
-    assert text(page, "[data-testid=eval-suite-pill]") =~ "50%"
+    assert text(page, "[data-testid=eval-suite-pill]") == "1 of 2 pass"
 
     knowledge = open(ctx.site_admin_conn, Routes.knowledge_path())
     assert text(knowledge, "[data-testid=knowledge-evals]") == "Evals: 1 of 2 pass"
@@ -158,7 +158,7 @@ defmodule MishkaAutomation.Scenarios.KnowledgeEvalsTest do
     assert_case(last_run(suite(ctx)), "parcels", state: :pass, rank: 1, passed: true)
 
     render_async(page)
-    assert text(page, "[data-testid=eval-suite-pill]") == "100% pass"
+    assert text(page, "[data-testid=eval-suite-pill]") == "2 of 2 pass"
 
     knowledge = open(ctx.site_admin_conn, Routes.knowledge_path())
     assert text(knowledge, "[data-testid=knowledge-evals]") == "Evals: 2 of 2 pass"

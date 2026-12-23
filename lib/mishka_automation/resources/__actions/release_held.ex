@@ -5,16 +5,31 @@
 defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   @moduledoc """
   `MishkaAutomation.Run`'s `:release_held` (a run ended, `:run_ended`) and `:release_all_held`
-  (every five minutes, for each site): the oldest held runs of the site start, one after the
-  other, while their workflow has a free slot (`max_parallel_runs`) and the site has one ("Runs
-  at once on this site", `MishkaAutomation.Resources.Actions.Fire.site_free_slots/1`), under the
+  (every five minutes, for each site), and the `:start_waiting` job of a workflow whose starts wait
+  for their minute: the held runs of the site that may begin now begin, oldest first, under the
   start lock every fire takes (`Fire.locked/2`). Each starts with `:release`: queued, its time
-  limit counted from now, its job run as the person who started it. Held runs of a workflow that
-  is no longer live are cancelled with a sentence.
+  limit counted from now, its job run as the person who started it.
 
-  One release reads the site's free slots (one count), its held runs, oldest first, with their
-  workflows (two reads), and the runs going of those workflows (one read), then writes each run it
-  starts or cancels. It looks at no more held runs than the site has free slots, and at most 500.
+  A held run begins while
+
+    * its workflow is on and skips nothing for a refused connection (ADR 0020), else it waits;
+    * its workflow has a free slot (`max_parallel_runs`) and the site has one ("Runs at once on
+      this site", `Fire.site_free_slots/1`);
+    * for a trigger's start, its workflow's triggers started fewer than `per_minute` runs in the
+      last minute (`MishkaAutomation.Triggers.Waiting`).
+
+  Within a workflow the runs held for a slot come before those held for the minute, each oldest
+  first, so a run started by hand never waits behind a flood. Held runs of an archived workflow
+  are cancelled with a sentence.
+
+  One release reads the workflows with held runs and what each may start (one read, and it ends
+  there when none has any), the site's free slots (one), and the oldest held runs of the workflows
+  that may start one (one or two each, of no more workflows than the site has free slots), then
+  writes each run it starts. It starts at most 100 under one lock and goes on under the next.
+
+  When what is left waits for its minute, the workflow's `:start_waiting` job is queued for the
+  time the next may begin. With `net?: true` (that job, the sweep) it is queued also when this
+  release started none, so a lost job is made again.
 
   ## Telemetry
 
@@ -27,105 +42,176 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
+  require Ash.Sort
 
   alias MishkaAutomation.Resources.Actions.Fire
-  alias MishkaAutomation.Run
+  alias MishkaAutomation.{Run, Workflow}
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Triggers.{Gather, TurnedAway, Waiting}
 
   @released [:mishka_cms, :automation_run, :released]
-  @going [:queued, :running, :waiting]
-  @most 500
+  @most 100
+  @by_hand Waiting.by_hand()
 
   @doc "Attach to it to hear a held run start (see the moduledoc)."
   @spec released_event() :: [atom()]
   def released_event, do: @released
 
   @impl Ash.Resource.Actions.Implementation
-  def run(%{action: %{name: name}, tenant: site_id}, _opts, _context)
-      when name in [:release_held, :release_all_held] and is_binary(site_id),
+  def run(%{action: %{name: :release_held}, tenant: site_id}, _opts, _context)
+      when is_binary(site_id),
       do: release(site_id)
+
+  def run(%{action: %{name: :release_all_held}, tenant: site_id}, _opts, _context)
+      when is_binary(site_id) do
+    :ok = Waiting.sweep(site_id)
+    :ok = Gather.wake(site_id)
+    release(site_id, net?: true)
+  end
 
   def run(_input, _opts, _context), do: :ok
 
-  @doc "Starts the oldest held runs of `site_id` while they have free slots (see the moduledoc)."
-  @spec release(String.t()) :: :ok | {:error, term()}
-  def release(site_id) do
-    case Fire.locked(%{site_id: site_id}, fn -> held(site_id) end) do
-      {:error, _error} = error -> error
-      _done -> :ok
+  @doc """
+  Starts the held runs of `site_id` that may begin now (see the moduledoc). `opts`: `:net?`, true
+  for a pass that also makes a lost `:start_waiting` job again.
+  """
+  @spec release(String.t(), keyword()) :: :ok | {:error, term()}
+  def release(site_id, opts \\ []) do
+    case Fire.locked(%{site_id: site_id}, fn -> pass(site_id, opts) end) do
+      {:error, _error} = error ->
+        error
+
+      %{count: count, room: room} ->
+        # Once committed, so a node that asks again finds the room.
+        Enum.each(room, &TurnedAway.room_everywhere/1)
+        if count >= @most, do: release(site_id, opts), else: :ok
     end
   end
 
-  defp held(site_id) do
-    free = Fire.site_free_slots(site_id)
-    runs = oldest(site_id, free)
-    going = going(site_id, runs)
+  defp pass(site_id, opts) do
+    {live, gone} =
+      site_id |> workflows() |> Enum.split_with(&(&1.state in [:active, :paused]))
 
-    Enum.reduce(runs, {free, going}, fn run, {free, going} ->
-      next(run, run.workflow, free, going)
+    ended = Enum.reduce(gone, 0, &(cancel(&1) + &2))
+    started = live |> Enum.filter(&begins?/1) |> begin(site_id)
+
+    Enum.each(live, &minute(&1, started[&1.id] || [], opts[:net?]))
+
+    %{
+      count: Enum.reduce(started, ended, fn {_id, runs}, count -> count + length(runs) end),
+      room: for(workflow <- live, room?(workflow, started[workflow.id]), do: workflow.id)
+    }
+  end
+
+  defp workflows(site_id) do
+    Workflow
+    |> Ash.Query.filter(exists(runs, state == :held))
+    |> Ash.Query.select([
+      :id,
+      :site_id,
+      :state,
+      :max_parallel_runs,
+      :max_run_seconds,
+      :skipping_connection_id,
+      :starts_wait_most,
+      :starts_wait_hours
+    ])
+    |> Ash.Query.load([
+      :oldest_held_at,
+      :held_for_minute,
+      :waiting_starts,
+      :going_count,
+      :started_lately,
+      :oldest_started_lately
+    ])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+  end
+
+  defp begins?(workflow),
+    do:
+      workflow.state == :active and is_nil(workflow.skipping_connection_id) and
+        slots(workflow) > 0
+
+  defp slots(workflow), do: max(workflow.max_parallel_runs - workflow.going_count, 0)
+
+  defp this_minute(workflow),
+    do: max(Waiting.limits(workflow).per_minute - workflow.started_lately, 0)
+
+  # The oldest `free` runs of the site are among the `free` workflows whose own oldest is oldest.
+  defp begin([], _site_id), do: %{}
+
+  defp begin(workflows, site_id) do
+    free = min(Fire.site_free_slots(site_id), @most)
+    by_id = Map.new(workflows, &{&1.id, &1})
+
+    workflows
+    |> Enum.sort_by(& &1.oldest_held_at, DateTime)
+    |> Enum.take(free)
+    |> Enum.flat_map(&next(&1, free))
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.take(free)
+    |> Enum.map_reduce(%{}, fn {_place, run}, actors ->
+      {actor, actors} = actor(run, actors)
+      {start(run, by_id[run.workflow_id], actor), actors}
     end)
+    |> elem(0)
+    |> Enum.group_by(& &1.workflow_id)
   end
 
-  # A held run of a workflow that is no longer live is cancelled, whatever the slots.
-  defp next(run, %{state: state}, free, going) when state != :active do
-    reason = gettext("The workflow stopped being live before this run's turn came.")
+  # The runs of one workflow that may begin, each with its place among the site's: the id of the
+  # oldest run from it on, so its own order holds beside another workflow's.
+  defp next(workflow, free) do
+    most = min(slots(workflow), free)
 
-    run
-    |> Ash.Changeset.for_update(:cancel, %{reason: reason}, engine(run, nil))
-    |> Ash.update!()
-
-    {free, going}
+    workflow
+    |> oldest(most, this_minute(workflow))
+    |> Enum.reverse()
+    |> Enum.map_reduce(nil, fn run, place ->
+      place = if is_nil(place), do: run.id, else: min(run.id, place)
+      {{place, run}, place}
+    end)
+    |> elem(0)
+    |> Enum.reverse()
   end
 
-  defp next(run, workflow, free, going) do
-    taken = Map.get(going, workflow.id, 0)
+  defp oldest(workflow, most, starts) when starts >= most,
+    do: workflow |> held() |> read(most, workflow)
 
-    case free > 0 and taken < workflow.max_parallel_runs do
-      true ->
-        start(run, workflow)
-        {free - 1, Map.put(going, workflow.id, taken + 1)}
+  # The minute holds some of its triggers' starts back; a run started by hand waits for no minute.
+  defp oldest(workflow, most, starts) do
+    by_hand = workflow |> held() |> Ash.Query.filter(started_by_kind in ^@by_hand)
+    triggers = workflow |> held() |> Ash.Query.filter(started_by_kind not in ^@by_hand)
 
-      false ->
-        {free, going}
-    end
+    (read(by_hand, most, workflow) ++ read(triggers, starts, workflow))
+    |> Enum.sort_by(&{&1.held_for == :per_minute, &1.id})
+    |> Enum.take(most)
   end
 
-  # Every held run of a workflow that is no longer live, and the oldest others up to the site's
-  # free slots (a run whose workflow is full is passed over, so a few more are read).
-  defp oldest(site_id, free) do
-    Run
-    |> Ash.Query.filter(state == :held)
-    |> Ash.Query.sort(id: :asc)
-    |> Ash.Query.limit(min(max(free * 4, 20), @most))
-    |> Ash.Query.load(:workflow)
-    |> Ash.read!(tenant: site_id, authorize?: false)
+  defp held(workflow),
+    do: Ash.Query.filter(Run, workflow_id == ^workflow.id and state == :held)
+
+  defp read(_query, 0, _workflow), do: []
+
+  defp read(query, most, workflow) do
+    query
+    |> Ash.Query.sort([{Ash.Sort.expr_sort(held_for == :per_minute, :boolean), :asc}, id: :asc])
+    |> Ash.Query.limit(most)
+    |> Ash.read!(tenant: workflow.site_id, authorize?: false)
   end
 
-  defp going(_site_id, []), do: %{}
-
-  defp going(site_id, runs) do
-    ids = runs |> Enum.map(& &1.workflow_id) |> Enum.uniq()
-
-    Run
-    |> Ash.Query.filter(workflow_id in ^ids and sandbox == false and state in ^@going)
-    |> Ash.Query.select([:workflow_id])
-    |> Ash.read!(tenant: site_id, authorize?: false)
-    |> Enum.frequencies_by(& &1.workflow_id)
-  end
-
-  defp start(run, workflow) do
+  defp start(run, workflow, actor) do
     released =
       run
       |> Ash.Changeset.for_update(
         :release,
         %{deadline_at: deadline(workflow)},
-        engine(run, actor(run))
+        engine(run, actor)
       )
       |> Ash.update!()
 
     :telemetry.execute(
       @released,
-      %{waited_ms: DateTime.diff(released.updated_at, run.inserted_at, :millisecond)},
+      %{waited_ms: DateTime.diff(released.started_at, run.inserted_at, :millisecond)},
       %{
         site_id: run.site_id,
         workflow_id: run.workflow_id,
@@ -133,15 +219,57 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
         held_for: run.held_for
       }
     )
+
+    run
   end
 
-  defp actor(%{started_by_id: nil}), do: nil
+  defp cancel(workflow) do
+    reason = gettext("The workflow stopped being live before this run's turn came.")
 
-  defp actor(%{started_by_id: id}) do
-    case MishkaAutomation.Engine.Actor.lookup(%{"id" => id}) do
-      {:ok, actor} -> actor
-      {:error, _gone} -> nil
+    workflow
+    |> held()
+    |> Ash.Query.sort(id: :asc)
+    |> read(@most, workflow)
+    |> Enum.map(fn run ->
+      run
+      |> Ash.Changeset.for_update(:cancel, %{reason: reason}, engine(run, nil))
+      |> Ash.Changeset.set_context(%{warn_on_transaction_hooks?: false})
+      |> Ash.update!()
+    end)
+    |> length()
+  end
+
+  # What is left of the starts held for the minute, once the minute is used up, waits for the
+  # workflow's own job; what is left for a slot begins as a run ends.
+  defp minute(%{state: :active, skipping_connection_id: nil} = workflow, started, net?) do
+    of_triggers = Enum.count(started, &(&1.started_by_kind not in @by_hand))
+    left = workflow.held_for_minute - Enum.count(started, &(&1.held_for == :per_minute))
+    used_up? = this_minute(workflow) <= of_triggers
+
+    case left > 0 and ((used_up? and of_triggers > 0) or net? == true) do
+      true -> Waiting.queue(workflow, Waiting.next_time(workflow.oldest_started_lately))
+      false -> :ok
     end
+  end
+
+  defp minute(_workflow, _started, _net?), do: :ok
+
+  defp room?(_workflow, nil), do: false
+
+  defp room?(workflow, _started),
+    do: workflow.waiting_starts >= Waiting.limits(workflow).most
+
+  defp actor(%{started_by_id: id}, actors) when is_nil(id) or is_map_key(actors, id),
+    do: {actors[id], actors}
+
+  defp actor(%{started_by_id: id}, actors) do
+    actor =
+      case MishkaAutomation.Engine.Actor.lookup(%{"id" => id}) do
+        {:ok, actor} -> actor
+        {:error, _gone} -> nil
+      end
+
+    {actor, Map.put(actors, id, actor)}
   end
 
   defp engine(run, actor), do: [tenant: run.site_id, actor: actor, authorize?: false]

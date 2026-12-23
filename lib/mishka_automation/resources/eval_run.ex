@@ -4,22 +4,39 @@
 
 defmodule MishkaAutomation.EvalRun do
   @moduledoc """
-  One run of a `MishkaAutomation.EvalSuite` (#69): why it ran, who asked, who it read as, the
-  model (for Knowledge, the embedding model of the space it searched, or words alone), its result
-  and its time; each case's own is a `MishkaAutomation.EvalResult`.
+  One run of a `MishkaAutomation.EvalSuite` (#69, #328): why it ran, who asked, who it read as,
+  what was tested (`version`, a fingerprint, the `model` it ran on, and what its subject says
+  `about` it), the counts, and how it ended; each example's own is a `MishkaAutomation.EvalResult`.
+  No column belongs to one subject: what a subject measures of its own is in `report`, one entry
+  for each `MishkaAutomation.Evals.Report`, and what the run means for a change that waits is in
+  `gates`, one for each `MishkaAutomation.Evals.Gate`.
 
-  For Knowledge (#242) a run keeps, for the suite and in `memories` for each memory its cases
-  ask: the cases, the ones that pass, the ones that got worse (passed in the run before and do
-  not now), recall at 3 and at 10, and the mean reciprocal rank. A hybrid run keeps the same
-  numbers of the words arm alone in `words`, so the page compares them; a run on a site that
-  picked a reranker names it in `reranker` and keeps the numbers of the same search without it
-  in `unranked` (#243). `passed` says whether it
-  reached the suite's bar, `bar` the bar it was measured against.
+  ## Its life
 
-  Its life: `:running` while its cases run, then `:done`, or `:failed` with `failure` when it
-  could not run (no reader, a reader who may not read Knowledge, an error). Written only by the
-  suite's run (`MishkaAutomation.Knowledge.Eval`); whoever reads the suite reads its runs.
-  Changes are broadcast on `automation:eval_run:<site_id>:changed`.
+    * `:running` while its examples run: `done` counts the ones that have a result;
+    * `:done` once every one ran: its counts, whether it `passed` the suite's bar, its reports and
+      gates. Only a done run is what the next one is compared with (`against_id`) and what the
+      suite's page says;
+    * `:stopped` when a person stopped it, or what it tests changed while it ran;
+    * `:failed` when it could not run or go on.
+
+  A stopped or failed run keeps the results it has, says how far it came, and never opens a gate.
+
+  ## Its counts
+
+  `cases` ran; `no_result` of them could not be judged and are no failures, but the run `passed`
+  only when it reaches the bar whatever they would have given; `passing` ones passed on every try,
+  and `unsteady` ones on some only. Beside the run it is compared with,
+  `worse` broke and `better` were fixed. `reused` ones did not change and kept a verdict of a run
+  before, the oldest of `reused_from`. `under_bar` says that the examples it could judge are under
+  the bar, which a run with no result at all never is.
+
+  A run that a full run of the site asked names it in `full_run_id` (`MishkaAutomation.EvalFullRun`),
+  whose numbers are the sums of its runs.
+
+  Written only by the suite's run (`MishkaAutomation.Evals.Runner`), but for `:stop`, a person's.
+  Whoever reads the suite reads its runs; whoever changes the suite stops one. Changes are
+  broadcast on `automation:eval_run:<site_id>:changed`.
   """
 
   use Ash.Resource,
@@ -30,20 +47,14 @@ defmodule MishkaAutomation.EvalRun do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.EvalRunAdmin]
 
-  alias MishkaAutomation.Resources.Checks.Master
+  alias MishkaAutomation.Evals
+  alias MishkaAutomation.Resources.Checks.{EvalReach, Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @readers [
-    "admin:dashboard:automation:knowledge",
-    "admin:api:automation:knowledge",
-    "admin:dashboard:automation:knowledge:write",
-    "admin:api:automation:knowledge:write",
-    "admin:dashboard:automation:knowledge:memory",
-    "admin:api:automation:knowledge:memory",
-    "admin:dashboard:automation:knowledge:share",
-    "admin:api:automation:knowledge:share"
-  ]
-  @numbers [:cases, :passing, :worse, :recall_3, :recall_10, :mrr]
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @numbers [:cases, :passing, :worse, :better, :unsteady, :no_result, :reused, :reused_from]
 
   postgres do
     table "mishka_automation_eval_runs"
@@ -54,12 +65,21 @@ defmodule MishkaAutomation.EvalRun do
       reference :suite, on_delete: :delete
       reference :by, on_delete: :nilify
       reference :reader, on_delete: :nilify
+      reference :against, on_delete: :nilify
+      reference :full_run, on_delete: :nilify
     end
 
     custom_indexes do
       index [:suite_id, :finished_at], all_tenants?: true
       index [:inserted_at]
-      index [:space_id], where: "space_id IS NOT NULL", all_tenants?: true
+
+      index [:suite_id],
+        where: "state = 'running'",
+        all_tenants?: true,
+        name: "mishka_automation_eval_runs_running_index"
+
+      index [:against_id], where: "against_id IS NOT NULL", all_tenants?: true
+      index [:full_run_id], where: "full_run_id IS NOT NULL", all_tenants?: true
       index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
       index [:reader_id], where: "reader_id IS NOT NULL", all_tenants?: true
     end
@@ -72,43 +92,117 @@ defmodule MishkaAutomation.EvalRun do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
+    read :everywhere do
+      description "The runs a person may read, of every site for a master on All sites: what the Evals page counts."
+      multitenancy :allow_global
+      pagination offset?: true, required?: false
+    end
+
     read :of_suite do
       description "The runs of one suite, newest first, a page at a time: the Runs tab."
       argument :suite_id, :uuid, allow_nil?: false
       filter expr(suite_id == ^arg(:suite_id))
-      prepare build(sort: [inserted_at: :desc], load: [:by])
+      prepare build(sort: [inserted_at: :desc], load: [:by, :subject])
       pagination offset?: true, countable: true, default_limit: 12, required?: false
     end
 
     create :begin do
       description "Starts a run of a suite: the suite's run's own."
-      accept [:suite_id, :why, :by_id, :reader_id, :mode, :space_id, :model, :reranker, :bar]
+
+      accept [
+        :suite_id,
+        :why,
+        :by_id,
+        :reader_id,
+        :version,
+        :model,
+        :about,
+        :asked_for,
+        :against_id,
+        :tries,
+        :bar,
+        :cases,
+        :full_run_id
+      ]
+
       change set_attribute(:state, :running)
       change set_attribute(:started_at, &DateTime.utc_now/0)
     end
 
+    update :progress do
+      description "Keeps how many of a running run's examples have a result: the suite's run's own."
+      accept [:done, :cases]
+      change filter(expr(state == :running))
+    end
+
     update :finish do
-      description "Keeps a run's numbers once its cases ran: the suite's run's own."
-      accept @numbers ++ [:words, :unranked, :memories, :passed, :ms]
+      description "Keeps a run's counts, reports and gates once its examples ran: the suite's run's own."
+      accept @numbers ++ [:done, :passed, :report, :gates, :cost, :ms]
+      change filter(expr(state == :running))
       change set_attribute(:state, :done)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
     end
 
     update :fail do
       description "Keeps why a run could not run: the suite's run's own."
-      accept [:failure, :ms]
+      accept [:failure, :gates, :ms]
+      change filter(expr(state == :running))
       change set_attribute(:state, :failed)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
+
+    update :halt do
+      description "Ends a running run early, with why: the suite's run's own."
+      accept [:failure, :gates]
+      change filter(expr(state == :running))
+      change set_attribute(:state, :stopped)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
+
+    update :stop do
+      description "Stops a running run of a suite of the person's own site; the examples that ran keep their result, and it opens no gate."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change Evals.Stop
+    end
+
+    update :master_stop do
+      description "Stops a running run of a suite of any site: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Evals.Stop
     end
   end
 
   policies do
-    policy action([:begin, :finish, :fail]) do
+    policy action([:begin, :progress, :finish, :fail, :halt]) do
       forbid_if always()
     end
 
     policy action_type(:read) do
-      authorize_if {AccessPermissions, permissions: @readers}
+      authorize_if {EvalReach, of: :run}
+    end
+
+    policy action_type(:read) do
+      authorize_if expr(is_nil(suite.workflow_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :viewer, through: [:suite, :workflow]}
+    end
+
+    policy action([:stop, :master_stop]) do
+      authorize_if {EvalReach, of: :run, write: true}
+    end
+
+    policy action([:stop, :master_stop]) do
+      authorize_if expr(is_nil(suite.workflow_id))
+      authorize_if Master
+      authorize_if {AccessPermissions, permissions: @all}
+      authorize_if {ProjectRole, role: :editor, through: [:suite, :workflow]}
     end
 
     policy always() do
@@ -134,84 +228,111 @@ defmodule MishkaAutomation.EvalRun do
   attributes do
     uuid_v7_primary_key :id
 
-    attribute :why, :atom do
+    attribute :why, :string do
       allow_nil? false
       public? true
-      constraints one_of: [:hand, :notes, :space, :model, :settings, :night]
+      constraints max_length: 40
 
-      description "What started it: a person, notes gained, a space before it goes live, a new model, new search settings, the night."
+      description "What started it: `hand`, `changes`, `settings`, `night`, or a reason of its subject (`MishkaAutomation.Evals.why/2` has the words)."
     end
 
     attribute :state, :atom do
       allow_nil? false
       public? true
       default :running
-      constraints one_of: [:running, :done, :failed]
+      constraints one_of: [:running, :done, :stopped, :failed]
     end
 
-    attribute :mode, :atom do
-      allow_nil? false
+    attribute :version, :string do
       public? true
-      default :words
-      constraints one_of: [:words, :hybrid]
-      description "How Knowledge searched: by words alone, or by words and meaning."
-    end
+      constraints max_length: 200
 
-    attribute :space_id, :uuid do
-      public? true
-      description "The embedding space its meaning arm read."
+      description "What was tested, as a fingerprint its subject makes: two runs of one version tested the same thing."
     end
 
     attribute :model, :string do
       public? true
       constraints max_length: 200
-
-      description "The model it ran on: for Knowledge, the space's embedding model, nil for words alone."
+      description "The model it ran on, nil when it needed none."
     end
 
-    attribute :bar, :integer, allow_nil?: false, public?: true, default: 90
-    attribute :cases, :integer, allow_nil?: false, public?: true, default: 0
-    attribute :passing, :integer, allow_nil?: false, public?: true, default: 0
-    attribute :worse, :integer, allow_nil?: false, public?: true, default: 0
-    attribute :recall_3, :float, public?: true
-    attribute :recall_10, :float, public?: true
-    attribute :mrr, :float, public?: true
-
-    attribute :passed, :boolean do
-      public? true
-      description "Whether it reached the bar."
-    end
-
-    attribute :words, :map do
-      public? true
-
-      description "A hybrid run's numbers of the words arm alone: `cases`, `passing`, `recall_3`, `recall_10`, `mrr`."
-    end
-
-    attribute :reranker, :string do
-      public? true
-      constraints max_length: 200
-
-      description "The reranker and model that ordered its hits (`req_llm cohere:rerank-v3.5`), nil when none was on."
-    end
-
-    attribute :unranked, :map do
-      public? true
-
-      description "A run with a reranker: the numbers of the same search without it, `cases`, `passing`, `recall_3`, `recall_10`, `mrr`."
-    end
-
-    attribute :memories, :map do
+    attribute :about, :map do
       allow_nil? false
       public? true
       default %{}
 
-      description "The numbers of each memory its cases asked, by the memory's id (`\"all\"` for cases that name none)."
+      description "What its subject says of what was tested: for Knowledge, `mode` (`words` or `hybrid`), `space_id` and `reranker`."
+    end
+
+    attribute :asked_for, :map do
+      allow_nil? false
+      public? true
+      default %{}
+      description "What it was asked to try in place of what is live."
+    end
+
+    attribute :tries, :integer do
+      allow_nil? false
+      public? true
+      default 1
+      constraints min: 1, max: 5
+      description "How often each example was tried; it passes when every try passes."
+    end
+
+    attribute :bar, :integer, allow_nil?: false, public?: true, default: 90
+    attribute :cases, :integer, allow_nil?: false, public?: true, default: 0
+
+    attribute :done, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      description "How many of its examples have a result so far."
+    end
+
+    attribute :passing, :integer, allow_nil?: false, public?: true, default: 0
+    attribute :worse, :integer, allow_nil?: false, public?: true, default: 0
+    attribute :better, :integer, allow_nil?: false, public?: true, default: 0
+    attribute :unsteady, :integer, allow_nil?: false, public?: true, default: 0
+    attribute :no_result, :integer, allow_nil?: false, public?: true, default: 0
+
+    attribute :reused, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      description "How many did not change and kept a verdict from before."
+    end
+
+    attribute :reused_from, :utc_datetime_usec do
+      public? true
+      description "When the oldest of those verdicts was given."
+    end
+
+    attribute :passed, :boolean do
+      public? true
+
+      description "Whether it reached the bar whatever the examples with no result would have given."
+    end
+
+    attribute :report, :map do
+      allow_nil? false
+      public? true
+      default %{}
+
+      description "The numbers each `MishkaAutomation.Evals.Report` kept of it, by the report's key."
+    end
+
+    attribute :gates, :map do
+      allow_nil? false
+      public? true
+      default %{}
+
+      description "What each `MishkaAutomation.Evals.Gate` said of it, by the gate's key: `said` (`open`, `warn`, `stop`, `not_checked`) and `why`."
     end
 
     attribute :failure, :string do
       public? true
       constraints max_length: 500
+      description "Why it could not run, or ended early."
     end
 
     attribute :ms, :integer, public?: true
@@ -219,7 +340,7 @@ defmodule MishkaAutomation.EvalRun do
     attribute :cost, :decimal do
       public? true
 
-      description "What its calls to a model cost; nil while it is not counted (Knowledge's words cost nothing)."
+      description "What its tries and its checks cost, as they said; nil when none said."
     end
 
     attribute :started_at, :utc_datetime_usec, public?: true
@@ -238,7 +359,11 @@ defmodule MishkaAutomation.EvalRun do
       public? true
     end
 
-    belongs_to :suite, MishkaAutomation.EvalSuite, allow_nil?: false, public?: true
+    belongs_to :suite, MishkaAutomation.EvalSuite do
+      allow_nil? false
+      public? true
+      read_action :everywhere
+    end
 
     belongs_to :by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
@@ -254,9 +379,34 @@ defmodule MishkaAutomation.EvalRun do
       description "Who it read as."
     end
 
+    belongs_to :against, MishkaAutomation.EvalRun do
+      public? true
+
+      description "The run it is compared with: the newest one of its suite that was done when it began."
+    end
+
+    belongs_to :full_run, MishkaAutomation.EvalFullRun do
+      public? true
+      description "The full run of the site it is one of, nil for a run of its own."
+    end
+
     has_many :results, MishkaAutomation.EvalResult do
       public? true
       destination_attribute :run_id
+    end
+  end
+
+  calculations do
+    calculate :under_bar,
+              :boolean,
+              expr(cases > no_result and passing * 100 < bar * (cases - no_result)) do
+      public? true
+      description "Whether the examples that gave a result are under its bar."
+    end
+
+    calculate :subject, :string, expr(suite.subject) do
+      public? true
+      description "What its suite tests: the key of a `MishkaAutomation.Evals.Subject`."
     end
   end
 end

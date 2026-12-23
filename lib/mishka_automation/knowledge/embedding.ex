@@ -53,9 +53,14 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
   The queue's limit is the write limit. A provider's "slow down" answer (`{:snooze, seconds}`)
   snoozes the job for that long: nothing of the batch is kept, and it runs again as one batch,
-  and it is no failure. A failure, with the embedder's own reason in its sentence, is logged as one
-  warning and tried again with a growing wait, five times, then kept on the space (`failure`) for
-  Settings to show; the next wake tries again. A job that runs longer than `job_timeout` (two
+  and it is no failure. A failure, with the embedder's own reason in its sentence, is tried again with a
+  growing wait, five times, then kept on the space (`failure`) for Settings to show; the next wake
+  tries again. An embedder that cannot be asked at all (it is not installed, no provider is picked, it
+  does not offer the model) is not tried again: another try would hear the same, so its sentence is
+  kept at once, and the next wake looks once.
+
+  The log says it once: a warning when a space begins to fail (or fails for another reason), and a line
+  when it embeds again. A job that runs longer than `job_timeout` (two
   minutes unless the app env names another: well over a provider's answer and the batch's
   writes) is ended and tried again the same way, so a call that hangs never holds a space. Search never waits on the queue: a piece with no
   vector yet is still found by its words.
@@ -145,8 +150,12 @@ defmodule MishkaAutomation.Knowledge.Embedding do
       done(changeset.data)
 
       case result do
-        {:ok, space} -> next(space, changeset.context[:knowledge_embed])
-        {:error, error} -> logged(error, changeset.data)
+        {:ok, space} ->
+          told(space, changeset.data.failure)
+          next(space, changeset.context[:knowledge_embed])
+
+        {:error, error} ->
+          logged(error, changeset.data)
       end
 
       result
@@ -162,8 +171,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   defp batch(%{data: space} = changeset) do
     turn(space)
 
-    with {:ok, embedder} <- installed(space),
-         {:ok, model} <- model(embedder, space),
+    with {:ok, embedder, model} <- usable(space),
          size = min(settings().batch, model.max_batch),
          pieces = waiting(space, size),
          {:ok, answer} <- embedded(pieces, embedder, model, space) do
@@ -183,12 +191,25 @@ defmodule MishkaAutomation.Knowledge.Embedding do
           AshOban.Errors.SnoozeJob.exception(snooze_for: seconds)
         )
 
-      {:error, sentence} ->
-        Logger.warning(
-          "[Knowledge] A batch of space #{space.id} (#{space.model}, site #{space.site_id}) was not embedded: #{sentence}"
-        )
+      {:unusable, sentence} ->
+        Ash.Changeset.put_context(changeset, :knowledge_batch, %{unusable: sentence})
 
+      {:error, sentence} ->
         failed(changeset, sentence)
+    end
+  end
+
+  @doc """
+  The embedder of `space` with its model, or `{:unusable, sentence}` when neither can be asked now:
+  it is not installed, no provider is picked, or it does not offer the model.
+  """
+  @spec usable(KnowledgeSpace.t()) :: {:ok, module(), map()} | {:unusable, String.t()}
+  def usable(space) do
+    with {:ok, embedder} <- installed(space),
+         {:ok, model} <- model(embedder, space) do
+      {:ok, embedder, model}
+    else
+      {:error, sentence} -> {:unusable, sentence}
     end
   end
 
@@ -263,10 +284,17 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     |> Ash.Changeset.put_context(:knowledge_embed, %{count: 0, held?: true})
   end
 
+  defp written(%{unusable: sentence}, changeset) do
+    changeset
+    |> Ash.Changeset.force_change_attributes(broken(sentence))
+    |> Ash.Changeset.put_context(:knowledge_embed, %{count: 0, unusable?: true})
+  end
+
+  # No piece waits and its embedder can be asked, so what failed before is over.
   defp written(%{pieces: []}, %{data: space} = changeset) do
     changeset
     |> Ash.Changeset.force_change_attributes(counts(space))
-    |> Ash.Changeset.force_change_attribute(:batch_held, nil)
+    |> Ash.Changeset.force_change_attributes(%{failure: nil, batch_held: nil})
     |> Ash.Changeset.put_context(:knowledge_embed, %{count: 0, full?: false})
   end
 
@@ -340,8 +368,35 @@ defmodule MishkaAutomation.Knowledge.Embedding do
         Ash.Error.Changes.InvalidChanges.exception(fields: [:embedder], message: sentence)
       )
 
-  # The trigger logs nothing itself (`log_errors? false`), since a batch its embedder refused has
-  # its one warning already, and a wait or a space that is retired now is no failure.
+  @doc "What a space keeps of a batch that could not be embedded, `sentence` the reason."
+  @spec broken(String.t()) :: map()
+  def broken(sentence), do: %{failure: String.slice(sentence, 0, 500), batch_held: nil}
+
+  @doc """
+  Logs that `space` began to fail, or embeds again, when its `failure` is another one than `before`:
+  one line for each change, however often its job runs in between. Every node then reads its spaces
+  again (`MishkaAutomation.Knowledge.Spaces.forget/1`), so Knowledge says it at once.
+  """
+  @spec told(KnowledgeSpace.t(), String.t() | nil) :: :ok
+  def told(%{failure: same}, same), do: :ok
+
+  def told(%{failure: nil} = space, _before) do
+    Logger.info("[Knowledge] Space #{named(space)} embeds again.")
+    Spaces.forget(space.site_id)
+  end
+
+  def told(%{failure: sentence} = space, _before) do
+    Logger.warning(
+      "[Knowledge] Space #{named(space)} does not embed: #{sentence} Its next look is at the next change of a note, and once an hour."
+    )
+
+    Spaces.forget(space.site_id)
+  end
+
+  defp named(space), do: "#{space.id} (#{space.model}, site #{space.site_id})"
+
+  # The trigger logs nothing itself (`log_errors? false`): a batch its embedder refused is told once
+  # its tries are over (`told/2`), and a wait or a space that is retired now is no failure.
   defp logged(error, space) do
     expected? =
       error |> Ash.Error.to_error_class() |> Map.fetch!(:errors) |> Enum.any?(&expected?/1)
@@ -377,8 +432,10 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     :ok
   end
 
-  # After the batch committed: another look in a minute when it was held, the next batch while
-  # pieces wait, else the swap of a whole space.
+  # After the batch committed: another look in a minute when it was held, none before the next wake
+  # when its embedder cannot be asked, the next batch while pieces wait, else the swap of a whole space.
+  defp next(_space, %{unusable?: true}), do: :ok
+
   defp next(space, %{held?: true}),
     do: AshOban.run_trigger(space, :embed, tenant: space.site_id, schedule_in: @look_again)
 
@@ -598,12 +655,14 @@ end
 defmodule MishkaAutomation.Knowledge.Embedding.Failed do
   @moduledoc """
   The `:embed_failed` change of a `MishkaAutomation.KnowledgeSpace`: once a batch failed its
-  tries, keeps the sentence of why on the space (`failure`), for Settings to show. The next wake
-  tries again.
+  tries, keeps the sentence of why on the space (`failure`), for Settings to show, and logs it when it
+  is news (`MishkaAutomation.Knowledge.Embedding.told/2`). The next wake tries again.
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Knowledge.Embedding
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -612,10 +671,16 @@ defmodule MishkaAutomation.Knowledge.Embedding.Failed do
       |> Ash.Changeset.get_argument(:error)
       |> sentence()
 
-    Ash.Changeset.force_change_attributes(changeset, %{
-      failure: String.slice(sentence, 0, 500),
-      batch_held: nil
-    })
+    changeset
+    |> Ash.Changeset.force_change_attributes(Embedding.broken(sentence))
+    |> Ash.Changeset.after_transaction(fn
+      changeset, {:ok, space} = result ->
+        Embedding.told(space, changeset.data.failure)
+        result
+
+      _changeset, result ->
+        result
+    end)
   end
 
   defp sentence(%Ash.Error.Changes.InvalidChanges{message: message}) when is_binary(message),

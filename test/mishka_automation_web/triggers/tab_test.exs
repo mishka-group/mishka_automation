@@ -19,6 +19,10 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.Signal
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+
   setup :serve_localhost!
 
   setup %{site: site} do
@@ -69,6 +73,64 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
              "[data-testid=trigger-deep-stops]",
              "Stopped 3 times today: the chain was deeper than the site allows. Last"
            )
+  end
+
+  test "a trigger says why the last thing it heard started nothing, as it comes, until it starts a run",
+       ctx do
+    [trigger] =
+      MishkaAutomation.list_triggers!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+
+    own = "This workflow's own change did not start it again."
+    said = "[data-testid=trigger-unstarted]"
+
+    heard = fn trigger, workflow, outcome, note ->
+      Signal
+      |> Ash.Changeset.for_create(
+        :store,
+        %{
+          source: "cms",
+          kind: "event",
+          outcome: outcome,
+          note: note,
+          trigger_id: trigger.id,
+          workflow_id: workflow.id
+        },
+        tenant: workflow.site_id,
+        authorize?: false
+      )
+      |> Ash.create!()
+    end
+
+    other =
+      live_workflow(%{"type" => "schedule", "settings" => %{"cron" => "0 3 * * *"}},
+        site: create_site!()
+      )
+
+    [theirs] =
+      MishkaAutomation.list_triggers!(other.workflow.id,
+        actor: other.admin,
+        tenant: other.site.id
+      )
+
+    master = create_admin("m#{System.unique_integer([:positive])}@example.com")
+    :ok = AdminSite.keep(master, ctx.site.id)
+    views = [open(ctx), open(%{ctx | conn: log_in(build_conn_for_host(), master)})]
+    for view <- views, do: refute(has_element?(view, said))
+
+    heard.(theirs, other.workflow, :skipped, own)
+    ref = watch_telemetry([LivePage.settled_event()])
+    heard.(trigger, ctx.workflow, :started, nil)
+    heard.(trigger, ctx.workflow, :skipped, own)
+    for _view <- views, do: assert_receive({_event, ^ref, %{reads: 1}, _page})
+
+    for view <- views do
+      render(view)
+      assert has_element?(view, "[data-testid=trigger-#{trigger.id}] #{said}", words(own))
+    end
+
+    heard.(trigger, ctx.workflow, :started, nil)
+    refute has_element?(open(ctx), said)
+    refute_received {_event, ^ref, _reads, _page}
   end
 
   test "the builder's trigger and the By hand card are drawn, and the count holds both", ctx do

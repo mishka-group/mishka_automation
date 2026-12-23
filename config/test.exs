@@ -15,6 +15,8 @@ config :mishka_automation, MishkaAutomation.Repo,
   port: "POSTGRES_PORT" |> System.get_env("5432") |> String.to_integer(),
   database: "mishka_automation_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
+  # A run that records real answers waits for a real provider (`mix mishka_automation.ai.record`).
+  ownership_timeout: if(System.get_env("MISHKA_AI_RECORD") == "1", do: :infinity, else: 120_000),
   # A test that commits its rows (`Sandbox.mode(Repo, :auto)`) gives each process that queries a
   # connection of its own until the process ends: engine/queue_isolation_test.exs holds 10 before
   # its last jobs start, so the pool has at least 20, also on a machine with few cores. The scale
@@ -115,9 +117,11 @@ config :mishka_automation, MishkaAutomation.Workflow.Trust,
 # The Trust page counts its head again at once in tests, never waiting the 2 s it waits in use.
 config :mishka_automation, MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index, head_every: 0
 
-# The counted depth stops (`MishkaAutomation.Triggers.DeepStops`) are written when a test calls
+# The counted depth stops (`MishkaAutomation.Triggers.DeepStops`) and the calls turned away
+# (`MishkaAutomation.Triggers.TurnedAway`) are written when a test calls
 # `flush/0`: its own timer would write after the counting test's sandbox connection is gone.
 config :mishka_automation, MishkaAutomation.Triggers.DeepStops, every: to_timeout(day: 1)
+config :mishka_automation, MishkaAutomation.Triggers.TurnedAway, every: to_timeout(day: 1)
 
 # Boot-time settings seeding announces itself over PubSub; tests neither need nor assert it.
 config :mishka_cms_core, seed_announce: false
@@ -225,6 +229,10 @@ config :mishka_automation, MishkaAutomation.AI.Call, try_wait: 1
 config :mishka_automation, MishkaAutomation.Knowledge.Reranker.ReqLlm,
   req_http_options: [plug: {Req.Test, MishkaAutomation.Knowledge.Reranker.ReqLlm}]
 
+# A step's request (`MishkaAutomation.StepType.Net`) looks its host up through the suite's own
+# resolver too, so a test passes the same whatever the network's DNS answers.
+config :mishka_automation, :resolver, &MishkaAutomation.Test.Helpers.Http.resolve/2
+
 # A captured link (`MishkaAutomation.Knowledge.Source.Link`) is fetched through core's SafeFetch;
 # in the suite it goes to a `Req.Test` stub of that name, and names resolve through the suite's
 # own resolver (`MishkaAutomation.Test.Knowledge.resolve/1`): a host starting `inside.` answers a
@@ -243,3 +251,7 @@ config :mishka_automation, MishkaAutomation.Knowledge.Source.Crawl, delay: 0
 # script in the suite, so a test runs where Poppler is not installed.
 config :mishka_automation, MishkaAutomation.Knowledge.Parser.Pdf,
   command: Path.expand("../test/support/fixtures/knowledge/pdftotext", __DIR__)
+
+# The stand-in of the sample eval suites (`MishkaAutomation.Dev.EvalStandIn`) takes two seconds a
+# case on a development site, so a person sees its run go on; in the suite it takes none.
+config :mishka_automation, eval_stand_in: [seconds: 0]

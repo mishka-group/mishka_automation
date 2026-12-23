@@ -23,6 +23,19 @@ defmodule MishkaAutomation.TriggerType.Schedule do
   @weekdays ~w(0 1 2 3 4 5 6 7)
 
   @impl true
+  def gives,
+    do: [
+      %{
+        name: "since",
+        doc:
+          gettext(
+            "When it last ran, for a step that reads only what is new; a day before for its first run."
+          )
+      },
+      %{name: "scheduled_for", doc: gettext("The time it was due.")}
+    ]
+
+  @impl true
   def title(%{"cron" => cron}) when is_binary(cron),
     do: cron |> String.split(" ", trim: true) |> words(cron)
 

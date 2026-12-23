@@ -23,7 +23,7 @@ defmodule MishkaAutomation.SendMessageTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, StepRun}
+  alias MishkaAutomation.{Run, StepRun, StepType}
   alias MishkaAutomation.StepType.SendMessage
 
   @base "http://93.184.215.14"
@@ -56,7 +56,7 @@ defmodule MishkaAutomation.SendMessageTest do
     %{site: site, admin: admin, opts: opts, project: project, channel: channel}
   end
 
-  defp workflow!(ctx, settings) do
+  defp workflow!(ctx, settings, tries \\ 1) do
     draft = %{
       "meta" => %{"name" => "Page the on-call"},
       "triggers" => [%{"type" => "manual"}],
@@ -67,7 +67,7 @@ defmodule MishkaAutomation.SendMessageTest do
           "group" => "main",
           "type" => "cms.send_message",
           "name" => "Page them",
-          "retry" => %{"max_attempts" => 1},
+          "retry" => %{"max_attempts" => tries, "backoff_seconds" => 1},
           "settings" => settings
         }
       ]
@@ -154,6 +154,78 @@ defmodule MishkaAutomation.SendMessageTest do
 
     assert JSON.decode!(body)["text"] == "Deploy done"
     refute inspect(step.output) =~ @secret
+  end
+
+  @tag :capture_log
+  test "a base inside the network is refused as for the HTTP step, and nothing goes out", ctx do
+    stub_net(fn _conn -> flunk("a private address was called") end)
+
+    MishkaAutomation.create_connection!(
+      %{name: "Inside", kind: "bearer", secret: @secret, base_url: "http://10.0.0.7"},
+      ctx.opts
+    )
+
+    MishkaAutomation.update_channel!(ctx.channel, %{connection: "Inside"}, ctx.opts)
+    workflow = workflow!(ctx, %{"channel" => "custom.team-pager", "text" => "Deploy done"})
+
+    {run, step} = run!(ctx, workflow, %{})
+
+    assert run.state == :failed
+    assert step.error =~ "inside"
+  end
+
+  describe "a send that failed" do
+    setup ctx do
+      test = self()
+
+      stub_net(fn conn ->
+        send(test, {:called, Plug.Conn.get_req_header(conn, "x-request-key")})
+        Plug.Conn.send_resp(conn, 503, "busy")
+      end)
+
+      settings = %{"channel" => "custom.team-pager", "text" => "Deploy done"}
+
+      %{
+        workflow: workflow!(ctx, settings, 3),
+        step: %{"type" => "cms.send_message", "settings" => settings}
+      }
+    end
+
+    @tag :capture_log
+    test "is not tried again while the channel's service honours no key", ctx do
+      assert StepType.repeat(ctx.step, ctx.site.id) == :unsafe
+
+      {run, _step} = run!(ctx, ctx.workflow, %{})
+
+      assert_received {:called, []}
+      assert run.state == :failed
+      assert [] = Enum.filter(MishkaAutomation.list_waits!(ctx.opts), &(&1.run_id == run.id))
+    end
+
+    @tag :capture_log
+    test "is tried again with the same key once the channel says its service honours one", ctx do
+      MishkaAutomation.update_channel!(ctx.channel, %{key_header: "X-Request-Key"}, ctx.opts)
+      assert StepType.repeat(ctx.step, ctx.site.id) == :keyed
+      assert StepType.repeat(ctx.step) == :unsafe
+
+      run = start_run!(%{workflow_id: ctx.workflow.id}, ctx.opts)
+      drain()
+      assert_received {:called, [key]}
+
+      [wait] = Enum.filter(MishkaAutomation.list_waits!(ctx.opts), &(&1.run_id == run.id))
+      assert wait.purpose == :retry
+
+      wait
+      |> Ash.Changeset.for_update(:expire, %{},
+        tenant: ctx.site.id,
+        context: %{private: %{ash_oban?: true}},
+        authorize?: false
+      )
+      |> Ash.update!()
+
+      drain()
+      assert_received {:called, [^key]}
+    end
   end
 
   @tag :capture_log

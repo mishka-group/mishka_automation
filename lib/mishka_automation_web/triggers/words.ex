@@ -13,7 +13,9 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Features
+  alias MishkaAutomation.Triggers.{Gather, Waiting}
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Workflow.Tabs.Settings
   alias MishkaCmsCore.Localized
 
   @doc """
@@ -124,21 +126,39 @@ defmodule MishkaAutomationWeb.Triggers.Words do
     end
   end
 
-  def detail(%{type: "webhook", settings: %{"verify" => "address"}}),
-    do: gettext("Another service calls its address, which holds its secret.")
+  def detail(%{type: "webhook", settings: settings} = trigger),
+    do: Enum.join([call(settings) | gathers(trigger)], " · ")
 
-  def detail(%{type: "webhook", settings: %{"verify" => "none"}}),
-    do: gettext("Anyone with the address can start it.")
-
-  def detail(%{type: "webhook"}),
-    do: gettext("Another service calls its address and signs the call.")
-
-  def detail(%{type: "event", settings: settings}),
-    do: Enum.join([event_when(settings) | own_changes(settings)], " · ")
+  def detail(%{type: "event", settings: %{} = settings} = trigger),
+    do: Enum.join([event_when(settings) | own_changes(settings) ++ gathers(trigger)], " · ")
 
   def detail(%{type: "event"}), do: gettext("Every time the event happens.")
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
   def detail(%{type: type}), do: module(type).info().summary
+
+  defp call(%{"verify" => "address"}),
+    do: gettext("Another service calls its address, which holds its secret.")
+
+  defp call(%{"verify" => "none"}), do: gettext("Anyone with the address can start it.")
+  defp call(_signed), do: gettext("Another service calls its address and signs the call.")
+
+  # What a trigger that gathers puts into one run (`MishkaAutomation.Triggers.Gather`).
+  defp gathers(trigger) do
+    case Gather.gathers?(trigger) do
+      true ->
+        %{most: most, seconds: seconds} = Gather.plan(trigger.settings)
+
+        [
+          gettext("Gathers up to {$count} events or {$time}",
+            count: Localized.number(most),
+            time: Settings.duration(seconds)
+          )
+        ]
+
+      false ->
+        []
+    end
+  end
 
   defp event_when(%{"only_when" => only}) when is_binary(only) and only != "",
     do: gettext("Only when {$condition}", condition: only)
@@ -190,6 +210,136 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   def deep_stops(_trigger, _today), do: nil
 
+  @doc """
+  What a trigger card says of the events that came today while its "Only when" did not hold: they
+  start nothing and are only counted (`MishkaAutomation.Triggers.TurnedAway`); nil when none came.
+  """
+  @spec unmatched(map()) :: String.t() | nil
+  def unmatched(%{unmatched_today: count}) when is_integer(count) and count > 0,
+    do:
+      gettext(
+        ~s(.input {$count :number}\n.match $count\none {{Its event came once today and "Only when" did not match, so nothing started.}}\n* {{Its event came {$count} times today and "Only when" did not match, so nothing started.}}),
+        count: count
+      )
+
+  def unmatched(_none), do: nil
+
+  @doc """
+  What a trigger card says when the last thing it heard started nothing, with why
+  (`MishkaAutomation.Triggers.Unstarted`).
+  """
+  @spec unstarted(MishkaAutomation.Signal.t()) :: String.t()
+  def unstarted(%{note: note, inserted_at: at}),
+    do:
+      gettext("The last time started nothing, {$when}: {$why}",
+        when: Localized.ago(at),
+        why: note
+      )
+
+  @doc """
+  What a workflow says of the starts of its triggers that wait and of the events and calls turned
+  away (`MishkaAutomation.Triggers.Waiting`), a sentence each, none on a quiet day. Takes a workflow
+  with `MishkaAutomation.Resources.Fragments.WorkflowStarts.shown/0` loaded.
+  """
+  @spec waiting(map(), DateTime.t()) :: [String.t()]
+  def waiting(workflow, now \\ DateTime.utc_now())
+
+  def waiting(%{waiting_starts: waiting} = workflow, now) when is_integer(waiting) do
+    lately = max(workflow.turned_away_now || 0, workflow.turned_away_before || 0)
+
+    Enum.reject(
+      [
+        waiting(waiting, workflow.oldest_waiting_at, now),
+        gathering(workflow.gathering_events || 0, workflow.oldest_gathering_at, now),
+        turned_away(lately, workflow.turned_away_today || 0, workflow),
+        too_old(workflow.too_old_today || 0)
+      ],
+      &is_nil/1
+    )
+  end
+
+  def waiting(_not_loaded, _now), do: []
+
+  defp waiting(0, _oldest, _now), do: nil
+
+  defp waiting(count, oldest, now),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 start waits. It has waited {$time}.}}\n* {{{$count} starts wait. The oldest has waited {$time}.}}",
+        count: count,
+        time: lasted(DateTime.diff(now, oldest))
+      )
+
+  defp gathering(0, _oldest, _now), do: nil
+
+  defp gathering(count, oldest, now),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 event waits to be gathered. It has waited {$time}.}}\n* {{{$count} events wait to be gathered. The oldest has waited {$time}.}}",
+        count: count,
+        time: lasted(DateTime.diff(now, oldest))
+      )
+
+  defp turned_away(0, 0, _workflow), do: nil
+
+  defp turned_away(0, today, _workflow),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call was turned away today, as too many starts waited.}}\n* {{{$count} calls were turned away today, as too many starts waited.}}",
+        count: today
+      )
+
+  defp turned_away(lately, _today, workflow) do
+    {what, most} = Waiting.filled(workflow)
+    turned_away_by(what, lately, Localized.number(most))
+  end
+
+  defp turned_away_by(:starts, count, most),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call was turned away in the last minute: {$waiting} starts already wait.}}\n* {{{$count} calls were turned away in the last minute: {$waiting} starts already wait.}}",
+        count: count,
+        waiting: most
+      )
+
+  defp turned_away_by(:events, count, most),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call was turned away in the last minute: {$waiting} events already wait to be gathered.}}\n* {{{$count} calls were turned away in the last minute: {$waiting} events already wait to be gathered.}}",
+        count: count,
+        waiting: most
+      )
+
+  defp too_old(0), do: nil
+
+  defp too_old(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 start waited too long today and was not started. Its run can be started by hand.}}\n* {{{$count} starts waited too long today and were not started. Their runs can be started by hand.}}",
+        count: count
+      )
+
+  @doc ~s(How long something lasts, in its largest whole unit: "less than a minute", "3 minutes", "2 hours", "4 days".)
+  @spec lasted(integer()) :: String.t()
+  def lasted(seconds) when seconds < 60, do: gettext("less than a minute")
+  def lasted(seconds) when seconds < 3600, do: Settings.duration(div(seconds, 60) * 60)
+  def lasted(seconds) when seconds < 86_400, do: Settings.duration(div(seconds, 3600) * 3600)
+  def lasted(seconds), do: Settings.duration(div(seconds, 86_400) * 86_400)
+
+  @doc """
+  What the Triggers tab says of the events and calls that start nothing anyway and were only counted
+  today, past the signals a trigger keeps a minute (`MishkaAutomation.Triggers.TurnedAway.logs?/1`).
+  """
+  @spec unlogged(map()) :: String.t() | nil
+  def unlogged(%{unlogged_today: count}) when is_integer(count) and count > 0,
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 more call started nothing today (refused, repeated or skipped). It is counted here, not listed in the signals.}}\n* {{{$count} more calls started nothing today (refused, repeated or skipped). They are counted here, not listed in the signals.}}",
+        count: count
+      )
+
+  def unlogged(_none), do: nil
+
   @doc "The second line of a trigger card: when it fires next, or how it fires."
   @spec next(MishkaAutomation.Trigger.t()) :: String.t()
   def next(%{on: false}), do: gettext("off: it starts nothing")
@@ -210,7 +360,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   @spec outcome(atom()) :: String.t()
   def outcome(:started), do: gettext("started a run")
   def outcome(:repeated), do: gettext("started nothing: repeated id")
-  def outcome(:queued), do: gettext("queued a run: waits for a free slot")
+  def outcome(:queued), do: gettext("queued a run: waits its turn")
   def outcome(:skipped), do: gettext("skipped")
   def outcome(:refused), do: gettext("refused")
   def outcome(:failed), do: gettext("could not start")

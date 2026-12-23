@@ -22,13 +22,17 @@ defmodule MishkaAutomation.Run do
   most its "Runs at once on this site" (`MishkaAutomation.Settings.Defaults.at_once/1`), counting
   runs queued or running, since a waiting run holds no job (sandbox runs count for neither); a
   fire or a run by hand over either, or while older held runs of the workflow wait, is made
-  `held`, and `held_for` says which limit holds it (`:workflow` or `:site`). When a run ends or
+  `held`, and `held_for` says which limit holds it (`:workflow` or `:site`). A trigger's start over
+  the workflow's starts a minute waits the same way (`:per_minute`), for its minute, and only so
+  many of a workflow's triggers' starts wait, for so long (`MishkaAutomation.Triggers.Waiting`).
+  A run by hand waits for no minute. When a run ends or
   starts to wait it emits `:run_ended`, and `:release_held` starts the
   oldest held runs of its site while their workflow and the site have free slots (`:release`),
   under the same lock the fire takes (`MishkaAutomation.Resources.Actions.ReleaseHeld`). Every
   five minutes `:release_all_held` does the same for every site, so a lost signal only delays
   them. Held
-  runs of a workflow that is no longer live are cancelled. A run a person starts outside the
+  runs of an archived workflow are cancelled; those of a paused one wait until it is turned on
+  again. A run a person starts outside the
   sandbox waits its turn the same way (`MishkaAutomation.Resources.Changes.StartRun`).
   On the same `:run_ended`, a run that has ended stops the runs its "Run another workflow" steps
   started that still go (`:stop_children`, `MishkaAutomation.Resources.Actions.StopChildren`), so
@@ -115,6 +119,10 @@ defmodule MishkaAutomation.Run do
     table "mishka_automation_runs"
     repo Application.compile_env!(:mishka_cms_core, :repo)
 
+    # No default in the database: it would say of every run made before the column that it began
+    # as the column was added.
+    migration_defaults started_at: "nil"
+
     references do
       reference :site, on_delete: :delete
       reference :workflow, on_delete: :delete
@@ -144,6 +152,15 @@ defmodule MishkaAutomation.Run do
       # a workflow's newest run (`latest_run_state`) is one backward step of this index, with no
       # site before the workflow: the aggregate's subquery names only the workflow
       index [:workflow_id, :inserted_at], all_tenants?: true
+
+      # the runs of a workflow that wait their turn, oldest first, and those it started in the last
+      # minute (`MishkaAutomation.Triggers.Waiting`)
+      index [:workflow_id, :id],
+        name: "mishka_automation_runs_held_index",
+        where: "state = 'held'",
+        all_tenants?: true
+
+      index [:workflow_id, :started_at], all_tenants?: true
 
       index [:id],
         name: "mishka_automation_runs_live_id_index",
@@ -239,6 +256,10 @@ defmodule MishkaAutomation.Run do
         description "The key of the start it begins at (`MishkaAutomation.Workflow.Trigger`); the main one when empty."
       end
 
+      argument :file_id, :uuid do
+        description "A file of the site's media library, picked on the form, for a workflow whose input takes one (a field of the format `file`)."
+      end
+
       argument :ask_people, :boolean do
         default false
 
@@ -295,6 +316,10 @@ defmodule MishkaAutomation.Run do
         description "The key of the start it begins at (`MishkaAutomation.Workflow.Trigger`); the main one when empty."
       end
 
+      argument :file_id, :uuid do
+        description "A file of the site's media library, picked on the form, for a workflow whose input takes one (a field of the format `file`)."
+      end
+
       argument :ask_people, :boolean do
         default false
 
@@ -334,7 +359,18 @@ defmodule MishkaAutomation.Run do
       change filter(expr(state == :held))
       change set_attribute(:state, :queued)
       change set_attribute(:held_for, nil)
+      change set_attribute(:started_at, &DateTime.utc_now/0)
       change Changes.EnqueueAdvance
+    end
+
+    update :too_old do
+      description "A trigger's start waited as long as it may and never began: it is cancelled, and can be run again by hand from its page."
+      argument :reason, :string, allow_nil?: false, constraints: [max_length: 500]
+      change filter(expr(state == :held))
+      change set_attribute(:state, :cancelled)
+      change set_attribute(:error, arg(:reason))
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+      change set_attribute(:pieces_forgotten_at, &DateTime.utc_now/0)
     end
 
     action :release_held do
@@ -522,6 +558,7 @@ defmodule MishkaAutomation.Run do
              :wake,
              :fail,
              :release,
+             :too_old,
              :release_held,
              :stop_children,
              :end_work,
@@ -652,9 +689,16 @@ defmodule MishkaAutomation.Run do
 
     attribute :held_for, :atom do
       public? true
-      constraints one_of: [:workflow, :site]
+      constraints one_of: [:workflow, :site, :per_minute]
 
-      description "Which limit holds a held run: its workflow's runs at once, or its site's; nil once it starts."
+      description "Which limit holds a held run: its workflow's runs at once, its site's, or the starts a minute of its workflow's triggers; nil once it starts."
+    end
+
+    attribute :started_at, :utc_datetime_usec do
+      public? true
+      default &DateTime.utc_now/0
+
+      description "When it began: as it was made, or once its turn came; empty while it waits its turn."
     end
 
     attribute :input, :map, allow_nil?: false, default: %{}, public?: true

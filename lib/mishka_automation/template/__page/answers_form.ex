@@ -21,13 +21,15 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
   `name`, `project_id` and `projects` (`{name, id}` pairs the page read once) in its `defaults`.
   Each change is handed to the page as `{:template_answers, form_id, answers}` and
   `{:template_meta, form_id, %{name:, project_id:}}` (`changed/2`), so the answers stay when the
-  person goes back a step and returns.
+  person goes back a step and returns, and kept for a reload (`MishkaAutomation.Template.Page.Kept`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.Template
+  alias MishkaAutomation.Template.Page.Kept
   alias MishkaGervaz.Form.Types.Field.KeyMap
 
   mishka_gervaz do
@@ -215,14 +217,47 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
           do: {key, values[key]}
 
     if meta != %{}, do: send(self(), {:template_meta, state.static.id, meta})
+    keep(defaults, answers, meta)
 
     params
   end
 
   def changed(params, _state), do: params
 
+  defp keep(%{template: template, actor: %{id: id}}, answers, meta)
+       when answers != %{} or meta != %{},
+       do: Kept.put(id, template, %{answers: answers, meta: meta})
+
+  defp keep(_defaults, _answers, _meta), do: :ok
+
   defp typed(%{} = given, keys), do: KeyMap.parse_params(given, %{keys: keys})
   defp typed(_none, _keys), do: %{}
+
+  @doc """
+  The questions of the form's template marked `required: true` that `answers` leaves open, each
+  `%{field:, message:}` as `MishkaAutomation.Template.answers/2` says a refused one: no answer, or
+  for a question with a list one that is not on it. A form drops an emptied answer, so without this
+  the question's default would be taken in its place. "More options" keep their defaults.
+  """
+  @spec unanswered(map(), map()) :: [%{field: atom(), message: String.t()}]
+  def unanswered(defaults, answers) do
+    for key <- keys(defaults),
+        key[:required],
+        not answered?(key, answers[to_string(key[:name])] || answers[key[:name]]),
+        do: %{field: key[:name], message: gettext("This is needed.")}
+  end
+
+  defp answered?(_key, value) when value in [nil, "", []], do: false
+
+  defp answered?(key, value) do
+    case {key[:type], key[:options]} do
+      {:select, options} when is_list(options) -> Enum.any?(options, &(option(&1) == value))
+      _any_text -> not is_binary(value) or String.trim(value) != ""
+    end
+  end
+
+  defp option({_label, value}), do: value
+  defp option(value), do: value
 
   @doc "The answers the form sent: its two fields, the questions and \"More options\", as one map."
   @spec merged(map() | nil, map() | nil) :: map()
@@ -238,7 +273,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
 
   defmodule Answers do
     @moduledoc """
-    Builds the answers with the form's template (`MishkaAutomation.Template.answers/2`), read on
+    Refuses the questions left open (`AnswersForm.unanswered/2`), then builds the answers with the form's template (`MishkaAutomation.Template.answers/2`), read on
     the form's `site_id`, else its tenant: each refused answer is one error on its own key of
     `:answers` or `:more` (`path: [:answers]`), so the form draws it under its question.
     """
@@ -261,12 +296,18 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
 
       site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.tenant
 
-      with {:ok, entry} <- Template.fetch(key, %{actor: context.actor, site_id: site_id}),
+      asked = %{template: key, actor: context.actor, site_id: site_id}
+
+      with {:ok, entry} <- Template.fetch(key, asked),
+           [] <- AnswersForm.unanswered(asked, answers),
            {:ok, _built} <- Template.answers(entry, answers) do
         :ok
       else
         :error ->
           {:error, field: :template, message: gettext("There is no such template.")}
+
+        [_open | _more] = open ->
+          {:error, Enum.map(open, &error(&1, []))}
 
         {:error, refused} ->
           more = more_names(key, site_id, context.actor)

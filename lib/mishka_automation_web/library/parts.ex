@@ -1165,13 +1165,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
           </div>
           <div class="mt-[9px] flex items-center gap-2">
             <span class="h-1.5 flex-auto rounded-[3px] bg-[#f0efea]">
-              <span class="block h-1.5 rounded-[3px] bg-[#8b87ea]" style={"width: #{skill.pct}%"}></span>
+              <span class="block h-1.5 rounded-[3px] bg-[#8b87ea]" style={"width: #{skill.pct || 0}%"}></span>
             </span>
             <span class={[
               "whitespace-nowrap text-[10.5px] text-[#5c5a54]",
               Components.mono_font()
             ]}>
-              {gettext("in {$pct}% of {$where}", pct: skill.pct, where: skill.where)}
+              {loaded_text(skill)}
             </span>
           </div>
           <div class="mt-2.5 flex flex-wrap gap-[5px] border-t border-[#f0efea] pt-2.5">
@@ -1246,6 +1246,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
     </section>
     """
   end
+
+  defp loaded_text(%{pct: nil}), do: gettext("no run reached it yet")
+
+  defp loaded_text(%{pct: pct, where: where}),
+    do: gettext("in {$pct}% of {$where}", pct: pct, where: where)
 
   # What stands where the skills would: a site with none yet, a category with none, a search that
   # finds none. Only the last two have something to go back to.

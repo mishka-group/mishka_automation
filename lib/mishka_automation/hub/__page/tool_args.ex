@@ -13,8 +13,10 @@ defmodule MishkaAutomation.Hub.Page.ToolArgs do
 
   The page gives it `tool` (its name), `site_id`, `keys` (`ToolInputs.keys/1`), and what was typed
   last (`args`, `key`) in its `defaults`. Saving calls nothing: it finds the tool again as the
-  person, on a site they may act on, and checks what was typed. A refused field has one sentence
-  under it; else the record carries the checked arguments (`checked`) and the page calls the tool
+  person, on a site they may act on, and checks what was typed, by its schema and then by the
+  tool's own action (`MishkaAutomation.Hub.DryRun.refused/3`). A refused field has one sentence
+  under it, and the page brings the person to the first one
+  (`MishkaAutomationWeb.Hub.Tryout.refused/2`); else the record carries the checked arguments (`checked`) and the page calls the tool
   through the hub's door, the one place that decides.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -114,13 +116,14 @@ end
 defmodule MishkaAutomation.Hub.Page.ToolArgs.Check do
   @moduledoc """
   Reads what was typed for a tool (`MishkaAutomation.Hub.Page.ToolArgs`) with the tool found again
-  as the person (`MishkaAutomation.Hub.Catalog.verdict_of/4`). A tool they do not reach is not
-  told about here: what was typed goes on as it is, and the door refuses it.
+  as the person (`MishkaAutomation.Hub.Catalog.verdict_of/4`): each value by the tool's schema, then
+  all of them by its action, which writes nothing. A tool they do not reach is not told about here:
+  what was typed goes on as it is, and the door refuses it.
   """
   use Ash.Resource.ManualCreate
 
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.Hub.{Caller, Catalog}
+  alias MishkaAutomation.Hub.{Caller, Catalog, DryRun, Tool}
   alias MishkaAutomation.Hub.Page.ToolInputs
 
   @impl true
@@ -128,9 +131,14 @@ defmodule MishkaAutomation.Hub.Page.ToolArgs.Check do
     {:ok, form} = Ash.Changeset.apply_attributes(changeset)
     typed = form.args || %{}
 
-    case read(tool(form, actor), typed) do
-      {:ok, args} -> {:ok, %{form | args: typed, checked: args}}
+    tool = tool(form, actor)
+
+    with {:ok, args} <- read(tool, typed),
+         [] <- refused(tool, args, form.site_id, actor) do
+      {:ok, %{form | args: typed, checked: args}}
+    else
       {:error, refused} -> {:error, Enum.map(refused, &error/1)}
+      refused -> {:error, refused}
     end
   end
 
@@ -148,6 +156,18 @@ defmodule MishkaAutomation.Hub.Page.ToolArgs.Check do
 
   defp read(nil, typed), do: {:ok, typed}
   defp read(tool, typed), do: ToolInputs.read(tool, typed)
+
+  # What the action refuses of the fields the form draws; the door says the rest.
+  defp refused(nil, _args, _site_id, _actor), do: []
+
+  defp refused(tool, args, site_id, actor) do
+    drawn = for input <- ToolInputs.of(tool), do: input.name
+    {tenant, args} = Tool.on_site(tool, site_id, args)
+
+    for error <- DryRun.refused(tool, args, actor: actor, tenant: tenant),
+        to_string(error.field) in drawn,
+        do: Ash.Error.set_path(error, :args)
+  end
 
   defp error(%{field: name, message: message}),
     do: InvalidAttribute.exception(field: name, path: [:args], message: message)

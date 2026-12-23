@@ -5,9 +5,10 @@
 defmodule MishkaAutomation.Resources.Changes.AskDraft do
   @moduledoc """
   Where the draft of a question asked in one call lives (`:create_ask`, #269): hidden and swept a
-  day later as a try is (`template_try`), at level 1, in the site's oldest project, since a
-  workflow belongs to one and the question names none. A site with no project is told to make one,
-  on `project_id`. One query.
+  day later as a try is (`template_try`), at level 1, in the project the caller names
+  (`project_id`), else in the site's oldest, since a workflow belongs to one and a question names
+  none. A site with no project is told to make one, on `project_id`. One query, none with a
+  project given.
   """
 
   use Ash.Resource.Change
@@ -17,6 +18,13 @@ defmodule MishkaAutomation.Resources.Changes.AskDraft do
 
   @impl true
   def change(changeset, _opts, _context) do
+    case Changeset.get_argument(changeset, :project_id) do
+      nil -> oldest(changeset)
+      id -> put(changeset, id)
+    end
+  end
+
+  defp oldest(changeset) do
     MishkaAutomation.Project
     |> Ash.Query.sort(inserted_at: :asc)
     |> Ash.Query.select([:id])
@@ -24,11 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.AskDraft do
     |> Ash.read_one!(tenant: changeset.tenant, authorize?: false)
     |> case do
       %{id: id} ->
-        Changeset.force_change_attributes(changeset, %{
-          project_id: id,
-          level: 1,
-          template_try: true
-        })
+        put(changeset, id)
 
       nil ->
         Changeset.add_error(changeset,
@@ -37,4 +41,12 @@ defmodule MishkaAutomation.Resources.Changes.AskDraft do
         )
     end
   end
+
+  defp put(changeset, project_id),
+    do:
+      Changeset.force_change_attributes(changeset, %{
+        project_id: project_id,
+        level: 1,
+        template_try: true
+      })
 end

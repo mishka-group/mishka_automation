@@ -220,6 +220,7 @@ defmodule MishkaAutomation.Hub.Rule do
   def holds_for?(%__MODULE__{}, _input), do: false
 
   defp text(value) when is_binary(value), do: value
+  defp text(%Ash.CiString{} = value), do: Ash.CiString.value(value)
   defp text(value) when is_atom(value) or is_number(value), do: to_string(value)
   defp text(_value), do: nil
 

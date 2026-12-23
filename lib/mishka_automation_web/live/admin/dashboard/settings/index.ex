@@ -259,7 +259,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           Toast.push(socket, :error, gettext("Please say why, in a few words."))
 
         {:error, _refused} ->
-          Toast.push(socket, :error, gettext("You may not switch Automation off on this site."))
+          Toast.push(socket, :error, gettext("You may not switch Automation off for this site."))
       end
 
     {:noreply, new_socket}
@@ -275,7 +275,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         |> Toast.push(:ok, gettext("Automation is on again on {$site}.", site: name))
 
       {:error, _refused} ->
-        Toast.push(socket, :error, gettext("You may not switch Automation on on this site."))
+        Toast.push(socket, :error, gettext("You may not switch Automation on for this site."))
     end
   end
 

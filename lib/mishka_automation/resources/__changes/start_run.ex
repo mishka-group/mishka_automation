@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   workflow's level, the number of steps, its time limit (the shorter of the workflow's own
   `max_run_seconds` and the site's, `MishkaAutomation.Settings.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
   (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
-  input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
+  input (`path: [:input]`), so a form draws it under that name. The `file_id` argument (a file picked
+  on the form) goes in under the shape's field of the format `file` (`MishkaAutomation.Schema.with_file/3`). A paused or archived workflow starts
   nothing; a draft starts only in the sandbox. With `draft: true` (the builder's Preview) a
   sandbox run of a published workflow runs its draft, not its live version, and keeps that draft
   as a never-published one's does; a run that is not in the sandbox is refused, so the draft never
@@ -42,6 +43,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   in the changeset's `held_spell` context (`:first` or `:behind`), for
   `MishkaAutomation.Resources.Notifiers.TellOwner`. A trigger's run was counted under the same lock by
   its fire.
+
+  The events a trigger gathered and will never start (`MishkaAutomation.Triggers.Gather`) become a
+  run that is cancelled in the same transaction (`given_up` in its `automation_trigger` context):
+  nothing of it runs, so neither the workflow's state nor the checks before a start refuse it.
   """
 
   use Ash.Resource.Change
@@ -69,15 +74,14 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     draft? = Changeset.get_argument(changeset, :draft) == true
 
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
-         {:ok, stored, version_id} <- pinned(workflow, sandbox, draft?),
+         {:ok, stored, version_id} <- pinned(changeset, workflow, sandbox, draft?),
          :ok <- before_start(workflow, changeset, context, sandbox),
          {:ok, definition} <-
            stored |> build(version_id, workflow) |> built(stored, version_id, workflow),
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
          :ok <- rights(workflow, definition, key, changeset, context, sandbox),
-         {:ok, input} <-
-           input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}),
+         {:ok, input} <- input(definition, typed(changeset, definition.inputs), changeset),
          {:ok, stand_ins} <-
            (Changeset.get_attribute(changeset, :stand_ins) || %{})
            |> stand_ins(sandbox, definition)
@@ -115,7 +119,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
       {why, spell} ->
         changeset
-        |> Changeset.force_change_attributes(%{state: :held, held_for: why})
+        |> Changeset.force_change_attributes(%{state: :held, held_for: why, started_at: nil})
         |> Changeset.set_context(%{held_spell: spell})
     end
   end
@@ -160,8 +164,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
       input: Changeset.get_attribute(changeset, :input) || %{}
     }
 
-    case MishkaAutomation.Engine.BeforeStart.check(workflow, start) do
-      :ok -> :ok
+    case given_up?(changeset) or MishkaAutomation.Engine.BeforeStart.check(workflow, start) do
+      passed when passed in [true, :ok] -> :ok
       {:error, sentence} -> {:error, :workflow_id, sentence}
     end
   end
@@ -170,8 +174,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     who = if changeset.context[:automation_trigger], do: :runs_as, else: :you
     start = %{actor: context.actor, start_key: key, sandbox: sandbox, who: who}
 
-    case MishkaAutomation.Engine.BeforeStart.rights(workflow, definition, start) do
-      :ok -> :ok
+    case given_up?(changeset) or
+           MishkaAutomation.Engine.BeforeStart.rights(workflow, definition, start) do
+      passed when passed in [true, :ok] -> :ok
       {:error, sentence} -> {:error, :workflow_id, sentence}
     end
   end
@@ -207,6 +212,17 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   defp found({:error, _error}),
     do: {:error, :workflow_id, gettext("This workflow is not one you may run.")}
+
+  defp pinned(changeset, workflow, sandbox, draft?) do
+    case {given_up?(changeset), workflow.live_version} do
+      {true, %{id: id, definition: stored}} -> {:ok, stored, id}
+      _starts -> pinned(workflow, sandbox, draft?)
+    end
+  end
+
+  # A run made only to be kept as one that never started.
+  defp given_up?(%{context: %{automation_trigger: %{given_up: true}}}), do: true
+  defp given_up?(_changeset), do: false
 
   defp pinned(_workflow, false, true),
     do: {:error, :sandbox, gettext("Only a sandbox run tries the draft.")}
@@ -357,14 +373,26 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end)
   end
 
-  defp input(nil, given), do: {:ok, given}
-
-  defp input(shape, given) do
-    case Schema.cast(shape, given) do
-      {:ok, input} -> {:ok, input}
-      {:error, errors} -> {:error, Enum.map(errors, &input_error/1)}
-    end
+  # The input as given, with the file picked on the form under the name that takes one.
+  defp typed(changeset, shape) do
+    file_id = Changeset.get_argument(changeset, :file_id)
+    Schema.with_file(shape, Changeset.get_attribute(changeset, :input) || %{}, file_id)
   end
+
+  # What a trigger heard is kept as it came; what a person typed is read as JSON where the steps
+  # read into it.
+  defp input(%{inputs: nil}, given, %{context: %{automation_trigger: %{}}}), do: {:ok, given}
+
+  defp input(%{inputs: nil} = definition, given, _changeset) do
+    groups = Definition.input_groups(Definition.dump(definition)["steps"])
+    given |> Schema.read_groups(groups) |> input_read()
+  end
+
+  defp input(%{inputs: shape}, given, _changeset),
+    do: shape |> Schema.cast(given) |> input_read()
+
+  defp input_read({:ok, input}), do: {:ok, input}
+  defp input_read({:error, errors}), do: {:error, Enum.map(errors, &input_error/1)}
 
   defp input_error(%{field: "", message: message}), do: [field: :input, message: message]
 

@@ -18,6 +18,8 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
   import MishkaCmsCore.Test.Admin
   import MishkaCmsCore.Test.Text
 
+  alias MishkaAutomationWeb.{Run, Workflow}
+
   @root "/admin/dashboard/automation/runs/"
 
   setup :serve_localhost!
@@ -154,6 +156,17 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
 
     assert lane_pill(view, "a1") == {"Rejected", "bad"}
     assert step_row?(view, 1, "Rejected")
+
+    {:ok, shown} = Run.Page.read(run.id, ctx.admin)
+
+    assert %{"a1" => :stopped, "a2" => :done, "a3" => :done} =
+             Map.new(Run.Page.lane(shown), &{&1.id, &1.state})
+
+    {:ok, workflow} = Workflow.Page.read(run.workflow_id, ctx.admin)
+
+    assert %{state: :stopped, ended: "Rejected"} =
+             workflow |> Workflow.Page.lane() |> Enum.find(&(&1.id == "a1"))
+
     assert result_tone(view, "Rejected") == "bad"
     assert result_tone(view, "Approved") == "ok"
 

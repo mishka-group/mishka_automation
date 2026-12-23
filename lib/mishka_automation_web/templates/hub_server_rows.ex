@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Templates.HubServerRows do
 
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.ServerCells
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCore.Runtime.Idna
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
@@ -90,7 +91,7 @@ defmodule MishkaAutomationWeb.Templates.HubServerRows do
       </div>
 
       <div :if={@state.has_more?} class="flex justify-center py-3">
-        <Shared.render_load_more
+        <Helpers.load_more
           static={@static}
           state={@state}
           myself={@myself}

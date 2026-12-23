@@ -50,6 +50,41 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     view
   end
 
+  # Opens People while a table both its reads need is gone. The page's read and the read of its
+  # list fail side by side, and a page that failed drops its list, which ends the list's read
+  # wherever it is: in the middle of a query that takes the test's one connection along. So each
+  # read waits at its failed query until the other is there too.
+  defp open_failing(conn) do
+    test = self()
+    handler = "people-failing-#{System.unique_integer([:positive])}"
+
+    :telemetry.attach(handler, [:mishka_automation, :repo, :query], &__MODULE__.hold/4, test)
+    {:ok, view, _html} = live(conn, @path)
+
+    readers =
+      for _read <- [:page, :list] do
+        assert_receive {:query_failed, reader}
+        reader
+      end
+
+    :telemetry.detach(handler)
+    Enum.each(readers, &send(&1, :go))
+    render_async(view)
+    render_async(view)
+    view
+  end
+
+  @doc false
+  def hold(_event, _times, %{result: {:error, _missing}}, test) do
+    send(test, {:query_failed, self()})
+
+    receive do
+      :go -> :ok
+    end
+  end
+
+  def hold(_event, _times, _query, _test), do: :ok
+
   defp texts(view, selector) do
     view
     |> render()
@@ -303,7 +338,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute has_element?(view, "[data-role=count-loading]")
 
       rename!("mishka_automation_projects", "mishka_automation_projects_gone")
-      capture_log(fn -> send(self(), {:view, open(as(ctx.admin))}) end)
+      capture_log(fn -> send(self(), {:view, open_failing(as(ctx.admin))}) end)
       assert_received {:view, view}
 
       assert has_element?(view, "[data-testid=people-error]", "could not be read")

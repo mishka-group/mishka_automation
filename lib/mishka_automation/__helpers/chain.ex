@@ -149,6 +149,26 @@ defmodule MishkaAutomation.Helpers.Chain do
     :throw, _thrown -> failed(module, event, "threw", __STACKTRACE__)
   end
 
+  @doc """
+  Calls `fun`, what the plugin `module` answers for a kind found on `event`, and checks the answer
+  with `fits?`: `{:ok, answer}`, or `:failed` when it raised, threw, exited or answered something
+  that does not fit, logged with the plugin's name as `checked/3` logs it. For a part whose
+  failure must be said and never stop what called it (a check of an eval run).
+  """
+  @spec attempt(String.t(), module(), (-> answer), (answer -> boolean())) ::
+          {:ok, answer} | :failed
+        when answer: term()
+  def attempt(event, module, fun, fits?) do
+    answer = fun.()
+    fitting({:ok, answer}, fits?.(answer), module, event)
+  rescue
+    exception ->
+      failed(module, event, "raised #{inspect(exception.__struct__)}", __STACKTRACE__)
+  catch
+    :exit, reason -> failed(module, event, "exited#{tag(reason)}", __STACKTRACE__)
+    :throw, _thrown -> failed(module, event, "threw", __STACKTRACE__)
+  end
+
   defp fitting(reply, true, _module, _event), do: reply
 
   defp fitting(_reply, _misfit, module, event),

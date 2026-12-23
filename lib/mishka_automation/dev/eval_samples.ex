@@ -4,7 +4,10 @@
 
 defmodule MishkaAutomation.Dev.EvalSamples do
   @moduledoc """
-  The dev seed's Knowledge eval suite (#242), run after `MishkaAutomation.Dev.Samples` keeps its
+  The dev seed's eval suites: Knowledge's, and three made ones of a stand-in that asks no model
+  (`stand_ins/2`), so each state of a run can be looked at with no key.
+
+  Knowledge's suite (#242), run after `MishkaAutomation.Dev.Samples` keeps its
   notes: eight more notes of the Site memory a support desk answers from, and a suite of 29
   cases over them and the seed's other notes, each a question in a person's words and the notes
   that may come back (any one of them passes), reading as the seed's master. Its first run is
@@ -17,14 +20,16 @@ defmodule MishkaAutomation.Dev.EvalSamples do
   "Our support desk answers in English and Arabic, ..."); a case none of whose notes is on the
   site is not added.
 
-  A note or a case already there by its title or name is left, so the seed runs again safely.
+  A note, a suite or a case already there by its title or name is left, so the seed runs again
+  safely. A case it writes is a sample (`source` `"samples"`), which a person may change as their own.
   """
 
   require Ash.Query
 
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.{EvalCase, KnowledgeNote}
+  alias MishkaAutomation.{EvalCase, EvalSuite, KnowledgeNote, Scope}
   alias MishkaAutomation.Knowledge.Eval
+  alias MishkaAutomation.Knowledge.Eval.FoundWithin
 
   @notes [
     {"Refund policy",
@@ -92,7 +97,48 @@ defmodule MishkaAutomation.Dev.EvalSamples do
      ["Our support desk answers in English and Arabic", "Support hours"]}
   ]
 
-  @doc "Keeps the notes and the suite on `site_id` as `master`, and asks its first run."
+  @stand_ins [
+    {"Sample: every answer is right",
+     "Takes about half a minute: watch it run, stop it, run it again.",
+     [
+       {"Opening hours", "When are you open?", "We are open from nine to five.", "nine to five"},
+       {"Closed days", "Are you open on Sunday?", "No, we are closed on Sunday.", "closed"},
+       {"Refund time", "How long does a refund take?", "It takes fourteen days.",
+        "fourteen days"},
+       {"Large refund", "Who approves a large refund?", "The owner approves it.", "owner"},
+       {"Delivery", "How long does delivery take?", "Two to four days.", "two to four"},
+       {"Parcel days", "When do parcels leave?", "On Monday and Thursday.", "monday"},
+       {"Receipt", "Where is my receipt?", "It is in your email.", "email"},
+       {"Password", "I forgot my password.", "Ask for a reset link.", "reset link"},
+       {"Own domain", "Can I use my own domain?", "Yes, with a CNAME record.", "cname"},
+       {"Languages", "Which languages do you answer in?", "English and Arabic.", "arabic"},
+       {"Backups", "How long are backups kept?", "For thirty days.", "thirty days"},
+       {"A person", "Can I talk to a person?", "Yes, on weekdays.", "weekdays"}
+     ]},
+    {"Sample: some answers are wrong",
+     "Two do not pass and one gives no result. Run it a second time and one got worse.",
+     [
+       {"Opening hours", "When are you open?", "We are open from nine to five.", "nine to five"},
+       {"Refund time", "How long does a refund take?", "It takes thirty days.", "fourteen days"},
+       {"Delivery", "How long does delivery take?", "Two to four days.", "two to four"},
+       {"Receipt", "Where is my receipt?", "We do not send one.", "email"},
+       {"Own domain", "Can I use my own domain?", "Yes, with a CNAME record.", "cname"},
+       {"Languages", "Which languages do you answer in?", "English and Arabic.", "arabic",
+        "breaks"},
+       {"Backups", "How long are backups kept?", "", "thirty days", "waits"},
+       {"A person", "Can I talk to a person?", "Yes, on weekdays.", "weekdays"}
+     ]},
+    {"Sample: a run that cannot finish",
+     "What it asks stops answering at its third case, as a provider that is down.",
+     [
+       {"1. Opening hours", "When are you open?", "From nine to five.", "nine to five"},
+       {"2. Delivery", "How long does delivery take?", "Two to four days.", "two to four"},
+       {"3. Refund time", "How long does a refund take?", "", "fourteen days", "stops"},
+       {"4. Receipt", "Where is my receipt?", "It is in your email.", "email"}
+     ]}
+  ]
+
+  @doc "Keeps the notes and the suites on `site_id` as `master`, and asks the first run of each."
   @spec seed(String.t(), map()) :: :ok
   def seed(site_id, master) do
     {:ok, memory} = MishkaAutomation.Knowledge.site_memory(site_id)
@@ -122,15 +168,79 @@ defmodule MishkaAutomation.Dev.EvalSamples do
           suite_id: suite.id,
           name: name,
           input: %{"question" => question},
-          expect: expect
+          expect: [FoundWithin.expect(expect, 3)]
         },
         tenant: site_id,
         authorize?: false
       )
-      |> Ash.create!()
+      |> sample()
     end
 
-    Eval.ask(site_id, :hand)
+    Eval.ask(site_id, "hand")
+    stand_ins(site_id, master)
+  end
+
+  # Written as a person writes one, so it can be changed as one, and named a sample.
+  defp sample(changeset) do
+    changeset
+    |> Ash.Changeset.force_change_attribute(:source, "samples")
+    |> Ash.create!()
+  end
+
+  @doc """
+  Makes the three suites of `MishkaAutomation.Dev.EvalStandIn` on `site_id`, each once, and asks its
+  first run: one that passes slowly enough to be stopped, one below its bar, and one whose run stops.
+  They run only by hand, so no night runs them again.
+  """
+  @spec stand_ins(String.t(), map()) :: :ok
+  def stand_ins(site_id, master) do
+    there =
+      EvalSuite
+      |> Ash.Query.filter(kind == :made)
+      |> Ash.Query.select([:name])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> MapSet.new(& &1.name)
+
+    for {name, proves, cases} <- @stand_ins, name not in there do
+      suite =
+        EvalSuite
+        |> Ash.Changeset.for_create(
+          :master_make,
+          %{
+            site_id: site_id,
+            subject: "samples.stand_in",
+            name: name,
+            proves: proves,
+            runs_on: :hand
+          },
+          actor: master
+        )
+        |> Ash.create!()
+
+      Enum.each(cases, &stand_in(&1, suite))
+      {:ok, _asked} = Scope.update(suite, :ask, master)
+    end
+
+    :ok
+  end
+
+  defp stand_in({name, question, answer, text}, suite),
+    do: stand_in({name, question, answer, text, "answers"}, suite)
+
+  defp stand_in({name, question, answer, text, does}, suite) do
+    EvalCase
+    |> Ash.Changeset.for_create(
+      :add,
+      %{
+        suite_id: suite.id,
+        name: name,
+        input: %{"question" => question, "answer" => answer, "does" => does},
+        expect: [%{"check" => "samples.says", "options" => %{"text" => text}}]
+      },
+      tenant: suite.site_id,
+      authorize?: false
+    )
+    |> sample()
   end
 
   # The notes of `titles` on the site, each by its title or the start of a longer one.

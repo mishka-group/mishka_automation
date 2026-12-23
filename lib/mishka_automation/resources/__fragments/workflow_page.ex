@@ -27,6 +27,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     * `refused_before_skip`: how many times in a row a connection may be refused to its runs
       before its triggers' starts are skipped, empty for the site's
       (`MishkaAutomation.Resources.Fragments.WorkflowSkips`, ADR 0020);
+    * `starts_wait_most` and `starts_wait_hours`: how many of its triggers' starts may wait, and
+      for how long, empty for the site's, which also caps them
+      (`MishkaAutomation.Resources.Fragments.WorkflowStarts`);
     * `starter_permission`: the one more CMS permission whoever starts it needs, empty for none
       (`MishkaAutomation.Workflow.StarterPermission`, #10);
     * `run_mode`: durable or memory (ADR 0017, `MishkaAutomation.Memory`). Unlike the others it
@@ -92,6 +95,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :run_mode,
         :memory_at_once,
         :refused_before_skip,
+        :starts_wait_most,
+        :starts_wait_hours,
         :starter_permission
       ]
 
@@ -108,6 +113,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:step_retries, [0, 2, 5])
       validate one_of(:keep_days, [30, 90, 365])
       validate one_of(:refused_before_skip, [1, 3, 5, 10])
+      validate one_of(:starts_wait_most, [100, 1_000, 5_000, 10_000, 50_000])
+      validate one_of(:starts_wait_hours, [1, 4, 24, 72, 168])
       validate MishkaAutomation.Resources.Validations.MemoryOn
       validate MishkaAutomation.Resources.Validations.StarterPermissionHeld
       change Changes.PutSettings
@@ -133,6 +140,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :run_mode,
         :memory_at_once,
         :refused_before_skip,
+        :starts_wait_most,
+        :starts_wait_hours,
         :starter_permission
       ]
 
@@ -149,6 +158,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:step_retries, [0, 2, 5])
       validate one_of(:keep_days, [30, 90, 365])
       validate one_of(:refused_before_skip, [1, 3, 5, 10])
+      validate one_of(:starts_wait_most, [100, 1_000, 5_000, 10_000, 50_000])
+      validate one_of(:starts_wait_hours, [1, 4, 24, 72, 168])
       validate MishkaAutomation.Resources.Validations.MemoryOn
       validate MishkaAutomation.Resources.Validations.StarterPermissionHeld
       change Changes.PutSettings

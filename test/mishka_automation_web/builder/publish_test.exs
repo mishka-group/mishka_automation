@@ -113,6 +113,17 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
 
     assert unmarked(publish_window(ctx)) =~
              "One run is in flight. It finishes on v1. New runs use v2."
+
+    MishkaAutomation.update_workflow_settings!(ctx.workflow, %{max_parallel_runs: 1},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    waits = start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
+    assert waits.state == :held
+
+    assert unmarked(publish_window(ctx)) =~
+             "2 runs are in flight. They finish on v1. New runs use v2."
   end
 
   test "the in-flight line counts the runs that finish on the live version" do

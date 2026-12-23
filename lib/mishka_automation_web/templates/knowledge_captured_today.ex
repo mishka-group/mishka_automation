@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
   alias MishkaAutomation.Knowledge.Share
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -94,7 +95,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeCapturedToday do
         class="mt-2 flex justify-center"
         data-testid="knowledge-captured-more"
       >
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>

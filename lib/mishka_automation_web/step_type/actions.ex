@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.StepType.Actions do
     used = record.used_by || 0
 
     confirm = [
-      title: gettext("Turn \"{$title}\" off on this site?", title: record.label),
+      title: gettext("Turn off \"{$title}\" on this site?", title: record.label),
       body:
         gettext(
           ".input {$count :number}\n.match $count\none {{It leaves the library of the builder. 1 workflow uses it: it keeps running on its live version, and a new version with this step cannot be published until it is on again.}}\n* {{It leaves the library of the builder. {$count} workflows use it: they keep running on their live version, and a new version with this step cannot be published until it is on again.}}",

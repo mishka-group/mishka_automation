@@ -35,9 +35,15 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_retrievers` | `"knowledge:retrievers"` | `MishkaAutomation.Knowledge.Retriever` | `words`, `meaning` |
   | `:knowledge_embedders` | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
+  | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
+  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped` |
+  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within` |
+  | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `knowledge.ranks` |
+  | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
-  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge` |
+  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant` |
+  | `:platforms` | `"automation:channel:platforms"` | `MishkaAutomation.Channels.Platform` | none: a chat platform is always an extension's or a folder's own |
   | `:ai_conformance` | `"automation:ai:conformance"` | `MishkaAutomation.AI.Conformance.Check` | `text`, `usage`, `session_header`, `stream`, `typed_output`, `tool_call`, `thinking`, `prompt_cache`, `tool_search`, `refusal` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
@@ -84,6 +90,7 @@ defmodule MishkaAutomation.Plugins do
     BudgetGate,
     BudgetStart,
     CardClasses,
+    EvalSubjects,
     KeyCheck,
     KnowledgeEnrichers,
     KnowledgeParsers,
@@ -95,6 +102,9 @@ defmodule MishkaAutomation.Plugins do
     Templates,
     ToDo
   }
+
+  alias MishkaAutomation.Channels.Platform
+  alias MishkaAutomation.Evals.{Gate, Grader, Report, Subject}
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
@@ -108,7 +118,16 @@ defmodule MishkaAutomation.Plugins do
     Template
   }
 
-  alias MishkaAutomation.Knowledge.{Chunker, Embedder, Enricher, Parser, Reranker, Retriever}
+  alias MishkaAutomation.Knowledge.{
+    Chunker,
+    Embedder,
+    Enricher,
+    Eval,
+    Parser,
+    Reranker,
+    Retriever
+  }
+
   alias MishkaAutomation.Knowledge.Source
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.{ScriptLanguage, TriggerType}
@@ -302,6 +321,31 @@ defmodule MishkaAutomation.Plugins do
       behaviour: Reranker,
       core: [Reranker.ReqLlm]
     },
+    eval_subjects: %{
+      event: Events.eval_subjects(),
+      behaviour: Subject,
+      core: [Eval.Subject]
+    },
+    eval_sources: %{
+      event: Events.eval_sources(),
+      behaviour: MishkaAutomation.Evals.Source,
+      core: [Eval.Source]
+    },
+    checks: %{
+      event: Events.checks(),
+      behaviour: Grader,
+      core: [Eval.FoundWithin]
+    },
+    eval_reports: %{
+      event: Events.eval_reports(),
+      behaviour: Report,
+      core: [Report.Range, Report.Comparison, Eval.Ranks]
+    },
+    eval_gates: %{
+      event: Events.eval_gates(),
+      behaviour: Gate,
+      core: [Eval.SpaceGate]
+    },
     memory_systems: %{
       event: Events.memory_systems(),
       behaviour: MemorySystem,
@@ -321,7 +365,7 @@ defmodule MishkaAutomation.Plugins do
     model_jobs: %{
       event: Events.model_jobs(),
       behaviour: Job,
-      core: [Job.Default, Job.FastCheap, Job.Writing, Job.Hardest, Job.Judge]
+      core: [Job.Default, Job.FastCheap, Job.Writing, Job.Hardest, Job.Judge, Job.Assistant]
     },
     ai_conformance: %{
       event: Events.ai_conformance(),
@@ -338,6 +382,11 @@ defmodule MishkaAutomation.Plugins do
         Conformance.ToolSearch,
         Conformance.Refusal
       ]
+    },
+    platforms: %{
+      event: Events.channel_platforms(),
+      behaviour: Platform,
+      core: []
     }
   }
 
@@ -364,10 +413,16 @@ defmodule MishkaAutomation.Plugins do
           | :knowledge_retrievers
           | :knowledge_embedders
           | :knowledge_rerankers
+          | :eval_subjects
+          | :eval_sources
+          | :checks
+          | :eval_reports
+          | :eval_gates
           | :memory_systems
           | :model_providers
           | :model_jobs
           | :ai_conformance
+          | :platforms
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{
@@ -391,7 +446,8 @@ defmodule MishkaAutomation.Plugins do
   them needs before a publish (`"automation:workflow:to_do"`), the Tools and Skills tabs of its
   Library (`"builder:components"`), the templates with
   AI steps on `"automation:templates"`, the skills they use on `"automation:skills"` and who answers
-  `MishkaAutomation.ask/1` on `"automation:ask"` (#269), and the summary and tags of a captured
+  `MishkaAutomation.ask/1` on `"automation:ask"` (#269), the eval suite of a workflow's AI steps on
+  `"automation:eval:subjects"` (#329), and the summary and tags of a captured
   note on `"knowledge:enrichers"` (#312).
   """
   @spec ai_hooks() :: [module()]
@@ -410,6 +466,7 @@ defmodule MishkaAutomation.Plugins do
       Templates,
       Skills,
       Asks,
+      EvalSubjects,
       KnowledgeEnrichers,
       KnowledgeParsers,
       ToDo

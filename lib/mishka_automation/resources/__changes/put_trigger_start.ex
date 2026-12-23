@@ -9,8 +9,9 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   row's own; none for a row added on the Triggers tab, which starts the main line), which
   `MishkaAutomation.start_run` is handed in its `automation_trigger` context. It runs after the action's own changes, so it wins over `:start`'s
   "a person", and before the checks before a start, which then treat it as a trigger's start. A
-  fire over the workflow's `max_parallel_runs` or the site's runs at once (`hold: {:workflow, _}`
-  or `hold: {:site, _}`, `MishkaAutomation.Resources.Actions.Fire.hold/1`) makes the run `held`,
+  fire over the workflow's `max_parallel_runs`, the site's runs at once or the workflow's starts a
+  minute (`hold: {:workflow, _}`, `{:site, _}` or `{:per_minute, _}`,
+  `MishkaAutomation.Resources.Actions.Fire`) makes the run `held`,
   keeping which limit held it in `held_for`, and puts its place in the workflow's held spell
   (`:first` or `:behind`) in the changeset's `held_spell` context for
   `MishkaAutomation.Resources.Notifiers.TellOwner`. A run a "Send a signal" step, or a CMS event
@@ -40,8 +41,10 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
           start_key: given[:start_key] || MishkaAutomation.Workflow.Trigger.main_key(),
           state: state(held_for),
           held_for: held_for,
+          started_at: started_at(held_for),
           signal_depth: given[:signal_depth] || 0,
-          parent_run_id: given[:parent_run_id]
+          parent_run_id: given[:parent_run_id],
+          gathered: given[:gathered]
         })
         |> skipped(given[:skipped])
         |> Changeset.set_context(%{held_spell: spell})
@@ -60,6 +63,9 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
         error: note,
         finished_at: DateTime.utc_now()
       })
+
+  defp started_at(nil), do: DateTime.utc_now()
+  defp started_at(_held_for), do: nil
 
   defp state(nil), do: :queued
   defp state(_held_for), do: :held

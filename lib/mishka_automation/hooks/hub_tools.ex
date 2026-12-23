@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Hooks.HubTools do
       workflow builder's draft read, changed step by step (with a dry run), one change taken back
       and its problems listed, through the builder's own session, while a person has turned
       agents on for the workflow (`MishkaAutomation.Builder.Agent`, #204);
+    * `workflows.step_types`: what a workflow may be built from, found by words
+      (`MishkaAutomation.Builder.StepSearch`, #323);
     * `workflows.draft`: keeps a whole new draft of a workflow over the stamp the agent read, in
       the same session (`MishkaAutomation.Builder.Agent :draft`), never what runs: the live
       version changes only when a person publishes it;
@@ -143,6 +145,14 @@ defmodule MishkaAutomation.Hooks.HubTools do
           "A workflow's draft as the builder holds it: its groups, steps and pipes by id, its problems, its stamp and the ops workflows.apply takes."
       },
       %{
+        name: "workflows.step_types",
+        resource: Workflow,
+        action: :read_step_types,
+        needs: @workflows,
+        summary:
+          "The step types and the ways to start a workflow may be built from, found by words, ten a page, each with its settings' fields and what it gives a later step: read it before workflows.apply."
+      },
+      %{
         name: "workflows.apply",
         resource: Agent,
         action: :apply,
@@ -219,7 +229,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
           }
         },
         summary:
-          "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook); to keep it in a shared memory, send memory_id from automation:knowledge_memory:read. The answer names the memory (memory_name). A note from an agent waits for a person while the memory says so."
+          "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook), and in a workflow to its project's memory, for that workflow; to keep it in a shared memory, send memory_id from automation:knowledge_memory:read. The answer names the memory (memory_name). A note from an agent waits for a person while the memory says so."
       },
       %{
         name: "knowledge.add_source",

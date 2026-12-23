@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Builder.Agent do
   `:apply` takes Automation's own ops (`MishkaAutomation.Builder.AgentOp`), each made by the same
   form or function the canvas runs for a person, in order: an op may name a step an earlier op of
   the same call added. A refused op names its place and its field (`ops.2.settings: URL is
-  required.`), and nothing is changed. `dry_run: true` makes nothing: it answers the document as it
+  required.`), up to eight of them at once, and nothing is changed. `dry_run: true` makes nothing: it answers the document as it
   would be, the parts touched and the problems.
 
   `:draft` keeps a whole draft (`MishkaAutomation.Workflow.Draft`) only over the `stamp` it read:

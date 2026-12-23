@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Template
+  alias MishkaAutomation.Template.Page.AnswersForm
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -42,7 +43,8 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
     name = name(Changeset.get_argument(changeset, :name))
 
     with {:ok, entry} <- template(changeset, template_context),
-         {:ok, answers} <- answers(entry, Changeset.get_argument(changeset, :answers)),
+         {:ok, answers} <-
+           answers(entry, Changeset.get_argument(changeset, :answers) || %{}, template_context),
          {:ok, project_id} <- project(changeset, entry, context.actor) do
       named = named(name, entry)
 
@@ -104,17 +106,36 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   defp name_limit,
     do: Ash.Resource.Info.attribute(MishkaAutomation.Workflow, :name).constraints[:max_length]
 
-  defp answers(entry, given) do
-    case Template.answers(entry, given || %{}) do
-      {:ok, answers} ->
-        {:ok, answers}
-
-      {:error, refused} ->
-        {:error,
-         Enum.map(refused, fn %{field: field, message: message} ->
-           [field: :answers, message: asked(field, message), vars: [question: field]]
-         end)}
+  # An answer not given takes its question's default; a needed one given empty is refused, as the
+  # form refuses it.
+  defp answers(entry, given, context) do
+    with [] <- emptied(entry, given, context),
+         {:ok, answers} <- Template.answers(entry, given) do
+      {:ok, answers}
+    else
+      {:error, refused} -> refused(refused)
+      emptied -> refused(emptied)
     end
+  end
+
+  defp emptied(entry, given, context) do
+    case for {name, ""} <- given, do: to_string(name) do
+      [] ->
+        []
+
+      empty ->
+        context
+        |> Map.put(:template, entry.key)
+        |> AnswersForm.unanswered(given)
+        |> Enum.filter(&(to_string(&1.field) in empty))
+    end
+  end
+
+  defp refused(refused) do
+    {:error,
+     Enum.map(refused, fn %{field: field, message: message} ->
+       [field: :answers, message: asked(field, message), vars: [question: field]]
+     end)}
   end
 
   defp asked(nil, message), do: message

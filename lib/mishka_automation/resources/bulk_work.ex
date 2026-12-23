@@ -7,7 +7,8 @@ defmodule MishkaAutomation.BulkWork do
   One bulk action over more workflows than a page changes at once (#143), done in the background:
   who asked for it, what it does (`kind`, `params`), how far it is (`total`, `done`, `left`) and
   whether it still works. Its workflows are rows of their own (`MishkaAutomation.BulkRow`), each
-  `waiting`, `done` or `left` with the reason. `MishkaAutomation.Bulk` is the way in.
+  `waiting`, `done`, `left` with the reason, or `not_reached` when it was stopped first.
+  `MishkaAutomation.Bulk` is the way in.
 
   ## How it goes on
 
@@ -17,11 +18,15 @@ defmodule MishkaAutomation.BulkWork do
   twice when the server stops in the middle. A work nobody holds (`beat_at` nil, or older than two
   minutes: its server is gone) is taken up by the trigger, each minute.
 
-  ## Stop and Undo
+  ## Stop, Go on and Undo
 
-  `:stop` ends it after the row it is at: the rows it had not reached are `left`. `:undo` is a new
+  `:stop` ends it after the row it is at: the rows it had not reached are `not_reached`, counted in
+  `left`. `:go_on` puts exactly those back in their places and works on, for an undo that was stopped
+  as for any other work, until its person closes it or takes it back. `:undo` is a new
   work over the rows this one did, and only those, with the action that takes `kind` back; a work
-  is undone once (`undo_of_id` is unique).
+  is undone once (`undo_of_id` is unique). The Undo of an archive puts each workflow back in the
+  state it had, live again too (`MishkaAutomation.Workflow.PutBack`): `live_again` counts those, and
+  `stays_paused` the ones that could not go live, each with its reason.
 
   ## Who
 
@@ -47,6 +52,7 @@ defmodule MishkaAutomation.BulkWork do
 
   alias AshOban.Checks.AshObanInteraction
   alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
@@ -110,6 +116,7 @@ defmodule MishkaAutomation.BulkWork do
       filter expr(is_nil(closed_at))
       # As text: working, stopped, done.
       prepare build(sort: [state: :desc, inserted_at: :desc, id: :desc], limit: 3)
+      prepare build(load: [:not_reached, :live_again, :stays_paused])
     end
 
     read :engine_read do
@@ -150,6 +157,18 @@ defmodule MishkaAutomation.BulkWork do
       change set_attribute(:finished_at, &DateTime.utc_now/0)
       change atomic_update(:left, expr(total - done))
       change Changes.BulkStopped
+    end
+
+    update :go_on do
+      description "Works on after a stop: the rows it had not reached wait for their turn again."
+      require_atomic? false
+      accept []
+      change filter(expr(state == :stopped and is_nil(closed_at)))
+      change set_attribute(:state, :working)
+      change set_attribute(:finished_at, nil)
+      change set_attribute(:beat_at, nil)
+      change set_attribute(:tries, 0)
+      change Changes.BulkGoOn
     end
 
     update :close do
@@ -222,8 +241,8 @@ defmodule MishkaAutomation.BulkWork do
       forbid_if always()
     end
 
-    policy action([:read, :open, :stop, :close]) do
-      authorize_if expr(user_id == ^actor(:id))
+    policy action([:read, :open, :stop, :go_on, :close]) do
+      authorize_if {OwnRow, by: [:user_id]}
     end
 
     policy action([:begin, :undo]) do
@@ -307,6 +326,33 @@ defmodule MishkaAutomation.BulkWork do
 
     belongs_to :undo_of, __MODULE__, public?: true
     has_many :rows, MishkaAutomation.BulkRow, destination_attribute: :work_id
+  end
+
+  aggregates do
+    count :not_reached, :rows do
+      public? true
+      filter expr(state == :not_reached)
+      multitenancy :bypass
+      authorize? false
+      description "The workflows a stop came before."
+    end
+
+    count :live_again, :rows do
+      public? true
+      filter expr(live_again)
+      multitenancy :bypass
+      authorize? false
+      description "The workflows the Undo of an archive brought back live, as they were."
+    end
+
+    count :stays_paused, :rows do
+      public? true
+      filter expr(state == :done and not is_nil(why))
+      multitenancy :bypass
+      authorize? false
+
+      description "The workflows the Undo of an archive brought back that could not go live again."
+    end
   end
 
   identities do

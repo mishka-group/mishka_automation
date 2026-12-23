@@ -72,6 +72,11 @@ defmodule MishkaAutomation.Hub.Rules do
   They are asked anew with each set of rules (`of/2` with the asker, so once a call), from
   `MishkaAutomation.Hub.Rules.Kept.never/1` (no query once kept). When they cannot be read, every tool is Never for a run until they can.
 
+  The tools of a person's own notifications (`MishkaCmsCore.Notify.Notification`) are Never for a
+  run the same way, on every site: a run acts for a person and other people read what it hands on
+  (ADR 0037). A record of Automation says so in its own read policy
+  (`MishkaAutomation.Resources.Checks.OwnRow`); this one is the core's.
+
   With no caller (the hub card, the Library on a site) the verdict is the site's, for staff and
   for an agent outside: rules of one MCP or one key hold only where that MCP or key is used.
 
@@ -111,6 +116,8 @@ defmodule MishkaAutomation.Hub.Rules do
 
   @read [:mishka_cms, :automation_hub, :rules, :read]
   @dropped [:mishka_cms, :automation_hub, :rule, :dropped]
+  @one_persons [MishkaCmsCore.Notify.Notification]
+
   @rank %{alone: 0, ask: 1, person: 2, never: 3}
   @named %{
     blocked: -1,
@@ -325,6 +332,10 @@ defmodule MishkaAutomation.Hub.Rules do
     |> for_nobody(who)
   end
 
+  @doc "The core's resources whose records belong to one person alone: no run uses their tools."
+  @spec one_persons() :: [module()]
+  def one_persons, do: @one_persons
+
   @doc """
   What really happens with `tool` on the site under the tightest rule, as the Library's tool page
   says it in three places (its head, "What that means at each level" and "Rules on this tool"):
@@ -360,6 +371,52 @@ defmodule MishkaAutomation.Hub.Rules do
   defp levels(cap, _tool), do: List.duplicate(cap, 4)
 
   @doc """
+  The verdict of one call of `tool` with the `input` it is called with, for `asker`: `verdict`
+  (of `verdict/4`) made stricter by the rules about that input on each site of `site_ids`, the ones
+  the call reaches (`with_input/6`). Every way to a tool that writes asks it before it calls: the
+  hub's door (`MishkaAutomation.Hub.Call`, so an agent, a script's `hub.call` and Try it) and a
+  workflow's "Use a CMS tool" step (`MishkaAutomation.StepType.ToolCall`). No query once the rules
+  are kept.
+
+      Rules.called(verdict, tool, %{"status" => "published"}, {:workflow, actor}, [site_id])
+      #=> %Hub.Rule{cap: :ask, source: :plugin, when: %{"status" => ["published", "scheduled"]}}
+  """
+  @spec called(
+          Rule.t(),
+          map(),
+          map() | nil,
+          Caller.t() | nil | {:workflow, map() | nil},
+          [String.t() | nil]
+        ) :: Rule.t()
+  def called(%Rule{} = verdict, tool, input, asker, site_ids) do
+    site_ids
+    |> Enum.uniq()
+    |> Enum.reduce(verdict, fn site_id, held ->
+      site_id |> of() |> with_input(held, tool, input, asked_on(asker, site_id))
+    end)
+  end
+
+  @doc """
+  The strictest verdict a call of `tool` on `site_id` could get once the inputs `names` have a
+  value nobody knows yet (a workflow fills it when it runs): `verdict` made stricter by every rule
+  about one of them. The Builder's Audit asks it before a run; a call itself asks `called/5`.
+  """
+  @spec could_be(Rule.t(), map(), [String.t()], {:workflow, map() | nil}, String.t() | nil) ::
+          Rule.t()
+  def could_be(%Rule{} = verdict, tool, names, asker, site_id) do
+    set = of(site_id)
+    who = who(set, asker, nil)
+
+    set
+    |> about_input(tool, who)
+    |> Enum.filter(fn rule -> Enum.any?(names, &is_map_key(rule.when, &1)) end)
+    |> strictest(verdict, tool, who)
+  end
+
+  defp asked_on(%Caller{} = caller, site_id), do: %{caller | site_id: site_id}
+  defp asked_on(asker, _site_id), do: asker
+
+  @doc """
   `verdict` (of `verdict/4`) made stricter by every rule of `set` and of `tool` that is about
   some input (`when`) and that the call's `input` (its `"input"` object, as the door arranged it)
   matches, for `asker` through `group`, see "A rule about some input". `verdict` itself when none
@@ -368,12 +425,18 @@ defmodule MishkaAutomation.Hub.Rules do
       Rules.with_input(set, verdict, tool, %{"status" => "published"}, caller)
       #=> %Hub.Rule{cap: :ask, source: :plugin, when: %{"status" => ["published", "scheduled"]}}
   """
-  @spec with_input(t(), Rule.t(), map(), map() | nil, Caller.t() | nil, Group.t() | nil) ::
-          Rule.t()
+  @spec with_input(
+          t(),
+          Rule.t(),
+          map(),
+          map() | nil,
+          Caller.t() | nil | {:workflow, map() | nil},
+          Group.t() | nil
+        ) :: Rule.t()
   def with_input(%__MODULE__{} = set, %Rule{} = verdict, tool, input, asker, group \\ nil) do
     who = who(set, asker, group)
 
-    case Enum.filter(set.rules ++ who.rules ++ declared(tool), &is_map(&1.when)) do
+    case about_input(set, tool, who) do
       [] ->
         verdict
 
@@ -382,32 +445,54 @@ defmodule MishkaAutomation.Hub.Rules do
 
         conditional
         |> Enum.filter(&Rule.holds_for?(&1, given))
-        |> Enum.flat_map(&capped(&1, tool, who))
-        |> Enum.reduce(verdict, &stricter/2)
-        |> for_nobody(who)
+        |> strictest(verdict, tool, who)
     end
   end
 
+  defp about_input(set, tool, who),
+    do: Enum.filter(set.rules ++ who.rules ++ declared(tool), &is_map(&1.when))
+
+  defp strictest(rules, verdict, tool, who) do
+    rules
+    |> Enum.flat_map(&capped(&1, tool, who))
+    |> Enum.reduce(verdict, &stricter/2)
+    |> for_nobody(who)
+  end
+
   # The call's input with the action's own default for each input it left out, so a rule about
-  # a value the call did not send (`sandbox: false`) holds as the action would run it. Read from
-  # the compiled resource.
+  # a value the call did not send (`sandbox: false`) holds as the action would run it, and each
+  # value beside the one its type makes of it (" final " is saved as "final"). Read from the
+  # compiled resource.
   defp filled(input, %{resource: resource, action: action})
        when is_atom(resource) and not is_nil(resource) and is_atom(action) and not is_nil(action) do
     given = Map.new(input || %{}, fn {key, value} -> {to_string(key), value} end)
 
     case Ash.Resource.Info.action(resource, action) do
       nil -> given
-      found -> found |> defaults(resource) |> Map.merge(given)
+      found -> found |> defaults(resource) |> Map.merge(typed(given, found, resource))
     end
   end
 
   defp filled(input, _tool), do: input || %{}
 
-  defp defaults(action, resource) do
+  defp typed(given, action, resource) do
+    for %{name: name, type: type, constraints: constraints} <- inputs(action, resource),
+        value = given[to_string(name)],
+        {:ok, cast} <- [Ash.Type.cast_input(type, value, constraints)],
+        {:ok, saved} <- [Ash.Type.apply_constraints(type, cast, constraints)],
+        into: given,
+        do: {to_string(name), List.wrap(value) ++ List.wrap(saved)}
+  end
+
+  defp inputs(action, resource) do
     accepted =
       for name <- Map.get(action, :accept) || [], do: Ash.Resource.Info.attribute(resource, name)
 
-    for %{name: name, default: default} <- Enum.reject(accepted, &is_nil/1) ++ action.arguments,
+    Enum.reject(accepted, &is_nil/1) ++ action.arguments
+  end
+
+  defp defaults(action, resource) do
+    for %{name: name, default: default} <- inputs(action, resource),
         static?(default),
         into: %{},
         do: {to_string(name), default}
@@ -415,6 +500,14 @@ defmodule MishkaAutomation.Hub.Rules do
 
   defp static?(value),
     do: is_binary(value) or is_number(value) or (is_atom(value) and not is_nil(value))
+
+  defp blocked(_set, %{resource: resource, name: name}, %{via: :workflow})
+       when resource in @one_persons do
+    line =
+      plain("default", gettext_noop("A run reads nothing that belongs to one person alone."), [])
+
+    [%Rule{tool: name, cap: :never, risks: [], source: :blocked, line: line}]
+  end
 
   defp blocked(set, tool, %{via: :workflow}), do: set |> never_allowed(tool) |> List.wrap()
   defp blocked(_set, _tool, _who), do: []

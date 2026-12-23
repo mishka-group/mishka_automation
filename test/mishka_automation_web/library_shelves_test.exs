@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.LibraryShelvesTest do
   alias MishkaAutomation.Test.Hooks.{LibraryBulkFamilies, LibraryBulkSteps}
   alias MishkaAutomation.Test.Memory
   alias MishkaAutomationWeb.Library.Page
+  alias MishkaCmsCore.Accounts.AdminSite
 
   @path "/admin/dashboard/automation/library"
 
@@ -53,6 +54,9 @@ defmodule MishkaAutomationWeb.LibraryShelvesTest do
     |> query(~s([data-shelf="#{shelf}"] [data-testid=library-shelf-more]))
     |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.split() |> Enum.join(" ")))
   end
+
+  defp look(tiles),
+    do: tiles |> LazyHTML.attribute("class") |> hd() |> String.split()
 
   defp press_more(view, shelf),
     do:
@@ -131,6 +135,34 @@ defmodule MishkaAutomationWeb.LibraryShelvesTest do
       press_more(view, "probe.bulk")
       assert length(tiles(view, "probe.bulk")) == 30
       assert [] == more(view, "probe.bulk")
+    end
+
+    test "the N more tile is a step tile to look at, and a button to press with the keyboard",
+         ctx do
+      view = open(ctx.conn, @path <> "?q=probe.bulk")
+      look = fn testid -> view |> query("[data-testid=#{testid}]") |> look() end
+
+      assert Enum.sort(look.("library-shelf-more") -- ~w(cursor-pointer text-left)) ==
+               Enum.sort(look.("library-step-type") -- ~w(no-underline))
+
+      assert has_element?(view, "button[type=button][data-testid=library-shelf-more]")
+    end
+
+    test "a master, on All sites and on one site, pages as a site admin does", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      conn = log_in(build_conn_for_host(), master)
+
+      pages =
+        for {conn, site_id} <- [{ctx.conn, nil}, {conn, AdminSite.all()}, {conn, ctx.site.id}] do
+          if site_id, do: :ok = AdminSite.keep(master, site_id)
+          view = open(conn, @path <> "?q=probe.bulk")
+          first = {tiles(view, "probe.bulk"), more(view, "probe.bulk")}
+          press_more(view, "probe.bulk")
+          {first, tiles(view, "probe.bulk"), more(view, "probe.bulk")}
+        end
+
+      assert [{{first, ["+ 19 more"]}, second, ["+ 8 more"]}] = Enum.uniq(pages)
+      assert {length(first), length(second)} == {11, 22}
     end
 
     test "a shelf of 12 shows all 12, a shelf of 13 shows 11 and 2 more", ctx do

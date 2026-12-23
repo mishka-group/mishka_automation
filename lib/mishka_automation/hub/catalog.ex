@@ -193,6 +193,12 @@ defmodule MishkaAutomation.Hub.Catalog do
     Enum.sort_by(inside ++ Servers.library(site_id), &{&1.source, &1.name})
   end
 
+  @doc "The entry of `library/1` named `name`, or nil. None of an outside server; no query."
+  @spec listed(String.t()) :: Tools.t() | nil
+  def listed(name) do
+    Enum.find_value(offered(), fn {listed, _tool} -> if listed.name == name, do: listed end)
+  end
+
   @doc """
   The tools `site_id` offers, whoever asks: the CMS's own (`tools/0`) and those of its outside
   servers (`MishkaAutomation.Hub.Servers.site_tools/1`, one query; none on All sites), less those

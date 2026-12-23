@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Builder.TryDraft do
   What the workflow builder's Preview asks before it tries the draft (#33, "Try it in the
   sandbox"): the start it begins at when the draft has more than one (`start_key`, the main one
   first), the sample input, one row per name of the trigger's input shape (the draft's `inputs`,
-  or `input` when it has none), and why. The run is always in the sandbox: every outside
+  or `input` when it has none; a draft made from a template opens with the template's own sample),
+  and why. The run is always in the sandbox: every outside
   action is only written down.
 
   When the draft has a step that asks a person (`defaults`, `asks_people?`), it also asks how
@@ -27,6 +28,8 @@ defmodule MishkaAutomation.Builder.TryDraft do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Edits
+  alias MishkaAutomation.Helpers.RunStart
+  alias MishkaAutomationWeb.FieldTypes.RunInput
 
   mishka_gervaz do
     form do
@@ -59,11 +62,8 @@ defmodule MishkaAutomation.Builder.TryDraft do
           end
         end
 
-        field :input, MishkaAutomationWeb.FieldTypes.RunInput do
-          options fn state ->
-            for row <- state.defaults[:input_rows] || MishkaAutomation.Schema.input_rows(nil),
-                do: [name: row.name, type: :text, label: row.name, placeholder: row.placeholder]
-          end
+        field :input, RunInput do
+          options &RunInput.rows/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Sample input") end
@@ -72,6 +72,26 @@ defmodule MishkaAutomation.Builder.TryDraft do
               dgettext(
                 "mishka_gervaz",
                 "The names come from the trigger. A missing value stops the run at its first step."
+              )
+            end
+          end
+        end
+
+        field :file_id, :relation do
+          resource MishkaCmsCore.Runtime.Media
+          display_field :name
+          search_field :name
+          mode :search
+          load &RunInput.files/2
+          visible &RunInput.file?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Or a file") end
+
+            placeholder fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Choose a file from the media library (PDF, text, Markdown, CSV, a recording)"
               )
             end
           end
@@ -105,6 +125,10 @@ defmodule MishkaAutomation.Builder.TryDraft do
       end
 
       hooks do
+        before_save fn %{"form" => values} = params, state ->
+          Map.put(params, "form", RunStart.unchanged(values, state.defaults))
+        end
+
         after_save &Edits.saved/2
       end
 
@@ -127,7 +151,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
     defaults [:read]
 
     create :ask do
-      accept [:workflow_id, :start_key, :input, :reason, :people]
+      accept [:workflow_id, :start_key, :input, :file_id, :reason, :people]
       manual MishkaAutomation.Builder.TryDraft.Check
 
       validate string_length(:reason, max: 120),
@@ -140,6 +164,7 @@ defmodule MishkaAutomation.Builder.TryDraft do
     attribute :workflow_id, :uuid, public?: true
     attribute :start_key, :string, public?: true, constraints: [max_length: 40]
     attribute :input, :map, public?: true, default: %{}
+    attribute :file_id, :uuid, public?: true
     attribute :reason, :string, public?: true
 
     attribute :people, :atom do
@@ -153,9 +178,8 @@ end
 defmodule MishkaAutomation.Builder.TryDraft.Check do
   @moduledoc """
   The manual create of `MishkaAutomation.Builder.TryDraft`: the workflow read as the actor, the
-  input checked by its draft's input shape. A draft that does not build has no shape to check by,
-  so its input passes as given: the builder refuses to try such a draft first. Nothing is
-  written.
+  input checked by its draft's input shape. A draft with no shape takes its input as given, a value
+  its steps read into as JSON (`MishkaAutomation.Schema.read_groups/2`). Nothing is written.
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -163,15 +187,15 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.{Schema, Workflow}
-  alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     id = Changeset.get_attribute(changeset, :workflow_id)
     given = drop_blank(Changeset.get_attribute(changeset, :input) || %{})
 
-    with {:ok, workflow} <- read(id, actor),
-         {:ok, input} <- checked(workflow, given) do
+    with {:ok, workflow} <- workflow(id, actor),
+         {:ok, input} <- checked(workflow, given, Changeset.get_attribute(changeset, :file_id)) do
       {:ok,
        struct(changeset.resource,
          id: Ash.UUID.generate(),
@@ -184,7 +208,7 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
     end
   end
 
-  defp read(id, actor) do
+  defp workflow(id, actor) do
     case Ash.get(Workflow, id, action: :read_any, actor: actor) do
       {:ok, workflow} ->
         {:ok, workflow}
@@ -198,19 +222,18 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
     end
   end
 
-  defp checked(workflow, given) do
+  defp checked(workflow, given, file_id) do
     case Draft.definition(workflow.draft, workflow.site_id) do
-      {:ok, %{inputs: %{} = shape}} -> cast(shape, given)
-      _no_shape -> {:ok, given}
+      {:ok, %{inputs: %{} = shape}} ->
+        shape |> Schema.cast(Schema.with_file(shape, given, file_id)) |> read()
+
+      _no_shape ->
+        given |> Schema.read_groups(Definition.input_groups(workflow.draft["steps"])) |> read()
     end
   end
 
-  defp cast(shape, given) do
-    case Schema.cast(shape, given) do
-      {:ok, input} -> {:ok, input}
-      {:error, errors} -> {:error, Enum.map(errors, &refused/1)}
-    end
-  end
+  defp read({:ok, input}), do: {:ok, input}
+  defp read({:error, errors}), do: {:error, Enum.map(errors, &refused/1)}
 
   defp refused(%{field: "", message: message}),
     do: InvalidAttribute.exception(field: :input, message: message)

@@ -58,8 +58,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.LeftOut do
     |> said(left_out)
   end
 
-  # Each reason once, in the order the step first meets it, with its tools' names.
-  defp said(first, left_out) do
+  @doc "`first`, then each reason once, in the order the step first meets it, with its tools' names."
+  @spec said(String.t(), left_out()) :: String.t()
+  def said(first, left_out) do
     told = Enum.map(left_out, fn {name, why} -> {told(why), name} end)
     named = Enum.group_by(told, &elem(&1, 0), &elem(&1, 1))
 

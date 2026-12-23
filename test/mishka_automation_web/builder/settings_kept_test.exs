@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
 
   alias MishkaAutomation.Builder.{ConditionSetup, StepSetup, Typed}
   alias MishkaAutomation.{Plugins, Shapes, StepFamily}
-  alias MishkaAutomation.Test.BlogDesk
+  alias MishkaAutomation.Test.{BlogDesk, DocumentDesk}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
   @fields [
     %{"name" => "title", "help" => "Its title.", "most" => 160},
     %{"name" => "note", "kind" => "text", "needed" => false, "help" => ""},
+    %{"name" => "urgency", "choices" => "low, high"},
     %{"name" => "points", "kind" => "list", "needed" => true}
   ]
 
@@ -155,6 +156,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "url" => "https://example.com",
       "expect_status" => [200, 204],
       "max_latency_ms" => 900,
+      "described" => true,
       "contains" => "fine",
       "timeout_ms" => 3000
     },
@@ -166,6 +168,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "scope" => "site",
       "memory_id" => "0199b1f0-0000-7000-8000-000000000001"
     },
+    "knowledge.read_file" => %{"file" => "{{input.file}}"},
     "knowledge.search" => %{
       "query" => "{{input.text}}",
       "widest" => "project",
@@ -192,7 +195,11 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "tool" => "blog:blog_post:create",
       "args" => %{"title" => "{{input.title}}", "status" => "draft"},
       "answered_by" => ["role:editor"],
+      "about" => "The new {{input.title}}",
       "since" => "{{input.since}}",
+      "by" => "published_at",
+      "older_than_days" => 30,
+      "order" => "oldest",
       "limit" => 20
     },
     "for_each" => %{"items" => "input.lines", "times" => 3},
@@ -234,6 +241,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "delay" => {"settings", {"seconds", "45"}},
     "http" => {"settings", {"timeout_ms", "4000"}},
     "health_check" => {"settings", {"timeout_ms", "4000"}},
+    "knowledge.read_file" => {"settings", {"file", "{{input.other}}"}},
     "knowledge.save" => {"settings", {"title", "Another title"}},
     "knowledge.search" => {"settings", {"limit", "5"}},
     "flow.log" => {"settings", {"message", "Another text"}},
@@ -256,13 +264,26 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "welcome_email" => %{},
     "daily_digest" => %{},
     "nightly_cve_check" => %{},
-    "url_to_draft" => %{"voice" => "Warm and plain."}
+    "save_article" => %{"reach" => "site", "voice" => "We sell mugs."},
+    "meeting_notes" => %{"reach" => "workflow"},
+    "ask_notes" => %{},
+    "share_post" => %{"channel" => "gone-channel"},
+    "url_to_draft" => %{"voice" => "Warm and plain."},
+    "moderate_comments" => %{"voice" => "We sell mugs."},
+    "translate_docs" => %{"language" => "fr"},
+    "newsletter_draft" => %{},
+    "refresh_post" => %{},
+    "site_audit" => %{},
+    "tag_tickets" => %{"topics" => "bill, bug"},
+    "release_notes" => %{},
+    "review_pull" => %{}
   }
 
   setup :serve_localhost!
 
   setup %{site: site} do
     BlogDesk.install!()
+    DocumentDesk.install!()
     :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
     master = create_admin("settings-kept@example.com")
     AdminSite.keep(master, site.id)

@@ -18,7 +18,8 @@ defmodule MishkaAutomation.NoticeSettingsTest do
   alias MishkaCmsCore.Notify.Notification
   alias MishkaCmsCore.Settings
 
-  @types ~w(automation:run:failed automation:run:held automation:card:new
+  @types ~w(automation:run:failed automation:run:held automation:starts:turned_away
+            automation:starts:too_old automation:card:new
             automation:card:reminder automation:card:given automation:level:answered
             automation:budget:held automation:budget:near
             automation:provider:capped

@@ -150,6 +150,16 @@ defmodule MishkaAutomation.Settings.StandIns do
     end
   end
 
+  @doc """
+  What `tool` may do alone on `site_id` once it has no choice of its own there: All sites' choice,
+  else the tool's default. What taking a choice back leads to.
+  """
+  @spec followed_policy(String.t() | nil, map()) :: atom()
+  def followed_policy(nil, tool), do: tool.default
+
+  def followed_policy(_site_id, tool),
+    do: nil |> tool_policies() |> Map.get(tool.name, tool.default)
+
   @doc "The tools turned off on `site_id`, by name: All sites' switches, then the site's own."
   @spec tools_off(String.t() | nil) :: MapSet.t()
   def tools_off(site_id) do

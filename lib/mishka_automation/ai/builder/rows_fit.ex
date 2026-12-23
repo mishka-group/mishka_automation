@@ -119,6 +119,7 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
           "help" => help
         }
         |> most(row["most"])
+        |> choices(trimmed(row["choices"]))
     end
   end
 
@@ -141,6 +142,9 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
       _no_number -> Map.put(field, "most", value)
     end
   end
+
+  defp choices(field, ""), do: field
+  defp choices(field, choices), do: Map.put(field, "choices", choices)
 
   defp kind(kind) when is_binary(kind) and kind != "", do: kind
   defp kind(_none), do: "text"

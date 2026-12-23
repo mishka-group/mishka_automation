@@ -194,6 +194,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   def handle_event("knowledge_do_archive", params, %{assigns: %{note: %{}}} = socket),
     do: {:noreply, NoteActions.archive(socket, trimmed(params["reason"]))}
 
+  def handle_event("knowledge_only_me", _params, %{assigns: %{note: %{}}} = socket),
+    do: {:noreply, NoteActions.only_me(socket)}
+
   def handle_event("knowledge_version", %{"number" => number}, socket) do
     version =
       socket.assigns.versions
@@ -411,7 +414,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
           </Components.action_button>
         </:actions>
-        <NoteTabs.banner note={@note} share={@share} decides?={@decides?} />
+        <NoteTabs.banner
+          note={@note}
+          share={@share}
+          decides?={@decides?}
+          mine?={@may_write? and NoteActions.mine?(@note, @reader)}
+          may_ask?={Enum.any?(@header_parts, &(&1.key == "share"))}
+        />
         <NoteTabs.tiles note={@note} numbers={@numbers} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part

@@ -173,7 +173,7 @@ it); Copy is `LivePage.copy/1`.
 ## What is AI-only is hidden
 
 `MishkaAutomation.Settings.Features.on?(:spend | :evals | :checks | :chat | :assistant | :knowledge)`, all
-off: a hidden part has no markup, no tab, no column and no dead link.
+off but `:evals`, whose pages are built (#329): a hidden part has no markup, no tab, no column and no dead link.
 
 ## Generic pieces in mishka_cms_core (hard rule 3)
 

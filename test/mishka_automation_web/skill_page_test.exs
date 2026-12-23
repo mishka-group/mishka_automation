@@ -403,6 +403,13 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       assert has_element?(view, ~s([data-testid=skill-site][href="#{path}"]))
 
       view = page(ctx.master_conn, nil, "house-style", ctx.site.id)
+
+      # A long word of "Applies when" breaks inside the head.
+      assert has_element?(
+               view,
+               ~s([data-testid=skill-head-when][class*="overflow-wrap:anywhere"])
+             )
+
       assert words(view, "skill-site-name") =~ ctx.site.name
       press(view, "skill-turn-off")
       confirm(view, %{"reason" => "Out of date"})

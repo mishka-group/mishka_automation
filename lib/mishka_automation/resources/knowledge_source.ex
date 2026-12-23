@@ -28,6 +28,9 @@ defmodule MishkaAutomation.KnowledgeSource do
   away and keeps its notes, `:bring_back` undoes that, and a source removed a day ago is deleted
   by the trigger `:purge`.
 
+  A source that fills a personal memory is read by that memory's owner alone
+  (`MishkaAutomation.Resources.Checks.KnowledgeReach`): its address says what the person follows.
+
   Every write publishes `automation:knowledge_source:<site_id>:changed`, which the Knowledge page
   follows ("Sources that capture by themselves", `MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin`).
   """
@@ -42,7 +45,7 @@ defmodule MishkaAutomation.KnowledgeSource do
     fragments: [MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin]
 
   alias MishkaAutomation.Resources.Changes.{KnowledgeSourceAdd, KnowledgeSourceRunNow}
-  alias MishkaAutomation.Resources.Checks.Master
+  alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.{SiteFromTenant, TenantFromSite}
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -265,6 +268,10 @@ defmodule MishkaAutomation.KnowledgeSource do
     policy always() do
       authorize_if Master
       authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type([:read, :update]) do
+      authorize_if {KnowledgeReach, of: :source}
     end
   end
 

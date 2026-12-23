@@ -71,13 +71,14 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search runs.answer runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.undo)
+               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search runs.answer runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
             assert(
               {resource, action} in [
                 {Workflow, :read},
+                {Workflow, :read_step_types},
                 {MishkaAutomation.Builder.Agent, :draft},
                 {MishkaAutomation.Builder.Agent, :read_graph},
                 {MishkaAutomation.Builder.Agent, :apply},
@@ -99,13 +100,13 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
 
       for name <-
             ~w(workflows.list workflows.read runs.read runs.answer workflows.draft workflows.dry_run runs.start
-               workflows.read_graph workflows.apply workflows.undo workflows.check) do
+               workflows.read_graph workflows.step_types workflows.apply workflows.undo workflows.check) do
         assert name in in_group.("dev")
         assert name in in_group.("all")
         refute name in in_group.("content")
       end
 
-      assert ~w(runs.answer runs.read workflows.check workflows.list workflows.read workflows.read_graph) ==
+      assert ~w(runs.answer runs.read workflows.check workflows.list workflows.read workflows.read_graph workflows.step_types) ==
                "read"
                |> in_group.()
                |> Enum.filter(&(&1 =~ ~r/^(workflows|runs)\./))

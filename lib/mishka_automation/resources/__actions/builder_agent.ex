@@ -13,7 +13,18 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   `:apply` and `:draft` read the draft as the builder holds it first (one `:read_kind`), so each op
   is made on the document the change lands on; the ops are checked again inside the change by the
   kind's `check/3`, so a change someone made in between is never written over unseen. `:read`
-  adds the workflow's `draft_revision` as `stamp` (one read of one column).
+  adds the workflow's `draft_revision` as `stamp` (one read of one column). A document is answered with
+  each step's icon and line as the canvas draws them now (`MishkaAutomationWeb.Builder.Nodes.face/1`).
+
+  ## The site's assistant
+
+  A call that comes from a run started for an answer of the assistant
+  (`MishkaAutomation.AssistantMessage`, #323) goes through the page of the person who asked
+  (`MishkaAutomation.Builder.Door`), so it needs no agents turned on: only while that answer is
+  `working`, only for the document it is about, and only to read, change and check it. Any other
+  call of such a run is refused. Each change that lands is written on the answer in words
+  (`MishkaAutomation.Builder.Changed`), one update. A call of any other run costs one read more, by
+  the run.
   """
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -23,28 +34,69 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   require Ash.Query
 
   alias Ash.Error.Action.InvalidArgument
-  alias MishkaAutomation.Builder.AgentOp
+  alias MishkaAutomation.AssistantMessage
+  alias MishkaAutomation.Builder.{AgentOp, Changed, Door}
   alias MishkaAutomation.Workflow
-  alias MishkaAutomationWeb.Builder.{Code, WorkflowKind}
+  alias MishkaAutomationWeb.Builder.{Code, Nodes, WorkflowKind}
   alias MishkaCmsBuilder.AgentKindDocument
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
+
+  # The most refusals one answer tells.
+  @refusals 8
 
   @impl true
   def run(input, opts, context) do
     call = %{
       actor: context.actor,
       tenant: context.tenant,
-      context: Map.take(input.context || %{}, [:shared])
+      context: Map.take(input.context || %{}, [:shared]),
+      answer: nil
     }
 
-    step(opts[:step], input.arguments, call)
+    with {:ok, call} <- through(call, opts[:step], input.arguments.id) do
+      step(opts[:step], input.arguments, call)
+    end
   end
+
+  # The answer the calling run was started for, when it was for one.
+  defp through(call, step, id) do
+    case answer(call) do
+      nil ->
+        {:ok, call}
+
+      %{state: :working, document_id: ^id} = answer when step in [:read, :apply, :check] ->
+        {:ok, %{call | answer: answer}}
+
+      _over_or_another ->
+        invalid(
+          :id,
+          plain(
+            "default",
+            gettext_noop(
+              "The assistant may change only the workflow it was asked about, and only while it answers."
+            ),
+            []
+          )
+        )
+    end
+  end
+
+  defp answer(%{context: %{shared: %{automation_origin: %{run_id: run_id}}}} = call)
+       when is_binary(run_id) do
+    case call.actor.site_id || call.tenant do
+      nil -> nil
+      site_id -> AssistantMessage.of_run(run_id, site_id)
+    end
+  end
+
+  defp answer(_call), do: nil
 
   defp step(:read, %{id: id}, call) do
     with {:ok, read} <- builder(:read_kind, %{id: id}, call) do
       answer =
         read
+        |> as_drawn()
         |> Map.merge(%{ops: AgentOp.ops(), stamp: stamp(id, call)})
         |> Map.delete(:kind)
 
@@ -52,11 +104,10 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     end
   end
 
-  defp step(:apply, %{id: id, ops: ops, label: label, dry_run: dry_run?}, call) do
-    with {:ok, read} <- builder(:read_kind, %{id: id}, call),
-         {:ok, graph} <- Graph.builder(read.document),
-         {:ok, graph_ops} <- translated(ops, graph, ctx(id, call)) do
-      builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call)
+  defp step(:apply, %{label: label} = args, call) do
+    with {:error, refused} <- applied_as(args, call) do
+      if call.answer, do: tried(call.answer, label, refused)
+      {:error, refused}
     end
   end
 
@@ -82,6 +133,73 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     end
   end
 
+  # Its steps with the lines the canvas draws now, not those they were made with.
+  defp as_drawn(%{document: %{nodes: nodes}} = answer),
+    do: put_in(answer.document.nodes, Enum.map(nodes, &Nodes.face/1))
+
+  defp as_drawn(answer), do: answer
+
+  # What landed, in the canvas forms' words, on the answer whose run made it.
+  defp noted(nil, _made, _landed), do: :ok
+
+  defp noted(answer, made, landed) do
+    answer
+    |> Ash.Changeset.for_update(
+      :landed,
+      %{
+        changed: Enum.map(made, &Changed.words(&1.op, &1.before, &1.after)),
+        step_id: landed[:step_id]
+      },
+      tenant: answer.site_id,
+      authorize?: false
+    )
+    |> Ash.update!()
+  end
+
+  defp applied_as(%{id: id, ops: ops, label: label, dry_run: dry_run?}, call) do
+    with {:ok, read} <- builder(:read_kind, %{id: id}, call),
+         {:ok, graph} <- Graph.builder(read.document),
+         {:ok, made} <- translated(ops, graph, ctx(id, call)),
+         graph_ops = Enum.flat_map(made, & &1.graph_ops),
+         {:ok, landed} <-
+           builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call) do
+      if !dry_run?, do: noted(call.answer, made, landed)
+      {:ok, as_drawn(landed)}
+    end
+  end
+
+  # What the person reads when the assistant ends with nothing in the draft: the change it was to
+  # make, and why each part of it was refused.
+  defp tried(answer, label, refused) do
+    why =
+      refused
+      |> List.wrap()
+      |> Enum.flat_map(&(Map.get(&1, :errors) || [&1]))
+      |> Enum.map(&Map.get(&1, :message))
+      |> Enum.filter(&is_binary/1)
+      |> Enum.uniq()
+
+    answer
+    |> Ash.Changeset.for_update(:refused, %{tried: Enum.reject([label | why], &is_nil/1)},
+      tenant: answer.site_id,
+      authorize?: false
+    )
+    |> Ash.update!()
+  end
+
+  defp builder(action, args, %{answer: %{ask: ask}} = call) do
+    args = Map.put(args, :kind, WorkflowKind.key())
+
+    case Door.run(ask, action, args,
+           actor: call.actor,
+           tenant: call.tenant,
+           context: call.context
+         ) do
+      {:error, sentence} when is_binary(sentence) -> invalid(:id, sentence)
+      answer -> answer
+    end
+  end
+
   defp builder(action, args, call) do
     AgentKindDocument
     |> Ash.ActionInput.for_action(action, Map.put(args, :kind, WorkflowKind.key()),
@@ -97,27 +215,54 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   # EACH OP ON THE GRAPH THE ONES BEFORE IT LEFT, so a later op names a step an earlier one added:
   # the agent's op made into the builder's ops (`AgentOp.graph_ops/3`), then those ops applied to
-  # a copy. The first refusal names the op's place and field.
+  # a copy. Every refusal is told at once, each with the op's place and field, since an agent that
+  # hears one at a time spends a turn on each. An op on a part a refused one would have made says
+  # nothing of its own, so it is left out.
   defp translated(ops, graph, ctx) do
     ops
-    |> Enum.with_index()
-    |> Enum.reduce_while({:ok, graph, []}, fn {raw, at}, {:ok, acc, made} ->
-      case one(raw, acc, ctx) do
-        {:ok, next, graph_ops} -> {:cont, {:ok, next, made ++ graph_ops}}
-        {:error, {field, sentence}} -> {:halt, invalid("ops.#{at}.#{field}", sentence)}
-      end
-    end)
+    |> Stream.with_index()
+    |> Enum.reduce(%{graph: graph, made: [], refused: [], lost: []}, &told(&1, &2, ctx))
     |> case do
-      {:ok, _graph, made} -> {:ok, made}
-      refused -> refused
+      %{refused: [], made: made} -> {:ok, Enum.reverse(made)}
+      %{refused: refused} -> {:error, refused |> Enum.reverse() |> Enum.take(@refusals)}
     end
   end
+
+  defp told({raw, at}, acc, ctx) do
+    with false <- Enum.any?(named(raw), &(&1 in acc.lost)),
+         {:ok, next, one} <- one(raw, acc.graph, ctx) do
+      %{acc | graph: next, made: [one | acc.made]}
+    else
+      true ->
+        %{acc | lost: [own(raw) | acc.lost]}
+
+      {:error, {field, sentence}} ->
+        {:error, refusal} = invalid("ops.#{at}.#{field}", sentence)
+        %{acc | refused: [refusal | acc.refused], lost: [own(raw) | acc.lost]}
+    end
+  end
+
+  # The parts an op names, and the one it makes.
+  defp named(%{} = raw) do
+    setup = given(raw, :setup)
+
+    for(key <- [:step, :group, :from, :to, :pipe], do: given(raw, key))
+    |> Kernel.++([if(is_map(setup), do: given(setup, :parent))])
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp named(_no_op), do: []
+
+  defp own(%{} = raw), do: given(raw, :id)
+  defp own(_no_op), do: nil
+
+  defp given(map, key), do: Map.get(map, key) || Map.get(map, Atom.to_string(key))
 
   defp one(raw, graph, ctx) do
     with {:ok, op} <- built(raw),
          {:ok, graph_ops} <- AgentOp.graph_ops(op, graph, ctx),
          {:ok, next} <- landed(graph_ops, graph) do
-      {:ok, next, graph_ops}
+      {:ok, next, %{op: op, before: graph, after: next, graph_ops: graph_ops}}
     end
   end
 
@@ -125,6 +270,9 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     case AgentOp.builder(raw) do
       {:ok, op} ->
         {:ok, op}
+
+      {:error, [%{action: :authorized_fields, field: key} | _rest]} when key != :op ->
+        {:error, {key, raw |> given(:op) |> to_string() |> AgentOp.not_taken(to_string(key))}}
 
       {:error, [%{} = error | _rest]} ->
         {:error, {error[:field] || :op, to_string(error[:message])}}

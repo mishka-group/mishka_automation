@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   workflow too), runs, cards, projects, roles, removals and the CMS permissions of its people
   (`MishkaAutomation.Topics`), and reads the person's head and numbers again once for a burst of
   changes, off the page's process and at most once every two seconds
-  (`MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers`); the pages of its panels stay as
+  (`MishkaAutomationWeb.Live.Refresh`); the pages of its panels stay as
   they are, and a panel reads its first page again only when its count moved. So "active now",
   the runs they started and when they were last seen move as their runs do. A person who is no
   longer one of the site's (the Undo of the only role they had) goes back to People with a note.
@@ -111,7 +111,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
+  alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.People.{Page, Parts, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -159,7 +160,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
-      |> LivePage.follow(&Refresh.topics/1)
+      |> LivePage.follow(&Follows.topics/1)
 
     {:ok, new_socket}
   end
@@ -840,7 +841,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
   end
 
-  def handle_info(:people_refresh, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
+  def handle_info(:refresh_due, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
 
   def handle_info({:toast_undo, {:full_back, user_id, ids}}, socket) do
     reader = socket.assigns.current_user

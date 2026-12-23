@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Helpers.RunStart do
+  @moduledoc """
+  What the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`) sends of what its boxes
+  hold. A box is text, and a run's input is not always: the boxes show a number, a list or a group
+  as JSON (`boxed/1`), and one nobody changed sends the value itself (`unchanged/2`).
+  """
+
+  @doc "A value of a run's input as its box shows it: text as it is, anything else as JSON."
+  @spec boxed(term()) :: String.t()
+  def boxed(value) when is_binary(value), do: value
+  def boxed(value), do: JSON.encode!(value)
+
+  @doc """
+  The form's `values` with each input box nobody changed holding the value it was opened with
+  (`input_given` of the form's `defaults`, an earlier run's input).
+  """
+  @spec unchanged(map(), map() | nil) :: map()
+  def unchanged(%{"input" => %{} = input} = values, %{input_given: %{} = given}) do
+    kept =
+      Map.new(input, fn {name, text} ->
+        case given do
+          %{^name => value} -> {name, if(boxed(value) == text, do: value, else: text)}
+          _typed -> {name, text}
+        end
+      end)
+
+    %{values | "input" => kept}
+  end
+
+  def unchanged(values, _defaults), do: values
+
+  @doc "The form's `values` without stand-in outputs unless the sandbox is on, which alone takes them."
+  @spec stand_ins(map()) :: map()
+  def stand_ins(%{"sandbox" => on} = values) when on in ["true", true], do: values
+  def stand_ins(values), do: Map.put(values, "stand_ins", %{})
+end

@@ -345,6 +345,8 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
       signed: values["signed"],
       dedupe_hours: to_string(values["dedupe_hours"]),
       per_minute: to_string(values["per_minute"]),
+      starts_wait_most: to_string(values["starts_wait_most"]),
+      starts_wait_hours: to_string(values["starts_wait_hours"]),
       signal_days: to_string(values["signal_days"])
     }
   end

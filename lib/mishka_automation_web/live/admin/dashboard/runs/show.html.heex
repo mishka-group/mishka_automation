@@ -278,6 +278,28 @@
     </:footer>
   </UIAdapter.window>
 
+  <UIAdapter.window
+    id={events_window()}
+    icon="bolt"
+    title={gettext("Its events")}
+    sub={
+      gettext(
+        "What its trigger gathered before the run began, in the order it came. The steps of a For each read one of them under item."
+      )
+    }
+    request_close={Windows.ask_close(events_window())}
+    class="sm:w-[min(760px,calc(100vw-48px))]"
+  >
+    <.live_component
+      :if={@run && @events_open}
+      module={MishkaGervaz.Table.Web.Live}
+      id={"run-events-" <> @run.id}
+      resource={MishkaAutomation.GatheredItem}
+      current_user={@current_user}
+      fixed_filters={%{run: @run.id}}
+    />
+  </UIAdapter.window>
+
   <Ask.window question={@question} />
   <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
 </div>

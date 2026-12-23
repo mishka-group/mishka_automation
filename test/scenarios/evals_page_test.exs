@@ -1,0 +1,101 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.EvalsPageTest do
+  @moduledoc """
+  A site with Knowledge and the template "A URL to a draft blog post, with approval" opens Evals
+  (#329): two rows, Knowledge search with its last run's numbers and the workflow with no example
+  yet. With every model provider turned off the workflow's row says it is not checked and why, and
+  the workflow deleted takes its row along.
+
+  The page serves `localhost`, which the node caches, so this module runs on its own
+  (`MishkaAutomation.Test.KnowledgePageCase`).
+  """
+
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Knowledge, only: [index!: 1]
+  import MishkaAutomation.Test.KnowledgeEval, only: [case!: 3, suite!: 2, run!: 1]
+  import MishkaAutomation.Test.UrlToDraft, only: [made!: 1, models!: 2]
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.ModelProvider
+  alias MishkaAutomation.Test.BlogDesk
+  alias MishkaAutomationWeb.Routes
+
+  setup :set_req_test_to_shared
+
+  setup ctx do
+    BlogDesk.install!()
+
+    admin =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:*", "admin:dashboard:blog:post"],
+        site_id: ctx.site.id
+      )
+
+    models!(ctx.site, admin)
+    note = note!(ctx, title: "Refund policy", text: "A refund is paid within fourteen days.")
+    index!(ctx.site)
+
+    suite = suite!(ctx.site, admin)
+    case!(suite, "Refunds", question: "How long does a refund take?", expect: [note])
+    run!(suite)
+
+    project = create_project!(actor: admin, tenant: ctx.site.id)
+    ctx = Map.merge(ctx, %{admin: admin, project: project})
+    Map.put(ctx, :workflow, made!(ctx))
+  end
+
+  defp rows(ctx) do
+    {:ok, view, _html} =
+      live(log_in(build_conn_for_host(), ctx.admin), Routes.evals_path())
+
+    _first = render_async(view)
+
+    view
+    |> render_async()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=evals-row]")
+    |> Map.new(fn row ->
+      {words(row, "[data-role=name]"),
+       %{share: words(row, "[data-role=share]"), says: words(row, "*"), tone: tone(row)}}
+    end)
+  end
+
+  defp words(row, selector) do
+    row
+    |> LazyHTML.query(selector)
+    |> LazyHTML.text()
+    |> unmarked()
+    |> String.split()
+    |> Enum.join(" ")
+  end
+
+  defp tone(row), do: row |> LazyHTML.attribute("data-tone") |> List.first()
+
+  test "Knowledge search has its numbers, the workflow no example, then no model, then no row",
+       ctx do
+    name = ctx.workflow.name
+    assert %{"Knowledge search" => search, ^name => workflow} = first = rows(ctx)
+    assert map_size(first) == 2
+    assert search.says =~ "1 of 1"
+    assert search.tone == "ok"
+    assert workflow.says =~ "no example yet"
+    refute workflow.share =~ "%"
+
+    for provider <- Ash.read!(ModelProvider, opts(ctx)) do
+      provider
+      |> Ash.Changeset.for_update(:update, %{turned_off: true, reason: "A test."}, opts(ctx))
+      |> Ash.update!()
+    end
+
+    assert %{^name => %{share: "Not checked", says: says, tone: tone}} = rows(ctx)
+    assert says =~ "Not checked no model"
+    refute tone == "ok"
+
+    :ok = MishkaAutomation.destroy_workflow!(ctx.workflow, opts(ctx))
+    refute Map.has_key?(rows(ctx), name)
+  end
+end

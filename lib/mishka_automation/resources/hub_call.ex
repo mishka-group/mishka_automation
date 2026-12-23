@@ -15,7 +15,8 @@ defmodule MishkaAutomation.HubCall do
       same call again while its card waits),
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
       `rejected`, `expired`, `taken_back` (the agent took its question back), `server_removed`
-      (its outside server was removed while its card waited), `not_waiting` (it
+      (its outside server was removed while its card waited), `window_closed` (a person tried it
+      and closed the window before its card was answered), `not_waiting` (it
       wrote on a question that waits no more), `invalid` (it sent input the tool does not take), and of a keyed call
       (#273) `uncertain` (it was started before and may have run) or `key_reused`; and, for a known
       key or sign-in the door refused before any tool, `revoked`, `ended`, `not_allowed`, once a
@@ -67,6 +68,7 @@ defmodule MishkaAutomation.HubCall do
     # The MCP hub pages: the call log table and its reads (#181, #67).
     fragments: [MishkaAutomation.Resources.Fragments.HubCallAdmin]
 
+  alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
@@ -185,7 +187,7 @@ defmodule MishkaAutomation.HubCall do
     end
 
     policy action_type(:read) do
-      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id]}
       authorize_if {AccessPermissions, permissions: @manage}
     end
 

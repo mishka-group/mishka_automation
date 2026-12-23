@@ -13,9 +13,16 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Plugins, Run}
+  alias MishkaAutomation.{Effect, Plugins, Run, StepRun}
+  alias MishkaAutomation.Hooks.{EmailNoProvider, EmailRefused}
   alias MishkaAutomation.StepType.SendEmail
   alias MishkaCmsCore.Mail.Delivery
+  alias MishkaCmsCore.Settings
+
+  defmodule Stopped do
+    @moduledoc false
+    def call(data), do: {:reply, Map.put(data, :suppress, true)}
+  end
 
   setup :automation_site
 
@@ -69,13 +76,75 @@ defmodule MishkaAutomation.StepTypes.SendEmailTest do
     output = run.data["steps"]["mail"]["output"]
     assert output["to"] == "ana@example.org"
     assert output["subject"] == "Welcome, Ana"
-    assert [%{"text" => "An email was sent to ana@example.org"}] = output["made"]
+    assert [%{"text" => "The email to ana@example.org is waiting to be sent"}] = output["made"]
+    assert line(run, ctx) == "An email was sent to ana@example.org"
 
     assert [email] = sent(ctx)
     assert email.recipient == "ana@example.org"
     assert email.subject == "Welcome, Ana"
-    assert {email.about_resource, email.about_id} == {to_string(Run), run.id}
+    [step_run] = step_runs(run, opts(ctx))
+    assert {email.about_resource, email.about_id} == {to_string(StepRun), step_run.id}
     assert email.user_id == ctx.admin.id
+  end
+
+  # What the run's page lists under "What it produced".
+  defp line(run, ctx) do
+    [%{output: %{"made" => [%{"text" => text}]}}] = step_runs(run, opts(ctx))
+    text
+  end
+
+  @tag :capture_log
+  test "with no mail provider it waits while it is tried again, and says why once it gives up",
+       ctx do
+    {:ok, _none} = Settings.put("mailer.provider", "none", site_id: ctx.site.id)
+    run = run!(ctx, %{input: %{"email" => "ana@example.org", "name" => "Ana"}})
+
+    assert run.state == :succeeded
+    assert line(run, ctx) == "The email to ana@example.org is waiting to be sent"
+
+    [effect] = Ash.read!(Effect, tenant: ctx.site.id, authorize?: false)
+    assert effect.state == :pending
+
+    Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, "automation:step_run:#{run.id}")
+
+    effect
+    |> Ash.Changeset.for_update(
+      :fail,
+      %{error: %Ash.Error.Changes.InvalidChanges{message: "No email provider is set."}},
+      tenant: ctx.site.id,
+      authorize?: false
+    )
+    |> Ash.update!()
+
+    assert line(run, ctx) ==
+             "The email to ana@example.org was not sent: No email provider is set."
+
+    assert_received %Phoenix.Socket.Broadcast{event: "say_made"}
+  end
+
+  test "a provider that refuses it for good, and one taken away meanwhile, are said", ctx do
+    run = run!(ctx, %{input: %{"email" => "ana@example.org", "name" => "Ana"}})
+    [email] = sent(ctx)
+
+    answer = %{delivery_id: email.id, site_id: ctx.site.id, purpose: "automation_step"}
+
+    assert {:reply, _} =
+             EmailRefused.call(Map.put(answer, :reason, {422, %{"message" => "No such address"}}))
+
+    assert line(run, ctx) == "The email to ana@example.org was not sent: 422: No such address"
+
+    assert {:reply, _} = EmailNoProvider.call(Map.put(answer, :reason, :not_configured))
+    assert line(run, ctx) =~ "was not sent: No email provider is set for this site."
+  end
+
+  test "a plugin that stopped the email is said", ctx do
+    :ok = plug_in("mail:deliver:before", Stopped)
+    run = run!(ctx, %{input: %{"email" => "ana@example.org", "name" => "Ana"}})
+
+    assert sent(ctx) == []
+
+    assert line(run, ctx) ==
+             "The email to ana@example.org was not sent: A plugin stopped this email."
   end
 
   test "the email's HTML escapes the run's values" do

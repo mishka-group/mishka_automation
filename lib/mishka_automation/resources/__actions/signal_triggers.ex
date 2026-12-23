@@ -27,6 +27,13 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   its memory runs with no read at all. A run a full limit refused is dropped and counted, or queued as a durable one when the
   workflow says `on_full: "spill"`.
 
+  A trigger that gathers events gets no job either: the event is one row of its inbox
+  (`MishkaAutomation.Triggers.Gather`).
+
+  A trigger of a workflow with as many starts waiting as may gets no job: the event is turned away
+  and counted (`MishkaAutomation.Triggers.TurnedAway`), and nobody else is told, as an event has no
+  caller to answer.
+
   When no trigger took it, it emits `MishkaAutomation.Resources.Actions.Fire.unmatched_event/0`
   and a `Logger.debug` line, and stores no signal.
   """
@@ -42,7 +49,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   alias MishkaAutomation.Memory.Triggers, as: MemoryTriggers
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Trigger
-  alias MishkaAutomation.Triggers.OnlyWhen
+  alias MishkaAutomation.Triggers.{Gather, OnlyWhen, TurnedAway}
 
   @engine %{private: %{ash_oban?: true}}
 
@@ -83,6 +90,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
         payload: payload,
         event_id: opts[:event_id]
       })
+      |> elem(0)
 
   @doc """
   Queues the `:hear` job of each trigger of `site_id` in `trigger_ids` that still listens, with
@@ -101,13 +109,17 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   @impl Ash.Resource.Actions.Implementation
   def run(%{arguments: arguments}, _opts, %{tenant: site_id}) do
+    {matching, unmatched} = listening(site_id, arguments)
+    Enum.each(unmatched, &TurnedAway.count(&1, :unmatched))
+    {gathering, others} = Enum.split_with(matching, &Gather.gathers?/1)
+
     {memory, durable} =
-      site_id
-      |> listening(arguments)
-      |> Enum.split_with(&memory?(&1, site_id, arguments[:type]))
+      Enum.split_with(others, &memory?(&1, site_id, arguments[:type]))
+
+    Enum.each(gathering, &Gather.hear(&1, arguments))
 
     Enum.each(memory, &in_memory(&1, site_id, arguments))
-    {:ok, length(memory) + (durable |> queue(arguments) |> length())}
+    {:ok, length(gathering) + length(memory) + (durable |> queue(arguments) |> length())}
   end
 
   # A CMS event of a memory workflow starts a memory run from the node's cache and writes nothing
@@ -137,13 +149,14 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
     end
   end
 
-  defp listening(nil, _arguments), do: []
+  # Those whose "Only when" holds, and those it does not.
+  defp listening(nil, _arguments), do: {[], []}
 
   defp listening(site_id, %{type: type, name: name, payload: payload} = arguments) do
     listening = listening_of(site_id, type, name)
 
     listening
-    |> Enum.filter(&OnlyWhen.holds?(&1.settings["only_when"], payload))
+    |> Enum.split_with(&OnlyWhen.holds?(&1.settings["only_when"], payload))
     |> unmatched(length(listening), %{
       site_id: site_id,
       kind: type,
@@ -166,16 +179,19 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   end
 
   defp queue(triggers, arguments) do
+    {full, room} = Enum.split_with(triggers, &TurnedAway.full?(&1.workflow_id))
+    Enum.each(full, &TurnedAway.count(&1, :turned_away))
+
     action_arguments =
       arguments
       |> Map.take([:event_id, :payload, :depth, :once, :origin])
       |> Map.reject(fn {_name, value} -> is_nil(value) end)
 
-    Enum.each(triggers, &AshOban.run_trigger(&1, :hear, action_arguments: action_arguments))
-    triggers
+    Enum.each(room, &AshOban.run_trigger(&1, :hear, action_arguments: action_arguments))
+    room
   end
 
-  defp unmatched([], listening, meta) do
+  defp unmatched({[], _not_held} = none, listening, meta) do
     :telemetry.execute(Fire.unmatched_event(), %{listening: listening}, meta)
 
     Logger.debug(fn ->
@@ -183,8 +199,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
         "(#{listening} listening, none whose condition held)"
     end)
 
-    []
+    none
   end
 
-  defp unmatched(queued, _listening, _meta), do: queued
+  defp unmatched(heard, _listening, _meta), do: heard
 end

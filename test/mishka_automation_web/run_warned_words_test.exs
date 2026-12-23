@@ -137,16 +137,16 @@ defmodule MishkaAutomationWeb.RunWarnedWordsTest do
 
     {:ok, view, _html} = live(ctx.conn, "#{@root}/workflows/#{workflow.id}")
     render_async(view)
-    assert unmarked(render(view)) =~ "0% of the last 20 finished well"
+    assert unmarked(render(view)) =~ "0% of its finished runs went well"
     banner = "[data-testid=workflow-banner][data-kind=warned]"
 
     assert has_element?(
              view,
              banner,
-             words("Run ##{run.number} finished with a warning just now.")
+             words("Healthy. Run ##{run.number} finished with a warning just now.")
            )
 
-    refute has_element?(view, "[data-testid=workflow-banner]", "Healthy")
+    refute has_element?(view, "[data-testid=workflow-banner]", "finished well")
 
     read =
       Ash.load!(

@@ -1,0 +1,743 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.AssistantTest do
+  @moduledoc """
+  One message to the assistant of the workflow builder (`MishkaAutomation.AI.Assistant`, #323),
+  against the stand-in provider, with the test as the page of the person who asks: it changes that
+  person's draft through the builder's session, says what landed and what is still to do from the
+  account of the builder and not the model's, ends in the state its run ended in, and is refused
+  before any call when the site, the workflow or the person does not let it.
+  """
+  # Editor sessions, the builder's assistants and the provider kinds are the node's.
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Receipts, only: [setting!: 3]
+  import MishkaAutomation.Test.Spend, only: [budget!: 2, usage!: 2]
+
+  alias MishkaAutomation.AI.Assistant
+  alias MishkaAutomation.{AssistantMessage, Run, Workflow}
+  alias MishkaAutomation.Resources.Actions.EndAnswer
+  alias MishkaAutomation.Settings.{SiteLimits, StandIns}
+  alias MishkaAutomation.Test.{AI, AssistantPage}
+  alias MishkaAutomation.Tools
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsCore.Install.Extensions
+
+  @monday [
+    %{
+      "op" => "set_trigger",
+      "type" => "schedule",
+      "settings" => %{"cron" => "0 9 * * 1", "timezone" => "Etc/UTC"}
+    },
+    %{
+      "op" => "add_step",
+      "group" => "main",
+      "type" => "http",
+      "id" => "posts",
+      "name" => "Collect the new posts",
+      "settings" => %{"url" => "https://example.com/feed.json"}
+    },
+    %{
+      "op" => "add_step",
+      "group" => "main",
+      "type" => "ai.generate",
+      "id" => "summary",
+      "name" => "Write the summary",
+      "settings" => %{"prompt" => "Summarise: {{steps.posts.output.body}}"}
+    },
+    %{
+      "op" => "add_step",
+      "group" => "main",
+      "type" => "flow.log",
+      "id" => "note",
+      "name" => "Note it",
+      "settings" => %{"message" => "Written: {{steps.summary.output.text}}"}
+    },
+    %{"op" => "rename_group", "group" => "main", "name" => "Weekly"}
+  ]
+
+  @is_complaint %{
+    "value" => "steps.sort.output.label",
+    "is" => "eq",
+    "compared_with" => "complaint"
+  }
+
+  setup :automation_site
+
+  setup ctx do
+    stand_in = AI.stand_in!()
+    AI.provider!(stand_in, opts(ctx) ++ (ctx[:provider] || []))
+    AssistantPage.install!()
+    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+    watch_telemetry([Assistant.asked_event(), EndAnswer.answered_event()])
+    workflow = workflow!(ctx, "Weekly posts")
+    %{stand_in: stand_in, workflow: workflow, page: AssistantPage.open!(workflow, ctx.admin)}
+  end
+
+  defp workflow!(ctx, name) do
+    create_workflow!(
+      %{
+        name: name,
+        project_id: ctx.project.id,
+        draft: %{
+          "triggers" => [%{"type" => "manual"}],
+          "groups" => [%{"key" => "main", "name" => "Main"}],
+          "steps" => []
+        }
+      },
+      opts(ctx)
+    )
+  end
+
+  defp tool(ctx, name, args),
+    do: AI.expect_call(ctx.stand_in, {:tool_call, name, args})
+
+  defp applies(ctx, ops, id \\ nil),
+    do:
+      tool(ctx, "workflows-apply", %{
+        "input" => %{"id" => id || ctx.workflow.id, "label" => "As asked", "ops" => ops}
+      })
+
+  defp says(ctx, text), do: AI.expect_call(ctx.stand_in, {:text, text})
+
+  # Asks, runs the engine, and answers how the answer stands then.
+  defp asked!(ctx, text) do
+    assert {:ok, %{state: :working, run_id: run_id}} = Assistant.ask(ctx.page, text, ctx.admin)
+    drain()
+    answer(ctx, run_id)
+  end
+
+  defp answer(ctx, run_id), do: AssistantMessage.of_run(run_id, ctx.site.id)
+
+  defp talk(ctx),
+    do:
+      AssistantMessage
+      |> Ash.read!(tenant: ctx.site.id, actor: ctx.admin)
+      |> Enum.sort_by(& &1.id)
+
+  defp saved(workflow),
+    do: Ash.get!(Workflow, workflow.id, action: :read_any, authorize?: false).draft
+
+  defp step_ids(workflow), do: Enum.map(saved(workflow)["steps"], & &1["id"])
+
+  defp changed(answer), do: Enum.map(answer.changed, &unmarked/1)
+
+  defp refute_asked, do: refute_received({:ai_stand_in, _port, _seen})
+
+  defp tool_results(body) do
+    for %{"role" => "user", "content" => content} when is_list(content) <- body["messages"],
+        %{"type" => "tool_result"} = result <- content,
+        do: inspect(result["content"])
+  end
+
+  defp tool_texts(body) do
+    for %{"role" => "user", "content" => content} when is_list(content) <- body["messages"],
+        %{"type" => "tool_result", "content" => result} <- content,
+        do: result |> List.wrap() |> Enum.map_join(&if(is_map(&1), do: &1["text"], else: &1))
+  end
+
+  # The draft a real model made of "sort the message and tell me of complaints", its pipe `pipe`.
+  defp sorted(pipe) do
+    [
+      %{
+        "op" => "set_trigger",
+        "type" => "event",
+        "settings" => %{"event" => "page:form:submitted"}
+      },
+      %{
+        "op" => "add_step",
+        "group" => "main",
+        "type" => "ai.classify",
+        "id" => "sort",
+        "name" => "Sort the message",
+        "settings" => %{
+          "prompt" => "Pick the label that fits: {{input.values}}",
+          "labels" => [
+            %{"key" => "order", "means" => "The sender writes about an order."},
+            %{"key" => "complaint", "means" => "The sender complains."}
+          ]
+        }
+      },
+      %{"op" => "add_group", "name" => "On a complaint", "id" => "tell"},
+      %{
+        "op" => "add_step",
+        "group" => "tell",
+        "type" => "flow.log",
+        "id" => "told",
+        "name" => "Note the complaint",
+        "settings" => %{"message" => "A complaint: {{steps.sort.output.why}}"}
+      },
+      Map.merge(
+        %{"op" => "add_pipe", "from" => "main", "to" => "tell", "name" => "It complains"},
+        pipe
+      )
+    ]
+  end
+
+  describe "a message" do
+    test "changes the draft as the person who wrote it, as one undo step, with a computed account",
+         ctx do
+      tool(ctx, "workflows-read_graph", %{"input" => %{"id" => ctx.workflow.id}})
+      tool(ctx, "workflows-step_types", %{"input" => %{"words" => "summary web page"}})
+      applies(ctx, @monday)
+      tool(ctx, "workflows-check", %{"input" => %{"id" => ctx.workflow.id}})
+      says(ctx, "It now runs each Monday at nine. I also added a step that pays everyone.")
+
+      answer = asked!(ctx, "Every Monday collect the new posts and send me a summary.")
+
+      assert %{state: :done, role: :assistant, note: nil, ask: nil} = answer
+      assert answer.text =~ "each Monday"
+      assert step_ids(ctx.workflow) == ["posts", "summary", "note"]
+      assert [%{"type" => "schedule"}] = saved(ctx.workflow)["triggers"]
+
+      assert [start | rest] = changed(answer)
+      assert start =~ "It now starts so: "
+
+      assert rest == [
+               ~s(Added the step "Collect the new posts" to "Main".),
+               ~s(Added the step "Write the summary" to "Main".),
+               ~s(Added the step "Note it" to "Main".),
+               ~s(Renamed "Main" to "Weekly".)
+             ]
+
+      assert [undo] = answer.step_ids
+
+      assert {:ok, %{past: [%{id: ^undo, assistant: "automation"}]}} =
+               DocumentSession.fetch(ctx.page.token)
+
+      assert [%{role: :person, person_id: person_id, text: "Every Monday" <> _}, _answer] =
+               talk(ctx)
+
+      assert person_id == ctx.admin.id
+      assert %Decimal{} = answer.cost
+
+      asked = Assistant.asked_event()
+      answered = EndAnswer.answered_event()
+      assert_receive {^asked, _, _, %{actor_id: ^person_id, run_id: run_id}}
+      assert_receive {^answered, _, %{changed: 5}, %{state: :done, run_id: ^run_id}}
+
+      run = Ash.get!(Run, run_id, tenant: ctx.site.id, authorize?: false)
+      assert {run.state, run.sandbox, run.started_by_id} == {:succeeded, true, person_id}
+    end
+
+    test "says each kind of change in the words of the canvas", ctx do
+      log = %{"op" => "add_step", "type" => "flow.log", "settings" => %{"message" => "Hi"}}
+
+      applies(ctx, [
+        Map.merge(log, %{"group" => "main", "id" => "one", "name" => "One"}),
+        %{"op" => "add_group", "id" => "after", "name" => "After"},
+        Map.merge(log, %{"group" => "after", "id" => "two", "name" => "Two"}),
+        %{"op" => "add_pipe", "from" => "main", "to" => "after"},
+        %{"op" => "set_up_step", "step" => "one", "settings" => %{"message" => "Hello"}},
+        %{"op" => "rename_step", "step" => "one", "name" => "First"},
+        %{"op" => "move_step", "step" => "two", "group" => "main"},
+        Map.merge(log, %{"group" => "main", "id" => "zero", "name" => "Zero", "after" => "one"}),
+        %{"op" => "set_up_group", "group" => "main", "setup" => %{"mode" => "together"}},
+        %{"op" => "set_inputs", "fields" => [%{"name" => "topic", "label" => "Topic"}]},
+        %{"op" => "remove_step", "step" => "two"}
+      ])
+
+      says(ctx, "Done.")
+
+      assert changed(asked!(ctx, "Build it.")) == [
+               ~s(Added the step "One" to "Main".),
+               ~s(Added the group "After".),
+               ~s(Added the step "Two" to "After".),
+               ~s(Added a pipe from "Main" to "After".),
+               ~s(Set up "One": Text it writes.),
+               ~s(Renamed "One" to "First".),
+               ~s(Moved "Two" to "Main".),
+               ~s(Added the step "Zero" to "Main".),
+               ~s(Set up the group "Main".),
+               ~s(It asks for these when it starts: topic.),
+               ~s(Removed the step "Two".)
+             ]
+
+      {:ok, %{document: %{edges: [%{id: pipe}]}}} = DocumentSession.fetch(ctx.page.token)
+
+      applies(ctx, [
+        %{
+          "op" => "set_up_pipe",
+          "pipe" => pipe,
+          "kind" => "condition",
+          "setup" => %{"value" => "input.topic", "is" => "not_empty"}
+        },
+        %{"op" => "remove_pipe", "pipe" => pipe},
+        %{"op" => "remove_group", "group" => "after"},
+        %{"op" => "set_inputs", "fields" => []}
+      ])
+
+      says(ctx, "Done.")
+
+      assert changed(asked!(ctx, "Take it away.")) == [
+               ~s(Set up the pipe from "Main" to "After".),
+               ~s(Removed the pipe from "Main" to "After".),
+               ~s(Removed the group "After".),
+               "It asks for nothing when it starts."
+             ]
+    end
+
+    test "says what is still to do from the Audit, whatever the model says", ctx do
+      applies(ctx, [
+        %{
+          "op" => "add_step",
+          "group" => "main",
+          "type" => "cms.tool_call",
+          "id" => "lost",
+          "name" => "Lost",
+          "settings" => %{"tool" => "nobody:has:this"}
+        },
+        %{"op" => "add_step", "group" => "main", "type" => "http", "id" => "get", "name" => "Get"}
+      ])
+
+      says(ctx, "All is ready to publish.")
+      answer = asked!(ctx, "Call the tool nobody has.")
+
+      assert %{"level" => "warning", "message" => lost} =
+               Enum.find(answer.to_do, &(&1["step"] == "lost"))
+
+      assert unmarked(lost) == "No installed extension has its tool nobody:has:this"
+      assert Enum.any?(answer.to_do, &(&1["step"] == "get" and &1["level"] == "error"))
+    end
+
+    test "of a question that ends with a question back asks, one that answers it is done", ctx do
+      says(ctx, "New ones wait for you in the blog. Shall I tell you of each?")
+      assert %{state: :asks, changed: []} = asked!(ctx, "Can you take care of the comments?")
+      says(ctx, "It waits an hour (you asked: why?), then tells you.")
+      assert %{state: :done, changed: []} = asked!(ctx, "What does it do?")
+
+      tool(ctx, "workflows-step_types", %{"input" => %{"words" => "comments"}})
+      says(ctx, "That could mean several things. Tell me which comments, and I will build it.")
+      answer = asked!(ctx, "Can you take care of the comments?")
+      assert %{state: :asks, changed: [], next: next} = answer
+      assert next =~ "?"
+    end
+
+    test "that changes nothing and ends with a question asks back", ctx do
+      says(ctx, "Two channels could take it.\nWhich one do you mean?")
+      assert %{state: :asks, changed: [], to_do: []} = asked!(ctx, "Tell the team.")
+    end
+
+    test "sends its tools, the talk before it and nothing of a secret in it", ctx do
+      says(ctx, "Done with the first.")
+      asked!(ctx, "First wish")
+      _first = AI.assert_asked(ctx.stand_in)
+      says(ctx, "Done with the second.")
+      key = "sk-ant-api03-" <> String.duplicate("a1B2", 12)
+      asked!(ctx, "Second wish with #{key}")
+
+      %{body: body} = AI.assert_asked(ctx.stand_in)
+
+      assert body["tools"] |> Enum.map(& &1["name"]) |> Enum.sort() ==
+               ~w(workflows-apply workflows-check workflows-read_graph workflows-step_types)
+
+      sent = inspect(body["messages"], printable_limit: :infinity)
+      assert sent =~ "Person: First wish"
+      assert sent =~ "Assistant: Done with the first."
+      refute inspect(body, printable_limit: :infinity) =~ key
+      refute Enum.any?(talk(ctx), &(&1.text =~ key))
+      assert inspect(body["system"]) =~ "Skill building-a-workflow"
+    end
+
+    test "adds two rows, one read of the talk, one read of the answer and one update",
+         ctx do
+      says(ctx, "Hello.")
+
+      {{:ok, %{run_id: run_id}}, asking} =
+        queries(fn -> Assistant.ask(ctx.page, "Say hello.", ctx.admin) end)
+
+      {_ran, ending} = queries(&drain/0)
+      own = fn tables -> Enum.count(tables, &(&1 == "mishka_automation_assistant_messages")) end
+
+      # The last six messages, what was asked and the answer; then the answer by its run, and its end.
+      assert {own.(asking), own.(ending)} == {3, 2}
+      assert %{state: :asks} = answer(ctx, run_id)
+    end
+  end
+
+  # Each of these is what a real model met on an ordinary wish (docs/handoffs), in the shape of its
+  # calls: the wish it came from is recorded in assistant_recorded_test.exs.
+  describe "what a real model found:" do
+    test "the search of step types runs in its run, and its whole answer reaches the model",
+         ctx do
+      tool(ctx, "workflows-read_graph", %{"input" => %{"id" => ctx.workflow.id}})
+
+      tool(ctx, "workflows-step_types", %{
+        "input" => %{
+          "page" => 1,
+          "words" =>
+            "schedule every Monday collect new blog posts summarize ask approval notify person"
+        }
+      })
+
+      says(ctx, "I looked.")
+      asked!(ctx, "Every Monday collect the new posts.")
+      [_first, _second, last] = for _call <- 1..3, do: AI.assert_asked(ctx.stand_in)
+
+      assert [_graph, found] = tool_texts(last.body)
+      assert String.length(found) < 20_000
+      assert %{"step_types" => [_ | _], "starts" => [_ | _]} = JSON.decode!(found)
+    end
+
+    test "it is told who asks, as a step names a person", ctx do
+      says(ctx, "Hello.")
+      asked!(ctx, "Ask me before it is sent.")
+      %{body: body} = AI.assert_asked(ctx.stand_in)
+      assert inspect(body["messages"], printable_limit: :infinity) =~ "user:#{ctx.admin.id}"
+    end
+
+    test "a branch on a label by its value, which never runs, is told to the model and the person",
+         ctx do
+      applies(ctx, sorted(%{"kind" => "condition", "setup" => @is_complaint}))
+      says(ctx, "You are told of complaints.")
+      answer = asked!(ctx, "Tell me of complaints.")
+
+      assert %{"level" => "warning", "message" => why} =
+               Enum.find(answer.to_do, &(&1["step"] == "sort"))
+
+      assert unmarked(why) =~ ~s(has no path for when it ends with "order")
+      assert unmarked(why) =~ ~s(it ends with "complaint")
+      _first = AI.assert_asked(ctx.stand_in)
+      assert [told] = tool_texts(AI.assert_asked(ctx.stand_in).body)
+      assert told =~ "no_path"
+    end
+
+    test "a pipe that follows the label is no such dead end", ctx do
+      applies(ctx, sorted(%{"kind" => "success", "setup" => %{"on" => "complaint"}}))
+      says(ctx, "You are told of complaints.")
+      answer = asked!(ctx, "Tell me of complaints.")
+
+      refute Enum.any?(answer.to_do, &(unmarked(&1["message"]) =~ ~s(ends with "complaint")))
+    end
+  end
+
+  describe "a refused op" do
+    test "lands nothing of its call, is told to the model, and the second try lands", ctx do
+      applies(ctx, [
+        %{"op" => "rename_group", "group" => "main", "name" => "Weekly"},
+        put_in(Enum.at(@monday, 1), ["settings", "method"], "FETCH")
+      ])
+
+      applies(ctx, [Enum.at(@monday, 1)])
+      says(ctx, "It fetches the feed.")
+      answer = asked!(ctx, "Fetch the feed.")
+
+      assert changed(answer) == [~s(Added the step "Collect the new posts" to "Main".)]
+      assert [%{"name" => "Main"}] = saved(ctx.workflow)["groups"]
+
+      _first = AI.assert_asked(ctx.stand_in)
+      assert [refusal] = tool_results(AI.assert_asked(ctx.stand_in).body)
+      assert refusal =~ "Ops.1.method"
+    end
+
+    test "on a part the person removed meanwhile, and what they made is kept", ctx do
+      applies(ctx, [Enum.at(@monday, 1)])
+      says(ctx, "Added.")
+      asked!(ctx, "Fetch the feed.")
+
+      {:ok, _session} =
+        DocumentSession.apply_ops(
+          ctx.page.token,
+          [%{"kind" => "remove_node", "id" => "posts"}],
+          "Removed it",
+          actor: ctx.admin
+        )
+
+      applies(ctx, [
+        Enum.at(@monday, 3),
+        %{"op" => "rename_step", "step" => "posts", "name" => "Feed"}
+      ])
+
+      says(ctx, "That step is gone.")
+      answer = asked!(ctx, "Call it Feed.")
+      assert answer.changed == []
+
+      assert {:ok, %{document: %{nodes: [%{id: "trigger"}]}}} =
+               DocumentSession.fetch(ctx.page.token)
+    end
+
+    test "is every raised level and limit", ctx do
+      applies(ctx, [
+        %{"op" => "set_up_group", "group" => "main", "setup" => %{"level" => 4}}
+      ])
+
+      says(ctx, "I may not raise a level.")
+      answer = asked!(ctx, "Let it run at level 4.")
+      assert answer.changed == []
+      assert [%{} = group] = saved(ctx.workflow)["groups"]
+      refute group["level"] == 4
+    end
+
+    test "is one on another workflow, also of the same site", ctx do
+      other = workflow!(ctx, "Another")
+      applies(ctx, [Enum.at(@monday, 3)], other.id)
+      says(ctx, "I may not.")
+      answer = asked!(ctx, "Change the other one.")
+      assert {answer.changed, step_ids(other), step_ids(ctx.workflow)} == {[], [], []}
+    end
+  end
+
+  describe "an answer ends" do
+    test "stopped at the cap of model calls, and what landed stays", ctx do
+      applies(ctx, [Enum.at(@monday, 1)])
+
+      for _turn <- 2..8,
+          do: tool(ctx, "workflows-check", %{"input" => %{"id" => ctx.workflow.id}})
+
+      answer = asked!(ctx, "Keep looking.")
+      assert %{state: :stopped, changed: [_added]} = answer
+      assert unmarked(answer.note) =~ "most model calls"
+      assert answer.next =~ "What it changed is in the draft."
+      assert step_ids(ctx.workflow) == ["posts"]
+    end
+
+    test "with nothing in the draft: what it tried, why not, and what to say next", ctx do
+      bad = [
+        %{"op" => "add_group", "name" => "In", "id" => "in", "setup" => %{"parent" => "main"}},
+        %{"op" => "add_pipe", "from" => "main", "to" => "in"},
+        %{"op" => "rename_step", "step" => "ghost", "name" => "Ok"}
+      ]
+
+      for _turn <- 1..8, do: applies(ctx, bad)
+      answer = asked!(ctx, "Check the links of a page.")
+      assert %{state: :stopped, changed: []} = answer
+      assert unmarked(answer.note) =~ "most model calls"
+      assert ["As asked", pipe, step] = Enum.map(answer.tried, &unmarked/1)
+      assert pipe =~ "in is inside main"
+      assert step == "There is no step ghost."
+      assert answer.next =~ "Nothing was changed. Ask for a part of it first"
+    end
+
+    test "with the tries behind it forgotten, once one landed", ctx do
+      applies(ctx, [%{"op" => "rename_step", "step" => "ghost", "name" => "Ok"}])
+      applies(ctx, [Enum.at(@monday, 1)])
+      says(ctx, "It is in the draft.")
+      assert %{state: :done, tried: [], next: nil} = asked!(ctx, "Collect the posts.")
+    end
+
+    test "before it sent any change, which is said too", ctx do
+      for _turn <- 1..8,
+          do: tool(ctx, "workflows-check", %{"input" => %{"id" => ctx.workflow.id}})
+
+      answer = asked!(ctx, "Make it.")
+      assert %{state: :stopped, tried: [looked], next: <<_said::binary>>} = answer
+      assert looked =~ "sent no change yet"
+    end
+
+    test "as the person's turn when a wish changed nothing, whatever its last words", ctx do
+      says(ctx, "Tell me one thing you want it to do.")
+      answer = asked!(ctx, "Make my site better.")
+      assert %{state: :asks, changed: []} = answer
+      assert answer.next =~ "What should the workflow do first"
+
+      says(ctx, "It starts by hand.")
+      assert %{state: :done, next: nil} = asked!(ctx, "What does it do?")
+    end
+
+    # A call of the stand-in: 10 tokens in and 5 out, so 1.5 cents at these prices.
+    @tag provider: [prices: %{"stand-in-small" => {"1000", "1000"}}]
+    test "stopped at the most the site lets one message cost, and what landed stays", ctx do
+      assert SiteLimits.assistant_cost(ctx.site.id) == 0.3
+      setting!(ctx.site.id, "automation.assistant.max_cost_cents", 1)
+      applies(ctx, [Enum.at(@monday, 1)])
+      says(ctx, "Never asked for.")
+
+      answer = asked!(ctx, "Collect the posts.")
+      assert %{state: :stopped, changed: [_added]} = answer
+      assert unmarked(answer.note) == "It reached the most one message may cost."
+      assert step_ids(ctx.workflow) == ["posts"]
+      _only = AI.assert_asked(ctx.stand_in)
+      refute_asked()
+    end
+
+    test "failed, with the provider's reason, when the provider fails", ctx do
+      AI.expect_call(ctx.stand_in, {:status, 400, [], "no such model"})
+      answer = asked!(ctx, "Say hello.")
+      assert %{state: :failed, changed: []} = answer
+      assert <<_said::binary-size(5), _more::binary>> = answer.note
+    end
+
+    test "failed when the model refuses", ctx do
+      AI.expect_call(ctx.stand_in, :refusal)
+      assert %{state: :failed, note: <<_said::binary>>} = asked!(ctx, "Say hello.")
+    end
+
+    @tag provider: [prices: %{"stand-in-small" => {"0", "10000"}}], capture_log: true
+    test "failed at a budget, with no call made", ctx do
+      budget!(ctx.site, cap: 20)
+      usage!(ctx.site, cost: "19.99")
+      answer = asked!(ctx, "Say hello.")
+      assert %{state: :failed} = answer
+      assert unmarked(answer.note) =~ ~r/^Stopped: this call could cost/
+      refute_asked()
+    end
+
+    test "stopped by a person, while its run waits its turn", ctx do
+      {:ok, %{run_id: run_id}} = Assistant.ask(ctx.page, "Say hello.", ctx.admin)
+      assert :ok = Assistant.stop(ctx.page, ctx.admin)
+      drain()
+      answer = answer(ctx, run_id)
+      assert {answer.state, unmarked(answer.note)} == {:stopped, "A person stopped it."}
+      refute_asked()
+      assert :ok = Assistant.stop(ctx.page, ctx.admin)
+    end
+  end
+
+  describe "is refused before any call" do
+    test "while the answer before it works, and once it ended the next goes", ctx do
+      {:ok, _working} = Assistant.ask(ctx.page, "First.", ctx.admin)
+      assert {:error, sentence} = Assistant.ask(ctx.page, "Second.", ctx.admin)
+      assert unmarked(sentence) =~ "still works"
+      assert length(talk(ctx)) == 2
+
+      says(ctx, "First done.")
+      drain()
+      assert {:ok, %{state: :working}} = Assistant.ask(ctx.page, "Second.", ctx.admin)
+    end
+
+    test "for a workflow of another site, or one the person may not edit", ctx do
+      other = create_site!()
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+      viewer =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: viewer.id, role: :viewer},
+        opts(ctx)
+      )
+
+      for person <- [stranger, viewer] do
+        assert {:error, sentence} = Assistant.ask(ctx.page, "Change it.", person)
+        assert unmarked(sentence) =~ "not one you may change"
+      end
+
+      assert talk(ctx) == []
+      refute_asked()
+    end
+
+    test "with nothing in it, or too much", ctx do
+      assert {:error, _write} = Assistant.ask(ctx.page, "  ", ctx.admin)
+      assert {:error, _long} = Assistant.ask(ctx.page, String.duplicate("a", 4_001), ctx.admin)
+      assert talk(ctx) == []
+    end
+
+    test "with no model: not available, and nothing kept", ctx do
+      for job <- Ash.read!(MishkaAutomation.ModelJob, tenant: ctx.site.id, authorize?: false),
+          do: Ash.destroy!(job, authorize?: false, tenant: ctx.site.id)
+
+      refute Assistant.available?(ctx.site.id)
+      assert Assistant.missing(ctx.site.id) =~ "no model for the assistant"
+      assert {:error, :not_available} = Assistant.ask(ctx.page, "Hello.", ctx.admin)
+      assert talk(ctx) == []
+    end
+
+    test "by a site that keeps the draft from agents, which is said and kept", ctx do
+      for policy <- [:never, :ask] do
+        {:ok, _rule} =
+          StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of("workflows.apply"), policy)
+
+        assert {:ok, %{state: :failed, run_id: nil, note: note}} =
+                 Assistant.ask(ctx.page, "Add a step.", ctx.admin)
+
+        assert is_binary(note) and note != "", "#{policy}"
+      end
+
+      assert Enum.frequencies_by(talk(ctx), & &1.role) == %{person: 2, assistant: 2}
+      refute_asked()
+    end
+  end
+
+  describe "the talk" do
+    test "is read and cleared by who may edit the workflow, and by nobody else", ctx do
+      says(ctx, "Hello.")
+      asked!(ctx, "Say hello.")
+
+      editor =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: editor.id, role: :editor},
+        opts(ctx)
+      )
+
+      viewer =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: viewer.id, role: :viewer},
+        opts(ctx)
+      )
+
+      assert [_said, _answer] = Ash.read!(AssistantMessage, opts(ctx, editor))
+      assert [] = Ash.read!(AssistantMessage, opts(ctx, viewer))
+
+      assert {:error, _not_theirs} = Assistant.clear(ctx.page, viewer)
+      assert :ok = Assistant.clear(ctx.page, editor)
+      assert talk(ctx) == []
+    end
+
+    test "keeps an answer that works", ctx do
+      {:ok, _working} = Assistant.ask(ctx.page, "Say hello.", ctx.admin)
+      assert :ok = Assistant.clear(ctx.page, ctx.admin)
+      assert [%{state: :working}] = talk(ctx)
+    end
+
+    test "goes with its workflow", ctx do
+      says(ctx, "Hello.")
+      asked!(ctx, "Say hello.")
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      workflow = Ash.get!(Workflow, ctx.workflow.id, action: :read_any, actor: master)
+      Ash.update!(workflow, %{}, action: :master_archive, actor: master)
+
+      Workflow
+      |> Ash.get!(workflow.id, action: :read_any, actor: master)
+      |> Ash.destroy!(action: :master_destroy, actor: master)
+
+      assert Ash.read!(AssistantMessage, tenant: ctx.site.id, authorize?: false) == []
+    end
+  end
+
+  test "a run that is not an answer's never has the door", ctx do
+    {:ok, %{run_id: run_id}} = Assistant.ask(ctx.page, "Say hello.", ctx.admin)
+    drain()
+
+    assert {:error, error} =
+             MishkaAutomation.Builder.Agent
+             |> Ash.ActionInput.for_action(
+               :apply,
+               %{id: ctx.workflow.id, label: "Late", ops: [Enum.at(@monday, 3)]},
+               actor: ctx.admin,
+               tenant: ctx.site.id,
+               context: %{shared: %{automation_origin: %{run_id: run_id}}}
+             )
+             |> Ash.run_action()
+
+    assert unmarked(Exception.message(error)) =~ "only while it answers"
+    assert step_ids(ctx.workflow) == []
+  end
+
+  test "step_types answers on the person's own site only", ctx do
+    find = fn tenant ->
+      Workflow
+      |> Ash.ActionInput.for_action(:read_step_types, %{words: "web request"},
+        actor: ctx.admin,
+        tenant: tenant
+      )
+      |> Ash.run_action()
+    end
+
+    assert {:ok, %{step_types: [%{type: "http"} | _rest]}} = find.(ctx.site.id)
+    assert {:error, %Ash.Error.Forbidden{}} = find.(create_site!().id)
+  end
+end

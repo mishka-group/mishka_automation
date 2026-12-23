@@ -54,10 +54,13 @@ defmodule MishkaAutomation.Template do
   by its name, and `needs` lists that name, so the page asks the person to connect it.
 
   A need is `%{kind: :connection, name:, help:, connection_kind:}` (connected when the site has a
-  `MishkaAutomation.Connection` of that name) or `%{kind: :extension, app:, name:, help:}`
-  (connected when that OTP application is loaded). A template that needs an extension the CMS does
-  not have is shown with that sentence and cannot be used (`MishkaAutomation.Template.Page.Entry`
-  `refused`): its steps could never run. A connection can be made later, so it only warns.
+  `MishkaAutomation.Connection` of that name), `%{kind: :extension, app:, name:, help:}`
+  (connected when that OTP application is loaded) or `%{kind: :setup, check:, name:, help:}`, a
+  thing set up on one of Automation's pages (connected when the module `check` says so,
+  `MishkaAutomation.Template.Need`). A model key, a mail provider and a channel are set ups that nobody
+  lists: the step types that need them say so (`c:MishkaAutomation.StepType.need/0`). A template that
+  needs an extension the CMS does not have is shown with that sentence and cannot be used
+  (`MishkaAutomation.Template.Page.Entry` `refused`): its steps could never run. A connection can be made later, and so can a set up, so they only warn.
 
   An optional `budgets/1` gives the workflow made from it its own caps, a month's and a day's
   (`MishkaAutomation.Budget`), from the answers.
@@ -156,6 +159,18 @@ defmodule MishkaAutomation.Template do
         field :help, String.t(), enforce: true, translate: true
         field :app, atom(), enforce: true, doc: "Its OTP application."
       end
+
+      sub_field :needs, struct(),
+        validator: {__MODULE__, :setup_need},
+        doc: "A thing set up on one of Automation's pages, such as a model key." do
+        field :kind, atom(), enforce: true
+        field :name, String.t(), enforce: true, derives: "validate(string, not_empty)"
+        field :help, String.t(), enforce: true, translate: true
+
+        field :check, atom(),
+          enforce: true,
+          doc: "The module that says whether a site has it (`MishkaAutomation.Template.Need`)."
+      end
     end
 
     callback :draft, [answers :: struct() | nil], map(),
@@ -189,6 +204,10 @@ defmodule MishkaAutomation.Template do
   @doc false
   def extension_need(name, %{kind: :extension} = need), do: {:ok, name, need}
   def extension_need(name, need), do: {:error, name, need}
+
+  @doc false
+  def setup_need(name, %{kind: :setup} = need), do: {:ok, name, need}
+  def setup_need(name, need), do: {:error, name, need}
 
   require Ash.Query
   require Logger
@@ -235,9 +254,9 @@ defmodule MishkaAutomation.Template do
   def saved_group, do: gettext("Saved here")
 
   @doc """
-  Every template of the gallery for `context` (`%{actor:, site_id:}`): the modules first, in their
-  order, then the entries the plugins added (the saved ones, newest first,
-  `MishkaAutomation.Hooks.SavedTemplates`). A master on All sites (`site_id` nil) sees the saved
+  Every template of the gallery for `context` (`%{actor:, site_id:}`): the ones people saved first,
+  newest first (`MishkaAutomation.Hooks.SavedTemplates`), so a person sees theirs among the first
+  cards, then the modules in their order, then the other entries the plugins added. A master on All sites (`site_id` nil) sees the saved
   templates of every site, each of its own site. When a module and an entry have one
   key, the module wins.
   """
@@ -250,6 +269,7 @@ defmodule MishkaAutomation.Template do
       (Enum.map(modules, &Entry.of_module/1) ++ added)
       |> Enum.uniq_by(& &1.key)
       |> Enum.map(&%{&1 | featured_at: Map.get(featured, &1.key)})
+      |> Enum.sort_by(&(not &1.saved?))
 
     :telemetry.execute(
       @listed,
@@ -389,16 +409,27 @@ defmodule MishkaAutomation.Template do
     end
   end
 
-  @doc "`entry`'s answers as its questions start: each field's default."
+  @doc """
+  `entry`'s answers as its questions start: each field's default, but one that calls itself an
+  example: `https://example.com/blog`, `editors@example.com`, `example/repository`,
+  `example-channel`. A template gives such a default to a question only the person can answer. It is
+  no answer: the form opens with an empty box and its placeholder, and refuses it left empty.
+  """
   @spec default_answers(Entry.t()) :: map()
   def default_answers(%Entry{questions: nil}), do: %{}
 
   def default_answers(%Entry{questions: module}) do
     case module.builder(%{}) do
-      {:ok, built} -> built |> Map.from_struct() |> Map.new(fn {k, v} -> {to_string(k), v} end)
-      {:error, _errors} -> %{}
+      {:ok, built} ->
+        for {k, v} <- Map.from_struct(built), not example?(v), into: %{}, do: {to_string(k), v}
+
+      {:error, _errors} ->
+        %{}
     end
   end
+
+  defp example?(value),
+    do: is_binary(value) and value =~ ~r/[@\/]example\.com(\/|$)|^example[\/-]/
 
   @doc """
   What `entry` does with the answers so far (`params`, as a form posts them), in one sentence:
@@ -447,7 +478,8 @@ defmodule MishkaAutomation.Template do
 
   @doc """
   What `entry` needs, each with `connected?` for the site `site_id`: a connection of that name of
-  the site (one query for them all), or an extension that is loaded. A master on All sites has no
+  the site (one query for them all), an extension that is loaded, or a set up its module finds, for
+  what the steps that need it are set to (`c:MishkaAutomation.Template.Need.connected?/2`). A master on All sites has no
   site, so no connection is connected.
 
   `answers` are the answers to its questions so far (text or atom keys, or nil). A saved template
@@ -477,7 +509,7 @@ defmodule MishkaAutomation.Template do
   @doc """
   What `entry` needs, with no database read: its `needs`, or for a saved template that asks which
   connection to use and has an answer for it, the connection named by that answer on every step
-  that signs in (`MishkaAutomation.Template.Questions.put_connection/2`). A template module whose
+  that signs in (`MishkaAutomation.Template.Questions.put_connection/2`) beside its other needs. A template module whose
   questions name a `connection` needs the connection answered in place of the one it names.
   """
   @spec wanted(Entry.t(), map() | nil) :: [map()]
@@ -485,7 +517,10 @@ defmodule MishkaAutomation.Template do
       when is_list(asks) do
     case :connection in asks and answered(answers, :connection) do
       name when is_binary(name) and name != "" ->
-        row.draft |> Questions.put_connection(name) |> Questions.connections()
+        row.draft
+        |> Questions.put_connection(name)
+        |> Questions.connections()
+        |> Kernel.++(Enum.reject(needs, &(&1.kind == :connection)))
 
       _unanswered ->
         needs
@@ -513,7 +548,7 @@ defmodule MishkaAutomation.Template do
 
   defp connected(needs, site_id, actor) do
     names = connection_names(needs, site_id, actor)
-    Enum.map(needs, &Map.put(&1, :connected?, connected?(&1, names)))
+    Enum.map(needs, &Map.put(&1, :connected?, connected?(&1, names, site_id)))
   end
 
   defp connection_names(needs, site_id, actor) when is_binary(site_id) do
@@ -538,12 +573,20 @@ defmodule MishkaAutomation.Template do
     end
   end
 
-  defp connected?(%{kind: :connection, name: name}, names),
+  defp connected?(%{kind: :connection, name: name}, names, _site_id),
     do: String.downcase(name) in names
 
-  defp connected?(%{kind: :extension, app: app}, _names), do: installed?(app)
+  defp connected?(%{kind: :extension, app: app}, _names, _site_id), do: installed?(app)
 
-  defp connected?(_need, _names), do: false
+  defp connected?(%{kind: :setup, check: check} = need, _names, site_id)
+       when is_binary(site_id) do
+    case is_list(need[:steps]) and function_exported?(check, :connected?, 2) do
+      true -> check.connected?(site_id, need.steps)
+      false -> check.connected?(site_id)
+    end
+  end
+
+  defp connected?(_need, _names, _site_id), do: false
 
   @doc "Whether the extension whose OTP application is `app` is installed."
   @spec installed?(atom()) :: boolean()

@@ -142,7 +142,7 @@ defmodule MishkaAutomation.AI.ModelsTest do
                Enum.map(Plugins.all(:model_providers), &Plugins.key/1) == []
 
       assert Enum.map(Plugins.all(:model_jobs), &Plugins.key/1) ==
-               ~w(default fast_cheap writing hardest judge)
+               ~w(default fast_cheap writing hardest judge assistant)
     end
 
     test "a plugin on automation:models adds a provider, and its models show" do

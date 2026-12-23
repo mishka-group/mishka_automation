@@ -21,8 +21,10 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
     features [:paginate]
   end
 
+  alias MishkaAutomation.Evals
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Evals.Words
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -87,7 +89,7 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
         </div>
       </div>
       <div :if={@state.has_more?} class="mt-2 flex justify-center" data-testid="eval-runs-more">
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>
@@ -120,7 +122,7 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
         {Calendar.strftime(@record.inserted_at, "%-d %b %H:%M")}
       </span>
       <span class="truncate font-semibold text-[#3a382f]">
-        {Words.why(@record.why)}
+        {Evals.why(@record.subject, @record.why)}
         <span :if={@record.by} class="font-medium text-[#6f6d68]">· {name(@record.by)}</span>
       </span>
       <span class={["truncate text-[11.5px] text-[#5c5a54]", Components.mono_font()]}>

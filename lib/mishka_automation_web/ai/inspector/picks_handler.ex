@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.AI.Inspector.PicksHandler do
   comparison asks, who approves an agent's tools), handled as mishka_gervaz does, with four
   differences:
 
-    * a fourth model is not picked, and none is offered once three are;
+    * a fourth model is not picked, and none is offered when the list is opened with three;
     * a pick that does not fit (one model alone) is said under its field at once,
       as a typed value is, although the form was never saved;
     * a chip taken off leaves the list as it was, open or shut;
@@ -43,21 +43,27 @@ defmodule MishkaAutomationWeb.AI.Inspector.PicksHandler do
 
   def handle(action, params, state, socket), do: super(action, params, state, socket)
 
-  defp full?(:candidates, params, state) do
-    picked = RelationHandler.get_current_selected_list(state, :candidates)
-    to_string(params["id"]) not in picked and length(picked) >= PromptSetup.most_candidates()
+  defp full?(name, params, state) do
+    picked = RelationHandler.get_current_selected_list(state, name)
+    most?(state, name) and to_string(params["id"]) not in picked
   end
-
-  defp full?(_name, _params, _state), do: false
 
   # The list after a pick: shut when it was shut, else what may still be picked under the words it
-  # was searched with, in the places it had.
+  # was searched with, in the places it had. The last pick allowed changes no row.
   defp listed(state, name, field, before) do
-    case before[:dropdown_open?] do
+    cond do
+      before[:dropdown_open?] != true -> put_list(state, name, %{dropdown_open?: false})
+      most?(state, name) -> put_list(state, name, Map.take(before, [:options, :has_more?, :page]))
       true -> put_list(state, name, offered(state, field, before))
-      _shut -> put_list(state, name, %{dropdown_open?: false})
     end
   end
+
+  defp most?(state, :candidates) do
+    picked = RelationHandler.get_current_selected_list(state, :candidates)
+    length(picked) >= PromptSetup.most_candidates()
+  end
+
+  defp most?(_state, _name), do: false
 
   defp offered(state, field, before) do
     search_term = before[:search_term]

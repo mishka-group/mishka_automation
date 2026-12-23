@@ -114,9 +114,13 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.KnowledgeVector
 
     resource MishkaAutomation.EvalSuite do
-      define :knowledge_suite, action: :of_part, args: [:part]
+      define :eval_suite, action: :of_subject, args: [:subject]
       define :configure_eval_suite, action: :configure
       define :ask_eval_run, action: :ask
+    end
+
+    resource MishkaAutomation.EvalFullRun do
+      define :newest_full_run, action: :newest
     end
 
     resource MishkaAutomation.EvalCase do
@@ -129,6 +133,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.EvalRun do
       define :eval_runs, action: :of_suite, args: [:suite_id]
+      define :stop_eval_run, action: :stop
     end
 
     resource MishkaAutomation.EvalResult do
@@ -268,6 +273,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.Switches
     resource MishkaAutomation.Hub.RuleForm
     resource MishkaAutomation.Settings.SecretForm
+    resource MishkaAutomation.Settings.ChannelTestForm
     resource MishkaAutomation.Settings.ProviderKeyForm
     resource MishkaAutomation.Settings.ProviderLimitsForm
     resource MishkaAutomation.Settings.ProviderModelForm
@@ -373,11 +379,15 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.RefusedStreak
+    resource MishkaAutomation.StartCount
+    resource MishkaAutomation.GatheredEvent
+    resource MishkaAutomation.GatheredItem
 
     resource MishkaAutomation.Usage
     resource MishkaAutomation.UsageDay
     resource MishkaAutomation.SpendHold
     resource MishkaAutomation.AgentTurn
+    resource MishkaAutomation.AssistantMessage
 
     resource MishkaAutomation.Budget do
       define :set_budget, action: :set
@@ -528,8 +538,11 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Knowledge.Page.NoteMoveForm
     resource MishkaAutomation.Knowledge.Page.CaptureForm
     resource MishkaAutomation.Knowledge.Page.CapturePlaceForm
-    resource MishkaAutomation.Knowledge.Page.EvalCaseForm
-    resource MishkaAutomation.Knowledge.Page.EvalSettingsForm
+    resource MishkaAutomation.Knowledge.Eval.CaseForm
+    resource MishkaAutomation.Evals.Page.SettingsForm
+    resource MishkaAutomation.Evals.Page.SuiteForm
+    resource MishkaAutomation.Evals.Page.WhenForm
+    resource MishkaAutomation.Evals.Page.Search
     resource MishkaAutomation.Knowledge.Page.EmbeddingForm
     resource MishkaAutomation.Knowledge.Page.RerankerForm
     resource MishkaAutomation.Knowledge.Page.VoiceForm

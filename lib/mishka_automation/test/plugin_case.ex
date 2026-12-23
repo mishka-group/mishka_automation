@@ -44,7 +44,8 @@ defmodule MishkaAutomation.Test.PluginCase do
       reaches the server with more than the unsigned one, from its settings as they build with
       nothing typed (when they do) and a secret.
     * `:trigger_types`: `title/1` and `code/2` answer text for its settings built from nothing (or
-      for none), and `next_at/2`, when given, answers a later time or nil.
+      for none), `next_at/2`, when given, answers a later time or nil, and `gives/0`, when given,
+      a name and a line of help for each value.
     * `:templates`: every question has a default, and the draft of the default answers builds
       (`MishkaAutomation.Workflow.Draft.definition/1`) with no problem, every step of a
       registered step type.
@@ -146,6 +147,10 @@ defmodule MishkaAutomation.Test.PluginCase do
 
     assert MapSet.member?(ids, part.entry) and MapSet.member?(ids, part.exit)
     assert Enum.all?(part.edges, &(MapSet.member?(ids, &1.from) and MapSet.member?(ids, &1.to)))
+
+    if function_exported?(plugin, :hands_on, 0),
+      do: assert(<<_word, _::binary>> = plugin.hands_on())
+
     registered!(part.steps)
   end
 
@@ -225,6 +230,12 @@ defmodule MishkaAutomation.Test.PluginCase do
       case plugin.next_at(settings, now) do
         nil -> :ok
         %DateTime{} = at -> assert DateTime.compare(at, now) == :gt
+      end
+    end
+
+    if function_exported?(plugin, :gives, 0) do
+      for given <- plugin.gives() do
+        assert %{name: <<_name, _rest::binary>>, doc: <<_help, _more::binary>>} = given
       end
     end
   end

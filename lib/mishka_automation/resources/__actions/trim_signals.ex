@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Resources.Actions.TrimSignals do
   @moduledoc """
   The `:trim` action of `MishkaAutomation.Signal` (`MishkaAutomation.Resources.Fragments.SignalTrim`):
   for the action's site, deletes every signal older than the site's `signal_days`
-  (`MishkaAutomation.Triggers.Defaults`), in one statement and one count before it.
+  (`MishkaAutomation.Triggers.Defaults`), in one statement and one count before it, and the counts
+  of its triggers' minutes as old (`MishkaAutomation.StartCount`) in one more.
 
   ## Telemetry
 
@@ -18,6 +19,8 @@ defmodule MishkaAutomation.Resources.Actions.TrimSignals do
 
   require Ash.Query
 
+  alias MishkaAutomation.Triggers.Defaults
+
   @trimmed [:mishka_cms, :automation_signals, :trimmed]
 
   @doc "The telemetry event of a trim, see the moduledoc."
@@ -27,8 +30,32 @@ defmodule MishkaAutomation.Resources.Actions.TrimSignals do
   @impl Ash.Resource.Actions.Implementation
   def run(input, _opts, context) do
     site_id = input.tenant || context.tenant
-    days = MishkaAutomation.Triggers.Defaults.get("signal_days", site_id)
+    days = Defaults.get("signal_days", site_id)
     before = DateTime.add(DateTime.utc_now(), -days, :day)
+
+    %Ash.BulkResult{status: :success} =
+      MishkaAutomation.StartCount
+      |> Ash.Query.filter(minute < ^before)
+      |> Ash.bulk_destroy(:trimmed, %{},
+        tenant: site_id,
+        authorize?: false,
+        strategy: [:atomic, :stream],
+        return_errors?: true
+      )
+
+    %Ash.BulkResult{status: :success} =
+      MishkaAutomation.GatheredEvent
+      |> Ash.Query.filter(
+        not is_nil(gathered_at) and
+          heard_at <
+            ^DateTime.add(DateTime.utc_now(), -Defaults.get("dedupe_hours", site_id), :hour)
+      )
+      |> Ash.bulk_destroy(:forget, %{},
+        tenant: site_id,
+        authorize?: false,
+        strategy: [:atomic, :stream],
+        return_errors?: true
+      )
 
     old = Ash.Query.filter(MishkaAutomation.Signal, inserted_at < ^before)
     count = Ash.count!(old, tenant: site_id, authorize?: false)

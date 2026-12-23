@@ -34,6 +34,10 @@ defmodule MishkaAutomation.Trigger do
     * `signal`: `MishkaAutomation.signal/4` runs `:signal`, which queues `:hear` on each row with
       that name (`MishkaAutomation.Resources.Actions.SignalTriggers`).
 
+  An `event` or a `webhook` that gathers (`gather` in its settings, #344) fires nothing for what it
+  hears: each event is one row, and its `:gather` job starts one run over many of them
+  (`MishkaAutomation.Triggers.Gather`).
+
   Each one fires through `:fire` (`MishkaAutomation.Resources.Actions.Fire`), which starts the
   run with `MishkaAutomation.start_run` only and stores one `MishkaAutomation.Signal`.
   `:send_test` sends a sandbox run as the person on the Triggers tab, and hands the stored signal
@@ -46,7 +50,7 @@ defmodule MishkaAutomation.Trigger do
   adding, changing, switching and removing need `publisher`, since a trigger acts on the live
   workflow (`MishkaAutomation.Resources.Checks.ProjectRole`). A master and a person holding all
   of Automation hold every role. `:send_test` needs `runner`, as starting a run by hand does; the
-  run it starts holds the person's own rights. `:tick`, `:hear`, `:sync`, `:follow`, `:fired`,
+  run it starts holds the person's own rights. `:tick`, `:hear`, `:gather`, `:sync`, `:follow`, `:fired`,
   `:fire` and `:signal` are the engine's: only AshOban's private context passes them. Each of a
   person's actions has a master twin (`:master_add`, `:master_edit`, `:master_switch`,
   `:master_remove`, `:master_bring_back`, `:master_send_test`) run with no tenant on the
@@ -147,6 +151,19 @@ defmodule MishkaAutomation.Trigger do
         lock_for_update?(false)
         max_attempts(3)
         worker_module_name(MishkaAutomation.Triggers.Workers.Hear)
+      end
+
+      trigger :gather do
+        action :gather
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(type in ["event", "webhook"])
+        queue(:automation)
+        scheduler_cron(false)
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_opts(unique: MishkaAutomation.Triggers.Gather.one_job())
+        worker_module_name(MishkaAutomation.Triggers.Workers.Gather)
       end
     end
   end
@@ -393,6 +410,20 @@ defmodule MishkaAutomation.Trigger do
       change Changes.Hear
     end
 
+    update :gather do
+      description "The engine starts its workflow over the events it gathered (`MishkaAutomation.Triggers.Gather`)."
+      require_atomic? false
+      transaction? false
+      accept []
+
+      argument :last_look, :boolean do
+        default false
+        description "The job only looks whether something came late; nothing found, none follows."
+      end
+
+      change Changes.GatherEvents
+    end
+
     update :fired do
       description "The engine keeps when a trigger last fired and when it fires next."
       accept [:last_fired_at, :next_at]
@@ -500,7 +531,7 @@ defmodule MishkaAutomation.Trigger do
     end
 
     bypass [
-      action([:tick, :hear, :sync, :follow, :fired, :fire, :signal, :listen_all]),
+      action([:tick, :hear, :gather, :sync, :follow, :fired, :fire, :signal, :listen_all]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -513,6 +544,7 @@ defmodule MishkaAutomation.Trigger do
              :listen_all,
              :tick,
              :hear,
+             :gather,
              :sync,
              :follow,
              :fired,
@@ -684,6 +716,9 @@ defmodule MishkaAutomation.Trigger do
       sortable? false
     end
 
+    has_many :gathered_events, MishkaAutomation.GatheredEvent
+    has_many :start_counts, MishkaAutomation.StartCount
+
     has_many :runs, MishkaAutomation.Run do
       source_attribute :workflow_id
       destination_attribute :workflow_id
@@ -696,6 +731,14 @@ defmodule MishkaAutomation.Trigger do
     max :last_run_at, :runs, :inserted_at do
       public? true
       description "When a run last began at this trigger's start, by hand or by the trigger."
+    end
+
+    sum :unmatched_today, :start_counts, :unmatched do
+      public? true
+      filter expr(minute >= fragment("date_trunc('day', timezone('UTC', now()))"))
+      multitenancy :bypass
+      authorize? false
+      description "Events that came today (UTC) while its \"Only when\" did not hold."
     end
   end
 

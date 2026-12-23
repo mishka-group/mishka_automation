@@ -4,8 +4,10 @@
 
 defmodule MishkaAutomation.BulkRow do
   @moduledoc """
-  One workflow of a bulk work (`MishkaAutomation.BulkWork`): `waiting` for its turn, `done`, or
-  `left` as it was with the sentence that says why (`why`). It keeps the workflow's name, so a
+  One workflow of a bulk work (`MishkaAutomation.BulkWork`): `waiting` for its turn, `done` (with a
+  `why` when an Undo brought it back paused though it was live), or
+  `left` as it was with the sentence that says why (`why`), or `not_reached` when the work was
+  stopped before it, until the work goes on (`:wait_again`). It keeps the workflow's name, so a
   workflow deleted since is still named.
 
   Only the engine writes it. The person who asked for the work reads it: the ones left out are the
@@ -23,6 +25,7 @@ defmodule MishkaAutomation.BulkRow do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias AshOban.Checks.AshObanInteraction
+  alias MishkaAutomation.Resources.Checks.OwnRow
 
   postgres do
     table "mishka_automation_bulk_rows"
@@ -105,11 +108,14 @@ defmodule MishkaAutomation.BulkRow do
     defaults [:read]
 
     read :left_of do
-      description "The workflows a bulk work left as they were, in its order, found by name or reason: its person."
+      description "The workflows a bulk work left as they were or could not bring back live, in its order, found by name or reason: its person."
       multitenancy :bypass
       argument :work_id, :uuid, allow_nil?: false
       argument :q, :string, constraints: [max_length: 120]
-      filter expr(work_id == ^arg(:work_id) and state == :left)
+
+      filter expr(
+               work_id == ^arg(:work_id) and (state in [:left, :not_reached] or not is_nil(why))
+             )
 
       filter expr(is_nil(^arg(:q)) or contains(name, ^arg(:q)) or contains(why, ^arg(:q)))
 
@@ -129,8 +135,16 @@ defmodule MishkaAutomation.BulkRow do
 
     update :mark do
       description "The engine says how a row ended, once."
-      accept [:state, :why]
+      accept [:state, :why, :live_again]
       change filter(expr(state == :waiting))
+    end
+
+    update :wait_again do
+      description "The engine: its work goes on, so it waits for its turn again."
+      accept []
+      change filter(expr(state == :not_reached))
+      change set_attribute(:state, :waiting)
+      change set_attribute(:why, nil)
     end
   end
 
@@ -144,7 +158,7 @@ defmodule MishkaAutomation.BulkRow do
     end
 
     policy action_type(:read) do
-      authorize_if expr(work.user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [work: :user_id]}
     end
   end
 
@@ -165,12 +179,20 @@ defmodule MishkaAutomation.BulkRow do
       allow_nil? false
       public? true
       default :waiting
-      constraints one_of: [:waiting, :done, :left]
+      constraints one_of: [:waiting, :done, :left, :not_reached]
     end
 
     attribute :why, :ci_string,
       public?: true,
-      description: "Why it was left as it was, as a sentence."
+      description:
+        "Why it was left as it was, or, brought back by an Undo, why it is not live again."
+
+    attribute :live_again, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "The Undo of an archive brought it back live, as it was."
+    end
   end
 
   relationships do

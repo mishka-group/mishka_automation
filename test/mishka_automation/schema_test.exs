@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.SchemaTest do
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Schema.Field
 
@@ -360,6 +362,33 @@ defmodule MishkaAutomation.SchemaTest do
     end
   end
 
+  describe "a field of the format file" do
+    setup do
+      {:ok, shape} =
+        Schema.builder(%{
+          "fields" => [
+            %{"name" => "note", "label" => "Note", "type" => "string"},
+            %{"name" => "file", "label" => "File", "type" => "string", "format" => "file"}
+          ]
+        })
+
+      %{shape: shape}
+    end
+
+    test "takes the id of a file and nothing else", %{shape: shape} do
+      id = Ecto.UUID.generate()
+      assert {:ok, %{"file" => ^id}} = Schema.cast(shape, %{"file" => id})
+      assert {:ok, _empty} = Schema.cast(shape, %{"note" => "a"})
+      assert {:error, _sentences} = Schema.cast(shape, %{"file" => "planning.mp3"})
+    end
+
+    test "takes the file picked on a form; a shape with no such field leaves it", %{shape: shape} do
+      assert Schema.with_file(shape, %{"note" => "a"}, "id") == %{"note" => "a", "file" => "id"}
+      assert Schema.with_file(shape, %{"note" => "a"}, nil) == %{"note" => "a"}
+      assert Schema.with_file(nil, %{"note" => "a"}, "id") == %{"note" => "a"}
+    end
+  end
+
   describe "input_rows/1" do
     test "a list or a group shows its shape as JSON; a plain field and no shape say value" do
       shape = %{
@@ -381,6 +410,20 @@ defmodule MishkaAutomation.SchemaTest do
       assert Schema.input_rows(nil) == [%{name: "input", placeholder: "value"}]
     end
 
+    test "a long text is a box, a file is picked, and a field with help shows it" do
+      shape = %{
+        "fields" => [
+          %{"name" => "said", "type" => "text", "help" => "Paste the transcript."},
+          %{"name" => "file", "type" => "string", "format" => "file"}
+        ]
+      }
+
+      assert Schema.input_rows(shape) == [
+               %{name: "said", placeholder: "Paste the transcript.", kind: :lines},
+               %{name: "file", placeholder: "value", kind: :file}
+             ]
+    end
+
     test "with no shape, the names the steps read come before the one generic row" do
       shape = %{"fields" => [%{"name" => "topic", "type" => "string"}]}
 
@@ -391,6 +434,39 @@ defmodule MishkaAutomation.SchemaTest do
 
       assert Schema.input_rows(shape, ["library"]) == [%{name: "topic", placeholder: "value"}]
       assert Schema.input_rows(nil, []) == [%{name: "input", placeholder: "value"}]
+    end
+
+    test "a name the steps read into is a box of JSON that names what they read" do
+      assert Schema.input_rows(nil, ["order", "days"], %{"order" => ["id"]}) == [
+               %{name: "order", placeholder: ~s({"id":"…"}), kind: :lines},
+               %{name: "days", placeholder: "value"}
+             ]
+    end
+  end
+
+  describe "read_groups/2" do
+    @groups %{"order" => ["id"]}
+
+    test "reads a typed group or list as JSON and leaves the rest as it is" do
+      typed = %{"order" => ~s({"id": 7, "paid": false}), "note" => ~s({"kept": 1})}
+
+      assert Schema.read_groups(typed, @groups) ==
+               {:ok, %{"order" => %{"id" => 7, "paid" => false}, "note" => ~s({"kept": 1})}}
+
+      for given <- [%{"order" => %{"id" => 7}}, %{"order" => [1]}, %{}] do
+        assert Schema.read_groups(given, @groups) == {:ok, given}
+      end
+
+      assert Schema.read_groups(%{"order" => "[1]"}, @groups) == {:ok, %{"order" => [1]}}
+    end
+
+    test "a text that is no group is refused with an example" do
+      for text <- ["", "{id: 7}", "7", "null", ~s("seven")] do
+        assert {:error, [%{field: "order", message: message}]} =
+                 Schema.read_groups(%{"order" => text}, @groups)
+
+        assert unmarked(message) == ~s(Write it as JSON, such as {"id":"…"}.)
+      end
     end
 
     test "a field with a default shows the default, text as it is and the rest as JSON" do

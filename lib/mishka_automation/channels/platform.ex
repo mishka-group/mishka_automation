@@ -1,0 +1,175 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Channels.Platform do
+  @moduledoc """
+  A chat platform: how a site's account on it is checked, heard and written to (#22, #48, ADR 0056).
+  A platform is a module behind mishka_installer's event `"automation:channel:platforms"` (the
+  `:platforms` kind of `MishkaAutomation.Plugins`). It speaks the platform's own words and nothing
+  else: it keeps no row, starts no process, and knows no workflow and no bot. The rows, the door,
+  the order of the sends, the tries and the pauses are Automation's, once for every platform.
+
+      defmodule MyExtension.Chat do
+        use MishkaAutomation.Channels.Platform,
+          key: "my_extension.chat",
+          label: "My chat",
+          summary: "Rooms and direct messages of My chat.",
+          settings: MyExtension.Chat.Settings,
+          secrets: [:token],
+          listens: [:webhook],
+          hears: [:direct, :mention, :press],
+          text_limit: 4_000
+
+        @impl true
+        def verify(request, %{secrets: %{token: token}}),
+          do: Proof.hmac(request.headers["x-signature"], token, request.body)
+        …
+      end
+
+  | It says | What it is |
+  |---|---|
+  | `settings`, `secrets` | the guarded struct of what one account needs, and which of its fields are secrets, kept sealed and never shown again |
+  | `listens` | how its events arrive: `:webhook` (it calls the site's address), `:poll` (the site asks for them), `:socket` (a kept connection) |
+  | `hears` | which kinds of `MishkaAutomation.Channels.Heard` it tells |
+  | `text_limit`, `button_limit`, `room_gap_ms` | the most characters and buttons of one message, and the least time between two messages to one room |
+  | `edits?`, `private?` | whether a sent message can be changed, and whether one person alone can be shown a message in a room |
+
+  ## A request is nobody's until it is proven
+
+  `c:verify/2` is asked before anything else is read, and trusts only a header or a signature over
+  the raw body, compared in constant time (`MishkaAutomation.Channels.Proof`). It never trusts the address it came from or
+  what the body says of itself. An account with no secret refuses every request. Then `c:handshake/2` answers a platform that only
+  asks whether anybody is there, and `c:heard/2` tells what happened: an empty list when it is
+  nothing for this site.
+
+  ## A send says how it ended
+
+  | Answer | What Automation does |
+  |---|---|
+  | `{:ok, message_id}` | keeps the platform's id of the message |
+  | `{:wait, seconds}` | sends it again after the time the platform named |
+  | `{:refused, sentence}` | never sends it again, and shows why |
+  | `{:down, sentence}` | tries again later: nothing was sent |
+  | `{:uncertain, sentence}` | never sends it again by itself: it may have arrived |
+
+  A sentence never holds the secret. A platform is proven with `MishkaAutomation.Test.PlatformCase`.
+  """
+
+  use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
+
+  alias MishkaAutomation.Channels.{Heard, Message}
+  alias MishkaAutomation.Channels.Platform.{Account, Request}
+
+  @typedoc "How a send or an edit ended."
+  @type sent ::
+          {:ok, String.t()}
+          | {:wait, pos_integer()}
+          | {:refused, String.t()}
+          | {:down, String.t()}
+          | {:uncertain, String.t()}
+
+  @typedoc "Why a request is not believed (`MishkaAutomation.Channels.Proof`)."
+  @type refusal :: :unsigned | :wrong | :old
+
+  guardedstruct do
+    field :secrets, list(atom()),
+      default: [],
+      derives: "validate(list, max_len=10)",
+      doc: "The fields of `settings` that are secrets."
+
+    field :listens, list(atom()),
+      enforce: true,
+      derives: "validate(list, not_empty, each=[enum=Atom[webhook::poll::socket]])",
+      doc: "How its events arrive, the one offered first first."
+
+    field :hears, list(atom()),
+      enforce: true,
+      derives:
+        "validate(list, not_empty, each=[enum=Atom[direct::mention::reply::command::press::room::added::removed]])",
+      doc: "The kinds of `MishkaAutomation.Channels.Heard` it tells."
+
+    field :text_limit, integer(),
+      enforce: true,
+      derives: "validate(integer, min_len=1)",
+      doc: "The most characters of one message; `render/2` cuts a longer one."
+
+    field :button_limit, integer(),
+      default: 0,
+      derives: "validate(integer, min_len=0)",
+      doc: "The most buttons of one message; 0 when it has none."
+
+    field :room_gap_ms, integer(),
+      default: 0,
+      derives: "validate(integer, min_len=0)",
+      doc: "The least time between two messages to one room, in milliseconds."
+
+    field :edits?, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether a message that was sent can be changed (`edit/4`)."
+
+    field :private?, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether a message in a room can be shown to one person alone (`only_for`)."
+
+    callback :verify,
+             [request :: Request.t(), account :: Account.t()],
+             :ok | {:error, refusal()},
+             doc: "Whether the platform itself sent `request` to this account."
+
+    callback :handshake,
+             [request :: Request.t(), account :: Account.t()],
+             {:reply, 200..299, String.t(), String.t()} | :none,
+             optional: true,
+             doc:
+               "The status, content type and body that answer a platform which only checks the address; `:none` for a real event. Asked after `verify/2`."
+
+    callback :heard,
+             [request :: Request.t(), account :: Account.t()],
+             {:ok, [Heard.t()]} | {:error, String.t()},
+             doc:
+               "What a proven request tells, or nothing when it is not for this site. An event that was asked for or came over a kept connection arrives as a request with its body alone."
+
+    callback :setup,
+             [account :: Account.t()],
+             {:ok, %{external_id: String.t(), name: String.t()}} | {:error, String.t()},
+             doc:
+               "Checks the secret, tells the platform where to send its events, and answers who the account is there. Safe to run again."
+
+    callback :teardown,
+             [account :: Account.t()],
+             :ok | {:error, String.t()},
+             optional: true,
+             doc: "Tells the platform to send nothing any more, before the account is removed."
+
+    callback :render,
+             [message :: Message.t(), account :: Account.t()],
+             [map()],
+             doc:
+               "The platform's own payloads of a message, in order, the buttons on the last one. Reads nothing and sends nothing."
+
+    callback :send,
+             [payload :: map(), room :: String.t(), account :: Account.t()],
+             sent(),
+             doc: "Sends one payload to the room with this id of the platform."
+
+    callback :edit,
+             [
+               payload :: map(),
+               room :: String.t(),
+               message_id :: String.t(),
+               account :: Account.t()
+             ],
+             sent(),
+             optional: true,
+             doc: "Puts `payload` in the place of a message that was sent."
+
+    callback :link_hint,
+             [code :: String.t(), account :: Account.t()],
+             %{text: String.t(), url: String.t() | nil},
+             doc:
+               "What a person does in the chat with the code that links their account: a sentence, and an address that opens the right place."
+  end
+end

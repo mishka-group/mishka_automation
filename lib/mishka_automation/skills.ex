@@ -732,7 +732,8 @@ defmodule MishkaAutomation.Skills do
   A card is `%{id:, site_id:, site:, title:, cat:, files:, tokens:, call_tokens:, when:, pct:,
   where:, steps:, bots:, tone:, off?:, draft?:, source:}`. `tokens` is the size of all its files,
   `call_tokens` what every call of a step that names it holds of them (`call_tokens/1`), `steps`
-  how many steps used it, `pct` the share of their runs that loaded it.
+  how many steps used it, `pct` the share of their runs that loaded it
+  (nil before the first).
   """
   @spec library(String.t() | nil, keyword()) :: %{
           cards: [map()],
@@ -906,7 +907,7 @@ defmodule MishkaAutomation.Skills do
     end
   end
 
-  defp pct(_loaded, runs) when runs in [nil, 0], do: 0
+  defp pct(_loaded, runs) when runs in [nil, 0], do: nil
   defp pct(loaded, runs), do: round(loaded * 100 / runs)
 
   defp tone(slug), do: Enum.at([:a, :l, :g, :b, :n, :r], :erlang.phash2(slug, 6))

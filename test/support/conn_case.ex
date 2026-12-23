@@ -7,13 +7,15 @@ defmodule MishkaAutomation.ConnCase do
   Test case for the extension's pages, standing in for the CMS's `MishkaCmsWeb.ConnCase`:
   `MishkaAutomation.Test.Case` (the sandbox, the rows and the helpers) and a `conn` pointed at
   `MishkaAutomation.TestEndpoint`, so the suite runs without the CMS around it, and
-  `attribute_words/3` and `press_escape/1`.
+  `attribute_words/3`, `press_escape/1` and `end_tries/1`.
 
   The request helpers are the core's, which ships them in its `lib` for an extension's suite
   (`MishkaCmsCore.ConnCase`).
   """
 
   use ExUnit.CaseTemplate
+
+  import ExUnit.Assertions, only: [assert_receive: 1]
 
   using opts do
     quote do
@@ -24,7 +26,7 @@ defmodule MishkaAutomation.ConnCase do
       import Phoenix.ConnTest
       import Phoenix.LiveViewTest
       import MishkaCmsCore.ConnCase
-      import MishkaAutomation.ConnCase, only: [attribute_words: 3, press_escape: 1]
+      import MishkaAutomation.ConnCase, only: [attribute_words: 3, press_escape: 1, end_tries: 1]
     end
   end
 
@@ -49,6 +51,21 @@ defmodule MishkaAutomation.ConnCase do
     |> LazyHTML.query(selector)
     |> LazyHTML.attribute(name)
     |> Enum.map(&MishkaCmsCore.Test.Text.unmarked/1)
+  end
+
+  @doc """
+  A setup for a suite, not an async one, whose pages try a template or a step: before a test's
+  database is taken back, the tries of its pages have ended with them
+  (`MishkaAutomation.Template.Page.Try.watch/2`).
+  """
+  @spec end_tries(map()) :: :ok
+  def end_tries(_context) do
+    ExUnit.Callbacks.on_exit(fn ->
+      for pid <- Task.Supervisor.children(MishkaAutomation.Template.Page.Try.tasks()) do
+        ref = Process.monitor(pid)
+        assert_receive {:DOWN, ^ref, :process, ^pid, _reason}
+      end
+    end)
   end
 
   @doc """

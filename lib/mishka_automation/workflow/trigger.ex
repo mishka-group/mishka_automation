@@ -100,6 +100,21 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
   defp build_settings(module, settings), do: module.builder(settings || %{})
 
+  @doc """
+  The words of the Setup's fields of a start that gathers (`MishkaAutomation.Triggers.Gather`),
+  in the builder; `[]` for any other field.
+  """
+  @spec gather_words(atom()) :: keyword()
+  def gather_words(:gather), do: [label: gettext("Gather events: one run for many")]
+
+  def gather_words(:gather_most),
+    do: [label: gettext("At most this many in one run"), placeholder: "1000"]
+
+  def gather_words(:gather_seconds),
+    do: [label: gettext("Or after this many seconds"), placeholder: "10"]
+
+  def gather_words(_name), do: []
+
   defp error(message), do: %{field: :trigger, action: :main_validator, message: message}
 
   defmodule Schedule do
@@ -162,14 +177,24 @@ defmodule MishkaAutomation.Workflow.Trigger do
     (`MishkaAutomation.Triggers.TriggerForm`) the choices read in words (`verify_options/1`), and
     "Nothing" is offered only while the site lets a webhook go unchecked
     (`MishkaAutomation.Triggers.Defaults`, `signed`).
+
+    A webhook that gathers its calls (`gather`, `MishkaAutomation.Triggers.Gather`) has no run to
+    answer a call with, so it takes no `respond: "output"`.
+
+    `channel` says which channel of the site its calls come from (the key of a
+    `MishkaAutomation.Channel`), so the channel's window lists the workflow and its address
+    (`MishkaAutomation.Channel.Listening`). It changes nothing of how a call is checked. The Setup
+    offers it only on a site that has channels of its own.
     """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
+    alias MishkaAutomation.Settings.Channels
     alias MishkaAutomation.Triggers.Defaults
+    alias MishkaAutomation.Workflow.Trigger
     alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
-    guardedstruct authorized_fields: true do
+    guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
       field :verify, String.t(),
         default: "hmac_sha256",
         derives: "sanitize(trim, downcase) validate(enum=String[hmac_sha256::address::none])"
@@ -177,7 +202,35 @@ defmodule MishkaAutomation.Workflow.Trigger do
       field :respond, String.t(),
         default: "started",
         derives: "sanitize(trim, downcase) validate(enum=String[started::output])"
+
+      field :channel, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+        doc: "The channel of the site its calls come from, by its key."
+
+      field :gather, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "One run for many (`MishkaAutomation.Triggers.Gather`), not one for each."
+
+      field :gather_most, integer(),
+        derives: "validate(optional=[integer, min_len=2, max_len=10000])",
+        doc: "How many a gathered run holds at most, 1,000 when empty."
+
+      field :gather_seconds, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=300])",
+        doc: "How long the first of them waits for others, 10 seconds when empty."
     end
+
+    @doc false
+    def check(%{gather: true, respond: "output"}) do
+      message =
+        gettext(
+          "A call that is gathered with others has no run of its own to answer with: answer at once, or gather nothing."
+        )
+
+      {:error, [%{field: :gather, action: :main_validator, message: message}]}
+    end
+
+    def check(attrs), do: {:ok, attrs}
 
     @doc """
     What a webhook's call is answered (`respond`), as `{words, stored value}`: at once that a run
@@ -221,8 +274,9 @@ defmodule MishkaAutomation.Workflow.Trigger do
     def setup_keys(defaults) do
       signed? = Defaults.get("signed", defaults[:site_id])
       options = signed? |> verify_options() |> kept(defaults[:settings])
+      channels = channel_options(defaults)
 
-      for key <- GuardedKeys.keys(__MODULE__) do
+      for key <- GuardedKeys.keys(__MODULE__), key[:name] != :channel or channels != [] do
         case key[:name] do
           :verify ->
             Keyword.merge(key, options: options, label: gettext("How we know the call is real"))
@@ -233,9 +287,30 @@ defmodule MishkaAutomation.Workflow.Trigger do
               label: gettext("What the caller is answered")
             )
 
-          _other ->
-            key
+          :channel ->
+            Keyword.merge(key,
+              type: :select,
+              mode: :search,
+              options: [{gettext("No channel of this site"), ""} | channels],
+              label: gettext("Hears for the channel")
+            )
+
+          name ->
+            Keyword.merge(key, Trigger.gather_words(name))
         end
+      end
+    end
+
+    # The site's channels, and the one the trigger names though the site has it no more.
+    defp channel_options(defaults) do
+      options = Channels.options(defaults[:site_id], defaults[:actor])
+
+      case MishkaAutomation.Shapes.to_data(defaults[:settings]) do
+        %{"channel" => key} when is_binary(key) and key != "" ->
+          Enum.uniq_by(options ++ [{key, key}], &elem(&1, 1))
+
+        _none ->
+          options
       end
     end
 
@@ -261,25 +336,44 @@ defmodule MishkaAutomation.Workflow.Trigger do
     (`MishkaAutomation.Engine.Origin`): `"skip"` (the default, also when empty) starts nothing,
     `"start"` starts the workflow again, up to the site's chain depth (`runs.event_depth`). The
     choices read in words (`own_changes_options/0`).
+
+    With `gather` it starts one run over many events (`MishkaAutomation.Triggers.Gather`).
     """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
     alias MishkaAutomation.Triggers.Events
+    alias MishkaAutomation.Workflow.Trigger
     alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
     guardedstruct authorized_fields: true do
       field :event, String.t(),
         enforce: true,
         derives:
-          "sanitize(trim, downcase) validate(string, max_len=120, regex=^[a-z0-9_]+(:[a-z0-9_]+)+$)"
+          "sanitize(trim, downcase) validate(string, max_len=120, regex=^[a-z0-9_]+(:[a-z0-9_]+)+$)",
+        doc:
+          "The event, told of every such thing on the site; there is none for one form or one post."
 
       field :only_when, String.t(),
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=200])",
-        validator: {__MODULE__, :only_when}
+        validator: {__MODULE__, :only_when},
+        doc:
+          ~s(One condition on what the event hands, written language is "en" or status is not "draft"; empty: always.)
 
       field :own_changes, String.t(),
         derives: "sanitize(trim, downcase) validate(optional=[enum=String[skip::start]])"
+
+      field :gather, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "One run for many (`MishkaAutomation.Triggers.Gather`), not one for each."
+
+      field :gather_most, integer(),
+        derives: "validate(optional=[integer, min_len=2, max_len=10000])",
+        doc: "How many a gathered run holds at most, 1,000 when empty."
+
+      field :gather_seconds, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=300])",
+        doc: "How long the first of them waits for others, 10 seconds when empty."
     end
 
     @doc "What a run's own change does, as `{words, stored value}`; `skip` first, the default."
@@ -338,8 +432,8 @@ defmodule MishkaAutomation.Workflow.Trigger do
               label: gettext("A change its own run makes")
             )
 
-          _other ->
-            key
+          name ->
+            Keyword.merge(key, Trigger.gather_words(name))
         end
       end
     end

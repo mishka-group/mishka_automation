@@ -361,6 +361,70 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
     end
   end
 
+  describe "a held note nobody is asked about" do
+    # What an older version left: held, and no request.
+    defp stuck!(ctx, person) do
+      note =
+        KnowledgeNote
+        |> Ash.Changeset.for_create(
+          :add,
+          %{title: "Desk line", text: "Call the desk.", scope: :personal, hold: "It waits."},
+          actor: person,
+          tenant: ctx.site.id
+        )
+        |> Ash.create!()
+
+      {:ok, _back} = MishkaAutomation.Scope.update(share_request(note), :take_back, %{}, person)
+      nil = share_request(note)
+      note
+    end
+
+    test "offers its owner Only me, as a master, a site admin and a writer", ctx do
+      for {conn, person} <- [
+            {ctx.master_conn, MishkaCmsCore.Accounts.AdminSite.acting(ctx.master, ctx.site.id)},
+            {ctx.site_admin_conn, ctx.site_admin},
+            {ctx.writer_conn, ctx.writer}
+          ] do
+        note = stuck!(ctx, person)
+        {:ok, view, _html} = open_knowledge(conn, :note, note)
+        banner = view |> element("[data-testid=knowledge-note-banner]") |> render() |> unmarked()
+        assert banner =~ "nobody is asked about it"
+        assert banner =~ "Ask to share it wider"
+        refute banner =~ "Open the requests"
+
+        view |> element("[data-testid=knowledge-note-banner-only-me]") |> render_click()
+
+        assert toast?(view, "It is kept for you alone.")
+        assert %{state: :fresh, held_reason: nil} = reload(note)
+        render(view)
+        refute has_element?(view, "[data-testid=knowledge-note-banner]")
+      end
+    end
+
+    test "opens Ask to share it wider from its banner", ctx do
+      note = stuck!(ctx, ctx.writer)
+      {:ok, view, _html} = open_knowledge(ctx.writer_conn, :note, note)
+      view |> element("[data-testid=knowledge-note-banner] button", "wider") |> render_click()
+      assert has_element?(view, "#knowledge-share-ask-window form")
+    end
+
+    test "gives a decider who is not its owner no Only me", ctx do
+      {:ok, note} =
+        KnowledgeNote
+        |> Ash.Changeset.for_create(
+          :add,
+          %{title: "Desk line", text: "Call.", memory_id: ctx.memory.id, hold: "It waits."},
+          actor: ctx.site_admin,
+          tenant: ctx.site.id
+        )
+        |> Ash.create()
+
+      {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note)
+      assert has_element?(view, "[data-testid=knowledge-note-banner-approve]")
+      refute has_element?(view, "[data-testid=knowledge-note-banner-only-me]")
+    end
+  end
+
   describe "an agent's note in a personal notebook" do
     setup ctx do
       {:ok, notebook} = MishkaAutomation.Knowledge.notebook(ctx.writer)
@@ -432,11 +496,11 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
     assert note.added_through == :agent
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
-    # Who may read Knowledge alone is not told the name of a workflow.
-    for {conn, who} <- [
-          {ctx.master_conn, "an agent in a run of Answers, as"},
-          {log_in(build_conn_for_host(), admin), "an agent in a run of Answers, as"},
-          {ctx.site_admin_conn, "an agent in a workflow's run, as"}
+    # Who may read Knowledge alone is not told the name of a workflow, nor led to a run.
+    for {conn, who, opens?} <- [
+          {ctx.master_conn, "an agent in a run of Answers, as", true},
+          {log_in(build_conn_for_host(), admin), "an agent in a run of Answers, as", true},
+          {ctx.site_admin_conn, "an agent in a workflow's run, as", false}
         ] do
       {:ok, view, _html} = open_knowledge(conn, :note, note)
 
@@ -448,11 +512,14 @@ defmodule MishkaAutomationWeb.KnowledgeSharePageTest do
 
       refute render(view) =~ "over the MCP hub"
 
-      assert has_element?(
-               view,
-               "[data-testid=knowledge-note-facts] a[href$='/runs/#{run.id}']",
-               words(who)
-             )
+      assert has_element?(view, "[data-testid=knowledge-note-facts]", words(who))
+
+      assert opens? ==
+               has_element?(
+                 view,
+                 "[data-testid=knowledge-note-facts] a[href$='/runs/#{run.id}']",
+                 words(who)
+               )
     end
   end
 

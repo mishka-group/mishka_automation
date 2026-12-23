@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
 
   The maps stand beside `MishkaAutomation.Hooks.HubTools`, the hand-written tools
   (`workflows.list`, `workflows.read`, `runs.read`, `workflows.draft`, `workflows.dry_run`,
-  `runs.start`, and the builder's `workflows.read_graph`, `.apply`, `.undo` and `.check`), which
+  `runs.start`, `workflows.step_types`, and the builder's `workflows.read_graph`, `.apply`, `.undo` and `.check`), which
   keep their names, defaults and facts.
 
   ## Left out, and why
@@ -21,8 +21,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       journal lines, signals, held runs, reminders, sweeps and counters. Most of them refuse every
       actor but AshOban's jobs and the engine's signals by policy, so a tool for one could only
       fail; the rest are the engine's own reads and counts.
-      `Effect`, `Branch`, `StepRun`'s writes, `DurableRecord`, `MemoryStat` and `RefusedStreak`
-      are the engine's whole; `HubClaim` is the hub door's.
+      `Effect`, `Branch`, `StepRun`'s writes, `DurableRecord`, `MemoryStat`, `RefusedStreak`,
+      `StartCount` and `GatheredEvent` are the engine's whole; `HubClaim` is the hub door's.
     * **The reads across every site** (`read_any`, `every_site`, `engine_read`, the hub's
       `live`, `sign_in_with_api_key`, `get_by_subject`, `by_sign_in`, `of_people`, `by_pending`): the core's site check, a
       master's All sites rows and the jobs read through them; a master reads a site through the
@@ -42,6 +42,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * **What a call spent** (`Usage :record`, #257): written only by `MishkaAutomation.Spend.record/1`
       for the engine; its policy refuses every person. An agent step's turns (`AgentTurn :save`,
       #260) are written only by the step, and read on One run's Turns tab (`:read`, `:of_step`).
+    * **The talk with the assistant** (`AssistantMessage`, #323): a person's own words and what was
+      answered, written by `MishkaAutomation.AI.Assistant` and read and cleared on the builder's
+      page; another agent changes the draft with `workflows.apply` and has its own talk.
     * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
       `HubOAuthClient`, `HubSignIn`'s token rows, `HubClient :sign_in` and `:touch`) are written by
       the sign-in, the consent page and the agent's own registration, never on anyone's behalf.
@@ -59,7 +62,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
         change by themselves: an agent changes the open draft through `workflows.apply`
         (`MishkaAutomation.Builder.Agent`, #204), which runs each form's own action;
       * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`,
-        `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `People.Search`, `People.ProjectPick`,
+        `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `Evals.Page.Search`, `People.Search`, `People.ProjectPick`,
         `Template.Page.SiteForm`, `Hub.Page.ToolSiteForm`, `Workflow.Page.LowerManyForm`,
         `Workflow.Page.MoveForm`);
       * a check that keeps nothing (`Template.Page.AnswersForm`, `StepType.Page.TryForm`,
@@ -100,11 +103,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       embedding space's change of state (`KnowledgeSpace :swap`, `:hold`, `:retire`) and its
       vectors (`KnowledgeVector :keep`, `:drop`), its jobs' own (#236); a capture (#237,
       `KnowledgeCapture`), a person's own on the Knowledge page, with its steps and its note's
-      place (`KnowledgeNote :place`), its job's and `Knowledge.Capture.place/4`'s own; Knowledge's
-      eval suite (#242): the suite made once and asked by the system (`EvalSuite :provide`,
-      `:asked`, `:noted`, its jobs), a plugin's cases (`EvalCase :ship`, `:unship`) and a run's
-      rows (`EvalRun`, `EvalResult`), its run's own; what a
-      source that captures by itself remembers of its pages (`KnowledgeSourceEntry`, #238) and
+      place (`KnowledgeNote :place`), its job's and `Knowledge.Capture.place/4`'s own; an eval suite
+      (#242, #328, #329) made once and asked by the system (`EvalSuite :provide`,
+      `:provide_workflow`, `:asked`, `:unasked`, `:changed`, `:begun`, its jobs, and those of
+      `EvalFullRun`), a source's cases (`EvalCase :ship`, `:unship`), the ones a new suite takes
+      along (`:copy`) and a run's rows
+      (`EvalRun`, `EvalResult`), its run's own; what a source that captures by itself remembers of its pages (`KnowledgeSourceEntry`, #238) and
       its run's captures (`KnowledgeCapture :from_source`); the triggers' read,
       `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
@@ -115,7 +119,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   `Triggers.DefaultsForm`, and the page's switches, `Settings.Switches`, whose `:state` reads
   what they hold. The computed lists with no table (`MemoryWorkflow`, `MemoryFailure`,
   `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`, the rules tables
-  `HubSiteRule` and `HubRowRule`, and `ProviderCatalogModel`, the models a provider's plugin lists
+  `HubSiteRule` and `HubRowRule`, `GatheredItem`, the events of a gathered run, and `ProviderCatalogModel`, the models a provider's plugin lists
   that it has not added) are declared: each reads as its actor. Each of these resources but `MemoryNode` has a tenant (`strategy :context`,
   `global? true`), so a site admin's agent finds them on its own site, as the page shows them to
   that admin, and a master's on the site the call names; a form saves for the site
@@ -191,6 +195,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   alias MishkaAutomation.{
     AgentTurn,
     Alert,
+    AssistantMessage,
     BlockRule,
     Branch,
     Budget,
@@ -203,9 +208,11 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     DurableRecord,
     Effect,
     EvalCase,
+    EvalFullRun,
     EvalResult,
     EvalRun,
     EvalSuite,
+    GatheredEvent,
     HubCall,
     HubClaim,
     HubClient,
@@ -256,6 +263,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     SkillUse,
     SkillVersion,
     SpendHold,
+    StartCount,
     StepRun,
     StepTypeSwitch,
     TemplateFeature,
@@ -317,6 +325,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.Trust.LedgerSearch,
     MishkaAutomation.Library.Search,
     MishkaAutomation.Library.SourcePick,
+    MishkaAutomation.Evals.Page.Search,
     MishkaAutomation.People.Search,
     MishkaAutomation.People.ProjectPick,
     MishkaAutomation.Template.Page.SiteForm,
@@ -345,6 +354,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Workflow.Page.MemoryCapForm, "Workflow :control_memory"},
     {MishkaAutomation.Workflow.Page.MemoryLimitsForm, "Workflow :control_memory"},
     {MishkaAutomation.Settings.SecretForm, "Connection :update"},
+    {MishkaAutomation.Settings.ChannelTestForm, "Channel :update, a send a person presses"},
     {MishkaAutomation.Settings.ProviderKeyForm,
      "ModelProvider :create and :update, Connection :create and ModelProviderKey :add"},
     {MishkaAutomation.Settings.ProviderLimitsForm, "ModelProvider :update"},
@@ -358,8 +368,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Knowledge.Page.NoteMoveForm, "KnowledgeNote :move"},
     {MishkaAutomation.Knowledge.Page.CaptureForm, "KnowledgeCapture :start"},
     {MishkaAutomation.Knowledge.Page.CapturePlaceForm, "KnowledgeNote :place"},
-    {MishkaAutomation.Knowledge.Page.EvalCaseForm, "EvalCase :add and :edit"},
-    {MishkaAutomation.Knowledge.Page.EvalSettingsForm, "EvalSuite :configure"},
+    {MishkaAutomation.Knowledge.Eval.CaseForm, "EvalCase :add and :edit"},
+    {MishkaAutomation.Evals.Page.SettingsForm, "EvalSuite :configure"},
+    {MishkaAutomation.Evals.Page.SuiteForm, "EvalSuite :make"},
+    {MishkaAutomation.Evals.Page.WhenForm, "the site's night of the evals (Evals.Night.put/3)"},
     {MishkaAutomation.Knowledge.Page.EmbeddingForm,
      "KnowledgeSpace :start, after Settings shows what it costs"},
     {MishkaAutomation.Knowledge.Page.RerankerForm,
@@ -402,6 +414,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {Branch, :all, "the branches of a fan-out, opened and walked by the engine's jobs"},
           {MemoryStat, :all, "the engine's counts of each minute, read by the Memory runs page"},
           {RefusedStreak, :all, "the engine's count of a connection's refusals"},
+          {StartCount, :all, "the engine's counts of the starts turned away or waited out"},
+          {GatheredEvent, :all,
+           "the events that wait for one run, written and taken by the engine"},
           {HubOAuthCode, :all, @sign_in},
           {HubOAuthToken, :all, @sign_in},
           {HubOAuthConsent, :all, @sign_in},
@@ -435,9 +450,14 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :drop_level,
              :drop_for_failures,
              :skip_runs,
-             :stop_skipping
+             :stop_skipping,
+             :start_waiting,
+             :turning_away,
+             :turned_away_over,
+             :too_old_told
            ], @engine},
           {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
+          {Workflow, [:read_step_types], "the hand-written workflows.step_types"},
           {Workflow, [:create_ask],
            "the hidden draft of a question asked in code (`MishkaAutomation.ask/1`), made by the system"},
           {Workflow, [:sweep_template_try], "the sweep of template tries nobody kept"},
@@ -447,6 +467,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {Run,
            [
              :engine_read,
+             :too_old,
              :keep_memory,
              :advance,
              :release,
@@ -484,6 +505,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :settle,
              :settle_with_effects,
              :late,
+             :say_made,
              :at_work_of_run,
              :stop,
              :keep,
@@ -546,6 +568,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {AgentTurn, [:save], @engine},
           {AgentTurn, [:read, :of_step],
            "an agent step's turns, drawn on One run's Turns tab; an agent reads the run through runs.read"},
+          {AssistantMessage, :all,
+           "a person's talk with the assistant, written by it and read on the builder's page"},
           {UsageDay, [:add], "a usage row's day line, written only by the usage row's own write"},
           {Usage, [:every_site], @every_site},
           {UsageDay, [:every_site], @every_site},
@@ -576,6 +600,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :sync,
              :follow,
              :tick,
+             :gather,
              :hear,
              :fired,
              :fire,
@@ -627,7 +652,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a person's notebook, made by their first personal note's add"},
           {KnowledgeNote, [:read], @primary},
           {KnowledgeNote, [:add, :master_add],
-           "Knowledge's own tool keeps a note: knowledge.save, which keeps it in the person's notebook when the call names no memory"},
+           "Knowledge's own tool keeps a note: knowledge.save, which keeps it in the person's notebook, or a run's project, when the call names no memory"},
           {KnowledgeSource, [:add, :master_add],
            "Knowledge's own tool adds a source: knowledge.add_source"},
           {KnowledgeNote, [:engine_read, :mark_old, :purge], @engine},
@@ -679,14 +704,24 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a vector, written only by its space's embed and purge jobs"},
           {EvalSuite, [:read], @primary},
           {EvalSuite, [:engine_read, :run, :run_failed, :nightly, :settings_changed], @engine},
-          {EvalSuite, [:provide, :asked, :noted],
-           "the Knowledge suite's own: made once when first read, asked by notes, a space, the settings or the night"},
+          {EvalSuite, [:provide, :provide_workflow, :asked, :unasked, :changed, :begun],
+           "a suite's own: made once when first read, asked by what it tests, the settings, the night or a full run"},
+          {EvalSuite, [:everywhere], @every_site},
+          {EvalSuite, [:to_run], "what a full run takes; an agent reads overview"},
+          {EvalFullRun, [:read], @primary},
+          {EvalFullRun, [:engine_read, :night, :advance], @engine},
           {EvalCase, [:read], @primary},
-          {EvalCase, [:ship, :unship], "a plugin's case, kept in step only by its suite's run"},
+          {EvalCase, [:everywhere], @every_site},
+          {EvalCase, [:copy], "an example a new suite takes along, written only by its make"},
+          {EvalCase, [:ship, :unship], "a source's case, kept in step only by its suite's run"},
           {EvalRun, [:read], @primary},
-          {EvalRun, [:begin, :finish, :fail], "a run, written only by its suite's run"},
+          {EvalRun, [:everywhere], @every_site},
+          {EvalRun, [:begin, :progress, :finish, :fail, :halt],
+           "a run, written only by its suite's run"},
           {EvalResult, [:read], @primary},
+          {EvalResult, [:everywhere], @every_site},
           {EvalResult, [:keep], "a case's result, written only by its suite's run"},
+          {EvalResult, [:purge, :purged], @engine},
           {Skill, [:read],
            "a site's own skills, without the global ones; an agent reads for_site"},
           {Skill, [:library, :taken],
@@ -748,7 +783,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Trigger, [:new_secret]},
     {Project, [:destroy]},
     {KnowledgeMemory, [:destroy]},
-    {KnowledgeNote, [:approve]},
+    {KnowledgeNote, [:approve, :keep_mine]},
+    {KnowledgeItem, [:index_anyway]},
     {KnowledgeShareRequest, [:undo]},
     {KnowledgeSpace, [:start, :turn_off]},
     {WorkflowDraft, [:destroy]},
@@ -773,7 +809,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeMemory, [:create, :update]},
     {KnowledgeNote, [:archive]},
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
-    {EvalSuite, [:configure, :master_configure]},
+    {EvalSuite, [:make, :master_make, :configure, :master_configure, :remove, :master_remove]},
+    {EvalFullRun, [:start, :master_start]},
     {EvalCase, [:remove, :master_remove]},
     {Skill,
      [

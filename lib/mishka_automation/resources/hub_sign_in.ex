@@ -30,6 +30,7 @@ defmodule MishkaAutomation.HubSignIn do
     # The sign-ins tables of One server and One person's Agent access (#66, #182).
     fragments: [MishkaAutomation.Resources.Fragments.HubSignInAdmin]
 
+  alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
@@ -123,17 +124,17 @@ defmodule MishkaAutomation.HubSignIn do
     end
 
     policy action_type(:read) do
-      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id]}
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
     policy action(:end_sign_in) do
-      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id]}
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
     policy action(:touch) do
-      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id]}
     end
 
     policy action_type([:read, :update, :destroy]) do

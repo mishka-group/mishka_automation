@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Connection.Missing do
   The steps of a draft that name a connection their site does not have, by the name in their
   settings (`"connection"`), in any case. Such a step would fail in every run, so the builder's
   Audit says it on the step (`MishkaAutomationWeb.Builder.Audit`, `no_connection`) and a publish is
-  refused with the same sentence (`MishkaAutomation.Resources.Changes.Publish`).
+  refused with the same sentence (`MishkaAutomation.Resources.Changes.Publish`). A try in the sandbox
+  needs none: such a step only writes down what it would send (`MishkaAutomation.Engine.Sandbox`).
 
   One query for a draft that names a connection, none for one that does not. A connection that is
   there but paused, ended or refused is not missing: its own page says so and a person puts it right
@@ -40,6 +41,17 @@ defmodule MishkaAutomation.Connection.Missing do
     end
   end
 
+  @doc "Whether `site_id` has no connection `name`, in any case; false for a step that names none."
+  @spec missing?(String.t() | nil, String.t() | nil) :: boolean()
+  def missing?(name, site_id) when is_binary(name) and is_binary(site_id) do
+    case String.trim(name) do
+      "" -> false
+      name -> missing([key(name)], site_id) != []
+    end
+  end
+
+  def missing?(_no_name, _site_id), do: false
+
   defp missing([], _site_id), do: []
 
   defp missing(names, site_id) do
@@ -59,8 +71,6 @@ defmodule MishkaAutomation.Connection.Missing do
   defp key(name), do: name |> String.trim() |> String.downcase()
 
   defp message(name) do
-    plain("default", gettext_noop("The connection \"{$name}\" is not on this site any more."),
-      name: name
-    )
+    plain("default", gettext_noop("The connection \"{$name}\" is not connected yet."), name: name)
   end
 end

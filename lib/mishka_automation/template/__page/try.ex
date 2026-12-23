@@ -23,15 +23,18 @@ defmodule MishkaAutomation.Template.Page.Try do
   and who it would ask, the method and address of a call written down.
 
   `start/4` takes `:name` and `:project_id` in the answers' meta; changed answers after a try
-  never keep the old try (the panel drops it, `drop/2`), and a try left behind is removed by
-  `MishkaAutomation.Workflow`'s AshOban sweep after a day.
+  never keep the old try (the panel drops it, `drop/2`). A try lives as long as the page that made
+  it: a small process beside the page drops it, with its runs, when the page ends and nobody created
+  the workflow (`watch/2`). One a stopped node left behind is removed by `MishkaAutomation.Workflow`'s
+  AshOban sweep after a day.
 
   ## Telemetry
 
     * `[:mishka_cms, :automation_template, :tried]` when a try starts, with the metadata
       `:template`, `:workflow_id` and `:run_id`;
     * `[:mishka_cms, :automation_template, :created]` when a try is kept, with `:template` and
-      `:workflow_id`.
+      `:workflow_id`;
+    * `[:mishka_cms, :automation_template, :dropped]` when one is dropped, with the same.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -44,10 +47,15 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   @tried [:mishka_cms, :automation_template, :tried]
   @created [:mishka_cms, :automation_template, :created]
+  @dropped [:mishka_cms, :automation_template, :dropped]
 
-  @doc "The telemetry events of a try started and of a workflow created, see the moduledoc."
-  @spec events() :: %{tried: [atom()], created: [atom()]}
-  def events, do: %{tried: @tried, created: @created}
+  @doc "The task supervisor of the processes that wait beside a page for its end, see `watch/2`."
+  @spec tasks() :: module()
+  def tasks, do: MishkaAutomation.Template.Page.Tries
+
+  @doc "The telemetry events of a try started, created and dropped, see the moduledoc."
+  @spec events() :: %{tried: [atom()], created: [atom()], dropped: [atom()]}
+  def events, do: %{tried: @tried, created: @created, dropped: @dropped}
 
   @doc """
   Starts one sandbox run of `entry` with `answers` (as a form posts them), as `opts`' actor on its
@@ -102,14 +110,7 @@ defmodule MishkaAutomation.Template.Page.Try do
       |> Map.new()
       |> Map.merge(%{answers: answers, try: true})
 
-    case Keyword.fetch!(opts, :actor) do
-      %{site_id: nil} = actor ->
-        site_input = Map.put(input, :site_id, Keyword.fetch!(opts, :tenant))
-        MishkaAutomation.master_create_from_template(entry.key, site_input, actor: actor)
-
-      _site_person ->
-        MishkaAutomation.create_from_template(entry.key, input, opts)
-    end
+    entry.key |> make(input, opts) |> watch(opts)
   end
 
   defp tried(entry, answers, %Workflow{} = workflow, _meta, opts) do
@@ -125,6 +126,47 @@ defmodule MishkaAutomation.Template.Page.Try do
     end
   end
 
+  defp make(key, input, opts) do
+    case Keyword.fetch!(opts, :actor) do
+      %{site_id: nil} = actor ->
+        site_input = Map.put(input, :site_id, Keyword.fetch!(opts, :tenant))
+        MishkaAutomation.master_create_from_template(key, site_input, actor: actor)
+
+      _site_person ->
+        MishkaAutomation.create_from_template(key, input, opts)
+    end
+  end
+
+  @doc """
+  Drops the try just `made`, with its runs, once the calling process, the page that made it, ends:
+  the tab was closed or the person opened another page. It is read again then, so a workflow the
+  person created in the meantime stays. Hands `made` back; one that was refused is watched by nobody.
+  """
+  @spec watch({:ok, Workflow.t()} | {:error, term()}, keyword()) ::
+          {:ok, Workflow.t()} | {:error, term()}
+  def watch({:ok, workflow} = made, opts) do
+    page = self()
+
+    {:ok, _beside} =
+      Task.Supervisor.start_child(tasks(), fn ->
+        ref = Process.monitor(page)
+
+        receive do
+          {:DOWN, ^ref, :process, _page, _reason} -> workflow |> still_try() |> drop(opts)
+        end
+      end)
+
+    made
+  end
+
+  def watch(refused, _opts), do: refused
+
+  defp still_try(%{id: id, site_id: site_id}) do
+    Workflow
+    |> Ash.Query.filter(id == ^id and template_try == true and state == :draft)
+    |> Ash.read_one!(authorize?: false, tenant: site_id)
+  end
+
   @doc "Keeps the try `workflow`: the workflow is created."
   @spec create(Workflow.t(), keyword()) :: {:ok, Workflow.t()} | {:error, term()}
   def create(workflow, opts) do
@@ -137,7 +179,13 @@ defmodule MishkaAutomation.Template.Page.Try do
   @doc "Drops the try `workflow` and its runs; one already kept, or none, stays."
   @spec drop(Workflow.t() | nil, keyword()) :: :ok
   def drop(%Workflow{template_try: true} = workflow, opts) do
-    _dropped = Scope.destroy(workflow, :drop_template_try, opts[:actor])
+    with :ok <- Scope.destroy(workflow, :drop_template_try, opts[:actor]) do
+      :telemetry.execute(@dropped, %{}, %{
+        template: workflow.template_key,
+        workflow_id: workflow.id
+      })
+    end
+
     :ok
   end
 

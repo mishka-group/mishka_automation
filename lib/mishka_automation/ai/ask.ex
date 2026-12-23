@@ -169,7 +169,7 @@ defmodule MishkaAutomation.AI.Ask do
   @doc "Whether `site_id` has a model for `job` (or for `default`) and both step types on. Two queries."
   @spec available?(String.t(), String.t()) :: boolean()
   def available?(site_id, job),
-    do: match?({:ok, _job}, job(site_id, job)) and on(site_id, [Generate, Extract]) == :ok
+    do: match?({:ok, _job}, job_of(site_id, job)) and on(site_id, [Generate, Extract]) == :ok
 
   @doc "Asks `request`, a map of the fields above, and waits for its answer."
   @spec ask(map()) :: answer()
@@ -209,7 +209,7 @@ defmodule MishkaAutomation.AI.Ask do
   defp model(%{model_id: id}) when is_binary(id), do: {:ok, %{model_id: id}}
 
   defp model(ask) do
-    with {:ok, job} <- job(ask.site_id, ask.job), do: {:ok, %{job: job}}
+    with {:ok, job} <- job_of(ask.site_id, ask.job), do: {:ok, %{job: job}}
   end
 
   # The step type of the question with its settings, checked before anything is written.
@@ -245,7 +245,9 @@ defmodule MishkaAutomation.AI.Ask do
     |> Map.reject(fn {_name, value} -> is_nil(value) end)
   end
 
-  defp on(site_id, types) do
+  @doc "`:ok` when none of the step types `types` is off on `site_id`, else `{:error, :not_available}`."
+  @spec on(String.t(), [module()]) :: :ok | {:error, :not_available}
+  def on(site_id, types) do
     off = StepType.off_keys(site_id)
 
     case Enum.any?(types, &(&1.info().key in off)) do
@@ -254,8 +256,9 @@ defmodule MishkaAutomation.AI.Ask do
     end
   end
 
-  # The job asked for when the site set a model for it, else `default`.
-  defp job(site_id, job) do
+  @doc "`job` when `site_id` set a model for it, else `default`. One query."
+  @spec job_of(String.t(), String.t()) :: {:ok, String.t()} | {:error, :not_available}
+  def job_of(site_id, job) do
     ModelJob
     |> Ash.Query.filter(job in ^[job, "default"] and not is_nil(model_id))
     |> Ash.Query.select([:job])
@@ -439,7 +442,9 @@ defmodule MishkaAutomation.AI.Ask do
   defp said(nil, %{"text" => text}), do: text
   defp said(_schema, output), do: Map.drop(output, @about)
 
-  defp sentence(%{errors: errors} = error) do
+  @doc "What the engine refused, in the words of its own messages."
+  @spec sentence(map()) :: String.t()
+  def sentence(%{errors: errors} = error) do
     case for(%{message: message} <- errors, is_binary(message), do: message) do
       [] -> Raised.sentence(error, "an AI question")
       said -> Enum.join(said, " ")

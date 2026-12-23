@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Project, Run, Scope, Topics}
+  alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
@@ -206,11 +206,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     end
   end
 
-  # A change of another workflow's run on the site is not this page's.
+  # A change of another workflow's run on the site is not this page's. A signal is followed by the
+  # Triggers tab for those that started nothing: a started one is heard as its run.
   defp ours?(%{payload: %{data: %Run{workflow_id: id}}}, %{id: id}), do: true
   defp ours?(%{payload: %{data: %Run{}}}, _workflow), do: false
   defp ours?(%{payload: %{data: %Project{id: id}}}, %{project_id: id}), do: true
   defp ours?(%{payload: %{data: %Project{}}}, _workflow), do: false
+
+  defp ours?(%{payload: %{data: %Signal{workflow_id: id, outcome: outcome}}}, workflow),
+    do: id == workflow.id and outcome not in [:started, :queued]
+
   defp ours?(_message, _workflow), do: true
 
   @doc false
@@ -677,7 +682,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       />
       <RecordPage.head
         title={@workflow.name}
-        title_class={Components.serif_font()}
+        title_class={[Components.serif_font(), "[overflow-wrap:anywhere]"]}
         trail={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
           %{label: gettext("Workflows"), navigate: "/admin/dashboard/automation/workflows"},
@@ -685,7 +690,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         ]}
       >
         <:pill>
-          <Components.state_pill state={@workflow.shown_state} />
+          <Components.pill entry={Page.look(@workflow)} testid="workflow-state" />
           <Components.chip testid="workflow-level-chip">
             {gettext("Level {$level}", level: @workflow.level)}
           </Components.chip>
@@ -693,7 +698,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
             {Page.version_chip(@workflow)}
           </Components.chip>
         </:pill>
-        <:sub :if={description(@workflow)}>{description(@workflow)}</:sub>
+        <:sub :if={description(@workflow)}>
+          <span class="[overflow-wrap:anywhere]" data-testid="workflow-head-description">
+            {description(@workflow)}
+          </span>
+        </:sub>
         <:actions>
           <MishkaAutomationWeb.Live.switch held={@live_held} />
           <Components.action_button

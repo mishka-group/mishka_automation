@@ -22,7 +22,6 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Test.Factory
-  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   setup %{site: site} do
     on_exit(fn ->
@@ -36,18 +35,6 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
   end
 
   defp card(key), do: "[data-testid=hub-group-#{key}]"
-
-  defp settled(views, fun) do
-    ref = watch_telemetry([LivePage.settled_event()])
-    result = fun.()
-
-    for view <- views do
-      assert_receive {_event, ^ref, _measurements, _metadata}
-      render_async(view)
-    end
-
-    result
-  end
 
   defp confirm(view), do: render_submit(view, "question_confirm", %{})
 

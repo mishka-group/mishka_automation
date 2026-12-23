@@ -699,15 +699,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     end
   end
 
-  defp model_test_text(%{row: %{conformance_at: %DateTime{} = at}}),
-    do: gettext("Passed on {$date}", date: Helpers.short_day(at))
-
-  defp model_test_text(%{checks: [_ | _] = checks}) do
-    case Enum.find(checks, &(check_state(&1) == :failed)) do
-      nil -> gettext("Not passed yet")
-      _failed -> gettext("Did not pass")
+  # Its last test speaks: the checks are that test's, `conformance_at` the last one it passed.
+  defp model_test_text(%{checks: [_ | _] = checks, row: row}) do
+    case {Enum.any?(checks, &(check_state(&1) == :failed)), row} do
+      {true, _row} -> gettext("Did not pass")
+      {false, %{conformance_at: %DateTime{} = at}} -> passed_text(at)
+      {false, _row} -> gettext("Not passed yet")
     end
   end
+
+  defp model_test_text(%{row: %{conformance_at: %DateTime{} = at}}), do: passed_text(at)
 
   defp model_test_text(_model), do: gettext("Not run yet")
 
@@ -752,15 +753,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   defp conformance_text(provider, _test), do: conformance_text(provider)
 
-  defp conformance_text(%{row: %{conformance_at: %DateTime{} = at}}),
-    do: gettext("Passed on {$date}", date: Helpers.short_day(at))
-
+  # Its last test speaks, as the note in Settings does (`MishkaAutomation.Settings.Providers`).
   defp conformance_text(%{row: %{last_test: %{"outcome" => outcome, "ended_at" => at}}})
        when outcome in ["failed", "stopped"],
        do: gettext("Did not pass on {$date}", date: Helpers.short_day(at))
 
+  defp conformance_text(%{row: %{conformance_at: %DateTime{} = at}}), do: passed_text(at)
   defp conformance_text(%{on?: true}), do: gettext("Not run yet")
   defp conformance_text(_provider), do: gettext("Runs when it is connected")
+
+  defp passed_text(at), do: gettext("Passed on {$date}", date: Helpers.short_day(at))
 
   defp off_text(falls, stops, backups),
     do:
@@ -1371,7 +1373,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
       <RecordPage.head
         title={@provider.name}
-        title_class={Components.serif_font()}
+        title_class={[Components.serif_font(), "[overflow-wrap:anywhere]"]}
         trail={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
           %{label: gettext("Settings"), navigate: Routes.settings_path("models")},

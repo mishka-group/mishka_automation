@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.PersonAccess
   alias MishkaAutomationWeb.Settings.ConnectionCells
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -106,7 +107,7 @@ defmodule MishkaAutomationWeb.Templates.PersonMcpRows do
       </div>
 
       <div :if={@state.has_more?} class="flex justify-center py-3">
-        <Shared.render_load_more
+        <Helpers.load_more
           static={@static}
           state={@state}
           myself={@myself}

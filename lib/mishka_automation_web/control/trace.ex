@@ -118,6 +118,9 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp held_name(%{state: :held, held_for: :site}),
     do: gettext("Held: the site's runs at once are full")
 
+  defp held_name(%{state: :held, held_for: :per_minute}),
+    do: gettext("Held: its workflow's starts a minute are used up")
+
   defp held_name(%{state: :held}), do: gettext("Held: its workflow's runs at once are full")
   defp held_name(_run), do: gettext("Waited its turn")
 

@@ -4,18 +4,24 @@
 
 defmodule MishkaAutomation.Test.BlogDesk do
   @moduledoc """
-  A stand-in of the blog extension for the template "A URL to a draft blog post, with approval"
-  (#269), since Automation does not depend on Mishka Blog: `install!/0` loads an OTP application
+  A stand-in of the blog extension for the templates that use it (#269, #34), since Automation
+  does not depend on Mishka Blog: `install!/0` loads an OTP application
   named `mishka_blog` for the test and declares the blog's tool `blog:blog_post:create` on a
   resource that takes what the blog's `:create` takes (title, slug, content, language and status,
   the same limits, one slug a site) and asks the same permission, beside `blog:blog_post:destroy`,
-  its undo, so it is a change that runs without asking, as the blog's is. Its posts are kept in
+  its undo, so it is a change that runs without asking, as the blog's is, unless it publishes or
+  schedules the post: that asks a person first, by the blog's own rule. Its update and its read
+  `blog:blog_post:read` are declared too. Its posts are kept in
   ETS, so the suite needs no table.
+
+  Its other actions are declared as the blog declares them, on `agent:actions`
+  (`MishkaAutomation.Test.BlogDesk.Actions`): the published posts, a change of a post, and the
+  `approve` and `mark_spam` of a comment, which ask first. `post!/2` and `comment!/2` make a row.
   """
   use Ash.Domain, validate_config_inclusion?: false
 
   resources do
-    resource MishkaAutomation.Test.BlogDesk.Post
+    resource MishkaAutomation.Test.BlogDesk.BlogPost
   end
 
   @app {:application, :mishka_blog,
@@ -27,19 +33,68 @@ defmodule MishkaAutomation.Test.BlogDesk do
     :ok = :application.load(@app)
     ExUnit.Callbacks.on_exit(fn -> Application.unload(:mishka_blog) end)
 
+    MishkaCmsCore.Test.Installer.register!(__MODULE__.Actions, "agent:actions")
+    fires!(__MODULE__.Events)
+
     MishkaCmsCore.Test.Installer.register!(
       __MODULE__.Operations,
       MishkaCmsCore.Agent.Operation.event()
     )
   end
 
+  @doc "Finds the events the plugin `module` of the installer's discovery names, for the test."
+  @spec fires!(module()) :: :ok
+  def fires!(module) do
+    ExUnit.Callbacks.on_exit(&MishkaInstaller.Event.Discovery.refresh/0)
+    MishkaCmsCore.Test.Installer.register!(module, "mishka_installer:event:discovery")
+    MishkaInstaller.Event.Discovery.refresh()
+    :ok
+  end
+
+  @doc "A row of `site_id` with `fields`, its times among them, as if it was made then."
+  @spec post!(String.t(), map()) :: struct()
+  def post!(site_id, fields) do
+    title = Map.get(fields, :title, "A post")
+
+    Ash.Seed.seed!(
+      MishkaAutomation.Test.BlogDesk.BlogPost,
+      Map.merge(
+        %{
+          title: title,
+          slug: title |> String.downcase() |> String.replace(" ", "-"),
+          content: "<p>Its text.</p>",
+          status: :published,
+          published_at: DateTime.utc_now(),
+          site_id: site_id
+        },
+        fields
+      ),
+      tenant: site_id
+    )
+  end
+
+  @doc "A comment of `site_id` that waits, with `content`."
+  @spec comment!(String.t(), String.t()) :: struct()
+  def comment!(site_id, content) do
+    Ash.Seed.seed!(
+      MishkaBlog.Comment,
+      %{content: content, guest_name: "Ana", site_id: site_id},
+      tenant: site_id
+    )
+  end
+
+  @doc "The comment as it is now."
+  @spec comment(struct()) :: struct()
+  def comment(%{id: id, site_id: site_id}),
+    do: Ash.get!(MishkaBlog.Comment, id, tenant: site_id, authorize?: false)
+
   @doc "The posts of `site_id`, whoever may read them."
   @spec posts(String.t()) :: [struct()]
   def posts(site_id),
-    do: Ash.read!(MishkaAutomation.Test.BlogDesk.Post, tenant: site_id, authorize?: false)
+    do: Ash.read!(MishkaAutomation.Test.BlogDesk.BlogPost, tenant: site_id, authorize?: false)
 end
 
-defmodule MishkaAutomation.Test.BlogDesk.Post do
+defmodule MishkaAutomation.Test.BlogDesk.BlogPost do
   @moduledoc "A post of the stand-in blog, see `MishkaAutomation.Test.BlogDesk`."
   use Ash.Resource,
     domain: MishkaAutomation.Test.BlogDesk,
@@ -52,6 +107,17 @@ defmodule MishkaAutomation.Test.BlogDesk.Post do
 
   actions do
     defaults [:read, :destroy]
+
+    read :published do
+      filter expr(status == :published)
+      pagination offset?: true, default_limit: 20, max_page_size: 100, countable: true
+    end
+
+    update :update do
+      primary? true
+      require_atomic? false
+      accept [:title, :content, :excerpt, :status]
+    end
 
     create :create do
       primary? true
@@ -93,7 +159,10 @@ defmodule MishkaAutomation.Test.BlogDesk.Post do
       public?: true,
       constraints: [one_of: [:draft, :published, :scheduled]]
 
+    attribute :published_at, :utc_datetime, public?: true
     attribute :site_id, :uuid, allow_nil?: false, public?: true
+    create_timestamp :inserted_at
+    update_timestamp :updated_at
   end
 
   relationships do
@@ -108,6 +177,102 @@ defmodule MishkaAutomation.Test.BlogDesk.Post do
   end
 end
 
+defmodule MishkaBlog do
+  @moduledoc "The stand-in blog's domain of comments, see `MishkaAutomation.Test.BlogDesk`."
+  use Ash.Domain, validate_config_inclusion?: false
+
+  resources do
+    resource MishkaBlog.Comment
+  end
+end
+
+defmodule MishkaBlog.Comment do
+  @moduledoc """
+  A comment of the stand-in blog, see `MishkaAutomation.Test.BlogDesk`. It has the blog's own name,
+  since the core's notifier names a resource's events after it.
+  """
+  use Ash.Resource,
+    domain: MishkaBlog,
+    data_layer: Ash.DataLayer.Ets,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook]
+
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  actions do
+    defaults [:read]
+
+    create :create do
+      accept [:content, :guest_name]
+    end
+
+    update :approve do
+      change set_attribute(:status, :approved)
+    end
+
+    update :mark_spam do
+      change set_attribute(:status, :spam)
+    end
+  end
+
+  policies do
+    policy always() do
+      authorize_if {AccessPermissions, permissions: ["admin:dashboard:blog:post"]}
+    end
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+    attribute :content, :string, allow_nil?: false, public?: true
+    attribute :guest_name, :string, public?: true
+
+    attribute :status, :atom,
+      default: :pending,
+      public?: true,
+      constraints: [one_of: [:pending, :approved, :flagged, :spam]]
+
+    attribute :site_id, :uuid, allow_nil?: false, public?: true
+    create_timestamp :inserted_at
+    update_timestamp :updated_at
+  end
+end
+
+defmodule MishkaAutomation.Test.BlogDesk.Events do
+  @moduledoc "The events the blog fires that a template starts on."
+  use MishkaInstaller.Event.Hook, event: "mishka_installer:event:discovery"
+
+  @impl true
+  def call(entries) do
+    {:reply,
+     entries ++
+       [
+         %{event: "blog:post:published", app: :mishka_blog},
+         %{event: "blog:comment:after_create", app: :mishka_blog, module: MishkaBlog.Comment}
+       ]}
+  end
+end
+
+defmodule MishkaAutomation.Test.BlogDesk.Actions do
+  @moduledoc "The stand-in blog's actions, with the rules the blog gives them."
+  use MishkaCmsCore.Agent.Actions,
+    domains: [MishkaAutomation.Test.BlogDesk, MishkaBlog],
+    prefix: "blog",
+    group: "content",
+    rules: [
+      {MishkaAutomation.Test.BlogDesk.BlogPost, :create,
+       {:ask, when: [status: ["published", "scheduled"]]}},
+      {MishkaAutomation.Test.BlogDesk.BlogPost, :update,
+       {:ask, when: [status: ["published", "scheduled"]]}},
+      {MishkaBlog.Comment, :approve, :ask},
+      {MishkaBlog.Comment, :mark_spam, :ask}
+    ]
+end
+
 defmodule MishkaAutomation.Test.BlogDesk.Operations do
   @moduledoc "The stand-in blog's operations on the core's `agent:operations` event."
   use MishkaCmsCore.Agent.Operation
@@ -116,10 +281,16 @@ defmodule MishkaAutomation.Test.BlogDesk.Operations do
 
   @impl MishkaCmsCore.Agent.Operation
   def operations do
-    for action <- [:create, :destroy] do
+    for {action, about} <- [
+          create: "Creates a blog post, a draft unless status says otherwise.",
+          update: "Changes a blog post.",
+          destroy: "Archives a blog post.",
+          read: "Reads the site's blog posts."
+        ] do
       Operation.new!(%{
         name: "blog:blog_post:#{action}",
-        resource: MishkaAutomation.Test.BlogDesk.Post,
+        description: about,
+        resource: MishkaAutomation.Test.BlogDesk.BlogPost,
         action: action,
         visibility: ["admin:dashboard:blog:post", "admin:api:blog:post"],
         stages: [:dispatched, :action_committed],

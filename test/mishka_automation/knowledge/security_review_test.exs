@@ -143,7 +143,10 @@ defmodule MishkaAutomation.Knowledge.SecurityReviewTest do
 
       result = suite |> run!() |> assert_case("refunds", passed: true)
 
-      assert result.top == ["Refund policy"]
+      kept = inspect(Map.take(result, [:verdicts, :tries]))
+      assert kept =~ "Refund policy"
+      refute kept =~ "My salary talk"
+      refute kept =~ "fourteen days"
     end
   end
 

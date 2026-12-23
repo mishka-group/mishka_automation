@@ -30,6 +30,8 @@ defmodule MishkaAutomation.Engine.Sandbox do
       `"stand_in" => true`. The outcome `"error"` fails the step at once, with the output's
       `"message"` or a sentence of its own, with no retry (`retryable: false`, as a step type
       says it): the run takes the step's error path.
+    * A step that names a connection its site does not have yet is answered in the same way, and a
+      line of the run's log says so, and whether its answer is a sample. Only a real run needs it.
       The stand-in is the run's own (`MishkaAutomation.Run`'s `stand_ins`, from Run now), else the
       step's answer picked in the Builder (`MishkaAutomation.Workflow.Step.Sandbox`, mode
       `"answer"`), as `MishkaAutomation.Engine.Walk.stand_in/2` reads them.
@@ -56,6 +58,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Shapes
@@ -110,10 +113,37 @@ defmodule MishkaAutomation.Engine.Sandbox do
   end
 
   def instead(module, settings, %{sandbox: true} = context) do
-    Plugins.values(module) |> why() |> answer(module, settings, context)
+    Plugins.values(module)
+    |> why()
+    |> answer(module, settings, context)
+    |> sampled(settings, context)
   end
 
   def instead(_module, _settings, _context), do: :run
+
+  defp sampled({:ok, answer}, %{connection: name}, %{site_id: site_id}) when is_binary(name) do
+    case Missing.missing?(name, site_id) do
+      true ->
+        {:ok, Map.put(answer, :log, [%{level: "warn", message: unconnected(answer, name)}])}
+
+      false ->
+        {:ok, answer}
+    end
+  end
+
+  defp sampled(answered, _settings, _context), do: answered
+
+  defp unconnected(%{output: %{"sample" => true}}, name),
+    do:
+      plain("default", gettext_noop("A sample answer: \"{$name}\" is not connected yet."),
+        name: name
+      )
+
+  defp unconnected(_no_answer, name),
+    do:
+      plain("default", gettext_noop("Only written down: \"{$name}\" is not connected yet."),
+        name: name
+      )
 
   @doc """
   Whether a step's sandbox choice (`MishkaAutomation.Workflow.Step.Sandbox`, or nil) fits its step

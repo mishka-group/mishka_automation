@@ -153,7 +153,7 @@ Found while building `Schema` (guarded_struct 0.1.11, `runtime.ex` `build_prepar
   trimmed or downcased yet. Clean what you compare inside the validator.
 - It gets **only the keys the input has**: a missing key is not there with its default. Read with
   `Map.get(attrs, key)`, never `%{attrs | key: …}` or a pattern on the key.
-- It does **not** get `sub_field` or `structs:` data, and a `sub_field` with `default: %{}` is
+- It gets `sub_field` and `structs:` data as they were given, not built, and a `sub_field` with `default: %{}` is
   built only when the key was sent; when it is missing the struct holds the raw `%{}`. So a part
   that must always be built (a workflow's `meta` and `limits`, a step's `retry`) is a plain
   `map()` field the main validator builds with its own module (`Definition.part/3`).

@@ -136,7 +136,9 @@ defmodule MishkaAutomation.Hub.Call do
        server behind its breaker and limits (`MishkaAutomation.Hub.Servers.call/4`) and answers
        what it said as data. A read hands on at most its page size
        (`MishkaAutomation.Hub.Tool.page_size/1`, the action's `max_page_size` unless a developer
-       sets less) and says whether there are `"more"`; a failure answers Ash AI's short sentence (`AshAi.Tool.Errors`), and an
+       sets less) and says whether there are `"more"`; an answer too big for an agent is cut to its
+       first records and says so in `"note"`, with how to ask for less
+       (`MishkaAutomation.Hub.AnswerSize`); a failure answers Ash AI's short sentence (`AshAi.Tool.Errors`), and an
        error of the code itself only an id the server log names.
     8. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
        row is written; what it answers is not read.
@@ -225,6 +227,7 @@ defmodule MishkaAutomation.Hub.Call do
   require Logger
 
   alias MishkaAutomation.Hub.{
+    AnswerSize,
     Asked,
     Caller,
     Catalog,
@@ -255,6 +258,7 @@ defmodule MishkaAutomation.Hub.Call do
   @event [:mishka_cms, :automation_hub, :call]
   @capped [:mishka_cms, :automation_hub, :rule, :capped]
   @own_sources [:policy, :default]
+  @one_persons MishkaAutomation.Hub.Rules.one_persons()
   @dry_run [:mishka_cms, :automation_hub, :dry_run]
   @window :timer.minutes(1)
   @limit 100
@@ -272,6 +276,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :expired
           | :taken_back
           | :server_removed
+          | :window_closed
           | {:not_waiting, String.t()}
           | :call_not_found
           | {:check, String.t()}
@@ -299,8 +304,9 @@ defmodule MishkaAutomation.Hub.Call do
   0016), so step 5 does not ask again; every other step still runs. `key: "…"`, the caller's own
   name for this very call, so a call sent again under it runs once (see "A key" in the moduledoc).
   `tool_step: true` and `asked_first: true` are kept on its row (`MishkaAutomation.HubCall`).
+  `most: bytes`, the biggest answer the caller hands on, in place of the hub's own cap.
   `tried_on: :hub` or `:tool`, the page whose Try it sent it: the card of a call that asks first
-  keeps it, so the card leads back to where its answer shows.
+  keeps it, and lives as long as that page waits (`MishkaAutomation.Hub.TriedCard`).
   """
   @spec run(Caller.t(), String.t(), map(), keyword()) :: answer()
   def run(%Caller{} = caller, name, args, opts \\ []) when is_binary(name) and is_map(args) do
@@ -422,7 +428,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   @doc """
   How the asked call of `caller` whose card is `card_id` stands, as `status/2`: what the page a
-  person tried a tool on asks when the card changes, or when the card leads back to it.
+  person tried a tool on asks when the card changes.
   """
   @spec card_status(Caller.t(), String.t()) :: answer() | {:done, atom()}
   def card_status(%Caller{} = caller, card_id) when is_binary(card_id) do
@@ -639,6 +645,14 @@ defmodule MishkaAutomation.Hub.Call do
         ),
         tool: tool.name
       )
+
+  def blocked_text(%{resource: resource} = tool, %{source: :blocked, line: why})
+      when resource in @one_persons,
+      do:
+        plain("default", gettext_noop("No workflow uses {$tool}. {$why}"),
+          tool: tool.name,
+          why: why
+        )
 
   def blocked_text(tool, %{source: :blocked, tool: pattern, line: why}),
     do:
@@ -864,7 +878,10 @@ defmodule MishkaAutomation.Hub.Call do
     do: gettext_noop("{$why} Approved, it runs once, when the agent looks again.")
 
   defp then_line(_page),
-    do: gettext_noop("{$why} Approved, it runs once, and its answer shows where it was tried.")
+    do:
+      gettext_noop(
+        "{$why} Approved, it runs once in the window that asked. Once that window is closed, this question ends and nothing runs."
+      )
 
   defp why_line("library"),
     do:
@@ -947,7 +964,8 @@ defmodule MishkaAutomation.Hub.Call do
     how = %{
       approved: opts[:asked] == true,
       key: keyed(tool, opts[:key]),
-      tool_step: opts[:tool_step] == true
+      tool_step: opts[:tool_step] == true,
+      bytes: bytes(opts)
     }
 
     {{outcome, answer, kept}, said} = once(caller, tool, args, site_id, how)
@@ -964,6 +982,12 @@ defmodule MishkaAutomation.Hub.Call do
 
     answer
   end
+
+  # The biggest answer: what the caller itself hands on (`most`), a tool step's whole page, or the
+  # hub's own cap.
+  defp bytes(%{most: most}) when is_integer(most), do: most
+  defp bytes(%{tool_step: true}), do: :infinity
+  defp bytes(_opts), do: AnswerSize.limits()[:bytes]
 
   # A read changes nothing, so it runs again under the same key and writes no claim.
   defp keyed(%{risk: :read}, _key), do: nil
@@ -1212,7 +1236,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp stricter(verdict, there),
     do: if(Rules.looser?(verdict.cap, there), do: there, else: verdict)
 
-  # The rules about some input (`MishkaAutomation.Hub.Rules.with_input/6`, a derived tool's
+  # The rules about some input (`MishkaAutomation.Hub.Rules.called/5`, a derived tool's
   # `rule_when`) the call's own input matches, on the address's site and on the one it names:
   # only ever stricter. A rule that keeps it for a person, or Never, refuses it as step 2 does.
   defp matched(_caller, %Tool{server_id: server_id}, _args, _site_id, verdict)
@@ -1220,16 +1244,7 @@ defmodule MishkaAutomation.Hub.Call do
        do: {:ok, verdict}
 
   defp matched(caller, tool, args, site_id, verdict) do
-    input = args["input"]
-
-    matched =
-      [caller.site_id, site_id]
-      |> Enum.uniq()
-      |> Enum.reduce(verdict, fn site, held ->
-        site |> Rules.of() |> Rules.with_input(held, tool, input, %{caller | site_id: site})
-      end)
-
-    case matched do
+    case Rules.called(verdict, tool, args["input"], caller, [caller.site_id, site_id]) do
       ^verdict ->
         {:ok, verdict}
 
@@ -1304,21 +1319,116 @@ defmodule MishkaAutomation.Hub.Call do
     }
 
     action = Info.action(tool.resource, tool.action)
+    paths = Tool.included(tool, args["include"])
+    asked = limit(tool, args["limit"])
+    page = AnswerSize.page(asked, tool.resource, paths)
+    args = Map.put(args, "limit", page)
 
-    tool
-    |> Tool.ash_tool(
-      Tool.own_fields(tool, args["fields"]),
-      Tool.own_inputs(tool, args["field_inputs"])
-    )
-    |> AshAi.Tools.execute(bounded(action, tool, sited), context)
-    |> decoded()
-    |> Include.into(
-      tool.resource,
-      Tool.included(tool, args["include"]),
-      Map.put(context, :fields, Tool.related_fields(tool, args["fields"], args["field_inputs"]))
-    )
+    fields = Tool.own_fields(tool, args["fields"])
+    inputs = Tool.own_inputs(tool, args["field_inputs"])
+
+    ran =
+      tool
+      |> Tool.ash_tool(fields, inputs)
+      |> AshAi.Tools.execute(bounded(action, page, sited), context)
+
+    {answered, first_only} =
+      ran
+      |> decoded()
+      |> Include.into(
+        tool.resource,
+        paths,
+        Map.merge(context, %{
+          site_id: site_id,
+          fields: Tool.related_fields(tool, args),
+          own: Tool.afterwards(tool, fields, inputs),
+          on: own_side(tool, site_id, context)
+        })
+      )
+
+    answered
     |> unsecreted(answered(action, tool.resource))
     |> shaped(action, tool, args)
+    |> fitted(ran, %{
+      bytes: how[:bytes],
+      paths: Enum.map(paths, &Atom.to_string(hd(&1))),
+      page: if(page < asked, do: page),
+      first_only: first_only
+    })
+  end
+
+  # Where `Tool.afterwards/3`'s fields are loaded: a master's twin that reads one site's resource on
+  # the call's site, any other as the read ran.
+  defp own_side(tool, site_id, context) do
+    case Tool.site_twin?(tool) do
+      true -> %{context | tenant: site_id}
+      false -> context
+    end
+  end
+
+  # The answer kept under its biggest size, saying what was cut (`MishkaAutomation.Hub.AnswerSize`).
+  # With no related records its size is that of the JSON Ash AI answered, so nothing is measured
+  # again.
+  defp fitted({:ok, {:ok, answer}, kept}, {:ok, json, raw}, %{paths: paths} = how) do
+    bytes = if paths == [] and byte_size(json) <= how.bytes, do: :infinity, else: how.bytes
+
+    case answer do
+      %{"records" => records} ->
+        {shown, cut} = AnswerSize.fitted(records, bytes, paths)
+        answer = shortened(answer, shown, cut, raw)
+        kept = %{kept | count: length(shown), more: answer["more"]}
+        page = if answer["more"], do: how.page
+
+        {:ok, {:ok, noted(answer, Map.merge(cut, %{page: page, first_only: how.first_only}))},
+         kept}
+
+      %{"record" => record} ->
+        {[record], cut} = AnswerSize.fitted([record], bytes, paths)
+        cut = Map.put(cut, :first_only, how.first_only)
+        {:ok, {:ok, noted(%{answer | "record" => record}, cut)}, kept}
+
+      %{"made" => made} when paths != [] ->
+        {[answer], cut} = AnswerSize.fitted([answer], bytes, paths)
+        said = cut |> Map.put(:first_only, how.first_only) |> AnswerSize.note() |> List.wrap()
+        {:ok, {:ok, %{answer | "made" => made ++ said}}, kept}
+
+      _value ->
+        {:ok, {:ok, answer}, kept}
+    end
+  end
+
+  defp fitted(answered, _ran, _how), do: answered
+
+  # A page cut to its first records ends at the last one shown, so the next call reads on from it.
+  defp shortened(answer, shown, %{kept: {count, _all}}, raw) do
+    cursors =
+      for {key, value} <- cursors(raw, count),
+          Map.has_key?(answer, key),
+          into: %{},
+          do: {key, value}
+
+    answer |> Map.merge(%{"records" => shown, "more" => true}) |> Map.merge(cursors)
+  end
+
+  defp shortened(answer, shown, _cut, _raw), do: %{answer | "records" => shown}
+
+  defp cursors(%{results: results} = page, count) do
+    last = Enum.at(results, count - 1)
+
+    %{
+      "has_more" => true,
+      "end_keyset" => last && last.__metadata__[:keyset],
+      "next_offset" => (Map.get(page, :offset) || 0) + count
+    }
+  end
+
+  defp cursors(_records, _count), do: %{}
+
+  defp noted(answer, cut) do
+    case AnswerSize.note(cut) do
+      nil -> answer
+      note -> Map.put(answer, "note", note)
+    end
   end
 
   # A master's tenant action runs as the master acting in that site (`AdminSite.acting/2`, as an
@@ -1559,6 +1669,7 @@ defmodule MishkaAutomation.Hub.Call do
     MishkaAutomation.AgentTurn,
     MishkaAutomation.Branch,
     MishkaAutomation.Effect,
+    MishkaAutomation.GatheredItem,
     MishkaAutomation.MemoryFailure,
     MishkaAutomation.Run,
     MishkaAutomation.RunEvent,
@@ -1574,11 +1685,11 @@ defmodule MishkaAutomation.Hub.Call do
   defp unsecret_nested(%{} = record, resource), do: unsecret(record, resource)
   defp unsecret_nested(value, _resource), do: value
 
-  defp bounded(%{type: :read, pagination: false}, tool, args),
-    do: Map.put(args, "limit", limit(tool, args["limit"]) + 1)
+  defp bounded(%{type: :read, pagination: false}, page, args),
+    do: Map.put(args, "limit", page + 1)
 
-  defp bounded(%{type: :read}, tool, args), do: Map.put(args, "limit", limit(tool, args["limit"]))
-  defp bounded(_action, _tool, args), do: args
+  defp bounded(%{type: :read}, page, args), do: Map.put(args, "limit", page)
+  defp bounded(_action, _page, args), do: args
 
   defp limit(tool, asked) when is_integer(asked) and asked >= 0,
     do: min(asked, Tool.page_size(tool))
@@ -1756,11 +1867,24 @@ defmodule MishkaAutomation.Hub.Call do
       |> Ash.update()
 
   @doc "Writes that the asked `call` never runs, and why: its row ends, its kept arguments go."
-  @spec ended(HubCall.t(), :rejected | :expired | :taken_back | :server_removed) ::
-          {:refused, refusal()}
-  def ended(call, reason) when reason in [:rejected, :expired, :taken_back, :server_removed] do
+  @spec ended(
+          HubCall.t(),
+          :rejected | :expired | :taken_back | :server_removed | :window_closed
+        ) :: {:refused, refusal()}
+  def ended(call, reason)
+      when reason in [:rejected, :expired, :taken_back, :server_removed, :window_closed] do
     settle(call, :refused, Atom.to_string(reason), %{}, nil)
     {:refused, reason}
+  end
+
+  @doc """
+  Ends the tried `call` whose window was closed after its card was answered and before the call
+  ran: it never runs. One the window took already keeps how it ended.
+  """
+  @spec unclaimed(HubCall.t()) :: :ok
+  def unclaimed(call) do
+    with {:ok, claimed} <- claim(call), do: ended(claimed, :window_closed)
+    :ok
   end
 
   defp settle(call, outcome, reason, answer, started) do

@@ -287,7 +287,7 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
       render_async(view)
       assert has_element?(view, "[data-testid=person-mcp-empty]")
 
-      send(view.pid, :people_refresh)
+      send(view.pid, :refresh_due)
       render_async(view)
       assert has_element?(view, "[data-testid=person-agent-mcps]")
 

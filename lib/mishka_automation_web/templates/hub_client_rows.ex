@@ -116,7 +116,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
       </div>
 
       <div :if={@state.has_more? and !@card?} class="flex justify-center pt-3">
-        <Shared.render_load_more
+        <Helpers.load_more
           static={@static}
           state={@state}
           myself={@myself}

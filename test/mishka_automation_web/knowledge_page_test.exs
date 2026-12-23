@@ -299,6 +299,17 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
 
     assert text(view, "[data-testid=knowledge-hit] .font-bold")
            |> Enum.any?(&(&1 =~ "Refund policy"))
+
+    # Archived in another tab: the hit goes.
+    note
+    |> Ash.Changeset.for_destroy(:archive, %{why: "Old"},
+      actor: ctx.site_admin,
+      tenant: ctx.site.id
+    )
+    |> Ash.destroy!()
+
+    render(view)
+    refute has_element?(view, "[data-testid=knowledge-hit]", "Refund policy")
   end
 
   test "Find a note says it finds by words while no model for embeddings is on", ctx do

@@ -121,8 +121,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", words("n/a"))
 
-    assert unmarked(render(element(view, "[data-testid=workflows-evals]"))) =~
-             ~r/Evals: \d+ of \d+ pass/
+    render_async(view)
+
+    assert unmarked(render(element(view, "a[data-testid=workflows-evals]"))) =~
+             "Evals: not run yet"
 
     row = view |> element("[data-testid=workflow-row]", "Newer") |> render()
     assert unmarked(row) =~ Components.pinned_actions(:row)
@@ -690,7 +692,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       render(view)
-      assert stored(ctx, mine).state == :paused
+      # Live again, as it was.
+      assert stored(ctx, mine).state == :active
       assert stored(ctx, theirs).state == :archived
       MishkaAutomation.archive_workflow!(stored(ctx, mine), %{reason: "Done"}, opts(ctx))
     end
@@ -942,7 +945,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-testid=bulk-work]")
     end
 
-    test "Stop leaves the rest as it was", ctx do
+    test "Stop leaves the rest as it was, and Go on does it", ctx do
       lanes = for n <- 1..3, do: workflow(ctx, "Lane #{n}")
       view = open(ctx.conn)
       pause(view, lanes)
@@ -951,6 +954,16 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       assert has_element?(view, "[data-testid=bulk-work][data-state=stopped]", words("Stopped."))
       assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.state == :active))
+
+      press(view, "bulk-go-on")
+      assert has_element?(view, "[data-testid=bulk-work][data-state=working]")
+      refute has_element?(view, "[data-testid=bulk-go-on]")
+      bulk_job()
+      render(view)
+
+      assert has_element?(view, "[data-testid=bulk-work]", words("3 workflows are paused."))
+      refute has_element?(view, "[data-testid=bulk-go-on]")
+      assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.state == :paused))
     end
 
     test "a master on All sites changes both sites' workflows, and sees each one's site", ctx do
@@ -1173,7 +1186,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert length(offered(view)) == 15
 
       view |> element(@picker) |> render_hook("relation_load_more", %{"filter" => "template"})
-      assert length(offered(view)) == 22
+
+      usable =
+        %{actor: ctx.admin, site_id: ctx.site.id}
+        |> MishkaAutomation.Template.list()
+        |> Enum.count(&is_nil(&1.refused))
+
+      assert usable > 16
+      assert length(offered(view)) == min(usable, 30)
     end
 
     test "the three newest templates sit under the search, a saved one first, and one press opens it",

@@ -79,6 +79,13 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
 
   defp then_line(%{purpose: :extension}, _kind), do: gettext("The extension was told")
 
+  defp then_line(%{purpose: :hub, decision: %{"tried_on" => page}}, :approved)
+       when is_binary(page),
+       do: gettext("The call runs once in the window that asked, while it is open")
+
+  defp then_line(%{purpose: :hub, decision: %{"tried_on" => page}}, _kind) when is_binary(page),
+    do: gettext("The tried call is refused")
+
   defp then_line(%{purpose: :hub}, :approved),
     do: gettext("The agent's call runs when it looks again")
 

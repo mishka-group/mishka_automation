@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Tools.Run do
 
   A read is bounded: at most `limit` records (50 unless given), with one more read to tell
   whether there are more, and only then are they counted. With `since` (an ISO 8601 time) it reads
-  only the records made since then (`inserted_at`).
+  only the records made since then, with `older_than_days` only the ones older than that, and with
+  `order` (`"newest"` or `"oldest"`) in that order; each goes by `inserted_at`, or by the time `by`
+  names: `updated_at`, or a public one of the resource.
 
   ## Answers
 
@@ -27,13 +29,20 @@ defmodule MishkaAutomation.Tools.Run do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Ash.Expr, only: [ref: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
   alias Ash.Resource.Info
 
-  @type bounds :: %{optional(:since) => String.t() | nil, optional(:limit) => pos_integer()}
+  @type bounds :: %{
+          optional(:since) => String.t() | nil,
+          optional(:by) => String.t() | nil,
+          optional(:older_than_days) => pos_integer() | nil,
+          optional(:order) => String.t() | nil,
+          optional(:limit) => pos_integer()
+        }
   @type answer ::
           {:ok, {:read, [struct()], non_neg_integer()}} | {:ok, term()} | :ok | {:error, term()}
 
@@ -103,7 +112,7 @@ defmodule MishkaAutomation.Tools.Run do
   def call(tool, args, opts, bounds \\ %{}) do
     case Info.action(tool.resource, tool.action) do
       %{type: :read} ->
-        read(tool, args, opts, Map.get(bounds, :since) || "", Map.get(bounds, :limit) || 50)
+        read(tool, args, opts, bounds)
 
       %{type: type} ->
         called(type, tool, args, opts)
@@ -116,10 +125,13 @@ defmodule MishkaAutomation.Tools.Run do
     end
   end
 
-  defp read(tool, args, opts, since, limit) do
-    query = Ash.Query.for_read(tool.resource, tool.action, args, opts)
+  defp read(tool, args, opts, bounds) do
+    limit = Map.get(bounds, :limit) || 50
 
-    with {:ok, query} <- since(query, tool.resource, since),
+    with {:ok, query} <-
+           tool.resource
+           |> Ash.Query.for_read(tool.action, args, opts)
+           |> bounded(tool.resource, bounds),
          {:ok, read} <- query |> Ash.Query.limit(limit + 1) |> Ash.read(opts) do
       read |> listed() |> counted(query, limit, opts)
     end
@@ -128,21 +140,68 @@ defmodule MishkaAutomation.Tools.Run do
   defp listed(%{results: records}) when is_list(records), do: records
   defp listed(records), do: records
 
-  defp since(query, _resource, ""), do: {:ok, query}
+  # The bounds that go by a time of the records; a tool whose records do not keep it is refused.
+  defp bounded(query, resource, bounds) do
+    since = Map.get(bounds, :since) || ""
+    days = Map.get(bounds, :older_than_days)
+    order = Map.get(bounds, :order) || ""
 
-  defp since(query, resource, text) do
-    with {:ok, at, _offset} <- DateTime.from_iso8601(text),
-         %{} <- Info.attribute(resource, :inserted_at) do
-      {:ok, Ash.Query.filter(query, inserted_at >= ^at)}
-    else
-      nil ->
+    case {since, days, order} do
+      {"", nil, ""} ->
+        {:ok, query}
+
+      _by_time ->
+        with {:ok, time} <- time(resource, Map.get(bounds, :by) || "inserted_at"),
+             {:ok, query} <- since(query, time, since) do
+          {:ok, query |> older(time, days) |> ordered(time, order)}
+        end
+    end
+  end
+
+  defp time(resource, name) do
+    case Info.attribute(resource, name) do
+      %{name: time} when time in [:inserted_at, :updated_at] ->
+        {:ok, time}
+
+      %{public?: true, name: time, type: type}
+      when type in [Ash.Type.DateTime, Ash.Type.UtcDatetime, Ash.Type.UtcDatetimeUsec] ->
+        {:ok, time}
+
+      _no_time ->
         {:error,
-         gettext("This tool's records keep no time they were made, so Since cannot be used.")}
+         plain(
+           "default",
+           gettext_noop("This tool's records keep no time {$name}, so it cannot go by it."),
+           name: name
+         )}
+    end
+  end
+
+  defp since(query, _time, ""), do: {:ok, query}
+
+  defp since(query, time, text) do
+    case DateTime.from_iso8601(text) do
+      {:ok, at, _offset} ->
+        {:ok, Ash.Query.filter(query, ^ref(time) >= ^at)}
 
       {:error, _bad} ->
         {:error, plain("default", gettext_noop("Since is not a time: {$since}"), since: text)}
     end
   end
+
+  defp older(query, _time, nil), do: query
+
+  defp older(query, time, days) do
+    at = DateTime.add(DateTime.utc_now(), -days, :day)
+    Ash.Query.filter(query, ^ref(time) < ^at)
+  end
+
+  # Over the order the tool's own read has.
+  defp ordered(query, time, "newest"), do: query |> Ash.Query.unset(:sort) |> sort(time, :desc)
+  defp ordered(query, time, "oldest"), do: query |> Ash.Query.unset(:sort) |> sort(time, :asc)
+  defp ordered(query, _time, _as_read), do: query
+
+  defp sort(query, time, direction), do: Ash.Query.sort(query, [{time, direction}])
 
   defp counted(records, _query, limit, _opts) when length(records) <= limit,
     do: {:ok, {:read, records, length(records)}}

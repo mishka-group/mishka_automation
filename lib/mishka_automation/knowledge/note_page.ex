@@ -70,12 +70,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
     end
   end
 
-  # A note with no summary shows its text on the Text tab (a held note has no pieces to show it
-  # either): its current version, read only then, as the person.
-  defp with_text(%KnowledgeNote{summary: summary} = note, _actor)
-       when is_binary(summary) and summary != "",
-       do: note
-
+  # The Text tab shows the note's text, under its summary when it has one: its current version,
+  # read as the person.
   defp with_text(note, actor) do
     case Ash.load(note, [current_version: [:text]], actor: actor, tenant: note.site_id) do
       {:ok, loaded} -> loaded

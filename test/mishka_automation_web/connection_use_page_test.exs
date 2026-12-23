@@ -167,6 +167,22 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
       assert has_element?(view, ~s([data-testid=connection-call-line][data-outcome=answered]))
     end
 
+    test "its green box goes once the connection is paused", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "overview"))
+      view |> element("[data-testid=connection-test]") |> render_click()
+      render_async(view)
+      assert has_element?(view, "[data-testid=connection-band]", "The test passed")
+
+      ctx.connection
+      |> Ash.reload!(authorize?: false)
+      |> Ash.Changeset.for_update(:update, %{paused: true}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      render(view)
+      assert has_element?(view, "[data-testid=connection-page]", "No step and no bot can use it.")
+      refute has_element?(view, "[data-testid=connection-band]", "The test passed")
+    end
+
     test "a 401 says it was refused again", ctx do
       stub_net(&Plug.Conn.send_resp(&1, 401, "no"))
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "overview"))

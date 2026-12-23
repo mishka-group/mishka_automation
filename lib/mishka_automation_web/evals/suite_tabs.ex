@@ -12,19 +12,20 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
       the cases' table (`MishkaAutomation.EvalCase`'s `:eval_cases`), driven by the page's
       address (`show`, `q`);
     * `runs/1`: the runs' table (`MishkaAutomation.EvalRun`'s `:eval_runs`);
-    * `settings/1`: the suite's settings form (`MishkaAutomation.Knowledge.Page.EvalSettingsForm`),
-      for a person who manages Knowledge's memories; others read them.
+    * `settings/1`: the suite's settings form (`MishkaAutomation.Evals.Page.SettingsForm`),
+      for a person who may change the suite; others read them.
 
   ## Test ids
 
   `eval-cases-show-<key>`, `eval-cases-search`, `eval-settings`, `eval-settings-save`,
-  `eval-settings-read`.
+  `eval-settings-read`, `eval-settings-delete`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.Page.EvalSettingsForm
+  alias MishkaAutomation.Evals.Page.SettingsForm
+  alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Evals.Words
 
@@ -62,7 +63,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         >
           <.link
             :for={{key, label} <- @shows}
-            patch={path(@record, Map.put(@context.filters, "show", key))}
+            patch={path(@context.at, Map.put(@context.filters, "show", key))}
             role="tab"
             aria-selected={to_string(@shown == key)}
             class={[
@@ -133,12 +134,14 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         defaults: %{
           suite_id: suite.id,
           site_id: suite.site_id,
+          subject: suite.subject,
+          kind: suite.kind,
           name: suite.name,
           proves: suite.proves,
           bar: to_string(suite.bar),
           stops: to_string(suite.stops),
           runs_on: to_string(suite.runs_on),
-          after_notes: suite.after_notes,
+          after_changes: suite.after_changes,
           read_as_me: false
         }
       )
@@ -151,7 +154,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={@form_id}
-        resource={EvalSettingsForm}
+        resource={SettingsForm}
         current_user={@context.actor}
         submit={:external}
         defaults={@defaults}
@@ -168,10 +171,30 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         </Components.action_button>
       </div>
     </section>
+    <section
+      class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#ecebe6] bg-white p-4"
+      data-testid="eval-settings-delete"
+    >
+      <div class="min-w-0 flex-[1_1_320px]">
+        <h2 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Delete this suite")}</h2>
+        <p class="m-0 mt-1 text-[12px] font-medium text-[#6f6d68]">{delete_text(@record.kind)}</p>
+      </div>
+      <Components.action_button
+        :if={@record.kind == :made}
+        variant={:danger_outline}
+        icon="trash"
+        phx-click="eval_delete"
+        data-testid="eval-suite-delete"
+      >
+        {gettext("Delete it")}
+      </Components.action_button>
+    </section>
     """
   end
 
   def settings(assigns) do
+    assigns = assign(assigns, :changes, changes(assigns.record.subject))
+
     ~H"""
     <section class="rounded-2xl border border-[#ecebe6] bg-white p-4" data-testid="eval-settings-read">
       <dl class="m-0 grid grid-cols-[180px_1fr] gap-x-4 gap-y-2 text-[12.5px] max-[640px]:grid-cols-1">
@@ -181,9 +204,9 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         <dd class="m-0 font-semibold">{Words.stops(@record.stops)}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("It runs")}</dt>
         <dd class="m-0 font-semibold">{Words.runs_on(@record.runs_on)}</dd>
-        <dt class="font-medium text-[#6f6d68]">{gettext("Run again after")}</dt>
-        <dd class="m-0 font-semibold">
-          {gettext("{$n} new notes", n: @record.after_notes)}
+        <dt :if={@changes} class="font-medium text-[#6f6d68]">{gettext("Run again after")}</dt>
+        <dd :if={@changes} class="m-0 font-semibold">
+          {gettext("{$n} {$changes}", n: @record.after_changes, changes: @changes)}
         </dd>
       </dl>
       <p class="m-0 mt-3 text-[12px] font-medium text-[#6f6d68]">
@@ -192,6 +215,23 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     </section>
     """
   end
+
+  # What the suite's subject counts, "new notes", nil for one that counts nothing.
+  defp changes(subject) do
+    case Plugins.fetch(:eval_subjects, subject) do
+      {:ok, module} -> Map.get(module.info(), :changes)
+      :error -> nil
+    end
+  end
+
+  defp delete_text(:made),
+    do: gettext("Its cases, its settings and every result are removed. This cannot be undone.")
+
+  defp delete_text(:workflow),
+    do: gettext("It belongs to its workflow, and goes when the workflow is deleted.")
+
+  defp delete_text(_part),
+    do: gettext("A suite of a part cannot be deleted. Change what it stops instead.")
 
   # The reader is read as the person on the page, so a master is not readable by a site's people:
   # the master sees their own address, the others that a master's account is read as.
@@ -210,7 +250,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         person: to_string(email)
       )
 
-  defp path(suite, filters) do
+  defp path(at, filters) do
     query =
       filters
       |> Map.put("tab", "cases")
@@ -218,6 +258,6 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         value in [nil, ""] or (key == "show" and value == "all")
       end)
 
-    Routes.eval_suite_path(to_string(suite.part)) <> "?" <> URI.encode_query(Enum.sort(query))
+    Routes.eval_suite_path(at) <> "?" <> URI.encode_query(Enum.sort(query))
   end
 end

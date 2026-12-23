@@ -9,14 +9,17 @@
 - **A bulk action over more than 50 workflows goes on in the background** (part of #143):
   `MishkaAutomation.Bulk`, `BulkWork`, `BulkRow`, `Bulk.Walk` and the page's `BulkBand`. 11 queries
   a workflow, 31 s for 1,000. `bulk_test.exs`, `workflows_page_test.exs`. Two new tables.
+  A work that was stopped, an undo too, offers "Go on": the rows it had not reached (`not_reached`).
+  The Undo of an archive puts each workflow back in the state it had (`archived_from`,
+  `Workflow.PutBack`), live again too; one that can't go live is back paused, a `done` row with its
+  `why`. "Restore" on the Archived list still leaves it paused.
 - **An outage says nothing about a connection's secret** (part of #54, ADR 0020 point 5):
   `Connection.Skips.verdict/1`. `connection/skips_test.exs`.
 
 ## Open
 
-- #143: the Broadway part waits for the owner (Options A to D). `MishkaAutomation.Bulk` is taken, so
-  its modules need another name. An event over `per_minute` is still lost; holding it needs a limit
-  on how many wait, since `per_minute` also bounds what a flooded webhook can write.
+- #143: events in bulk are #343 and #344 (both done), without Broadway: see
+  `2026-12-23-events-that-wait.md` and ADR 0050.
 - #54: connectors themselves. First question for the owner: HTTP only, or a browser too.
 
 ## Gotchas

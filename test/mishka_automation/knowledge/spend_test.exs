@@ -526,7 +526,8 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
     # so nothing could leave this machine.
     setup do
       test = self()
-      on_exit(fn -> Application.delete_env(:mishka_automation, :resolver) end)
+      suites = Application.fetch_env!(:mishka_automation, :resolver)
+      on_exit(fn -> Application.put_env(:mishka_automation, :resolver, suites) end)
 
       Application.put_env(:mishka_automation, :resolver, fn host, _family ->
         send(test, {:looked_up, to_string(host)})
@@ -715,10 +716,12 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       budget = spent_out!(ctx)
 
       assert %{state: :failed, failure: failure} = run!(suite)
-      assert failure == "Searched by words alone. #{@spent}"
+
+      assert failure ==
+               "A search gave less than it has to give. Searched by words alone. #{@spent}"
 
       raise!(ctx, budget)
-      assert %{state: :done, mode: :hybrid, passing: 1} = run!(suite)
+      assert %{state: :done, about: %{"mode" => "hybrid"}, passing: 1} = run!(suite)
       # An eval's question is no person's.
       assert %{job: "knowledge.query", person_id: nil} = List.last(usages(ctx))
     end

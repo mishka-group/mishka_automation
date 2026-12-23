@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Memory.Run do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Engine.Piece
+  alias MishkaAutomation.Engine.{Origin, Piece}
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.StepType
@@ -115,6 +115,7 @@ defmodule MishkaAutomation.Memory.Run do
 
   defp context(step, state, visit, resume) do
     key = state.ctx.key
+    origin = %{workflow_id: state.plan.workflow_id, run_id: key, depth: state.ctx[:depth] || 0}
 
     %{
       run_id: key,
@@ -122,9 +123,9 @@ defmodule MishkaAutomation.Memory.Run do
       visit: visit,
       key: "#{key}:#{step.id}:#{visit}",
       site_id: state.ctx.site_id,
-      actor: state.ctx.actor,
+      actor: Origin.acting(state.ctx.actor, origin),
       memory: true,
-      origin: %{workflow_id: state.plan.workflow_id, run_id: key, depth: state.ctx[:depth] || 0},
+      origin: origin,
       deadline: state.ctx.deadline,
       started_by_kind: state.ctx[:started_by_kind],
       sample_every: state.plan.memory.sample_every,

@@ -61,6 +61,20 @@ defmodule MishkaAutomation.Engine.Origin do
 
   An extension's code that runs inside a step hands the origin on itself: `origin:` of
   `MishkaAutomation.API.start_run/5` and `signal/4`.
+
+  ## A run reads nothing that is one person's alone
+
+  A run acts for a person, and other people read what it hands on, so what belongs to that person
+  alone (a personal note, their notebook, their captures, their agent keys) is not read in a run
+  (ADR 0037, point 11). The records' own read policies say so
+  (`MishkaAutomation.Resources.Checks.KnowledgeReach`, `MishkaAutomation.Resources.Checks.OwnRow`),
+  and `in_run?/2` tells them where a read comes from, by either of two:
+
+    * the actor a step is handed (`MishkaAutomation.Engine.Step.given/2`, a memory run's too) is
+      marked with the run's origin (`acting/2`), so a step type that reads with nothing but its
+      `context.actor` is covered, whatever it reads through: a relation, a count, an aggregate or
+      a filter;
+    * the read's shared context holds an origin (`opts/2`), as a call to the hub or the API has it.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -73,6 +87,7 @@ defmodule MishkaAutomation.Engine.Origin do
 
   @stopped [:mishka_cms, :automation_trigger, :loop_stopped]
   @key :automation_origin
+  @acts_in :automation_acts_in_run
   @header "x-mishka-origin"
   @salt "mishka automation origin "
   @max_age 300
@@ -125,6 +140,32 @@ defmodule MishkaAutomation.Engine.Origin do
     do: from(%{workflow_id: workflow_id, run_id: run_id, depth: depth})
 
   def from(_given), do: nil
+
+  @doc """
+  `actor` marked as the person the run `run_id` acts for, in the struct's own metadata: the same
+  person with the same permissions, whose reads `in_run?/2` knows. `origin` is the run's
+  (`of_run/1`) or any map with its `run_id`; none, or no person, answers `actor` as it is. No query.
+  """
+  @spec acting(actor, map() | nil) :: actor when actor: map() | nil
+  def acting(%{__metadata__: %{}} = actor, %{run_id: run_id}) when is_binary(run_id),
+    do: Ash.Resource.put_metadata(actor, @acts_in, run_id)
+
+  def acting(actor, _origin), do: actor
+
+  @doc """
+  Whether a read or a write of `actor` comes from a run: the actor is one a run acts for
+  (`acting/2`), or the shared context of `asked` holds an origin. `asked` is what a policy check is
+  handed (an authorizer), a query, a changeset or an action's input, or nil.
+  """
+  @spec in_run?(map() | nil, map() | nil) :: boolean()
+  def in_run?(actor, asked \\ nil)
+  def in_run?(%{__metadata__: %{@acts_in => _run_id}}, _asked), do: true
+  def in_run?(_actor, %{subject: %{context: context}}), do: carried?(context)
+  def in_run?(_actor, %{context: context}), do: carried?(context)
+  def in_run?(_actor, _nothing_asked), do: false
+
+  defp carried?(%{shared: %{@key => %{}}}), do: true
+  defp carried?(_context), do: false
 
   @doc "The origin an event's `meta` carries (`meta.origin`, put by the core), or nil."
   @spec of_meta(map() | nil) :: t() | nil

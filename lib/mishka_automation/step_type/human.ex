@@ -81,7 +81,9 @@ defmodule MishkaAutomation.StepType.Human do
     field :answered_by, list(),
       enforce: true,
       derives:
-        "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])"
+        "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])",
+      doc:
+        "Who may answer: a list of `user:<id>`, `role:<name>` or `permission:<name>`; one of them is enough."
 
     field :timeout_hours, integer(),
       derives: "validate(optional=[integer, min_len=1, max_len=720])",
@@ -96,7 +98,8 @@ defmodule MishkaAutomation.StepType.Human do
 
     field :form, struct(),
       struct: Schema,
-      doc: "The form a question asks: an admin-made shape. An approval has none."
+      doc:
+        ~s(The form a question asks, none for an approval: {"fields": [{"name": "answer", "label": "Answer", "type": "text", "required": true}]}.)
   end
 
   @doc """

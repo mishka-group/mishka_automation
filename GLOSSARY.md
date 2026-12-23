@@ -40,6 +40,17 @@ site and the person, such as a template saved from a workflow (`MishkaAutomation
 ADR 0009).
 _Avoid_: blueprint, recipe, preset (a step preset is another thing)
 
+**Need** (of a template):
+What a site must have before a template's steps can run: a connection, an extension, or a set up,
+which a module answers for (`MishkaAutomation.Template.Need`), such as a model key. A missing
+extension refuses the making; the other two only warn.
+_Avoid_: requirement, dependency
+
+**Second brain**:
+The category of the three templates over Knowledge (#317): "Save an article to the second brain",
+"Keep meeting notes" and "Ask your notes".
+_Avoid_: notebook (that is a person's own memory)
+
 **Hook**:
 A `use MishkaInstaller.Event.Hook` module: it registers on a Mishka Installer event and adds or
 changes behaviour (a page's parts, a setting, a seed, a builder entry) without touching the code
@@ -294,12 +305,34 @@ workflows of some projects, or only the person who added it; and whether runs th
 themselves may. It narrows a connection; it still belongs to the site.
 _Avoid_: owner, visibility, sharing
 
+**Platform** (chat platform):
+A chat service a site connects its own account on, a plugin (`MishkaAutomation.Channels.Platform`).
+_Avoid_: provider (that is a model's), integration
+
+**Account** (of a platform):
+A site's own bot account on a platform. A site may have several on one.
+_Avoid_: connection (that is a step's sign-in), user (that is a person of the site)
+
+**Room**:
+One place an account is in and can write to: a direct talk, a group or a channel of the platform.
+
+**Heard**:
+One thing a platform told a site, in shared words (`MishkaAutomation.Channels.Heard`). Whoever takes it
+says so; nobody else acts on it.
+
+**Guest**:
+A person in a chat whose account is linked to nobody of the site. A guest may ask, never order.
+_Avoid_: anonymous, visitor (that is who reads the site)
+
 **Channel** (a channel of your own, Custom):
 A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a connection of the
 site, a path under its address and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}`. A
-Send a message step names it by its key, `custom.<slug>`. A **chat platform** is a plugin's
-(Telegram, Slack), with its own sign-in and steps; both are listed under Settings, Chat channels.
+Send a message step names it by its key, `custom.<slug>`. A workflow **hears for** a channel when
+its webhook trigger names it: the trigger holds the address and the secret, the channel's window
+lists them. A **chat platform** is a plugin's (Telegram, Slack), with its own sign-in and steps;
+both are listed under Settings, Chat channels.
 _Avoid_: integration, webhook (an incoming address is a trigger), bot
+
 **Uses and gives**:
 A step's two chips on its Setup: "Uses from earlier steps", the paths it reads (each `{{path}}`
 in its settings, a rule's path, a for-each list), and "Gives to later steps", the paths of what
@@ -382,8 +415,8 @@ _Avoid_: this minute, per-minute window
 
 **Bulk work**:
 One action of a person over more workflows than a page changes at once (50), done in the background
-as that person: its rows end done or left as they were, each with its reason
-(`MishkaAutomation.BulkWork`). Not the bulk processing of a run's items (#143).
+as that person: its rows end done or left as they were, each with its reason; one stopped goes on
+with the rows it had not reached (`MishkaAutomation.BulkWork`). Not the bulk processing of a run's items (#143).
 _Avoid_: batch, mass action, bulk job
 
 **Server cap (memory runs)**:
@@ -496,6 +529,28 @@ _Avoid_: assignees, approvers list, recipients (a mail's are the notices')
 The stretch from a workflow's first held run until none of its runs is held; its owner hears once
 per spell, not once per held run.
 _Avoid_: backlog, queue (the engine's queue is another thing)
+
+**Waiting start**:
+A held run a trigger started: it waits for the workflow's starts a minute, or for a slot, and begins
+in the order it came. How many may wait and how long are the site's limits, a workflow's own under
+them (`MishkaAutomation.Triggers.Waiting`, ADR 0050).
+_Avoid_: queued event, backlog, pending start
+
+**Turned away**:
+An event or a call that came while as many starts waited as may: no run and no signal, one more in a
+count (`MishkaAutomation.StartCount`), and a webhook's caller hears 429 and may try again. A start
+that waited too long is not turned away: it is a cancelled run, with its input, and counted beside.
+_Avoid_: dropped, lost, rejected, refused (a call nobody signed is refused)
+
+**Gathered run**:
+One run over many events: its trigger wrote each event down and started the run with a list of them, under
+`input.items` (`MishkaAutomation.Triggers.Gather`, ADR 0052). "Gather events" is the trigger's option.
+_Avoid_: batch, bulk run, digest
+
+**Event that waits to be gathered**:
+A row of a trigger's inbox (`MishkaAutomation.GatheredEvent`): heard, and in no run yet. It is no waiting
+start, which is a run already.
+_Avoid_: buffered event, queued event, message
 
 **Approved branch**:
 A branch of a group that finished and was not refused (`JoinRule.approved/1`: finished well minus
@@ -716,8 +771,9 @@ _Avoid_: generated tool, auto tool
 
 **Rule about input** (`when`, an extension's `rule_when`):
 A rule that holds only for a call whose input has one of the named values
-(`{:ask, when: [status: ["published"]]}`): left out of a tool's verdict, added by the door when
-the call matches, an input the call leaves out read as the action's default (ADR 0030 point 3).
+(`{:ask, when: [status: ["published"]]}`): left out of a tool's verdict, added by the door,
+and by a workflow's tool step, when the call matches, an input the call leaves out read as the
+action's default (ADR 0030 point 3).
 _Avoid_: conditional policy, rule filter
 
 **The hub's defaults** (`MishkaAutomation.Hooks.HubDefaultRules`):
@@ -1136,27 +1192,66 @@ Words of #228 (`docs/knowledge.md`, ADR 0037); each is checked against the code'
 stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Notebook and Held note
 (stage 1, #230); Item, Piece, Heading path, Parser, Chunker, Enricher and Held back (stage 2,
 #231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241);
-Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242); Source
+Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242, #328); Source
 that captures by itself, Source entry and Day's cap (#238); Reranker, Memory system and Store
 filter (#243); Knowledge SDK and Outside extension (#244); Meaning
 path (#245); Strength, Background and Score (#236, ranking).
 
 **Eval suite**:
-The questions that measure one AI part (`EvalSuite`, `part`); Knowledge's is "Knowledge search",
-one per site (#242). It passes when its bar (a share of cases) passes, and says what a failure
-stops (a new space, a model going live).
+The examples that measure one thing a site relies on (`EvalSuite`, its `subject`); Knowledge's is
+"Knowledge search", one per site (#242, #328). It passes when its bar (a share of examples)
+passes, and says what a failure stops (a new space, a model going live). Its `kind` says where it
+comes from: a part's own, a workflow's (one for each workflow with an AI step) or one a person made
+with "New suite" (#329).
 _Avoid_: test suite, benchmark
 
-**Eval case**:
-One question of a suite and what must come back (`EvalCase`, `expect`), graded by its rule; added
-by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped.
+**Full run**:
+"Run every suite" and the night (`EvalFullRun`, #329): the suites of a site that have an example and
+can be checked, one after the other. Its numbers are the sums of its runs, never kept twice.
+_Avoid_: batch, global run
+
+**Not checked**:
+What the page says of a suite whose examples cannot run now, with why ("no model"), and of a run
+with no result at all. A suite whose newest run could not run is not checked either, whatever the run
+before it gave. Never a pass, never a failure, and left out of every share.
+_Avoid_: skipped, error, passed
+
+**Eval case**, in code **Example**:
+One example of a suite, its `input` and the checks its outcome must pass (`EvalCase`, `expect`);
+added by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped.
 _Avoid_: test, sample question
 
 **Eval run**:
-One run of a suite as its reader (`EvalRun`): passing cases, recall at 3 and at 10, MRR and the
-cases that got worse, for the suite and per memory, and words alone beside hybrid; with a reranker,
-the same numbers without it (`unranked`).
+One run of a suite (`EvalRun`): how many examples pass, are unsteady or have no result, what
+changed since the run it is compared with (`against`), its reports and what its gates said.
 _Avoid_: eval job, benchmark run
+
+**Subject**, **Outcome** and **Try**:
+A subject is what a suite tests (`Evals.Subject`): an example in, an outcome out. A try is one
+time it was asked; a subject whose answers vary is tried several times for each example.
+_Avoid_: target, system under test
+
+**Check** (in code a **Grader**) and **Verdict**:
+A check reads one outcome (`Evals.Grader`) and answers one verdict (`Evals.Verdict`): pass, fail,
+no result or skipped, with a sentence and what it found. **No result** means it could not be
+judged (a provider was away), is shown apart, and is never a failure.
+_Avoid_: scorer, assertion, error (for no result)
+
+**Unsteady**:
+An example that passes on some of its tries and fails on others (`EvalResult.state`).
+_Avoid_: flaky
+
+**Got worse**, **Got better**:
+What changed for an example against the run compared with (`EvalResult.change`), beside how it did
+now. Only examples measured in the same way in both runs are compared: the same input, checks and
+number of tries. "Unlikely to be luck" is said when the exact McNemar test proves it
+(`Evals.Numbers.proven?/2`).
+_Avoid_: regression, significance
+
+**Gate** (of an eval run):
+What a run means for a change that waits for it (`Evals.Gate`): open, stop, or not checked. A run
+that was stopped or ended early is never open.
+_Avoid_: approval gate (a decision card's)
 
 **Knowledge SDK**:
 What an extension outside Automation may name to add to Knowledge: the modules of the ExDoc group
@@ -1168,6 +1263,7 @@ _Avoid_: public API (alone), Knowledge internals
 **Outside extension**:
 `OutsideNotes` in the test support: an extension written only against the Knowledge SDK, with one
 plugin of each kind but a store, whose tests use only the kit (`sdk_boundary_test.exs` keeps it so).
+`OutsideShop` is the same for the evals.
 _Avoid_: dummy extension, sample app
 
 **Reranker**:
@@ -1197,7 +1293,8 @@ _Avoid_: ACL, permission filter
 A step of the Knowledge shelf (#241): Search Knowledge (`knowledge.search`), which reads as the
 run's step, and Keep a note (`knowledge.save`), which keeps a note as the run's person, once by
 the step's key. The memories it reads and writes are the workflow's (`Definition.Knowledge`),
-narrowed by the step (`Knowledge.StepMemories`).
+narrowed by the step (`Knowledge.StepMemories`). Read a file (`knowledge.read_file`, #317) stands
+beside them: it hands on the text of one media file and keeps nothing.
 _Avoid_: memory step, RAG step, knowledge tool (that is the hub's)
 
 **Run reader**:
@@ -1246,8 +1343,9 @@ _Avoid_: visibility, audience, reach (that is a piece's tags)
 
 **Held note**:
 A note kept but waiting for a person (`needs_approval`), with the sentence why: an agent wrote it
-where the memory says so, or a plugin on `"knowledge:note:before_save"` held it. A person who
-shares approves it.
+where the memory says so, its captured text looks private, or a plugin on
+`"knowledge:note:before_save"` held it. It has an open Share request, which a person who shares
+approves; the owner of a personal one lets it go with "Only me".
 _Avoid_: pending note, draft, quarantined note
 
 **Source (of Knowledge)**:
@@ -1327,7 +1425,7 @@ _Avoid_: loader, splitter, extractor
 
 **Held back (an item)**:
 An item that failed because its text holds a private shape (a key, an email address, a phone
-number) and nobody said it may be found; Try again with "Index it anyway" lets it be.
+number) and nobody said it may be found; "Index it anyway" lets it be.
 Not a Held note, which waits before it is kept.
 _Avoid_: quarantined, redacted, blocked
 
@@ -1456,6 +1554,16 @@ _Avoid_: stale (that is an item's mark), expired, deprecated
 An `ai.agent` step: a model given a goal and some of the hub's tools, calling them for a few
 rounds as the person who started the run (ADR 0043).
 _Avoid_: bot, autonomous agent, assistant
+
+**Assistant** (of the workflow builder):
+What a person talks to about a workflow's draft. One message is one run with one agent step, as that
+person, and it changes that draft alone (ADR 0053). What it says it changed is computed.
+_Avoid_: copilot, chatbot, AI agent
+
+**Talk**:
+What was asked of the assistant about one workflow and what it answered
+(`MishkaAutomation.AssistantMessage`). Whoever may edit the workflow reads it and may clear it.
+_Avoid_: chat, thread, conversation history
 
 **Turn** (of an agent step):
 One model call and the tools it asked for, kept as a `MishkaAutomation.AgentTurn` row; drawn on

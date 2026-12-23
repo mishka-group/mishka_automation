@@ -21,8 +21,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
   alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
   alias MishkaAutomationWeb.Workflow.Sample
@@ -108,6 +109,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :run_count,
       :live_run_count,
       :open_run_count,
+      :going_count,
       :runs_today,
       :well_share,
       :to_do,
@@ -398,7 +400,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   @doc """
   The lane: each step with its state in the newest run, `:done`, `:warned` (it ended on an outcome
-  that did not go well, said in `ended`: "Ended: no tools"), `:kept` (from the run it was
+  that did not go well, said in `ended`: "Ended: no tools"; `:stopped` and "Rejected" after a
+  person's no), `:kept` (from the run it was
   started again from), `:run`, `:wait`, `:fail`, `:stopped`, `:skipped`, or, when
   that run did not reach it, `:todo`. Every step of a draft is `:untried` and every step of a
   paused workflow `:paused`, whatever its newest run did.
@@ -463,18 +466,23 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp reach(rows, step, run) do
     newest = List.last(rows)
     round = rows |> Enum.map(& &1.visit) |> Enum.max()
-    ended = RunPage.fell_short(newest)
     at = RunPage.at(newest, step, run)
+    {state, ended} = newest |> RunPage.answer() |> drawn(StepWords.state(at))
 
     %{
       at: at,
-      state: if(ended, do: :warned, else: StepWords.state(at)),
+      state: state,
       ended: ended,
       round: if(round > 1, do: round),
       try: if(newest.attempt > 1, do: newest.attempt),
       branches: if(newest.branches_total > 0, do: RunPage.gate_counts(newest))
     }
   end
+
+  # The state and the words of a step by how it ended: short of well, on a person's no, or neither.
+  defp drawn(%{tone: :warn, label: label}, _state), do: {:warned, label}
+  defp drawn(%{tone: :bad, label: label}, _state), do: {:stopped, label}
+  defp drawn(_went_well, state), do: {state, nil}
 
   defp rest(:draft), do: :untried
   defp rest(:paused), do: :paused
@@ -723,6 +731,16 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp asking_run(%{latest_run: newest}), do: newest
 
+  @doc """
+  The design's entry of the state of `workflow`, for its page's pill: a workflow whose runs all wait
+  their turn (`going_count` is 0) says so, as nothing of it runs.
+  """
+  @spec look(Workflow.t()) :: Design.entry()
+  def look(%{shown_state: :running, going_count: 0, latest_run: %{state: :held}}),
+    do: Design.run_state(:held)
+
+  def look(%{shown_state: state}), do: Design.workflow_state(state || :paused)
+
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
   @spec banner(Workflow.t(), map()) :: map()
   def banner(%{state: :active, skipping_connection_id: id} = workflow, _viewer)
@@ -777,6 +795,16 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     }
   end
 
+  # Its newest run has not begun: it says what it waits for, not the step of a run that stands still.
+  def banner(%{shown_state: :running, latest_run: %{shown_state: :held} = run}, _viewer) do
+    %{
+      kind: :held,
+      title: gettext("Run {$number} waits its turn", number: Words.number(run)),
+      text: RunParts.held_text(run),
+      run: run
+    }
+  end
+
   def banner(%{shown_state: :running, latest_run: run}, _viewer) do
     total = max(run.steps_total, 1)
     at = min(run.steps_done + 1, total)
@@ -799,18 +827,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     %{
       kind: healthy_kind(run),
       title: healthy_title(run),
-      text:
-        Enum.join(
-          stopped_why(run) ++
-            [
-              gettext(
-                ".input {$count :number}\n.match $count\none {{{$count} run today · {$share} of the last 20 finished well}}\n* {{{$count} runs today · {$share} of the last 20 finished well}}",
-                share: WorkflowParts.well(workflow),
-                count: workflow.runs_today || 0
-              )
-            ],
-          " "
-        )
+      text: Enum.join(stopped_why(run) ++ [counted(workflow)], " ")
     }
   end
 
@@ -879,7 +896,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp failed_step(lane, _run), do: Enum.find(lane, &(&1.state == :fail))
 
   defp detail(%{output: output, error: error}) do
-    case MishkaAutomationWeb.Run.Parts.json(output) || Errors.readable(error) do
+    case RunParts.json(output) || Errors.readable(error) do
       nil -> nil
       text -> text |> String.split("\n") |> Enum.take(@detail_lines) |> Enum.join("\n")
     end
@@ -957,6 +974,22 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     if String.ends_with?(text, [".", "?", "!"]), do: text, else: text <> "."
   end
 
+  # Its runs today, and the share of every live run that finished which finished well.
+  defp counted(%{well_share: nil} = workflow),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} run today · none finished yet}}\n* {{{$count} runs today · none finished yet}}",
+        count: workflow.runs_today || 0
+      )
+
+  defp counted(workflow),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} run today · {$share} of its finished runs went well}}\n* {{{$count} runs today · {$share} of its finished runs went well}}",
+        share: WorkflowParts.well(workflow),
+        count: workflow.runs_today || 0
+      )
+
   # A run a person stopped, by saying no to its card or by pressing Stop, is neither well nor failed.
   defp healthy_kind(%{shown_state: state}) when state in [:warned, :stopped], do: state
   defp healthy_kind(_run), do: :healthy
@@ -966,7 +999,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp healthy_title(%{shown_state: :stopped} = run),
     do:
-      gettext("Run {$number} was stopped {$when}.",
+      gettext("Healthy. Run {$number} was stopped {$when}.",
         number: Words.number(run),
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )
@@ -975,7 +1008,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp healthy_title(%{shown_state: :warned} = run),
     do:
-      gettext("Run {$number} finished with a warning {$when}.",
+      gettext("Healthy. Run {$number} finished with a warning {$when}.",
         number: Words.number(run),
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )

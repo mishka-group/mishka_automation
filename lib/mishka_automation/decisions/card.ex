@@ -229,7 +229,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> read(step, step_id, after_steps, run)
       |> Map.update!("next", &Enum.take(first ++ later(&1, finish), @max_next))
       |> Map.put("then", then_words(finish, after_steps))
-      |> Map.put("subject", given["prompt"])
+      |> Map.put("subject", subject(given, step))
       |> Map.put("why", why(gate?, class, run.level_at_start || 2))
       |> Map.merge(
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
@@ -345,6 +345,15 @@ defmodule MishkaAutomation.Decisions.Card do
     do: String.slice(prompt, 0, 160)
 
   defp title(_given, _input, _step), do: gettext("A decision")
+
+  # What a card says it wants to do, under "What it wants to do". A step's own card whose title
+  # names what it uses already says the step here, as its author named it.
+  defp subject(%{"handed" => mark, "title" => title, "prompt" => prompt}, %{name: name})
+       when is_binary(mark) and is_binary(name) do
+    if String.contains?(to_string(title), to_string(prompt)), do: name, else: prompt
+  end
+
+  defp subject(given, _step), do: given["prompt"]
 
   # What `step` is and does on `site_id`, as its type and what it calls say it.
   defp info(nil, _site_id), do: nil
@@ -887,9 +896,13 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @doc """
   Who took the MCP hub `card` back and why, without the last period: the agent by its name and its
-  own words (`MishkaAutomation.Hub.AskedCard.take_back/3`).
+  own words (`MishkaAutomation.Hub.AskedCard.take_back/3`), or the window a person tried it in,
+  which was closed (`MishkaAutomation.Hub.TriedCard`).
   """
   @spec taken_back_text(map()) :: String.t()
+  def taken_back_text(%{decision: %{"window_closed" => true}}),
+    do: gettext("The window that asked was closed, so nothing runs")
+
   def taken_back_text(%{decision: decision}) do
     back = (decision || %{})["taken_back"] || %{}
 

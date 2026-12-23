@@ -74,6 +74,23 @@ defmodule MishkaAutomation.Knowledge.LinkedTest do
     |> Ash.read!(tenant: memory.site_id, authorize?: false)
   end
 
+  test "a record that looks private is held back until who manages the memories indexes it anyway",
+       ctx do
+    page!(ctx.site, %{title: "Lantern desk", lead: "<p>Call +971 4 123 4567.</p>"})
+    memory = linked_memory!(ctx.site, "test.shelf", actor: ctx.admin)
+    sweep!(ctx.site)
+
+    assert [%{state: :failed, private: [:phone]} = item] = items(memory)
+    assert %{hits: []} = search(ctx.reader, "lantern")
+
+    assert {:error, _refused} =
+             MishkaAutomation.Scope.update(item, :index_anyway, %{}, ctx.reader)
+
+    assert {:ok, _item} = MishkaAutomation.Scope.update(item, :index_anyway, %{}, ctx.admin)
+    index!(ctx.site)
+    assert %{hits: [_page]} = search(ctx.reader, "lantern")
+  end
+
   describe "a source" do
     test "a map becomes a memory system; one that does not meet the contract is dropped with its reason" do
       ref = watch_telemetry([MishkaAutomation.Knowledge.Parser.dropped_event()])

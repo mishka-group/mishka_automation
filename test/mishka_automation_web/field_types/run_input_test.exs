@@ -22,6 +22,23 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInputTest do
     assert RunInput.parse_params(params, %{}) == %{"url" => "https://example.com", "lang" => "en"}
   end
 
+  test "a long text is a box of lines, and a name that takes a file is picked beside the rows" do
+    rows = [
+      %{name: "said", placeholder: "Paste it.", kind: :lines},
+      %{name: "lang", placeholder: "en"},
+      %{name: "file", placeholder: "value", kind: :file}
+    ]
+
+    state = %{defaults: %{input_rows: rows}}
+    assert RunInput.file?(state)
+    refute RunInput.file?(%{defaults: %{input_rows: Enum.take(rows, 2)}})
+
+    assert Enum.map(RunInput.rows(state), &{&1[:name], &1[:type]}) == [
+             {"said", :textarea},
+             {"lang", :text}
+           ]
+  end
+
   test "an added row is the browser's own, so a change sent while typing keeps its name and value" do
     assigns = %{
       __changed__: nil,

@@ -93,7 +93,8 @@ defmodule MishkaAutomation.KnowledgeSpace do
         backoff(:exponential)
         timeout &MishkaAutomation.Knowledge.Embedding.job_timeout/1
         on_error :embed_failed
-        # `MishkaAutomation.Knowledge.Embedding` logs a failed batch itself: one line, once a try.
+
+        # `MishkaAutomation.Knowledge.Embedding` logs it itself: once when it begins, once when it works.
         log_errors?(false)
         log_final_error?(false)
 

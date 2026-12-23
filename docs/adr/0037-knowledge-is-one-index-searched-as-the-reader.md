@@ -121,6 +121,42 @@ with, each one writing its own permission check.
 - **`jido_memory`**: Jido 2.4, records by namespace with no site or policy, no vector search
   (`docs/agents/jido.md`).
 
+## Amended (a held note, 2026-12-23)
+
+A personal note that is held, because its text looks private, is let go by its owner's own choice,
+"Only me": by point 11 nobody else finds it and no run reads it, so there is nothing for another
+person to decide. Anything wider waits for a person who may share notes, and a held note's request
+is made in the transaction that holds it.
+
+## Amended (whichever way a run reads, 2026-12-23)
+
+Point 11 holds for every read that comes from a run, not for the search alone. The rule is the read
+policy of each record with something of one person's (`Resources.Checks.KnowledgeReach`; outside
+Knowledge `Resources.Checks.OwnRow`), so a list, one row by its id, a count, an aggregate, a filter
+through a relation, a loaded relation, a call's `include` and a script's `cms.call` all meet it.
+
+A read says it comes from a run in either of two ways (`Engine.Origin.in_run?/2`): the person a step
+is handed is marked as one a run acts for (`Origin.acting/2`), so a step type that passes nothing but
+its actor is covered; and the shared context of a call that comes over the hub or the API holds the
+run's origin.
+
+- **What a run does not read**, whoever it acts for: a personal memory; a personal note with its
+  versions, items, pieces, vectors and days; what an older run read of one; a request to share one and
+  its card; a source that fills a personal memory; its person's own searches and captures; the agent
+  keys, hub calls and sign-ins a person sees only because they are theirs; the files they asked for and
+  their bulk actions. The tools of the bell's notifications are Never for a run.
+- **What a run writes.** It keeps no personal note. A step's `knowledge.save` that names no memory keeps
+  the note in its project's memory, for its workflow; one that asks for the scope `personal` is told
+  to name another.
+- **A source that fills a personal memory is its owner's alone outside a run too**, as its notes are: its
+  name and address say what the person follows, so no list, count or page shows it to anyone else, a
+  master among them.
+- **What does not change.** The person outside a run, on the pages and over their own agent key, reads
+  what is theirs. What a permission opens, such as the site's agent keys to who manages the hub,
+  stays open in a run.
+
+Not chosen: a rule in each tool, which the next tool would not have.
+
 ## Amended (#243, 2026-12-20)
 
 A memory system a plugin adds is behind the same door and is not trusted: Knowledge hands it the

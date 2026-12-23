@@ -17,8 +17,10 @@ defmodule MishkaAutomation.People.ScaleTest do
       mix test test/mishka_automation/people/scale_test.exs --include scale
 
   `PEOPLE_SCALE_PEOPLE`, `PEOPLE_SCALE_CARDS` and `PEOPLE_SCALE_ANSWERED` change the sizes. It prints p50 and p95 of each
-  read with its queries, and asserts the rows, the numbers and the member's deck stay under their
-  budget.
+  read with its queries. What it asserts does not move with how busy the machine is: how many
+  queries the rows, the numbers and the member's deck make, and how many pages of the database
+  each of them touches (`EXPLAIN (ANALYZE, BUFFERS)`), which is the same for the same rows and
+  plan.
   """
   use MishkaAutomation.Test.Case, async: false
 
@@ -207,39 +209,48 @@ defmodule MishkaAutomation.People.ScaleTest do
     %{p50: p50, p95: p95, queries: length(sources)}
   end
 
-  # The time of each query one run of `fun` makes, in order: where a slow read spends it.
-  defp breakdown(fun) do
+  # The database pages (8 kB, in memory or read) each query of one run of `fun` touches, printed
+  # under `label` with the table it reads: `%{queries: n, pages: n}`.
+  defp planned(label, fun) do
     test = self()
     handler = "people-scale-#{System.unique_integer([:positive])}"
 
     :telemetry.attach(
       handler,
       [:mishka_automation, :repo, :query],
-      fn _event, %{total_time: time}, %{source: source}, _config ->
-        send(test, {:query_time, source, System.convert_time_unit(time, :native, :microsecond)})
+      fn _event, _times, %{source: source, query: sql, params: params}, _config ->
+        send(test, {:scale_query, source, sql, params})
       end,
       nil
     )
 
     fun.()
     :telemetry.detach(handler)
-    times(test)
+    IO.puts("#{label}, by query:")
+    pages = for {source, sql, params} <- asked([]), do: touched(source, sql, params)
+    %{queries: length(pages), pages: Enum.sum(pages)}
   end
 
-  defp times(test) do
+  defp asked(queries) do
     receive do
-      {:query_time, source, micro} ->
-        IO.puts(
-          "  #{String.pad_trailing(to_string(source || "(anchor)"), 34)} #{micro / 1000} ms"
-        )
-
-        times(test)
+      {:scale_query, source, sql, params} -> asked([{source, sql, params} | queries])
     after
-      0 -> :ok
+      0 -> Enum.reverse(queries)
     end
   end
 
-  test "People and the deck answer in time for a site of 1,000 people and 2,000 cards", ctx do
+  defp touched(source, sql, params) do
+    %{rows: [[[%{"Plan" => plan, "Execution Time" => ms}]]]} =
+      Repo.query!("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " <> sql, params, timeout: :infinity)
+
+    pages = plan["Shared Hit Blocks"] + plan["Shared Read Blocks"]
+    name = String.pad_trailing(to_string(source || "(anchor)"), 34)
+    IO.puts("  #{name} #{pages} pages  #{Float.round(ms / 1, 1)} ms")
+    pages
+  end
+
+  test "People and the deck keep their queries and plans for a site of 1,000 people and 2,000 cards",
+       ctx do
     IO.puts(
       "\n#{@people} people, #{@cards} open cards, #{@answered} answered, #{@times} runs each"
     )
@@ -254,24 +265,30 @@ defmodule MishkaAutomation.People.ScaleTest do
        Page.manager?(admin), Page.rows(admin, %{}, 0, 11)}
     end)
 
-    rows = bench("a page of People", fn -> Page.rows(admin, %{}, 0, 11) end)
-    tiles = bench("numbers + panel", fn -> Tiles.compute(site_id) end)
-    breakdown(fn -> Tiles.compute(site_id) end)
+    page = fn -> Page.rows(admin, %{}, 0, 11) end
+    numbers = fn -> Tiles.compute(site_id) end
+    waiting = fn -> Decisions.deck(ctx.member, site_id, "waiting", nil, 0) end
+
+    bench("a page of People", page)
+    bench("numbers + panel", numbers)
     bench("All sites numbers", fn -> Tiles.compute(nil) end)
     bench("one person", fn -> Roster.one(site_id, person) end)
 
-    deck =
-      bench("deck of a member", fn -> Decisions.deck(ctx.member, site_id, "waiting", nil, 0) end)
-
+    bench("deck of a member", waiting)
     bench("deck of a full admin", fn -> Decisions.deck(admin, site_id, "waiting", nil, 0) end)
     changeset = ctx.card |> Ash.Changeset.new() |> Ash.Changeset.set_tenant(site_id)
     assert MayAnswer.validate(changeset, [], %{actor: ctx.member}) == :ok
     bench("answer check", fn -> MayAnswer.validate(changeset, [], %{actor: ctx.member}) end)
 
-    assert rows.p50 < 100
+    rows = planned("A page of People", page)
+    tiles = planned("Numbers and panel", numbers)
+    deck = planned("Deck of a member", waiting)
+
     assert rows.queries == 3
-    assert tiles.p50 < 300
+    assert rows.pages < 20_000
     assert tiles.queries <= 8
-    assert deck.p50 < 150
+    assert tiles.pages < 40_000
+    assert deck.queries <= 7
+    assert deck.pages < 15_000
   end
 end

@@ -168,6 +168,7 @@ SPDX-License-Identifier: Apache-2.0
       <ul>
         <li><a href="#skills-skill">A skill: how you write</a></li>
         <li><a href="#skills-knowledge">Knowledge: what your shop knows</a></li>
+        <li><a href="#skills-brain">Three ready workflows for your notes</a></li>
       </ul>
     </li>
     <li><a href="#wrong">9. When something goes wrong</a>
@@ -779,6 +780,58 @@ SPDX-License-Identifier: Apache-2.0
 <p>The step <strong>Keep a note</strong> does the opposite: it saves an answer as a note, so that the next run finds it.</p>
 <p>When you capture a page, a file or a message in Knowledge, the model of the job <strong>Fast and cheap</strong> writes the note's summary and up to five tags. That is one small call for each note, and it counts in your site's budget. A text with a key, a phone number or an email address is not sent. Without a model the note keeps its first lines.</p>
 <p>How to write notes, share them and find them again is in its own guide: <a href="../knowledge-guide/index.html">Knowledge, a first day</a>.</p>
+
+<h3 id="skills-brain">Three ready workflows for your notes</h3>
+<p>You do not have to build these steps yourself. In <strong>Templates</strong>, the group <strong>Second brain</strong> has three workflows: one keeps a web page, one keeps a meeting, and one answers a question from what was kept.</p>
+<figure>
+  <img src="images/55-second-brain-cards.webp" loading="lazy" alt="Templates, the group Second brain, with three cards: Save an article to the second brain, Keep meeting notes, Ask your notes. Each needs a model key.">
+  <figcaption>The three need one thing: a model for the job <strong>Fast and cheap</strong>. <a href="#models-jobs">How to pick it</a></figcaption>
+</figure>
+<ol>
+  <li>Press a card. A window asks a few questions.</li>
+  <li><strong>Who can read what it saves?</strong> <em>Its project</em> is right for most. With <em>Everyone on this site</em>, each note waits until a person agrees.</li>
+  <li>Say how much it may spend each month and each day. Then press <strong>Create and open in the builder</strong>.</li>
+  <li>Press <strong>Try in the sandbox</strong>. This works before you have a model: it shows the way with sample answers and costs nothing.</li>
+  <li>Press <strong>Publish</strong>. Then start it with <strong>Run now</strong> on the page of the workflow.</li>
+</ol>
+<figure class="phone">
+  <img src="images/56-second-brain-setup.webp" loading="lazy" alt="The window of Save an article to the second brain: its name, who can read what it saves, how much it may spend each month and each day.">
+  <figcaption>All the setup there is.</figcaption>
+</figure>
+<p><strong>It starts at level 1</strong>, as every template does: it asks you before each step that reaches out or keeps something. When you have seen a few good runs, move it up in <strong>Trust and budget</strong>. <a href="#approvals-level">How often it asks</a></p>
+
+<h4>Save an article to the second brain</h4>
+<p>Give it the address of a page. It reads the page, and a model writes a title, a short summary, the facts one would look up again, and two to five tags. The note keeps the address, so you can always go back to the page.</p>
+<figure>
+  <img src="images/57-save-article-canvas.webp" loading="lazy" alt="The canvas of the workflow: Get the page, Read the page, Write the note, Keep it. Two ways end early: Nothing to read, and No note.">
+  <figcaption>When the page cannot be reached or has no text, no model is asked and no note is made. The run says why.</figcaption>
+</figure>
+<figure>
+  <img src="images/58-article-note.webp" loading="lazy" alt="The note of a page about delivery prices: a summary, nine facts with their prices and days, the tags, and the address it came from.">
+  <figcaption>The note of a shop's news page. The numbers are those of the page; its menu and its advertising are left out.</figcaption>
+</figure>
+
+<h4>Keep meeting notes</h4>
+<p>Paste what was said, or choose a file from the media library: a PDF, a text, or a recording. The note says what was decided, what is still open, and who does what.</p>
+<figure class="phone">
+  <img src="images/59-meeting-run-now.webp" loading="lazy" alt="Run now for Keep meeting notes: a large box for the text, and below it Or a file, to choose one from the media library.">
+  <figcaption>A text, a file, or both.</figcaption>
+</figure>
+<figure>
+  <img src="images/60-meeting-note.webp" loading="lazy" alt="The note of a meeting: a summary, then Decisions, Open questions, and Who does what. Two tasks begin with Nobody yet.">
+  <figcaption>A task that nobody took says <strong>Nobody yet</strong>, so it is not lost.</figcaption>
+</figure>
+<p>For a recording, your site also needs a model that writes out speech, in <strong>Settings</strong>, <strong>Models and providers</strong>. Without one the run ends and says so. A recording must be in the media library first: <strong>Run now</strong> does not upload it.</p>
+
+<h4>Ask your notes</h4>
+<p>Type a question. It finds the notes that fit and answers from them only. Each sentence has a number that leads to its note.</p>
+<figure>
+  <img src="images/61-notes-answer.webp" loading="lazy" alt="The run of Ask your notes, tab Answer: two sentences, each with the number 1, and below them the note they come from.">
+  <figcaption>On the page of the run, press the step <strong>Answer from the notes</strong> and open <strong>Answer</strong>.</figcaption>
+</figure>
+<p>When no note fits, no model is asked. When the notes do not hold the answer, it says so and makes nothing up. It reads only notes that you may read yourself, and never a private note of a person. A note that waits for a yes is not found yet.</p>
+<p><strong>Start them from another program.</strong> On the page of the workflow, open <strong>Triggers</strong> and add a <strong>Webhook</strong>. Send it the same names as the form has: <code>url</code> for an article, <code>text</code> for a meeting, <code>question</code> for a question.</p>
+<p><strong>What it costs.</strong> With a small model, one page, one meeting of a few minutes or one question cost less than one cent each (measured on 23 December 2026). A recording adds the price of its minutes.</p>
 
 <h2 id="wrong">9. When something goes wrong</h2>
 <p>Read the sentence first. It says what happened. Find it here to know what to do. The words in <em>italics</em> change: they are your own names and numbers.</p>

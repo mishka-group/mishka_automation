@@ -48,17 +48,24 @@ defmodule MishkaAutomation.Resources.Actions.PurgeSearches do
 
     KnowledgeSearch
     |> Ash.Query.filter(inserted_at < ^before)
-    |> slices(site_id, 0)
+    |> slices(site_id, @purged)
   end
 
-  defp slices(query, site_id, done) do
+  @doc """
+  Deletes the rows of `query` (a resource with `inserted_at` and a destroy `:purged`) on `site_id` a
+  slice at a time, telling `event` after each; answers how many went.
+  """
+  @spec slices(Ash.Query.t(), String.t(), [atom()]) :: {:ok, non_neg_integer()} | {:error, term()}
+  def slices(query, site_id, event), do: slices(query, site_id, event, 0)
+
+  defp slices(query, site_id, event, done) do
     case removed(query, site_id) do
       {:ok, 0} ->
         {:ok, done}
 
       {:ok, count} ->
-        :telemetry.execute(@purged, %{count: count}, %{site_id: site_id})
-        slices(query, site_id, done + count)
+        :telemetry.execute(event, %{count: count}, %{site_id: site_id})
+        slices(query, site_id, event, done + count)
 
       {:error, _error} = error ->
         error

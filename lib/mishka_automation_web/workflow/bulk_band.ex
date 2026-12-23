@@ -5,16 +5,17 @@
 defmodule MishkaAutomationWeb.Workflow.BulkBand do
   @moduledoc """
   The person's bulk works (`MishkaAutomation.BulkWork`, #143) at the top of the Workflows page: how
-  far each one is with its Stop, then what it did, what it left as it was and why, and its Undo.
+  far each one is with its Stop, then what it did, what it left as it was and why, its Undo, and
+  after a Stop its Go on, which does the rest.
 
   A page attaches it once (`attach/1`): it assigns `:bulk_works`, reads them when the page connects
   (one query), follows them (`MishkaAutomation.Topics.bulk/1`), and answers the band's own events
-  (`bulk_stop`, `bulk_undo`, `bulk_close`, `bulk_left` and `bulk_left_close`), so the page writes no
+  (`bulk_stop`, `bulk_go_on`, `bulk_undo`, `bulk_close`, `bulk_left` and `bulk_left_close`), so the page writes no
   handler. A reload, another tab and another day show the same work.
 
   ## Test ids
 
-  `bulk-work` (with `data-state`), `bulk-progress`, `bulk-stop`, `bulk-undo`, `bulk-close`,
+  `bulk-work` (with `data-state`), `bulk-progress`, `bulk-stop`, `bulk-go-on`, `bulk-undo`, `bulk-close`,
   `bulk-left`; the window's own in `MishkaAutomationWeb.Templates.BulkLeftRows`.
   """
 
@@ -63,6 +64,7 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
   defp heard(_message, socket), do: {:cont, socket}
 
   defp event("bulk_stop", params, socket), do: {:halt, press(socket, params, &Bulk.stop/2)}
+  defp event("bulk_go_on", params, socket), do: {:halt, press(socket, params, &Bulk.go_on/2)}
   defp event("bulk_undo", params, socket), do: {:halt, press(socket, params, &Bulk.undo/2)}
   defp event("bulk_close", params, socket), do: {:halt, press(socket, params, &Bulk.close/2)}
 
@@ -114,11 +116,18 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
           {gettext("Stop")}
         </Components.action_button>
         <Components.action_button
-          :if={work.state != :working and work.left > 0}
+          :if={work.state != :working and Words.left_count(work) > 0}
           phx-click={JS.push("bulk_left", value: %{id: work.id})}
           data-testid="bulk-left"
         >
           {gettext("See which and why")}
+        </Components.action_button>
+        <Components.action_button
+          :if={Bulk.go_on?(work)}
+          phx-click={JS.push("bulk_go_on", value: %{id: work.id})}
+          data-testid="bulk-go-on"
+        >
+          {gettext("Go on")}
         </Components.action_button>
         <Components.action_button
           :if={Bulk.undo?(work)}
@@ -174,7 +183,7 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
       <span :if={@work.state == :stopped}>{gettext("Stopped.")}</span>
       {Words.done(@work)}
     </strong>
-    <span :if={@work.left > 0} class="block font-medium">{Words.left(@work)}</span>
+    <span :if={Words.left_count(@work) > 0} class="block font-medium">{Words.left(@work)}</span>
     """
   end
 
@@ -182,12 +191,12 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
     do: div((done + left) * 100, max(total, 1))
 
   defp tone(%{state: :working}), do: :info
-  defp tone(%{state: :done, left: 0}), do: :ok
-  defp tone(_work), do: :warn
+  defp tone(work), do: if(whole?(work), do: :ok, else: :warn)
 
   defp icon(%{state: :working}), do: "clock"
-  defp icon(%{state: :done, left: 0}), do: "check"
-  defp icon(_work), do: "warn"
+  defp icon(work), do: if(whole?(work), do: "check", else: "warn")
+
+  defp whole?(work), do: work.state == :done and Words.left_count(work) == 0
 
   @doc "The window that lists the workflows a work left as they were."
   attr(:work, :any, required: true)
@@ -200,7 +209,7 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
     <UIAdapter.window
       id={@window}
       icon="flow"
-      title={gettext("Left as they were")}
+      title={left_title(@work)}
       sub={@work && Words.left(@work)}
       request_close={JS.push("bulk_left_close")}
       class="sm:w-[min(760px,calc(100vw-48px))]"
@@ -216,4 +225,9 @@ defmodule MishkaAutomationWeb.Workflow.BulkBand do
     </UIAdapter.window>
     """
   end
+
+  defp left_title(%{stays_paused: count}) when is_integer(count) and count > 0,
+    do: gettext("Not as they were before")
+
+  defp left_title(_work), do: gettext("Left as they were")
 end

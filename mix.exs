@@ -34,6 +34,7 @@ defmodule MishkaAutomation.MixProject do
           "docs/testing-plugins.md",
           "docs/hub-plugins.md",
           "docs/knowledge-plugins.md",
+          "docs/evals-plugins.md",
           "documentation/dsls/DSL-MishkaAutomation.Hub.AgentRules.md",
           "docs/when-a-step-runs-twice.md",
           "CHANGELOG.md",
@@ -76,6 +77,10 @@ defmodule MishkaAutomation.MixProject do
             MishkaAutomation.Knowledge.System.Filter,
             MishkaAutomation.Knowledge.Eval.Case,
             ~r/^MishkaAutomation\.Test\.Knowledge[A-Za-z]*$/
+          ],
+          "Evals SDK": [
+            MishkaAutomation.Evals,
+            ~r/^MishkaAutomation\.Evals\.(Subject|Source|Grader|Report|Gate|Verdict|Example|Example\.Expected|Comparison|Numbers|Sentences)$/
           ],
           SDK: [
             ~r/^MishkaAutomation\.(StepType|GroupMode|JoinRule|FailureRule|Fallback|StepFamily|CardClass|ConnectionKind|TriggerType|Template|PipeKind)(\.[A-Za-z]+)?$/,
@@ -188,11 +193,11 @@ defmodule MishkaAutomation.MixProject do
       {:telemetry, "~> 1.4"},
       {:lazy_html, "~> 0.1.17"},
       {:toml, "~> 0.7.0"},
-      mishka_dep(:mishka_cms_core, "~> 0.0.10"),
+      mishka_dep(:mishka_cms_core, "~> 0.0.11-alpha.2"),
       mishka_dep(:mishka_installer, "~> 0.1.19"),
       mishka_dep(:mishka_gervaz, "~> 0.0.16"),
       mishka_dep(:mishka_slug, "~> 0.0.5"),
-      mishka_dep(:mishka_cms_builder, "~> 0.0.5", optional: true),
+      mishka_dep(:mishka_cms_builder, "~> 0.0.6-alpha.1", optional: true),
       {:igniter, "~> 0.9", only: [:dev, :test]},
       # TODO: drop override after ash_authentication allows bcrypt_elixir ~> 4.0
       {:bcrypt_elixir, "~> 4.0", override: true},

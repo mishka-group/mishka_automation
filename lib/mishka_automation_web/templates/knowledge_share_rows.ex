@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
   alias MishkaAutomation.Knowledge.Share
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -89,7 +90,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeShareRows do
         </div>
       </div>
       <div :if={@state.has_more?} class="mt-2 flex justify-center" data-testid="knowledge-share-more">
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>

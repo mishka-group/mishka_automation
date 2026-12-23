@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRuleRows do
   end
 
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Trust.{Cells, When}
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
@@ -86,7 +87,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRuleRows do
       </div>
 
       <div :if={@state.has_more?} class="flex justify-end pt-2.5">
-        <Shared.render_load_more
+        <Helpers.load_more
           static={@static}
           state={@state}
           myself={@myself}

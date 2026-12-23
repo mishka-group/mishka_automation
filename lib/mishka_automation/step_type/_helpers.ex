@@ -92,6 +92,23 @@ defmodule MishkaAutomation.StepType.Helpers do
   def placeholders(_value), do: []
 
   @doc """
+  Whether `value` takes some of itself from the run: a placeholder in its text, or in a text it
+  holds at any depth.
+
+      iex> MishkaAutomation.StepType.Helpers.from_run?(%{"tags" => ["new", "{{input.tag}}"]})
+      true
+      iex> MishkaAutomation.StepType.Helpers.from_run?("published")
+      false
+  """
+  @spec from_run?(term()) :: boolean()
+  def from_run?(value) when is_list(value), do: Enum.any?(value, &from_run?/1)
+
+  def from_run?(value) when is_map(value) and not is_struct(value),
+    do: value |> Map.values() |> from_run?()
+
+  def from_run?(value), do: placeholders(value) != []
+
+  @doc """
   `text` cut into its plain pieces and its placeholders, in order, read once byte by byte: at
   `{{` a placeholder is read (spaces, a path, spaces, `}}`); when it is not one, the `{` stays
   text and the reading goes on from the next byte.

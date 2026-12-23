@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
   alias MishkaAutomation.Knowledge.Systems
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Knowledge.Words
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -82,7 +83,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryCards do
         />
       </div>
       <div :if={@state.has_more?} class="mt-3 flex justify-center">
-        <Shared.render_load_more
+        <Helpers.load_more
           static={@static}
           state={@state}
           myself={@myself}

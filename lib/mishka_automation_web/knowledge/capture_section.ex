@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.Capture
+  alias MishkaAutomation.Knowledge.{Capture, Share}
   alias MishkaAutomation.Knowledge.Page.CaptureForm
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -190,7 +190,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
           <span data-testid="knowledge-capture-told">
             {Capture.told(@under_way, progress(@under_way))}
           </span>
-          {gettext("Pick how far it reaches. Wider than the project asks a person.")}
+          {ask_line(@under_way, @context.actor)}
         </div>
         <div class="mt-[9px] flex flex-wrap gap-[7px]">
           <button
@@ -299,6 +299,25 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
       {"personal", gettext("Only me"), false},
       {"site", gettext("The whole site (asks a person)"), true}
     ]
+
+  # A held note waits for a person: "Only me" is its owner's to say, and so is a project for
+  # someone who may share notes.
+  defp ask_line(capture, actor) do
+    case {Capture.held?(capture), Share.may_share?(actor)} do
+      {false, _shares?} ->
+        gettext("Pick how far it reaches. Wider than the project asks a person.")
+
+      {true, true} ->
+        gettext(
+          "No search finds it until you pick how far it reaches. Wider than the project asks a person."
+        )
+
+      {true, false} ->
+        gettext(
+          "No search finds it yet. Pick Only me and your own searches find it. Anything wider waits until a person who may share notes approves it."
+        )
+    end
+  end
 
   defp under_way(%Phoenix.LiveView.AsyncResult{ok?: true, result: %{} = capture}), do: capture
   defp under_way(_async), do: nil

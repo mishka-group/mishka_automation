@@ -55,8 +55,13 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubDefaultRules
   ]
 
-  # The role accounts of a development site's seed (`installer:seed`).
-  @seed [MishkaAutomation.Hooks.Seed]
+  # The role accounts of a development site's seed (`installer:seed`), and what its sample eval suites
+  # test, which a production build does not have (`automation:eval:subjects`, `automation:checks`).
+  @seed [
+    MishkaAutomation.Hooks.Seed,
+    MishkaAutomation.Dev.EvalStandIn.Subjects,
+    MishkaAutomation.Dev.EvalStandIn.Checks
+  ]
 
   # Elixir as a script language, offered as an extension would (`automation:script_languages`),
   # and Knowledge's search and save inside a Lua script step (`automation:script_api`, #240).
@@ -90,11 +95,13 @@ defmodule MishkaAutomation.Application do
   # Track E: the triggers' parts of One workflow and of Settings (`dashboard:page_parts`), and the
   # names of the events the Ash resources fire, for the installer's Discovery
   # (`mishka_installer:event:discovery`); a run's call to its own site's API keeps the run's chain
-  # (`api:request:after_tenant_resolve`).
+  # (`api:request:after_tenant_resolve`); and what a form of a page hands a run
+  # (`automation:trigger_events`).
   @triggers [
     MishkaAutomationWeb.Triggers.Parts,
     MishkaAutomation.Hooks.ResourceEvents,
-    MishkaAutomation.Hooks.ApiOrigin
+    MishkaAutomation.Hooks.ApiOrigin,
+    MishkaAutomation.Hooks.FormEvents
   ]
 
   # Track F: the Templates page's own buttons and One workflow's "Save as a template"
@@ -162,6 +169,14 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Activity.ScriptSitesChanges
   ]
 
+  # What the mail provider answered to a "Send an email" step (`mail:delivered`, `mail:failed`,
+  # `mail:not_configured`).
+  @mail [
+    MishkaAutomation.Hooks.EmailTaken,
+    MishkaAutomation.Hooks.EmailRefused,
+    MishkaAutomation.Hooks.EmailNoProvider
+  ]
+
   # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`).
   @receipts [MishkaAutomation.Hooks.SaveReceipts]
 
@@ -196,6 +211,7 @@ defmodule MishkaAutomation.Application do
         @topbar_search ++
         @activity_sources ++
         @receipts ++
+        @mail ++
         @hub ++
         MishkaAutomation.Plugins.ai_hooks() ++
         builder(builder?())
@@ -219,14 +235,18 @@ defmodule MishkaAutomation.Application do
         {Task.Supervisor, name: MishkaAutomation.Spend.Cut.tasks()},
         {Registry, keys: :duplicate, name: MishkaAutomation.Run.Answer.registry()},
         {Task.Supervisor, name: MishkaAutomation.Run.Answer.tasks()},
+        {Task.Supervisor, name: MishkaAutomation.Evals.Runner.tasks()},
+        {Task.Supervisor, name: MishkaAutomation.Template.Page.Try.tasks()},
         MishkaAutomation.People.Tiles,
         MishkaAutomation.Receipts.Writer,
         MishkaAutomation.Hub.Lua.Docs,
         MishkaAutomation.Hub.Rules.Kept,
+        MishkaAutomation.Template.Page.Kept,
         MishkaAutomation.Memory.Supervisor,
         MishkaAutomation.Knowledge.Spaces,
         MishkaAutomation.Knowledge.RunReaders,
         MishkaAutomation.Triggers.DeepStops,
+        MishkaAutomation.Triggers.TurnedAway,
         {AshAuthentication.Oauth2Server.Supervisor,
          otp_app: :mishka_automation, list_tenants: &MishkaAutomation.Hub.OAuth.site_ids/0}
       ] ++
@@ -244,11 +264,13 @@ defmodule MishkaAutomation.Application do
   @doc """
   Before the app's supervisors stop (a deploy), drains this node's memory runs
   (`MishkaAutomation.Memory.drain/1`): no new one starts, and those in flight get up to the app's
-  `:memory` `drain_ms` to end.
+  `:memory` `drain_ms` to end. Then the calls it counted are written
+  (`MishkaAutomation.Triggers.TurnedAway.flush/0`).
   """
   @impl true
   def prep_stop(state) do
     _left = MishkaAutomation.Memory.drain()
+    :ok = MishkaAutomation.Triggers.TurnedAway.flush()
     state
   end
 end

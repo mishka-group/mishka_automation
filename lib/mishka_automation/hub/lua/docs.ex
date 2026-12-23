@@ -302,7 +302,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
       plain(
         "default",
         gettext_noop("""
-        A read takes filter beside its other arguments: \\{ filter = \\{ status = \\{ eq = "draft" \\} \\} \\}. Each key is a field; each operator (eq, not_eq, greater_than, less_than, in, is_nil…) is the one its arguments list for that field. Combine with and, or and not: \\{ filter = \\{ ["or"] = \\{ \\{ status = \\{ eq = "a" \\} \\}, \\{ status = \\{ eq = "b" \\} \\} \\} \\} \\}. sort is a list of \\{ field = "title", direction = "asc" \\}.
+        A read takes filter beside its other arguments: \\{ filter = \\{ status = \\{ eq = "draft" \\} \\} \\}. Each key is a field; each operator (eq, not_eq, greater_than, less_than, in, is_nil…) is the one its arguments list for that field. Combine with and, or and not: \\{ filter = \\{ ["or"] = \\{ \\{ status = \\{ eq = "a" \\} \\}, \\{ status = \\{ eq = "b" \\} \\} \\} \\} \\}. A related record's field is named under its relationship: \\{ filter = \\{ project = \\{ name = \\{ eq = "Website" \\} \\} \\} \\}. sort is a list of \\{ field = "title", direction = "asc" \\}.
         """),
         []
       )
@@ -312,7 +312,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
       plain(
         "default",
         gettext_noop("""
-        A read answers records and more: more is true when there are more records than it answered. It answers at most its page size at a time (its arguments' limit says the most, often 100): page with limit and offset, \\{ limit = 20, offset = 20 \\}. result_type = "count" counts the records instead.
+        A read answers records and more: more is true when there are more records than it answered. It answers at most its page size at a time (its arguments' limit says the most, often 100): page with limit and offset, \\{ limit = 20, offset = 20 \\}. result_type = "count" counts the records instead. An answer too big for one call holds its first records and a note that says how to ask for less.
         """),
         []
       )
@@ -332,7 +332,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
       plain(
         "default",
         gettext_noop("""
-        A read takes include, the related records to answer with each record, as JSON:API's include: \\{ include = \\{ "tags", "comments.author" \\} \\} answers each record's tags and its comments, each comment with its author. The names a read takes are its arguments' include list; a path joins relationships with a dot. Each relationship answers its related records you may read, a few at a time (the list says how many), never a password or a secret. A name it does not take refuses the call with the code invalid_input and the names it takes.
+        A read takes include, the related records to answer with each record, as JSON:API's include: \\{ include = \\{ "tags", "comments.author" \\} \\} answers each record's tags and its comments, each comment with its author. The names a read takes are its arguments' include list; a path joins relationships with a dot, and may go on from a listed one where the list takes any path. Each relationship answers its related records you may read, a few at a time (a note says when there are more), never a password or a secret. A name it does not take refuses the call with the code invalid_input and the names it takes.
         """),
         []
       )

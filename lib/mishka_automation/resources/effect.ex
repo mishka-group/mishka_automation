@@ -119,6 +119,7 @@ defmodule MishkaAutomation.Effect do
       argument :error, :term
       change set_attribute(:state, :failed)
       change Changes.PutError
+      change Changes.TellUndelivered
     end
   end
 

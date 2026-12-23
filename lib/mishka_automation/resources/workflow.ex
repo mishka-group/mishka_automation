@@ -112,7 +112,8 @@ defmodule MishkaAutomation.Workflow do
       MishkaAutomation.Resources.Fragments.WorkflowTemplate,
       MishkaAutomation.Resources.Fragments.WorkflowAsk,
       MishkaAutomation.Resources.Fragments.WorkflowTrust,
-      MishkaAutomation.Resources.Fragments.WorkflowSkips
+      MishkaAutomation.Resources.Fragments.WorkflowSkips,
+      MishkaAutomation.Resources.Fragments.WorkflowStarts
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -210,8 +211,8 @@ defmodule MishkaAutomation.Workflow do
       transition :master_resume, from: :paused, to: :active
       transition :archive, from: [:draft, :active, :paused], to: :archived
       transition :master_archive, from: [:draft, :active, :paused], to: :archived
-      transition :unarchive, from: :archived, to: [:paused, :draft]
-      transition :master_unarchive, from: :archived, to: [:paused, :draft]
+      transition :unarchive, from: :archived, to: [:paused, :draft, :active]
+      transition :master_unarchive, from: :archived, to: [:paused, :draft, :active]
     end
   end
 
@@ -571,6 +572,7 @@ defmodule MishkaAutomation.Workflow do
       change transition_state(:active)
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
+      change Changes.LetWaitingBegin
     end
 
     update :master_resume do
@@ -582,6 +584,7 @@ defmodule MishkaAutomation.Workflow do
       change transition_state(:active)
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
+      change Changes.LetWaitingBegin
     end
 
     update :archive do
@@ -591,6 +594,7 @@ defmodule MishkaAutomation.Workflow do
       argument :reason, :string, constraints: [max_length: 500]
       change transition_state(:archived)
       change set_attribute(:archived_reason, arg(:reason))
+      change atomic_update(:archived_from, expr(state))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
 
@@ -608,6 +612,7 @@ defmodule MishkaAutomation.Workflow do
       argument :reason, :string, constraints: [max_length: 500]
       change transition_state(:archived)
       change set_attribute(:archived_reason, arg(:reason))
+      change atomic_update(:archived_from, expr(state))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
 
@@ -717,6 +722,7 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: false}
       validate MishkaAutomation.Resources.Validations.MayDelete
       change Changes.DropRuns
+      change Changes.DropTalk
     end
 
     destroy :master_destroy do
@@ -727,12 +733,19 @@ defmodule MishkaAutomation.Workflow do
       change TenantFromSite
       validate {MishkaAutomation.Resources.Validations.MayDelete, master: true}
       change Changes.DropRuns
+      change Changes.DropTalk
     end
   end
 
   policies do
     bypass [
-      action([:engine_read, :drop_level, :sweep_template_try, :count_workflows]),
+      action([
+        :engine_read,
+        :drop_level,
+        :sweep_template_try,
+        :count_workflows,
+        :start_waiting
+      ]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -749,7 +762,16 @@ defmodule MishkaAutomation.Workflow do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action([:hand_over, :count_workflows, :skip_runs, :stop_skipping]) do
+    policy action([
+             :hand_over,
+             :count_workflows,
+             :skip_runs,
+             :stop_skipping,
+             :start_waiting,
+             :turning_away,
+             :turned_away_over,
+             :too_old_told
+           ]) do
       forbid_if always()
     end
 
@@ -869,6 +891,11 @@ defmodule MishkaAutomation.Workflow do
     attribute :archived_reason, :string, public?: true
     attribute :archived_at, :utc_datetime_usec, public?: true
 
+    attribute :archived_from, :atom do
+      constraints one_of: [:draft, :active, :paused]
+      description "The state it had when it was archived: what the Undo of that puts back."
+    end
+
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
   end
@@ -947,6 +974,11 @@ defmodule MishkaAutomation.Workflow do
     has_many :versions, MishkaAutomation.Version do
       public? true
       sort number: :desc
+    end
+
+    has_many :eval_suites, MishkaAutomation.EvalSuite do
+      public? true
+      description "The eval suite of its AI steps, once it has one."
     end
 
     belongs_to :created_by, MishkaCmsCore.Accounts.User do

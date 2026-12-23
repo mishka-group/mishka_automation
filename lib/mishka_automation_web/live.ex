@@ -10,13 +10,13 @@ defmodule MishkaAutomationWeb.Live do
   ## The Live button
 
   `switch/1` is the button `MishkaAutomationWeb.Components.page_head/1` draws on every page: the
-  core's `LivePage.live_toggle/1` ("Live", or "Paused" while the page is held), and "Reconnecting"
+  core's `LivePage.live_toggle/1`, which says whether the page follows or is held, and "Reconnecting"
   in its place while the page's socket is lost. The swap is LiveView's own `phx-disconnected` and
   `phx-connected` bindings running `Phoenix.LiveView.JS`, so it needs no hook and no server
   message; once the socket is back the page mounts again and reads everything again.
 
-  The button and the band under the head are the core's own, with its words ("Live is paused.
-  3 changes wait.", Resume). The design's longer sentence and its "Live again. The page caught up."
+  The button and the band under the head are the core's own, with its words (how many
+  changes wait, Resume). The design's longer sentence and its "Live again. The page caught up."
   toast after Resume are left out: the core's hook answers `live_release` itself, so no page hears
   it.
 

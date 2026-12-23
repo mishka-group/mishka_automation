@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Channels.Message do
+  @moduledoc """
+  One message a site sends to a chat, in the words every platform shares (#22, ADR 0056). Who sends
+  it knows no platform: `MishkaAutomation.Channels.deliver/4` takes it, and the platform of the room
+  makes its own payloads of it (`c:MishkaAutomation.Channels.Platform.render/2`), as many as its
+  text limit needs.
+
+      Message.builder(%{
+        text: "**Publish this post?** [Opening hours](https://site.test/hours)",
+        buttons: [
+          %{label: "Approve", action: "c:9f3a:yes", tone: :yes},
+          %{label: "Open it", url: "https://site.test/admin"}
+        ]
+      })
+
+  `text` has five marks and no more: `**bold**`, `_italic_`, `` `code` ``, `[words](https://…)` and a
+  line that starts with `- `. A platform writes them its own way and escapes everything else.
+
+  A button either opens a `url` or comes back as an `action`, never both. An action is at most 64
+  bytes, the least any platform takes, and is only a name to look up: it holds no secret and no
+  right, since whoever sees the message may press it. What a press may do is decided when it comes
+  back (`MishkaAutomation.Channels.Heard`, `press`), for the person and the message it names.
+
+  | Field | What it is |
+  |---|---|
+  | `reply_to` | the platform's id of the message this one answers |
+  | `thread` | the platform's id of the thread it goes in |
+  | `only_for` | the platform's id of the one person who may see it, where the platform can (`private?` of `MishkaAutomation.Channels.Platform`) |
+  | `handle` | the short-lived handle of the event it answers (`MishkaAutomation.Channels.Heard`), never in `inspect/1` |
+  """
+
+  use GuardedStruct
+
+  @action_bytes 64
+
+  @derive {Inspect, except: [:handle]}
+  guardedstruct authorized_fields: true do
+    field :text, String.t(),
+      enforce: true,
+      derives: "sanitize(trim) validate(string, not_empty, max_len=20000)"
+
+    sub_field :buttons, list(struct()),
+      structs: true,
+      default: [],
+      authorized_fields: true,
+      main_validator: {__MODULE__, :button} do
+      field :label, String.t(),
+        enforce: true,
+        derives: "sanitize(trim) validate(string, not_empty, max_len=64)"
+
+      field :action, String.t()
+      field :url, String.t()
+      field :tone, atom(), default: :plain, derives: "validate(enum=Atom[plain::yes::no])"
+    end
+
+    field :reply_to, String.t(), derives: "validate(optional=[string, not_empty, max_len=200])"
+    field :thread, String.t(), derives: "validate(optional=[string, not_empty, max_len=200])"
+    field :only_for, String.t(), derives: "validate(optional=[string, not_empty, max_len=200])"
+    field :handle, String.t(), derives: "validate(optional=[string, max_len=2000])"
+  end
+
+  @doc "The most bytes a button's `action` may have."
+  @spec action_bytes() :: pos_integer()
+  def action_bytes, do: @action_bytes
+
+  @doc false
+  @spec button(map()) :: {:ok, map()} | {:error, map()}
+  def button(attrs), do: attrs |> does() |> button(attrs)
+
+  defp button(:ok, attrs), do: {:ok, attrs}
+  defp button(message, _attrs), do: {:error, %{field: :action, action: :button, message: message}}
+
+  defp does(%{action: action, url: url}) when is_binary(action) and is_binary(url),
+    do: "A button opens an address or answers, not both."
+
+  defp does(%{action: action}) when is_binary(action) and byte_size(action) in 1..@action_bytes,
+    do: :ok
+
+  defp does(%{action: action}) when is_binary(action),
+    do: "A button's action has 1 to #{@action_bytes} bytes."
+
+  defp does(%{url: "https://" <> host}) when host != "", do: :ok
+  defp does(_neither), do: "Give the button an action or an https address."
+end

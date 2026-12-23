@@ -322,7 +322,6 @@ defmodule MishkaAutomation.Engine.Branches do
   defp rules(join, %{limits: limits, run: run}) do
     settings = join["settings"] || %{}
     defaults = Defaults.get(run.site_id)
-    max_items = settings |> bounded(limits, :max_items, defaults) |> site_items(run.site_id)
 
     %{
       join: settings["join"] || "all",
@@ -334,9 +333,21 @@ defmodule MishkaAutomation.Engine.Branches do
       },
       retry_only: get_in(settings, ["retry", "only"]) || "failed",
       max_parallel: bounded(settings, limits, :max_parallel, defaults),
-      max_items: max_items,
+      max_items: most_items(join, limits, run.site_id),
       time_limit: settings["time_limit_seconds"]
     }
+  end
+
+  @doc """
+  How many items the group whose join step is `join` (as data) goes through at most, for a run of
+  `site_id` whose workflow has `limits`: its own `max_items`, else the workflow's, else the app's,
+  never over the ceiling or the site's "Items in one loop".
+  """
+  @spec most_items(map(), map(), String.t()) :: pos_integer()
+  def most_items(join, limits, site_id) do
+    (join["settings"] || %{})
+    |> bounded(limits, :max_items, Defaults.get(site_id))
+    |> site_items(site_id)
   end
 
   defp bounded(settings, limits, key, defaults) do

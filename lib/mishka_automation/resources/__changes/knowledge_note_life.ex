@@ -15,6 +15,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
       destroy's `AshArchival`), and its open share request ends with its card;
     * `step: :back`, "Bring it back": an archived note returns to the state it had: old with its
       reason, waiting with its sentence, else fresh;
+    * `step: :mine`, "Only me" (`:keep_mine`): a personal note that waits is found by its owner
+      from now on. Nobody else ever finds it, so its owner's own choice is enough; an agent or a
+      run acting as them cannot make it;
     * `step: :moved`, "Move": the note goes to `memory_id` with the reason
       (`MishkaAutomation.Knowledge.NoteMove` says where it may go and fits its scope); a wider
       memory opens a share request instead, and the history keeps nothing until it is decided;
@@ -25,12 +28,11 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
   """
 
   use Ash.Resource.Change
-
-  require Ash.Query
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
   alias MishkaAutomation.Knowledge.NoteMove
-  alias MishkaAutomation.KnowledgeShareRequest
+  alias MishkaAutomation.Resources.Changes.{KnowledgeNoteHeld, KnowledgeNoteSave}
 
   @impl true
   def change(changeset, opts, context) do
@@ -56,7 +58,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
   end
 
   defp stepped(changeset, :archived, _actor),
-    do: Changeset.after_action(changeset, fn _changeset, note -> closed(note) end)
+    do:
+      Changeset.after_action(changeset, fn _changeset, note -> KnowledgeNoteHeld.close(note) end)
 
   defp stepped(changeset, :back, _actor) do
     changeset
@@ -64,24 +67,26 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteLife do
     |> Changeset.force_change_attribute(:state, back_to(changeset.data))
   end
 
-  defp stepped(changeset, :moved, actor), do: NoteMove.moved(changeset, actor)
-  defp stepped(changeset, :placed, actor), do: NoteMove.placed(changeset, actor)
+  defp stepped(changeset, :mine, actor) do
+    note = changeset.data
 
-  # An archived note leaves: its open share request ends with its card.
-  defp closed(note) do
-    KnowledgeShareRequest
-    |> Ash.Query.filter(note_id == ^note.id and state == :open)
-    |> Ash.bulk_update(:close, %{},
-      tenant: note.site_id,
-      authorize?: false,
-      strategy: [:stream],
-      return_errors?: true
-    )
-    |> case do
-      %Ash.BulkResult{status: :success} -> {:ok, note}
-      %Ash.BulkResult{errors: errors} -> {:error, errors}
+    case note.scope == :personal and is_map(actor) and note.owner_id == actor.id and
+           KnowledgeNoteSave.by_hand?(changeset) do
+      true ->
+        changeset
+        |> AshStateMachine.transition_state(:fresh)
+        |> Changeset.force_change_attribute(:held_reason, nil)
+
+      false ->
+        Changeset.add_error(changeset,
+          field: :state,
+          message: gettext("Only its owner, by hand, keeps a note for themselves.")
+        )
     end
   end
+
+  defp stepped(changeset, :moved, actor), do: NoteMove.moved(changeset, actor)
+  defp stepped(changeset, :placed, actor), do: NoteMove.placed(changeset, actor)
 
   defp back_to(%{old_at: %DateTime{}}), do: :old
   defp back_to(%{held_reason: reason}) when is_binary(reason), do: :needs_approval

@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
   setup :serve_localhost!
   setup :set_req_test_to_shared
+  setup :end_tries
 
   setup %{site: site} do
     admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
@@ -56,11 +57,17 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     {view, html} = open(ctx)
 
     for key <-
-          ~w(watch_site call_after_approval check_addresses welcome_email daily_digest nightly_cve_check),
+          ~w(watch_site call_after_approval check_addresses welcome_email daily_digest nightly_cve_check
+             share_post moderate_comments),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "7")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "19")
+    assert has_element?(view, ~s|[data-testid="templates-chip-Second brain"]|, "3")
     assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "3")
+    assert has_element?(view, "[data-testid=templates-chip-Engineering]", "2")
+    refute has_element?(view, "[data-testid=template-card-review_pull]")
+    view |> element("[data-testid=templates-more]") |> render_click()
+    assert has_element?(view, "[data-testid=template-card-review_pull]")
     refute has_element?(view, "[data-testid=templates-more]")
     assert html =~ "Describe what you want"
 
@@ -251,6 +258,12 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
              "[data-testid=template-use-window]",
              "The address must start with http:// or https://."
            )
+
+    view
+    |> element(form)
+    |> render_submit(%{"form" => %{"name" => "Mine", "answers" => %{good | "address" => ""}}})
+
+    assert has_element?(view, "[data-testid=template-use-window]", "This is needed.")
 
     assert [] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
     refute render(view) =~ "was created"
@@ -477,6 +490,46 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     {view, _html} = open(ctx, "?template=call_after_approval&step=2")
     assert has_element?(view, "[data-testid=template-need-connected]")
     refute has_element?(view, "[data-testid=template-needs-warning]")
+  end
+
+  test "a template that sends an email says when the site has no mail provider", ctx do
+    need = ~s([data-testid="template-need-A mail provider"])
+
+    {view, _html} = open(ctx, "?template=welcome_email&step=2")
+    assert has_element?(view, need, "Connected")
+
+    {:ok, _none} = MishkaCmsCore.Settings.put("mailer.provider", "none", site_id: ctx.site.id)
+
+    {view, _html} = open(ctx, "?template=welcome_email&step=2")
+    assert has_element?(view, need <> " a[href*='tab=email']", "Set it up")
+
+    {view, _html} = open(ctx, "?template=welcome_email&use=1")
+    window = view |> element("[data-testid=template-use-need]") |> render()
+    assert unmarked(window) =~ "A mail provider is not set up on this site yet."
+
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    refute has_element?(view, "[data-testid=template-use-need]")
+  end
+
+  test "a template that posts to a channel says where one is made, before Create", ctx do
+    MishkaAutomation.Test.BlogDesk.install!()
+    need = ~s([data-testid="template-need-A channel"])
+
+    {view, _html} = open(ctx, "?template=share_post&step=2")
+    assert has_element?(view, need <> " a[href*='section=channels']", "Set it up")
+
+    {view, _html} = open(ctx, "?template=share_post&use=1")
+    assert has_element?(view, "[data-testid=template-use-need] a[href*='section=channels']")
+
+    said = view |> element("[data-testid=template-use-need]", "A channel") |> render()
+    assert unmarked(said) =~ "is not set up on this site yet. An admin makes one under Settings"
+  end
+
+  test "an example address is a placeholder to type over, never an answer", ctx do
+    {view, _html} = open(ctx, "?template=daily_digest&use=1")
+    to = "[data-testid=template-use-window] input[name*='[to]']"
+    assert has_element?(view, to <> "[placeholder='editors@example.com']")
+    refute has_element?(view, to <> "[value]:not([value=''])")
   end
 
   test "a connection made in another tab ticks the need off without a reload", ctx do
@@ -815,7 +868,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   end
 
   describe "a template that does what the person may not (#318)" do
-    @may_not "The person this runs as may not create a post."
+    @may_not "The person this runs as may not create a blog post."
 
     defp taken(conn, query) do
       {:ok, view, _html} = live(conn, @root <> "?template=url_to_draft" <> query)
@@ -865,6 +918,56 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
         refute unmarked(render(view)) =~ "day_limit:"
         refute unmarked(render(view)) =~ "The minimum number"
       end
+    end
+  end
+
+  describe "a reload" do
+    @typed %{"address" => @public, "approver" => "role:publisher"}
+
+    test "keeps what was typed in the setup's questions, until another card is chosen", ctx do
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+      form = "[data-testid=template-questions] form"
+
+      view
+      |> element(form)
+      |> render_change(%{"form" => %{"name" => "Shop watch", "answers" => @typed}})
+
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+      assert has_element?(view, ~s(#{form} input[name="form[name]"][value="Shop watch"]))
+
+      assert has_element?(
+               view,
+               ~s(#{form} input[name="form[answers][address]"][value="#{@public}"])
+             )
+
+      other = narrow_conn(ctx.site, ["admin:dashboard:automation:*"])
+      {theirs, _html} = open(%{ctx | site_conn: other}, "?template=watch_site&step=3")
+      refute render(theirs) =~ "Shop watch"
+
+      view |> element("[data-testid=template-card-call_after_approval]") |> render_click()
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+      refute render(view) =~ "Shop watch"
+    end
+
+    test "keeps what was typed in the Use window, until the workflow is made", ctx do
+      {view, _html} = open(ctx, "?template=watch_site&use=1")
+      form = "[data-testid=template-use-window] form[phx-submit=save]"
+      typed = %{"form" => %{"name" => "Shop watch", "answers" => @typed}}
+      view |> element(form) |> render_change(typed)
+
+      {view, _html} = open(ctx, "?template=watch_site&use=1")
+      assert has_element?(view, ~s(#{form} input[name="form[name]"][value="Shop watch"]))
+
+      assert has_element?(
+               view,
+               ~s(#{form} input[name="form[answers][address]"][value="#{@public}"])
+             )
+
+      view |> element(form) |> render_submit(typed)
+      assert_redirect(view)
+
+      {view, _html} = open(ctx, "?template=watch_site&use=1")
+      refute render(view) =~ "Shop watch"
     end
   end
 
@@ -972,6 +1075,63 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       })
 
       assert has_element?(view, "[data-testid=template-next]", "Run it once in the sandbox")
+    end
+
+    test "a try ends with its page, a master's too, and a created workflow stays", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
+      %{dropped: dropped} = MishkaAutomation.Template.Page.Try.events()
+      ref = watch_telemetry([dropped])
+      form = "[data-testid=template-questions] form"
+      answers = %{"address" => @public, "approver" => "role:editor"}
+
+      for conn <- [ctx.site_conn, ctx.conn] do
+        tried = fn ->
+          {view, _html} =
+            open(%{site_conn: conn}, "?template=watch_site&step=3&site=#{ctx.site.id}")
+
+          view |> element(form) |> render_submit(%{"form" => %{"answers" => answers}})
+          view |> element("[data-testid=template-next]") |> render_click()
+          view
+        end
+
+        # Left while its run is still queued, and once it has ended.
+        for finish <- [fn -> :ok end, &drain/0] do
+          view = tried.()
+          finish.()
+
+          link = "[data-testid=template-try-run][target=_blank]"
+          assert has_element?(view, link, "Open the whole run in a new tab")
+
+          assert [%{id: id}] =
+                   Ash.read!(MishkaAutomation.Workflow, authorize?: false, tenant: ctx.site.id)
+
+          GenServer.stop(view.pid)
+          assert_receive {^dropped, ^ref, _none, %{workflow_id: ^id, template: "watch_site"}}
+          assert [] = Ash.read!(MishkaAutomation.Workflow, authorize?: false, tenant: ctx.site.id)
+          assert [] = Ash.read!(MishkaAutomation.Run, authorize?: false, tenant: ctx.site.id)
+          drain()
+        end
+
+        before = Task.Supervisor.children(Template.Page.Try.tasks())
+        view = tried.()
+
+        besides =
+          for pid <- Task.Supervisor.children(Template.Page.Try.tasks()) -- before,
+              do: Process.monitor(pid)
+
+        [%{id: id}] = Ash.read!(MishkaAutomation.Workflow, authorize?: false, tenant: ctx.site.id)
+        drain()
+        view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+        # The page went to the editor; what watched it has looked and let the workflow be.
+        for beside <- besides, do: assert_receive({:DOWN, ^beside, :process, _pid, :normal})
+
+        assert [%{id: ^id, template_try: false} = kept] =
+                 Ash.read!(MishkaAutomation.Workflow, authorize?: false, tenant: ctx.site.id)
+
+        MishkaAutomation.Repo.query!("DELETE FROM mishka_automation_workflows WHERE id = $1", [
+          Ecto.UUID.dump!(kept.id)
+        ])
+      end
     end
 
     test "the first button names the step it goes to", ctx do

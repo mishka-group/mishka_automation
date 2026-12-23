@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   @moduledoc """
   One workflow's Triggers tab (#56): a card for each of its triggers (`MishkaAutomation.Trigger`),
   the builder's first, with its kind, title, detail, last and next time, how often today a chain
-  of workflows deeper than the site allows was stopped on it (`Words.deep_stops/2`), its on/off switch (at
+  of workflows deeper than the site allows was stopped on it (`Words.deep_stops/2`), why the last
+  thing it heard started nothing (`MishkaAutomation.Triggers.Unstarted`), its on/off switch (at
   once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person, for a
   runner of the project), Edit and the trash (with Undo); "Add a trigger" opens the trigger form
   (`MishkaAutomation.Triggers.TriggerForm`) in a window the page keeps
@@ -29,7 +30,11 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   "Make a new secret?") replaces the secret through `:new_secret`, so the old address and
   signature stop, and shows the new address and secret once, the same way.
 
-  It follows `automation:trigger:<workflow_id>`; the page hands it what it hears (`heard:`), and
+  Above the cards it says how many starts wait and for how long, how many events wait to be
+  gathered (`MishkaAutomation.Triggers.Gather`), what was turned away, and which
+  starts waited too long (`Words.waiting/1`, `MishkaAutomation.Triggers.Waiting`).
+
+  It follows `automation:trigger:<workflow_id>` and the site's signals; the page hands it what it hears (`heard:`), and
   `changed:`/`retry:` read it again. Adding, changing, switching and removing need the publisher
   role in the workflow's project; a viewer sees the cards only.
   """
@@ -37,9 +42,12 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Resources.Changes.SyncTriggers
+  alias MishkaAutomation.Resources.Fragments.WorkflowStarts
   alias MishkaAutomation.{Scope, Topics, Trigger}
-  alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaAutomation.Triggers.{TriggerForm, Unstarted}
   alias MishkaAutomation.TriggerType.Webhook
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.{Components, Routes}
@@ -55,6 +63,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     {:ok,
      assign(socket,
        triggers: nil,
+       unstarted: %{},
+       starts: nil,
        today: Date.utc_today(),
        editing: nil,
        removing: nil,
@@ -86,10 +96,11 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
   defp follow(%{assigns: %{record: %{id: id}, followed: id}} = socket), do: socket
 
-  defp follow(%{assigns: %{record: %{id: id}}} = socket) do
+  defp follow(%{assigns: %{record: %{id: id, site_id: site_id}}} = socket) do
     case connected?(socket) do
       true ->
-        Enum.each(Topics.triggers(id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+        topics = Topics.triggers(id) ++ Topics.signals(site_id)
+        Enum.each(topics, &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
         assign(socket, :followed, id)
 
       false ->
@@ -103,11 +114,13 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     case MishkaAutomation.list_triggers(workflow.id,
            actor: context.actor,
            tenant: workflow.site_id,
-           load: [:last_run_at]
+           load: [:last_run_at, :unmatched_today]
          ) do
       {:ok, triggers} ->
         assign(socket,
           triggers: triggers,
+          unstarted: Unstarted.by_trigger(triggers, workflow.site_id),
+          starts: starts(workflow, context.actor),
           today: Date.utc_today(),
           host: Words.host(workflow.site_id),
           may?: may?(workflow, context.actor),
@@ -117,11 +130,25 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       {:error, _refused} ->
         assign(socket,
           triggers: [],
+          unstarted: %{},
           today: Date.utc_today(),
           host: nil,
           may?: false,
           error?: true
         )
+    end
+  end
+
+  # What waits and what was turned away, in one read; nil when the reader may not see it.
+  defp starts(workflow, actor) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(id == ^workflow.id)
+    |> Ash.Query.select([:id, :site_id, :starts_wait_most, :starts_wait_hours])
+    |> Ash.Query.load([:unlogged_today | WorkflowStarts.shown()])
+    |> Ash.read_one(actor: actor, tenant: workflow.site_id)
+    |> case do
+      {:ok, starts} -> starts
+      {:error, _refused} -> nil
     end
   end
 
@@ -372,6 +399,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   def render(assigns) do
     assigns =
       assign(assigns,
+        waiting: Words.waiting(assigns.starts || %{}),
+        unlogged: Words.unlogged(assigns.starts || %{}),
         builder: builder_row(assigns.triggers || []),
         starts: start_names(assigns.record.draft)
       )
@@ -396,6 +425,27 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       <Components.banner :if={@error?} tone={:bad} icon="info" testid="triggers-error">
         {gettext("The triggers could not be read.")}
       </Components.banner>
+
+      <div
+        :if={@waiting != [] or @unlogged}
+        class="flex flex-col gap-1"
+        data-testid="triggers-waiting"
+      >
+        <p
+          :for={sentence <- @waiting}
+          class="m-0 text-xs font-semibold text-[#8a6414]"
+          data-testid="triggers-waiting-line"
+        >
+          {sentence}
+        </p>
+        <p
+          :if={@unlogged}
+          class="m-0 text-xs font-medium text-[#6f6d68]"
+          data-testid="triggers-unlogged"
+        >
+          {@unlogged}
+        </p>
+      </div>
 
       <section
         :if={@secret}
@@ -524,6 +574,20 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           data-testid="trigger-deep-stops"
         >
           {Words.deep_stops(trigger, @today)}
+        </p>
+        <p
+          :if={Words.unmatched(trigger)}
+          class="m-0 mt-2 text-xs font-medium text-[#6f6d68]"
+          data-testid="trigger-unmatched"
+        >
+          {Words.unmatched(trigger)}
+        </p>
+        <p
+          :if={signal = @unstarted[trigger.id]}
+          class="m-0 mt-2 text-xs font-semibold text-[#8a6414] [overflow-wrap:anywhere]"
+          data-testid="trigger-unstarted"
+        >
+          {Words.unstarted(signal)}
         </p>
         <p
           :if={not Words.copyable?(trigger)}

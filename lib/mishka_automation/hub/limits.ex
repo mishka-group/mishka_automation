@@ -180,10 +180,27 @@ defmodule MishkaAutomation.Hub.Limits do
   end
 
   @doc """
+  The names of `resource`'s sensitive attributes, calculations and aggregates, as text: what no
+  call selects, filters or sorts by. No query.
+  """
+  @spec sensitive_fields(module()) :: [String.t()]
+  def sensitive_fields(resource),
+    do:
+      for(
+        %{name: name, sensitive?: true} <-
+          Ash.Resource.Info.attributes(resource) ++
+            Ash.Resource.Info.calculations(resource) ++ Ash.Resource.Info.aggregates(resource),
+        do: to_string(name)
+      )
+
+  @doc """
   What `MishkaAutomation.Hub.Call.unsecret/2` leaves out of a record of `resource`: the names of
   its sensitive attributes, calculations and aggregates, as text, and the fields that hold other
-  records, by name, with the resource of those records: every relationship, and every attribute
-  of an embedded resource. `{[], %{}}` for anything that is not a resource. No query.
+  records, by name, with the resource of those records: every relationship, every attribute and
+  calculation of a resource's type (`latest_version`), a calculation that answers a plain map
+  (read as the record itself), and what a version of AshPaperTrail keeps of the record it is of.
+  `{[], %{}}` for anything that is not a resource. No query: read once for each compiled
+  resource and kept (`:persistent_term`, under its checksum), as every record of an answer asks.
 
       Limits.secrets(MishkaCmsCore.Accounts.User)
       #=> {["hashed_password", ...], %{"site" => MishkaCmsCore.Runtime.Site, ...}}
@@ -191,46 +208,72 @@ defmodule MishkaAutomation.Hub.Limits do
   @spec secrets(module()) :: {[String.t()], %{String.t() => module()}}
   def secrets(resource) when is_atom(resource) and not is_nil(resource) do
     case Ash.Resource.Info.resource?(resource) do
-      true -> {sensitive_fields(resource), holders(resource)}
+      true -> kept_secrets(resource, {__MODULE__, resource, resource.__info__(:md5)})
       false -> {[], %{}}
     end
   end
 
   def secrets(_none), do: {[], %{}}
 
-  defp sensitive_fields(resource),
-    do:
-      for(
-        %{sensitive?: true, name: name} <-
-          Ash.Resource.Info.attributes(resource) ++
-            Ash.Resource.Info.calculations(resource) ++ Ash.Resource.Info.aggregates(resource),
-        do: to_string(name)
-      )
+  defp kept_secrets(resource, key) do
+    with nil <- :persistent_term.get(key, nil) do
+      versioned = versioned(resource)
+      left_out = sensitive_fields(resource) -- Map.keys(versioned)
+      secrets = {left_out, Map.merge(holders(resource), versioned)}
+      :persistent_term.put(key, secrets)
+      secrets
+    end
+  end
 
+  # Every field that answers other records, or a map of a record's own values, by name.
   defp holders(resource) do
     related =
       for %{name: name, destination: destination} <- Ash.Resource.Info.relationships(resource),
           do: {to_string(name), destination}
 
     embedded =
-      for %{name: name, type: type} <- Ash.Resource.Info.attributes(resource),
-          inner = embedded(type),
-          not is_nil(inner),
+      for %{name: name, type: type, constraints: constraints} <-
+            Ash.Resource.Info.attributes(resource),
+          inner = held(type, constraints),
           do: {to_string(name), inner}
 
-    Map.new(related ++ embedded)
+    # A calculation that answers a plain map may answer the record's own values under their own
+    # names (`version_preview`), so it is read as the record is.
+    calculated =
+      for %{name: name, type: type, constraints: constraints} <-
+            Ash.Resource.Info.calculations(resource),
+          inner = held(type, constraints) || if(plain_map?(type, constraints), do: resource),
+          do: {to_string(name), inner}
+
+    Map.new(related ++ embedded ++ calculated)
   end
 
-  defp embedded({:array, type}), do: embedded(type)
+  # A version of AshPaperTrail holds the values of the record it is of in plain maps, so they are
+  # read as that record is: its `changes`, sensitive as a whole when one of its values is, lose
+  # that value only.
+  defp versioned(resource) do
+    case Ash.Resource.Info.relationship(resource, :version_source) do
+      %{destination: source} ->
+        for name <- ~w(changes version_action_inputs), into: %{}, do: {name, source}
 
-  defp embedded(type) when is_atom(type) do
-    case Ash.Resource.Info.resource?(type) and Ash.Resource.Info.embedded?(type) do
-      true -> type
-      false -> nil
+      nil ->
+        %{}
     end
   end
 
-  defp embedded(_type), do: nil
+  defp held({:array, type}, constraints), do: held(type, constraints[:items] || [])
+
+  defp held(type, constraints) when is_atom(type) do
+    inner = if type == Ash.Type.Struct, do: constraints[:instance_of], else: type
+    if is_atom(inner) and not is_nil(inner) and Ash.Resource.Info.resource?(inner), do: inner
+  end
+
+  defp held(_type, _constraints), do: nil
+
+  defp plain_map?({:array, type}, constraints), do: plain_map?(type, constraints[:items] || [])
+
+  defp plain_map?(type, constraints),
+    do: type == Ash.Type.Map and constraints[:fields] in [nil, []]
 
   @doc "The names of `action`'s inputs of `resource` that are sensitive, as text."
   @spec sensitive(module(), map()) :: [String.t()]

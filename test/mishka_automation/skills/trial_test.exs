@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Skills.TrialTest do
   alias MishkaAutomation.{Run, Skill, SkillUse, Usage}
   alias MishkaAutomation.Skills.{Page, Trial}
   alias MishkaAutomation.Test.AI
+  alias MishkaAutomationWeb.Library.SkillParts
   alias MishkaAutomationWeb.Routes
 
   setup :serve_localhost!
@@ -266,6 +267,30 @@ defmodule MishkaAutomation.Skills.TrialTest do
 
       assert said(view, "skill-trial-cost") =~ "The test cost $0.0004"
     end
+  end
+
+  test "a test whose model has no known price says so, never that it cost nothing" do
+    side = %{
+      version: nil,
+      text: "Said.",
+      error: nil,
+      model: "local",
+      tokens: 12,
+      cost: nil,
+      unpriced: 1,
+      files: []
+    }
+
+    said =
+      (&SkillParts.trial/1)
+      |> render_component(tried: %{sides: [side, %{side | version: 2}], text: "Tea."})
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=skill-trial-cost]")
+      |> LazyHTML.text()
+      |> unmarked()
+
+    assert said =~ "The test has no known price"
+    refute said =~ "no price"
   end
 
   test "the form asks for a text, two that differ, and a site with a model", ctx do

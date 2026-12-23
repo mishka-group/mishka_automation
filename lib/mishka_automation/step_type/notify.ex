@@ -55,6 +55,11 @@ defmodule MishkaAutomation.StepType.Notify do
   @sent [:mishka_cms, :automation_notify, :sent]
   @type_name "automation:step:notify"
 
+  @impl MishkaAutomation.StepType
+  @doc "A person who asks for a notification seldom calls it one."
+  def asked_by,
+    do: "tell me, let me know, show me, send me one message, report, alert, remind, inbox"
+
   defmodule Settings do
     @moduledoc """
     Who is told (`user:<id>`, `role:<name>` or `permission:<name>`, as a card names who answers),
@@ -66,7 +71,8 @@ defmodule MishkaAutomation.StepType.Notify do
       field :to, list(),
         enforce: true,
         derives:
-          "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])"
+          "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])",
+        doc: "Who is told: a list of `user:<id>`, `role:<name>` or `permission:<name>`."
 
       field :title, String.t(),
         enforce: true,

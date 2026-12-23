@@ -66,6 +66,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         kind: Page.panel(run),
         at: at,
         at_name: (at && at.name) || run.current_step_name || "",
+        begun?: Enum.any?(assigns.lane, & &1.step_run),
         card: Page.card(run),
         timer: Page.timer(run),
         made: Page.made(run),
@@ -338,12 +339,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </.panel_box>
 
       <.panel_box :if={@kind == :stopped} tone={:mute} icon="pause">
-        <:title>{gettext("Stopped at \"{$step}\"", step: @at_name)}</:title>
+        <:title>{stopped_title(@begun?, @at_name)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-stopped-text">
-          {gettext("{$reason} {$ago}. What ran before is kept, and nothing after it happened.",
-            reason: stopped_why(@run, @user),
-            ago: Page.ago(@run.finished_at)
-          )}
+          {stopped_text(@begun?, stopped_why(@run, @user), Page.ago(@run.finished_at))}
           <span :if={@run.error}>{gettext("Why: {$reason}", reason: Errors.readable(@run.error))}</span>
         </p>
         <p
@@ -470,7 +468,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   @doc """
   Why a held run waits, as its panel says it: the site's "Runs at once on this site", or its
-  workflow's own runs at once (`held_for`).
+  workflow's own runs at once or its starts a minute (`held_for`).
   """
   @spec held_text(map()) :: String.t()
   def held_text(%{held_for: :site, site_id: site_id}),
@@ -480,10 +478,53 @@ defmodule MishkaAutomationWeb.Run.Parts do
         count: MishkaAutomation.Settings.Defaults.at_once(site_id)
       )
 
+  def held_text(%{held_for: :per_minute, site_id: site_id}),
+    do:
+      gettext(
+        "The triggers of its workflow start at most {$count} runs a minute (Settings, Triggers). This run starts by itself when its minute comes, oldest first.",
+        count: MishkaAutomation.Triggers.Defaults.get("per_minute", site_id)
+      )
+
   def held_text(_run),
     do:
       gettext(
         "The workflow runs as many as it may at once. This run starts by itself when one of them ends, oldest first."
+      )
+
+  defp stopped_title(false, _step), do: gettext("Stopped before it began")
+  defp stopped_title(true, step), do: gettext("Stopped at \"{$step}\"", step: step)
+
+  defp stopped_text(false, why, ago),
+    do: gettext("{$reason} {$ago}. Nothing of it ran.", reason: why, ago: ago)
+
+  defp stopped_text(true, why, ago),
+    do:
+      gettext("{$reason} {$ago}. What ran before is kept, and nothing after it happened.",
+        reason: why,
+        ago: ago
+      )
+
+  @doc """
+  What "Stop the run" does to `run`, as its window says it: a run that waits its turn never begins,
+  and one that waits for a person, a budget or a time has no step that runs now.
+  """
+  @spec stop_text(map()) :: String.t()
+  def stop_text(%{shown_state: :held}),
+    do:
+      gettext(
+        "It waits its turn, so nothing of it ran and nothing will. The run is marked as stopped by you."
+      )
+
+  def stop_text(%{shown_state: state}) when state in [:wait, :budget, :timer],
+    do:
+      gettext(
+        "It waits now, and does not go on. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
+      )
+
+  def stop_text(_run),
+    do:
+      gettext(
+        "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
       )
 
   @doc "Why a stopped run stopped, as the panel says it."
@@ -741,13 +782,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp sandbox_text([]),
     do:
       gettext(
-        "Every read was real. Every outside action was only written down, so you can see what it would have done."
+        "Every outside action was only written down, so you can see what it would have done. A step not named here ran as in a real run."
       )
 
   defp sandbox_text(_for_real),
     do:
       gettext(
-        "Every read was real, and so was each step set to run for real. Every other outside action was only written down, so you can see what it would have done."
+        "Each step set to run for real did. Every other outside action was only written down, so you can see what it would have done. A step not named here ran as in a real run."
       )
 
   defp for_real(step, :model),
@@ -763,18 +804,19 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp stand_in?(%{recorded: true, output: %{"stand_in" => true}}), do: true
   defp stand_in?(_step_run), do: false
 
-  defp would(%{step_run: step_run, name: name}) do
-    case stand_in?(step_run) do
-      true ->
-        gettext("\"{$step}\" answered its stand-in: {$outcome}",
-          step: name,
-          outcome: step_run.outcome
-        )
+  # A step the sandbox answered with the stand-in the run was given, or wrote down, with its type's
+  # sample as its answer when it has one (`MishkaAutomation.Engine.Sandbox`).
+  defp would(%{step_run: %{output: %{"stand_in" => true}, outcome: outcome}, name: name}),
+    do: gettext("\"{$step}\" answered its stand-in: {$outcome}", step: name, outcome: outcome)
 
-      false ->
-        gettext("\"{$step}\" would have run: recorded, not done", step: name)
-    end
-  end
+  defp would(%{step_run: %{output: %{"sample" => true}}, name: name}),
+    do:
+      gettext("\"{$step}\" would have run: recorded, not done. Its answer is a sample.",
+        step: name
+      )
+
+  defp would(%{name: name}),
+    do: gettext("\"{$step}\" would have run: recorded, not done", step: name)
 
   @doc "The Input and output tab: what the attempt received and what it handed on, cut when long."
   attr(:part, :any, default: nil)
@@ -1306,7 +1348,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   ## The right column
 
   @doc """
-  The facts of the run (#57, section 4): each `%{key, label, value}`, then a plugin's, "Budget for
+  The facts of the run (#57, section 4): each `%{key, label, value}`, with `navigate`, a page, or
+  `press`, an event of the page, when its value is a link, then a plugin's, "Budget for
   this run" as a bar, what `run` cost against the budget that stops it first (`budget`, the page's
   read of `MishkaAutomation.Spend.Page.run_budget/2`), and the links to where its rules live.
   """
@@ -1330,7 +1373,16 @@ defmodule MishkaAutomationWeb.Run.Parts do
             <.link :if={fact[:navigate]} navigate={fact.navigate} class="text-[#4f4bcc] no-underline">
               {fact.value}
             </.link>
-            <span :if={!fact[:navigate]}>{fact.value}</span>
+            <button
+              :if={fact[:press]}
+              type="button"
+              phx-click={fact.press}
+              class="cursor-pointer border-0 bg-transparent p-0 font-bold text-[#4f4bcc]"
+              data-testid={"run-fact-press-" <> fact.key}
+            >
+              {fact.value}
+            </button>
+            <span :if={!fact[:navigate] && !fact[:press]}>{fact.value}</span>
           </dd>
         </div>
       </dl>

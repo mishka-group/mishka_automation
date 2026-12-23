@@ -5,14 +5,14 @@
 defmodule MishkaAutomationWeb.Templates.EvalCases do
   @moduledoc """
   The Cases tab of an eval suite (#69, #242), the template of `MishkaAutomation.EvalCase`'s
-  `:eval_cases` table: one line a case with its name and question, its grader, where it comes
-  from, whether it is held back, and its newest result (pass, fails or got worse, with the place
-  of the expected note). A line opens the case's drawer on the page (`eval_case`). On a phone the
+  `:eval_cases` table: one line a case with its name and what it asks, who checks it, where it comes
+  from, whether it is held back, and its newest result (pass, does not pass, unsteady, got worse or no result, with
+  what its check found in two words). A line opens the case's drawer on the page (`eval_case`). On a phone the
   columns fold under the name.
 
   ## Test ids
 
-  `eval-cases`, `eval-case` (with `data-state`, `data-origin`, `data-held`), `eval-cases-skeleton`,
+  `eval-cases`, `eval-case` (with `data-state`, `data-change`, `data-origin`, `data-held`), `eval-cases-skeleton`,
   `eval-cases-empty`, `eval-cases-more`.
   """
 
@@ -22,8 +22,10 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
     features [:paginate]
   end
 
+  alias MishkaAutomation.Evals
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Evals.Words
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -87,7 +89,7 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
         </div>
       </div>
       <div :if={@state.has_more?} class="mt-2 flex justify-center" data-testid="eval-cases-more">
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>
@@ -116,16 +118,17 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
       ]}
       data-testid="eval-case"
       data-state={@result && @result.state}
+      data-change={@result && @result.change}
       data-origin={@record.origin}
       data-held={to_string(@record.held)}
     >
       <span class="min-w-0">
         <span class="block truncate text-[13px] font-bold text-[#17161a]">{@record.name}</span>
         <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
-          {@record.input["question"]}
+          {Evals.asks(@record.subject, @record.input)}
         </span>
       </span>
-      <span class="text-[12px] font-semibold text-[#3a382f]">{Words.grader(@record.grader)}</span>
+      <span class="text-[12px] font-semibold text-[#3a382f]">{Words.grader(@record)}</span>
       <span class="truncate text-[12px] font-semibold text-[#3a382f]">{Words.origin(@record)}</span>
       <span>
         <Components.chip :if={@record.held}>{gettext("Held back")}</Components.chip>

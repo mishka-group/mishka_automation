@@ -35,7 +35,9 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   require Ash.Query
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.{Run, Topics}
+  alias MishkaAutomation.Helpers.RunStart
+  alias MishkaAutomation.{Run, Schema, Template, Topics}
+  alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.Builder.{Document, Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
 
@@ -122,7 +124,8 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   @doc """
   What the Preview's form opens with for the workflow the builder has open: its id, the names
   of its draft's input (its input shape's fields, else the names its steps read under `input`,
-  else `input`) with each box's placeholder (`MishkaAutomation.Schema.input_rows/2`), its starts
+  else `input`) with each box's placeholder (`MishkaAutomation.Schema.input_rows/3`), filled with
+  the sample input of the template it was made from, if any (`input`, `input_given`), its starts
   as the form's
   choices (`{name, key}`, the main one first), which it asks only when there are more than one,
   and whether its draft has a step that asks a person (`asks_people?`), when it asks how such
@@ -132,8 +135,11 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   """
   @spec defaults(map()) :: map()
   def defaults(%{resource_id: id, document: document} = session) do
-    read = MishkaAutomation.Workflow.Definition.input_names(Document.to_draft(document)["steps"])
-    rows = MishkaAutomation.Schema.input_rows(get_in(document.meta, ["draft", "inputs"]), read)
+    draft = Document.to_draft(document)
+    read = Definition.input_names(draft["steps"])
+    groups = Definition.input_groups(draft["steps"])
+    rows = Schema.input_rows(get_in(document.meta, ["draft", "inputs"]), read, groups)
+    sample = sample(draft, rows)
     asks_people? = Enum.any?(document.nodes, &(Library.kind(&1.type) == :human))
 
     starts =
@@ -144,10 +150,20 @@ defmodule MishkaAutomationWeb.Builder.Preview do
     %{
       workflow_id: id,
       input_rows: rows,
+      input: Map.new(sample, fn {name, value} -> {name, RunStart.boxed(value)} end),
+      input_given: sample,
       asks_people?: asks_people?,
       starts: starts,
       start_key: chosen_start(Map.get(session, :selection), document, keys) || List.first(keys)
     }
+  end
+
+  # The sample input of the template the draft was made from, under the names the form asks for.
+  defp sample(draft, rows) do
+    case Template.fetch(get_in(draft, ["metadata", "template"]), %{}) do
+      {:ok, entry} -> Map.take(entry.sample_input, Enum.map(rows, & &1.name))
+      :error -> %{}
+    end
   end
 
   # The start of the part chosen on the canvas: a trigger is its own start's key, a group the

@@ -34,7 +34,7 @@ SPDX-License-Identifier = "Apache-2.0"
 
 # Two seconds of a tone in each format of a recording, made with ffmpeg for the tests.
 [[annotations]]
-path = ["test/support/fixtures/knowledge/recordings/*"]
+path = ["test/support/fixtures/knowledge/recordings/*", "test/fixtures/meetings/*"]
 SPDX-FileCopyrightText = "2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>"
 SPDX-License-Identifier = "Apache-2.0"
 

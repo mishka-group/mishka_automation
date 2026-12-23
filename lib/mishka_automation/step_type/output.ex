@@ -144,8 +144,12 @@ defmodule MishkaAutomation.StepType.Output do
 
   defp validate_ops(_meta), do: []
 
-  # A field's `doc:` lives in the DSL, not in the fields the struct keeps at run time.
-  defp docs(output) do
+  @doc """
+  The `doc:` of each field of a guarded_struct module, by the field's name: it lives in the DSL, not
+  in the fields the struct keeps at run time.
+  """
+  @spec docs(module()) :: %{atom() => String.t()}
+  def docs(output) do
     for %{name: name, doc: doc} <- Spark.Dsl.Extension.get_entities(output, [:guardedstruct]),
         is_binary(doc) and doc != "",
         into: %{},

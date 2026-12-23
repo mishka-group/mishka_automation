@@ -58,7 +58,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     * a step a CMS event's start reaches reads under `input.` only what that event hands: when
       the event's fields are known (`MishkaAutomation.Triggers.Events.field_paths/1`), a rule or a
       for-each that reads `input.order.nonsense` is refused as "Step 5 reads input.order.nonsense,
-      but Shop: an order is paid hands no such field." (`rule: "input_field"`).
+      but Shop: an order is paid hands no such field." (`rule: "input_field"`). A start that
+      gathers (`MishkaAutomation.Triggers.Gather`) hands `input.items` and nothing else.
 
   An error of a trigger, a step or an edge carries `:trigger` (its place, from 1), `:step` (the
   step's id, or its place from 1 when it has no id yet) or `:edge` (its place, from 1) beside
@@ -75,7 +76,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Triggers.Events
+  alias MishkaAutomation.Triggers.{Events, Gather}
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
@@ -85,6 +86,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Workflow.{Draft, Edge, Parts, Step, Trigger}
+  alias MishkaCmsCore.Localized
 
   @max_steps 500
   @max_triggers 20
@@ -777,24 +779,34 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp line_reads(_errors, _parts, _by_id), do: []
 
   # For each start on a CMS event whose fields are known, a step its line reaches reads under
-  # `input.` only a field the event hands, or a part of one.
+  # `input.` only a field the event hands, or a part of one; for a start that gathers, only the
+  # list of its events.
   defp input_reads([], %{steps: steps, edges: edges} = parts) do
     pairs = pairs(edges)
 
-    for %{type: "event", settings: %{event: event}, entry: entry} <- parts.triggers,
+    for %{entry: entry} = start <- parts.triggers,
         is_binary(entry),
-        [_ | _] = fields <- [Events.field_paths(event)],
+        {_from, [_ | _] = fields} = handed <- [handed(start)],
         line = reach(pairs, [entry]),
         step <- steps,
         MapSet.member?(line, step.id),
         {"input." <> path, _at} <- step |> Shapes.to_data() |> uses(),
         not handed?(path, fields),
-        found <- found(input_field(step, path, event)),
+        found <- found(input_field(step, path, handed)),
         uniq: true,
         do: found
   end
 
   defp input_reads(_errors, _parts), do: []
+
+  # What a start is known to hand its run, and who hands it.
+  defp handed(start) do
+    case {Gather.gathers?(start), start} do
+      {true, _start} -> {:gathered, ["items"]}
+      {false, %{type: "event", settings: %{event: event}}} -> {event, Events.field_paths(event)}
+      {false, _start} -> {nil, []}
+    end
+  end
 
   defp handed?(path, fields) do
     Enum.any?(fields, fn field ->
@@ -803,7 +815,18 @@ defmodule MishkaAutomation.Workflow.Definition do
     end)
   end
 
-  defp input_field(step, path, event) do
+  defp input_field(step, path, {:gathered, _fields}) do
+    message =
+      gettext(
+        "{$step} reads input.{$path}, but a start gathers its events, so they are a list under input.items.",
+        step: named(step),
+        path: path
+      )
+
+    error(:steps, message, step: step.id, rule: "input_field")
+  end
+
+  defp input_field(step, path, {event, _fields}) do
     label =
       case Events.fetch(event) do
         {:ok, %{label: label}} -> label
@@ -851,6 +874,9 @@ defmodule MishkaAutomation.Workflow.Definition do
     * `rule: "trigger_event"`: a start on a CMS event no code fires and no extension described
       (`MishkaAutomation.Triggers.Events.known?/1`): a typo, or an extension that is not
       installed; shown on the trigger.
+    * `rule: "gather_unread"`: a start gathers its events (`MishkaAutomation.Triggers.Gather`) and
+      no For each its line reaches goes through `input.items`; shown on the trigger.
+    * `rule: "gather_less"`: a start asks for more than twice the events one run can go through (`MishkaAutomation.Triggers.Gather.most/3`); shown on the trigger.
     * `rule: "trigger_loop"`: a step may change what one of the workflow's own CMS event
       triggers listens on (the step type `writes` the event's `<app>:<resource>`,
       `MishkaAutomation.StepType.writes/2`), or a "Send a signal" step sends a signal one of its
@@ -870,9 +896,14 @@ defmodule MishkaAutomation.Workflow.Definition do
       one warning per step, naming its outcomes; shown on the step.
     * `rule: "no_value"`: a step (or a pipe's condition) reads a path under `steps.` no step gives: a
       step that is not there, a part of it that is not its `output`, or a value its type and its
-      settings do not name (`MishkaAutomation.StepType.Output.gives?/3`). A step whose values are
+      settings do not name (`MishkaAutomation.StepType.Output.gives?/3`); or a field no record of a list
+      has (`c:MishkaAutomation.StepType.lists/1`), as `item` in a loop over it too. A step whose values are
       not known in advance (a tool's answer, a type with no `output/0`) is never warned about, nor
       is anything inside a value.
+    * `rule: "later_read"`: a step reads one that has not run by then, since it stands after it or
+      beside it in a group that runs together. The sentence names the group when it is a group's
+      list that is read. In a loop, and in a step that reads the answer of a person who may ask for
+      changes (or its own last result), the round before has run.
   """
   @spec warnings(t(), String.t() | nil) :: [map()]
   def warnings(%__MODULE__{} = definition, site_id \\ nil),
@@ -882,7 +913,10 @@ defmodule MishkaAutomation.Workflow.Definition do
         unheard_events(definition.triggers) ++
         trigger_loops(definition, site_id) ++
         no_answers(definition) ++
-        dead_ends(definition) ++ no_values(definition)
+        gathered_unread(definition) ++
+        gathered_less(definition, site_id) ++
+        dead_ends(definition) ++
+        no_values(definition) ++ later_reads(definition) ++ no_fields(definition)
 
   # A start that answers its caller, in a workflow no step of which hands an answer out (#146).
   defp no_answers(%{triggers: triggers, steps: steps}) do
@@ -897,6 +931,50 @@ defmodule MishkaAutomation.Workflow.Definition do
     end
   end
 
+  # A start that gathers many more events than one run of the workflow can go through; a few less
+  # is no news.
+  defp gathered_less(%{triggers: triggers} = definition, site_id) do
+    data = Shapes.to_data(definition)
+
+    for {%{settings: settings} = start, n} <- Enum.with_index(triggers, 1),
+        Gather.gathers?(start),
+        %{most: asked} = Gather.plan(settings),
+        most = Gather.most(settings, data, site_id),
+        most * 2 < asked do
+      message =
+        gettext(
+          "This start gathers up to {$asked} events, but one run can go through {$most} of them, so it holds no more.",
+          asked: Localized.number(asked),
+          most: Localized.number(most)
+        )
+
+      %{trigger: n, rule: "gather_less", message: message}
+    end
+  end
+
+  # A start that gathers, whose line goes through the list of its events nowhere: its run does once
+  # what the workflow does, however many events it holds.
+  defp gathered_unread(%{triggers: triggers, steps: steps, edges: edges}) do
+    pairs = pairs(edges)
+
+    for {%{entry: entry} = start, n} <- Enum.with_index(triggers, 1),
+        Gather.gathers?(start),
+        line = reach(pairs, List.wrap(entry)),
+        not Enum.any?(steps, &(MapSet.member?(line, &1.id) and through_events?(&1))) do
+      message =
+        gettext(
+          "This start gathers its events, but no For each goes through input.items: the steps run once, not once for each event."
+        )
+
+      %{trigger: n, rule: "gather_unread", message: message}
+    end
+  end
+
+  defp through_events?(%{type: "for_each", settings: %{items: items}}),
+    do: items == Gather.path()
+
+  defp through_events?(_step), do: false
+
   # What a step's place in the run's data holds (`MishkaAutomation.Engine.Walk.put_step/4`).
   @kept ~w(outcome output rounds)
 
@@ -909,6 +987,108 @@ defmodule MishkaAutomation.Workflow.Definition do
         message = no_value(named(step), path, by_id[id], parts),
         uniq: true,
         do: step |> shown_at() |> Map.merge(%{message: message, rule: "no_value"})
+  end
+
+  # A step no path of the canvas leads on to its reader has not run by then: it stands after it, or
+  # beside it in a group that runs together. A loop leads back, so its second round reads the first;
+  # so does a person who asks for changes, for a step written for that (`again/4`).
+  defp later_reads(%{steps: steps, edges: edges} = definition) do
+    by_id = Map.new(steps, &{&1.id, &1})
+    names = Map.new(definition.groups || [], &{&1.key, &1.name})
+    back = Enum.group_by(edges, & &1.to, & &1.from)
+
+    senders =
+      for step <- steps, sends_back?(step), do: {step.id, walk([step.id], back, MapSet.new())}
+
+    for step <- steps,
+        reads = step |> Shapes.to_data() |> uses() |> read_steps() |> Enum.uniq(),
+        reads != [],
+        before = [step.id] |> walk(back, MapSet.new()) |> again(step.id, reads, senders),
+        read <- reads,
+        %{} = later <- [by_id[read]],
+        not MapSet.member?(before, read),
+        do: later_read(step, later, names)
+  end
+
+  # A step a person may send the run back from, and what of it a step before reads: one that reads the
+  # person's answer or its own last result is written for the next round, so it may read all of it.
+  defp again(before, id, reads, senders) do
+    for {sender, passed} <- senders,
+        MapSet.member?(passed, id),
+        sender in reads or id in reads,
+        reduce: before,
+        do: (before -> before |> MapSet.union(passed) |> MapSet.put(sender))
+  end
+
+  defp sends_back?(%{type: type}) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> "changes" in module.info().outcomes
+      _none -> false
+    end
+  end
+
+  defp later_read(step, %{type: "join", group: group} = join, names) when is_binary(group),
+    do: late(step, names[group] || named(join))
+
+  defp later_read(step, later, _names), do: late(step, named(later))
+
+  defp late(step, read) do
+    message =
+      gettext(
+        "{$step} reads {$read}, which has not run by then: it reads nothing. Put {$read} before it.",
+        step: named(step),
+        read: read
+      )
+
+    step |> shown_at() |> Map.merge(%{message: message, rule: "later_read"})
+  end
+
+  # A field no record of a list has: read by its place in the list, or as `item` in a loop over it.
+  defp no_fields(%{steps: steps} = definition) do
+    by_id = Map.new(steps, &{&1.id, &1})
+    parents = Map.new(definition.groups || [], &{&1.key, &1.parent})
+    loops = for %{type: "for_each", group: group} = loop <- steps, into: %{}, do: {group, loop}
+
+    for step <- steps,
+        {path, _at} <- step |> Shapes.to_data() |> uses(),
+        [from, "output", list, _place, field | _parts] <- [
+          path |> String.split(".") |> listed(step, loops, parents)
+        ],
+        %{type: type} = source <- [by_id[from]],
+        {:ok, module} <- [Plugins.fetch(:step_types, type)],
+        function_exported?(module, :lists, 1),
+        fields = Map.get(module.lists(source.settings), list, []),
+        fields != [] and field not in fields,
+        uniq: true,
+        do: no_field(step, path, source, fields)
+  end
+
+  # The path from the step that gives the list, for one read as `item` too.
+  defp listed(["steps" | rest], _step, _loops, _parents), do: rest
+
+  defp listed(["item", field | _parts], %{type: type} = step, loops, parents)
+       when type != "for_each" do
+    with [_group | _more] = holders <- holders(step.group, parents, []),
+         %{settings: %{items: "steps." <> items}} <- Enum.find_value(holders, &loops[&1]) do
+      String.split(items, ".") ++ ["0", field]
+    else
+      _no_loop -> []
+    end
+  end
+
+  defp listed(_other, _step, _loops, _parents), do: []
+
+  defp no_field(step, path, source, fields) do
+    message =
+      gettext(
+        "{$step} reads {$path}, but what {$from} lists has no such field: it reads nothing. It has {$fields}.",
+        step: named(step),
+        path: path,
+        from: named(source),
+        fields: fields |> Enum.take(20) |> Enum.join(", ")
+      )
+
+    step |> shown_at() |> Map.merge(%{message: message, rule: "no_value"})
   end
 
   # The sentence of a path no step gives, or nil for one that is given or may be.
@@ -1013,7 +1193,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     case {Map.get(settings, :own_changes), resource_of(event)} do
       {"start", _resource} -> []
       {_skip, nil} -> []
-      {_skip, resource} -> Enum.filter(steps, &(resource in writes[&1.id]))
+      {_skip, resource} -> Enum.filter(steps, &heard?(writes[&1.id], resource, event))
     end
   end
 
@@ -1025,6 +1205,20 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp sent(%{name: name}), do: name
   defp sent(_settings), do: nil
+
+  # Whether one of the records a step `writes` may fire `event`: a step that only changes or
+  # removes a record fires none of a new one.
+  defp heard?(writes, resource, event) do
+    only =
+      case event |> String.split(":") |> List.last() do
+        "any_create" -> []
+        "any_update" -> [resource <> ":update"]
+        "any_destroy" -> [resource <> ":destroy"]
+        _one_event -> [resource <> ":update", resource <> ":destroy"]
+      end
+
+    Enum.any?([resource | only], &(&1 in writes))
+  end
 
   # The `<app>:<resource>` of an event key, the part a step type's `writes` names.
   defp resource_of(event) do
@@ -1169,11 +1363,22 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp reads(%{"type" => "for_each", "settings" => %{"items" => path}}), do: dotted(path, nil)
+
+  defp reads(%{"type" => type, "settings" => %{} = settings}) when is_binary(type) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         true <- function_exported?(module, :reads, 1) do
+      settings |> module.reads() |> Enum.flat_map(&dotted(&1, nil))
+    else
+      _reads_none -> []
+    end
+  end
+
   defp reads(_step), do: []
 
   @doc """
   The paths a step (as data, string keys) reads, each once, in the order it reads them: each
-  rule of a Choose a path step, the list of a for-each step, and every `{{path}}` in its settings,
+  rule of a Choose a path step, the list of a for-each step, what the step type says its settings read
+  (`c:MishkaAutomation.StepType.reads/1`), and every `{{path}}` in its settings,
   at any depth (`MishkaAutomation.StepType.Helpers.placeholders/1`, as the steps fill them). Each comes
   with the rule's place from 1, or nil. The checks of what a step reads (`line_read`,
   `input_field`, `inner_read`) judge these, and the builder's "Uses from earlier steps" shows
@@ -1207,6 +1412,28 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   def input_names(_steps), do: []
+
+  @doc """
+  The names under `input` whose inner values `steps` read, each with the inner names, in the order the
+  steps read them: such a value is a group, which a person types as JSON
+  (`MishkaAutomation.Schema.read_groups/2`).
+
+      iex> MishkaAutomation.Workflow.Definition.input_groups([%{"type" => "log", "settings" => %{"message" => "{{input.order.id}} {{input.name}}"}}])
+      %{"order" => ["id"]}
+  """
+  @spec input_groups([map()] | nil) :: %{String.t() => [String.t()]}
+  def input_groups(steps) when is_list(steps) do
+    read =
+      for %{} = step <- steps,
+          {"input." <> path, _at} <- uses(step),
+          [name, inner | _rest] when name != "" and inner != "" <- [String.split(path, ".")],
+          uniq: true,
+          do: {name, inner}
+
+    Enum.group_by(read, &elem(&1, 0), &elem(&1, 1))
+  end
+
+  def input_groups(_steps), do: %{}
 
   defp placeholders(text, found) when is_binary(text),
     do: found ++ MishkaAutomation.StepType.Helpers.placeholders(text)

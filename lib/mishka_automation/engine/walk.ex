@@ -138,6 +138,7 @@ defmodule MishkaAutomation.Engine.Walk do
     Hooks,
     Limits,
     Lines,
+    Origin,
     Piece,
     PluginSettings,
     Step,
@@ -304,7 +305,11 @@ defmodule MishkaAutomation.Engine.Walk do
     place = owner.place(state)
     facts = Gate.of(step, state.run.site_id)
     state = state |> with_blocks() |> with_actor()
-    way = state |> way(step, facts, answer, visit) |> unless_cannot(state, step)
+
+    given =
+      state |> owner.given() |> Map.put("round", visit) |> with_back(state.data, step["id"])
+
+    way = state |> way(step, facts, answer, visit) |> unless_cannot(state, step, given)
 
     piece = %{
       run_id: state.run.id,
@@ -312,12 +317,11 @@ defmodule MishkaAutomation.Engine.Walk do
       site_id: state.run.site_id,
       actor_id: state.run.started_by_id,
       actor: state.run_actor,
-      origin: MishkaAutomation.Engine.Origin.of_run(state.run),
+      origin: Origin.of_run(state.run),
       step: step,
       visit: visit,
       attempt: attempt,
-      data:
-        state |> owner.given() |> Map.put("round", visit) |> with_back(state.data, step["id"]),
+      data: given,
       resume: resume,
       sandbox: state.run.sandbox,
       stand_in: stand_in(state.run, step),
@@ -473,14 +477,16 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   # Nobody is asked to let a step run that cannot run at all.
-  defp unless_cannot(:ask, state, step) do
-    case Step.cannot(step, state.run.site_id, state.run_actor) do
+  defp unless_cannot(:ask, state, step, given) do
+    actor = Origin.acting(state.run_actor, %{run_id: state.run.id})
+
+    case Step.cannot(step, %{site_id: state.run.site_id, actor: actor, data: given}) do
       nil -> :ask
       reason -> {:cannot, reason}
     end
   end
 
-  defp unless_cannot(way, _state, _step), do: way
+  defp unless_cannot(way, _state, _step, _given), do: way
 
   # "Before" asks a person whatever the level says; otherwise the level decides.
   defp before("before", _state, _step, _facts), do: :ask
@@ -1041,7 +1047,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
       again(
         kind != :final and piece.attempt < retry["max_attempts"] and
-          StepType.repeat(piece.step) != :unsafe,
+          StepType.repeat(piece.step, state.run.site_id) != :unsafe,
         retry,
         message,
         piece,

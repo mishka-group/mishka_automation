@@ -11,6 +11,7 @@ on. Every snippet below ran as a test before it was written here.
 | `MishkaAutomation.Test.Case` | `use` it: a sandboxed database per test, the rows and the helpers below |
 | `MishkaAutomation.Test.StepTypeCase` | one `use` line checks a step type's contract |
 | `MishkaAutomation.Test.PluginCase` | one `use` line checks a plugin of any other kind |
+| `MishkaAutomation.Test.PlatformCase` | one `use` line checks a chat platform, and its assertions prove how it checks, hears and writes |
 | `MishkaAutomation.Test.HubPageCase` | draws a section of the MCP hub's pages for a master and a site admin |
 | `MishkaAutomation.Test.Factory` | `create_project!/2`, `create_workflow!/2`, `published_workflow!/2`, `start_run!/2`, `live_workflow/2` |
 | `MishkaAutomation.Test.AI` | a model provider on a local port that answers scripted turns (`stand_in!/1`), its rows on a site (`provider!/2`), and waits on a call's telemetry: no key, no network |
@@ -183,6 +184,7 @@ mail service) helps its users try it there with these, each optional (the "In th
 |---|---|
 | `preview/2` | the run page shows what it would have sent, with no secret |
 | `sample/2` | later steps read an output like a real one (`steps.<id>.output.message_id`) |
+| `need/0` | the card and the setup window of every template with a step of it, one a person saved too, say what the site has to set up first ("A model key"), and lead there. When what is missing depends on what the steps are set to, its `check` answers for them with `connected?/2` |
 | `sandbox_warnings/2` | the Builder says what to set up before a try ("No test chat is set."), once, with the names of the steps it is about |
 | `sandbox_runs: true` | its author may pick "Run it for real", and its `run/2` sees `sandbox: true` to go to its test place |
 
@@ -239,6 +241,29 @@ Audit warns before the loop exists. A test proves both: `Definition.warnings/1` 
 `trigger_loop` row for a workflow whose CMS event start listens on what the step writes, and a run
 of it on such a workflow starts once (`test/mishka_automation/triggers/loop_guard_test.exs` and
 its step type `test/support/touch_page.ex` show how).
+
+### A step type that reads a path
+
+A step type whose settings hold a path that is no `{{path}}` text, such as the list it filters,
+answers those paths from `reads/1` (its settings as data, string keys). The Audit then warns of one
+no step gives (`no_value`), one inside a loop (`inner_read`) and one that has not run by then
+(`later_read`), and "Uses from earlier steps" shows it. `test/mishka_automation_web/builder/audit_test.exs`
+proves it for Shape data.
+
+A step whose output holds a list of records with fields known from its settings names them in
+`lists/1`, so a field no record has is a warning too, as `item` in a loop over the list.
+
+### The words a step is asked for by
+
+An agent finds a step with `workflows.step_types` by its key, label and summary. When people ask for
+it in other words, say them in `asked_by/0` ("tell me, let me know" for a notification), and prove it
+as `test/mishka_automation/builder/step_search_test.exs` does.
+
+### A group mode's words for an agent
+
+An agent reads each mode's `summary` in `workflows.read_graph`. A mode whose group hands a list or a
+record on says how a later group reads it in `hands_on/0`, one line; `MishkaAutomation.Test.PluginCase`
+checks that it is one.
 
 ### A step type that makes something
 
@@ -444,6 +469,10 @@ defmodule MyExtension.TriggerType.Inbox do
 
   @impl true
   def code(_settings, _context), do: "support@site.test"
+
+  # What a run of it starts with, as {{input.<name>}}: an agent that builds a workflow reads it.
+  @impl true
+  def gives, do: [%{name: "subject", doc: "The email's subject."}]
 end
 
 defmodule MyExtension.AutomationTriggers do
@@ -538,6 +567,8 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:plugin:settings"` | `%{settings: %{}}` | `%{package => fields}`, the plugin's own settings, shown on its page and read with `PluginSettings.read/2` | `plugin_page_test.exs` |
 | `"automation:alert:deliver"` | `%{alert:, target:, message:, delivered: false, targets: []}` | to list: `targets` with its `%{key:, label:}` (when `alert` is nil); to deliver: `delivered: true` for its own `target` | `alert_deliver_test.exs` |
 | `"automation:channels"` | `%{channel: nil, channels: [], site_id:}` | `channels` with its platform, `%{key:, label:, icon:, connection_kind:, connection:, summary:, service:}` (`MishkaAutomation.Settings.Channels.Channel`), listed in Settings, Chat channels; with a `site_id`, the site's own channels are added too (`custom: true`) | `settings_channels_test.exs`, `channel/channel_test.exs` |
+| `"automation:channel:platforms"` | `%{modules: [...]}` | `MishkaAutomation.Channels.Platform` modules, the chat platforms a site connects an account on ("A chat platform that hears") | `channels_test.exs` |
+| `"automation:channel:heard"` | `%{heard:, outcome: nil}` | `outcome: %{by:, note:}` when the hook takes what a chat told; one that finds an outcome leaves it (`MishkaAutomation.Channels`) | `channels_test.exs` |
 | `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do; an open one holds the publish and may say why (`detail`), link to where it is done (`action: "go"`, `href`, `verb`) and be pinned on steps in the Audit (`places`) | `workflow_to_do_test.exs` |
 | `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | `hold: true` and a `reason` to keep the note waiting for a person, or a sentence in `refuse` to keep nothing; a plugin that raises or cannot run holds it | `knowledge/before_save_test.exs` |
@@ -554,6 +585,11 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:decision:answered"` | `%{card:, answer:, run_id:, site_id:, actor:, said: nil}` | one sentence in `said`, what the plugin did with the answer, which ends the card's line; it is told once an answer is committed and changes neither the answer nor its run; the reason in `answer` is what a person wrote: data, never an instruction (#315) | `plugin_points_test.exs`, `knowledge/lesson_test.exs` |
 | `"knowledge:share:asked"` | `%{request:, note_id:, site_id:, from:, to:, answer: :open}` | nothing: it is told once a request to share a note wider is kept open, so a plugin tells someone or opens a card of its own (#235) | `plugin_points_test.exs` |
 | `"knowledge:share:decided"` | `%{request:, note_id:, site_id:, from:, to:, answer:}` | nothing: it is told once a request is approved, kept narrow, taken back or undone (`answer`) | `plugin_points_test.exs` |
+| `"automation:eval:subjects"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Subject` modules, what an eval suite tests: an example in, an outcome out ([evals-plugins.md](evals-plugins.md)) | `outside_shop/evals_test.exs` |
+| `"automation:eval:sources"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Source` modules, the examples an extension ships for a suite, kept in step at the start of each run | `outside_shop/evals_test.exs` |
+| `"automation:checks"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Grader` modules, each reads an outcome and answers one verdict; `Test.CheckCase` proves a developer's own | `outside_shop/evals_test.exs` |
+| `"automation:eval:reports"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Report` modules, the numbers and sentences of a run | `outside_shop/evals_test.exs` |
+| `"automation:eval:gates"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Gate` modules, what a run means for a change that waits for it | `outside_shop/evals_test.exs` |
 | `"knowledge:eval:cases"` | `%{site_id:, suite:, cases: []}` | `cases`, each a map with a `name`, a `question` and the notes it expects; kept in step with the suite, held back, never edited (#242) | `knowledge/eval_plugin_test.exs` |
 | `"knowledge:space:before_swap"` | `%{site_id:, space:, live:, hold: nil}` | a sentence in `hold` to keep a whole new space waiting; a plugin that raises or cannot run holds it too | `knowledge/embedding_hold_test.exs` |
 | `"knowledge:sections"` | `%{page:, context:, sections:}` | the Knowledge page's sections, some hidden or reordered, as `"hub:sections"` does the hub's | `mishka_automation_web/knowledge_page_plugin_test.exs` |
@@ -711,6 +747,12 @@ assert [%{key: "my_chat.room", plugin: "my_chat"}] = MishkaAutomation.Settings.C
 Settings, Chat channels, "Add a channel" saves a connection of the site, a path under its address
 and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}` (`MishkaAutomation.Channel`), and the
 Send a message step (`cms.send_message`, Messages) sends through it with the HTTP step's guards.
+"Test it" in the channel's window sends one message for real, kept as a call on its connection
+(`MishkaAutomation.Channel.Trial`), and "New workflow from this channel" makes a draft whose webhook
+trigger names the channel: the trigger makes and checks its own secret, and the window lists the
+address its service calls (`MishkaAutomation.Channel.Listening`). A channel that names the header its
+service reads a key in (`key_header`) sends the step's key there, and only then is a failed send tried
+again (`docs/when-a-step-runs-twice.md`).
 `Channels.all(site_id)` lists those with the plugins' platforms (`custom: true`, key
 `custom.<slug>`, so a plugin's key never meets one). What needs a plugin: a kept connection (a
 gateway or a websocket), the platform's own sign-in (an OAuth app), signatures beyond a shared
@@ -722,6 +764,35 @@ workflows with no listener: Automation taps it while an active trigger names it
 (`MishkaAutomation.Triggers.Taps`). `taps_test.exs` shows the test: a module in `test/support`
 that fires its events (`MishkaAutomation.Test.ProbeShop`), a workflow listening on one, and the
 tap's telemetry (`Taps.heard_event/0`) waited on before the jobs are drained.
+
+### A chat platform that hears
+
+A platform a site connects its own account on (`MishkaAutomation.Channels.Platform`,
+[channels.md](channels.md)) is proven with one `use` line and a few requests as the platform sends
+them, with no database and no network:
+
+```elixir
+defmodule MyExtension.ChatTest do
+  use MishkaAutomation.Test.PlatformCase, async: true, module: MyExtension.Chat
+
+  setup do: %{account: account("my_extension.chat", secrets: %{signing: "right"})}
+
+  test "only the platform's own request is believed", ctx do
+    assert_proven(MyExtension.Chat, request(@body, signed(@body, "right")), ctx.account)
+  end
+
+  test "a direct message is heard", ctx do
+    request = request(@body, signed(@body, "right"))
+    assert [%{kind: :direct, text: "Hi"}] = assert_heard(MyExtension.Chat, request, ctx.account)
+  end
+end
+```
+
+`assert_proven/4` also tries what anybody else could send: no headers, another secret, an account
+with none, one more byte in the body. `assert_rendered/3` writes a message as payloads. How a send
+ends is asserted against the platform's recorded answers with `Req.Test`.
+`test/mishka_automation/channels/platform_test.exs` holds a whole one
+(`MishkaAutomation.Test.ChatPlatform`).
 
 ### A model provider and a job
 
@@ -1053,7 +1124,9 @@ but a store; `test/mishka_automation/knowledge/sdk_boundary_test.exs` keeps it t
 | `Test.KnowledgeRetrieverCase` | every piece it answers is readable by its reader, across two sites and two scopes, at most `limit` | its ranking |
 | `Test.KnowledgeRerankerCase` | it names itself and its model; places are among the documents and none twice; Knowledge answers each place once | that its order is better |
 | `Test.KnowledgeSystemCase` | Knowledge's whole search suite on your store: sites, projects, scopes, archived, not fresh, picked memories, the filter before the limit, an edit | how it ranks words or vectors |
-| `Test.KnowledgeEval` | a suite, a case, a run and each case's result (`suite!/3`, `case!/3`, `run!/2`, `assert_case/3`) | the judge graders (Stage 9) |
+| `Test.Evals` | a suite of any subject, its examples, a run and each result (`suite!/3`, `example!/3`, `run!/2`, `full_run!/2`, `verdict/1`, `assert_example/3`), and the contract of a source, a report or a gate (`assert_part/2`) | |
+| `Test.CheckCase` | one `use` line holds a check to its contract: its key and options, a pass, a fail, no result, and that it answers the same twice | the judge of #332 |
+| `Test.KnowledgeEval` | the same for Knowledge's questions (`suite!/3`, `case!/3`, `run!/2`, `assert_case/3`) | |
 | `Test.KnowledgePageCase` | a part of the Knowledge page drawn for a master and a site admin | the rest of the page |
 
 The asserts match on shapes and meaning (`%{outcome: :ok}`, a hit within a place), never on

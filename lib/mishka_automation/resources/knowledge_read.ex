@@ -21,7 +21,7 @@ defmodule MishkaAutomation.KnowledgeRead do
     authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaAutomation.Knowledge.NoteScope
-  alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
+  alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master, OwnRow}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @readers [
@@ -110,7 +110,7 @@ defmodule MishkaAutomation.KnowledgeRead do
     end
 
     policy action_type(:read) do
-      authorize_if expr(by_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:by_id]}
       authorize_if {KnowledgeReach, of: :log}
     end
   end

@@ -9,6 +9,8 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
 
     * `automation:run:failed` and `automation:run:held`, what a workflow's owner hears about its
       runs (`MishkaAutomation.Resources.Notifiers.TellOwner`);
+    * `automation:starts:turned_away` and `automation:starts:too_old`, what a workflow's owner
+      hears about the starts that wait (`MishkaAutomation.Triggers.Waiting`);
     * `automation:card:new`, `automation:card:reminder` and `automation:card:given`, what the
       people who may answer a card hear (`MishkaAutomation.Decisions.Notices`);
     * `automation:level:answered`, what the person who asked a workflow to go up hears when the
@@ -65,6 +67,24 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
           "Once when the workflow's runs start waiting for a free slot, not for every run that waits."
         ),
       own: gettext_noop("Runs of my workflows that wait their turn")
+    },
+    %{
+      type: "automation:starts:turned_away",
+      permission: @runs,
+      label: gettext_noop("Tell a workflow's owner when its starts are turned away"),
+      description:
+        gettext_noop(
+          "Once when so many starts wait that new events and calls are turned away, and once when that is over."
+        ),
+      own: gettext_noop("Starts of my workflows that are turned away")
+    },
+    %{
+      type: "automation:starts:too_old",
+      permission: @runs,
+      label: gettext_noop("Tell a workflow's owner when its starts waited too long"),
+      description:
+        gettext_noop("Once a day, when starts waited as long as they may and were not started."),
+      own: gettext_noop("Starts of my workflows that waited too long")
     },
     %{
       type: "automation:card:new",

@@ -16,7 +16,10 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
   `phx-update="ignore"`: the server draws it empty, so a change sent while the person types would
   wipe the box they are not in. An error on one name, as
   `MishkaAutomation.Resources.Changes.StartRun` adds it, is drawn under that name's row
-  (`key_errors?/0`).
+  (`key_errors?/0`). A long text is typed in a box of a few lines, so a pasted page keeps its lines.
+
+  `rows/1`, `file?/1` and `files/2` are what the two forms that ask for a run's input share: the rows
+  of the Input, and the "Or a file" picker of a name that takes a file of the media library.
   """
 
   @behaviour MishkaGervaz.Form.Behaviours.FieldType
@@ -46,6 +49,7 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
           id: row_id(assigns.id, name, index),
           value: held_value(held, name),
           placeholder: key.placeholder,
+          lines?: key.type == :textarea,
           errors: Map.get(key_errors, name, [])
         }
       end)
@@ -67,7 +71,18 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
           >
             <span class="truncate">{row.name}</span>
           </label>
+          <textarea
+            :if={row.lines?}
+            id={row.id}
+            name={"#{@name}[#{row.name}]"}
+            rows="6"
+            placeholder={row.placeholder}
+            disabled={@disabled}
+            phx-debounce={@phx_debounce}
+            class="min-w-0 flex-[2] resize-y rounded-[10px] border border-[#e2e0d9] bg-white px-[11px] py-2 font-mono text-xs leading-relaxed text-[#17161a] outline-none transition-shadow placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
+          >{Phoenix.HTML.Form.normalize_value("textarea", row.value)}</textarea>
           <input
+            :if={!row.lines?}
             type="text"
             id={row.id}
             name={"#{@name}[#{row.name}]"}
@@ -125,6 +140,25 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
     </div>
     """
   end
+
+  @doc "The rows of the Input of the form `state`: its `input_rows`, but one that takes a file (`file?/1`)."
+  @spec rows(map()) :: [keyword()]
+  def rows(state) do
+    for row <- asked(state), row[:kind] != :file do
+      type = if row[:kind] == :lines, do: :textarea, else: :text
+      [name: row.name, type: type, label: row.name, placeholder: row.placeholder]
+    end
+  end
+
+  @doc "Whether the workflow's input takes a file of the media library (a field of the format `file`)."
+  @spec file?(map()) :: boolean()
+  def file?(state), do: state |> asked() |> Enum.any?(&(&1[:kind] == :file))
+
+  defp asked(state), do: state.defaults[:input_rows] || MishkaAutomation.Schema.input_rows(nil)
+
+  @doc "The files the picker offers: the ones of the form's site a step can read, the newest first."
+  @spec files(Ash.Query.t(), map()) :: Ash.Query.t()
+  defdelegate files(query, state), to: MishkaAutomation.Knowledge.Page.CaptureForm
 
   # Show row `i` and the next button, hide this one.
   defp add(id, i) do

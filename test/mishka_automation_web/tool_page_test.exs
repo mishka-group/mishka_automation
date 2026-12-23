@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
@@ -183,6 +184,52 @@ defmodule MishkaAutomationWeb.ToolPageTest do
                actor: ctx.admin,
                tenant: ctx.site.id
              )
+  end
+
+  test "a choice made here can be taken back: the tool follows every site's default again", ctx do
+    tool = Tools.of(@create)
+    own = "[data-testid=tool-policy-own]"
+    master = create_admin("m#{System.unique_integer([:positive])}@example.com")
+
+    # The settings cache holds every site's row; the sandbox does not roll it back.
+    on_exit(fn -> SettingsState.delete(nil, "automation.tools.policy") end)
+
+    {:ok, _set} = StandIns.set_tool_policy(master, nil, tool, :ask)
+    other = create_site!()
+    {:ok, _set} = StandIns.set_tool_policy(master, other.id, tool, :never)
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "policy"))
+    refute has_element?(view, own)
+
+    # Asks first for every site, Never here: taking Never back gives more freedom, so it asks why.
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, tool, :never)
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "policy"))
+    assert has_element?(view, own, words(~s(follows every site's default, "Asks first")))
+
+    view |> element("[data-testid=tool-policy-follow]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => " "})
+    assert StandIns.own_tool_policy(ctx.site.id, @create) == :never
+
+    subject = tool |> Map.from_struct() |> Map.put(:policy, :never)
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             MishkaAutomation.change_tool(
+               %{tool: @create, kind: :policy, to: nil, subject: subject},
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
+
+    render_submit(view, "question_confirm", %{"reason" => "The rules ask already"})
+    assert StandIns.own_tool_policy(ctx.site.id, @create) == nil
+    assert StandIns.own_tool_policy(other.id, @create) == :never
+    assert has_element?(view, ~s([data-testid=tool-policy-ask][aria-pressed=true]))
+    refute has_element?(view, own)
+    assert unmarked(render(view)) =~ "has no choice of its own on this site now"
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    render(view)
+    assert StandIns.own_tool_policy(ctx.site.id, @create) == :never
+    assert has_element?(view, own)
   end
 
   test "the setting and its line are kept together: a line that cannot be written keeps no setting",
@@ -603,8 +650,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "a tool that may never be called counts each call refused", ctx do
-    never!(ctx, @destroy)
     workflow = workflow!(ctx, @destroy)
+    never!(ctx, @destroy)
     run!(ctx, workflow)
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy))
@@ -633,8 +680,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "a call of another day says its day, one of today only its time", ctx do
-    never!(ctx, @destroy)
     workflow = workflow!(ctx, @destroy)
+    never!(ctx, @destroy)
     run!(ctx, workflow)
     run!(ctx, workflow)
     then = DateTime.add(DateTime.utc_now(), -3, :day)
@@ -820,6 +867,34 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       assert render(view) =~ "name is required."
       refute has_element?(view, "[data-testid=tool-try-result]")
       assert hub_calls(ctx) == []
+    end
+
+    test "a refusal of the tool's own action stands under its field, and the person is brought to it",
+         ctx do
+      {:ok, view, _html} = live(ctx.boss_conn, Routes.tool_path("knowledge.save"))
+      view |> element("[data-testid=tool-try]") |> render_click()
+
+      for run <- ["call", "dry"] do
+        try_it(view, %{title: "Only a title"}, "change", run)
+
+        assert has_element?(
+                 view,
+                 "#tool-try-args-form [data-invalid] [name='form[args][text]']"
+               )
+
+        assert render(view) =~ "Write the text."
+        refute has_element?(view, "[data-testid=tool-try-result]")
+        assert hub_calls(ctx) == []
+
+        assert_push_event(view, "gervaz:exec-js", %{target: "tool-try-args-form-wrapper", js: js})
+        assert [["focus_first", %{"to" => to}]] = JSON.decode!(js)
+        assert to =~ "#tool-try-args-form-wrapper" and to =~ "[data-invalid]"
+      end
+
+      try_it(view, %{title: "A title", text: "Its text."}, "change", "dry")
+      assert has_element?(view, "#tool-try-result[data-tone=dry]")
+      assert_push_event(view, "gervaz:exec-js", %{target: "tool-try", js: js})
+      assert [["focus", %{"to" => "#tool-try-result"}]] = JSON.decode!(js)
     end
 
     test "Dry run checks it as the person and shows what it would set, and nothing is saved or logged",

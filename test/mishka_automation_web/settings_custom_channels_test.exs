@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaCmsCore.Test.Admin
+  import Req.Test, only: [set_req_test_to_shared: 1]
 
   @path "/admin/dashboard/automation/settings?section=channels"
   @secret "pager-secret-for-the-page"
@@ -83,11 +84,16 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
     assert has_element?(view, "[data-testid=channel-empty]")
 
     view |> element("[data-testid=settings-channels-new]") |> render_click()
-    html = view |> form("#channel-window form") |> render_submit(typed("http://evil.test/x"))
+
+    html =
+      view
+      |> form("#channel-window form:not([id*=test])")
+      |> render_submit(typed("http://evil.test/x"))
+
     assert unmarked(html) =~ "no full address, no // and no .."
     assert MishkaAutomation.list_channels!(ctx.opts) == []
 
-    view |> form("#channel-window form") |> render_submit(typed("/v2/messages"))
+    view |> form("#channel-window form:not([id*=test])") |> render_submit(typed("/v2/messages"))
     assert unmarked(settled(view)) =~ "&quot;Team pager&quot; was saved."
 
     assert [%{slug: "team-pager"}] = MishkaAutomation.list_channels!(ctx.opts)
@@ -134,7 +140,7 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
 
     {html, log} =
       ExUnit.CaptureLog.with_log([level: :warning], fn ->
-        view |> form("#channel-window form") |> render_submit(bad)
+        view |> form("#channel-window form:not([id*=test])") |> render_submit(bad)
       end)
 
     assert window_text(html) =~ "no full address, no // and no .."
@@ -148,7 +154,7 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
     {html, log} =
       ExUnit.CaptureLog.with_log([level: :warning], fn ->
         view
-        |> form("#channel-window form")
+        |> form("#channel-window form:not([id*=test])")
         |> render_submit(put_in(bad, ["form", "body"], ~s({"text": "{{name}}"})))
       end)
 
@@ -167,7 +173,7 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
     assert render(view) =~ "Change the channel"
 
     params = put_in(typed("/v2/notes")["form"]["name"], "Night pager")
-    view |> form("#channel-window form") |> render_submit(params)
+    view |> form("#channel-window form:not([id*=test])") |> render_submit(params)
     settled(view)
 
     assert %{name: name, path: "/v2/notes", slug: "team-pager"} =
@@ -206,6 +212,139 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
 
     assert unmarked(settled(view)) =~ "Page the on-call"
     assert [_kept] = MishkaAutomation.list_channels!(ctx.opts)
+  end
+
+  describe "the window of a saved channel" do
+    setup :set_req_test_to_shared
+
+    setup ctx do
+      MishkaAutomation.create_connection!(
+        %{name: "Open pager", kind: "bearer", secret: @secret, base_url: "http://93.184.215.14"},
+        ctx.opts
+      )
+
+      channel =
+        MishkaAutomation.create_channel!(
+          %{name: "Team pager", connection: "Open pager", path: "/v2/messages", body: @body},
+          ctx.opts
+        )
+
+      %{channel: channel}
+    end
+
+    defp edit(conn) do
+      view = open(conn)
+      view |> element("[data-testid=settings-custom-channel]") |> render_click()
+      view
+    end
+
+    defp send_test(view, text) do
+      view
+      |> element("[data-testid=channel-trial] form")
+      |> render_submit(%{"form" => %{"to" => "ops", "text" => text}})
+
+      settled(view)
+    end
+
+    test "Test it really sends one message and says how it went", ctx do
+      test = self()
+
+      stub_net(fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test, {:sent, conn.request_path, body})
+        Req.Test.json(conn, %{})
+      end)
+
+      for conn <- [ctx.site_conn, ctx.conn] do
+        view = edit(conn)
+        html = send_test(view, "Hello there")
+
+        assert_received {:sent, "/v2/messages", body}
+        assert JSON.decode!(body) == %{"text" => "Hello there"}
+        assert has_element?(view, "[data-testid=channel-test-result][data-outcome=answered]")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=channel-test-calls][href*='/settings/connections/open-pager']"
+               )
+
+        refute html =~ @secret
+      end
+
+      calls = Ash.read!(MishkaAutomation.ConnectionCall, ctx.opts)
+      assert [%{source: :test}, %{source: :test}] = calls
+    end
+
+    test "a service that is not there, and an empty text, are said in the window", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 404, ""))
+      view = edit(ctx.site_conn)
+
+      send_test(view, "")
+      refute has_element?(view, "[data-testid=channel-test-result]")
+
+      send_test(view, "Hello")
+      assert has_element?(view, "[data-outcome=failed]", words("The server answered 404."))
+    end
+
+    test "New workflow from this channel makes a draft its service starts, listed with its address once published",
+         ctx do
+      create_project!(%{name: "Ops"}, ctx.opts)
+      view = edit(ctx.site_conn)
+      assert has_element?(view, "[data-testid=channel-hears-none]")
+
+      view |> element("[data-testid=channel-new-workflow]") |> render_click()
+      [workflow] = MishkaAutomation.list_workflows!(ctx.opts)
+      {path, _flash} = assert_redirect(view)
+      assert path == MishkaAutomationWeb.Routes.builder_path(workflow.id)
+      assert unmarked(workflow.name) == "Messages from Team pager"
+
+      assert [%{"type" => "webhook", "settings" => %{"channel" => "custom.team-pager"}}] =
+               workflow.draft["triggers"]
+
+      view = edit(ctx.site_conn)
+      assert has_element?(view, "[data-testid=channel-heard-quiet]", "publish it")
+      refute has_element?(view, "[data-testid=channel-heard-address]")
+
+      draft =
+        Map.merge(workflow.draft, %{
+          "groups" => [%{"key" => "main", "name" => "Main"}],
+          "steps" => [
+            %{
+              "id" => "note",
+              "group" => "main",
+              "type" => "flow.log",
+              "name" => "Note it",
+              "settings" => %{"message" => "heard"}
+            }
+          ]
+        })
+
+      workflow
+      |> MishkaAutomation.save_draft!(draft, ctx.opts)
+      |> MishkaAutomation.publish_workflow!(ctx.opts)
+
+      [trigger] = Ash.read!(MishkaAutomation.Trigger, ctx.opts)
+
+      for conn <- [ctx.site_conn, ctx.conn] do
+        view = edit(conn)
+
+        assert has_element?(
+                 view,
+                 "[data-testid=channel-heard-address]",
+                 "/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}"
+               )
+      end
+    end
+
+    test "a person who may not make a workflow sees the button pale, with why", ctx do
+      narrow = narrow_conn(ctx.site, ["admin:dashboard:automation:settings"])
+      view = edit(narrow)
+
+      assert has_element?(
+               view,
+               "[data-testid=channel-new-workflow][disabled][title*='no project you may']"
+             )
+    end
   end
 
   describe "sites" do

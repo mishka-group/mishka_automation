@@ -790,6 +790,14 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     row = "[data-testid=ai-pick-row][data-name='#{slug}']"
     assert text(view, row) =~ "Kept for other workflows"
     assert has_element?(view, row <> "[disabled]")
+
+    # The publish dialog says it in whole sentences.
+    using = Map.put(@settings["ai.generate"], "skills", [slug])
+    view = open(ctx.conns.admin, workflow!(ctx, "ai.generate", using))
+    render_hook(view, "stage_publish", %{})
+    waits = text(view, "[data-testid=publish-waits]")
+    assert waits =~ ~s("Shop voice" is kept for other workflows.)
+    refute waits =~ ".."
   end
 
   describe "Add notes and lessons, and Write memory" do
@@ -1021,10 +1029,13 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         refute inspector_text(view) =~ "two or three models."
         assert has_element?(view, "[data-role=gervaz-relation-list]"), "a pick shut the list"
 
+        listed = in_order(view)
         view |> option(second) |> render_click()
         assert length(settings(view, workflow)["candidates"]) == 3
+        # The pick joins the picked rows, which lead gervaz's list; the others stay as they were.
+        assert in_order(view) -- [second] == listed -- [second], "the last pick moved the others"
+        assert options(view) == Enum.sort(listed), "the last pick took rows out of the open list"
 
-        assert options(view) == Enum.sort(["job:writing", first, second])
         focus(view)
         assert options(view) == Enum.sort(["job:writing", first, second])
 

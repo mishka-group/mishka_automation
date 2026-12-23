@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeNotePieces do
 
   alias MishkaAutomation.Knowledge.Spaces
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaGervaz.Table.Templates.Shared
 
   @grid "grid grid-cols-[70px_minmax(0,1fr)_100px_130px] items-center gap-x-3"
@@ -98,7 +99,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeNotePieces do
         class="flex justify-center py-2"
         data-testid="knowledge-note-pieces-more"
       >
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>

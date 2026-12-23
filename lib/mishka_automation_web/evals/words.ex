@@ -4,21 +4,110 @@
 
 defmodule MishkaAutomationWeb.Evals.Words do
   @moduledoc """
-  The words of an eval suite's page and of its pill on Knowledge (#69, #242): why a run ran,
-  what a failure stops, when it runs, a run's result and a case's, each in the design's words.
+  The words of the Evals page (#329) and of an eval suite's page (#69, #242, #328): what a failure stops, when it runs, a run's
+  result and a case's, each in the design's words. They know no subject: what a case asks and what
+  a check found come from the subject and the check (`MishkaAutomation.Evals`), and every share, range
+  and comparison from the reports a run kept (`said/2`), whose words are
+  `MishkaAutomation.Evals.Sentences`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  @doc "Why a run ran."
-  @spec why(atom()) :: String.t()
-  def why(:hand), do: gettext("By hand")
-  def why(:notes), do: gettext("Notes were added")
-  def why(:space), do: gettext("Before a new model goes live")
-  def why(:model), do: gettext("A new model went live")
-  def why(:settings), do: gettext("The search settings changed")
-  def why(:night), do: gettext("Each night")
-  def why(_other), do: gettext("By the system")
+  alias MishkaAutomation.{Evals, EvalSuite, Plugins}
+  alias MishkaAutomation.Evals.{Numbers, Verdict}
+  alias MishkaAutomationWeb.Design
+
+  @first ["range", "comparison"]
+
+  @doc "The name of a part of Automation, as the chip of a suite's row says it (#69)."
+  @spec part(atom()) :: String.t()
+  def part(:steps), do: gettext("Workflow steps")
+  def part(:tools), do: gettext("Agents and tools")
+  def part(:bots), do: gettext("Bots")
+  def part(:knowledge), do: gettext("Knowledge")
+  def part(:hub), do: gettext("MCP hub")
+  def part(:coding), do: gettext("Coding agents")
+  def part(:checks), do: gettext("Checks and judges")
+  def part(:builder), do: gettext("Builder assistant")
+  def part(:safety), do: gettext("Safety")
+
+  @doc "The parts whose name holds `word`: what the search of the Evals page reads besides a suite's own words."
+  @spec parts_named(String.t()) :: [atom()]
+  def parts_named(word) do
+    word = String.downcase(word)
+    Enum.filter(EvalSuite.parts(), &(&1 |> part() |> String.downcase() |> String.contains?(word)))
+  end
+
+  @doc """
+  What the Passing column of a suite's row says (#329): the share of its last finished run, or a
+  word, and the line under it, which leads with its counts ("37 of 40, steady"), with their tone. A share is floored, so 100% is every example, and
+  is said only of the examples that gave a result. What was not checked is never `:ok`.
+
+  `suite` is a row of `MishkaAutomation.EvalSuite :overview`.
+  """
+  @spec passing(map()) :: %{share: String.t(), line: String.t(), tone: :ok | :warn | :mute}
+  def passing(%{unready: %{gone?: true}}), do: none(gettext("n/a"), gettext("not installed"))
+  def passing(%{unready: %{why: why}}), do: none(gettext("Not checked"), why)
+
+  def passing(%{could_not: why}) when is_binary(why),
+    do: none(gettext("Not checked"), gettext("could not run"))
+
+  def passing(%{last_run: nil, cases_count: 0}),
+    do: none(gettext("n/a"), gettext("no example yet"))
+
+  def passing(%{last_run: nil}), do: none(gettext("not run"), gettext("run it once"))
+
+  def passing(%{last_run: %{cases: cases, no_result: cases}}),
+    do: none(gettext("No result"), gettext("run it again"))
+
+  def passing(%{last_run: run}) do
+    counted = run.cases - run.no_result
+    {tone, line} = how(run, counted)
+    %{share: gettext("{$share}%", share: div(run.passing * 100, counted)), line: line, tone: tone}
+  end
+
+  defp none(share, line), do: %{share: share, line: line, tone: :mute}
+
+  defp how(%{worse: worse} = run, counted) when worse > 0,
+    do: {:warn, gettext("{$counts}, {$count} got worse", counts: of(run, counted), count: worse)}
+
+  defp how(%{under_bar: true} = run, counted) do
+    {_low, high} = Numbers.range(run.passing, counted)
+
+    case high * 100 < run.bar do
+      true ->
+        {:warn, gettext("{$counts}, needs {$bar}%", counts: of(run, counted), bar: run.bar)}
+
+      false ->
+        {:warn, gettext("{$counts}, not proven", counts: of(run, counted))}
+    end
+  end
+
+  defp how(%{no_result: none, passed: passed} = run, counted) when none > 0 and passed != true,
+    do:
+      {:warn,
+       gettext("{$counts}, {$count} gave no result", counts: of(run, counted), count: none)}
+
+  defp how(run, counted), do: {:ok, gettext("{$counts}, steady", counts: of(run, counted))}
+
+  defp of(run, counted), do: gettext("{$n} of {$of}", n: run.passing, of: counted)
+
+  @doc ~s(Who ships the examples of a suite, from the key of their source: "mishka_blog".)
+  @spec shipper(String.t() | nil) :: String.t() | nil
+  def shipper(nil), do: nil
+  def shipper(source), do: source |> String.split(".") |> hd()
+
+  @doc """
+  What `passing` of `of` is as a share, floored so that only every one is 100%.
+
+      iex> MishkaAutomationWeb.Evals.Words.floored(397, 412)
+      "96%"
+      iex> MishkaAutomationWeb.Evals.Words.floored(0, 0)
+      nil
+  """
+  @spec floored(non_neg_integer(), non_neg_integer()) :: String.t() | nil
+  def floored(_passing, 0), do: nil
+  def floored(passing, of), do: "#{div(passing * 100, of)}%"
 
   @doc "What a failure stops."
   @spec stops(atom()) :: String.t()
@@ -37,76 +126,159 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def runs_on(:hand), do: gettext("Only by hand")
   def runs_on(_other), do: gettext("On every change and each night")
 
-  @doc "The share of a run's cases that pass, in percent, or nil before it has any."
-  @spec percent(map() | nil) :: non_neg_integer() | nil
-  def percent(%{cases: cases, passing: passing}) when is_integer(cases) and cases > 0,
-    do: div(passing * 100, cases)
-
-  def percent(_run), do: nil
-
-  @doc ~s(A run's result as its pill shows it: "37 of 40 pass", or what stopped it.)
+  @doc ~s(A run's result in a few words: "37 of 40 pass", how far it is, or how it ended.)
   @spec result(map()) :: String.t()
-  def result(%{state: :running}), do: gettext("Running…")
+  def result(%{state: :running, done: done, cases: cases}),
+    do: gettext("Running, {$done} of {$cases}", done: done, cases: cases)
+
   def result(%{state: :failed}), do: gettext("Could not run")
 
-  def result(%{passing: passing, cases: cases}),
-    do: gettext("{$passing} of {$cases} pass", passing: passing, cases: cases)
+  def result(%{state: :stopped, done: done, cases: cases}),
+    do: gettext("Stopped at {$done} of {$cases}", done: done, cases: cases)
 
-  @doc "The tone of a run's result: `:ok` at its bar, `:warn` under it, `:bad` when it could not run."
+  def result(%{cases: cases, no_result: none}) when cases == none, do: gettext("No result")
+
+  def result(%{passing: passing, cases: cases, no_result: none}),
+    do: gettext("{$passing} of {$cases} pass", passing: passing, cases: cases - none)
+
+  @doc "The counts behind a run's share, as the tip of its row says them; nil for none."
+  @spec counts(map() | nil) :: String.t() | nil
+  def counts(nil), do: nil
+  def counts(run), do: result(run)
+
+  @doc """
+  The pill of a run that ended (\"Latest run\", design board Evals): passed, how many of its cases
+  pass, stopped, or not checked when none gave a result. Only a run at its bar with nothing worse
+  than before is green.
+  """
+  @spec pill(map()) :: map()
+  def pill(run) do
+    {tone, label} = ended(run)
+    tone |> Design.tone() |> Map.merge(%{label: label, pulse: nil})
+  end
+
+  defp ended(%{state: :stopped}), do: {:mute, gettext("Stopped")}
+  defp ended(%{state: :failed}), do: {:mute, gettext("Not checked")}
+  defp ended(%{cases: cases, no_result: cases}), do: {:mute, gettext("Not checked")}
+  defp ended(%{passed: true, worse: 0}), do: {:ok, gettext("Passed")}
+
+  defp ended(run),
+    do:
+      {:warn,
+       gettext("{$passing} of {$cases}", passing: run.passing, cases: run.cases - run.no_result)}
+
+  @doc """
+  What the reports say of `run`, a run of `suite` that ended, as the sentences a page shows: how
+  often it works and what changed first, then the rest.
+  """
+  @spec said(map(), map()) :: [String.t()]
+  def said(run, suite) do
+    said = Evals.said(run, suite)
+    first = Enum.flat_map(@first, &Map.get(said, &1, []))
+    first ++ (said |> Map.drop(@first) |> Enum.sort() |> Enum.flat_map(&elem(&1, 1)))
+  end
+
+  @doc """
+  What a run that did not reach its end tried, from its kept results: how many of its cases, and
+  how many of those pass. A run that could not begin says that nothing was tried.
+  """
+  @spec tried(map(), [map()]) :: String.t()
+  def tried(_run, []), do: gettext("No case was tried, so nothing of it counts.")
+
+  def tried(run, results) do
+    counted = Enum.reject(results, &(&1.state == :no_result))
+
+    gettext("It tried {$tried} of its {$cases} cases before it ended: {$passing} of {$of} pass.",
+      tried: length(results),
+      cases: run.cases,
+      passing: Enum.count(counted, & &1.passed),
+      of: length(counted)
+    )
+  end
+
+  @doc "The time a running run still needs at its pace so far, or nil before its first result."
+  @spec left(map(), DateTime.t()) :: String.t() | nil
+  def left(run, now \\ DateTime.utc_now())
+  def left(%{done: 0}, _now), do: nil
+
+  def left(%{done: done, cases: cases, started_at: %DateTime{} = at}, now) do
+    seconds = ceil(DateTime.diff(now, at, :millisecond) / done * max(cases - done, 0) / 1000)
+    if seconds < 60, do: gettext("{$s} s left", s: seconds), else: minutes(seconds)
+  end
+
+  def left(_run, _now), do: nil
+
+  defp minutes(seconds), do: gettext("{$m} min left", m: div(seconds + 59, 60))
+
+  @doc "The tone of a run's result: `:ok` at its bar, `:warn` under it or when a case got worse, `:bad` when it could not run."
   @spec tone(map() | nil) :: :ok | :warn | :bad | :mute | :info
   def tone(nil), do: :mute
   def tone(%{state: :running}), do: :info
   def tone(%{state: :failed}), do: :bad
+  def tone(%{state: :stopped}), do: :mute
+  def tone(%{passed: true, worse: worse}) when worse > 0, do: :warn
   def tone(%{passed: true}), do: :ok
   def tone(_run), do: :warn
 
-  @doc "A case's newest result, in words."
+  @doc """
+  A case's newest result, in a few words: how it did, or that it got worse, with what its check
+  found ("Pass, at 1").
+  """
   @spec case_result(map() | nil) :: String.t()
-  def case_result(%{state: :pass, rank: rank}), do: gettext("Pass, at {$rank}", rank: rank)
-  def case_result(%{state: :worse, rank: nil}), do: gettext("Got worse, not found")
-  def case_result(%{state: :worse, rank: rank}), do: gettext("Got worse, at {$rank}", rank: rank)
-  def case_result(%{state: :fail, rank: nil}), do: gettext("Fails, not found")
-  def case_result(%{state: :fail, rank: rank}), do: gettext("Fails, at {$rank}", rank: rank)
-  def case_result(_none), do: gettext("Not run yet")
+  def case_result(nil), do: gettext("Not run yet")
+  def case_result(%{state: :no_result}), do: gettext("No result")
+  def case_result(%{change: :broke} = result), do: with_short(gettext("Got worse"), result)
+  def case_result(%{state: :pass} = result), do: with_short(gettext("Pass"), result)
+  def case_result(%{state: :unsteady}), do: gettext("Unsteady")
+  def case_result(result), do: with_short(gettext("Does not pass"), result)
 
-  @doc "Where a case's note came in its newest result, by its title when the result keeps it."
-  @spec expected(map()) :: String.t()
-  def expected(%{rank: 1, top: [title | _]}), do: gettext("{$title} came first.", title: title)
+  defp with_short(words, result) do
+    case result.verdicts |> Verdict.deciding() |> Evals.short() do
+      nil -> words
+      short -> words <> ", " <> short
+    end
+  end
 
-  def expected(%{rank: rank, top: top}) when is_integer(rank) and length(top) >= rank,
-    do: gettext("{$title} came at {$rank}.", title: Enum.at(top, rank - 1), rank: rank)
-
-  def expected(%{rank: rank}) when is_integer(rank),
-    do: gettext("Its note came at {$rank}.", rank: rank)
-
-  def expected(_result), do: gettext("Its note did not come back in the first ten hits.")
+  @doc "The verdict that decided a case's newest result: its sentence and what it found, or nil."
+  @spec verdict(map() | nil) :: Verdict.t() | nil
+  def verdict(nil), do: nil
+  def verdict(result), do: Verdict.deciding(result.verdicts)
 
   @doc "The tone of a case's newest result."
   @spec case_tone(map() | nil) :: :ok | :warn | :bad | :mute
+  def case_tone(%{change: :broke}), do: :bad
   def case_tone(%{state: :pass}), do: :ok
-  def case_tone(%{state: :worse}), do: :bad
-  def case_tone(%{state: :fail}), do: :warn
+  def case_tone(%{state: state}) when state in [:fail, :unsteady], do: :warn
   def case_tone(_none), do: :mute
 
-  @doc "Where a case comes from."
+  @doc "Where a case comes from; one the development seed wrote is a sample, whoever may change it."
   @spec origin(map()) :: String.t()
-  def origin(%{origin: :plugin, source: source}) when is_binary(source),
+  def origin(%{origin: :hand, source: "samples"}), do: gettext("A sample")
+
+  def origin(%{origin: :plugin, input: %{"source" => source}}) when is_binary(source),
     do: gettext("A plugin, for {$source}", source: source)
 
   def origin(%{origin: :plugin}), do: gettext("A plugin")
   def origin(%{origin: :run}), do: gettext("From a run")
   def origin(_case), do: gettext("By hand")
 
-  @doc "The grader of a case."
-  @spec grader(atom()) :: String.t()
-  def grader(:judge), do: gettext("Judge")
-  def grader(:verifier), do: gettext("Verifier")
-  def grader(_rule), do: gettext("Rule")
+  @doc "Who checks a case: a rule, a judge or a verifier, each once."
+  @spec grader(map()) :: String.t()
+  def grader(%{expect: expect}) do
+    for %{"check" => key} <- expect,
+        {:ok, check} <- [Plugins.fetch(:checks, key)],
+        uniq: true do
+      kind(Plugins.values(check).kind)
+    end
+    |> case do
+      [] -> gettext("Not installed")
+      kinds -> Enum.join(kinds, ", ")
+    end
+  end
 
-  @doc "What a Knowledge case expects, in one line."
-  @spec rule(map()) :: String.t()
-  def rule(%{within: within}),
-    do: gettext("An expected note is in the first {$n} results", n: within)
+  defp kind(:judge), do: gettext("Judge")
+  defp kind(:verifier), do: gettext("Verifier")
+  defp kind(_rule), do: gettext("Rule")
 
   @doc "A number between 0 and 1 as a percent with no decimals, or a dash."
   @spec share(float() | nil) :: String.t()
@@ -117,6 +289,11 @@ defmodule MishkaAutomationWeb.Evals.Words do
   @spec mrr(float() | nil) :: String.t()
   def mrr(nil), do: "—"
   def mrr(value) when is_number(value), do: :erlang.float_to_binary(value / 1, decimals: 2)
+
+  @doc "What a run cost, `$0.00` when no model was asked."
+  @spec cost(Decimal.t() | nil) :: String.t()
+  def cost(nil), do: cost(Decimal.new(0))
+  def cost(cost), do: MishkaAutomation.Spend.Words.cost(cost, 0)
 
   @doc "A run's time, in seconds under a minute."
   @spec time(integer() | nil) :: String.t()

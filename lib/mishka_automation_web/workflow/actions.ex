@@ -29,11 +29,11 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   require Ash.Query
 
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Helpers.{RunStart, Value}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.MayDelete
-  alias MishkaAutomation.{Scope, Workflow}
-  alias MishkaAutomation.Workflow.{Definition, StarterPermission}
+  alias MishkaAutomation.{Schema, Scope, Workflow}
+  alias MishkaAutomation.Workflow.{Definition, PutBack, StarterPermission}
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
 
@@ -232,7 +232,8 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   @doc """
   Undoes a toast's action on the workflows `ids`: `:resume`, `:pause` or `:unarchive`, each one the
-  person may change. Answers the ids it changed.
+  person may change. An archive's Undo puts each back in the state it had, live again too
+  (`MishkaAutomation.Workflow.PutBack`); a toast names one that stays paused, with its reason.
   """
   @spec undo(Phoenix.LiveView.Socket.t(), :resume | :pause | :unarchive, [String.t()]) ::
           Phoenix.LiveView.Socket.t()
@@ -243,9 +244,29 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       |> Ash.Query.filter(id in ^ids)
       |> Ash.read!()
 
+    undone(socket, workflows, action)
+  end
+
+  defp undone(socket, workflows, :unarchive) do
+    workflows
+    |> Enum.map(&PutBack.put_back(&1, actor(socket)))
+    |> Enum.reduce(socket, fn
+      {:paused, workflow, why}, socket -> toast(socket, :warn, stays_paused(workflow, why))
+      _back_or_gone, socket -> socket
+    end)
+  end
+
+  defp undone(socket, workflows, action) do
     each(socket, workflows, action)
     socket
   end
+
+  defp stays_paused(%{name: name}, why),
+    do:
+      gettext("\"{$name}\" is back in the list, paused, as it could not go live again: {$why}",
+        name: name,
+        why: why
+      )
 
   @doc """
   What a bulk action says after its count of `done` (the ids it changed): the ones of `workflows`
@@ -314,7 +335,8 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   read under `input`, else `input`) with each box's placeholder
   (`MishkaAutomation.Schema.input_rows/2`), and the
   sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox"). Given the
-  `input` of an earlier run, its values fill the boxes (a value that is not text as JSON), and a
+  `input` of an earlier run, its values fill the boxes (a value that is not text as JSON, sent as
+  it was when nobody changes the box, `MishkaAutomation.Helpers.RunStart`), and a
   name the input shape lacks gets a row of its own, so the person can change any of them first. A
   value a run's record hides (`MishkaAutomation.Engine.Lines.hides?/1`: a password, a token) is
   never filled: its box is empty and its placeholder asks for it again.
@@ -325,7 +347,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
     definition = definition || %{}
     {hidden, shown} = Map.split_with(input, &Lines.hides?(Map.new([&1])))
-    rows = input_rows(definition["inputs"], input, Definition.input_names(definition["steps"]))
+    rows = input_rows(definition["inputs"], input, definition["steps"])
     named = MapSet.new(rows, & &1.name)
     more = for {name, _value} <- input, name not in named, do: %{name: name, placeholder: "value"}
 
@@ -334,7 +356,9 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       site_id: workflow.site_id,
       sandbox: sandbox? or workflow.state == :draft,
       input_rows: Enum.map(rows ++ Enum.sort_by(more, & &1.name), &asked_again(&1, hidden)),
-      input: Map.new(shown, fn {name, value} -> {name, boxed(value)} end)
+      file_id: Enum.find_value(rows, &(&1[:kind] == :file && input[&1.name])),
+      input: Map.new(shown, fn {name, value} -> {name, RunStart.boxed(value)} end),
+      input_given: shown
     }
     |> stand_ins(stand_ins)
   end
@@ -349,17 +373,13 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp stand_ins(defaults, stand_ins),
     do: Map.put(defaults, :stand_ins, Lines.received(stand_ins))
 
-  defp input_rows(%{"fields" => [_ | _]} = shape, _input, _read),
-    do: MishkaAutomation.Schema.input_rows(shape)
-
-  defp input_rows(shape, input, read) when map_size(input) == 0,
-    do: MishkaAutomation.Schema.input_rows(shape, read)
-
-  defp input_rows(_shape, _input, read),
-    do: for(name <- read, do: %{name: name, placeholder: "value"})
-
-  defp boxed(value) when is_binary(value), do: value
-  defp boxed(value), do: JSON.encode!(value)
+  defp input_rows(shape, input, steps) do
+    case {shape, Definition.input_names(steps)} do
+      {%{"fields" => [_ | _]}, _read} -> Schema.input_rows(shape)
+      {_no_shape, []} when map_size(input) > 0 -> []
+      {_no_shape, read} -> Schema.input_rows(shape, read, Definition.input_groups(steps))
+    end
+  end
 
   @doc """
   What to set up before a sandbox run of `workflow` (`MishkaAutomation.Engine.Sandbox.Ready`), its

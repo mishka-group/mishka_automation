@@ -22,23 +22,29 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
-  | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
-  | `no_connection`: a step names a connection the site does not have, so it would fail in every run and a publish is refused (`MishkaAutomation.Connection.Missing`) | error | Steps | — |
+  | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`); such a tool holds the publish. An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
+  | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
+  | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
+  | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
-  | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
+  | `later_read`: a step reads one that has not run by then: it stands after it, or beside it in a group that runs together | warning | Steps | — |
+  | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`) or one no record of a read has (`c:MishkaAutomation.StepType.lists/1`); a step whose values are not known in advance is left alone | warning | Steps | — |
   | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
   | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
   | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
+  | `gather_unread`: a start gathers its events (`MishkaAutomation.Triggers.Gather`), and no For each goes through `input.items`, so the steps run once for all of them | warning | Before you publish | — |
+  | `gather_less`: a start gathers more than twice the events one run can go through: its For each has an items limit, and each of its steps counts towards the run's step runs once for each event (`MishkaAutomation.Triggers.Gather.most/3`) | warning | Before you publish | — |
   | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`) at an address that does not keep the run's chain: not its webhooks, its hub or its API (`keeps_chain?/1`) | warning | Steps | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
-  | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
+  | `outside_unasked`: a step changes something outside, as its own settings make it (a GET only reads), no step asks a person, and the workflow's level lets it run alone (`MishkaAutomation.Trust.Gate`) | warning | People | — |
+  | `no_mail`: a step sends an email and the site has no mail provider | warning | Steps | — |
   | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed`, it sends something out: its `effect` is not `:none`, and its receiver is not marked as honouring its key) is tried more than once; an `:unsafe` step is not one, since the engine tries it once whatever its retry says | warning | Steps | "Try it once" |
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
@@ -84,6 +90,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.{BlockRule, PipeColour, PipeKind, Plugins, Shapes, StepType}
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Connection.Missing
+  alias MishkaAutomation.Engine.Walk
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Strict
@@ -92,10 +99,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
-  alias MishkaAutomation.Tools.{Rights, Use}
+  alias MishkaAutomation.Tools.{Rights, Stopped, Use}
+  alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
+  alias MishkaCmsCore.Mail
 
   @doc """
   Every finding of the workflow `document` (the builder's plain maps): the four "Before you
@@ -124,12 +136,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       unasked(found, to_do) ++
         empty ++
         to_do ++
-        outside_unasked(document) ++
+        outside_unasked(draft, workflow, Document.site_of(ctx)) ++
+        no_mail(draft, Document.site_of(ctx)) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
         no_connection(draft, Document.site_of(ctx)) ++
-        no_right(draft, Document.site_of(ctx), ctx) ++
+        tool_rights(draft, document, Document.site_of(ctx), ctx) ++
         tool_inputs(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
@@ -444,6 +457,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         fixes: []
       })
 
+  defp described(found, "later_read", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: steps_group(),
+        detail:
+          gettext(
+            "A step reads what the steps before it handed on. One after it, or beside it in a group that runs together, has handed nothing on yet."
+          ),
+        suggestion:
+          gettext("Move the step or the group that is read before the one that reads it."),
+        fixes: []
+      })
+
   defp described(found, "no_path", _problem, _at),
     do:
       Map.merge(found, %{
@@ -513,6 +539,35 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           gettext(
             "Add the step Answer the caller where the answer is known, or let the webhook answer at once that the run started."
           ),
+        fixes: []
+      })
+
+  defp described(found, "gather_unread", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "A run of a start that gathers holds up to {$count} events as a list. A For each group runs its steps once for each of them.",
+            count: Localized.number(MishkaAutomation.Triggers.Gather.plan(%{}).most)
+          ),
+        suggestion:
+          gettext(
+            "Put the steps in a For each group that goes through input.items, where item is one event, or switch Gather events off."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "gather_less", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "A run makes only so many step runs, and every step of the For each runs once for each event. The other events wait for the next run."
+          ),
+        suggestion:
+          gettext("Nothing is lost. Fewer steps in the For each let one run hold more events."),
         fixes: []
       })
 
@@ -730,29 +785,69 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp parent_depth(_document, parent) when parent in [nil, ""], do: 0
   defp parent_depth(document, parent), do: 1 + depth(document, parent)
 
-  defp outside_unasked(document) do
-    steps = Enum.reject(document.nodes, &trigger?/1)
+  # At level 1 to 3 the level gate itself asks before such a step, so only level 4 lets it run alone.
+  defp outside_unasked(draft, workflow, site_id) do
+    steps = List.wrap(draft["steps"])
+    level = (workflow && workflow.level) || 1
 
-    case Enum.any?(steps, &(info(Helpers.field(&1, :type), :kind) == :human)) do
+    case Enum.any?(steps, &(info(&1["type"], :kind) == :human)) do
       true ->
         []
 
       false ->
-        for node <- steps, info(Helpers.field(node, :type), :effect) in [:outside, :permanent] do
+        for step <- steps,
+            Walk.review(step) != "before",
+            facts = Gate.of(step, site_id),
+            Gate.kind(facts) in ["outside", "permanent"],
+            Gate.cell(own_level(draft, step, level), facts) == :after do
           %{
             rule: "outside_unasked",
             level: :warning,
             group: people_group(),
-            node: Helpers.field(node, :id),
+            node: step["id"],
             message: gettext("Reaches outside with nobody asked"),
             detail:
               gettext(
-                "It changes something outside this app, and no step asks a person before it runs."
+                "It changes something outside this app, and at level 4 no person is asked before it runs."
               ),
-            suggestion: gettext("Add an approval before it, if a person should say yes first."),
+            suggestion:
+              gettext(
+                "Add an approval before it or lower the workflow's level, if a person should say yes first."
+              ),
             fixes: []
           }
         end
+    end
+  end
+
+  # The lowest of the workflow's level and those of the groups the step is in, as the engine takes it.
+  defp own_level(draft, step, level) do
+    groups = Map.new(List.wrap(draft["groups"]), &{&1["key"], &1})
+
+    step["group"]
+    |> Stream.iterate(&(groups[&1] || %{})["parent"])
+    |> Stream.take(map_size(groups) + 1)
+    |> Enum.reduce(level, &min(&2, (groups[&1] || %{})["level"] || &2))
+  end
+
+  defp no_mail(draft, site_id) do
+    sends = for %{"type" => "cms.send_email", "id" => id} <- List.wrap(draft["steps"]), do: id
+
+    if sends == [] or is_nil(site_id) or Mail.configured?(site_id) do
+      []
+    else
+      for id <- sends do
+        %{
+          rule: "no_mail",
+          level: :warning,
+          group: steps_group(),
+          node: id,
+          message: gettext("This site sends no email yet"),
+          detail: gettext("Its emails are not delivered until the site has a mail provider."),
+          suggestion: gettext("An admin sets one up in the CMS, under Settings, Email."),
+          fixes: []
+        }
+      end
     end
   end
 
@@ -976,6 +1071,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     %{
       rule: "never_allowed",
       level: :warning,
+      holds: named?,
       group: steps_group(),
       node: step["id"],
       message:
@@ -995,17 +1091,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     }
   end
 
-  # A step whose connection was removed, renamed, or came with a draft from another site.
+  # A step whose connection was never made, was removed or renamed, or came with a draft from another
+  # site. It holds a publish and is no error, since an error would stop the try, which needs none.
   defp no_connection(draft, site_id) do
     for %{id: id, message: message} <- Missing.steps(draft, site_id) do
       %{
         rule: "no_connection",
-        level: :error,
+        level: :warning,
+        holds: true,
         group: steps_group(),
         node: id,
         message: message,
         detail:
-          gettext("Every run would fail at this step, so the workflow is not published with it."),
+          gettext(
+            "A try in the sandbox works without it. Every real run would fail at this step, so the workflow is not published yet."
+          ),
         suggestion:
           gettext(
             "Pick a connection of this site in the step's Setup, or add one with this name in Settings, Connections."
@@ -1015,14 +1115,128 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  # A tool step whose tool the person the workflow runs as may not use: their rights are read once.
-  defp no_right(_draft, nil, _ctx), do: []
+  # A tool step whose tool no run may use here, or the person the workflow runs as may not: the
+  # person and their rights are read once.
+  defp tool_rights(_draft, _document, nil, _ctx), do: []
 
-  defp no_right(draft, site_id, ctx) do
-    calls =
-      for step <- List.wrap(draft["steps"]), tool = Use.tool_of(step), do: {step["id"], tool}
+  defp tool_rights(draft, document, site_id, ctx) do
+    case Stopped.calls(draft) do
+      [] ->
+        []
 
-    lacking = lacking(Enum.map(calls, &elem(&1, 1)), site_id, ctx)
+      steps ->
+        calls = for {step, tool} <- steps, do: {step["id"], tool}
+
+        owner =
+          ctx[:id]
+          |> Rights.runs_as(site_id, ctx[:actor])
+          |> AccessPermissions.with_permissions()
+
+        tool_stopped(steps, site_id, owner) ++
+          tool_values(steps, places(document), site_id, owner) ++ no_right(calls, site_id, owner)
+    end
+  end
+
+  defp tool_values(steps, at, site_id, owner) do
+    for {step, name} <- steps,
+        found <- [
+          name |> Tools.of(site_id) |> ToolCall.by_input(site_id, owner, step["settings"]["args"])
+        ],
+        not is_nil(found) do
+      found
+      |> value_finding(name)
+      |> Map.merge(%{rule: "tool_values", group: steps_group(), node: step["id"], fixes: []})
+      |> focus(%{"step" => step["id"], "field" => "args"}, at)
+    end
+  end
+
+  defp value_finding({:now, %{cap: :ask} = rule}, tool),
+    do: %{
+      level: :note,
+      message: gettext("Its tool asks a person first with these values"),
+      detail:
+        gettext("A rule on {$tool} asks before each such call, at every level: {$values}.",
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: who_answers()
+    }
+
+  defp value_finding({:may, %{cap: :ask} = rule, names}, tool),
+    do: %{
+      level: :note,
+      message: gettext("Its tool may ask a person first"),
+      detail:
+        gettext(
+          "The run gives the value of {$inputs}. A rule on {$tool} asks first, at every level: {$values}.",
+          inputs: Enum.join(names, ", "),
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: who_answers()
+    }
+
+  defp value_finding({:now, rule}, tool),
+    do: %{
+      level: :warning,
+      holds: true,
+      message: gettext("A rule stops its tool with these values"),
+      detail:
+        gettext("Every run fails at this step. The rule on {$tool}: {$values}.",
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: gettext("Hand the tool another value, or take the step out.")
+    }
+
+  defp value_finding({:may, rule, names}, tool),
+    do: %{
+      level: :warning,
+      message: gettext("A rule may stop its tool"),
+      detail:
+        gettext(
+          "The run gives the value of {$inputs}, and fails at this step when a rule on {$tool} stops it: {$values}.",
+          inputs: Enum.join(names, ", "),
+          tool: tool,
+          values: values_said(rule)
+        ),
+      suggestion: gettext("Hand the tool another value, or take the step out.")
+    }
+
+  defp who_answers,
+    do:
+      gettext(
+        "Say in the step's Setup who answers its card. With nobody there, the person the run acts as does."
+      )
+
+  defp values_said(%{when: wanted}),
+    do:
+      Enum.map_join(wanted, "; ", fn {name, values} ->
+        gettext("{$input} is {$values}", input: name, values: Enum.join(values, ", "))
+      end)
+
+  # What a rule of Never allowed stops is `never_allowed`'s, and one about its values `tool_values`'.
+  defp tool_stopped(calls, site_id, owner) do
+    for %{by: :tool} = found <- Stopped.steps(calls, site_id, owner) do
+      %{
+        rule: "tool_stopped",
+        level: :warning,
+        holds: true,
+        group: steps_group(),
+        node: found.id,
+        message: found.message,
+        detail:
+          gettext(
+            "Every run fails at this step as the site stands now, so the workflow is not published."
+          ),
+        suggestion: found.suggestion,
+        fixes: []
+      }
+    end
+  end
+
+  defp no_right(calls, site_id, owner) do
+    lacking = calls |> Enum.map(&elem(&1, 1)) |> Rights.lacking(owner, site_id)
 
     for {id, tool} <- calls, sentence = lacking[tool] do
       %{
@@ -1040,11 +1254,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       }
     end
   end
-
-  defp lacking([], _site_id, _ctx), do: %{}
-
-  defp lacking(tools, site_id, ctx),
-    do: Rights.lacking(tools, Rights.runs_as(ctx[:id], site_id, ctx[:actor]), site_id)
 
   # A tool step whose tool needs an input the step does not hand on: the run would fail there. An
   # input with a `{{path}}` counts as handed, whatever the path gives, and so does one under
@@ -1559,7 +1768,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       {"ready_steps", gettext("Every step has what it needs"),
        gettext("Some steps still need something"),
        gettext("Settings, connections and inputs are set."),
-       &(&1.level == :error and &1.group in [steps_group(), people_group()])},
+       &(Publishing.holds?(&1) and &1.group in [steps_group(), people_group()])},
       {"ready_groups", gettext("Every group has a way in and a way out"),
        gettext("Some groups have no way in or out yet"),
        gettext("Every group has steps and a pipe that leads into it."),

@@ -32,7 +32,17 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
 
       groups do
         group :defaults do
-          fields [:site_id, :timezone, :missed, :signed, :dedupe_hours, :per_minute, :signal_days]
+          fields [
+            :site_id,
+            :timezone,
+            :missed,
+            :signed,
+            :dedupe_hours,
+            :per_minute,
+            :starts_wait_most,
+            :starts_wait_hours,
+            :signal_days
+          ]
 
           ui do
             columns 2
@@ -90,6 +100,33 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
           end
         end
 
+        field :starts_wait_most, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Starts that may wait, of one workflow") end
+            placeholder "5000"
+            suffix fn -> dgettext("mishka_gervaz", "starts") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Past this, new events and calls are turned away and counted; a webhook is told to try again."
+              )
+            end
+          end
+        end
+
+        field :starts_wait_hours, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "A start waits at most") end
+            placeholder "24"
+            suffix fn -> dgettext("mishka_gervaz", "hours") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Then it is not started. You can still run it by hand.")
+            end
+          end
+        end
+
         field :signal_days, :number do
           ui do
             label fn -> dgettext("mishka_gervaz", "Keep signals for") end
@@ -109,8 +146,20 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
     defaults [:read]
 
     create :save do
-      description "Saves the site's defaults for triggers: time zone, missed times, signed webhooks, repeated events, starts a minute and how long signals are kept."
-      accept [:site_id, :timezone, :missed, :signed, :dedupe_hours, :per_minute, :signal_days]
+      description "Saves the site's defaults for triggers: time zone, missed times, signed webhooks, repeated events, starts a minute, how many starts wait and for how long, and how long signals are kept."
+
+      accept [
+        :site_id,
+        :timezone,
+        :missed,
+        :signed,
+        :dedupe_hours,
+        :per_minute,
+        :starts_wait_most,
+        :starts_wait_hours,
+        :signal_days
+      ]
+
       manual MishkaAutomation.Triggers.DefaultsForm.Save
     end
   end
@@ -128,6 +177,8 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
     attribute :signed, :boolean, public?: true
     attribute :dedupe_hours, :string, public?: true
     attribute :per_minute, :string, public?: true
+    attribute :starts_wait_most, :string, public?: true
+    attribute :starts_wait_hours, :string, public?: true
     attribute :signal_days, :string, public?: true
   end
 end

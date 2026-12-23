@@ -275,6 +275,13 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
             end
           end
 
+          nested_field :choices, :text do
+            ui do
+              label fn -> dgettext("mishka_gervaz", "The only answers a text may be") end
+              placeholder fn -> dgettext("mishka_gervaz", "Any, or like: low, normal, high") end
+            end
+          end
+
           nested_field :needed, :checkbox do
             default true
 

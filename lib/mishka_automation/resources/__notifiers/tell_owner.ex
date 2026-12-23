@@ -22,13 +22,9 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
   run is made `held` once, when it is created. A sandbox run, a run that ended well or one a person
   stopped tells nobody, and neither does a workflow with no owner.
 
-  The workflow's `tell_owner` says how: `:admin` the bell alone, `:email` the bell and an email to
-  the owner (`MishkaCmsCore.Mail.deliver/2`, through the site's own provider, purpose
-  `automation_run_failed` or `automation_run_held`, about the run), `:chat` the bell until chat
-  channels come. The email follows the core's own choice, as the bell's does: none when the site
-  turned the type off (`MishkaCmsCore.Notify.setting_key/1`, a switch on the Settings page,
-  `MishkaAutomation.Hooks.NoticeSettings`) or the owner turned it off for
-  themselves (`MishkaCmsCore.Notify.user_setting_key/1`).
+  The workflow's `tell_owner` says how: in the bell, or by email too
+  (`MishkaAutomation.Helpers.OwnerNotice`, purpose `automation_run_failed` or
+  `automation_run_held`, about the run).
 
   Every other change of a run (its progress after each step, a wake, a release) reads nothing here:
   a notification is matched by its state alone, and the workflow is read only for a run to tell
@@ -47,13 +43,10 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
 
   require Ash.Query
 
-  alias MishkaAutomation.Helpers.Email
+  alias MishkaAutomation.Helpers.OwnerNotice
   alias MishkaAutomation.Resources.Actions.Fire
-  alias MishkaCmsCore.{Mail, Notify, Settings}
-  alias MishkaCmsCore.Runtime.States.SiteState
 
   @told [:mishka_cms, :automation_run, :owner_told]
-  @source "mishka_automation"
 
   # The engine's actions that fail a run; only they need the run as it was, every other action of
   # the run stays atomic.
@@ -96,10 +89,21 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
   defp tell(run, kind) do
     case workflow(run) do
       %{owner_id: owner_id} = workflow when is_binary(owner_id) ->
-        {type, _title, _severity, _icon} = Map.fetch!(@kinds, kind)
-        body = body(kind, run, workflow)
-        bell(run, kind, body, owner_id)
-        email? = email(workflow.tell_owner, run, kind, type, body, owner_id)
+        {type, title, severity, icon} = Map.fetch!(@kinds, kind)
+
+        email? =
+          OwnerNotice.send(workflow, %{
+            type: type,
+            title: title,
+            body: body(kind, run, workflow),
+            severity: severity,
+            icon: icon,
+            link: MishkaAutomationWeb.Routes.run_path(run.id),
+            open: gettext("Open the run"),
+            metadata: %{"run_id" => run.id, "workflow_id" => run.workflow_id},
+            purpose: "automation_run_#{kind}",
+            about: {MishkaAutomation.Run, run.id}
+          })
 
         :telemetry.execute(@told, %{count: 1}, %{
           site_id: run.site_id,
@@ -117,31 +121,12 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
   defp workflow(run) do
     MishkaAutomation.Workflow
     |> Ash.Query.filter(id == ^run.workflow_id)
-    |> Ash.Query.select([:id, :name, :owner_id, :tell_owner])
+    |> Ash.Query.select([:id, :site_id, :name, :owner_id, :tell_owner])
     |> Ash.read_one(tenant: run.site_id, authorize?: false)
     |> case do
       {:ok, workflow} -> workflow
       {:error, _error} -> nil
     end
-  end
-
-  defp bell(run, kind, body, owner_id) do
-    {type, title, severity, icon} = Map.fetch!(@kinds, kind)
-
-    Notify.deliver(
-      %{
-        type: type,
-        title: title,
-        body: body,
-        icon: icon,
-        severity: severity,
-        link: MishkaAutomationWeb.Routes.run_path(run.id),
-        source: @source,
-        metadata: %{"run_id" => run.id, "workflow_id" => run.workflow_id}
-      },
-      user: owner_id,
-      site_id: run.site_id
-    )
   end
 
   defp body(:failed, %{error: error} = run, workflow) when is_binary(error) and error != "",
@@ -166,39 +151,4 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
         workflow: workflow.name,
         why: Fire.held_note(run)
       )
-
-  defp email(:email, run, kind, type, body, owner_id) do
-    with true <- Settings.get(Notify.setting_key(type), true, run.site_id),
-         true <- Settings.get_user(Notify.user_setting_key(type), owner_id, true),
-         {:ok, %{email: address}} <-
-           Ash.get(MishkaCmsCore.Accounts.User, owner_id, authorize?: false) do
-      {_type, title, _severity, _icon} = Map.fetch!(@kinds, kind)
-      subject = Gettext.gettext(MishkaCmsCore.Gettext, title)
-
-      link =
-        Email.address(SiteState.get(run.site_id), MishkaAutomationWeb.Routes.run_path(run.id))
-
-      open = gettext("Open the run")
-
-      run.site_id
-      |> Mail.email(
-        to: to_string(address),
-        subject: subject,
-        html: Email.html(body, link, open),
-        text: Email.text(body, link, open)
-      )
-      |> Mail.deliver(
-        site_id: run.site_id,
-        purpose: "automation_run_#{kind}",
-        idempotency_key: "automation_run_#{kind}/#{run.id}",
-        about: {MishkaAutomation.Run, run.id}
-      )
-
-      true
-    else
-      _no_email -> false
-    end
-  end
-
-  defp email(_admin_or_chat, _run, _kind, _type, _body, _owner_id), do: false
 end

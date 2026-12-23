@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   | `ai_over_rounds` | an agent step whose "Most rounds" is over the site's limit (`MishkaAutomation.Settings.SiteLimits.agent_rounds/1`), which stops it first |
   | `ai_nobody_answers` | an agent step with a tool that always asks, whose "Who approves its tools" names nobody who is there: accounts that are not of this site, roles nobody of the workflow's project may answer with |
   | `ai_never_allowed` | an agent step that names a tool the site never allows in a workflow, at any level (`MishkaAutomation.BlockRule`): its model never sees it and no approval changes it. Said once a step, each tool named |
+  | `ai_tool_stopped` | an agent step that names a tool the site turned off or set to Never in the Library: its model never sees it, so the agent works without it. Read from the settings' memory, no query |
   | `ai_not_for_owner` | an agent step that names a tool the workflow's owner may not use (`MishkaAutomation.AI.Builder.OwnerReach`): a run that acts as them goes on without it, or ends `no_tools`. A run another person starts has that person's rights, and the words say so |
   | `ai_skill_kept` | a step names a skill its site keeps for other workflows (`MishkaAutomation.Skills.Access`), as its live version does: it goes on using it. A step that newly names one is the to-do item of the same rule, which holds the publish |
   | `ai_outside_changes` | an agent step a start from outside reaches, with tools that change something and ask nobody, each named. "Ask before them" (`ask_before/1`) puts them in the step's `ask_before` |
@@ -54,7 +55,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
   alias MishkaAutomation.{Budget, Plugins, ProjectMember}
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Resources.Checks.ProjectRole
-  alias MishkaAutomation.Settings.{Providers, SiteLimits}
+  alias MishkaAutomation.Settings.{Providers, SiteLimits, StandIns}
   alias MishkaAutomation.Skills.Access
   alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.Trust.Gate
@@ -106,6 +107,7 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
       caps(agents, site_id) ++
       over_rounds(agents, SiteLimits.agent_rounds(site_id)) ++
       never_allowed(with_tools, site_id, ctx) ++
+      stopped(with_tools, site_id) ++
       not_for_owner(with_tools, site_id, ctx) ++
       tools(agents, site_id, ctx) ++
       no_budget(Enum.find(steps, & &1.outside?), site_id, ctx[:id])
@@ -431,6 +433,37 @@ defmodule MishkaAutomationWeb.AI.StepAudit do
           suggestion:
             gettext(
               "Take it off the step, or lift the rule under Autonomy levels, Never allowed."
+            ),
+          fixes: []
+        }
+  end
+
+  ## A tool the site turned off or set to Never
+
+  defp stopped([], _site_id), do: []
+
+  defp stopped(agents, site_id) do
+    off = StandIns.tools_off(site_id)
+    policies = StandIns.tool_policies(site_id)
+
+    for step <- agents,
+        [_one | _more] = tools <- [
+          Enum.filter(picked(step.settings), &(&1 in off or policies[&1] == :never))
+        ],
+        do: %{
+          key: "ai-tool-stopped-#{step.id}",
+          rule: "ai_tool_stopped",
+          group: gettext("Steps"),
+          node: step.id,
+          field: "tools",
+          message: gettext("It names a tool that is off or set to Never"),
+          detail:
+            gettext("Its model never sees these, so it works without them: {$tools}.",
+              tools: Enum.join(tools, ", ")
+            ),
+          suggestion:
+            gettext(
+              "Take it off the step, or change it on the tool's own page in Library, Tools."
             ),
           fixes: []
         }

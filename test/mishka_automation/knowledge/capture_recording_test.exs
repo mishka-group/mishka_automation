@@ -113,6 +113,9 @@ defmodule MishkaAutomation.Knowledge.CaptureRecordingTest do
     voice_model!(ctx.site, ctx.provider)
     capture = captured!(ctx, {:transcript, "Call Ana on +49 30 901820 about the page."})
     assert note(capture).held_reason =~ "It looks private"
+
+    {:ok, saved} = Capture.place(capture, :personal, ctx.admin)
+    assert %{state: :fresh, held_reason: nil} = note(saved)
   end
 
   test "a refusal, a slow down, a held budget and silence end it with their sentence and no note",

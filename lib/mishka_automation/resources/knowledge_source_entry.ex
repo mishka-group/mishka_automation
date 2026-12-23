@@ -22,6 +22,7 @@ defmodule MishkaAutomation.KnowledgeSourceEntry do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer]
 
+  alias MishkaAutomation.Resources.Checks.KnowledgeReach
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @readers [
@@ -77,6 +78,10 @@ defmodule MishkaAutomation.KnowledgeSourceEntry do
     policy action_type(:read) do
       authorize_if MishkaAutomation.Resources.Checks.Master
       authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type(:read) do
+      authorize_if {KnowledgeReach, of: :entry}
     end
 
     policy action([:keep, :gone]) do

@@ -736,8 +736,8 @@ again as the reader in Postgres. A runnable store is `test/support/knowledge_ref
 
 ## Eval cases
 
-A plugin ships the questions its records must answer, so every site's Knowledge suite measures
-them. A case passes when an expected record is within its `within` (3) hits. **Tested:**
+A plugin ships the questions its records must answer, so every site's Knowledge suite, the row
+"Knowledge search" of the Evals page, measures them. A case passes when an expected record is within its `within` (3) hits. **Tested:**
 
 ```elixir
 defmodule OutsideNotes.Knowledge.EvalCases do
@@ -762,9 +762,10 @@ end
 The event is handed `%{site_id:, suite: %{id:, part:, name:}, cases: []}`. `expect` names a note
 (`note_id`), a record (`record_id`), an item, a `title`, an `address` or a `slug`; `source` asks
 that source's memories. A person may hold a plugin's case back, never change it; one a plugin no
-longer ships is removed.
+longer ships is removed. The event is Knowledge's own short door to the evals; a check, a report or a
+suite of your own is [evals-plugins.md](evals-plugins.md).
 
-- **Telemetry:** `[:eval]` span (start `site_id`, `suite_id`, `why`; stop `cases`, `passing`,
+- **Telemetry:** `[:eval]` span (start `site_id`, `suite_id`, `subject`, `why`; stop `cases`, `passing`,
   `recall`, `mrr`, `mode`, `outcome`); `[:plugin, :dropped]` (`what: :eval_case`).
 - **Prove it:** `Test.KnowledgeEval`'s `suite!/3`, `run!/2` and `assert_case/3`.
 

@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       (or every one, for a plugin whose hooks run on every run), a page at a time with their
       count, each with `plugin_step_count` and `plugin_trigger_count`, how many of its steps and
       starts are the plugin's, and its `project_name` and `site_name` in the same query: the One plugin page's "Used by" (#74), one site or every site;
+    * `:read_step_types`, the step types and ways to start a workflow of the site may be built from,
+      found by words, for an agent (`MishkaAutomation.Builder.StepSearch`, #323);
     * a new version that holds a step type turned off on its site is refused
       (`MishkaAutomation.Resources.Changes.StepTypesOn`);
     * `connections` and `live_connections`, the connection names its steps name, kept the same
@@ -46,6 +48,28 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
   end
 
   actions do
+    action :read_step_types, :map do
+      description "Finds what a workflow may be built from by words, such as \"send email approve\": the step types, ten a page, and on page one the ways to start, each with the fields of its settings (name, whether it is needed, its choices) and what it gives a later step."
+
+      argument :words, :string do
+        description "What the steps should do, in English words; every step type without them."
+        constraints max_length: 200
+      end
+
+      argument :page, :integer, allow_nil?: false, default: 1, constraints: [min: 1, max: 100]
+
+      run fn %{arguments: arguments}, context ->
+        # A site user's own site, whatever tenant is named; a master's the one the call names.
+        site_id = context.actor.site_id || context.tenant
+
+        {:ok,
+         MishkaAutomation.Builder.StepSearch.search(arguments[:words], arguments.page, %{
+           site_id: site_id,
+           actor: context.actor
+         })}
+      end
+    end
+
     read :holding_step_type do
       description "The workflows of the site that hold a step type, archived ones and tries left out."
       pagination offset?: true, countable: true, default_limit: 20, required?: false

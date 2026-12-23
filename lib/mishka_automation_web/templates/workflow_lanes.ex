@@ -378,6 +378,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
           ]}>
             {Parts.latest_line(@record, @state.current_user)}
           </span>
+          <.waiting_line line={Parts.waiting_line(@record)} />
         </.link>
       </span>
 
@@ -414,6 +415,21 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         {Shared.render_row_actions(assigns)}
       </span>
     </div>
+    """
+  end
+
+  @doc "The line of a workflow whose triggers' starts wait or are turned away, under its latest run."
+  @spec waiting_line(map()) :: Phoenix.LiveView.Rendered.t()
+  def waiting_line(assigns) do
+    ~H"""
+    <span
+      :if={@line}
+      title={@line}
+      class="mt-[3px] block truncate text-[11px] font-semibold text-[#8a6414]"
+      data-testid="workflow-waiting"
+    >
+      {@line}
+    </span>
     """
   end
 

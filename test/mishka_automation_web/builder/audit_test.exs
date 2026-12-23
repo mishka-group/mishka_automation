@@ -23,6 +23,15 @@ defmodule MishkaAutomation.Test.AuditToDoPlugin do
   end
 end
 
+defmodule MishkaAutomation.Test.AuditNeverScheduled do
+  @moduledoc false
+
+  def call(%{rules: rules} = data) do
+    rule = %{tool: "blog:blog_post:*", cap: :never, when: %{"status" => ["scheduled"]}}
+    {:reply, %{data | rules: rules ++ [rule]}}
+  end
+end
+
 defmodule MishkaAutomationWeb.Builder.AuditTest do
   @moduledoc """
   The workflow editor's Audit: every finding at once (E-06), each with its rule, group, detail,
@@ -31,13 +40,18 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   # One test registers a plugin on a global mishka_installer event.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaCmsCore.Test.Admin, only: [create_admin: 1]
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
   alias MishkaAutomation.Workflow.ToDo
   alias MishkaAutomationWeb.Builder.{Audit, Document}
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsCore.Settings
 
   @draft %{
     "meta" => %{"name" => "Publish a post"},
@@ -326,6 +340,24 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert problems(found) == []
   end
 
+  test "a step that only reads a page needs nobody's yes, one that sends to it does", ctx do
+    call = fn settings ->
+      settings = Map.put(settings, "url", "https://example.com")
+      step = %{unset("call", "collect") | "settings" => settings}
+      at_level(ctx, 4, with_steps([step]))
+    end
+
+    for reads <- [%{}, %{"method" => "GET"}, %{"method" => "HEAD"}] do
+      found = call.(reads)
+      assert ruled(found, "outside_unasked") == []
+      assert [%{level: :ok}] = ruled(found, "ready_people")
+    end
+
+    found = call.(%{"method" => "POST"})
+    assert [%{node: "call", level: :warning}] = ruled(found, "outside_unasked")
+    assert [%{level: :note}] = ruled(found, "ready_people")
+  end
+
   test "a failing check says what does not hold yet and how many findings below hold it back",
        ctx do
     found = [unset("one", "collect")] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
@@ -576,6 +608,28 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [%{node: "agent"}] = no_path(ctx, [agent, say], [each], [])
     end
 
+    test "is one for each label of a Classify whose way on is a pipe that follows no label",
+         ctx do
+      labels = [%{"key" => "order", "means" => "Buys"}, %{"key" => "bad", "means" => "Complains"}]
+      sort = typed("sort", "ai.classify", %{"prompt" => "Sort", "labels" => labels})
+      say = %{typed("say", "flow.log", %{"message" => "Bad"}) | "group" => "decide"}
+      pipe = %{"from" => "collect", "to" => "decide"}
+
+      is_bad = %{"value" => "steps.sort.output.label", "is" => "eq", "compared_with" => "bad"}
+      drawn = &no_path(ctx, [sort, say], @draft["groups"], [Map.merge(pipe, &1)])
+
+      for dead <- [
+            %{"kind" => "always"},
+            %{"kind" => "condition", "condition" => is_bad}
+          ] do
+        assert [%{node: "sort", level: :warning, message: message}] = drawn.(dead)
+        assert message =~ ~s(it ends with "order", it ends with "bad" or it is refused)
+      end
+
+      assert [%{message: message}] = drawn.(%{"kind" => "success", "on" => "bad"})
+      refute message =~ ~s("bad")
+    end
+
     test "is said of a person's draft and stops no publish", ctx do
       steps = [
         typed("agent", "ai.agent", %{"prompt" => "Look"}),
@@ -751,6 +805,119 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       }
 
       assert [] = no_value(ctx, reading(["steps.read.output.body.items.0.name"], http))
+    end
+
+    test "of a field no record of a list has is a warning, in a loop over it too", ctx do
+      read = %{
+        "id" => "read",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Read the files",
+        "settings" => %{"tool" => "runtime:media:read"}
+      }
+
+      loop = %{
+        "key" => "decide",
+        "name" => "Each file",
+        "mode" => "for_each",
+        "rules" => %{"items" => "steps.read.output.records"}
+      }
+
+      groups = Enum.map(@draft["groups"], &if(&1["key"] == "decide", do: loop, else: &1))
+      of = fn paths -> no_value(ctx, Map.put(reading(paths, read), "groups", groups)) end
+
+      assert [] = of.(~w(item item.name steps.read.output.records steps.read.output.count))
+      assert [%{node: "note", message: message}] = of.(["item.title"])
+      assert message =~ "Note reads item.title, but what Read the files lists has no such field"
+      assert message =~ "It has " and message =~ "name"
+      assert [%{node: "note"}] = of.(["steps.read.output.records.0.title"])
+    end
+
+    test "of a step that runs later is a warning, a loop's list named by its group", ctx do
+      later = fn draft ->
+        draft |> document() |> Audit.findings(ctx(ctx)) |> ruled("later_read")
+      end
+
+      log = fn id, text ->
+        %{
+          "id" => id,
+          "group" => "collect",
+          "type" => "flow.log",
+          "name" => id,
+          "settings" => %{"message" => text}
+        }
+      end
+
+      loop = %{
+        "key" => "each",
+        "name" => "Each item",
+        "mode" => "for_each",
+        "parent" => "collect",
+        "rules" => %{"items" => "input.items"}
+      }
+
+      inner = %{log.("inside", "{{item}}") | "group" => "each"}
+
+      down = %{
+        log.("down", "")
+        | "type" => "data.transform",
+          "settings" => %{
+            "set" => %{
+              "list" => %{
+                "filter" => "steps.each__join.output",
+                "where" => %{"status" => "failed"}
+              }
+            }
+          }
+      }
+
+      groups = @draft["groups"]
+      last = with_steps([down, inner], groups ++ [loop], [])
+      assert [%{node: "down", level: :warning, message: message}] = later.(last)
+      assert message =~ "down reads Each item, which has not run by then"
+
+      first = with_steps([down, inner], groups ++ [Map.put(loop, "place", 0)], [])
+      assert [] = later.(first)
+
+      in_order = [log.("one", "Hi"), log.("two", "{{steps.one.output}}")]
+      assert [] = later.(with_steps(in_order, groups, []))
+      assert [%{node: "two"}] = later.(with_steps(Enum.reverse(in_order), groups, []))
+
+      together =
+        Enum.map(
+          groups,
+          &if(&1["key"] == "collect", do: Map.put(&1, "mode", "together"), else: &1)
+        )
+
+      assert [%{node: "two"}] = later.(with_steps(in_order, together, []))
+    end
+
+    test "of an answer that asks for changes is right in the step it is sent back to", ctx do
+      step = fn id, type, settings ->
+        %{"id" => id, "group" => "collect", "type" => type, "name" => id, "settings" => settings}
+      end
+
+      write = &step.("write", "flow.log", %{"message" => &1})
+
+      look = step.("look", "approval", %{"prompt" => "Go?", "answered_by" => ["role:publisher"]})
+
+      last = step.("last", "flow.log", %{"message" => "Done"})
+
+      later = fn steps ->
+        steps
+        |> with_steps(@draft["groups"], [])
+        |> document()
+        |> Audit.findings(ctx(ctx))
+        |> ruled("later_read")
+        |> Enum.map(& &1.node)
+      end
+
+      assert later.([write.("{{steps.look.output.note}} {{steps.write.output}}"), look]) ==
+               []
+
+      assert later.([write.("{{steps.write.output}}"), last]) == ["write"]
+      assert later.([write.("{{steps.last.output}}"), last, look]) == ["write"]
+      assert later.([write.("{{steps.last.output}}"), look, last]) == ["write"]
     end
 
     test "a together group's step is read from outside with no warning", ctx do
@@ -953,6 +1120,63 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              |> Audit.pinned(doc)
 
     assert saved == message
+  end
+
+  describe "a step that reaches outside" do
+    @mail %{
+      "id" => "mail",
+      "group" => "collect",
+      "type" => "cms.send_email",
+      "name" => "Mail",
+      "settings" => %{"to" => "ana@example.org", "subject" => "Hello", "body" => "Hi"}
+    }
+
+    defp at_level(ctx, level, draft) do
+      ctx.workflow |> Ash.Seed.update!(%{level: level})
+
+      draft
+      |> document()
+      |> Audit.findings(Map.merge(ctx(ctx), %{id: ctx.workflow.id, site_id: ctx.site.id}))
+    end
+
+    test "runs with nobody asked only at the level that lets it", ctx do
+      draft = with_steps([@mail])
+
+      for level <- 1..3 do
+        found = at_level(ctx, level, draft)
+        assert {level, []} == {level, ruled(found, "outside_unasked")}
+
+        assert [%{level: :ok, message: "No outside action without a person"}] =
+                 ruled(found, "ready_people")
+      end
+
+      found = at_level(ctx, 4, draft)
+      assert [%{node: "mail", level: :warning}] = ruled(found, "outside_unasked")
+      assert [%{level: level}] = ruled(found, "ready_people")
+      refute level == :ok
+    end
+
+    test "is asked about at level 4 by its group's level, its own look or an approval", ctx do
+      [collect, decide] = @draft["groups"]
+      held = with_steps([@mail], [Map.put(collect, "level", 2), decide])
+      looked = with_steps([Map.put(@mail, "review", "before")])
+      approved = with_steps([@mail | Enum.drop(@draft["steps"], 1)])
+
+      for draft <- [held, looked, approved] do
+        assert [] == ctx |> at_level(4, draft) |> ruled("outside_unasked")
+      end
+    end
+
+    test "says when the site sends no email", ctx do
+      assert [] == ctx |> at_level(1, with_steps([@mail])) |> ruled("no_mail")
+
+      {:ok, _none} = Settings.put("mailer.provider", "none", site_id: ctx.site.id)
+
+      assert [%{node: "mail", level: :warning, message: "This site sends no email yet"}] =
+               ctx |> at_level(1, with_steps([@mail])) |> ruled("no_mail")
+
+      assert [] == ctx |> at_level(1, @draft) |> ruled("no_mail")
+    end
   end
 
   test "a workflow never tried in the sandbox has a warning whose fix opens the Preview, so it never reads ready",
@@ -1365,7 +1589,10 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert never.(draft) == []
 
     {:ok, _rule} = MishkaAutomation.block_step("knowledge.*", "A person does it.", opts(ctx))
-    assert [%{level: :warning, node: "save", message: message, detail: detail}] = never.(draft)
+
+    assert [%{level: :warning, holds: true, node: "save", message: message, detail: detail}] =
+             never.(draft)
+
     assert message =~ "never allows the tool knowledge.save"
     assert detail =~ "knowledge.*"
     assert detail =~ "A person does it."
@@ -1377,6 +1604,52 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     {_found, read} = queries(fn -> Audit.findings(document(@draft), seen) end)
     refute "mishka_automation_block_rules" in read
+  end
+
+  test "a step whose tool no run may use here is a warning that names it and where to change it",
+       ctx do
+    calls = fn tool ->
+      put_in(@draft, ["steps", Access.at(0)], %{
+        "id" => "save",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Save it",
+        "settings" => %{"tool" => tool, "args" => %{}}
+      })
+    end
+
+    master = create_admin("m#{System.unique_integer([:positive])}@example.com")
+    other = %{site_id: create_site!().id, actor: master}
+    ours = Map.put(ctx(ctx), :site_id, ctx.site.id)
+
+    stopped = fn seen, tool ->
+      tool |> calls.() |> document() |> Audit.findings(seen) |> ruled("tool_stopped")
+    end
+
+    save = Tools.of("knowledge.save")
+    assert stopped.(ours, save.name) == []
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :ask)
+    assert stopped.(ours, save.name) == []
+
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :never)
+
+    for seen <- [ours, %{ours | actor: master}] do
+      assert [%{level: :warning, holds: true, node: "save"} = found] = stopped.(seen, save.name)
+      assert found.message == "Its tool knowledge.save is set to Never"
+      assert found.suggestion =~ "the tool's Policy tab in Library, Tools"
+    end
+
+    # A tool turned off says that, whatever its policy.
+    {:ok, _set} = StandIns.set_tool(ctx.admin, ctx.site.id, save, false)
+    assert [%{message: message, suggestion: suggestion}] = stopped.(ours, save.name)
+    assert message == "Its tool knowledge.save is turned off"
+    assert suggestion =~ "Turn it on"
+
+    assert stopped.(other, save.name) == []
+
+    assert [%{message: "No installed extension has its tool shop.refund"}] =
+             stopped.(ours, "shop.refund")
   end
 
   test "another extension's to-do item lands under its own heading and rule", ctx do
@@ -1526,6 +1799,61 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       assert input_findings(ctx, "blog:blog_post:destroy", %{"id" => "{{input.id}}"}) == []
       assert input_findings(ctx, "blog:gone:create", %{}) == []
+    end
+  end
+
+  describe "a tool step whose values fall under a rule" do
+    setup do
+      MishkaAutomation.Test.BlogDesk.install!()
+    end
+
+    defp value_findings(ctx, status, actor) do
+      args = %{"title" => "Mugs", "slug" => "mugs", "content" => "a", "status" => status}
+
+      call = %{
+        "id" => "make",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Make the post",
+        "settings" => %{"tool" => "blog:blog_post:create", "args" => args}
+      }
+
+      [call, Enum.at(@draft["steps"], 1)]
+      |> with_steps()
+      |> document()
+      |> Audit.findings(%{actor: actor, site_id: ctx.site.id})
+      |> ruled("tool_values")
+    end
+
+    test "says before a run that it asks, and that it may when the run gives the value", ctx do
+      master = create_admin("m#{System.unique_integer([:positive])}@example.com")
+
+      for actor <- [ctx.admin, master] do
+        assert [%{level: :note, node: "make", field: "settings"} = found] =
+                 value_findings(ctx, "published", actor)
+
+        assert found.message == "Its tool asks a person first with these values"
+        assert unmarked(found.detail) =~ "blog:blog_post:create"
+        assert unmarked(found.detail) =~ "status is published, scheduled"
+
+        assert [%{level: :note, message: "Its tool may ask a person first"} = found] =
+                 value_findings(ctx, "{{input.status}}", actor)
+
+        assert unmarked(found.detail) =~ "The run gives the value of status."
+        assert value_findings(ctx, "draft", actor) == []
+      end
+    end
+
+    test "says a value a rule never lets through stops every run", ctx do
+      :ok = plug_in("hub:rules", MishkaAutomation.Test.AuditNeverScheduled)
+
+      assert [
+               %{level: :warning, holds: true, message: "A rule stops its tool with these values"}
+             ] =
+               value_findings(ctx, "scheduled", ctx.admin)
+
+      assert [%{level: :warning, message: "A rule may stop its tool"}] =
+               value_findings(ctx, "{{input.status}}", ctx.admin)
     end
   end
 
