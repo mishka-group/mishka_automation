@@ -42,7 +42,7 @@ defmodule MishkaAutomation.KnowledgeSource do
     fragments: [MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin]
 
   alias MishkaAutomation.Resources.Changes.{KnowledgeSourceAdd, KnowledgeSourceRunNow}
-  alias MishkaAutomation.Resources.Checks.Master
+  alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.{SiteFromTenant, TenantFromSite}
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -265,6 +265,10 @@ defmodule MishkaAutomation.KnowledgeSource do
     policy always() do
       authorize_if Master
       authorize_if expr(site_id == ^actor(:site_id))
+    end
+
+    policy action_type([:read, :update]) do
+      authorize_if {KnowledgeReach, of: :source}
     end
   end
 

@@ -55,7 +55,7 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
 
   alias MishkaAutomation.Knowledge.Share
   alias MishkaAutomation.Resources.Changes.{KnowledgeShareOpen, KnowledgeShareUndo}
-  alias MishkaAutomation.Resources.Checks.Master
+  alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -301,6 +301,11 @@ defmodule MishkaAutomation.KnowledgeShareRequest do
     policy action_type(:read) do
       authorize_if {AccessPermissions, permissions: Share.sharers()}
       authorize_if expr(asked_by_id == ^actor(:id))
+    end
+
+    # In a run, no request of a note that is still one person's own: it names the note.
+    policy action_type([:read, :update]) do
+      authorize_if {KnowledgeReach, of: :request}
     end
 
     policy action([:take_back, :master_take_back]) do

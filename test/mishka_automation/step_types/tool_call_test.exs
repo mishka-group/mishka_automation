@@ -327,7 +327,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
       note =
         Ash.get!(MishkaAutomation.KnowledgeNote, id, tenant: ctx.site.id, authorize?: false)
 
-      assert note.owner_id == ctx.admin.id
+      assert {note.owner_id, note.scope, note.workflow_id} == {nil, :workflow, run.workflow_id}
 
       assert [%{tool: "knowledge.save", outcome: :ok, tool_step: true, run_id: run_id}] =
                Ash.read!(MishkaAutomation.HubCall, authorize?: false, tenant: ctx.site.id)

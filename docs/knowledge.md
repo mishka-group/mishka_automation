@@ -644,7 +644,8 @@ What search keeps: `KnowledgeSearch` (when, who, through what, how many hits and
 `:forget` trigger clears it), `KnowledgeRead` (what a run's step read, with a copy of the title,
 scope and version, so the run still shows it after the note goes old) and `KnowledgeNoteDay`
 (each note's finds per day). A person reads their own searches; a master and a holder of all of
-Automation read the site's, and a run's reads unless the note was personal.
+Automation read the site's, and a run's reads unless the note was personal. In a run nobody reads
+the searches a person made themselves, only those that runs made.
 
 `Knowledge.ask/3` is search with its best passages as numbered sources. It asks no model and its
 `answer` is nil. A written answer has two places:
@@ -667,7 +668,9 @@ Each fence, its answer and the test that holds it: `docs/knowledge-security-revi
 - **Memory and scope.** A shared memory is read by the site's workflows, bots and people; a
   project memory by that project's; a personal one by its owner alone, through their own
   searches (the page, their own agent key, their own Lua outside a run). A run and an eval suite
-  read no personal note, not even their own person's (ADR 0037, point 11).
+  read no personal note, not even their own person's (ADR 0037, point 11). The records' own read
+  policies say so, so a list, a count, a filter through a relation and an `include` answer the same;
+  a run keeps no personal note either.
   Inside a memory a note is of the site, the project, a workflow, a run, a step or one person.
   These are the piece's own policies.
 - **Linked records.** Two steps. *Before ranking*: reach tags. A source says which tags a record

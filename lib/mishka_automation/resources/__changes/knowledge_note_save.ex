@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     * on an add, reads the memory (a memory of a linked system keeps no notes and refuses it;
       a personal note with no memory, and an agent's note with none (`knowledge.save` over the
       MCP hub), goes to the writer's notebook, made on first use,
-      `MishkaAutomation.KnowledgeMemory :notebook`), checks the scope fits it,
+      `MishkaAutomation.KnowledgeMemory :notebook`; a run keeps no personal note, ADR 0037, so a
+      step's note with no memory goes to its project's, for its workflow), checks the scope fits it,
       and fills the scope's ids: a run's workflow and project, a workflow's project, a project
       memory's own project, and clears the ids the scope does not read by
       (`MishkaAutomation.Knowledge.NoteScope`); a note of a project, a workflow, a run or a step
@@ -61,6 +62,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   import Ash.Expr
 
   alias Ash.Changeset
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Knowledge.{BeforeSave, NoteScope, Share, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeShareRequest, ProjectMember, Run, Workflow}
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
@@ -198,24 +200,68 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   defp memory(changeset, actor) do
     tenant = tenant(changeset)
 
-    case {Changeset.get_attribute(changeset, :memory_id),
-          Changeset.get_attribute(changeset, :scope), by_hub?(changeset)} do
-      {nil, scope, by_hub?} when scope == :personal or by_hub? ->
+    case {Changeset.get_attribute(changeset, :memory_id), own?(changeset),
+          Origin.in_run?(actor, changeset)} do
+      {nil, true, true} ->
+        in_run_memory(changeset, Changeset.get_attribute(changeset, :scope), tenant)
+
+      {nil, true, false} ->
         KnowledgeMemory
         |> Ash.Changeset.for_create(:notebook, %{}, actor: actor, tenant: tenant)
         |> Ash.create()
         |> picked(changeset)
 
-      {nil, _scope, _by_hub?} ->
+      {nil, false, _in_run?} ->
         {:error,
          Changeset.add_error(changeset, field: :memory_id, message: gettext("Pick a memory."))}
 
-      {memory_id, _scope, _by_hub?} ->
+      {memory_id, _own?, _in_run?} ->
         KnowledgeMemory
         |> Ash.Query.filter(id == ^memory_id)
         |> Ash.read_one(tenant: tenant, authorize?: false)
         |> picked(changeset)
     end
+  end
+
+  defp own?(changeset),
+    do: Changeset.get_attribute(changeset, :scope) == :personal or by_hub?(changeset)
+
+  # A step's note that names no memory is kept in its project's, for its workflow unless it names
+  # a scope.
+  defp in_run_memory(changeset, scope, tenant) do
+    case {scope, origin(changeset)[:workflow_id]} do
+      {scope, workflow_id} when scope != :personal and is_binary(workflow_id) ->
+        KnowledgeMemory
+        |> Ash.Query.filter(origin == :project and exists(project.workflows, id == ^workflow_id))
+        |> Ash.read_one(tenant: tenant, authorize?: false)
+        |> picked(for_workflow(changeset, workflow_id))
+
+      _personal ->
+        {:error, not_in_run(changeset, :memory_id)}
+    end
+  end
+
+  defp for_workflow(changeset, workflow_id) do
+    case :scope in changeset.defaults do
+      true ->
+        changeset
+        |> Changeset.force_change_attribute(:scope, :workflow)
+        |> Changeset.force_change_attribute(:workflow_id, workflow_id)
+
+      false ->
+        changeset
+    end
+  end
+
+  # Whoever a run acts for would not find a note of their own in it (ADR 0037, point 11).
+  defp not_in_run(changeset, field) do
+    Changeset.add_error(changeset,
+      field: field,
+      message:
+        gettext(
+          "A run keeps no personal note. Name a memory of the site or of its project, and a scope others read."
+        )
+    )
   end
 
   defp picked({:ok, %KnowledgeMemory{} = memory}, changeset) do
@@ -267,6 +313,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     missing = Enum.filter(NoteScope.needs(scope), &is_nil(Changeset.get_attribute(changeset, &1)))
 
     cond do
+      scope == :personal and Origin.in_run?(actor, changeset) ->
+        not_in_run(changeset, :scope)
+
       not NoteScope.fits?(scope, memory.kind) ->
         Changeset.add_error(changeset,
           field: :scope,

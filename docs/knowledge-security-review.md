@@ -71,6 +71,13 @@ and the one about secrets in logs and events.
    run's origin they read none now, as the run's own steps (`KnowledgeAgent`,
    `held_note_test.exs`).
 
+8. **A run reads no record of one person alone, whichever way it asks.** The rule is each record's
+   read policy (ADR 0037, "whichever way a run reads"). `knowledge/run_reads_test.exs` names every
+   Knowledge resource, with its personal row or with why it has none, and reads each from a step of
+   an extension, a "Use a CMS tool" step, an agent step, a script, a memory run and a child workflow;
+   `run_reads_own_rows_test.exs` does it for the other records of one person, and fails on a new
+   policy that opens rows by the reader's id until it is named.
+
 ## Not covered here
 
 - The Chrome pass of #246 (both roles, phone width), the board comparison and the guide.

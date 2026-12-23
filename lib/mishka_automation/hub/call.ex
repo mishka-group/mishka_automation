@@ -258,6 +258,7 @@ defmodule MishkaAutomation.Hub.Call do
   @event [:mishka_cms, :automation_hub, :call]
   @capped [:mishka_cms, :automation_hub, :rule, :capped]
   @own_sources [:policy, :default]
+  @one_persons MishkaAutomation.Hub.Rules.one_persons()
   @dry_run [:mishka_cms, :automation_hub, :dry_run]
   @window :timer.minutes(1)
   @limit 100
@@ -644,6 +645,14 @@ defmodule MishkaAutomation.Hub.Call do
         ),
         tool: tool.name
       )
+
+  def blocked_text(%{resource: resource} = tool, %{source: :blocked, line: why})
+      when resource in @one_persons,
+      do:
+        plain("default", gettext_noop("No workflow uses {$tool}. {$why}"),
+          tool: tool.name,
+          why: why
+        )
 
   def blocked_text(tool, %{source: :blocked, tool: pattern, line: why}),
     do:

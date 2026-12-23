@@ -25,6 +25,7 @@ defmodule MishkaAutomation.BulkRow do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias AshOban.Checks.AshObanInteraction
+  alias MishkaAutomation.Resources.Checks.OwnRow
 
   postgres do
     table "mishka_automation_bulk_rows"
@@ -157,7 +158,7 @@ defmodule MishkaAutomation.BulkRow do
     end
 
     policy action_type(:read) do
-      authorize_if expr(work.user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [work: :user_id]}
     end
   end
 

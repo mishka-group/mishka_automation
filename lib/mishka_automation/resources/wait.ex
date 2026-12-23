@@ -59,6 +59,7 @@ defmodule MishkaAutomation.Wait do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Checks.KnowledgeReach
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
@@ -421,6 +422,19 @@ defmodule MishkaAutomation.Wait do
   end
 
   policies do
+    # In a run, no card that asks to share a note that is still one person's own.
+    policy action([
+             :document_cards,
+             :deck_waiting,
+             :deck_answered,
+             :deck_expired,
+             :deck_stopped,
+             :answer,
+             :master_answer
+           ]) do
+      authorize_if {KnowledgeReach, of: :card}
+    end
+
     # The person whose agent made an MCP hub call answers its card (#176).
     bypass action(:answer) do
       authorize_if MishkaAutomation.Resources.Checks.OwnHubCard

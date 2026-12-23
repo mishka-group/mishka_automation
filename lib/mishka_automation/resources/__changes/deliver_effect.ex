@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Resources.Changes.DeliverEffect do
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Plugins
 
   @delivered [:mishka_cms, :automation_effect, :delivered]
@@ -27,7 +28,10 @@ defmodule MishkaAutomation.Resources.Changes.DeliverEffect do
   end
 
   defp deliver(changeset, %{state: :pending} = effect, actor) do
-    given = effect |> Map.take([:site_id, :run_id, :step_run_id, :key]) |> Map.put(:actor, actor)
+    given =
+      effect
+      |> Map.take([:site_id, :run_id, :step_run_id, :key])
+      |> Map.put(:actor, Origin.acting(actor, %{run_id: effect.run_id}))
 
     case delivered(Plugins.fetch(:step_types, effect.kind), effect.payload, given) do
       :ok ->

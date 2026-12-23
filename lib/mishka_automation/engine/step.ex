@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Engine.Step do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Engine.{Actor, Sandbox}
+  alias MishkaAutomation.Engine.{Actor, Origin, Sandbox}
 
   @impl true
   def run(params, _context) do
@@ -185,14 +185,15 @@ defmodule MishkaAutomation.Engine.Step do
   @doc """
   The context a step type's `run/2` is handed, from the one its piece keeps and the person the
   run acts as: every key the piece keeps, `:site_id` (nil only outside a run) and `:actor` always
-  there, and no `:actor_id`.
+  there, and no `:actor_id`. The person is marked as one a run acts for
+  (`MishkaAutomation.Engine.Origin.acting/2`), so nothing the step reads as them is theirs alone.
   """
   @spec given(map(), struct() | nil) :: map()
   def given(context, actor) do
     context
     |> Map.delete(:actor_id)
     |> Map.put_new(:site_id, nil)
-    |> Map.put(:actor, actor)
+    |> Map.put(:actor, Origin.acting(actor, context[:origin]))
   end
 
   defp step_type({:ok, module}, _type), do: {:ok, module}

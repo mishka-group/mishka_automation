@@ -138,6 +138,7 @@ defmodule MishkaAutomation.Engine.Walk do
     Hooks,
     Limits,
     Lines,
+    Origin,
     Piece,
     PluginSettings,
     Step,
@@ -316,7 +317,7 @@ defmodule MishkaAutomation.Engine.Walk do
       site_id: state.run.site_id,
       actor_id: state.run.started_by_id,
       actor: state.run_actor,
-      origin: MishkaAutomation.Engine.Origin.of_run(state.run),
+      origin: Origin.of_run(state.run),
       step: step,
       visit: visit,
       attempt: attempt,
@@ -477,9 +478,9 @@ defmodule MishkaAutomation.Engine.Walk do
 
   # Nobody is asked to let a step run that cannot run at all.
   defp unless_cannot(:ask, state, step, given) do
-    context = %{site_id: state.run.site_id, actor: state.run_actor, data: given}
+    actor = Origin.acting(state.run_actor, %{run_id: state.run.id})
 
-    case Step.cannot(step, context) do
+    case Step.cannot(step, %{site_id: state.run.site_id, actor: actor, data: given}) do
       nil -> :ask
       reason -> {:cannot, reason}
     end

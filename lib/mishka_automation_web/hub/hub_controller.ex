@@ -120,7 +120,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   defp signed_in(conn, group) do
     case Auth.caller(conn, group) do
-      {:ok, caller} -> checked(conn, %{caller | origin: run_of(conn, caller)}, group)
+      {:ok, caller} -> checked(conn, from_run(caller, run_of(conn, caller)), group)
       {:error, :closed} -> missing(conn)
       {:error, :unauthorized} -> unauthorized(conn, group)
       {:error, {:slow_down, ms}} -> slow_down(conn, ms)
@@ -129,9 +129,13 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   # A "Call a web address" step that calls its own site's hub with a key signs its run's origin
   # (`MishkaAutomation.Engine.Origin`), so its calls are a run's here too: what the site never
-  # allows a workflow and the loop guard hold for them. Any other header is ignored.
+  # allows a workflow, the loop guard and what a run never reads hold for them. Any other header is
+  # ignored.
   defp run_of(conn, %{site_id: site_id}),
     do: conn |> get_req_header(Origin.header()) |> List.first() |> Origin.verify(site_id)
+
+  defp from_run(caller, origin),
+    do: %{caller | origin: origin, user: Origin.acting(caller.user, origin)}
 
   # The body is JSON of at most `Message.biggest/0` and a message the hub takes, before any
   # protocol reads it (see "The message" in the moduledoc); the app it names is kept on the key

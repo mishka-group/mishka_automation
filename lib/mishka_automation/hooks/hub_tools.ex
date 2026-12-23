@@ -229,7 +229,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
           }
         },
         summary:
-          "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook); to keep it in a shared memory, send memory_id from automation:knowledge_memory:read. The answer names the memory (memory_name). A note from an agent waits for a person while the memory says so."
+          "Saves a note in Knowledge, with its title, text and tags. With no memory_id it goes to your own notebook (My notebook), and in a workflow to its project's memory, for that workflow; to keep it in a shared memory, send memory_id from automation:knowledge_memory:read. The answer names the memory (memory_name). A note from an agent waits for a person while the memory says so."
       },
       %{
         name: "knowledge.add_source",

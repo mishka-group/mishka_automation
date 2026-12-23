@@ -42,7 +42,8 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
              site_id: context.tenant,
              caller: caller(input.context),
              call: call(input.context),
-             personal: not in_run?(input.context)
+             # A run reads no personal note, whichever way its step asks (ADR 0037, point 11).
+             personal: not Origin.in_run?(context.actor, input)
            ),
          {:ok, _answer} = answered <-
            opts[:step] |> asked(args.query, reader, search) |> shown() do
@@ -57,10 +58,6 @@ defmodule MishkaAutomation.Resources.Actions.KnowledgeAgent do
 
   defp caller(%{shared: %{hub: %{}}}), do: :hub
   defp caller(_context), do: :page
-
-  # A run reads no personal note, whichever way its step asks (ADR 0037, point 11).
-  defp in_run?(%{shared: %{automation_origin: origin}}), do: is_map(origin)
-  defp in_run?(_context), do: false
 
   defp call(%{shared: %{automation_origin: origin}}),
     do: (Origin.from(origin) || %{}) |> Map.take([:run_id, :workflow_id])

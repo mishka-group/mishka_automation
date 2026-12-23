@@ -34,7 +34,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
     fragments: [MishkaAutomation.Resources.Fragments.KnowledgeCaptureAdmin]
 
   alias MishkaAutomation.Resources.Changes.KnowledgeCaptureStart
-  alias MishkaAutomation.Resources.Checks.Master
+  alias MishkaAutomation.Resources.Checks.{Master, OwnRow}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -222,7 +222,7 @@ defmodule MishkaAutomation.KnowledgeCapture do
     end
 
     policy action_type([:read, :destroy]) do
-      authorize_if expr(by_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:by_id]}
     end
   end
 

@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
   alias MishkaCmsCore.Install.Extensions
 
   @reads "outside:issues:list_issues"
-  @changes "notify:notification:mark_all_read"
+  @changes "runtime:media_category:create"
   @unsure "outside:issues:find_issues"
   @writes "outside:issues:add_issue"
   @deletes "outside:issues:purge"
@@ -66,10 +66,18 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
     |> Ash.create!()
 
     drain()
+
+    admin =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:*", "admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    ctx = %{ctx | admin: admin}
     :ok = OutsideServer.confirm!(@reads, ctx.admin, ctx.site.id)
     for {name, _kind, _states} <- @tools, do: policy!(ctx, name, :alone)
 
-    %{master: create_user_with_permissions!(["*"], [])}
+    %{admin: admin, master: create_user_with_permissions!(["*"], [])}
   end
 
   defp policy!(ctx, name, policy) do
@@ -78,6 +86,7 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
   end
 
   defp args(@keeps), do: %{"title" => "About orders", "text" => "They ship on Monday."}
+  defp args(@changes), do: %{"name" => "Photos #{System.unique_integer([:positive])}"}
   defp args(_name), do: %{}
 
   defp use_tool(name, fields \\ %{}),

@@ -29,7 +29,7 @@ defmodule MishkaAutomation.KnowledgeSearch do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.KnowledgeSearchAdmin]
 
-  alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master}
+  alias MishkaAutomation.Resources.Checks.{KnowledgeReach, Master, OwnRow}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @keep Application.compile_env(:mishka_automation, [__MODULE__, :keep_question_days], 30)
@@ -190,7 +190,7 @@ defmodule MishkaAutomation.KnowledgeSearch do
     end
 
     policy action_type(:read) do
-      authorize_if expr(by_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:by_id]}
       authorize_if {KnowledgeReach, of: :search}
     end
   end

@@ -68,6 +68,7 @@ defmodule MishkaAutomation.HubCall do
     # The MCP hub pages: the call log table and its reads (#181, #67).
     fragments: [MishkaAutomation.Resources.Fragments.HubCallAdmin]
 
+  alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
@@ -186,7 +187,7 @@ defmodule MishkaAutomation.HubCall do
     end
 
     policy action_type(:read) do
-      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id]}
       authorize_if {AccessPermissions, permissions: @manage}
     end
 

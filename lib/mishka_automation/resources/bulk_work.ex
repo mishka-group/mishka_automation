@@ -52,6 +52,7 @@ defmodule MishkaAutomation.BulkWork do
 
   alias AshOban.Checks.AshObanInteraction
   alias MishkaAutomation.Resources.Changes
+  alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
@@ -241,7 +242,7 @@ defmodule MishkaAutomation.BulkWork do
     end
 
     policy action([:read, :open, :stop, :go_on, :close]) do
-      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {OwnRow, by: [:user_id]}
     end
 
     policy action([:begin, :undo]) do

@@ -72,6 +72,11 @@ defmodule MishkaAutomation.Hub.Rules do
   They are asked anew with each set of rules (`of/2` with the asker, so once a call), from
   `MishkaAutomation.Hub.Rules.Kept.never/1` (no query once kept). When they cannot be read, every tool is Never for a run until they can.
 
+  The tools of a person's own notifications (`MishkaCmsCore.Notify.Notification`) are Never for a
+  run the same way, on every site: a run acts for a person and other people read what it hands on
+  (ADR 0037). A record of Automation says so in its own read policy
+  (`MishkaAutomation.Resources.Checks.OwnRow`); this one is the core's.
+
   With no caller (the hub card, the Library on a site) the verdict is the site's, for staff and
   for an agent outside: rules of one MCP or one key hold only where that MCP or key is used.
 
@@ -111,6 +116,8 @@ defmodule MishkaAutomation.Hub.Rules do
 
   @read [:mishka_cms, :automation_hub, :rules, :read]
   @dropped [:mishka_cms, :automation_hub, :rule, :dropped]
+  @one_persons [MishkaCmsCore.Notify.Notification]
+
   @rank %{alone: 0, ask: 1, person: 2, never: 3}
   @named %{
     blocked: -1,
@@ -325,6 +332,10 @@ defmodule MishkaAutomation.Hub.Rules do
     |> for_nobody(who)
   end
 
+  @doc "The core's resources whose records belong to one person alone: no run uses their tools."
+  @spec one_persons() :: [module()]
+  def one_persons, do: @one_persons
+
   @doc """
   What really happens with `tool` on the site under the tightest rule, as the Library's tool page
   says it in three places (its head, "What that means at each level" and "Rules on this tool"):
@@ -489,6 +500,14 @@ defmodule MishkaAutomation.Hub.Rules do
 
   defp static?(value),
     do: is_binary(value) or is_number(value) or (is_atom(value) and not is_nil(value))
+
+  defp blocked(_set, %{resource: resource, name: name}, %{via: :workflow})
+       when resource in @one_persons do
+    line =
+      plain("default", gettext_noop("A run reads nothing that belongs to one person alone."), [])
+
+    [%Rule{tool: name, cap: :never, risks: [], source: :blocked, line: line}]
+  end
 
   defp blocked(set, tool, %{via: :workflow}), do: set |> never_allowed(tool) |> List.wrap()
   defp blocked(_set, _tool, _who), do: []

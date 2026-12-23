@@ -646,7 +646,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a person's notebook, made by their first personal note's add"},
           {KnowledgeNote, [:read], @primary},
           {KnowledgeNote, [:add, :master_add],
-           "Knowledge's own tool keeps a note: knowledge.save, which keeps it in the person's notebook when the call names no memory"},
+           "Knowledge's own tool keeps a note: knowledge.save, which keeps it in the person's notebook, or a run's project, when the call names no memory"},
           {KnowledgeSource, [:add, :master_add],
            "Knowledge's own tool adds a source: knowledge.add_source"},
           {KnowledgeNote, [:engine_read, :mark_old, :purge], @engine},
