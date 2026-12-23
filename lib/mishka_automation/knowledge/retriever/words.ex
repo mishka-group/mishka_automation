@@ -105,10 +105,11 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
     order =
       expr(
         fragment(
-          "row_number() OVER (ORDER BY ? * power(?, 2) DESC, ?)",
+          "row_number() OVER (ORDER BY ? * power(?, 2) DESC, ?, ?)",
           ^rank(configs, query, :ts_rank),
           ^coverage,
-          id
+          item_id,
+          place
         )
       )
 
@@ -148,7 +149,7 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
     base
     |> Ash.Query.filter(id in ^Enum.map(ranked, & &1.id))
     |> Ash.Query.calculate(:coverage, :float, expr(^coverage))
-    |> Ash.Query.sort([{Ash.Sort.expr_sort(^order, :float), :desc}, id: :asc])
+    |> Ash.Query.sort([{Ash.Sort.expr_sort(^order, :float), :desc}, item_id: :asc, place: :asc])
     |> Ash.Query.limit(limit)
     |> Ash.read()
   end

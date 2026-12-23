@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
   use MishkaAutomation.Test.Case, async: true
   doctest MishkaAutomation.Knowledge.Search
 
+  require Ash.Query
+
   import MishkaAutomation.Test.Knowledge
 
   alias MishkaAutomation.{
@@ -67,6 +69,26 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
   defp run_reader(run, actor, step \\ "one") do
     {:ok, reader} = Reader.for_run(run, step, actor)
     reader
+  end
+
+  test "notes that answer a question equally well stand in the order they were kept, whichever was indexed first",
+       ctx do
+    [first, second, third] =
+      for title <- ["Parcels", "Letters", "Boxes"],
+          do: note!(ctx.memory, title: title, text: "They leave in one day.", actor: ctx.admin)
+
+    for note <- [third, first, second], do: indexed!(ctx.site, note)
+
+    {:ok, %{hits: hits}} = Knowledge.search("how many days", ctx.admin)
+    assert Enum.map(hits, & &1.note_id) == [first.id, second.id, third.id]
+  end
+
+  defp indexed!(site, note) do
+    MishkaAutomation.KnowledgeItem
+    |> Ash.Query.filter(note_id == ^note.id)
+    |> Ash.read_one!(tenant: site.id, authorize?: false)
+    |> Ash.Changeset.for_update(:index, %{}, tenant: site.id, authorize?: false)
+    |> Ash.update!()
   end
 
   test "a note is found by its words with its citation, with no AI key", ctx do

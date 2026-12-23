@@ -203,11 +203,12 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   end
 
   # Recorded on the runner Knowledge had of its own, before its suite moved to the generic one
-  # (#328): the place each question's note came at, where it was not the first. Two notes stand
-  # equal for "Money back time", so search answers either of them first.
+  # (#328): the place each question's note came at, where it was not the first. Notes that answer a
+  # question equally well ("Money back time", and five for "Parcel day") stand in the order they
+  # were kept, whichever was indexed first.
   @recorded %{
     "Agency sites" => [2],
-    "Money back time" => [2, 3],
+    "Money back time" => [3],
     "Parcel day" => [3],
     "Talk to a person" => [nil]
   }

@@ -750,7 +750,8 @@ defmodule MishkaAutomation.Knowledge.Search do
       strength times its weight against the largest weight among the arms, joined as
       `1 - (1 - a)(1 - b)`, so a piece both arms find well is above one only one finds.
 
-  A tie is ranked by the piece's id.
+  A tie is ranked by the item, the one kept first before the others, and by the piece's place in it:
+  never by the piece's id, which follows the order the index jobs ran in and changes with each new cut.
   """
   @spec fuse([{String.t(), %{pieces: [map()]}}], map()) :: [{map(), float(), map(), float()}]
   def fuse(arms, weights \\ %{}) do
@@ -768,8 +769,10 @@ defmodule MishkaAutomation.Knowledge.Search do
 
       {piece, fused + scope_bonus(piece.scope), share(by_kind, fused), score(by_kind, top)}
     end)
-    |> Enum.sort_by(fn {piece, fused, _share, _score} -> {-fused, piece.id} end)
+    |> Enum.sort_by(fn {piece, fused, _share, _score} -> {-fused, tie(piece)} end)
   end
+
+  defp tie(piece), do: {Map.get(piece, :item_id), Map.get(piece, :place), piece.id}
 
   # Each piece of one arm: its kind, its part of the fused score and its weighed strength.
   defp parts({{_key, %{pieces: pieces}}, kind}, weights) do
@@ -833,7 +836,7 @@ defmodule MishkaAutomation.Knowledge.Search do
       {item_id, best, {fused, score}, share, pieces}
     end)
     |> Enum.sort_by(fn {_item_id, best, {fused, _score}, _share, _pieces} ->
-      {-fused, best.id}
+      {-fused, tie(best)}
     end)
     |> rounds(reader, most, {[], []}, @rounds)
   end
