@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Run.StepWordsTest do
   alias MishkaAutomation.{StepRun, Wait}
   alias MishkaAutomation.Test.AtWork
   alias MishkaAutomationWeb.Builder.{Live, StepLogs}
+  alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.{Page, StepWords}
 
   doctest StepWords
@@ -100,6 +101,18 @@ defmodule MishkaAutomationWeb.Run.StepWordsTest do
     step
   end
 
+  # What the step says in the lane of its workflow's own page, and in its drawer there.
+  defp workflow_says(ctx, run, who) do
+    {:ok, view, _html} = live(conn(ctx, who), Routes.workflow_path(run.workflow_id))
+    render_async(view)
+    row = view |> text("lane-step-first") |> words_of()
+    view |> element("[data-testid=lane-step-first]") |> render_click()
+    assert row =~ view |> text("step-drawer-state") |> words_of()
+    row
+  end
+
+  defp words_of(html), do: html |> LazyHTML.from_fragment() |> LazyHTML.text() |> String.trim()
+
   defp text(view, testid),
     do: view |> element("[data-testid=#{testid}]") |> render() |> unmarked()
 
@@ -171,8 +184,10 @@ defmodule MishkaAutomationWeb.Run.StepWordsTest do
       says(view, "run-record-state", "Waiting")
       assert logs(ctx, run) =~ "Waiting for try 2 of 5"
       assert canvas(ctx, run) == :waiting
+      assert workflow_says(ctx, run, unquote(who)) =~ "Waiting for try 2 of 5"
 
       stop!(ctx, run)
+      assert workflow_says(ctx, run, unquote(who)) =~ "Stopped here"
       assert %{state: :stopped, meta: nil} = lane(ctx, run)
       view = page(ctx, run, unquote(who))
       says(view, "run-step-result", "Nobody answered.")

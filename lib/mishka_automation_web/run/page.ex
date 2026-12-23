@@ -452,10 +452,15 @@ defmodule MishkaAutomationWeb.Run.Page do
         do: {group, gate}
   end
 
-  # Where the step stands, nil when nothing ran it: a run stopped at a failed step stopped there.
-  defp at(nil, _step, _run), do: nil
+  @doc """
+  Where `step` of `run` stands, from its newest step run (`MishkaAutomationWeb.Run.StepWords.at/2`),
+  nil when nothing ran it: a run stopped at a failed step stopped there. The run holds its open
+  waits. The lane here and the one of the workflow's page ask it.
+  """
+  @spec at(map() | nil, map(), map()) :: StepWords.at() | nil
+  def at(nil, _step, _run), do: nil
 
-  defp at(step_run, step, run) do
+  def at(step_run, step, run) do
     case stopped_at(run, step_run) do
       :stopped -> :cancelled
       nil -> StepWords.at(step_run, facts(step_run, step, run))
@@ -478,15 +483,25 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   # A failed try is followed by another one while its pause is open (the wait of the step the
-  # engine opens for it), and in the moment after it, until the next one is recorded.
-  defp next_try(%{state: :failed, attempt: attempt} = step_run, %{"max_attempts" => most}, run)
-       when is_integer(most) and attempt < most do
-    if waits?(run, step_run, :retry) or
-         (run.state in [:queued, :running] and run.current_step_id == step_run.step_id),
-       do: {attempt + 1, most}
+  # engine opens for it, whatever the step's settings say since), and in the moment after it, until
+  # the next one is recorded.
+  defp next_try(%{state: :failed, attempt: attempt} = step_run, retry, run) do
+    most = most_tries(retry)
+
+    cond do
+      waits?(run, step_run, :retry) -> {attempt + 1, max(most, attempt + 1)}
+      attempt < most and goes_on?(run, step_run) -> {attempt + 1, most}
+      true -> nil
+    end
   end
 
   defp next_try(_step_run, _retry, _run), do: nil
+
+  defp most_tries(%{"max_attempts" => most}) when is_integer(most), do: most
+  defp most_tries(_retry), do: 1
+
+  defp goes_on?(%{state: state, current_step_id: at}, %{step_id: id}),
+    do: state in [:queued, :running] and at == id
 
   @doc """
   `:stopped` for the step a stopped run stopped at though its record says failed, as when a person

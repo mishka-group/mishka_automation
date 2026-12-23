@@ -17,13 +17,14 @@ defmodule MishkaAutomationWeb.WorkflowLaneTest do
     %{"id" => "read", "type" => "condition", "name" => "Read"},
     %{"id" => "each", "type" => "condition", "name" => "Each comment"},
     %{"id" => "wait", "type" => "delay", "name" => "Wait"},
-    %{"id" => "post", "type" => "condition", "name" => "Post"}
+    %{"id" => "post", "type" => "condition", "name" => "Post", "retry" => %{"max_attempts" => 3}}
   ]
 
   defp step_run(step_id, state, extra \\ %{}) do
     Map.merge(
       %{
         step_id: step_id,
+        type: Enum.find_value(@steps, &(&1["id"] == step_id && &1["type"])),
         state: state,
         visit: 1,
         attempt: 1,
@@ -37,27 +38,47 @@ defmodule MishkaAutomationWeb.WorkflowLaneTest do
     )
   end
 
-  defp lane(run_state, step_runs) do
+  defp lane(run_state, step_runs, waits \\ [], at \\ nil) do
     %{
       shown_state: :running,
       live_version: %{definition: %{"steps" => @steps}},
-      latest_run: %{shown_state: run_state, step_runs: step_runs}
+      latest_run: %{state: run_state, step_runs: step_runs, waits: waits, current_step_id: at}
     }
     |> Page.lane()
     |> Map.new(&{&1.id, &1})
   end
 
-  test "a step waiting for its time runs, one waiting for a person waits" do
+  test "a step that waits says for what: its time, a person, a budget" do
     runs = [step_run("read", :succeeded), step_run("wait", :waiting)]
 
-    assert lane(:timer, runs)["wait"].state == :run
-    assert lane(:wait, runs)["wait"].state == :wait
-    assert lane(:timer, runs)["post"].state == :todo
+    for {wait, words} <- [
+          {%{kind: :timer, purpose: :delay}, "Waits for its time"},
+          {%{kind: :timer, purpose: :budget}, "Waits for room in a budget"},
+          {%{kind: :decision, purpose: nil}, "Waits for a person"}
+        ] do
+      lane = lane(:waiting, runs, [Map.put(wait, :step_id, "wait")], "wait")
+      assert lane["wait"].state == :wait
+      assert Page.lane_word(lane["wait"]) == words
+      assert lane["post"].state == :todo
+    end
+  end
+
+  test "a failed try with another one to come waits for it, and has failed once none is" do
+    runs = [step_run("post", :failed, %{attempt: 2, error: "503"})]
+    pause = %{kind: :timer, purpose: :retry, step_id: "post"}
+
+    waits = lane(:waiting, runs, [pause], "post")["post"]
+    assert waits.state == :wait
+    assert unmarked(Page.lane_word(waits)) == "Waiting for try 3 of 3"
+
+    failed = lane(:failed, runs, [], "post")["post"]
+    assert failed.state == :fail
+    assert Page.lane_word(failed) == "Failed here"
   end
 
   test "a step shows its newest round and try, and a group its branches" do
     lane =
-      lane(:ok, [
+      lane(:succeeded, [
         step_run("read", :succeeded),
         step_run("each", :succeeded, %{branches_total: 3, branches_ok: 2, branches_failed: 1}),
         step_run("post", :succeeded),
@@ -71,7 +92,7 @@ defmodule MishkaAutomationWeb.WorkflowLaneTest do
   end
 
   test "a kept step and a stopped one say so" do
-    lane = lane(:stopped, [step_run("read", :kept), step_run("each", :cancelled)])
+    lane = lane(:cancelled, [step_run("read", :kept), step_run("each", :cancelled)])
 
     assert lane["read"].state == :kept
     assert lane["each"].state == :stopped

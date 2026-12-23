@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Page, as: RunPage
-  alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Run.{StepWords, Words}
   alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
   alias MishkaAutomationWeb.Workflow.Sample
 
@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     ]
   end
 
-  # What a run the lane shows loads: its step records and the card it waits on.
+  # What a run the lane shows loads: its step records and what it waits on, a card or a timer.
   defp run_loads do
     step_runs =
       StepRun
@@ -150,10 +150,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       ])
       |> Ash.Query.sort(inserted_at: :asc)
 
-    cards =
-      Wait
-      |> Ash.Query.filter(state == :open and kind == :decision)
-      |> Ash.Query.sort(inserted_at: :desc)
+    waits = Wait |> Ash.Query.filter(state == :open) |> Ash.Query.sort(inserted_at: :desc)
 
     [
       :number,
@@ -162,7 +159,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :current_step_name,
       :started_by_text,
       step_runs: step_runs,
-      waits: cards
+      waits: waits
     ]
   end
 
@@ -402,12 +399,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc """
   The lane: each step with its state in the newest run, `:done`, `:warned` (it ended on an outcome
   that did not go well, said in `ended`: "Ended: no tools"), `:kept` (from the run it was
-  started again from), `:run`, `:wait` (for a person), `:fail`, `:stopped`, `:skipped`, or, when
+  started again from), `:run`, `:wait`, `:fail`, `:stopped`, `:skipped`, or, when
   that run did not reach it, `:todo`. Every step of a draft is `:untried` and every step of a
   paused workflow `:paused`, whatever its newest run did.
 
-  A step waiting for its own time (a delay, the pause before its next try) or for its group's
-  branches is `:run`, as the workflow then shows running. Each step also says how often it ran in
+  Where a step stands is asked where the run's page asks it (`MishkaAutomationWeb.Run.Page.at/3`,
+  kept in `at`), so a step that waits, for a person, its time, a budget, its group's branches or
+  its next try, says here what it says there. Each step also says how often it ran in
   that run: `round`, the newest pass of a loop over it (nil for the first), `try`, the newest try
   of its retry (nil for the first), and `branches`, a group's counts ("3 of 3 branches").
   """
@@ -416,10 +414,17 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     reached =
       if workflow.shown_state in [:paused, :draft], do: %{}, else: reached(workflow.latest_run)
 
-    rest = %{state: rest(workflow.shown_state), ended: nil, round: nil, try: nil, branches: nil}
+    rest = %{
+      state: rest(workflow.shown_state),
+      at: nil,
+      ended: nil,
+      round: nil,
+      try: nil,
+      branches: nil
+    }
 
     for {step, index} <- Enum.with_index(steps(workflow), 1) do
-      Map.merge(Map.get(reached, step["id"], rest), %{
+      Map.merge(reach(reached[step["id"]], step, workflow.latest_run) || rest, %{
         id: step["id"],
         index: index,
         name: step["name"] || step["id"],
@@ -447,45 +452,29 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp ai_of(_step), do: nil
 
-  defp reached(%{step_runs: step_runs} = run) when is_list(step_runs) do
-    step_runs
-    |> Enum.group_by(& &1.step_id)
-    |> Map.new(fn {id, rows} -> {id, reach(List.last(rows), rows, run)} end)
-  end
+  # The step runs of the run by their step, oldest first.
+  defp reached(%{step_runs: step_runs}) when is_list(step_runs),
+    do: Enum.group_by(step_runs, & &1.step_id)
 
   defp reached(_run), do: %{}
 
-  defp reach(newest, rows, run) do
+  defp reach(nil, _step, _run), do: nil
+
+  defp reach(rows, step, run) do
+    newest = List.last(rows)
     round = rows |> Enum.map(& &1.visit) |> Enum.max()
     ended = RunPage.fell_short(newest)
+    at = RunPage.at(newest, step, run)
 
     %{
-      state:
-        RunPage.stopped_at(run, newest) || (ended && :warned) || tried_again(newest, run) ||
-          step_state(newest.state, run),
+      at: at,
+      state: if(ended, do: :warned, else: StepWords.state(at)),
       ended: ended,
       round: if(round > 1, do: round),
       try: if(newest.attempt > 1, do: newest.attempt),
       branches: if(newest.branches_total > 0, do: RunPage.gate_counts(newest))
     }
   end
-
-  # A failed step the run still stands at has another try to come: it goes on.
-  defp tried_again(%{state: :failed, step_id: id}, %{shown_state: :running, current_step_id: id}),
-    do: :run
-
-  defp tried_again(_newest, _run), do: nil
-
-  # A stopped run leaves the step it stood at as it was: it goes on no more.
-  defp step_state(open, %{shown_state: :stopped}) when open in [:running, :waiting], do: :stopped
-  defp step_state(:succeeded, _run), do: :done
-  defp step_state(:kept, _run), do: :kept
-  defp step_state(:running, _run), do: :run
-  defp step_state(:waiting, %{shown_state: :wait}), do: :wait
-  defp step_state(:waiting, _run), do: :run
-  defp step_state(:failed, _run), do: :fail
-  defp step_state(:cancelled, _run), do: :stopped
-  defp step_state(_skipped, _run), do: :skipped
 
   defp rest(:draft), do: :untried
   defp rest(:paused), do: :paused
@@ -685,13 +674,18 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     end
   end
 
-  @doc "The words of a lane step's state (#56)."
-  @spec lane_word(atom()) :: String.t()
+  @doc """
+  The words of a step of the lane (`lane/1`) where it stands (#56): how it ended when it did not go
+  well, what it waits for (`MishkaAutomationWeb.Run.StepWords.long/1`), else its state's own.
+  """
+  @spec lane_word(map() | atom()) :: String.t()
+  def lane_word(%{ended: ended}) when is_binary(ended), do: ended
+  def lane_word(%{state: :wait, at: at}), do: StepWords.long(at) || lane_word(:run)
+  def lane_word(%{state: state}), do: lane_word(state)
   def lane_word(:done), do: gettext("Done")
   def lane_word(:kept), do: gettext("Kept from before")
   def lane_word(:stopped), do: gettext("Stopped here")
   def lane_word(:run), do: gettext("Running now")
-  def lane_word(:wait), do: gettext("Waits for a person")
   def lane_word(:fail), do: gettext("Failed here")
   def lane_word(:skipped), do: gettext("Skipped")
   def lane_word(:untried), do: gettext("Not tried yet")
@@ -717,7 +711,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   @doc "The open card the newest run waits on, or nil."
   @spec card(%{:latest_run => map() | nil, optional(atom()) => term()}) :: Wait.t() | nil
-  def card(%{latest_run: %{waits: [card | _rest]}}), do: card
+  def card(%{latest_run: %{waits: [_one | _more] = waits}}),
+    do: Enum.find(waits, &(&1.kind == :decision))
+
   def card(_workflow), do: nil
 
   # The run the waiting banner names: the newest run with an open card, as the card may be on an

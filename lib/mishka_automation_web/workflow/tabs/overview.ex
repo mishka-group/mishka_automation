@@ -257,7 +257,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                   </Components.chip>
                   <span class="flex-auto"></span>
                   <span class={["whitespace-nowrap text-[11.5px] font-bold", word_class(step.state)]}>
-                    {step.ended || Page.lane_word(step.state)}
+                    {Page.lane_word(step)}
                   </span>
                 </span>
                 <span
