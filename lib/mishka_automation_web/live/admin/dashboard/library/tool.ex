@@ -293,13 +293,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp off_text(nil, _used),
     do:
       gettext(
-        "No step, bot or agent can call it until it is turned on again: a run that reaches it stops there and tells its owner. Nothing is deleted. Pick a site to see who uses it."
+        "No step, bot or agent can call it until it is turned on again: a run that reaches it stops there and tells its owner. What is live stays live, and a new version whose step uses it is not published. Nothing is deleted. Pick a site to see who uses it."
       )
 
   defp off_text(_site_id, used),
     do:
       gettext(
-        "No step, bot or agent can call it until it is turned on again. Used by {$who}: a run that reaches it stops there and tells its owner, and an AI agent goes on without it. Nothing is deleted.",
+        "No step, bot or agent can call it until it is turned on again. Used by {$who}: a run that reaches it stops there and tells its owner, and an AI agent goes on without it. What is live stays live, and a new version whose step uses it is not published. Nothing is deleted.",
         who: used |> used_words() |> Parts.used_text()
       )
 
@@ -386,7 +386,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     %{tool: tool, site: site} = socket.assigns
 
     confirm = [
-      title: gettext("Turn \"{$name}\" on on {$site}?", name: tool.name, site: site),
+      title: gettext("Turn on \"{$name}\" on {$site}?", name: tool.name, site: site),
       body:
         gettext(
           "Steps, bots and agents can call it again, as its policy says. Say why: it is kept in the activity log."
@@ -406,7 +406,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     %{tool: tool, used: used, site: site, site_id: site_id} = socket.assigns
 
     confirm = [
-      title: gettext("Turn \"{$name}\" off on {$site}?", name: tool.name, site: site),
+      title: gettext("Turn off \"{$name}\" on {$site}?", name: tool.name, site: site),
       body: off_text(site_id, used),
       tone: :danger,
       confirm_label: gettext("Turn it off"),

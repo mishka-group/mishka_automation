@@ -666,7 +666,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
     view |> element("[data-testid=step-type-header-turn_off]") |> render_click()
 
-    assert unmarked(render(view)) =~ ~s(Turn &quot;Call a web address&quot; off on this site?)
+    assert unmarked(render(view)) =~ ~s(Turn off &quot;Call a web address&quot; on this site?)
 
     view |> element("[data-role=admin-question] form") |> render_submit(%{"reason" => ""})
     assert unmarked(render(view)) =~ "Please say why"
