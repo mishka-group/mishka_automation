@@ -12,7 +12,8 @@ defmodule MishkaAutomation.StartCount do
     * `too_old`: starts that waited as long as they may and were not started; each keeps its run,
       cancelled, so it can be started by hand;
     * `unlogged`: events and calls that would have started nothing anyway (not signed, repeated,
-      skipped), over the number of signals a trigger keeps a minute.
+      skipped), over the number of signals a trigger keeps a minute;
+    * `unmatched`: events that came and started nothing, as the trigger's "Only when" did not hold.
 
   Only the engine writes it, with `:add`, an upsert that adds to the minute's row: two servers and
   two batches of one minute are one row. `told_at` says the minute's line stands in the Control
@@ -32,9 +33,9 @@ defmodule MishkaAutomation.StartCount do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
-  @counted [:turned_away, :too_old, :unlogged]
+  @counted [:turned_away, :too_old, :unlogged, :unmatched]
 
-  @doc "The three counts of a row."
+  @doc "The counts of a row."
   @spec counted() :: [atom()]
   def counted, do: @counted
 
@@ -50,7 +51,7 @@ defmodule MishkaAutomation.StartCount do
 
     custom_indexes do
       index [:workflow_id, :minute], all_tenants?: true
-      index [:trigger_id], all_tenants?: true
+      index [:trigger_id, :minute], all_tenants?: true
     end
   end
 
@@ -66,6 +67,7 @@ defmodule MishkaAutomation.StartCount do
       change atomic_update(:turned_away, expr(turned_away + upsert_conflict(:turned_away)))
       change atomic_update(:too_old, expr(too_old + upsert_conflict(:too_old)))
       change atomic_update(:unlogged, expr(unlogged + upsert_conflict(:unlogged)))
+      change atomic_update(:unmatched, expr(unmatched + upsert_conflict(:unmatched)))
     end
 
     update :told do
@@ -133,6 +135,14 @@ defmodule MishkaAutomation.StartCount do
       constraints min: 0
 
       description "Events and calls that start nothing anyway, over the signals a trigger keeps a minute."
+    end
+
+    attribute :unmatched, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      constraints min: 0
+      description "Events that came while the trigger's \"Only when\" did not hold for them."
     end
 
     attribute :told_at, :utc_datetime_usec do

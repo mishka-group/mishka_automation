@@ -114,7 +114,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     case MishkaAutomation.list_triggers(workflow.id,
            actor: context.actor,
            tenant: workflow.site_id,
-           load: [:last_run_at]
+           load: [:last_run_at, :unmatched_today]
          ) do
       {:ok, triggers} ->
         assign(socket,
@@ -574,6 +574,13 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           data-testid="trigger-deep-stops"
         >
           {Words.deep_stops(trigger, @today)}
+        </p>
+        <p
+          :if={Words.unmatched(trigger)}
+          class="m-0 mt-2 text-xs font-medium text-[#6f6d68]"
+          data-testid="trigger-unmatched"
+        >
+          {Words.unmatched(trigger)}
         </p>
         <p
           :if={signal = @unstarted[trigger.id]}

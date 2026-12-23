@@ -211,6 +211,20 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def deep_stops(_trigger, _today), do: nil
 
   @doc """
+  What a trigger card says of the events that came today while its "Only when" did not hold: they
+  start nothing and are only counted (`MishkaAutomation.Triggers.TurnedAway`); nil when none came.
+  """
+  @spec unmatched(map()) :: String.t() | nil
+  def unmatched(%{unmatched_today: count}) when is_integer(count) and count > 0,
+    do:
+      gettext(
+        ~s(.input {$count :number}\n.match $count\none {{Its event came once today and "Only when" did not match, so nothing started.}}\n* {{Its event came {$count} times today and "Only when" did not match, so nothing started.}}),
+        count: count
+      )
+
+  def unmatched(_none), do: nil
+
+  @doc """
   What a trigger card says when the last thing it heard started nothing, with why
   (`MishkaAutomation.Triggers.Unstarted`).
   """

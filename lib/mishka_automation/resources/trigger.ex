@@ -717,6 +717,7 @@ defmodule MishkaAutomation.Trigger do
     end
 
     has_many :gathered_events, MishkaAutomation.GatheredEvent
+    has_many :start_counts, MishkaAutomation.StartCount
 
     has_many :runs, MishkaAutomation.Run do
       source_attribute :workflow_id
@@ -730,6 +731,14 @@ defmodule MishkaAutomation.Trigger do
     max :last_run_at, :runs, :inserted_at do
       public? true
       description "When a run last began at this trigger's start, by hand or by the trigger."
+    end
+
+    sum :unmatched_today, :start_counts, :unmatched do
+      public? true
+      filter expr(minute >= fragment("date_trunc('day', timezone('UTC', now()))"))
+      multitenancy :bypass
+      authorize? false
+      description "Events that came today (UTC) while its \"Only when\" did not hold."
     end
   end
 

@@ -233,6 +233,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
     |> Enum.map(fn run ->
       run
       |> Ash.Changeset.for_update(:cancel, %{reason: reason}, engine(run, nil))
+      |> Ash.Changeset.set_context(%{warn_on_transaction_hooks?: false})
       |> Ash.update!()
     end)
     |> length()

@@ -27,3 +27,5 @@
 - An action of an AshOban trigger needs its place in the resource's own first bypass; one in a
   fragment comes after `policy always()` and forbids the job.
 - The full flood: `mix test test/mishka_automation_web/triggers/flood_test.exs --include scale`.
+- An event its trigger's "Only when" does not hold for is counted (`unmatched`) by the node, so the
+  card can say that it came: one upsert for a trigger and a minute every five seconds.

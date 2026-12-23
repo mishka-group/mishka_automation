@@ -208,6 +208,65 @@ defmodule MishkaAutomationWeb.Triggers.FloodTest do
     end
   end
 
+  test "an event its Only when does not match is counted on its card, and writes nothing", ctx do
+    trigger = listening(ctx, ~s(status is "paid"))
+
+    fire = fn number, status ->
+      MishkaAutomation.signal_triggers!(
+        "shop:order:paid",
+        %{type: "event", payload: %{"status" => status}, event_id: "order-#{number}"},
+        tenant: ctx.site.id,
+        context: %{private: %{ash_oban?: true}}
+      )
+    end
+
+    fire.(1, "open")
+    assert {0, []} = queries(fn -> fire.(2, "open") end)
+    fire.(3, "open")
+    TurnedAway.flush()
+
+    assert [%{unmatched: 3, turned_away: 0, unlogged: 0}] = counts(ctx)
+
+    for conn <- ctx.conns do
+      view = open(conn, "#{@root}/#{ctx.workflow.id}?tab=triggers")
+      card = view |> element("[data-testid=trigger-#{trigger.id}]") |> render() |> unmarked()
+      assert card =~ "last: never"
+      assert card =~ "Its event came 3 times today and"
+      assert card =~ "did not match, so nothing started."
+    end
+
+    # The open card follows, and one that matches starts a run.
+    view = open(hd(ctx.conns), "#{@root}/#{ctx.workflow.id}?tab=triggers")
+    fire.(4, "open")
+    assert 1 = fire.(5, "paid")
+    TurnedAway.flush()
+    render_async(view)
+    assert view |> render() |> unmarked() =~ "Its event came 4 times today"
+  end
+
+  test "what was counted of a trigger deleted since is forgotten without a word", ctx do
+    trigger = listening(ctx, ~s(status is "paid"))
+    TurnedAway.count(trigger, :unmatched)
+
+    Repo.query!("DELETE FROM mishka_automation_triggers WHERE id = $1", [
+      Ecto.UUID.dump!(trigger.id)
+    ])
+
+    refute ExUnit.CaptureLog.capture_log(&TurnedAway.flush/0) =~ trigger.id
+    assert counts(ctx) == []
+  end
+
+  defp listening(ctx, only) do
+    MishkaAutomation.add_trigger!(
+      %{
+        workflow_id: ctx.workflow.id,
+        type: "event",
+        settings: %{"event" => "shop:order:paid", "only_when" => only}
+      },
+      ctx.opts
+    )
+  end
+
   test "a master and the site's admin set how many may wait and for how long", ctx do
     for {conn, most, hours} <- [
           {hd(ctx.conns), "1000", "4"},

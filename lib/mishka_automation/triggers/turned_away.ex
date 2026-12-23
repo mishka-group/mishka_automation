@@ -24,7 +24,8 @@ defmodule MishkaAutomation.Triggers.TurnedAway do
 
   `logs?/1` bounds the other rows a flood could write: a call that starts nothing (not signed,
   repeated, skipped) is kept as a signal at most 60 times a minute for a trigger on a node; the
-  rest are counted (`unlogged`).
+  rest are counted (`unlogged`). An event the trigger's "Only when" does not hold for is only counted
+  (`unmatched`), so its card can say that the event came.
 
   ## Telemetry
 
@@ -59,9 +60,9 @@ defmodule MishkaAutomation.Triggers.TurnedAway do
 
   @doc """
   Counts one event or call of `trigger` (its `id`, `workflow_id` and `site_id`) in the minute that
-  goes on, as `:turned_away` or `:unlogged`.
+  goes on, as `:turned_away`, `:unlogged` or `:unmatched`.
   """
-  @spec count(map(), :turned_away | :unlogged) :: :ok
+  @spec count(map(), :turned_away | :unlogged | :unmatched) :: :ok
   def count(trigger, what) do
     key = {:count, trigger.site_id, trigger.workflow_id, trigger.id, minute(), what}
     :ets.update_counter(@table, key, 1, {key, 0})
@@ -150,6 +151,10 @@ defmodule MishkaAutomation.Triggers.TurnedAway do
     |> case do
       {:ok, _row} ->
         told(counts[:turned_away] || 0, Map.put(named, :site_id, site_id))
+
+      # Its trigger, its workflow or its site was deleted since it was counted.
+      {:error, %Ash.Error.Invalid{}} ->
+        :ok
 
       {:error, error} ->
         Logger.warning(

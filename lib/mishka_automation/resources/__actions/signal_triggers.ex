@@ -90,6 +90,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
         payload: payload,
         event_id: opts[:event_id]
       })
+      |> elem(0)
 
   @doc """
   Queues the `:hear` job of each trigger of `site_id` in `trigger_ids` that still listens, with
@@ -108,7 +109,9 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   @impl Ash.Resource.Actions.Implementation
   def run(%{arguments: arguments}, _opts, %{tenant: site_id}) do
-    {gathering, others} = site_id |> listening(arguments) |> Enum.split_with(&Gather.gathers?/1)
+    {matching, unmatched} = listening(site_id, arguments)
+    Enum.each(unmatched, &TurnedAway.count(&1, :unmatched))
+    {gathering, others} = Enum.split_with(matching, &Gather.gathers?/1)
 
     {memory, durable} =
       Enum.split_with(others, &memory?(&1, site_id, arguments[:type]))
@@ -146,13 +149,14 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
     end
   end
 
-  defp listening(nil, _arguments), do: []
+  # Those whose "Only when" holds, and those it does not.
+  defp listening(nil, _arguments), do: {[], []}
 
   defp listening(site_id, %{type: type, name: name, payload: payload} = arguments) do
     listening = listening_of(site_id, type, name)
 
     listening
-    |> Enum.filter(&OnlyWhen.holds?(&1.settings["only_when"], payload))
+    |> Enum.split_with(&OnlyWhen.holds?(&1.settings["only_when"], payload))
     |> unmatched(length(listening), %{
       site_id: site_id,
       kind: type,
@@ -187,7 +191,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
     room
   end
 
-  defp unmatched([], listening, meta) do
+  defp unmatched({[], _not_held} = none, listening, meta) do
     :telemetry.execute(Fire.unmatched_event(), %{listening: listening}, meta)
 
     Logger.debug(fn ->
@@ -195,8 +199,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
         "(#{listening} listening, none whose condition held)"
     end)
 
-    []
+    none
   end
 
-  defp unmatched(queued, _listening, _meta), do: queued
+  defp unmatched(heard, _listening, _meta), do: heard
 end
