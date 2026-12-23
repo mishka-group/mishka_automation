@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Test.Receipts do
       started_mono: System.monotonic_time(),
       finished_at: finished_at,
       elapsed_us: 4_120,
-      node: node()
+      node: opts |> Keyword.get(:node, node()) |> to_string()
     }
   end
 
@@ -117,4 +117,43 @@ defmodule MishkaAutomation.Test.Receipts do
   @doc "The public receipt the core announces for `receipt/2`."
   @spec public(String.t() | nil, keyword()) :: map()
   def public(site_id, opts \\ []), do: site_id |> receipt(opts) |> Receipt.to_public()
+
+  @doc """
+  From now to the end of the test, something else on the database sends each new redirect elsewhere:
+  the action answers the redirect it wrote, and the row that is there says otherwise. A trigger of
+  the test's own transaction, gone with it.
+  """
+  @spec move_new_redirects!() :: :ok
+  def move_new_redirects! do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+
+    repo.query!("""
+    CREATE FUNCTION move_new_redirects() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      UPDATE cms_redirects SET "to" = '/somewhere-else' WHERE id = NEW.id;
+      RETURN NULL;
+    END $$
+    """)
+
+    repo.query!("""
+    CREATE TRIGGER move_new_redirects AFTER INSERT ON cms_redirects
+    FOR EACH ROW EXECUTE FUNCTION move_new_redirects()
+    """)
+
+    :ok
+  end
+
+  @doc """
+  Turns "Keep agent receipts" on for the calling test, as the setting does on this node, and lets
+  the node's writer use the test's database. The test is `async: false`.
+  """
+  @spec keep!() :: :ok
+  def keep! do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    writer = Process.whereis(MishkaAutomation.Receipts.Writer)
+    Ecto.Adapters.SQL.Sandbox.allow(repo, self(), writer)
+    MishkaCmsCore.Agent.Receipts.switch(true)
+    ExUnit.Callbacks.on_exit(fn -> MishkaCmsCore.Agent.Receipts.switch(false) end)
+    :ok
+  end
 end

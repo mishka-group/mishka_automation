@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Design
-  alias MishkaAutomationWeb.Run.{Costs, Page, StepWords}
+  alias MishkaAutomationWeb.Run.{Costs, Page, ReceiptLine, StepWords}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
@@ -615,6 +615,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <div class={["text-[11.5px]", Components.mono_font()]}>
           <MishkaAutomationWeb.StepType.Parts.type_link key={@step.type} testid="run-record-type" />
         </div>
+        <ReceiptLine.line receipt={@step[:receipt]} class="mt-1.5" />
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <Stepper.pill state={@step.state} pill={@step[:pill]} testid="run-record-state" />

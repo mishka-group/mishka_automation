@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Run.LogSources
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
@@ -1548,8 +1549,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_label(:decision), do: gettext("Decisions")
   def source_label(:channel), do: gettext("Channels")
   def source_label(:agent), do: gettext("Coding agents")
-  def source_label(:receipt), do: gettext("Receipts")
-  def source_label(_system), do: gettext("System")
+  def source_label(:system), do: gettext("System")
+  def source_label(key), do: added(key, :label) || source_label(:system)
 
   @doc "The word of one line's source, as a phone row says it."
   @spec source_word(atom()) :: String.t()
@@ -1561,8 +1562,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_word(:decision), do: gettext("Decision")
   def source_word(:channel), do: gettext("Channel")
   def source_word(:agent), do: gettext("Coding agent")
-  def source_word(:receipt), do: gettext("Receipt")
-  def source_word(_system), do: gettext("System")
+  def source_word(:system), do: gettext("System")
+  def source_word(key), do: added(key, :word) || source_word(:system)
 
   @doc "The icon of a source."
   @spec source_icon(atom()) :: String.t()
@@ -1574,8 +1575,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_icon(:decision), do: "user"
   def source_icon(:channel), do: "chat"
   def source_icon(:agent), do: "code"
-  def source_icon(:receipt), do: "checkc"
-  def source_icon(_system), do: "cog"
+  def source_icon(:system), do: "cog"
+  def source_icon(key), do: added(key, :icon) || source_icon(:system)
+
+  # A source a plugin added (`MishkaAutomation.Run.LogSources`), the saved receipts among them.
+  defp added(key, field), do: (LogSources.find(key) || %{})[field]
 
   @doc """
   What could not be read, in the rose bar the design gives a failed read, with Try again

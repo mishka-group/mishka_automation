@@ -20,6 +20,9 @@ defmodule MishkaAutomation.Tools.Run do
   `order` (`"newest"` or `"oldest"`) in that order; each goes by `inserted_at`, or by the time `by`
   names: `updated_at`, or a public one of the resource.
 
+  A change of a tool an extension declares as an operation leaves a receipt where the CMS keeps them
+  (#341, `MishkaAutomation.Receipts.ToolReceipt`): `kept/4` answers its id beside the answer.
+
   ## Answers
 
     * `{:ok, {:read, records, count}}`: a read, at most `limit` of its `count` records;
@@ -35,6 +38,10 @@ defmodule MishkaAutomation.Tools.Run do
   require Ash.Query
 
   alias Ash.Resource.Info
+  alias MishkaAutomation.Receipts.ToolReceipt
+
+  # Who asked, as the core names it: a workflow's step, whoever its run acts as.
+  @source :system
 
   @type bounds :: %{
           optional(:since) => String.t() | nil,
@@ -109,19 +116,24 @@ defmodule MishkaAutomation.Tools.Run do
 
   @doc "Runs `tool`'s action with `args` and `opts`, see the moduledoc."
   @spec call(MishkaAutomation.Tools.t() | map(), map(), keyword(), bounds()) :: answer()
-  def call(tool, args, opts, bounds \\ %{}) do
+  def call(tool, args, opts, bounds \\ %{}), do: tool |> kept(args, opts, bounds) |> elem(0)
+
+  @doc "As `call/4`, with the id of the receipt the CMS kept of it, nil for none."
+  @spec kept(MishkaAutomation.Tools.t() | map(), map(), keyword(), bounds()) ::
+          {answer(), ToolReceipt.id()}
+  def kept(tool, args, opts, bounds \\ %{}) do
     case Info.action(tool.resource, tool.action) do
       %{type: :read} ->
-        read(tool, args, opts, bounds)
+        {read(tool, args, opts, bounds), nil}
 
       %{type: type} ->
         called(type, tool, args, opts)
 
       nil ->
-        {:error,
-         plain("default", gettext_noop("The tool {$name} has no action to call."),
-           name: tool.name
-         )}
+        {{:error,
+          plain("default", gettext_noop("The tool {$name} has no action to call."),
+            name: tool.name
+          )}, nil}
     end
   end
 
@@ -211,29 +223,47 @@ defmodule MishkaAutomation.Tools.Run do
          do: {:ok, {:read, Enum.take(records, limit), count}}
   end
 
-  defp called(:create, tool, args, opts),
-    do: tool.resource |> Ash.Changeset.for_create(tool.action, args, opts) |> Ash.create(opts)
+  defp called(:action, tool, args, opts) do
+    ToolReceipt.track(
+      tool.name,
+      [
+        resource: tool.resource,
+        action: tool.action,
+        actor: opts[:actor],
+        site_id: opts[:tenant],
+        subject_id: args["id"],
+        source: @source
+      ],
+      fn shared ->
+        tool.resource
+        |> Ash.ActionInput.for_action(tool.action, args, opts)
+        |> Ash.ActionInput.set_context(%{shared: shared})
+        |> Ash.run_action(opts)
+      end
+    )
+  end
 
-  defp called(:action, tool, args, opts),
-    do:
-      tool.resource
-      |> Ash.ActionInput.for_action(tool.action, args, opts)
-      |> Ash.run_action(opts)
+  defp called(:create, tool, args, opts) do
+    changeset = Ash.Changeset.for_create(tool.resource, tool.action, args, opts)
+    ToolReceipt.change(tool.name, changeset, opts, @source)
+  end
 
   defp called(type, tool, args, opts) when type in [:update, :destroy] do
     {id, args} = Map.pop(args, "id")
 
-    with {:ok, record} <- Ash.get(tool.resource, id, opts) do
-      changed(type, record, tool.action, args, opts)
+    case Ash.get(tool.resource, id, opts) do
+      {:ok, record} ->
+        changeset = changing(type, record, tool.action, args, opts)
+        ToolReceipt.change(tool.name, changeset, opts, @source)
+
+      {:error, _not_there} = error ->
+        {error, nil}
     end
   end
 
-  defp changed(:update, record, action, args, opts),
-    do: record |> Ash.Changeset.for_update(action, args, opts) |> Ash.update(opts)
+  defp changing(:update, record, action, args, opts),
+    do: Ash.Changeset.for_update(record, action, args, opts)
 
-  defp changed(:destroy, record, action, args, opts),
-    do:
-      record
-      |> Ash.Changeset.for_destroy(action, args, opts)
-      |> Ash.destroy(Keyword.put(opts, :return_destroyed?, true))
+  defp changing(:destroy, record, action, args, opts),
+    do: Ash.Changeset.for_destroy(record, action, args, opts)
 end

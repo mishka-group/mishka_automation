@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   The saved agent receipts (#82, `MishkaAutomation.Receipt`) are lines of the log beside the
   runs', source "Receipts", newest first by time (`MishkaAutomationWeb.Control.Receipts.merge/4`
   pages both). While the source is on, Status, Who and Operation narrow them (`rstatus=`,
-  `rsource=`, `op=` in the address). A receipt's trace id opens its stages (`receipt=`), read
+  `rsource=`, `op=`, `rnode=` in the address). A receipt's trace id opens its stages (`receipt=`), read
   again when the site's events topic (`MishkaAutomation.Topics.events/1`) says a receipt was
   saved, so a late stage shows by itself.
   """
@@ -113,8 +113,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   @trace_event [:mishka_cms, :automation_control, :trace]
   @receipt_trace_event [:mishka_cms, :automation_control, :receipt_trace]
   @states ~w(wait fail run)
-  @params ~w(focus level source q by site box trace only window op rstatus rsource receipt)
-  @receipt_args [:op, :rstatus, :rsource, :receipt_id]
+  @params ~w(focus level source q by site box trace only window op rstatus rsource rnode receipt)
+  @receipt_args [:op, :rstatus, :rsource, :rnode, :receipt_id]
 
   @doc "The telemetry event of the vital signs and the map shown, see the moduledoc."
   @spec read_event() :: [atom()]
@@ -222,6 +222,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       op: op_param(params["op"]),
       rstatus: params["rstatus"] |> ReceiptLog.status() |> word(),
       rsource: params["rsource"] |> ReceiptLog.who_atom() |> word(),
+      rnode: node_param(params["rnode"]),
       window: Helpers.pick(params["window"], Enum.map(Log.windows(), &elem(&1, 0)), "hour")
     }
 
@@ -248,6 +249,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   defp op_param(_name), do: nil
+
+  defp node_param(name) when is_binary(name) do
+    if Regex.match?(~r/^[A-Za-z0-9_.@:\-]{1,200}$/, name), do: name
+  end
+
+  defp node_param(_name), do: nil
 
   defp word(nil), do: nil
   defp word(atom), do: to_string(atom)
@@ -541,6 +548,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       op: filters.op,
       rstatus: filters.rstatus,
       rsource: filters.rsource,
+      rnode: filters.rnode,
       window: filters.window
     }
     |> Map.merge(box_args(filters.box))
@@ -898,6 +906,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       "op" => nil,
       "rstatus" => nil,
       "rsource" => nil,
+      "rnode" => nil,
       "level" => "debug"
     })
   end
@@ -926,8 +935,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     patch(socket, %{key => if(picked == value, do: nil, else: value)})
   end
 
-  def handle_event("receipt_op", %{"op" => op}, socket),
-    do: patch(socket, %{"op" => op_param(op)})
+  def handle_event("receipt_op", %{"op" => op} = params, socket),
+    do: patch(socket, %{"op" => op_param(op), "rnode" => node_param(params["rnode"])})
 
   def handle_event("trace", %{"run" => run_id, "open" => _open}, socket) do
     case Helpers.uuid(run_id) do
@@ -1440,7 +1449,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       run_id: line.run_id,
       time: Trace.clock(line.at, assigns.zone),
       level: line.level,
-      source: line.source,
+      source: Log.source_of(line.kind),
       message: line.message,
       who: if(line.by_person, do: gettext("A person"), else: gettext("The engine")),
       took: took(line.meta),
@@ -1470,7 +1479,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     [
       {gettext("Time"), Trace.clock(line.at, assigns.zone)},
       {gettext("Level"), Parts.level_look(line.level).label},
-      {gettext("Source"), Parts.source_label(line.source)},
+      {gettext("Source"), Parts.source_label(Log.source_of(line.kind))},
       {gettext("Trace"), Log.trace_id(line.run_id)},
       {gettext("Run"), line.run_number && "##{OverviewParts.number(line.run_number)}"},
       {gettext("Workflow"), line.workflow_name},
@@ -1523,7 +1532,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       at: line.at,
       kind: line.kind,
       level: line.level,
-      source: line.source,
+      source: Log.source_of(line.kind),
       message: line.message,
       meta: line.meta,
       run_id: line.run_id,

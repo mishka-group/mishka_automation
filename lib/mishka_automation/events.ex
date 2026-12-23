@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Events do
   | `tool_risks/0` | `"automation:tool_risks"` | `MishkaAutomation.Tools` |
   | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
+  | `event_write/0` | `"automation:event:write"` | `MishkaAutomation.Run.LogSources`: the sources an extension adds to the Control room's log for the kinds it writes |
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
   | `decision_answered/0` | `"automation:decision:answered"` | `MishkaAutomation.Decisions.Answered`: a person answered a card; react, and say on it what you did, never change the answer |
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
@@ -222,6 +223,15 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The `Lua.API` modules a Lua script may call besides Automation's own: `"automation:script_api"`.)
   @spec script_api() :: String.t()
   def script_api, do: "automation:script_api"
+
+  @doc """
+  The sources a plugin adds to the Control room's log: `"automation:event:write"`. A plugin gets
+  `%{sources: []}` and answers it with more, each a map of `key`, `label`, `word` and `icon`; its
+  lines are the journal's whose kind starts with the key and a dot
+  (`MishkaAutomation.Run.LogSources`).
+  """
+  @spec event_write() :: String.t()
+  def event_write, do: "automation:event:write"
 
   @doc """
   The numbers a plugin adds to the top of People: `"automation:people:tiles"`. A plugin gets

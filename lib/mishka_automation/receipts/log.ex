@@ -20,8 +20,8 @@ defmodule MishkaAutomation.Receipts.Log do
   `finished_at`), `level` (this level and up), `source` (a receipt is kept when no source is
   picked or `receipt` is one of them), `q` (each word is found in the operation, the receipt id or
   the subject id), `site_id` (one site of a master's All sites), `receipt_id` (one receipt, "Only
-  its events"), and the receipt's own filters, `op` (one operation), `rstatus` (one status) and
-  `rsource` (who: `agent`, `person`, `system`). A filter of a run (`run_id`, `workflow_id`,
+  its events"), and the receipt's own filters, `op` (one operation), `rstatus` (one status),
+  `rsource` (who: `agent`, `person`, `system`) and `rnode` (the node the operation ran on). A filter of a run (`run_id`, `workflow_id`,
   `project_id`, `started_by`) or "Done by" keeps no receipt: a receipt belongs to no run.
   """
 
@@ -79,7 +79,7 @@ defmodule MishkaAutomation.Receipts.Log do
   @spec runs_shown?(map()) :: boolean()
   def runs_shown?(args) do
     RunLog.source_list(args[:source]) != [:receipt] and
-      Enum.all?([:op, :rstatus, :rsource, :receipt_id], &(args[&1] in [nil, ""]))
+      Enum.all?([:op, :rstatus, :rsource, :rnode, :receipt_id], &(args[&1] in [nil, ""]))
   end
 
   @doc "Keeps the receipts every argument in `args` names (see the moduledoc)."
@@ -94,6 +94,7 @@ defmodule MishkaAutomation.Receipts.Log do
         |> keep(:site_id, args[:site_id])
         |> keep(:receipt_id, args[:receipt_id])
         |> keep(:operation, args[:op])
+        |> keep(:node, args[:rnode])
         |> keep(:status, status(args[:rstatus]))
         |> who(who_atom(args[:rsource]))
 
@@ -118,6 +119,7 @@ defmodule MishkaAutomation.Receipts.Log do
   defp keep(query, :site_id, id), do: Ash.Query.filter(query, site_id == ^id)
   defp keep(query, :receipt_id, id), do: Ash.Query.filter(query, receipt_id == ^id)
   defp keep(query, :operation, name), do: Ash.Query.filter(query, operation == ^name)
+  defp keep(query, :node, name), do: Ash.Query.filter(query, node == ^name)
   defp keep(query, :status, status), do: Ash.Query.filter(query, status == ^status)
 
   defp who(query, nil), do: query

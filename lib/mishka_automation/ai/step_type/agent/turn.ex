@@ -548,8 +548,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
   defp said(id, nil, states), do: %{"state" => Map.get(states, id, "asked")}
 
-  defp said(id, {:ok, content, _raw}, states),
-    do: %{"state" => ran_state(states[id]), "result" => short(content)}
+  defp said(id, {:ok, content, _raw}, states) do
+    said = %{"state" => ran_state(states[id]), "result" => short(content)}
+
+    case states[{:receipt, id}] do
+      nil -> said
+      receipt -> Map.put(said, "receipt", receipt)
+    end
+  end
 
   defp said(id, {:error, content}, states),
     do: %{"state" => failed_state(states[id]), "result" => short(content)}

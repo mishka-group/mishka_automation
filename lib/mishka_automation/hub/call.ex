@@ -193,6 +193,16 @@ defmodule MishkaAutomation.Hub.Call do
   MCP server is not sent it, since MCP names no field for it. A keyed change costs two writes more,
   a call with no key and a read none.
 
+  ## A receipt
+
+  Where the CMS keeps agent receipts ("Keep agent receipts"), a change of a tool an extension
+  declares on `agent:operations` leaves one (#341, `MishkaAutomation.Receipts.ToolReceipt`): what the
+  CMS found when it looked for itself, whatever the tool answered. The answer then holds `"receipt"`,
+  `%{"id", "status"}` and, when it is not verified, `"stopped_at"`, the stage that stopped it, so an
+  agent sees that a call that answered well did not do what it says; a caller whose person may not
+  read the receipt is told nothing of it. The row keeps the receipt's id. A second call under the
+  same key answers the first one's receipt, and a read or a refused call leaves none.
+
   ## Refused at the door
 
   A key or an agent's sign-in the door knows by its token but refuses (revoked, ended, its person
@@ -222,6 +232,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   alias MishkaAutomation.Helpers.Chain
+  alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Run.Export
   require Ash.Query
   require Logger
@@ -1030,7 +1041,11 @@ defmodule MishkaAutomation.Hub.Call do
   defp repeat(repeat), do: Process.put(@repeat_key, repeat)
   defp not_run(reason, sentence), do: %{reason: reason, said: sentence}
 
-  defp answered_before({:ok, %{"id" => id}}), do: %{id: Redactor.id(id)}
+  defp answered_before({:ok, %{} = answer}) do
+    %{id: Redactor.id(answer["id"]), receipt: ToolReceipt.told(answer)}
+    |> Map.reject(fn {_name, id} -> is_nil(id) end)
+  end
+
   defp answered_before(_answer), do: %{}
 
   defp uncertain,
@@ -1327,10 +1342,10 @@ defmodule MishkaAutomation.Hub.Call do
     fields = Tool.own_fields(tool, args["fields"])
     inputs = Tool.own_inputs(tool, args["field_inputs"])
 
-    ran =
+    {ran, receipt} =
       tool
       |> Tool.ash_tool(fields, inputs)
-      |> AshAi.Tools.execute(bounded(action, page, sited), context)
+      |> with_receipt(tool, action, bounded(action, page, sited), context, site_id, how)
 
     {answered, first_only} =
       ran
@@ -1355,7 +1370,54 @@ defmodule MishkaAutomation.Hub.Call do
       page: if(page < asked, do: page),
       first_only: first_only
     })
+    |> told_receipt(receipt, caller)
   end
+
+  # A read has nothing to prove. A change of a tool an extension declares as an operation leaves a
+  # receipt where the CMS keeps them (`MishkaAutomation.Receipts.ToolReceipt`).
+  defp with_receipt(ash_tool, _tool, %{type: :read}, args, context, _site_id, _how),
+    do: {AshAi.Tools.execute(ash_tool, args, context), nil}
+
+  defp with_receipt(ash_tool, tool, _change, args, %{context: given} = context, site_id, how) do
+    ToolReceipt.track(
+      tool.name,
+      [
+        resource: tool.resource,
+        action: tool.action,
+        actor: context.actor,
+        site_id: site_id,
+        subject_id: args["id"],
+        source: if(how[:tool_step] == true, do: :system, else: :agent)
+      ],
+      fn receipt ->
+        context = %{context | context: %{given | shared: Map.merge(given.shared, receipt)}}
+        AshAi.Tools.execute(ash_tool, args, context)
+      end,
+      &evidence/1
+    )
+  end
+
+  # What the core's receipt reads of an Ash AI answer: the record, or only that it was refused,
+  # since the sentence may name a value.
+  defp evidence({:ok, _json, raw}), do: {:ok, raw}
+  defp evidence({:error, _sentence}), do: {:error, :refused}
+
+  # The caller is told the receipt beside the tool's own answer, so an agent sees that a call that
+  # answered well was not verified; the call's row keeps its id either way.
+  defp told_receipt(answered, nil, _caller), do: answered
+
+  defp told_receipt({:ok, {:ok, %{} = answer}, kept}, receipt, caller) do
+    answer =
+      case ToolReceipt.summary(receipt, caller.user) do
+        nil -> answer
+        summary -> Map.put_new(answer, "receipt", summary)
+      end
+
+    {:ok, {:ok, answer}, Map.put(kept, :receipt, receipt)}
+  end
+
+  defp told_receipt({outcome, answer, kept}, receipt, _caller),
+    do: {outcome, answer, Map.put(kept, :receipt, receipt)}
 
   # Where `Tool.afterwards/3`'s fields are loaded: a master's twin that reads one site's resource on
   # the call's site, any other as the read ran.

@@ -183,7 +183,7 @@ defmodule MishkaAutomation.Run.LogFile do
       [
         event.at,
         event.level,
-        event.source,
+        Log.source_of(event.kind),
         event.kind,
         event.workflow_name,
         event.run_number,
@@ -199,7 +199,7 @@ defmodule MishkaAutomation.Run.LogFile do
     %{
       "at" => DateTime.to_iso8601(event.at),
       "level" => to_string(event.level),
-      "source" => to_string(event.source),
+      "source" => to_string(Log.source_of(event.kind)),
       "kind" => event.kind,
       "workflow" => event.workflow_name,
       "run" => event.run_number,
@@ -221,7 +221,7 @@ defmodule MishkaAutomation.Run.LogFile do
     attributes =
       [
         text("event.name", event.kind),
-        text("mishka.source", to_string(event.source)),
+        text("mishka.source", to_string(Log.source_of(event.kind))),
         text("mishka.workflow", event.workflow_name),
         integer("mishka.run", event.run_number),
         text("mishka.step", event.step_id),

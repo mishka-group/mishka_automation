@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
       makes nothing;
     * a run that would pass its day's limit or its month's budget is stopped before the call, and
       at 80% the writing step runs on its cheaper model and its log says so;
+    * while the site keeps the CMS's receipts, the step that made the draft names its own (#341);
     * a person of another site sees neither the run nor the draft;
     * a page inside this network is never asked, and one with no words ends before any model;
     * without the blog the template says so and is offered to nobody.
@@ -36,7 +37,7 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
   alias MishkaAutomation.{Budget, Template, Usage, Wait}
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.Test.{AI, BlogDesk, UrlToDraft}
+  alias MishkaAutomation.Test.{AI, BlogDesk, Receipts, UrlToDraft}
   alias MishkaAutomationWeb.Builder.{Audit, Document}
   alias MishkaCmsBuilder.Graph
 
@@ -100,6 +101,28 @@ defmodule MishkaAutomation.Scenarios.UrlToDraftTest do
     assert {post.title, post.status, post.language} == {"Blue mugs are back", :draft, "en"}
     assert {post.slug, post.content} == {"blue-mugs-are-back-#{run.number}", @draft}
     assert post.made_by_id == ctx.admin.id
+  end
+
+  test "while the site keeps receipts, the draft's step names what the CMS verified", ctx do
+    Receipts.install!(ctx.site.id)
+    Receipts.keep!()
+    page!()
+    facts!(ctx)
+    writes!(ctx)
+
+    run = run!(ctx, made!(ctx))
+    run = answer!(ctx, run, %{"answer" => "approved"})
+    assert run.state == :succeeded
+    assert [post] = BlogDesk.posts(ctx.site.id)
+
+    # The tool step alone kept one: the page, the models and the card change nothing in the CMS.
+    assert [%{type: "cms.tool_call", receipt_id: id}] =
+             run |> step_runs(opts(ctx)) |> Enum.filter(& &1.receipt_id)
+
+    assert {:ok, %{status: :verified, subject_id: subject}} =
+             MishkaCmsCore.Agent.Receipts.get(id, create_user_with_permissions!(["*"]))
+
+    assert subject == post.id
   end
 
   test "asking for changes writes again with the note and the last draft, twice at most", ctx do

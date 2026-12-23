@@ -70,6 +70,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
   `by` names another time of its records to go by, such as `published_at`; `older_than_days`
   reads only the ones older than that; `order` hands on the newest or the oldest first.
 
+  Where the CMS keeps receipts, a change of a tool an extension declares as an operation leaves one
+  (#341, `MishkaAutomation.Receipts.ToolReceipt`), and the step run keeps its id: the step ends as
+  the action answered, and its receipt says what the CMS itself found. A sandbox run calls no tool,
+  so it leaves none.
+
   A repeat may call the tool twice (`repeat: :unsafe`): an Ash action has no key it honours, so a
   step of it is tried once.
   """
@@ -565,10 +570,14 @@ defmodule MishkaAutomation.StepType.ToolCall do
     args = Helpers.filled(settings.args, data)
     opts = Origin.opts(context, tenant: context[:site_id], actor: context[:actor])
 
-    tool
-    |> Run.call(args, opts, bounds(settings, data, context))
-    |> answered(tool)
+    {answer, receipt} = Run.kept(tool, args, opts, bounds(settings, data, context))
+    answer |> answered(tool) |> with_receipt(receipt)
   end
+
+  # The receipt the CMS kept of the call, handed to the engine beside the answer or the error: the
+  # step run keeps its id.
+  defp with_receipt(answered, nil), do: answered
+  defp with_receipt({how, answer}, receipt), do: {how, Map.put(answer, :receipt_id, receipt)}
 
   defp bounds(settings, data, context) do
     settings

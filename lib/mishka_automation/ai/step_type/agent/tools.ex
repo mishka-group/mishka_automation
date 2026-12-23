@@ -85,6 +85,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Tool}
+  alias MishkaAutomation.Receipts.ToolReceipt
   alias MishkaAutomation.Trust.Gate
 
   @call {__MODULE__, :call}
@@ -550,6 +551,14 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
   defp state(id, state), do: Process.put(@states, Map.put(Process.get(@states, %{}), id, state))
 
+  # The receipt the CMS kept of the call (#341), kept with the turn's call beside its state.
+  defp receipt(id, answer) do
+    case ToolReceipt.told(answer) do
+      nil -> :ok
+      receipt -> state({:receipt, id}, receipt)
+    end
+  end
+
   @doc """
   What the fence decided of each call of this piece so far, by id (`approved`, `denied`,
   `refused`, `blocked`, `asked`, `capped`, `uncertain`), and whether the cap on tool calls was reached; both forgotten.
@@ -609,6 +618,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
            most: @result_most - 1_000
          ) do
       {:ok, answer} ->
+        receipt(id, answer)
         {:ok, answer |> JSON.encode!() |> String.slice(0, @result_most)}
 
       {:refused, {:uncertain, sentence}} ->

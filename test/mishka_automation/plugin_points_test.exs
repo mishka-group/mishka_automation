@@ -191,6 +191,8 @@ defmodule MishkaAutomation.PluginPointsTest do
        ~s(plug_in("automation:step:on_error", )},
     receipt_links:
       {"test/mishka_automation/receipts/links_test.exs", "plug_in(Events.receipt_links(), "},
+    event_write:
+      {"test/mishka_automation/run/log_sources_test.exs", "plug_in(Events.event_write(), "},
     people_tiles:
       {"test/mishka_automation/people/tiles_test.exs", "plug_in(Events.people_tiles(), "},
     spend_recorded:

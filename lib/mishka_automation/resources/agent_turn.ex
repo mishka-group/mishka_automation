@@ -17,7 +17,8 @@ defmodule MishkaAutomation.AgentTurn do
   turn is the same bytes and the provider's prompt cache reads it. `calls` says what became of
   each tool call (`started`, then `ran`, `approved`, `failed`, `approved_failed` (a person
   approved it and it failed), `refused`, `denied`, `asked`,
-  `capped`, or `uncertain` when the node stopped in it), `pending` the calls that wait for a
+  `capped`, or `uncertain` when the node stopped in it) and, where the CMS keeps receipts, the id of
+  the one it kept of it (`receipt`, #341), `pending` the calls that wait for a
   person while the turn is `asking`, and `asked_with` the Durable id of the piece that asked
   (`%{"piece" => id}`): a job of that piece run again keeps the id and opens the card again,
   while the answer wakes a piece with a new id. `text` is what the model wrote, and the tokens and the cost

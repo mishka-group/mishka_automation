@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
   @moduledoc """
   The saved receipts on the Control room (#82): a source "Receipts" with its count, newest first,
   the level from the status; a trace id opens the stages with "Stopped here"; Status, Who and
-  Operation narrow them and go in the address; "Open the record" asks the extensions; a new
+  Operation narrow them and go in the address, and Node once receipts of two nodes are seen; on a
+  phone the trace opens as a sheet; "Open the record" asks the extensions; a new
   receipt and a late stage arrive by themselves; a reader who may not read a receipt sees neither
   its row nor its count.
   """
@@ -211,6 +212,52 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert receipts(view) == [failed.receipt_id]
     view = open(ctx.reader, @path <> "?level=debug&q=" <> install.subject_id)
     assert receipts(view) == [install.receipt_id]
+  end
+
+  test "Node narrows them, and is offered only when the receipts come from two nodes", ctx do
+    here = Fixture.save!(ctx.site.id, operation: "blog:post:publish", node: "web@one")
+    path = @path <> "?level=debug&source=receipt"
+    view = open(ctx.reader, path)
+    refute has_element?(view, "[data-testid=control-receipt-node]")
+
+    there = Fixture.save!(ctx.site.id, operation: "blog:post:archive", node: "web@two")
+    view = open(ctx.reader, path)
+
+    assert has_element?(
+             view,
+             "[data-testid=control-receipt-node] option[value='web@two']",
+             words("web@two (1)")
+           )
+
+    view
+    |> form("form[phx-change=receipt_op]", %{op: "", rnode: "web@two"})
+    |> render_change()
+
+    render_async(view)
+    assert receipts(view) == [there.receipt_id]
+
+    shared = open(ctx.reader, @path <> "?level=debug&rnode=web%40one")
+    assert receipts(shared) == [here.receipt_id]
+    refute has_element?(shared, "[data-testid=control-receipt-op] option", "blog:post:archive")
+  end
+
+  test "on a phone a row opens its stages as a sheet, which the cross closes", ctx do
+    [_one, _two, _partial, failed, _install] = seed!(ctx.site)
+    view = open(ctx.reader, @path <> "?level=debug&source=receipt")
+
+    view
+    |> element("[data-receipt=#{failed.receipt_id}] [data-testid=control-line-sheet]")
+    |> render_click()
+
+    render_async(view)
+
+    sheet = view |> element("[data-testid=control-receipt-trace]") |> render()
+
+    for look <- ~w(fixed inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto pb-24),
+        do: assert(sheet =~ "max-[640px]:" <> look)
+
+    view |> element("[data-testid=control-receipt-close]") |> render_click()
+    refute has_element?(view, "[data-testid=control-receipt-trace]")
   end
 
   test "Open the record opens the page an extension answers, copyable text when none does",

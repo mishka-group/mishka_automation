@@ -687,6 +687,12 @@ level holds a tool by this class, so levels 2 and 3 ask before a permanent tool 
 lets it run alone (`MishkaAutomation.Trust.Gate.of_tool/1`).
 _Avoid_: irreversible tool, one-way change
 
+**Receipt**:
+What the CMS itself verified of one change an operation made, stage by stage (the action committed,
+the row read back, the broadcast sent), saved from the core (`MishkaAutomation.Receipt`). It is
+beside the answer of the tool and may disagree with it: a step is green and its receipt failed.
+_Avoid_: proof, confirmation, audit log
+
 **Usage row**:
 One model, Knowledge (an embed or a rerank), tool or agent call that spent, kept once by its key (`MishkaAutomation.Usage`,
 `Spend.record/1`): its tokens, its cost in US dollars and where the cost came from. Its **day

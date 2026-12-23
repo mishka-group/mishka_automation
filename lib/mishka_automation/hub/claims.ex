@@ -113,7 +113,7 @@ defmodule MishkaAutomation.Hub.Claims do
   defp short(answer) do
     case JSON.encode!(answer) do
       json when byte_size(json) <= @most -> json
-      _long when is_map(answer) -> answer |> Map.take(["id", "made"]) |> JSON.encode!()
+      _long when is_map(answer) -> answer |> Map.take(["id", "made", "receipt"]) |> JSON.encode!()
       _long -> answer |> String.slice(0, @said) |> JSON.encode!()
     end
   end
