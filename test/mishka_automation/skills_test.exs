@@ -142,13 +142,15 @@ defmodule MishkaAutomation.SkillsTest do
                  Skills.folder(%{files: files(@skill_md, [%{"path" => path, "text" => "x"}])}),
                path
 
-        assert Enum.any?(said, &(unmarked(&1) =~ "leaves the skill's folder")), path
+        assert [one] = said, path
+        assert unmarked(one) =~ "leaves the skill's folder", path
       end
     end
 
     test "refuses no SKILL.md, two files on one path, too many files and too many bytes" do
       assert {:error, [said]} = Skills.folder(%{files: [%{"path" => "a.md", "text" => "x"}]})
       assert unmarked(said) =~ "one SKILL.md"
+      assert Skills.folder(%{}) == {:error, [said]}
 
       twice = files(@skill_md, [%{"path" => "notes/unnamed.md", "text" => "again"}])
       assert {:error, [said]} = Skills.folder(%{files: twice})

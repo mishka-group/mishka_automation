@@ -214,8 +214,19 @@ defmodule MishkaAutomation.Skills do
   @spec folder(map()) :: {:ok, Folder.t()} | {:error, [String.t()]}
   def folder(attrs) when is_map(attrs) do
     case Folder.builder(attrs) do
-      {:ok, folder} -> {:ok, %{folder | files: Enum.map(folder.files, &sized/1)}}
-      {:error, errors} -> {:error, errors |> List.wrap() |> Enum.map(&said/1) |> Enum.uniq()}
+      {:ok, folder} ->
+        {:ok, %{folder | files: Enum.map(folder.files, &sized/1)}}
+
+      {:error, errors} ->
+        {:error, errors |> List.wrap() |> first_faults() |> Enum.map(&said/1) |> Enum.uniq()}
+    end
+  end
+
+  # With a file refused the folder is checked without its files, so what it would lack is not said.
+  defp first_faults(errors) do
+    case Enum.reject(errors, &match?(%{action: :folder}, &1)) do
+      [] -> errors
+      own -> own
     end
   end
 
