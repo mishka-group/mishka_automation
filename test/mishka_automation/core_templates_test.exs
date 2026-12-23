@@ -113,9 +113,16 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       {:ok, entry} = MishkaAutomation.Template.fetch(key, asked)
       answers = MishkaAutomation.Template.default_answers(entry)
 
-      # What no default can answer: a channel of the site.
+      # What no default can answer: a channel of the site, and what only an example stands for.
+      examples =
+        for question <- AnswersForm.keys(asked),
+            question[:required] && to_string(question[:placeholder]) =~ "example.com",
+            do: question[:name]
+
       unpicked = for %{field: field} <- AnswersForm.unanswered(asked, answers), do: field
-      assert {key, unpicked} == {key, if(key == "share_post", do: [:channel], else: [])}
+
+      assert {key, Enum.sort(unpicked)} ==
+               {key, Enum.sort(examples ++ if(key == "share_post", do: [:channel], else: []))}
 
       for question <- AnswersForm.keys(asked), question[:required], name = question[:name] do
         open = AnswersForm.unanswered(asked, Map.delete(answers, to_string(name)))
@@ -291,8 +298,11 @@ defmodule MishkaAutomation.CoreTemplatesTest do
 
       for n <- 1..21, do: MishkaAutomation.create_project!(%{name: "P#{n}"}, ctx.opts)
       {_run, steps} = ran!(ctx, workflow, %{})
-      assert steps["sum"].output["count"] == 22
-      assert steps["sum"].output["titles"] =~ ~r/\nand 2 more$/
+
+      # The project the first digest told of is not told again.
+      assert steps["sum"].output["count"] == 21
+      refute steps["sum"].output["titles"] =~ "Monitoring"
+      assert steps["sum"].output["titles"] =~ ~r/\nand 1 more$/
     end
 
     test "a daily digest whose tool the site has ask first says why no digest was sent", ctx do

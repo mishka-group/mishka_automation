@@ -86,7 +86,7 @@ defmodule MishkaAutomation.AI.Template.TagTickets do
   cannot pay since the page breaks reports a fault, one who asks how a thing works has a question. \
   When no topic fits, or two fit as well, answer "not sure": a person looks at it then. \
   High is for a customer who cannot work, cannot pay or may lose data; low is for a question or a \
-  wish that can wait; the rest is normal.\
+  wish that can wait, and for what needs no answer; the rest is normal.\
   """
 
   @prompt """

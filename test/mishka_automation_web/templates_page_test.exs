@@ -510,6 +510,27 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute has_element?(view, "[data-testid=template-use-need]")
   end
 
+  test "a template that posts to a channel says where one is made, before Create", ctx do
+    MishkaAutomation.Test.BlogDesk.install!()
+    need = ~s([data-testid="template-need-A channel"])
+
+    {view, _html} = open(ctx, "?template=share_post&step=2")
+    assert has_element?(view, need <> " a[href*='section=channels']", "Set it up")
+
+    {view, _html} = open(ctx, "?template=share_post&use=1")
+    assert has_element?(view, "[data-testid=template-use-need] a[href*='section=channels']")
+
+    said = view |> element("[data-testid=template-use-need]", "A channel") |> render()
+    assert unmarked(said) =~ "is not set up on this site yet. An admin makes one under Settings"
+  end
+
+  test "an example address is a placeholder to type over, never an answer", ctx do
+    {view, _html} = open(ctx, "?template=daily_digest&use=1")
+    to = "[data-testid=template-use-window] input[name*='[to]']"
+    assert has_element?(view, to <> "[placeholder='editors@example.com']")
+    refute has_element?(view, to <> "[value]:not([value=''])")
+  end
+
   test "a connection made in another tab ticks the need off without a reload", ctx do
     {view, _html} = open(ctx, "?template=call_after_approval&step=2")
     assert has_element?(view, "[data-testid=template-needs-warning]", "One connection is missing")

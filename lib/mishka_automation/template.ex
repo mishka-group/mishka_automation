@@ -409,16 +409,24 @@ defmodule MishkaAutomation.Template do
     end
   end
 
-  @doc "`entry`'s answers as its questions start: each field's default."
+  @doc """
+  `entry`'s answers as its questions start: each field's default, but one on `example.com`, the name
+  kept for examples. That one is no answer: the form shows it as the placeholder of an empty box.
+  """
   @spec default_answers(Entry.t()) :: map()
   def default_answers(%Entry{questions: nil}), do: %{}
 
   def default_answers(%Entry{questions: module}) do
     case module.builder(%{}) do
-      {:ok, built} -> built |> Map.from_struct() |> Map.new(fn {k, v} -> {to_string(k), v} end)
-      {:error, _errors} -> %{}
+      {:ok, built} ->
+        for {k, v} <- Map.from_struct(built), not example?(v), into: %{}, do: {to_string(k), v}
+
+      {:error, _errors} ->
+        %{}
     end
   end
+
+  defp example?(value), do: is_binary(value) and value =~ ~r/[@\/]example\.com(\/|$)/
 
   @doc """
   What `entry` does with the answers so far (`params`, as a form posts them), in one sentence:

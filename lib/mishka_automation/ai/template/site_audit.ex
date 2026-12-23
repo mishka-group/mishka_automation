@@ -101,7 +101,13 @@ defmodule MishkaAutomation.AI.Template.SiteAudit do
         placeholder: "https://example.com/",
         required: true
       ],
-      [name: :to, type: :text, label: gettext("Who gets the report?"), required: true]
+      [
+        name: :to,
+        type: :text,
+        label: gettext("Who gets the report?"),
+        placeholder: "editors@example.com",
+        required: true
+      ]
     ] ++
       Parts.budget_keys() ++
       Questions.schedule_keys() ++
