@@ -1264,7 +1264,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp band(assigns), do: ~H""
 
-  defp new?(%{inserted_at: at}), do: DateTime.diff(DateTime.utc_now(), at) < @new_for
+  # New until something uses it: a test made as it was saved has the row's own time, so it is none.
+  defp new?(%{inserted_at: at, last_used_at: used_at}) do
+    fresh? = DateTime.diff(DateTime.utc_now(), at) < @new_for
+    fresh? and (is_nil(used_at) or DateTime.compare(used_at, at) != :gt)
+  end
 
   attr(:tone, :atom, required: true)
   attr(:icon, :string, required: true)

@@ -227,6 +227,76 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute has_element?(view, "[data-testid=connection-band]")
     end
 
+    test "Test it is a use: Saved just now goes, after a reload too, and Last used says so",
+         ctx do
+      master = create_user_with_permissions!(["*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+      shop =
+        MishkaAutomation.create_connection!(
+          %{name: "Shop desk", kind: "webhook_secret", secret: @secret},
+          ctx.opts
+        )
+
+      for {conn, connection} <- [
+            {ctx.site_conn, ctx.connection},
+            {log_in(build_conn_for_host(), master), shop}
+          ] do
+        {:ok, view, _html} = live(conn, path(connection))
+        assert has_element?(view, "[data-testid=connection-band]", "Saved just now")
+        assert has_element?(view, "[data-testid=connection-stats]", "never yet")
+
+        view |> element("[data-testid=connection-test]") |> render_click()
+        render_async(view)
+        settled(view)
+
+        {:ok, again, _html} = live(conn, path(connection))
+
+        for page <- [view, again] do
+          refute has_element?(page, "[data-testid=connection-band]", "Saved just now")
+          refute has_element?(page, "[data-testid=connection-stats]", "never yet")
+        end
+      end
+    end
+
+    test "a connection tested as it was saved is still new", ctx do
+      saved =
+        MishkaAutomation.create_connection!(
+          %{name: "Checked", kind: "webhook_secret", secret: @secret, test_after_save: true},
+          ctx.opts
+        )
+
+      assert saved.last_used_at
+      {:ok, view, _html} = live(ctx.site_conn, path(saved))
+      assert has_element?(view, "[data-testid=connection-band]", "Saved just now")
+    end
+
+    test "one workflow that uses it is said in the singular", ctx do
+      project = create_project!(%{name: "Desk"}, ctx.opts)
+
+      step = %{
+        "id" => "call",
+        "group" => "g",
+        "type" => "http",
+        "name" => "Call",
+        "settings" => %{"url" => "/ping", "connection" => "Help desk"}
+      }
+
+      draft = %{
+        "meta" => %{"name" => "Calls the desk"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "g", "name" => "g"}],
+        "steps" => [step]
+      }
+
+      create_workflow!(%{project_id: project.id, draft: draft}, ctx.opts)
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      render_async(view)
+
+      view |> element("[data-testid=connection-pause]") |> render_click()
+      assert unmarked(settled(view)) =~ "1 workflow uses it: it waits at its step"
+    end
+
     test "Pause asks first, and Undo turns it on again", ctx do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
 

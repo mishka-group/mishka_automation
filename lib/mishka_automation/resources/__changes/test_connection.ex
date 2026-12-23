@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
   The request goes out before the transaction, never inside it. The result is kept twice: the
   connection's `refused_at` is set by a 401 or 403 and cleared by any other answer (a call that got
-  no answer leaves it as it was), and the call is written as a `MishkaAutomation.ConnectionCall`
+  no answer leaves it as it was), its `last_used_at` is now, and the call is written as a `MishkaAutomation.ConnectionCall`
   (`source: :test`, with who pressed it), so it is on top of the page's Calls. The record answered
   carries what came back in its metadata `:test`: `%{outcome:, status:, ms:, message:}`, and so
   does the changeset's context (`:connection_test`), for the connection's history
@@ -246,6 +246,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   defp kept(changeset, actor, test) do
     changeset
     |> Changeset.set_context(%{connection_test: test})
+    |> Changeset.force_change_attribute(:last_used_at, used_at(changeset))
     |> refused(test.outcome)
     |> Changeset.after_action(fn _changeset, connection ->
       record!(connection, test, actor)
@@ -253,6 +254,12 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
       {:ok, Ash.Resource.put_metadata(connection, :test, test)}
     end)
   end
+
+  # A test made as the connection is created is no use of it yet: it has the row's own time.
+  defp used_at(%{action_type: :create} = changeset),
+    do: Changeset.get_attribute(changeset, :inserted_at) || DateTime.utc_now()
+
+  defp used_at(_changeset), do: DateTime.utc_now()
 
   defp refused(changeset, :refused),
     do: Changeset.force_change_attribute(changeset, :refused_at, DateTime.utc_now())
