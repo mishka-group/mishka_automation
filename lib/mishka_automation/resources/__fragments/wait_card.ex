@@ -203,8 +203,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
         default: false,
         description: "Only the cards that name the actor, for someone who reads more."
 
-      description "The cards that ended with no answer (nobody gave one in time, or the agent that asked took its question back), that the actor may answer, newest first."
-      filter expr(kind == :decision and state in [:expired, :taken_back])
+      description "The cards that ended with no answer (nobody gave one in time, the agent that asked took its question back, or its call can't happen any more), that the actor may answer, newest first."
+
+      filter expr(
+               kind == :decision and
+                 (state in [:expired, :taken_back] or (state == :cancelled and purpose == :hub))
+             )
+
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
       prepare MishkaAutomation.Resources.Preparations.DeckPicks
       prepare build(sort: [until: :desc, id: :desc])

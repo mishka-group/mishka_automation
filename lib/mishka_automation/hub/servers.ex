@@ -247,7 +247,7 @@ defmodule MishkaAutomation.Hub.Servers do
       |> String.trim("_")
       |> String.slice(0, 100)
 
-    "outside:" <> prefix <> ":" <> if(words == "", do: "tool", else: words)
+    tools_start(prefix) <> if(words == "", do: "tool", else: words)
   end
 
   @doc """
@@ -343,6 +343,10 @@ defmodule MishkaAutomation.Hub.Servers do
     |> Ash.Query.limit(2)
     |> Ash.read!(authorize?: false, tenant: site_id)
   end
+
+  @doc "How the name of every tool of the server with `prefix` starts, and no other tool's."
+  @spec tools_start(String.t()) :: String.t()
+  def tools_start(prefix), do: "outside:" <> prefix <> ":"
 
   @doc """
   The server prefix in an outside tool's name, or nil for any other name and for a pattern over

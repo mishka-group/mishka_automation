@@ -16,7 +16,11 @@ defmodule MishkaAutomation.Hub.AskedCard do
       history with the agent's name and its reason, and the call never runs. A yes or a no that
       was given first stands.
 
-  Only the agent that asked does either: the same key or sign-in of the same person
+  `server_removed/1` ends every open card of an outside server's tools once the server is removed
+  (`MishkaAutomation.HubServer :remove`): the call can't happen any more, so the card says so with
+  the server's name, nobody answers it, and the agent reads why (`server_removed`).
+
+  Only the agent that asked adds a line or takes its question back: the same key or sign-in of the same person
   (`MishkaAutomation.Hub.Call.own/2`), on the site it asked on; another's call is not found, as
   `decision_status` says it. A card a workflow's own step opened has no call here, so it is never
   reached. Each one that is done, and each refusal of a card that waits no more, leaves a line in
@@ -26,7 +30,9 @@ defmodule MishkaAutomation.Hub.AskedCard do
   menu as after any change of a card, the log's line; taking back writes the call's end too.
   """
 
-  alias MishkaAutomation.Hub.{Call, Caller}
+  require Ash.Query
+
+  alias MishkaAutomation.Hub.{Call, Caller, Servers}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Resources.Changes.AgentOnCard
   alias MishkaAutomation.Wait
@@ -53,6 +59,42 @@ defmodule MishkaAutomation.Hub.AskedCard do
          {:ok, _card} <- write(caller, call, card, {@back_tool, :agent_take_back, %{why: why}}) do
       Call.ended(call, :taken_back)
       {:ok, %{}}
+    end
+  end
+
+  @doc """
+  Ends the open cards of the calls of `server`'s tools, and the calls: one read of the calls and
+  one of their cards, then two writes a card. A card answered at the same moment stands.
+  """
+  @spec server_removed(struct()) :: :ok
+  def server_removed(server) do
+    named = Servers.tools_start(server.prefix)
+
+    calls =
+      HubCall
+      |> Ash.Query.filter(
+        outcome == :asked and is_nil(ran_at) and not is_nil(card_id) and contains(tool, ^named)
+      )
+      |> Ash.read!(authorize?: false, tenant: server.site_id)
+      |> Map.new(&{&1.card_id, &1})
+
+    Wait
+    |> Ash.Query.filter(id in ^Map.keys(calls) and state == :open)
+    |> Ash.read!(authorize?: false, tenant: server.site_id)
+    |> Enum.each(&end_card(&1, calls[&1.id], server))
+  end
+
+  defp end_card(card, call, server) do
+    card
+    |> Ash.Changeset.for_update(:server_removed, %{server: server.name},
+      tenant: server.site_id,
+      authorize?: false
+    )
+    |> Ash.update()
+    |> case do
+      {:ok, _ended} -> Call.ended(call, :server_removed)
+      # A person answered it a moment before: the door refuses the call, whose tool is gone.
+      {:error, _answered} -> :ok
     end
   end
 

@@ -271,6 +271,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :rejected
           | :expired
           | :taken_back
+          | :server_removed
           | {:not_waiting, String.t()}
           | :call_not_found
           | {:check, String.t()}
@@ -403,7 +404,8 @@ defmodule MishkaAutomation.Hub.Call do
   How the asked call `call_id` of `caller` stands: `{:asked, …}` while its card waits; once it is
   approved, the call runs now (once, whoever asks) and this is its answer; `{:refused, :rejected}`
   or `{:refused, :expired}` when the person said no or the card ended, `{:refused, :taken_back}`
-  when the agent took its question back (`MishkaAutomation.Hub.AskedCard`);
+  when the agent took its question back and `{:refused, :server_removed}` when the outside server
+  of its tool was removed (`MishkaAutomation.Hub.AskedCard`);
   `{:refused, :call_not_found}` for a call of another client or none. A call that already ran
   answers `{:done, outcome}`.
   """
@@ -1696,6 +1698,9 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp mine(_call, _caller), do: :error
 
+  # Ended when its server went (`AskedCard.server_removed/1`): the agent reads why each time.
+  defp settled(_caller, _call, %{state: :cancelled}), do: {:refused, :server_removed}
+
   defp settled(_caller, %HubCall{ran_at: %DateTime{}, outcome: outcome}, _card),
     do: {:done, outcome}
 
@@ -1750,8 +1755,9 @@ defmodule MishkaAutomation.Hub.Call do
       |> Ash.update()
 
   @doc "Writes that the asked `call` never runs, and why: its row ends, its kept arguments go."
-  @spec ended(HubCall.t(), :rejected | :expired | :taken_back) :: {:refused, refusal()}
-  def ended(call, reason) when reason in [:rejected, :expired, :taken_back] do
+  @spec ended(HubCall.t(), :rejected | :expired | :taken_back | :server_removed) ::
+          {:refused, refusal()}
+  def ended(call, reason) when reason in [:rejected, :expired, :taken_back, :server_removed] do
     settle(call, :refused, Atom.to_string(reason), %{}, nil)
     {:refused, reason}
   end

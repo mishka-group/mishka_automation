@@ -13,6 +13,9 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
     * `say: :back` (`:agent_take_back`): the card ends as `:taken_back` now, with
       `"taken_back"` (`%{"why", "by"}`), and nobody answers it any more.
 
+  When the outside server its tool is of was removed, `say: :gone` (`:server_removed`) ends it as
+  `:cancelled` the same way, with `"gone"` (`%{"server"}`): the call can't happen any more.
+
   The action locks the card first (`get_and_lock_for_update`), so an answer that was given before
   wins and a line is never lost to another one written at the same moment. A person who read the
   card before a line came is asked to read it again (`MishkaAutomationWeb.Decisions.Press`). Whose
@@ -75,10 +78,17 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
       "by" => Changeset.get_argument(changeset, :agent)
     }
 
-    changeset
-    |> put(decision, "taken_back", back)
-    |> Changeset.force_change_attributes(%{
-      state: :taken_back,
+    changeset |> put(decision, "taken_back", back) |> ended(:taken_back)
+  end
+
+  defp said(:gone, changeset, decision) do
+    gone = %{"server" => Changeset.get_argument(changeset, :server)}
+    changeset |> put(decision, "gone", gone) |> ended(:cancelled)
+  end
+
+  defp ended(changeset, state) do
+    Changeset.force_change_attributes(changeset, %{
+      state: state,
       until: DateTime.utc_now(),
       remind_at: nil
     })

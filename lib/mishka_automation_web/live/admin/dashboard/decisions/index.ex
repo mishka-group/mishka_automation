@@ -719,18 +719,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     case gone do
       [] -> socket
-      _gone -> socket |> tell_taken_back(open_id, deck) |> answered_elsewhere(gone, open_id)
+      _gone -> socket |> tell_ended(open_id, deck) |> answered_elsewhere(gone, open_id)
     end
   end
 
   defp settle_answered_elsewhere(socket, _before, _open_id, _deck), do: socket
 
-  # The card open on the page went because its agent took it back: who and why, in a toast, from
+  # The card open on the page went because its agent took it back, or its call can't happen any
+  # more: why, in a toast, from
   # the newest ended cards the deck just read.
-  defp tell_taken_back(socket, open_id, deck) do
-    case Enum.find(deck.lately, &(&1.id == open_id and &1.state == :taken_back)) do
+  defp tell_ended(socket, open_id, deck) do
+    case Enum.find(deck.lately, &(&1.id == open_id and &1.state in [:taken_back, :cancelled])) do
       nil -> socket
-      card -> Toast.push(socket, :warn, Card.taken_back_text(card) <> ".")
+      card -> Toast.push(socket, :warn, lately_then(card) <> ".")
     end
   end
 
@@ -1351,25 +1352,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp lately_cols,
     do: "grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_150px_170px_70px_minmax(0,1.4fr)]"
 
-  defp lately_entry(%{state: state} = card) when state in [:expired, :taken_back],
+  defp lately_entry(%{state: state} = card) when state in [:expired, :taken_back, :cancelled],
     do: Parts.state_entry(card)
 
   defp lately_entry(card), do: Parts.answer_entry(card.answer_kind)
 
-  defp via(%{state: state} = card) when state in [:expired, :taken_back],
+  defp via(%{state: state} = card) when state in [:expired, :taken_back, :cancelled],
     do: Parts.unanswered_text(card)
 
   defp via(%{card_class: "risk"}), do: gettext("in the admin, a risky action")
   defp via(_card), do: gettext("in the admin")
 
   defp lately_waited(%{state: state, until: %DateTime{} = until, inserted_at: at})
-       when state in [:expired, :taken_back],
+       when state in [:expired, :taken_back, :cancelled],
        do: Parts.waited(DateTime.diff(until, at))
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
   defp lately_then(%{state: :expired, decision: decision}), do: Card.expired_text(decision)
   defp lately_then(%{state: :taken_back} = card), do: Card.taken_back_text(card)
+  defp lately_then(%{state: :cancelled} = card), do: Card.gone_text(card)
 
   defp lately_then(card), do: card.then_text
 
@@ -1467,14 +1469,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     """
   end
 
-  defp drawer_body(%{drawer: {:card, %{state: :taken_back} = card}} = assigns) do
+  defp drawer_body(%{drawer: {:card, %{state: state} = card}} = assigns)
+       when state in [:taken_back, :cancelled] do
     assigns = assign(assigns, :card, card)
 
     ~H"""
-    <div class="flex flex-col gap-[18px]" data-testid="drawer-taken-back">
+    <div
+      class="flex flex-col gap-[18px]"
+      data-testid={if(@card.state == :cancelled, do: "drawer-gone", else: "drawer-taken-back")}
+    >
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]">
-          {Card.taken_back_text(@card)}. {gettext(
+          {lately_then(@card)}. {gettext(
             "It ended {$ago}, after {$waited}. The call never ran, and nobody can answer it any more.",
             ago: Parts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))

@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Wait do
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
   `expired` or `cancelled` after, or `taken_back` when the agent whose MCP hub call it is no longer
-  needs the answer.
+  needs the answer. The card of such a call is `cancelled` when the outside server of its tool is
+  removed (`:server_removed`).
 
   When its branch's gate closes it closes too, after commit (`:gate_closed`, delivered by
   `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
@@ -365,6 +366,14 @@ defmodule MishkaAutomation.Wait do
       change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :back}
     end
 
+    update :server_removed do
+      description "The outside server of its MCP hub call's tool was removed: the call can't happen any more, so its waiting card ends (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+      argument :server, :string, allow_nil?: false, constraints: [max_length: 160]
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :gone}
+    end
+
     update :close do
       description "Its run was cancelled (`:run_cancelled`): it ends without waking anything."
       validate attribute_equals(:state, :open)
@@ -480,6 +489,7 @@ defmodule MishkaAutomation.Wait do
              :reopen_share,
              :agent_add_line,
              :agent_take_back,
+             :server_removed,
              :expire,
              :release,
              :release_held,

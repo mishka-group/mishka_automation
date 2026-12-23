@@ -6,7 +6,9 @@ defmodule MishkaAutomation.Resources.Changes.HubServerRemove do
   @moduledoc """
   What removing an outside server takes with it (`MishkaAutomation.HubServer :remove`): its
   sealed key and OAuth client, and every person's sign-in there (`MishkaAutomation.HubSignIn`),
-  in the same transaction; the row stays for its calls in the log.
+  and every card that asks a person about a call of one of its tools
+  (`MishkaAutomation.Hub.AskedCard.server_removed/1`), in the same transaction; the row stays for
+  its calls in the log.
   """
 
   use Ash.Resource.Change
@@ -14,6 +16,7 @@ defmodule MishkaAutomation.Resources.Changes.HubServerRemove do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Hub.AskedCard
   alias MishkaAutomation.HubSignIn
 
   @impl true
@@ -30,6 +33,7 @@ defmodule MishkaAutomation.Resources.Changes.HubServerRemove do
         return_errors?: true
       )
 
+      :ok = AskedCard.server_removed(server)
       {:ok, server}
     end)
   end

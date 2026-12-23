@@ -892,6 +892,19 @@ defmodule MishkaAutomation.Decisions.Card do
     )
   end
 
+  @doc """
+  Why the MCP hub `card` can't happen any more, without the last period: the outside server of its
+  tool was removed (`MishkaAutomation.Hub.AskedCard.server_removed/1`).
+  """
+  @spec gone_text(map()) :: String.t()
+  def gone_text(%{decision: decision}) do
+    plain(
+      "default",
+      gettext_noop("The call can't happen any more: its server \"{$server}\" was removed"),
+      server: get_in(decision || %{}, ["gone", "server"]) || "—"
+    )
+  end
+
   @doc "The lines the agent that asked added under its request, oldest first, each with its writer and time."
   @spec added_lines(map() | nil) :: [%{text: String.t(), by: String.t(), at: DateTime.t() | nil}]
   def added_lines(%{"lines" => lines}) when is_list(lines),

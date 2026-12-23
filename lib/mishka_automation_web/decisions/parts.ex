@@ -116,13 +116,21 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @spec taken_back_entry() :: map()
   def taken_back_entry, do: entry(:mute, "undo", gettext("Taken back"))
 
-  @doc "Whether `card` ended with no answer: nobody gave one in time, or its agent took it back."
+  @doc "The look of a card whose call can't happen any more: its outside server was removed."
+  @spec gone_entry() :: map()
+  def gone_entry, do: entry(:mute, "x", gettext("Can't happen any more"))
+
+  @doc """
+  Whether `card` ended with no answer: nobody gave one in time, its agent took it back, or its
+  call can't happen any more.
+  """
   @spec unanswered?(map()) :: boolean()
-  def unanswered?(%{state: state}), do: state in [:expired, :taken_back]
+  def unanswered?(%{state: state}), do: state in [:expired, :taken_back, :cancelled]
 
   @doc ~s(Who left a card with no answer, in two words: "nobody answered", or its agent.)
   @spec unanswered_text(map()) :: String.t()
   def unanswered_text(%{state: :taken_back}), do: gettext("by the agent")
+  def unanswered_text(%{state: :cancelled}), do: gettext("its server is gone")
   def unanswered_text(_expired), do: gettext("nobody answered")
 
   @doc "The look of a card that still waits for a person."
@@ -134,6 +142,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def state_entry(%{state: :open}), do: waiting_entry()
   def state_entry(%{state: :expired}), do: expired_entry()
   def state_entry(%{state: :taken_back}), do: taken_back_entry()
+  def state_entry(%{state: :cancelled}), do: gone_entry()
   def state_entry(%{answer_kind: kind}), do: answer_entry(kind)
 
   @doc """
@@ -455,6 +464,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp card_tag(%{state: :answered, answer_kind: kind}), do: answer_entry(kind)
   defp card_tag(%{state: :expired}), do: expired_entry()
   defp card_tag(%{state: :taken_back}), do: taken_back_entry()
+  defp card_tag(%{state: :cancelled}), do: gone_entry()
   defp card_tag(card), do: class_entry(card.card_class)
 
   defp deck_from(%{state: :open, given_to_id: given} = card, _me) when not is_nil(given),
@@ -465,7 +475,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     workflow_name(card) <> " · " <> gettext("by {$name}", name: who)
   end
 
-  defp deck_from(%{state: state} = card, _me) when state in [:expired, :taken_back],
+  defp deck_from(%{state: state} = card, _me) when state in [:expired, :taken_back, :cancelled],
     do: workflow_name(card)
 
   defp deck_from(card, _me), do: from(card)

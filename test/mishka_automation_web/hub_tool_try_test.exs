@@ -12,8 +12,8 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  alias MishkaAutomation.Hub.Catalog
-  alias MishkaAutomation.{HubServer, Scope, Tools, Wait}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog}
+  alias MishkaAutomation.{HubCall, HubServer, Scope, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.OutsideServer
   alias MishkaAutomationWeb.Routes
@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
     :ok = MishkaAutomation.Test.Engine.drain()
     :ok = OutsideServer.confirm!(@ask, ctx.master, ctx.site.id)
     :ok = AdminSite.keep(ctx.master, ctx.site.id)
-    %{server: server}
+    %{server: server, outside: outside}
   end
 
   defp try_named(conn, name) do
@@ -167,6 +167,80 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
       refute_received {:called, _name, _args}
     end
   end
+
+  test "a card whose server is removed can't happen any more, says why and takes no answer",
+       ctx do
+    other = create_site!()
+    theirs = docs!(ctx.outside, ctx.master, other.id)
+    :ok = MishkaAutomation.Test.Engine.drain()
+
+    {:ok, caller} =
+      Caller.builder(%{user: ctx.master, site_id: other.id, group: "dev", read_only: false})
+
+    {:asked, %{card: their_card}} = Call.run(caller, @write, %{"question" => "Ours?"})
+
+    admin = decider!(ctx)
+
+    for {conn, person} <- [
+          {log_in(build_conn_for_host(), admin), admin},
+          {ctx.master_conn, ctx.master}
+        ] do
+      box = on_page(conn, @write)
+      card = waiting(ctx)
+      {:ok, deck, _html} = live(conn, Routes.decisions_path(card.id))
+      render_async(deck)
+      assert has_element?(deck, "[data-testid=chosen-approve]")
+
+      [server] =
+        for %{removed_at: nil} = row <-
+              Ash.read!(HubServer, authorize?: false, tenant: ctx.site.id),
+            do: row
+
+      server
+      |> Ash.Changeset.for_update(:remove, %{why: "Not used"},
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      why = ~s(The call can't happen any more: its server "Docs" was removed)
+      send(deck.pid, :sync)
+      render_async(deck)
+      assert deck |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() |> unmarked() =~ why
+      refute has_element?(deck, "[data-testid=chosen-approve]")
+
+      assert {:error, _ended} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, person)
+
+      {:ok, ended, _html} = live(conn, Routes.decisions_path(card.id) <> "&tab=expired")
+      render_async(ended)
+
+      assert has_element?(
+               ended,
+               "#row-#{card.id} [data-testid=card-kind]",
+               "Can't happen any more"
+             )
+
+      assert has_element?(ended, "[data-testid=drawer-gone]", "nobody can answer it any more")
+
+      render(box)
+      result = "[data-testid=tool-try-result][data-tone=refused]"
+      assert has_element?(box, result, "The server of this tool was removed")
+
+      assert [%{outcome: :refused, reason: "server_removed", pending: nil}] =
+               for(row <- calls(ctx.site.id), row.card_id == card.id, do: row)
+
+      docs!(ctx.outside, ctx.site_admin, ctx.site.id)
+      :ok = MishkaAutomation.Test.Engine.drain()
+    end
+
+    # Another site's server of the same name keeps its card.
+    assert Ash.get!(Wait, their_card, authorize?: false, tenant: other.id).state == :open
+    assert Ash.reload!(theirs, authorize?: false).removed_at == nil
+    refute_received {:called, _name, _args}
+  end
+
+  defp calls(site_id), do: Ash.read!(HubCall, authorize?: false, tenant: site_id)
 
   defp docs!(outside, actor, site_id) do
     HubServer

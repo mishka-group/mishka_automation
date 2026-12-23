@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Hub.Error do
   | `{:slow_down, ms}` | `forbidden` | `slow_down`, with `wait_ms` | |
   | `{:person, line}`, `{:never, sentence}`, `{:blocked, sentence}`, `{:check, sentence}`, `{:uncertain, sentence}` | `forbidden` | `person`, `never`, `blocked`, `check`, `uncertain` | |
   | `:site` | `forbidden` | `site` | `site` |
-  | `:rejected`, `:expired`, `:taken_back` | `forbidden` | the reason | |
+  | `:rejected`, `:expired`, `:taken_back`, `:server_removed` | `forbidden` | the reason | |
   | `{:not_waiting, sentence}` | `forbidden` | `not_waiting` | |
   | `{:invalid, sentence, table}` | `invalid` | as the door's check named it | the keys |
   | `{:invalid, sentence}` | `invalid` | `invalid_input` | |
@@ -147,6 +147,9 @@ defmodule MishkaAutomation.Hub.Error do
 
   defp not_run(:taken_back),
     do: gettext_noop("The question was taken back, so the call was not run.")
+
+  defp not_run(:server_removed),
+    do: gettext_noop("The server of this tool was removed, so the call can't happen any more.")
 
   defp not_run(_reason), do: gettext_noop("The call was not run.")
 
