@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Workflow.States do
   transitions of publishing, pausing, resuming, archiving and bringing back, each with its master
   action. A refused move is an `AshStateMachine.Errors.NoMatchingTransition`, whose own message
   is for a developer; `message/1` says it as a sentence ("It is a draft, so it can't be paused.",
-  or "It is archived already. Nothing was changed."), says a move another person made at the same
+  or "It is archived already. Nothing was changed."), says what can be done with one that is not
+  archived when it is brought back ("It is in the list already, paused. Turn it on there if it should
+  run."), says a move another person made at the same
   moment (`Ash.Error.Changes.StaleRecord`) as one too, and hands every other error to
   mishka_gervaz's plain sentence.
   """
@@ -33,6 +35,10 @@ defmodule MishkaAutomation.Workflow.States do
   def message(%StaleRecord{}),
     do: gettext("It was changed somewhere else at the same moment, so nothing was done here.")
 
+  def message(%NoMatchingTransition{old_state: state, action: action})
+      when action in [:unarchive, :master_unarchive],
+      do: in_the_list(state)
+
   def message(%NoMatchingTransition{old_state: state, action: action}) do
     if only_to?(action, state),
       do: gettext("It is {$state} already. Nothing was changed.", state: state_word(state)),
@@ -46,6 +52,15 @@ defmodule MishkaAutomation.Workflow.States do
 
   def message(error),
     do: MishkaGervaz.Errors.extract_error_message(error, MishkaAutomation.Workflow)
+
+  # Bringing back what is not archived: where it is, and what can be done there.
+  defp in_the_list(:paused),
+    do: gettext("It is in the list already, paused. Turn it on there if it should run.")
+
+  defp in_the_list(:draft),
+    do: gettext("It is in the list already, as a draft. Publish it there if it should run.")
+
+  defp in_the_list(_live), do: gettext("It is in the list already, and it is live.")
 
   # Whether `state` is the one place `action` moves to: archive, pause and resume, not publish,
   # which keeps the state it finds.
@@ -66,7 +81,6 @@ defmodule MishkaAutomation.Workflow.States do
   defp done_word("pause"), do: gettext("paused")
   defp done_word("resume"), do: gettext("resumed")
   defp done_word("archive"), do: gettext("archived")
-  defp done_word("unarchive"), do: gettext("brought back")
   defp done_word("restore"), do: gettext("restored")
   defp done_word(_publish), do: gettext("published")
 
