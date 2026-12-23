@@ -50,7 +50,9 @@ defmodule MishkaAutomation.StepType.Notify do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Notices
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType.Helpers
+  alias MishkaAutomation.Tools.Handed
 
   @sent [:mishka_cms, :automation_notify, :sent]
   @type_name "automation:step:notify"
@@ -121,6 +123,33 @@ defmodule MishkaAutomation.StepType.Notify do
   @doc "An output like a real one, so the steps after it read its fields in the sandbox."
   @spec sample(struct(), map()) :: map()
   def sample(settings, context), do: sent(settings, context[:data] || %{})
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  The notification as the card a person lets the step run on says it: who is told, its title and its
+  text, filled from the run, a secret hidden.
+  """
+  def card(settings, context) do
+    data = context[:data] || %{}
+    place = gettext("What it sends")
+    shown = sent(settings, Lines.received(data))
+
+    said =
+      for {name, value} <- [
+            {gettext("Who is told"), shown["to"]},
+            {gettext("Title"), shown["title"]},
+            {gettext("Text"), shown["text"]}
+          ],
+          value not in [nil, ""],
+          do: {name, value}
+
+    %{
+      prompt: plain("default", gettext_noop("A notification in the bell"), []),
+      body: said |> Handed.lines(place) |> Enum.join("\n"),
+      look: Handed.listed(said, place),
+      handed: settings |> sent(data) |> Handed.seal()
+    }
+  end
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, %{site_id: site_id, run_id: run_id} = context)

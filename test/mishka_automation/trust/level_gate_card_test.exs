@@ -450,6 +450,48 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
       assert read!(ctx, run).state == :succeeded
     end
 
+    test "an email says whom it goes to, its subject and its text, a secret hidden", ctx do
+      settings = %{
+        "to" => "{{input.mail}}",
+        "subject" => "Order {{input.what}}",
+        "body" => "Your code:\n{{input.token}}"
+      }
+
+      input = %{"what" => 7, "mail" => "ann@example.com", "token" => "s3cr3t-value"}
+      run = run!(ctx, [step("mail", "cms.send_email", settings)], 2, input: input)
+      [card] = cards(ctx, run)
+
+      assert lines(card) == [
+               "To: ann@example.com",
+               "Subject: Order 7",
+               "Text: Your code: [hidden]"
+             ]
+
+      assert unmarked(card.decision["subject"]) == "An email to ann@example.com"
+      assert List.last(card.decision["look"]["rows"])["value"] == "Your code:\n[hidden]"
+      refute inspect(card.decision) =~ "s3cr3t-value"
+
+      answer!(ctx, card, "approved")
+      assert [%{payload: payload}] = Ash.read!(MishkaAutomation.Effect, opts(ctx))
+      assert payload["body"] == "Your code:\ns3cr3t-value"
+      assert [_one] = cards(ctx, run)
+    end
+
+    test "a notification says who is told, its title and its text", ctx do
+      settings = %{
+        "to" => ["role:publisher"],
+        "title" => "Order {{input.what}}",
+        "text" => "Late"
+      }
+
+      notify = step("tell", "cms.notify", settings, %{"review" => "before"})
+      run = run!(ctx, [notify], 4, input: %{"what" => 7})
+      [card] = cards(ctx, run)
+
+      assert lines(card) == ["Who is told: role:publisher", "Title: Order 7", "Text: Late"]
+      assert unmarked(card.decision["subject"]) == "A notification in the bell"
+    end
+
     test "a message says its channel and text, and asks again when the channel changed", ctx do
       MishkaAutomation.create_connection!(
         %{name: "Pager", kind: "bearer", secret: "pager-9f3c", base_url: "http://93.184.215.14"},

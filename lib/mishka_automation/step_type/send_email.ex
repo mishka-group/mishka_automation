@@ -39,9 +39,11 @@ defmodule MishkaAutomation.StepType.SendEmail do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepType.{Helpers, Made}
+  alias MishkaAutomation.Tools.Handed
   alias MishkaCmsCore.Mail
   alias MishkaCmsCore.Mail.Delivery
 
@@ -102,6 +104,30 @@ defmodule MishkaAutomation.StepType.SendEmail do
   @spec sample(struct(), map()) :: map()
   def sample(settings, context),
     do: settings |> filled(context[:data] || %{}) |> Map.take(["to", "subject"])
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  The email as the card a person lets the step run on says it: whom it goes to, its subject and its
+  text, filled from the run, a secret hidden.
+  """
+  def card(settings, context) do
+    data = context[:data] || %{}
+    place = gettext("What it sends")
+    email = filled(settings, Lines.received(data))
+
+    said = [
+      {gettext("To"), email["to"]},
+      {gettext("Subject"), email["subject"]},
+      {gettext("Text"), email["body"]}
+    ]
+
+    %{
+      prompt: plain("default", gettext_noop("An email to {$to}"), to: Handed.clean(email["to"])),
+      body: said |> Handed.lines(place) |> Enum.join("\n"),
+      look: Handed.listed(said, place),
+      handed: Handed.seal(filled(settings, data))
+    }
+  end
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
