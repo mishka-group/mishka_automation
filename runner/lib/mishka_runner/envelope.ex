@@ -16,8 +16,11 @@ defmodule MishkaRunner.Envelope do
   | `:late` | its end has passed |
   | `:used` | its number was used before |
 
-  `test/fixtures/coding/envelope.json` at the root of this repository is one the site made.
+  `test/fixtures/coding/envelope.json` at the root of this repository is one the site made. Work of the
+  kind `check` has a shape of its own, `MishkaRunner.Check.Work`.
   """
+
+  alias MishkaRunner.{Check, Shape}
 
   @fields [
     machine: :id,
@@ -33,7 +36,7 @@ defmodule MishkaRunner.Envelope do
     prompt: :text,
     minutes: :count,
     dollars: {:maybe, :money},
-    hosts: :words,
+    hosts: {:list, :word, 200},
     hub: ~r{\Ahttps?://[^\s@]+\z},
     number: :word,
     ends: :count
@@ -69,7 +72,7 @@ defmodule MishkaRunner.Envelope do
   `now`. `used?` says whether a number was used before.
   """
   @spec open(map(), MishkaRunner.Pairing.t(), integer(), (String.t() -> boolean())) ::
-          {:ok, t()} | {:error, refusal()}
+          {:ok, t() | Check.Work.t()} | {:error, refusal()}
   def open(sealed, pairing, now, used?) do
     with {:ok, body} <- signed(sealed, pairing.public_key),
          {:ok, envelope} <- read(body),
@@ -92,25 +95,18 @@ defmodule MishkaRunner.Envelope do
   defp signed(_sealed, _public_key), do: {:error, :unsigned}
 
   @doc "The work a `body` holds. Its signature was checked before, or it comes from our own folder."
-  @spec read(String.t()) :: {:ok, t()} | {:error, :unreadable}
+  @spec read(String.t()) :: {:ok, t() | Check.Work.t()} | {:error, :unreadable}
   def read(body) do
-    with {:ok, %{} = given} <- JSON.decode(body),
-         fields = Map.new(@fields, fn {name, _kind} -> {name, given[to_string(name)]} end),
-         true <- Enum.all?(@fields, fn {name, kind} -> right?(kind, fields[name]) end) do
-      {:ok, struct!(__MODULE__, fields)}
+    with {:ok, given} <- JSON.decode(body),
+         {:ok, work} <- work(given) do
+      {:ok, work}
     else
       _unreadable -> {:error, :unreadable}
     end
   end
 
-  defp right?({:maybe, _kind}, nil), do: true
-  defp right?({:maybe, kind}, value), do: right?(kind, value)
-  defp right?(:id, value), do: is_binary(value) and value =~ ~r/\A[0-9a-f-]{36}\z/
-  defp right?(:word, value), do: is_binary(value) and value =~ ~r/\A\w[\w.:-]{0,199}\z/
-  defp right?(:words, value), do: is_list(value) and Enum.all?(value, &right?(:word, &1))
-  defp right?(:text, value), do: is_binary(value) and String.trim(value) != ""
-  defp right?(:count, value), do: is_integer(value) and value > 0
-  defp right?(:money, value), do: is_number(value) and value >= 0
-  defp right?(choices, value) when is_list(choices), do: value in choices
-  defp right?(%Regex{} = pattern, value), do: is_binary(value) and value =~ pattern
+  defp work(%{"kind" => "check"} = given), do: Check.Work.read(given)
+
+  defp work(given),
+    do: with({:ok, fields} <- Shape.read(given, @fields), do: {:ok, struct!(__MODULE__, fields)})
 end

@@ -10,6 +10,6 @@ if config_env() == :test do
   config :logger, level: :warning
 
   config :mishka_runner,
-    boxes: [MishkaRunner.Test.OpenBox],
+    boxes: [MishkaRunner.Test.OpenBox, MishkaRunner.Boxes.Container],
     git_protocols: "https:file"
 end

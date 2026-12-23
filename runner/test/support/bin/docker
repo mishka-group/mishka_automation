@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Stands in for Docker: it takes the same arguments and runs the program in the folder that would be
+# /work, with nothing around it. What it was asked is written to `asked` in its config folder, which
+# is one of the few names of the environment that reach it; `left` there lists containers to be found.
+
+echo "$*" >>"$DOCKER_CONFIG/asked"
+
+case $1 in
+  image) [ -f "$DOCKER_CONFIG/no-image" ] && exit 1; echo "sha256:0"; exit 0 ;;
+  ps) cat "$DOCKER_CONFIG/left" 2>/dev/null; exit 0 ;;
+  rm) exit 0 ;;
+esac
+
+shift
+while :; do
+  case $1 in
+    --rm | --init | --interactive | --read-only) shift ;;
+    --mount)
+      case $2 in *,target=/work) work=${2#*\"source=} work=${work%\",target=*} ;; esac
+      shift 2
+      ;;
+    --entrypoint) program=$2; shift 2 ;;
+    --*) shift 2 ;;
+    *) break ;;
+  esac
+done
+
+shift
+cd "$work" && exec "$program" "$@"

@@ -4,9 +4,10 @@
 
 defmodule MishkaRunner.Box do
   @moduledoc """
-  Where an agent's program runs. A box is a module that turns the program and its arguments into a
-  command that runs them inside it, so the agent sees the copy of the repository and nothing else of
-  the machine: not this program's folder, and so not the machine's key.
+  Where a stranger's program runs: an agent, or the checks of what it handed in. A box is a module
+  that turns the program and its arguments into a command that runs them inside it. They see the
+  folders they are given and nothing else of the machine: not this program's folder, and so not the
+  machine's key.
 
       defmodule MyBox do
         @behaviour MishkaRunner.Box
@@ -15,29 +16,58 @@ defmodule MishkaRunner.Box do
         @impl true
         def ready?, do: System.find_executable("my-box") != nil
         @impl true
-        def wrap({program, args}, folders), do: {"my-box", ["--at", folders.work, program | args]}
+        def reach, do: :nothing
+        @impl true
+        def inside(folders), do: Map.new(folders, fn {name, _path} -> {name, "/\#{name}"} end)
+        @impl true
+        def wrap({program, args}, place), do: {"my-box", ["--at", place.folders.work, program | args]}
+        @impl true
+        def clear(_owner, _work), do: :ok
       end
 
-  Boxes are the config `:mishka_runner, :boxes`. None ships yet, so a machine offers none and refuses
-  work until it has one: an agent is never started outside a box.
+  Boxes are the config `:mishka_runner, :boxes`. `MishkaRunner.Boxes.Container` ships. Work runs in the
+  box it names or not at all: a machine that lacks it says so, and never takes another one instead.
   """
 
   @typedoc "The program and its arguments."
   @type command :: {String.t(), [String.t()]}
 
-  @typedoc "The folders of the task: the copy of the repository, and the agent's own settings."
-  @type folders :: %{work: String.t(), config: String.t()}
+  @typedoc "Folders by name. `work` is where the program starts; `home`, when given, is its home."
+  @type folders :: %{required(:work) => String.t(), optional(atom()) => String.t()}
+
+  @typedoc """
+  What a box is made for: the `owner` (this runner's folder) and the `work` it belongs to, so it is
+  found again; the `folders` it gets; the paths in `work` it may only read (`closed`); and the names
+  of the `env` that are handed on. Names only: a value on a command line can be read by everyone.
+  """
+  @type place :: %{
+          owner: String.t(),
+          work: String.t(),
+          folders: folders(),
+          closed: [String.t()],
+          env: [String.t()]
+        }
 
   @callback key() :: String.t()
   @doc "Whether this machine can use it now."
   @callback ready?() :: boolean()
-  @callback wrap(command(), folders()) :: command()
+  @doc "What it reaches of the network: nothing, or the hosts the work lists."
+  @callback reach() :: :nothing | :listed
+  @doc "The same folders as the program inside sees them."
+  @callback inside(folders()) :: folders()
+  @callback wrap(command(), place()) :: command()
+  @doc "Ends and removes what is left of the boxes of `owner`, or of one `work` of it."
+  @callback clear(owner :: String.t(), work :: String.t() | nil) :: :ok
 
-  @doc "The boxes this machine has, by key."
-  @spec all() :: %{String.t() => module()}
-  def all do
-    for box <- Application.get_env(:mishka_runner, :boxes, []), box.ready?(), into: %{} do
-      {box.key(), box}
-    end
+  @doc "Every box of the config, by key."
+  @spec known() :: %{String.t() => module()}
+  def known do
+    :mishka_runner
+    |> Application.get_env(:boxes, [MishkaRunner.Boxes.Container])
+    |> Map.new(&{&1.key(), &1})
   end
+
+  @doc "The boxes this machine can use now, by key."
+  @spec all() :: %{String.t() => module()}
+  def all, do: Map.filter(known(), fn {_key, box} -> box.ready?() end)
 end

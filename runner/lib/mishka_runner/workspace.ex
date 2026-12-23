@@ -11,26 +11,34 @@ defmodule MishkaRunner.Workspace do
   outside the agent's box. So `commits/2` asks git only what needs no hook, no helper and no fetch.
   """
 
-  alias MishkaRunner.Envelope
+  alias MishkaRunner.Program
 
   @quiet ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 
   # A download that stands still for a minute has failed.
   @alive ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60"]
 
-  @doc "Clones the repository of `envelope` into `work`, unless it is there already."
-  @spec make(Envelope.t(), String.t()) :: :ok | {:error, String.t()}
-  def make(envelope, work) do
-    if File.dir?(Path.join(work, ".git")), do: :ok, else: clone(envelope, work)
+  @typedoc "Where it comes from, the commit it starts at and the branch it is on."
+  @type from :: %{
+          :repository => String.t(),
+          :base => String.t(),
+          :branch => String.t(),
+          optional(atom()) => term()
+        }
+
+  @doc "Clones the repository of `from` into `work`, unless it is there already."
+  @spec make(from(), String.t()) :: :ok | {:error, String.t()}
+  def make(from, work) do
+    if File.dir?(Path.join(work, ".git")), do: :ok, else: clone(from, work)
   end
 
   # Made beside its place, so a clone that was cut off is never taken for a whole one.
-  defp clone(envelope, work) do
+  defp clone(from, work) do
     half = work <> ".half"
-    File.rm_rf!(half)
+    remove(half)
 
-    with :ok <- git(["clone", "--quiet", "--no-checkout", "--", envelope.repository, half]),
-         :ok <- git(["-C", half, "checkout", "--quiet", "-B", envelope.branch, envelope.base]) do
+    with :ok <- git(["clone", "--quiet", "--no-checkout", "--", from.repository, half]),
+         :ok <- git(["-C", half, "checkout", "--quiet", "-B", from.branch, from.base]) do
       File.rename!(half, work)
     end
   end
@@ -41,7 +49,7 @@ defmodule MishkaRunner.Workspace do
            env: [{"GIT_TERMINAL_PROMPT", "0"}, {"GIT_ALLOW_PROTOCOL", protocols()}]
          ) do
       {_said, 0} -> :ok
-      {said, _code} -> {:error, "Git could not copy the repository: #{last_line(said)}"}
+      {said, _code} -> {:error, "Git could not copy the repository: #{Program.last_line(said)}"}
     end
   end
 
@@ -64,13 +72,17 @@ defmodule MishkaRunner.Workspace do
     end
   end
 
-  @doc "The last line of `text` that says something."
-  @spec last_line(String.t()) :: String.t()
-  def last_line(text) do
-    text
-    |> String.replace_invalid()
-    |> String.split("\n", trim: true)
-    |> List.last("it said nothing")
-    |> String.slice(0, 300)
+  @doc """
+  Removes `folder` with all in it. Programs of a repository leave folders behind that not even their
+  owner may write to, so that right comes back first; it follows no link.
+  """
+  @spec remove(String.t()) :: :ok
+  def remove(folder) do
+    if File.dir?(folder) do
+      System.cmd("chmod", ["-R", "u+rwX", folder], stderr_to_stdout: true)
+      File.rm_rf(folder)
+    end
+
+    :ok
   end
 end

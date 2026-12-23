@@ -45,7 +45,7 @@ defmodule MishkaRunner.CLITest do
     assert Pairing.read(home) == {:ok, site.pairing}
 
     assert_receive {"pair", asked, conn}
-    assert %{"code" => @code, "agents" => ["claude_code"], "boxes" => ["container"]} = asked
+    assert %{"code" => @code, "agents" => ["claude_code"], "boxes" => ["open"]} = asked
     refute conn.query_string =~ @code
 
     assert {1, "This machine is paired already." <> _rest} = pair(site)
@@ -53,12 +53,12 @@ defmodule MishkaRunner.CLITest do
 
   test "a machine without a box says so when it is paired", %{site: site} do
     boxes = Application.fetch_env!(:mishka_runner, :boxes)
-    Application.delete_env(:mishka_runner, :boxes)
+    Application.put_env(:mishka_runner, :boxes, [])
     on_exit(fn -> Application.put_env(:mishka_runner, :boxes, boxes) end)
 
     accepts(site)
     assert {0, said} = pair(site)
-    assert said =~ "It has no box to run an agent in yet"
+    assert said =~ "It has no box to run work in yet"
   end
 
   test "a code that is not valid, a strange answer and a redirect pair nothing", context do

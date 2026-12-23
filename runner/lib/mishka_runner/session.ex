@@ -28,20 +28,21 @@ defmodule MishkaRunner.Session do
 
   require Logger
 
-  alias MishkaRunner.{Agent, Box, Home, Site, Try, Workspace}
+  alias MishkaRunner.{Agent, Box, Home, Program, Site, Try, Workspace}
 
   @most_crashes 3
   @longest_line 16_000_000
   @go_on "You were interrupted. Look at what is done and go on with the task."
-  @environment ~w(PATH HOME USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TMPDIR TERM)
 
   @typedoc """
-  What every session of a runner shares: the `home` folder, the `pairing`, the options of Req
+  What every session of a runner shares: the `home` folder and the `owner` its boxes are found by (a
+  hash of that folder), the `pairing`, the options of Req
   (`http`), the seconds between TERM and KILL (`grace`), and the least milliseconds between two
   reports (`report_ms`) and before one that failed is sent again (`retry_ms`).
   """
   @type shared :: %{
           home: String.t(),
+          owner: String.t(),
           pairing: MishkaRunner.Pairing.t(),
           http: keyword(),
           grace: number(),
@@ -112,7 +113,7 @@ defmodule MishkaRunner.Session do
       try: try,
       token: token,
       agent: agent,
-      box: Box.all()[try.envelope.box],
+      box: Box.known()[try.envelope.box],
       secrets: secrets([shared.pairing.key, token | kept_values(agent)])
     }
 
@@ -143,7 +144,15 @@ defmodule MishkaRunner.Session do
   defp begin(%{agent: nil} = session), do: over(session, "failed", missing("agent"))
   defp begin(%{box: nil} = session), do: over(session, "failed", missing("box"))
 
-  defp begin(%{try: try} = session) do
+  defp begin(%{box: box} = session) do
+    cond do
+      not box.ready?() -> over(session, "failed", missing("box"))
+      box.reach() == :nothing -> over(session, "failed", no_way_out())
+      true -> prepare(session)
+    end
+  end
+
+  defp prepare(%{try: try} = session) do
     case try.until - now() do
       left when left > 0 ->
         Process.send_after(self(), :time_is_up, left * 1_000)
@@ -156,6 +165,7 @@ defmodule MishkaRunner.Session do
   end
 
   defp missing(what), do: "This machine does not have the #{what} the task asks for."
+  defp no_way_out, do: "The box of this machine has no way out yet, and an agent needs its model."
   defp time_is_up, do: "Its minutes were used up."
 
   defp work(%{folder: folder}), do: Path.join(folder, "work")
@@ -190,8 +200,10 @@ defmodule MishkaRunner.Session do
     {:noreply, heard(JSON.decode(line), %{session | part: ""})}
   end
 
-  def handle_info({port, {:exit_status, _code}}, %{port: port} = session),
-    do: {:noreply, exited(%{session | port: nil, part: ""})}
+  def handle_info({port, {:exit_status, _code}}, %{port: port} = session) do
+    session.box.clear(session.shared.owner, try_name(session))
+    {:noreply, exited(%{session | port: nil, part: ""})}
+  end
 
   # What an old port or a task that was let go still sends.
   def handle_info(_late, session), do: {:noreply, session}
@@ -206,7 +218,7 @@ defmodule MishkaRunner.Session do
   defp made({:error, why}, session), do: over(session, "failed", why)
   defp made(_made_too_late, session), do: exited(session)
 
-  defp launch(%{try: try, agent: agent} = session) do
+  defp launch(%{try: try} = session) do
     task = %{
       prompt: if(try.turn > 0, do: @go_on, else: try.envelope.prompt),
       session: try.session,
@@ -214,54 +226,44 @@ defmodule MishkaRunner.Session do
       dollars: Try.left(try),
       hub: try.envelope.hub,
       token: session.token,
-      config: config(session)
+      config: session.box.inside(folders(session)).config
     }
 
-    run(task, agent, session)
+    run(task, session)
   end
 
   # Less than a cent buys no answer.
-  defp run(%{dollars: dollars}, _agent, session) when is_number(dollars) and dollars < 0.01,
+  defp run(%{dollars: dollars}, session) when is_number(dollars) and dollars < 0.01,
     do: over(session, "limit", "It reached the most it may cost.")
 
-  defp run(task, agent, session) do
-    Home.folder!(task.config)
-
-    for {name, text} <- agent.files(task),
-        do: Home.write_text!(Path.join(task.config, name), text)
-
-    Home.write_text!(Path.join(session.folder, "input"), task.prompt)
-
-    {program, args} =
-      session.box.wrap({agent.program(), agent.args(task)}, %{
-        work: work(session),
-        config: task.config
-      })
+  defp run(task, %{agent: agent} = session) do
+    config = Home.folder!(config(session))
+    for {name, text} <- agent.files(task), do: Home.write_text!(Path.join(config, name), text)
+    env = agent.env(task)
 
     port =
-      Port.open({:spawn_executable, "/bin/sh"}, [
-        :binary,
-        :exit_status,
-        :hide,
-        {:line, 65_536},
-        cd: work(session),
-        env: environment(agent, task),
-        args: [launcher(), to_string(session.shared.grace), session.folder, program] ++ args
-      ])
+      {agent.program(), agent.args(task)}
+      |> session.box.wrap(%{
+        owner: session.shared.owner,
+        work: try_name(session),
+        folders: folders(session),
+        closed: [],
+        env: agent.keeps() ++ Enum.map(env, &elem(&1, 0))
+      })
+      |> Program.open(%{
+        folder: session.folder,
+        at: work(session),
+        grace: session.shared.grace,
+        input: task.prompt,
+        keeps: agent.keeps(),
+        env: env
+      })
 
     %{session | port: port, result: nil}
   end
 
-  defp launcher, do: Application.app_dir(:mishka_runner, "priv/launch.sh")
-
-  # The agent gets this program's environment only by name: the rest may hold a key.
-  defp environment(agent, task) do
-    allowed = @environment ++ agent.keeps()
-    dropped = for {name, _value} <- System.get_env(), name not in allowed, do: {name, false}
-    given = for {name, value} <- agent.env(task), do: {name, String.to_charlist(value)}
-
-    for {name, value} <- dropped ++ given, do: {String.to_charlist(name), value}
-  end
+  defp folders(session), do: %{work: work(session), config: config(session)}
+  defp try_name(session), do: "try-#{session.try.envelope.task}"
 
   defp heard({:ok, %{} = line}, session) do
     line
@@ -310,7 +312,7 @@ defmodule MishkaRunner.Session do
   defp halt(%{port: nil} = session, why), do: %{session | halt: why}
 
   defp halt(session, why) do
-    if session.halt == nil, do: Port.command(session.port, "stop\n")
+    if session.halt == nil, do: Program.stop(session.port)
     %{session | halt: why}
   end
 
@@ -331,9 +333,9 @@ defmodule MishkaRunner.Session do
   end
 
   defp last_error(session) do
-    case File.read(Path.join(session.folder, "errors")) do
-      {:ok, said} when said != "" -> "It said last: #{Workspace.last_line(said)}"
-      _nothing -> ""
+    case Program.last_error(session.folder) do
+      nil -> ""
+      said -> "It said last: #{said}"
     end
   end
 
@@ -396,11 +398,9 @@ defmodule MishkaRunner.Session do
 
   defp sent({:error, why}, _report, session) do
     Logger.warning("A report of the task #{session.try.envelope.task} was not taken. #{why}")
-    wait = longer(session.wait, session.shared.retry_ms)
+    wait = Site.longer(session.wait, session.shared.retry_ms)
     {:noreply, later(%{session | wait: wait, dirty?: true}, wait)}
   end
-
-  defp longer(wait, least), do: min(max((wait || 0) * 2, least), :timer.minutes(5))
 
   defp finished(session) do
     keep(%{session | try: %{session.try | finished: now()}})

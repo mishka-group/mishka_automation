@@ -49,7 +49,7 @@ defmodule MishkaRunner.CLI do
          {:ok, pairing} <- Pairing.of_answer(site, answer) do
       Pairing.keep(pairing, Home.path())
       say("This machine is \"#{pairing.name}\" on #{site} now. Start it with: mishka-runner run")
-      boxless()
+      box_says(Map.values(Box.all()))
     else
       {:known, _paired} -> say("This machine is paired already. Unpair it first.", 1)
       {:site, :error} -> say("The address must begin with https://.", 1)
@@ -69,9 +69,12 @@ defmodule MishkaRunner.CLI do
       "boxes" => Map.keys(Box.all())
     }
 
-  defp boxless do
-    if Box.all() == %{},
-      do: say("It has no box to run an agent in yet, so it refuses work until it has one."),
+  defp box_says([]),
+    do: say("It has no box to run work in yet, so it refuses work until it has one.")
+
+  defp box_says(boxes) do
+    if Enum.all?(boxes, &(&1.reach() == :nothing)),
+      do: say("Its box has no way out yet, so it can run checks and no agent."),
       else: 0
   end
 

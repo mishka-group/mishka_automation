@@ -6,47 +6,21 @@ defmodule MishkaRunner.LoopTest do
   use ExUnit.Case
 
   import ExUnit.CaptureLog
+  import MishkaRunner.Test.Repository
 
   alias MishkaRunner.{Envelope, Loop, Pairing, Session, Try}
   alias MishkaRunner.Test.StandInSite
 
   @moduletag :tmp_dir
 
+  setup :repository
+
   setup %{tmp_dir: tmp_dir} do
-    repository = Path.join(tmp_dir, "shop")
-    base = repository(repository)
-    settings = Path.join(tmp_dir, "gitconfig")
-
-    # The address the site gives stands for a folder here, so git asks no other machine.
-    File.write!(
-      settings,
-      ~s([url "file://#{repository}"]\n\tinsteadOf = https://code.test/shop\n)
-    )
-
-    env = %{"GIT_CONFIG_GLOBAL" => settings, "ANTHROPIC_API_KEY" => "key-of-the-model"}
-    before = Map.new(env, fn {name, _value} -> {name, System.get_env(name)} end)
-    System.put_env(env)
-    on_exit(fn -> System.put_env(before) end)
-
+    env(%{"ANTHROPIC_API_KEY" => "key-of-the-model"})
     site = StandInSite.new()
     home = Path.join(tmp_dir, "home")
     Pairing.keep(site.pairing, home)
-    %{site: site, home: home, base: base}
-  end
-
-  defp repository(folder) do
-    File.mkdir_p!(folder)
-
-    git = fn args ->
-      {said, 0} =
-        System.cmd("git", ["-C", folder, "-c", "user.name=a", "-c", "user.email=a@b.test" | args])
-
-      String.trim(said)
-    end
-
-    git.(["init", "--quiet", "--initial-branch", "main"])
-    git.(["commit", "--quiet", "--allow-empty", "-m", "first"])
-    git.(["rev-parse", "HEAD"])
+    %{site: site, home: home}
   end
 
   defp start(%{site: site, home: home}, opts \\ []) do
@@ -114,8 +88,7 @@ defmodule MishkaRunner.LoopTest do
 
   test "the agent gets nothing of this program's secrets, and says none it has", context do
     %{site: site, home: home} = context
-    System.put_env("SOME_OTHER_SECRET", "of-this-machine")
-    on_exit(fn -> System.delete_env("SOME_OTHER_SECRET") end)
+    env(%{"SOME_OTHER_SECRET" => "of-this-machine"})
 
     start(context)
     work = work(context, prompt: "leak")
@@ -362,7 +335,7 @@ defmodule MishkaRunner.LoopTest do
     assert asks == %{
              "version" => MishkaRunner.version(),
              "agents" => ["claude_code"],
-             "boxes" => ["container"],
+             "boxes" => ["open"],
              "sessions" => [%{"task" => task, "attempt" => 1}]
            }
 

@@ -16,6 +16,7 @@ defmodule MishkaRunner do
   | `MishkaRunner.CLI` | `pair`, `run`, `status` and `unpair` |
   | `MishkaRunner.Loop` | asks the site, checks the work, hands on its orders |
   | `MishkaRunner.Session` | one try of one task: the agent's program, its lines, stop, crash and resume |
+  | `MishkaRunner.Check` | one round of checks of what an agent handed in |
   | `MishkaRunner.Workspace` | the copy of the repository a task works in |
   | `MishkaRunner.Home` | its folder on the machine, which only its user reads |
   | `MishkaRunner.Site` | the calls to the site |

@@ -1,0 +1,212 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaRunner.Check.Run do
+  @moduledoc """
+  Runs the checks of what an agent handed in (`MishkaRunner.Check.Work`), one after the other.
+
+  1. The repository is cloned at the commit the work started from, outside the box.
+  2. The patch comes from the site and must have the size and the hash the site signed.
+  3. In the box, `git am` makes its commits. The tree of the last one is what was checked, and it is
+     read before anything of the repository runs.
+  4. The setup runs once.
+  5. Each check runs on the files as they were committed: what the one before changed is put back. The
+     history is read-only for a check, so it cannot change what the next one sees.
+
+  A check **passes** or **fails** by its exit code. It has **no result** when it could not say
+  anything: its tool is missing, its time was up, its memory was used up, the box did not start.
+  Nothing without a result counts as passed.
+  """
+
+  alias MishkaRunner.{Check, Program, Site, Step, Workspace}
+
+  @git "git -c safe.directory='*' -c core.hooksPath=/dev/null"
+  @most_minutes_of_git 2
+
+  @typedoc "`tell` is called with all that is known so far, each time there is more."
+  @type job :: %{
+          work: Check.Work.t(),
+          shared: map(),
+          box: module(),
+          folder: String.t(),
+          until: integer(),
+          tell: (map() -> term())
+        }
+
+  @doc "Runs it all. Answers the last of what is known, with how it `ended`: `done`, or `no_result` and why."
+  @spec run(job()) :: map()
+  def run(job) do
+    with :ok <- clone(job),
+         {:ok, patch} <- patch(job),
+         {:ok, made} <- made(job, patch),
+         told = %{"tree" => made.tree, "commits" => made.commits, "checks" => []},
+         job.tell.(told),
+         :ok <- set_up(job) do
+      job
+      |> planned(made)
+      |> Enum.reduce(told, &checked(job, &1, &2))
+      |> Map.merge(%{"ended" => "done", "why" => nil})
+    else
+      {:error, why} -> %{"ended" => "no_result", "why" => why}
+    end
+  end
+
+  defp clone(%{work: work} = job) do
+    for name <- [:work, :home], do: Workspace.remove(folders(job)[name])
+    File.mkdir_p!(folders(job).home)
+
+    Workspace.make(
+      %{repository: work.repository, base: work.base, branch: "check"},
+      folders(job).work
+    )
+  end
+
+  defp patch(%{work: work, shared: shared} = job) do
+    asks = Map.take(work, [:task, :attempt, :round])
+
+    with {:ok, patch} <- Site.patch(shared.pairing, asks, work.patch.bytes, shared.http) do
+      if Base.encode16(:crypto.hash(:sha256, patch), case: :lower) == job.work.patch.sha256,
+        do: {:ok, patch},
+        else: {:error, "What came is not what was handed in: its hash is another one."}
+    end
+  end
+
+  defp made(%{work: work} = job, patch) do
+    line = """
+    #{@git} -c user.name=check -c user.email=check@localhost am --quiet --committer-date-is-author-date &&
+    #{@git} rev-parse 'HEAD^{tree}' HEAD &&
+    #{@git} rev-list --count #{work.base}..HEAD &&
+    #{@git} rev-list --reverse #{work.base}..HEAD | head -n 1
+    """
+
+    seconds = min(@most_minutes_of_git * 60, left(job))
+
+    case step(job, line, seconds, input: patch, closed: []) do
+      %{code: 0, lines: [tree, last, commits, first]} ->
+        {:ok, %{tree: tree, last: last, commits: String.to_integer(commits), first: first}}
+
+      %{code: code} ->
+        {:error, nothing(code, seconds, job) || does_not_fit(job)}
+    end
+  end
+
+  defp does_not_fit(job),
+    do: "What was handed in does not fit the commit it was made for.#{complaint(job)}"
+
+  defp set_up(%{work: work} = job) do
+    Enum.reduce_while(work.setup, :ok, fn line, :ok ->
+      case step(job, "exec 2>&1\n" <> line, left(job)) do
+        %{code: 0} -> {:cont, :ok}
+        result -> {:halt, {:error, not_set_up(line, result, job)}}
+      end
+    end)
+  end
+
+  defp not_set_up(line, result, job) do
+    last = result.lines |> Enum.join("\n") |> Program.last_line()
+    "The setup did not work: #{line}. #{last || nothing(result.code, 0, job)}"
+  end
+
+  # The check that must fail on the first commit alone, then all of them on the last.
+  defp planned(%{work: work}, made) do
+    for(check <- work.checks, check.key == work.first, do: {"first", made.first, check}) ++
+      for check <- work.checks, do: {"head", made.last, check}
+  end
+
+  defp checked(job, {at, commit, check}, told) do
+    started = System.monotonic_time(:millisecond)
+    {state, why, lines} = result(job, commit, check)
+
+    one = %{
+      "key" => check.key,
+      "at" => at,
+      "state" => state,
+      "seconds" => div(System.monotonic_time(:millisecond) - started, 1_000),
+      "why" => why,
+      "lines" => lines
+    }
+
+    told = Map.update!(told, "checks", &(&1 ++ [one]))
+    job.tell.(told)
+    told
+  end
+
+  defp result(job, commit, check) do
+    seconds = min(check.seconds, left(job))
+
+    with :ok <- put_back(job, commit),
+         :ok <- there(job, check.needs, seconds) do
+      %{code: code, lines: lines} = step(job, "exec 2>&1\n" <> check.run, seconds)
+      verdict(code, nothing(code, seconds, job), lines)
+    else
+      {:error, why} -> {"no_result", why, []}
+    end
+  end
+
+  defp verdict(0, _why, lines), do: {"passed", nil, lines}
+  defp verdict(_code, nil, lines), do: {"failed", nil, lines}
+  defp verdict(_code, why, lines), do: {"no_result", why, lines}
+
+  defp put_back(job, commit) do
+    seconds = min(@most_minutes_of_git * 60, left(job))
+    line = "#{@git} reset --hard --quiet #{commit} && #{@git} clean -ffdq"
+
+    case step(job, line, seconds, closed: []) do
+      %{code: 0} -> :ok
+      %{code: code} -> {:error, nothing(code, seconds, job) || "The files could not be put back."}
+    end
+  end
+
+  defp there(_job, nil, _seconds), do: :ok
+
+  defp there(job, needs, seconds) do
+    if step(job, needs, seconds).code == 0,
+      do: :ok,
+      else: {:error, "This repository does not have what the check needs."}
+  end
+
+  # Why an exit code says nothing about the work, or nil when it does.
+  defp nothing(:time_is_up, seconds, _job) when seconds <= 0,
+    do: "The time for all checks was used up."
+
+  defp nothing(:time_is_up, seconds, _job), do: "It did not end in #{seconds} seconds."
+  defp nothing(125, _seconds, job), do: "The box did not start.#{complaint(job)}"
+
+  defp nothing(code, _seconds, _job) when code in [126, 127],
+    do: "The box does not have the program this check runs."
+
+  defp nothing(137, _seconds, _job),
+    do: "It was ended, most likely because it used up the box's memory."
+
+  defp nothing(_code, _seconds, _job), do: nil
+
+  defp complaint(job) do
+    case Program.last_error(job.folder) do
+      nil -> ""
+      said -> " " <> said
+    end
+  end
+
+  defp step(job, line, seconds, opts \\ []) do
+    Step.run(line, %{
+      box: job.box,
+      place: %{
+        owner: job.shared.owner,
+        work: Check.name(job.work.task),
+        folders: folders(job),
+        closed: Keyword.get(opts, :closed, [".git"]),
+        env: []
+      },
+      folder: job.folder,
+      grace: job.shared.grace,
+      seconds: seconds,
+      input: Keyword.get(opts, :input, "")
+    })
+  end
+
+  defp folders(job),
+    do: %{work: Path.join(job.folder, "work"), home: Path.join(job.folder, "home")}
+
+  defp left(job), do: job.until - System.os_time(:second)
+end

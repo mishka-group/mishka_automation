@@ -94,7 +94,7 @@ defmodule MishkaRunner.Test.StandInSite do
         attempt: 1,
         kind: "start",
         agent: "claude_code",
-        box: "container",
+        box: "open",
         repository: "https://code.test/shop",
         base: String.duplicate("a", 40),
         branch: "agent/12-fix-the-search",
@@ -110,6 +110,37 @@ defmodule MishkaRunner.Test.StandInSite do
       |> JSON.encode!()
 
     %{body: body, signature: sign(body, site.private_key), token: "token-of-one-task"}
+  end
+
+  @doc "One sealed round of checks of `patch`, with `changes` to the usual one, and the patch to fetch."
+  def check(site, patch, changes) do
+    body =
+      %{
+        kind: "check",
+        machine: @machine,
+        task: id(),
+        attempt: 1,
+        round: 1,
+        box: "container",
+        repository: "https://code.test/shop",
+        base: String.duplicate("a", 40),
+        patch: %{
+          sha256: Base.encode16(:crypto.hash(:sha256, patch), case: :lower),
+          bytes: byte_size(patch)
+        },
+        setup: [],
+        checks: [],
+        first: nil,
+        minutes: 5,
+        hosts: [],
+        number: id(),
+        ends: System.os_time(:second) + 120
+      }
+      |> Map.merge(Map.new(changes))
+      |> JSON.encode!()
+
+    answers(site, "patch", 200, {:bytes, patch})
+    %{body: body, signature: sign(body, site.private_key)}
   end
 
   def sign(body, private_key),
@@ -129,7 +160,11 @@ defmodule MishkaRunner.Test.StandInSite do
 
     {ref, status, answer} = Agent.get_and_update(site.queue, &next(&1, call))
     for name <- [call, ref], do: send(site.owner, {name, JSON.decode!(body), conn})
-    conn |> Plug.Conn.put_status(status) |> Req.Test.json(answer)
+
+    case answer do
+      {:bytes, bytes} -> Plug.Conn.send_resp(conn, status, bytes)
+      json -> conn |> Plug.Conn.put_status(status) |> Req.Test.json(json)
+    end
   end
 
   defp next(queue, call) do

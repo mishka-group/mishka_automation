@@ -36,10 +36,24 @@ the machine's key, `run` asks the site every few seconds and does its work, `sta
 they do. `MishkaRunner` lists its parts; an agent and a box are modules there (`MishkaRunner.Agent`,
 `MishkaRunner.Box`).
 
+Its work is an agent's task, or a round of checks of what an agent handed in.
+
 **No box, no work.** An agent is a program that runs commands, on a repository somebody else wrote. So the
 runner starts one only inside a box. A machine that has none says so when it is paired and refuses every
-task, with that reason on the task. This is about work the site sends to a machine. An agent in a person's
+task, with that reason on the task. Work that names a box the machine lacks is refused too: it never gets
+another one. This is about work the site sends to a machine. An agent in a person's
 own terminal, which takes tasks over MCP, is that person's program and is not touched by it.
+
+**The container** (`MishkaRunner.Boxes.Container`) has no network, no rights, a read-only root and only the
+folders it is given. The machine needs Docker and an image that holds the tools of the repositories, `git`
+and a shell, named in `MISHKA_RUNNER_IMAGE`. It has no way out yet: a check that fetches packages has no
+result, and an agent, which needs its model, is refused.
+
+**A round of checks** (`MishkaRunner.Check`) clones the commit the work started from, applies the patch in
+the box, and runs each check on the files as they were committed. A check passes, fails, or has no result
+when it could not say anything (its tool is missing, its time was up); no result never counts as passed.
+The site signs the size and the hash of the patch, and gets the tree that was checked, to compare it with
+what is pushed.
 
 ## The settings
 

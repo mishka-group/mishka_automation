@@ -1,0 +1,35 @@
+{
+  "task": "8c2b7c0e-1a5d-4b77-8f0e-5d1e2a3b4c5d",
+  "attempt": 1,
+  "round": 1,
+  "tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "commits": 2,
+  "checks": [
+    {
+      "key": "test",
+      "at": "first",
+      "state": "failed",
+      "seconds": 9,
+      "why": null,
+      "lines": ["1 test, 1 failure"]
+    },
+    {
+      "key": "test",
+      "at": "head",
+      "state": "passed",
+      "seconds": 11,
+      "why": null,
+      "lines": ["1 test, 0 failures"]
+    },
+    {
+      "key": "credo",
+      "at": "head",
+      "state": "no_result",
+      "seconds": 1,
+      "why": "This repository does not have what the check needs.",
+      "lines": []
+    }
+  ],
+  "ended": null,
+  "why": null
+}

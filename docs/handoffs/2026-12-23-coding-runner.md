@@ -15,6 +15,7 @@ moduledoc has the map of its parts, `MishkaRunner.Session` what happens when som
   both sides. `runner/lib/mishka_runner/envelope.ex` checks work, `try.ex` makes the reports.
 - An agent is a module with the behaviour `MishkaRunner.Agent`; `agents/claude_code.ex` says why each
   argument of Claude Code is there. A box is one with `MishkaRunner.Box`.
+- `boxes/container.ex` is the container, `check.ex` and `check/` a round of checks.
 - `priv/launch.sh` starts the agent in a process group of its own and ends the whole group.
 
 ## Try it
@@ -26,15 +27,18 @@ stands in for Claude Code, `test/support/stand_in_site.ex` for the site.
 
 ## Good to know
 
-- No box ships yet, so a machine says so when it is paired and refuses every task. The box comes with
-  the check place.
+- The container has no network. Checks that need none run; an agent is refused until there is a way to the
+  allowed hosts. The machine names its image in `MISHKA_RUNNER_IMAGE`, and nothing is pulled.
+- `test/mishka_runner/real_container_test.exs` needs Docker. GitHub runs it (`CI` is set there); here it is
+  `mix test --include container`.
+- A test file that is not there yet on the first commit is no result for `sh` (exit 127), not a failure.
 - `--resume` finds a conversation only on the machine that had it, in the same task folder.
 - Bare mode takes no subscription login: the machine needs `ANTHROPIC_API_KEY` in the environment of
   `mishka-runner run`.
-- A real Claude Code was never started by it. The first time belongs to the stage that has a box.
+- A real Claude Code was never started by it. The first time belongs to the stage that has the way out.
 
 ## Next
 
-- The site's side: handing out work and taking reports. The runner asks and reports already.
-- A box, with the allowed hosts of the envelope as its only way out (`hosts` is read and not used yet).
+- The site's side: handing out work and checks, and taking the reports. The runner asks and reports already.
+- The proxy, with the allowed hosts of the work as the only way out of a box (`hosts` is read, not used).
 - Adapters for Codex and OpenCode, each with a stand-in like `test/support/bin/claude`.

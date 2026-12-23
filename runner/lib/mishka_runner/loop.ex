@@ -15,7 +15,8 @@ defmodule MishkaRunner.Loop do
   The number of each piece of work is written down before the work starts, for a day past its end, so
   a repeat is refused after a restart too.
 
-  At its start it goes on with every try that was not over (`MishkaRunner.Session`), and sweeps the
+  Work is an agent's task (`MishkaRunner.Session`) or a round of checks (`MishkaRunner.Check`). At its
+  start it removes the boxes the runner before it left, goes on with what was not over, and sweeps the
   folders of tasks that ended two weeks ago.
 
   When the site says the key works no more, the pairing is removed and everything ends: the
@@ -26,7 +27,7 @@ defmodule MishkaRunner.Loop do
 
   require Logger
 
-  alias MishkaRunner.{Agent, Box, Envelope, Home, Pairing, Session, Site, Try}
+  alias MishkaRunner.{Agent, Box, Check, Envelope, Home, Pairing, Session, Site, Try, Workspace}
 
   @day 86_400
   @kept_days 14
@@ -40,6 +41,7 @@ defmodule MishkaRunner.Loop do
     Supervisor.start_link(
       [
         {Registry, keys: :unique, name: MishkaRunner.Sessions},
+        {Registry, keys: :unique, name: MishkaRunner.Checks},
         {DynamicSupervisor, name: MishkaRunner.Working},
         {__MODULE__, opts}
       ],
@@ -59,6 +61,7 @@ defmodule MishkaRunner.Loop do
   def init(opts) do
     shared = %{
       home: Keyword.fetch!(opts, :home),
+      owner: owner(Keyword.fetch!(opts, :home)),
       pairing: Keyword.fetch!(opts, :pairing),
       http: Keyword.get(opts, :http, []),
       grace: Keyword.get(opts, :grace, 10),
@@ -79,6 +82,13 @@ defmodule MishkaRunner.Loop do
     {:ok, loop, {:continue, :begin}}
   end
 
+  defp owner(home),
+    do:
+      :sha256
+      |> :crypto.hash(Path.expand(home))
+      |> Base.encode16(case: :lower)
+      |> String.slice(0, 16)
+
   defp numbers(home) do
     case Home.read(Path.join(home, "numbers")) do
       {:ok, %{} = numbers} -> numbers
@@ -88,25 +98,36 @@ defmodule MishkaRunner.Loop do
 
   @impl true
   def handle_continue(:begin, loop) do
-    for folder <- Path.wildcard(Session.folder(loop.shared.home, "*")),
-        {:ok, try} <- [Try.read(folder)],
-        do: go_on(try, folder, loop)
+    for {_key, box} <- Box.known(), do: box.clear(loop.shared.owner, nil)
+
+    for folder <- Path.wildcard(Session.folder(loop.shared.home, "*")) do
+      task = Path.basename(folder)
+      with {:ok, try} <- Try.read(folder), do: go_on(try, folder, loop)
+      if Check.kept?(Check.folder(loop.shared.home, task)), do: begin(Check, task, loop)
+    end
 
     {:noreply, poll(loop)}
   end
 
-  defp go_on(%{finished: nil, envelope: %{task: task}}, _folder, loop), do: begin(task, loop)
+  defp go_on(%{finished: nil, envelope: %{task: task}}, _folder, loop),
+    do: begin(Session, task, loop)
 
   defp go_on(%{finished: at}, folder, _loop) do
-    if now() - at > @kept_days * @day, do: File.rm_rf!(folder)
+    if now() - at > @kept_days * @day, do: Workspace.remove(folder)
   end
 
-  defp begin(task, loop) do
+  defp begin(module, task, loop) do
     {:ok, _pid} =
-      DynamicSupervisor.start_child(MishkaRunner.Working, {Session, {loop.shared, task}})
+      DynamicSupervisor.start_child(MishkaRunner.Working, {module, {loop.shared, task}})
   end
 
+  # Looking for the boxes asks their runtime, so it is not done in the loop.
   defp poll(%{shared: shared} = loop) do
+    polling = Task.async(fn -> Site.poll(shared.pairing, asks(), shared.http) end)
+    %{loop | polling: polling.ref}
+  end
+
+  defp asks do
     asks = %{
       "version" => MishkaRunner.version(),
       "agents" => Map.keys(Agent.all()),
@@ -114,8 +135,10 @@ defmodule MishkaRunner.Loop do
       "sessions" => for(one <- Session.all(), do: Map.take(one, [:task, :attempt]))
     }
 
-    polling = Task.async(Site, :poll, [shared.pairing, asks, shared.http])
-    %{loop | polling: polling.ref}
+    case Check.all() do
+      [] -> asks
+      checks -> Map.put(asks, "checks", for(one <- checks, do: Map.delete(one, :ended?)))
+    end
   end
 
   @impl true
@@ -196,51 +219,66 @@ defmodule MishkaRunner.Loop do
     %{loop | numbers: numbers}
   end
 
+  @full "This machine does as many tasks as it may already."
+
+  defp place(%Check.Work{task: task} = work, sealed, at_once, loop) do
+    if Enum.any?(Check.all(), &(&1.task == task)) do
+      Logger.warning("The checks of the task #{task} are at work already.")
+    else
+      Check.keep(work, sealed["body"], loop.shared.home, if(full?(at_once), do: @full))
+      begin(Check, task, loop)
+    end
+  end
+
   defp place(envelope, sealed, at_once, loop) do
-    sessions = Session.all()
     try = Try.new(sealed["body"], envelope, now())
 
     cond do
-      Enum.any?(sessions, &(&1.task == envelope.task)) ->
+      Enum.any?(Session.all(), &(&1.task == envelope.task)) ->
         Logger.warning("The task #{envelope.task} is at work already.")
 
-      Enum.count(sessions, &(not &1.ended?)) >= at_once ->
-        started(full(try), nil, loop)
+      full?(at_once) ->
+        started(%{try | ended: "failed", why: @full}, nil, loop)
 
       true ->
         started(try, sealed["token"], loop)
     end
   end
 
-  defp full(try),
-    do: %{try | ended: "failed", why: "This machine does as many tasks as it may already."}
+  defp full?(at_once), do: Enum.count(Session.all() ++ Check.all(), &(not &1.ended?)) >= at_once
 
   defp started(try, token, loop) do
     folder = Session.folder(loop.shared.home, try.envelope.task)
     if is_binary(token), do: Home.write!(Path.join(folder, "token"), token)
     Try.keep(try, folder)
-    begin(try.envelope.task, loop)
+    begin(Session, try.envelope.task, loop)
   end
 
   ## Orders
 
+  @stopped "It was stopped on the site."
+
   defp obey(orders, loop) do
-    attempts = Map.new(Session.all(), &{&1.task, &1.attempt})
-    Enum.each(orders, &order(&1, attempts))
+    Enum.each(orders, &order/1)
     loop
   end
 
-  defp order(%{"order" => order, "task" => task, "attempt" => attempt} = given, attempts)
-       when :erlang.map_get(task, attempts) == attempt do
-    case order do
-      "stop" -> Session.stop(task, given["why"] || "It was stopped on the site.")
-      "restart" -> Session.restart(task)
-      _unknown -> Logger.warning("The order #{inspect(order)} is not known here.")
-    end
+  # An order with a round is for the checks of that round. One for work that is over here is nothing.
+  defp order(%{"order" => "stop", "round" => round} = given) when is_integer(round) do
+    if in_work?(given, Check.all(), [:task, :attempt, :round]),
+      do: Check.stop(given["task"], given["why"] || @stopped)
   end
 
-  # An order for a try that is over here already.
-  defp order(_given, _attempts), do: :ok
+  defp order(%{"order" => order} = given) do
+    if in_work?(given, Session.all(), [:task, :attempt]), do: order(order, given)
+  end
+
+  defp order("stop", given), do: Session.stop(given["task"], given["why"] || @stopped)
+  defp order("restart", given), do: Session.restart(given["task"])
+  defp order(order, _given), do: Logger.warning("The order #{inspect(order)} is not known here.")
+
+  defp in_work?(given, all, names),
+    do: Enum.any?(all, fn one -> Enum.all?(names, &(one[&1] == given[to_string(&1)])) end)
 
   defp now, do: System.os_time(:second)
 end

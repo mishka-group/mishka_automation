@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaRunner.Step do
+  @moduledoc """
+  Runs one shell line in a box and waits for its end. The process that calls `run/2` owns it: when
+  that process dies, the line and all it started end too.
+  """
+
+  alias MishkaRunner.{Box, Program}
+
+  @most_lines 100
+  @most_letters 500
+
+  @typedoc "`folder` holds its input and errors, `seconds` is the time it has."
+  @type step :: %{
+          box: module(),
+          place: Box.place(),
+          folder: String.t(),
+          grace: non_neg_integer(),
+          seconds: integer(),
+          input: iodata()
+        }
+
+  @type result :: %{code: non_neg_integer() | :time_is_up, lines: [String.t()]}
+
+  @doc "Runs `line`. Answers its exit code and the last #{@most_lines} lines it printed."
+  @spec run(String.t(), step()) :: result()
+  def run(_line, %{seconds: seconds}) when seconds <= 0, do: %{code: :time_is_up, lines: []}
+
+  def run(line, step) do
+    port =
+      {"sh", ["-c", line]}
+      |> step.box.wrap(step.place)
+      |> Program.open(%{
+        folder: step.folder,
+        at: step.place.folders.work,
+        grace: step.grace,
+        input: step.input,
+        keeps: [],
+        env: []
+      })
+
+    timer = Process.send_after(self(), {:time_is_up, port}, step.seconds * 1_000)
+    result = wait(port, "", %{code: nil, lines: []})
+    Process.cancel_timer(timer)
+    if result.code == :time_is_up, do: step.box.clear(step.place.owner, step.place.work)
+    %{result | lines: result.lines |> Enum.reverse() |> Enum.map(&readable/1)}
+  end
+
+  defp wait(port, part, result) do
+    receive do
+      {^port, {:data, {:noeol, more}}} ->
+        wait(port, joined(part, more), result)
+
+      {^port, {:data, {:eol, more}}} ->
+        lines = [joined(part, more) | Enum.take(result.lines, @most_lines - 1)]
+        wait(port, "", %{result | lines: lines})
+
+      {^port, {:exit_status, code}} ->
+        %{result | code: result.code || code}
+
+      {:time_is_up, ^port} ->
+        Program.stop(port)
+        wait(port, part, %{result | code: :time_is_up})
+    end
+  end
+
+  # Only the beginning of a very long line is kept.
+  defp joined(part, _more) when byte_size(part) > 4 * @most_letters, do: part
+  defp joined(part, more), do: part <> more
+
+  defp readable(line), do: line |> Program.clean() |> String.slice(0, @most_letters)
+end
