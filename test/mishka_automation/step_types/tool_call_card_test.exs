@@ -120,7 +120,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
     card = open_card(ctx, run)
 
     assert unmarked(card.title) == ~s(Let this workflow use "Knowledge: save"?)
-    assert unmarked(card.decision["subject"]) == "Knowledge: save"
+    assert unmarked(card.decision["subject"]) == "Use"
     assert lines(card) == ["Title: About orders", "Text: Orders ship on Monday."]
     assert card.decision["look"]["label"] == @place
     shown = whole(card)
