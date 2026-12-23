@@ -732,6 +732,35 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
              MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
+  test "a file the library refuses says why, with the file's own values, for a site admin and a master",
+       ctx do
+    media_admin =
+      create_user_with_permissions!(
+        MishkaAutomation.Test.KnowledgePageCase.admin_permissions() ++
+          ["admin:dashboard:runtime:media"],
+        site_id: ctx.site.id
+      )
+
+    for conn <- [log_in(build_conn_for_host(), media_admin), ctx.master_conn] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      pick_file(view)
+
+      view
+      |> file_input("#knowledge-capture-form-0-form", :upload_knowledge_capture_form_0, [
+        %{name: "talk.mp4", content: "Only a text, not a film.", type: "video/mp4"}
+      ])
+      |> render_upload("talk.mp4")
+
+      save(view, %{"source" => "file"})
+      says = view |> element("#knowledge-capture-form-0-form") |> render() |> unmarked()
+      assert says =~ "The content of this file is not a .mp4 file."
+      refute says =~ "%{"
+    end
+
+    assert MishkaCmsCore.Runtime.Media |> Ash.read!(tenant: ctx.site.id, authorize?: false) == []
+  end
+
   defp pick_file(view) do
     view
     |> form("[id^=knowledge-capture-form] form")

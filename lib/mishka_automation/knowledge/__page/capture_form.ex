@@ -412,9 +412,8 @@ defmodule MishkaAutomation.Knowledge.Page.CaptureForm.Save do
 
   # Why the library would not take the file, in the words its upload refused it with; a name the
   # site's library holds already (its names are one a site) says so, and where to find it.
-  defp refusal(%Ash.Error.Invalid{errors: [%{field: :file, message: message} | _rest]}, _name)
-       when is_binary(message),
-       do: message
+  defp refusal(%Ash.Error.Invalid{errors: [%{field: :file} = error | _rest]}, _name),
+    do: Capture.sentence(error)
 
   defp refusal(%Ash.Error.Invalid{errors: errors}, name) do
     case Enum.any?(errors, &match?(%{field: :name}, &1)) do
