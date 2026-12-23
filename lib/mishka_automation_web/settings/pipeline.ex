@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   (ten apart, a lower one first), its name, who adds it and a dot that says whether it is on.
 
   The arrows move a hook in its list and the dot switches it; both change a draft only, which
-  "Save the order" keeps for the site (`MishkaAutomation.Settings.Pipeline.save/3`) and Discard
+  "Save order and switches" keeps for the site (`MishkaAutomation.Settings.Pipeline.save/3`) and Discard
   drops. The engine calls the installed plugins' hooks in the saved order and skips the ones
   switched off, from the next step of every run (`MishkaAutomation.Settings.Pipeline.chain/2`).
   The engine's own acts cannot be switched off, and "Permission and site" always runs first. The
@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   end
 
   def handle_event("discard", _params, socket) do
-    Toast.send_toast(:info, gettext("The order is as it was saved."))
+    Toast.send_toast(:info, gettext("The pipeline is as it was saved."))
     {:noreply, assign(socket, :draft, nil)}
   end
 
@@ -250,7 +250,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
             class="mk-in inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
             data-testid="settings-pipeline-dirty"
           >
-            {gettext("Order not saved")}
+            {gettext("Changes not saved")}
           </span>
           <Components.chip testid="settings-pipeline-count">
             {gettext("{$hooks} hooks from {$plugins} plugins", hooks: @total, plugins: @plugins)}
@@ -269,7 +269,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
             class="h-9! text-[12.5px]!"
             data-testid="settings-pipeline-save"
           >
-            {gettext("Save the order")}
+            {gettext("Save order and switches")}
           </Components.action_button>
         </:tools>
 
