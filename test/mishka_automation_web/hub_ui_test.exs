@@ -60,6 +60,10 @@ defmodule MishkaAutomationWeb.HubUiTest do
       assert click =~ "mishka_copied"
       assert click =~ "mk-copied"
 
+      # What it copies is the text drawn beside it.
+      [shown | _rest] = doc |> LazyHTML.query("[data-testid=hub-connect-text]") |> Enum.to_list()
+      assert click =~ shown |> LazyHTML.text() |> String.trim() |> JSON.encode!()
+
       assert [copied] =
                button |> LazyHTML.query("[data-testid=hub-connect-copied]") |> Enum.to_list()
 

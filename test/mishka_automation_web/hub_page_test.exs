@@ -22,17 +22,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.Hub.Sections
   alias MishkaCmsCore.Accounts.AdminSite
-  alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.AsyncResult
-
-  defp settled(view, fun) do
-    ref = watch_telemetry([LivePage.settled_event()])
-    result = fun.()
-    assert_receive {_event, ^ref, _measurements, _metadata}
-    render_async(view)
-    render_async(view)
-    result
-  end
 
   defp row_text(view, name) do
     view

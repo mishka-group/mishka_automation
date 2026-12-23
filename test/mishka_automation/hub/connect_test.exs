@@ -91,6 +91,26 @@ defmodule MishkaAutomation.Hub.ConnectTest do
     assert lines("opencode", :browser) |> all_text() =~ "opencode mcp auth mishka-shop"
   end
 
+  test "an MCP open to anyone needs no key and no sign-in, and each agent's file parses" do
+    server = fn servers -> Map.fetch!(servers, "mishka-shop")["url"] end
+
+    for key <- ~w(claude_code codex opencode cursor any) do
+      text = lines(key, :open) |> all_text()
+      assert text =~ @address
+      for word <- ~w(Authorization MISHKA_MCP_KEY login), do: refute(text =~ word, key)
+    end
+
+    file = fn key -> lines(key, :open) |> texts() |> List.last() end
+    assert {:ok, %{"mcpServers" => servers}} = JSON.decode(file.("claude_code"))
+    assert server.(servers) == @address
+    assert {:ok, %{"mcp_servers" => servers}} = Toml.decode(file.("codex"))
+    assert server.(servers) == @address
+    assert {:ok, %{"mcp" => %{"servers" => servers}}} = JSON.decode(file.("opencode"))
+    assert server.(servers) == @address
+    assert {:ok, %{"mcpServers" => servers}} = JSON.decode(file.("cursor"))
+    assert server.(servers) == @address
+  end
+
   test "Codex: its config.toml parses and reads the key from the variable" do
     toml = lines("codex", :key) |> texts() |> List.last()
 

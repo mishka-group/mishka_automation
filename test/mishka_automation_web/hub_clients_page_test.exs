@@ -15,7 +15,6 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
   alias MishkaAutomation.HubClient
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
-  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   defp names(view) do
     view
@@ -37,15 +36,6 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       tenant: site_id
     )
     |> Ash.update!()
-  end
-
-  defp settled(view, fun) do
-    ref = watch_telemetry([LivePage.settled_event()])
-    result = fun.()
-    assert_receive {_event, ^ref, _measurements, _metadata}
-    render_async(view)
-    render_async(view)
-    result
   end
 
   defp card_link(view), do: element(view, "[data-testid=hub-clients-all]")

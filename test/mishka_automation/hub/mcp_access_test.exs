@@ -282,6 +282,19 @@ defmodule MishkaAutomation.Hub.McpAccessTest do
     end
   end
 
+  test "an agent on each of two MCPs sees exactly the tools that one holds", ctx do
+    mcp =
+      &hub_mcp!([reads_only: false, actor: ctx.admin, tenant: ctx.site.id] ++ &1)
+
+    listed = mcp.(key: "listed", tools: ["hub_test:project:create"], access: :people)
+    mcp.(key: "open-to-all", tools: ["hub_test.my_projects"], access: :everyone)
+    list!(ctx, ctx.staff, listed)
+    seen = &(ctx |> key!(ctx.staff, &1, read_only: false) |> list(&1) |> names())
+
+    assert seen.("listed") == ["hub_test__project__create"]
+    assert seen.("open-to-all") == ["hub_test-my_projects"]
+  end
+
   describe "what it reads" do
     test "a people MCP reads one row more a request, its person on the list; the others none",
          ctx do

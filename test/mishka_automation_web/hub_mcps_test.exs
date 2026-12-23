@@ -368,6 +368,17 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert {mcp.key, mcp.tools, mcp.reads_only, mcp.access} == {"shop", [@tool], true, :staff}
     end
 
+    test "one made in another tab is on the open list without a reload", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      refute has_element?(view, "[data-testid=hub-mcp-row][data-key=shop]")
+
+      settled(view, fn ->
+        Hub.hub_mcp!(key: "shop", tools: [@tool], actor: ctx.site_admin, tenant: ctx.site.id)
+      end)
+
+      assert has_element?(view, "[data-testid=hub-mcp-row][data-key=shop]")
+    end
+
     test "a master on All sites picks the site first, and the MCP is that site's", ctx do
       other = create_site!()
 

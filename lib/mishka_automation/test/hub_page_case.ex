@@ -79,6 +79,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.{Admin, Factory}
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @admin [
     "admin:dashboard:automation:hub",
@@ -97,7 +98,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
       import MishkaCmsCore.Test.Admin
 
       import MishkaAutomation.Test.HubPageCase,
-        only: [hub_key!: 1, hub_key!: 2, hub_address: 2, show_all: 2]
+        only: [hub_key!: 1, hub_key!: 2, hub_address: 2, settled: 2, show_all: 2]
 
       @endpoint Keyword.get(unquote(opts), :endpoint, MishkaAutomation.TestEndpoint)
       @hub_page_plugin Keyword.get(unquote(opts), :plugin)
@@ -161,6 +162,26 @@ defmodule MishkaAutomation.Test.HubPageCase do
   def hub_key!(%{site: site, site_admin: site_admin}, attrs \\ []) do
     {actor, input} = Keyword.pop(attrs, :actor, site_admin)
     Generator.generate(Generator.hub_key(input ++ [actor: actor, tenant: site.id]))
+  end
+
+  @doc """
+  Runs `fun` and waits until every open page of `views` (one view, or a list of them) read again
+  what the change asked for; answers what `fun` answered.
+
+      settled(view, fn -> Call.run(caller, "blog:blog_post:read", %{}) end)
+  """
+  @spec settled(struct() | [struct()], (-> result)) :: result when result: term()
+  def settled(views, fun) do
+    ref = MishkaAutomation.Test.Case.watch_telemetry([LivePage.settled_event()])
+    result = fun.()
+
+    for view <- List.wrap(views) do
+      assert_receive {_event, ^ref, _measurements, _metadata}
+      Phoenix.LiveViewTest.render_async(view)
+      Phoenix.LiveViewTest.render_async(view)
+    end
+
+    result
   end
 
   @doc """

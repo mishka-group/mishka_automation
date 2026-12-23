@@ -351,6 +351,23 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       assert [%HubMcpPerson{}] = Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false)
     end
 
+    test "a person put on or taken off in another tab is drawn without a reload", ctx do
+      mcp = mcp!(ctx, access: :people)
+      here = person!(ctx)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "people")
+
+      listed =
+        settled(view, fn -> Hub.hub_mcp_person!(mcp, here, actor: ctx.site_admin) end)
+
+      assert has_element?(view, "[data-testid=hub-mcp-person]")
+
+      settled(view, fn ->
+        Ash.destroy!(listed, action: :remove, actor: ctx.site_admin, tenant: ctx.site.id)
+      end)
+
+      refute has_element?(view, "[data-testid=hub-mcp-person]")
+    end
+
     test "an MCP for staff shows who uses it instead of a list", ctx do
       mcp = mcp!(ctx, [])
       hub_key!(ctx, name: "on-shop", group: mcp.key)
@@ -402,6 +419,14 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "calls")
       assert has_element?(view, "[data-testid=hub-call-row]", "nothing:here:at_all")
       refute has_element?(view, "[data-testid=hub-call-row]", "elsewhere:tool:read")
+
+      settled(view, fn ->
+        Call.run(caller(ctx.key, ctx.site_admin), "elsewhere:tool:later", %{})
+        Call.run(caller(key, ctx.site_admin), "nothing:here:later", %{})
+      end)
+
+      assert has_element?(view, "[data-testid=hub-call-row]", "nothing:here:later")
+      refute has_element?(view, "[data-testid=hub-call-row]", "elsewhere:tool:later")
     end
 
     test "Connect shows this MCP's address and its setup for the chosen agent", ctx do
