@@ -340,7 +340,8 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
     test "a connection that times out at once is not a provider that answered late", ctx do
       Req.Test.stub(@stub, &Req.Test.transport_error(&1, :timeout))
       assert {:error, sentence} = ctx.site |> space(@small) |> embed()
-      assert unmarked(sentence) == "The connection to the provider timed out."
+      # a slow machine adds how long it took ("after 1 second"); call_parts_test holds those words
+      assert unmarked(sentence) =~ ~r/^The connection to the provider timed out\b/
     end
 
     test "a provider's own shorter time counts", ctx do
