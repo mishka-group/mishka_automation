@@ -1313,7 +1313,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   ## The right column
 
   @doc """
-  The facts of the run (#57, section 4): each `%{key, label, value}`, then a plugin's, "Budget for
+  The facts of the run (#57, section 4): each `%{key, label, value}`, with `navigate`, a page, or
+  `press`, an event of the page, when its value is a link, then a plugin's, "Budget for
   this run" as a bar, what `run` cost against the budget that stops it first (`budget`, the page's
   read of `MishkaAutomation.Spend.Page.run_budget/2`), and the links to where its rules live.
   """
@@ -1337,7 +1338,16 @@ defmodule MishkaAutomationWeb.Run.Parts do
             <.link :if={fact[:navigate]} navigate={fact.navigate} class="text-[#4f4bcc] no-underline">
               {fact.value}
             </.link>
-            <span :if={!fact[:navigate]}>{fact.value}</span>
+            <button
+              :if={fact[:press]}
+              type="button"
+              phx-click={fact.press}
+              class="cursor-pointer border-0 bg-transparent p-0 font-bold text-[#4f4bcc]"
+              data-testid={"run-fact-press-" <> fact.key}
+            >
+              {fact.value}
+            </button>
+            <span :if={!fact[:navigate] && !fact[:press]}>{fact.value}</span>
           </dd>
         </div>
       </dl>

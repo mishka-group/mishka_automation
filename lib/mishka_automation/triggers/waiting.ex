@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
   alias MishkaAutomation.Engine.{Journal, Lines}
   alias MishkaAutomation.Helpers.OwnerNotice
   alias MishkaAutomation.{Run, Signal, StartCount, Trigger, Workflow}
-  alias MishkaAutomation.Triggers.Defaults
+  alias MishkaAutomation.Triggers.{Defaults, Gather}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Localized
 
@@ -94,6 +94,21 @@ defmodule MishkaAutomation.Triggers.Waiting do
       plain("default", gettext_noop("It waits: over {$count} starts a minute."),
         count: per_minute
       )
+
+  @doc """
+  What fills `workflow` (loaded with `MishkaAutomation.Resources.Fragments.WorkflowStarts.shown/0`)
+  so that more is turned away: `{:starts, most}` that wait, or `{:events, most}` that wait to be
+  gathered.
+  """
+  @spec filled(map()) :: {:starts | :events, pos_integer()}
+  def filled(workflow) do
+    most = limits(workflow).most
+
+    case workflow.gathering_events > 0 and workflow.waiting_starts < most do
+      true -> {:events, Gather.limit(workflow.site_id)}
+      false -> {:starts, most}
+    end
+  end
 
   @doc "Why an event or a call was turned away, in one sentence."
   @spec turned_away_note(pos_integer()) :: String.t()
@@ -164,7 +179,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
       :starts_wait_hours,
       :turning_away_since
     ])
-    |> Ash.Query.load(:oldest_waiting_at)
+    |> Ash.Query.load([:oldest_waiting_at, :waiting_starts, :gathering_events])
     |> Ash.read!(tenant: site_id, authorize?: false)
   end
 
@@ -204,7 +219,9 @@ defmodule MishkaAutomation.Triggers.Waiting do
     end
   end
 
-  defp too_old_reason(hours),
+  @doc "Why a start that waited its `hours` was not started, in one sentence."
+  @spec too_old_reason(pos_integer()) :: String.t()
+  def too_old_reason(hours),
     do:
       plain(
         "default",
@@ -213,6 +230,20 @@ defmodule MishkaAutomation.Triggers.Waiting do
         ),
         count: hours
       )
+
+  @doc """
+  `count` events `trigger` gathered waited too long (`MishkaAutomation.Triggers.Gather`): they are
+  counted as its starts are, and its workflow's owner is told, once a day.
+  """
+  @spec lost(Trigger.t(), pos_integer()) :: :ok
+  def lost(trigger, count) do
+    count_lost(trigger.workflow_id, trigger.id, count, trigger.site_id)
+
+    Workflow
+    |> Ash.Query.filter(id == ^trigger.workflow_id)
+    |> read(trigger.site_id)
+    |> Enum.each(&too_old_told(&1, limits(&1), count))
+  end
 
   # In batches, so a queue of thousands is never one statement or one list in memory.
   defp end_too_old(workflow, reason, before, ended) do
@@ -281,15 +312,19 @@ defmodule MishkaAutomation.Triggers.Waiting do
     |> elem(0)
     |> Map.delete(nil)
     |> Enum.each(fn {trigger_id, count} ->
-      StartCount
-      |> Ash.Changeset.for_create(
-        :add,
-        %{workflow_id: workflow.id, trigger_id: trigger_id, minute: minute(), too_old: count},
-        tenant: workflow.site_id,
-        context: @engine
-      )
-      |> Ash.create!()
+      count_lost(workflow.id, trigger_id, count, workflow.site_id)
     end)
+  end
+
+  defp count_lost(workflow_id, trigger_id, count, site_id) do
+    StartCount
+    |> Ash.Changeset.for_create(
+      :add,
+      %{workflow_id: workflow_id, trigger_id: trigger_id, minute: minute(), too_old: count},
+      tenant: site_id,
+      context: @engine
+    )
+    |> Ash.create!()
   end
 
   defp triggers(workflow) do
@@ -338,18 +373,25 @@ defmodule MishkaAutomation.Triggers.Waiting do
   end
 
   defp began(workflow) do
+    {what, most} = filled(workflow)
+
     body =
-      plain(
-        "default",
-        gettext_noop(
-          "{$count} starts of \"{$workflow}\" already wait, as many as may. New events and calls are turned away until some of them begin."
-        ),
-        count: Localized.number(limits(workflow).most),
-        workflow: workflow.name
-      )
+      plain("default", began_text(what), count: Localized.number(most), workflow: workflow.name)
 
     notice(workflow, "turned_away", gettext_noop("Starts are turned away"), body, :warn)
   end
+
+  defp began_text(:starts),
+    do:
+      gettext_noop(
+        "{$count} starts of \"{$workflow}\" already wait, as many as may. New events and calls are turned away until some of them begin."
+      )
+
+  defp began_text(:events),
+    do:
+      gettext_noop(
+        "{$count} events already wait to be gathered for \"{$workflow}\", as many as may. New events and calls are turned away until a run takes some of them."
+      )
 
   defp turned_away(workflow, limits) do
     :ok = tell(workflow, limits)

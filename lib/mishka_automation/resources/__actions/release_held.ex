@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.{Run, Workflow}
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomation.Triggers.{TurnedAway, Waiting}
+  alias MishkaAutomation.Triggers.{Gather, TurnedAway, Waiting}
 
   @released [:mishka_cms, :automation_run, :released]
   @most 100
@@ -65,6 +65,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   def run(%{action: %{name: :release_all_held}, tenant: site_id}, _opts, _context)
       when is_binary(site_id) do
     :ok = Waiting.sweep(site_id)
+    :ok = Gather.wake(site_id)
     release(site_id, net?: true)
   end
 

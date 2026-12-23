@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Triggers.TurnedAway do
   require Logger
 
   alias MishkaAutomation.StartCount
-  alias MishkaAutomation.Triggers.Waiting
+  alias MishkaAutomation.Triggers.{Gather, Waiting}
 
   @table __MODULE__
   @room "automation:starts:room"
@@ -186,6 +186,7 @@ defmodule MishkaAutomation.Triggers.TurnedAway do
       read_concurrency: true
     ])
 
+    :ok = Gather.table()
     :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, @room)
     {:ok, schedule(%{})}
   end

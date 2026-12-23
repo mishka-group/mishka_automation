@@ -1563,6 +1563,7 @@ defmodule MishkaAutomation.Hub.Call do
     MishkaAutomation.AgentTurn,
     MishkaAutomation.Branch,
     MishkaAutomation.Effect,
+    MishkaAutomation.GatheredItem,
     MishkaAutomation.MemoryFailure,
     MishkaAutomation.Run,
     MishkaAutomation.RunEvent,

@@ -34,6 +34,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
   | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
   | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
+  | `gather_unread`: a start gathers its events (`MishkaAutomation.Triggers.Gather`), and no For each goes through `input.items`, so the steps run once for all of them | warning | Before you publish | — |
+  | `gather_less`: a start gathers more than twice the events one run can go through: its For each has an items limit, and each of its steps counts towards the run's step runs once for each event (`MishkaAutomation.Triggers.Gather.most/3`) | warning | Before you publish | — |
   | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`) at an address that does not keep the run's chain: not its webhooks, its hub or its API (`keeps_chain?/1`) | warning | Steps | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
@@ -102,6 +104,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Workflow.{Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Mail
 
   @doc """
@@ -521,6 +524,35 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           gettext(
             "Add the step Answer the caller where the answer is known, or let the webhook answer at once that the run started."
           ),
+        fixes: []
+      })
+
+  defp described(found, "gather_unread", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "A run of a start that gathers holds up to {$count} events as a list. A For each group runs its steps once for each of them.",
+            count: Localized.number(MishkaAutomation.Triggers.Gather.plan(%{}).most)
+          ),
+        suggestion:
+          gettext(
+            "Put the steps in a For each group that goes through input.items, where item is one event, or switch Gather events off."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "gather_less", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "A run makes only so many step runs, and every step of the For each runs once for each event. The other events wait for the next run."
+          ),
+        suggestion:
+          gettext("Nothing is lost. Fewer steps in the For each let one run hold more events."),
         fixes: []
       })
 

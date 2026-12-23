@@ -100,6 +100,21 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
   defp build_settings(module, settings), do: module.builder(settings || %{})
 
+  @doc """
+  The words of the Setup's fields of a start that gathers (`MishkaAutomation.Triggers.Gather`),
+  in the builder; `[]` for any other field.
+  """
+  @spec gather_words(atom()) :: keyword()
+  def gather_words(:gather), do: [label: gettext("Gather events: one run for many")]
+
+  def gather_words(:gather_most),
+    do: [label: gettext("At most this many in one run"), placeholder: "1000"]
+
+  def gather_words(:gather_seconds),
+    do: [label: gettext("Or after this many seconds"), placeholder: "10"]
+
+  def gather_words(_name), do: []
+
   defp error(message), do: %{field: :trigger, action: :main_validator, message: message}
 
   defmodule Schedule do
@@ -162,14 +177,18 @@ defmodule MishkaAutomation.Workflow.Trigger do
     (`MishkaAutomation.Triggers.TriggerForm`) the choices read in words (`verify_options/1`), and
     "Nothing" is offered only while the site lets a webhook go unchecked
     (`MishkaAutomation.Triggers.Defaults`, `signed`).
+
+    A webhook that gathers its calls (`gather`, `MishkaAutomation.Triggers.Gather`) has no run to
+    answer a call with, so it takes no `respond: "output"`.
     """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
     alias MishkaAutomation.Triggers.Defaults
+    alias MishkaAutomation.Workflow.Trigger
     alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
-    guardedstruct authorized_fields: true do
+    guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
       field :verify, String.t(),
         default: "hmac_sha256",
         derives: "sanitize(trim, downcase) validate(enum=String[hmac_sha256::address::none])"
@@ -177,7 +196,31 @@ defmodule MishkaAutomation.Workflow.Trigger do
       field :respond, String.t(),
         default: "started",
         derives: "sanitize(trim, downcase) validate(enum=String[started::output])"
+
+      field :gather, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "One run for many (`MishkaAutomation.Triggers.Gather`), not one for each."
+
+      field :gather_most, integer(),
+        derives: "validate(optional=[integer, min_len=2, max_len=10000])",
+        doc: "How many a gathered run holds at most, 1,000 when empty."
+
+      field :gather_seconds, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=300])",
+        doc: "How long the first of them waits for others, 10 seconds when empty."
     end
+
+    @doc false
+    def check(%{gather: true, respond: "output"}) do
+      message =
+        gettext(
+          "A call that is gathered with others has no run of its own to answer with: answer at once, or gather nothing."
+        )
+
+      {:error, [%{field: :gather, action: :main_validator, message: message}]}
+    end
+
+    def check(attrs), do: {:ok, attrs}
 
     @doc """
     What a webhook's call is answered (`respond`), as `{words, stored value}`: at once that a run
@@ -233,8 +276,8 @@ defmodule MishkaAutomation.Workflow.Trigger do
               label: gettext("What the caller is answered")
             )
 
-          _other ->
-            key
+          name ->
+            Keyword.merge(key, Trigger.gather_words(name))
         end
       end
     end
@@ -261,11 +304,14 @@ defmodule MishkaAutomation.Workflow.Trigger do
     (`MishkaAutomation.Engine.Origin`): `"skip"` (the default, also when empty) starts nothing,
     `"start"` starts the workflow again, up to the site's chain depth (`runs.event_depth`). The
     choices read in words (`own_changes_options/0`).
+
+    With `gather` it starts one run over many events (`MishkaAutomation.Triggers.Gather`).
     """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
     alias MishkaAutomation.Triggers.Events
+    alias MishkaAutomation.Workflow.Trigger
     alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
     guardedstruct authorized_fields: true do
@@ -280,6 +326,18 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
       field :own_changes, String.t(),
         derives: "sanitize(trim, downcase) validate(optional=[enum=String[skip::start]])"
+
+      field :gather, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc: "One run for many (`MishkaAutomation.Triggers.Gather`), not one for each."
+
+      field :gather_most, integer(),
+        derives: "validate(optional=[integer, min_len=2, max_len=10000])",
+        doc: "How many a gathered run holds at most, 1,000 when empty."
+
+      field :gather_seconds, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=300])",
+        doc: "How long the first of them waits for others, 10 seconds when empty."
     end
 
     @doc "What a run's own change does, as `{words, stored value}`; `skip` first, the default."
@@ -338,8 +396,8 @@ defmodule MishkaAutomation.Workflow.Trigger do
               label: gettext("A change its own run makes")
             )
 
-          _other ->
-            key
+          name ->
+            Keyword.merge(key, Trigger.gather_words(name))
         end
       end
     end

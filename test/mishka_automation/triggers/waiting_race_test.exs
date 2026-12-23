@@ -5,7 +5,8 @@ defmodule MishkaAutomation.Triggers.WaitingRaceTest do
   @moduledoc """
   Two servers hold a workflow's starts a minute and the starts that may wait together (#343). The
   sandbox is off, so each fire and each release has a transaction on a connection of its own, as
-  two servers have, and the site's start lock is the real one.
+  two servers have, and the site's start lock is the real one. So do the events a trigger gathers
+  (#344): each is in one run, and a server that dies in between loses none.
   """
   use ExUnit.Case, async: false
 
@@ -15,8 +16,8 @@ defmodule MishkaAutomation.Triggers.WaitingRaceTest do
   require Ash.Query
 
   alias MishkaAutomation.{Repo, Run, StartCount}
-  alias MishkaAutomation.Resources.Actions.ReleaseHeld
-  alias MishkaAutomation.Triggers.{TurnedAway, Waiting}
+  alias MishkaAutomation.Resources.Actions.{Fire, ReleaseHeld}
+  alias MishkaAutomation.Triggers.{Gather, TurnedAway, Waiting}
   alias MishkaCmsCore.Notify.Notification
   alias MishkaCmsCore.Settings
 
@@ -128,4 +129,65 @@ defmodule MishkaAutomation.Triggers.WaitingRaceTest do
     assert Enum.all?(began, &(&1.state == :queued))
     assert Enum.all?(waits, &(&1.state == :held))
   end
+
+  describe "a trigger that gathers (#344)" do
+    setup ctx do
+      row =
+        MishkaAutomation.add_trigger!(
+          %{
+            workflow_id: ctx.workflow.id,
+            type: "webhook",
+            settings: %{"gather" => true, "gather_most" => 50}
+          },
+          ctx.opts
+        )
+
+      on_exit(fn -> :ets.delete_all_objects(Gather) end)
+      %{gathering: Ash.load!(row, :workflow, ctx.opts)}
+    end
+
+    defp hear(ctx, numbers) do
+      for number <- numbers,
+          do: Gather.hear(ctx.gathering, %{event_id: "call-#{number}", payload: %{"n" => number}})
+    end
+
+    defp numbers(run), do: Enum.map(run.input["items"], & &1["n"])
+
+    test "each event is in one run, however many servers hear and gather at once", ctx do
+      heard =
+        1..4
+        |> together(fn server -> hear(ctx, ((server - 1) * 60 + 1)..(server * 60 + 5)) end)
+        |> List.flatten()
+        |> Enum.frequencies()
+
+      # Two servers heard the five calls between them, and one of the two kept each.
+      assert heard == %{gathered: 245, repeated: 15}
+      together(1..3, fn _server -> Gather.drain(ctx.gathering, false) end)
+      # What was less than a batch waited for the next job.
+      Gather.drain(ctx.gathering, false)
+
+      runs = Ash.read!(Run, ctx.opts)
+      assert runs |> Enum.flat_map(&numbers/1) |> Enum.sort() == Enum.to_list(1..245)
+      assert Enum.all?(runs, &(Enum.count(numbers(&1)) in [45, 50]))
+    end
+
+    test "a server that dies in the middle has started nothing and lost nothing", ctx do
+      hear(ctx, 1..3)
+      name = "dies-#{System.unique_integer()}"
+
+      # The run is made and its events are taken, and nothing is committed yet.
+      :telemetry.attach(name, Fire.fired_event(), &__MODULE__.die/4, nil)
+      {pid, ref} = spawn_monitor(fn -> Gather.drain(ctx.gathering, false) end)
+      assert_receive {:DOWN, ^ref, :process, ^pid, :killed}
+      :telemetry.detach(name)
+
+      assert Ash.read!(Run, ctx.opts) == []
+      Gather.drain(ctx.gathering, false)
+      assert [run] = Ash.read!(Run, ctx.opts)
+      assert numbers(run) == [1, 2, 3]
+    end
+  end
+
+  @doc false
+  def die(_event, _measured, _meta, _config), do: Process.exit(self(), :kill)
 end

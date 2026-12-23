@@ -43,7 +43,8 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
           held_for: held_for,
           started_at: started_at(held_for),
           signal_depth: given[:signal_depth] || 0,
-          parent_run_id: given[:parent_run_id]
+          parent_run_id: given[:parent_run_id],
+          gathered: given[:gathered]
         })
         |> skipped(given[:skipped])
         |> Changeset.set_context(%{held_spell: spell})

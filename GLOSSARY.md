@@ -520,6 +520,16 @@ count (`MishkaAutomation.StartCount`), and a webhook's caller hears 429 and may 
 that waited too long is not turned away: it is a cancelled run, with its input, and counted beside.
 _Avoid_: dropped, lost, rejected, refused (a call nobody signed is refused)
 
+**Gathered run**:
+One run over many events: its trigger wrote each event down and started the run with a list of them, under
+`input.items` (`MishkaAutomation.Triggers.Gather`, ADR 0052). "Gather events" is the trigger's option.
+_Avoid_: batch, bulk run, digest
+
+**Event that waits to be gathered**:
+A row of a trigger's inbox (`MishkaAutomation.GatheredEvent`): heard, and in no run yet. It is no waiting
+start, which is a run already.
+_Avoid_: buffered event, queued event, message
+
 **Approved branch**:
 A branch of a group that finished and was not refused (`JoinRule.approved/1`: finished well minus
 refused); join rules that count approvals count only these.

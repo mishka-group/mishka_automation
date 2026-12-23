@@ -27,6 +27,9 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   its memory runs with no read at all. A run a full limit refused is dropped and counted, or queued as a durable one when the
   workflow says `on_full: "spill"`.
 
+  A trigger that gathers events gets no job either: the event is one row of its inbox
+  (`MishkaAutomation.Triggers.Gather`).
+
   A trigger of a workflow with as many starts waiting as may gets no job: the event is turned away
   and counted (`MishkaAutomation.Triggers.TurnedAway`), and nobody else is told, as an event has no
   caller to answer.
@@ -46,7 +49,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   alias MishkaAutomation.Memory.Triggers, as: MemoryTriggers
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Trigger
-  alias MishkaAutomation.Triggers.{OnlyWhen, TurnedAway}
+  alias MishkaAutomation.Triggers.{Gather, OnlyWhen, TurnedAway}
 
   @engine %{private: %{ash_oban?: true}}
 
@@ -105,13 +108,15 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   @impl Ash.Resource.Actions.Implementation
   def run(%{arguments: arguments}, _opts, %{tenant: site_id}) do
+    {gathering, others} = site_id |> listening(arguments) |> Enum.split_with(&Gather.gathers?/1)
+
     {memory, durable} =
-      site_id
-      |> listening(arguments)
-      |> Enum.split_with(&memory?(&1, site_id, arguments[:type]))
+      Enum.split_with(others, &memory?(&1, site_id, arguments[:type]))
+
+    Enum.each(gathering, &Gather.hear(&1, arguments))
 
     Enum.each(memory, &in_memory(&1, site_id, arguments))
-    {:ok, length(memory) + (durable |> queue(arguments) |> length())}
+    {:ok, length(gathering) + length(memory) + (durable |> queue(arguments) |> length())}
   end
 
   # A CMS event of a memory workflow starts a memory run from the node's cache and writes nothing

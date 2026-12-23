@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomation.Decisions.People, as: Answerers
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
+  alias MishkaAutomation.Triggers.Gather
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
@@ -82,6 +83,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   @page MishkaAutomation.Events.run_page()
   @run_window "run-window"
+  @events_window "run-events-window"
   @journal 9
   @calls 20
   # The topics the page follows itself (`site_topics/1`, `MishkaAutomation.Topics.run/1`); a
@@ -122,6 +124,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         all: false,
         form_round: 0,
         run_open: false,
+        events_open: false,
         run_sandbox: false,
         run_refusal: nil
       )
@@ -600,6 +603,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
+  def handle_event("events", _params, socket),
+    do: {:noreply, socket |> assign(:events_open, true) |> Windows.open(@events_window)}
+
   def handle_event("restart", _params, %{assigns: %{run: run, lane: lane}} = socket) do
     new_socket =
       case Enum.find(lane, &(&1.id == run.current_step_id)) do
@@ -796,6 +802,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       },
       %{key: "started_by", label: gettext("Started by"), value: Words.started_by(run)},
       %{key: "trigger", label: gettext("Trigger"), value: trigger(run)},
+      gathered(run),
       site(run, user),
       %{
         key: "kept_until",
@@ -809,6 +816,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     |> Enum.concat(children(run))
     |> Enum.reject(&is_nil/1)
   end
+
+  # How many events the run holds, which opens their list.
+  defp gathered(%{gathered: count}) when is_integer(count),
+    do: %{key: "events", label: gettext("Its events"), value: Gather.held(count), press: "events"}
+
+  defp gathered(_run), do: nil
 
   defp site(%{site: %{name: name}}, _user),
     do: %{key: "site", label: gettext("Site"), value: name}
@@ -990,6 +1003,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   @doc false
   def run_window, do: @run_window
+
+  @doc false
+  def events_window, do: @events_window
 
   @doc false
   def run_form_id(assigns), do: "run-again-form-#{assigns.form_round}"

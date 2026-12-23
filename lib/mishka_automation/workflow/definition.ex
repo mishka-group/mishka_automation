@@ -58,7 +58,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     * a step a CMS event's start reaches reads under `input.` only what that event hands: when
       the event's fields are known (`MishkaAutomation.Triggers.Events.field_paths/1`), a rule or a
       for-each that reads `input.order.nonsense` is refused as "Step 5 reads input.order.nonsense,
-      but Shop: an order is paid hands no such field." (`rule: "input_field"`).
+      but Shop: an order is paid hands no such field." (`rule: "input_field"`). A start that
+      gathers (`MishkaAutomation.Triggers.Gather`) hands `input.items` and nothing else.
 
   An error of a trigger, a step or an edge carries `:trigger` (its place, from 1), `:step` (the
   step's id, or its place from 1 when it has no id yet) or `:edge` (its place, from 1) beside
@@ -75,7 +76,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Triggers.Events
+  alias MishkaAutomation.Triggers.{Events, Gather}
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
@@ -85,6 +86,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Workflow.{Draft, Edge, Parts, Step, Trigger}
+  alias MishkaCmsCore.Localized
 
   @max_steps 500
   @max_triggers 20
@@ -777,24 +779,34 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp line_reads(_errors, _parts, _by_id), do: []
 
   # For each start on a CMS event whose fields are known, a step its line reaches reads under
-  # `input.` only a field the event hands, or a part of one.
+  # `input.` only a field the event hands, or a part of one; for a start that gathers, only the
+  # list of its events.
   defp input_reads([], %{steps: steps, edges: edges} = parts) do
     pairs = pairs(edges)
 
-    for %{type: "event", settings: %{event: event}, entry: entry} <- parts.triggers,
+    for %{entry: entry} = start <- parts.triggers,
         is_binary(entry),
-        [_ | _] = fields <- [Events.field_paths(event)],
+        {_from, [_ | _] = fields} = handed <- [handed(start)],
         line = reach(pairs, [entry]),
         step <- steps,
         MapSet.member?(line, step.id),
         {"input." <> path, _at} <- step |> Shapes.to_data() |> uses(),
         not handed?(path, fields),
-        found <- found(input_field(step, path, event)),
+        found <- found(input_field(step, path, handed)),
         uniq: true,
         do: found
   end
 
   defp input_reads(_errors, _parts), do: []
+
+  # What a start is known to hand its run, and who hands it.
+  defp handed(start) do
+    case {Gather.gathers?(start), start} do
+      {true, _start} -> {:gathered, ["items"]}
+      {false, %{type: "event", settings: %{event: event}}} -> {event, Events.field_paths(event)}
+      {false, _start} -> {nil, []}
+    end
+  end
 
   defp handed?(path, fields) do
     Enum.any?(fields, fn field ->
@@ -803,7 +815,18 @@ defmodule MishkaAutomation.Workflow.Definition do
     end)
   end
 
-  defp input_field(step, path, event) do
+  defp input_field(step, path, {:gathered, _fields}) do
+    message =
+      gettext(
+        "{$step} reads input.{$path}, but a start gathers its events, so they are a list under input.items.",
+        step: named(step),
+        path: path
+      )
+
+    error(:steps, message, step: step.id, rule: "input_field")
+  end
+
+  defp input_field(step, path, {event, _fields}) do
     label =
       case Events.fetch(event) do
         {:ok, %{label: label}} -> label
@@ -851,6 +874,9 @@ defmodule MishkaAutomation.Workflow.Definition do
     * `rule: "trigger_event"`: a start on a CMS event no code fires and no extension described
       (`MishkaAutomation.Triggers.Events.known?/1`): a typo, or an extension that is not
       installed; shown on the trigger.
+    * `rule: "gather_unread"`: a start gathers its events (`MishkaAutomation.Triggers.Gather`) and
+      no For each its line reaches goes through `input.items`; shown on the trigger.
+    * `rule: "gather_less"`: a start asks for more than twice the events one run can go through (`MishkaAutomation.Triggers.Gather.most/3`); shown on the trigger.
     * `rule: "trigger_loop"`: a step may change what one of the workflow's own CMS event
       triggers listens on (the step type `writes` the event's `<app>:<resource>`,
       `MishkaAutomation.StepType.writes/2`), or a "Send a signal" step sends a signal one of its
@@ -882,6 +908,8 @@ defmodule MishkaAutomation.Workflow.Definition do
         unheard_events(definition.triggers) ++
         trigger_loops(definition, site_id) ++
         no_answers(definition) ++
+        gathered_unread(definition) ++
+        gathered_less(definition, site_id) ++
         dead_ends(definition) ++ no_values(definition)
 
   # A start that answers its caller, in a workflow no step of which hands an answer out (#146).
@@ -896,6 +924,50 @@ defmodule MishkaAutomation.Workflow.Definition do
       %{trigger: n, rule: "no_answer", message: message}
     end
   end
+
+  # A start that gathers many more events than one run of the workflow can go through; a few less
+  # is no news.
+  defp gathered_less(%{triggers: triggers} = definition, site_id) do
+    data = Shapes.to_data(definition)
+
+    for {%{settings: settings} = start, n} <- Enum.with_index(triggers, 1),
+        Gather.gathers?(start),
+        %{most: asked} = Gather.plan(settings),
+        most = Gather.most(settings, data, site_id),
+        most * 2 < asked do
+      message =
+        gettext(
+          "This start gathers up to {$asked} events, but one run can go through {$most} of them, so it holds no more.",
+          asked: Localized.number(asked),
+          most: Localized.number(most)
+        )
+
+      %{trigger: n, rule: "gather_less", message: message}
+    end
+  end
+
+  # A start that gathers, whose line goes through the list of its events nowhere: its run does once
+  # what the workflow does, however many events it holds.
+  defp gathered_unread(%{triggers: triggers, steps: steps, edges: edges}) do
+    pairs = pairs(edges)
+
+    for {%{entry: entry} = start, n} <- Enum.with_index(triggers, 1),
+        Gather.gathers?(start),
+        line = reach(pairs, List.wrap(entry)),
+        not Enum.any?(steps, &(MapSet.member?(line, &1.id) and through_events?(&1))) do
+      message =
+        gettext(
+          "This start gathers its events, but no For each goes through input.items: the steps run once, not once for each event."
+        )
+
+      %{trigger: n, rule: "gather_unread", message: message}
+    end
+  end
+
+  defp through_events?(%{type: "for_each", settings: %{items: items}}),
+    do: items == Gather.path()
+
+  defp through_events?(_step), do: false
 
   # What a step's place in the run's data holds (`MishkaAutomation.Engine.Walk.put_step/4`).
   @kept ~w(outcome output rounds)

@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomation.Triggers.Waiting
+  alias MishkaAutomation.Triggers.{Gather, Waiting}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Workflow.Tabs.Settings
   alias MishkaCmsCore.Localized
@@ -126,21 +126,39 @@ defmodule MishkaAutomationWeb.Triggers.Words do
     end
   end
 
-  def detail(%{type: "webhook", settings: %{"verify" => "address"}}),
-    do: gettext("Another service calls its address, which holds its secret.")
+  def detail(%{type: "webhook", settings: settings} = trigger),
+    do: Enum.join([call(settings) | gathers(trigger)], " · ")
 
-  def detail(%{type: "webhook", settings: %{"verify" => "none"}}),
-    do: gettext("Anyone with the address can start it.")
-
-  def detail(%{type: "webhook"}),
-    do: gettext("Another service calls its address and signs the call.")
-
-  def detail(%{type: "event", settings: settings}),
-    do: Enum.join([event_when(settings) | own_changes(settings)], " · ")
+  def detail(%{type: "event", settings: %{} = settings} = trigger),
+    do: Enum.join([event_when(settings) | own_changes(settings) ++ gathers(trigger)], " · ")
 
   def detail(%{type: "event"}), do: gettext("Every time the event happens.")
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
   def detail(%{type: type}), do: module(type).info().summary
+
+  defp call(%{"verify" => "address"}),
+    do: gettext("Another service calls its address, which holds its secret.")
+
+  defp call(%{"verify" => "none"}), do: gettext("Anyone with the address can start it.")
+  defp call(_signed), do: gettext("Another service calls its address and signs the call.")
+
+  # What a trigger that gathers puts into one run (`MishkaAutomation.Triggers.Gather`).
+  defp gathers(trigger) do
+    case Gather.gathers?(trigger) do
+      true ->
+        %{most: most, seconds: seconds} = Gather.plan(trigger.settings)
+
+        [
+          gettext("Gathers up to {$count} events or {$time}",
+            count: Localized.number(most),
+            time: Settings.duration(seconds)
+          )
+        ]
+
+      false ->
+        []
+    end
+  end
 
   defp event_when(%{"only_when" => only}) when is_binary(only) and only != "",
     do: gettext("Only when {$condition}", condition: only)
@@ -218,6 +236,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
     Enum.reject(
       [
         waiting(waiting, workflow.oldest_waiting_at, now),
+        gathering(workflow.gathering_events || 0, workflow.oldest_gathering_at, now),
         turned_away(lately, workflow.turned_away_today || 0, workflow),
         too_old(workflow.too_old_today || 0)
       ],
@@ -237,6 +256,16 @@ defmodule MishkaAutomationWeb.Triggers.Words do
         time: lasted(DateTime.diff(now, oldest))
       )
 
+  defp gathering(0, _oldest, _now), do: nil
+
+  defp gathering(count, oldest, now),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 event waits to be gathered. It has waited {$time}.}}\n* {{{$count} events wait to be gathered. The oldest has waited {$time}.}}",
+        count: count,
+        time: lasted(DateTime.diff(now, oldest))
+      )
+
   defp turned_away(0, 0, _workflow), do: nil
 
   defp turned_away(0, today, _workflow),
@@ -246,12 +275,25 @@ defmodule MishkaAutomationWeb.Triggers.Words do
         count: today
       )
 
-  defp turned_away(lately, _today, workflow),
+  defp turned_away(lately, _today, workflow) do
+    {what, most} = Waiting.filled(workflow)
+    turned_away_by(what, lately, Localized.number(most))
+  end
+
+  defp turned_away_by(:starts, count, most),
     do:
       gettext(
         ".input {$count :number}\n.match $count\none {{1 call was turned away in the last minute: {$waiting} starts already wait.}}\n* {{{$count} calls were turned away in the last minute: {$waiting} starts already wait.}}",
-        count: lately,
-        waiting: Localized.number(Waiting.limits(workflow).most)
+        count: count,
+        waiting: most
+      )
+
+  defp turned_away_by(:events, count, most),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call was turned away in the last minute: {$waiting} events already wait to be gathered.}}\n* {{{$count} calls were turned away in the last minute: {$waiting} events already wait to be gathered.}}",
+        count: count,
+        waiting: most
       )
 
   defp too_old(0), do: nil

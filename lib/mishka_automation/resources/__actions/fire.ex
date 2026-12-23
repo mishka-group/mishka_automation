@@ -102,12 +102,12 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   require Ash.Query
 
   alias MishkaAutomation.Connection.Skips
-  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, Run, Signal}
   alias MishkaAutomation.Settings.{Defaults, Switch}
   alias MishkaAutomation.Triggers.Defaults, as: TriggerDefaults
-  alias MishkaAutomation.Triggers.{TurnedAway, Waiting}
+  alias MishkaAutomation.Triggers.{Gather, TurnedAway, Waiting}
 
   @engine %{private: %{ash_oban?: true}}
   @fired [:mishka_cms, :automation_trigger, :fired]
@@ -167,7 +167,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       sandbox: true,
       actor: actor,
       event_id: nil,
-      payload: %{"test" => true}
+      payload: tested(trigger)
     }
 
     result =
@@ -180,6 +180,172 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
     store(trigger, workflow, "test", outcome, note, run, given)
   end
+
+  # What a test hands its run: a run of a trigger that gathers holds a list.
+  defp tested(trigger) do
+    case Gather.gathers?(trigger) do
+      true -> %{"items" => [%{"test" => true}]}
+      false -> %{"test" => true}
+    end
+  end
+
+  @doc """
+  Whether the events `trigger` gathered (`MishkaAutomation.Triggers.Gather`) may start a run now:
+  `{:ok, workflow}`; `{:stays, workflow}` while the workflow is paused or skips its runs; `:off`
+  while Automation is off for the site; `{:ended, sentence}` when the trigger or its workflow
+  starts nothing any more. The workflow holds its live version.
+  """
+  @spec standing(map()) :: {:ok | :stays, map()} | :off | {:ended, String.t()}
+  def standing(trigger) do
+    case Switch.on?(trigger.site_id) do
+      true -> standing_on(trigger)
+      false -> :off
+    end
+  end
+
+  defp standing_on(%{on: false}),
+    do: ended(gettext_noop("The trigger was switched off before it started."))
+
+  defp standing_on(%{removed_at: at}) when not is_nil(at),
+    do: ended(gettext_noop("The trigger was removed before it started."))
+
+  defp standing_on(trigger) do
+    trigger
+    |> workflow()
+    |> Ash.load!(:live_version, authorize?: false)
+    |> case do
+      %{state: :active, skipping_connection_id: nil} = workflow -> {:ok, workflow}
+      %{state: state} = workflow when state in [:active, :paused] -> {:stays, workflow}
+      _gone -> ended(gettext_noop("The workflow stopped being live before it started."))
+    end
+  end
+
+  defp ended(text), do: {:ended, plain("default", text, [])}
+
+  @doc """
+  Starts one run with the oldest events `trigger` gathered (`MishkaAutomation.Triggers.Gather`),
+  through the gates of a fire and under the same lock; the events are the run's in the same
+  transaction, and one signal is stored for all. `asked`: `:least` and `:most` events, and
+  `:give_up`, a sentence, when the run is to be kept as cancelled with it (`:before`: only events
+  heard before then).
+
+  Answers `:none` when fewer than `:least` wait, `{outcome, count}` with how many events are in the
+  run, or `:stays` when no run could start and they wait on.
+  """
+  @spec gather(map(), map()) :: :none | :stays | {atom(), pos_integer()}
+  def gather(trigger, asked) do
+    workflow = workflow(trigger)
+
+    locked(workflow, fn ->
+      with [_ | _] = events <- Gather.oldest(trigger, asked),
+           {:ok, turn} <- gathered_turn(workflow, asked) do
+        gathered(trigger, workflow, events, Map.merge(asked, turn))
+      else
+        [] -> :none
+        _full -> :stays
+      end
+    end)
+    |> told(trigger)
+  end
+
+  # Told once the transaction is over, so whoever hears it reads the run.
+  defp told({outcome, events, run}, trigger) do
+    :ok = Gather.told(events, trigger, run, outcome)
+    {outcome, length(events)}
+  end
+
+  defp told({:error, error}, _trigger), do: raise(Ash.Error.to_error_class(error))
+  defp told(nothing, _trigger), do: nothing
+
+  defp gathered_turn(_workflow, %{give_up: reason}) when is_binary(reason),
+    do: {:ok, %{hold: {:workflow, :behind}}}
+
+  defp gathered_turn(workflow, _asked) do
+    with {:ok, %{skipped: _note}} <- turn(workflow), do: :stays
+  end
+
+  defp gathered(trigger, workflow, events, asked) do
+    module = type_or_manual(trigger.type)
+    count = length(events)
+
+    given = %{
+      source: module.info().source,
+      payload: %{"items" => Enum.map(events, & &1.payload)},
+      depth: events |> Enum.map(& &1.depth) |> Enum.max(),
+      label: "#{trigger.title} · #{Gather.held(count)}",
+      hold: asked.hold,
+      begins_at: asked[:begins_at],
+      given_up: is_binary(asked[:give_up]),
+      gathered: count
+    }
+
+    started =
+      case runs_as(workflow) do
+        {:ok, actor} -> start(workflow, trigger, module, actor, given)
+        {:failed, _note} = failed -> failed
+      end
+
+    kept = %{given | payload: %{"events" => count}}
+
+    case {started, asked[:give_up]} do
+      {{:failed, note}, nil} ->
+        {:ok, _signal} = store(trigger, workflow, given.source, :failed, note, nil, kept)
+        :stays
+
+      {started, nil} ->
+        {outcome, note, run} = said(started)
+        in_run(trigger, workflow, events, {outcome, note, run}, kept)
+
+      {started, reason} ->
+        run = given_up(started, reason)
+
+        in_run(
+          trigger,
+          workflow,
+          events,
+          {:skipped, "#{Gather.held(count)}: #{reason}", run},
+          kept
+        )
+    end
+  end
+
+  # A start that is refused even so (nobody to run as, a version that no longer builds) leaves its
+  # signal alone.
+  defp given_up({:queued, _note, run}, reason) do
+    run =
+      run
+      |> Ash.Changeset.for_update(:too_old, %{reason: reason},
+        tenant: run.site_id,
+        authorize?: false
+      )
+      |> Ash.update!()
+
+    :ok = Lines.run_cancelled(run)
+    run
+  end
+
+  defp given_up(_refused, _reason), do: nil
+
+  defp in_run(trigger, workflow, events, {outcome, note, run}, kept) do
+    :ok = Gather.settle(events, run && run.id, trigger.site_id)
+    {:ok, _signal} = store(trigger, workflow, kept.source, outcome, note, run, kept)
+    {outcome, events, run}
+  end
+
+  @doc """
+  An event of `trigger` that starts nothing before any fire: a signal with `outcome` and `note`, or
+  one more in the count (`MishkaAutomation.Triggers.TurnedAway.logs?/1`).
+  """
+  @spec unstarted(map(), :skipped | :repeated, String.t(), map()) ::
+          {:ok, Signal.t()} | {:error, term()}
+  def unstarted(trigger, outcome, note, given) do
+    source = given[:source] || type_or_manual(trigger.type).info().source
+    store(trigger, %{id: trigger.workflow_id}, source, outcome, note, nil, given)
+  end
+
+  @doc "Why an event that came before starts nothing."
+  @spec repeated_note() :: String.t()
+  def repeated_note, do: gettext("The same event arrived before, so it started nothing.")
 
   @doc """
   Runs `fun` in one Ash transaction holding the start lock of the site of `workflow` (anything
@@ -270,7 +436,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     )
     |> Ash.exists?(tenant: trigger.site_id, authorize?: false)
     |> case do
-      true -> {:repeated, gettext("The same event arrived before, so it started nothing.")}
+      true -> {:repeated, repeated_note()}
       false -> :ok
     end
   end
@@ -423,10 +589,12 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       context: %{
         automation_trigger: %{
           started_by: started_by(module, given),
-          label: trigger.title,
+          label: given[:label] || trigger.title,
           start_key: trigger.start_key,
           hold: given[:hold],
           skipped: given[:skipped],
+          given_up: given[:given_up],
+          gathered: given[:gathered],
           signal_depth: given[:depth]
         }
       }

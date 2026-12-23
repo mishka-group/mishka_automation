@@ -97,6 +97,7 @@ defmodule MishkaAutomation.CrossSiteTest do
   @engine_read [
     MishkaAutomation.RefusedStreak,
     MishkaAutomation.StartCount,
+    MishkaAutomation.GatheredEvent,
     MishkaAutomation.HubClaim,
     MishkaAutomation.SpendHold
   ]
@@ -231,6 +232,20 @@ defmodule MishkaAutomation.CrossSiteTest do
         tenant: site.id,
         context: @engine
       )
+
+    Ash.create!(
+      MishkaAutomation.GatheredEvent,
+      %{
+        workflow_id: workflow.id,
+        trigger_id: trigger.id,
+        key: "order-1",
+        payload: %{"order" => 1},
+        forgotten_before: DateTime.utc_now()
+      },
+      action: :hear,
+      tenant: site.id,
+      authorize?: false
+    )
 
     Ash.create!(
       MishkaAutomation.StartCount,
@@ -1729,6 +1744,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     {MishkaAutomation.RefusedStreak, :refused},
     {MishkaAutomation.StartCount, :add},
     {MishkaAutomation.StartCount, :told},
+    {MishkaAutomation.GatheredEvent, :hear},
+    {MishkaAutomation.GatheredEvent, :gathered},
+    {MishkaAutomation.GatheredEvent, :forget},
+    {Trigger, :gather},
     {Trigger, :sync},
     {Trigger, :hear},
     {Trigger, :fire},

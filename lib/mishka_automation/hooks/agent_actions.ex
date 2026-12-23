@@ -21,9 +21,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       journal lines, signals, held runs, reminders, sweeps and counters. Most of them refuse every
       actor but AshOban's jobs and the engine's signals by policy, so a tool for one could only
       fail; the rest are the engine's own reads and counts.
-      `Effect`, `Branch`, `StepRun`'s writes, `DurableRecord`, `MemoryStat`, `RefusedStreak`
-      and `StartCount`
-      are the engine's whole; `HubClaim` is the hub door's.
+      `Effect`, `Branch`, `StepRun`'s writes, `DurableRecord`, `MemoryStat`, `RefusedStreak`,
+      `StartCount` and `GatheredEvent` are the engine's whole; `HubClaim` is the hub door's.
     * **The reads across every site** (`read_any`, `every_site`, `engine_read`, the hub's
       `live`, `sign_in_with_api_key`, `get_by_subject`, `by_sign_in`, `of_people`, `by_pending`): the core's site check, a
       master's All sites rows and the jobs read through them; a master reads a site through the
@@ -115,7 +114,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   `Triggers.DefaultsForm`, and the page's switches, `Settings.Switches`, whose `:state` reads
   what they hold. The computed lists with no table (`MemoryWorkflow`, `MemoryFailure`,
   `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`, the rules tables
-  `HubSiteRule` and `HubRowRule`, and `ProviderCatalogModel`, the models a provider's plugin lists
+  `HubSiteRule` and `HubRowRule`, `GatheredItem`, the events of a gathered run, and `ProviderCatalogModel`, the models a provider's plugin lists
   that it has not added) are declared: each reads as its actor. Each of these resources but `MemoryNode` has a tenant (`strategy :context`,
   `global? true`), so a site admin's agent finds them on its own site, as the page shows them to
   that admin, and a master's on the site the call names; a form saves for the site
@@ -206,6 +205,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     EvalResult,
     EvalRun,
     EvalSuite,
+    GatheredEvent,
     HubCall,
     HubClaim,
     HubClient,
@@ -404,6 +404,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {MemoryStat, :all, "the engine's counts of each minute, read by the Memory runs page"},
           {RefusedStreak, :all, "the engine's count of a connection's refusals"},
           {StartCount, :all, "the engine's counts of the starts turned away or waited out"},
+          {GatheredEvent, :all,
+           "the events that wait for one run, written and taken by the engine"},
           {HubOAuthCode, :all, @sign_in},
           {HubOAuthToken, :all, @sign_in},
           {HubOAuthConsent, :all, @sign_in},
@@ -583,6 +585,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :sync,
              :follow,
              :tick,
+             :gather,
              :hear,
              :fired,
              :fire,

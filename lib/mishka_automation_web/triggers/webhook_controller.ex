@@ -37,9 +37,10 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   | Answer | When |
   |---|---|
   | `202` | a run started, or waits for a free slot: `%{result: "started" or "queued", run: number}` |
+  | `202` | kept for the next run of a trigger that gathers its calls: `%{result: "gathered"}` |
   | `200` | stored, but nothing started: `%{result: outcome, note: sentence}` |
   | `401` | refused: not signed, signed wrong, or too old |
-  | `429` | turned away: as many starts of the workflow wait as may (`MishkaAutomation.Triggers.Waiting`), `%{error: "busy", reason: "starts_waiting"}` with `retry-after: 60`; send it again then |
+  | `429` | turned away: as many starts of the workflow wait as may (`MishkaAutomation.Triggers.Waiting`), or as many calls to be gathered (`MishkaAutomation.Triggers.Gather`), `%{error: "busy", reason: "starts_waiting"}` with `retry-after: 60`; send it again then |
   | `404` | no such webhook on this site |
   | `400` | no body could be read |
 
@@ -99,10 +100,11 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Memory.{Fire, Triggers}
+  alias MishkaAutomation.Resources.Actions
   alias MishkaAutomation.{Run, Signal}
   alias MishkaAutomation.Run.Answer
   alias MishkaAutomation.Settings.Switch
-  alias MishkaAutomation.Triggers.{Secret, TurnedAway}
+  alias MishkaAutomation.Triggers.{Gather, Secret, TurnedAway}
 
   @engine %{private: %{ash_oban?: true}}
   @window 300
@@ -164,7 +166,27 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     end
   end
 
-  defp start(
+  defp start(conn, %{trigger: trigger, workflow: workflow} = entry, event_id, payload, origin) do
+    case Gather.gathers?(trigger) and Actions.Fire.live(trigger, workflow) == :ok do
+      true ->
+        trigger
+        |> Gather.hear(given(event_id, payload, origin))
+        |> then(&gathered(conn, &1))
+
+      false ->
+        begin(conn, entry, event_id, payload, origin)
+    end
+  end
+
+  defp gathered(conn, :gathered), do: reply(conn, 202, %{result: "gathered"})
+  defp gathered(conn, {:turned_away, _note}), do: turned_away(conn)
+
+  defp gathered(conn, :repeated),
+    do: reply(conn, 200, %{result: "repeated", note: Actions.Fire.repeated_note()})
+
+  defp gathered(conn, {:skipped, note}), do: reply(conn, 200, %{result: "skipped", note: note})
+
+  defp begin(
          conn,
          %{trigger: trigger, workflow: %{live_mode: :memory}} = entry,
          event_id,
@@ -185,7 +207,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     end
   end
 
-  defp start(conn, %{trigger: trigger}, event_id, payload, origin) do
+  defp begin(conn, %{trigger: trigger}, event_id, payload, origin) do
     case TurnedAway.full?(trigger.workflow_id) do
       true ->
         :ok = TurnedAway.count(trigger, :turned_away)
@@ -289,18 +311,21 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     trigger
     |> Ash.Changeset.for_update(
       :hear,
-      %{
-        source: "webhook",
-        event_id: event_id && String.slice(event_id, 0, 200),
-        payload: payload,
-        origin: origin,
-        depth: origin && Origin.next_depth(origin)
-      },
+      given(event_id, payload, origin),
       context: @engine
     )
     |> Ash.update()
     |> heard(conn, trigger, event_id)
   end
+
+  defp given(event_id, payload, origin),
+    do: %{
+      source: "webhook",
+      event_id: event_id && String.slice(event_id, 0, 200),
+      payload: payload,
+      origin: origin,
+      depth: origin && Origin.next_depth(origin)
+    }
 
   defp heard({:ok, %{__metadata__: %{signal: %{outcome: :turned_away}}}}, conn, _trigger, _id),
     do: turned_away(conn)

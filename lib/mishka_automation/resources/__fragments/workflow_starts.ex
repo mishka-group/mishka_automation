@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
       "A start waits at most", `MishkaAutomation.Triggers.Defaults`), and never more than the site's;
     * what its pages say: `waiting_starts` and `oldest_waiting_at`, `turned_away_now` (this
       minute), `turned_away_before` (the minute before), `turned_away_today` and `too_old_today`
-      (UTC), all read in the row's own query (`shown/0`);
+      (UTC), and `gathering_events` and `oldest_gathering_at`, the events that wait to be gathered
+      into a run (#344), all read in the row's own query (`shown/0`);
     * what a release asks of each workflow with waiting runs, in one read
       (`MishkaAutomation.Resources.Actions.ReleaseHeld`): `oldest_held_at`, `held_for_minute`,
       `going_count`, `started_lately` and `oldest_started_lately`.
@@ -35,7 +36,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
     :turned_away_now,
     :turned_away_before,
     :turned_away_today,
-    :too_old_today
+    :too_old_today,
+    :gathering_events,
+    :oldest_gathering_at
   ]
 
   @doc "What a page loads to say how many starts wait and how many were turned away."
@@ -122,6 +125,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
 
   relationships do
     has_many :start_counts, MishkaAutomation.StartCount
+    has_many :gathered_events, MishkaAutomation.GatheredEvent
   end
 
   aggregates do
@@ -180,6 +184,22 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
       authorize? false
 
       description "Events and calls that start nothing anyway and were counted, not kept as signals, today (UTC)."
+    end
+
+    count :gathering_events, :gathered_events do
+      public? true
+      filter expr(is_nil(gathered_at))
+      multitenancy :bypass
+      authorize? false
+      description "How many events wait to be gathered into a run."
+    end
+
+    min :oldest_gathering_at, :gathered_events, :heard_at do
+      public? true
+      filter expr(is_nil(gathered_at))
+      multitenancy :bypass
+      authorize? false
+      description "When the oldest event that waits to be gathered came."
     end
 
     min :oldest_held_at, :runs, :inserted_at do

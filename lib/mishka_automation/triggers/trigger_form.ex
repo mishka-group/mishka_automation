@@ -56,7 +56,10 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
             :own_changes,
             :verify,
             :respond,
-            :signal
+            :signal,
+            :gather,
+            :gather_most,
+            :gather_seconds
           ]
 
           ui do
@@ -232,6 +235,59 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
           end
         end
 
+        field :gather, :toggle do
+          default false
+
+          visible fn state ->
+            FormState.value(state, :kind, "schedule") in ["event", "webhook"]
+          end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Gather events") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "One run for many events, not one for each: the run holds them as a list, input.items, which a For each group goes through. For an import that changes thousands of things at once."
+              )
+            end
+          end
+        end
+
+        field :gather_most, :number do
+          default 1000
+          min 2
+          max 10_000
+          visible &TriggerForm.gathers?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "At most") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Events in one run. Never more than the For each goes through."
+              )
+            end
+          end
+        end
+
+        field :gather_seconds, :number do
+          default 10
+          min 1
+          max 300
+          visible &TriggerForm.gathers?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Or after") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Seconds the first event waits for others.")
+            end
+          end
+        end
+
         field :dedupe, :toggle do
           default true
 
@@ -288,6 +344,9 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         :verify,
         :respond,
         :signal,
+        :gather,
+        :gather_most,
+        :gather_seconds,
         :dedupe
       ]
 
@@ -310,6 +369,9 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     attribute :verify, :string, public?: true
     attribute :respond, :string, public?: true
     attribute :signal, :string, public?: true
+    attribute :gather, :boolean, public?: true
+    attribute :gather_most, :integer, public?: true
+    attribute :gather_seconds, :integer, public?: true
     attribute :dedupe, :boolean, public?: true
     attribute :title, :string, public?: true
     attribute :secret, :string, public?: true, sensitive?: true
@@ -319,6 +381,16 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   @doc "Whether the form shows a schedule's fields."
   @spec schedule?(map()) :: boolean()
   def schedule?(state), do: FormState.value(state, :kind, "schedule") == "schedule"
+
+  @doc "Whether the form shows the limits of a trigger that gathers its events."
+  @spec gathers?(map()) :: boolean()
+  def gathers?(%{defaults: %{settings_module: @event_settings}} = state),
+    do: setup_value(state, "gather") == true
+
+  def gathers?(state),
+    do:
+      FormState.value(state, :kind, "schedule") in ["event", "webhook"] and
+        FormState.value(state, :gather, false) in [true, "true", "on"]
 
   @doc "Every installed trigger type but the manual one, as cards; chat only while chat is on."
   @spec kind_options() :: [keyword()]
@@ -379,11 +451,23 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   """
   @spec event_fields(map()) :: String.t()
   def event_fields(state) do
-    dgettext(
-      "mishka_gervaz",
-      "This event hands the run: {$fields}. A step reads them under input.",
-      fields: Enum.join(picked_fields(state), ", ")
-    )
+    fields = Enum.join(picked_fields(state), ", ")
+
+    case gathers?(state) do
+      true ->
+        dgettext(
+          "mishka_gervaz",
+          "Each event of the list holds: {$fields}. A step of the For each reads them under item.",
+          fields: fields
+        )
+
+      false ->
+        dgettext(
+          "mishka_gervaz",
+          "This event hands the run: {$fields}. A step reads them under input.",
+          fields: fields
+        )
+    end
   end
 
   defp picked_fields(state) do
@@ -393,7 +477,13 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     end
   end
 
-  defp picked_event(%{defaults: %{settings_module: @event_settings} = defaults} = state) do
+  defp picked_event(%{defaults: %{settings_module: @event_settings}} = state),
+    do: setup_value(state, "event") || ""
+
+  defp picked_event(state), do: FormState.value(state, :event, "")
+
+  # A setting of the builder Inspector's Setup as typed, else as kept.
+  defp setup_value(%{defaults: defaults} = state, name) do
     typed =
       case state do
         %{form: %Phoenix.HTML.Form{} = form} -> Phoenix.HTML.Form.input_value(form, :settings)
@@ -402,13 +492,11 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
     case {MishkaAutomation.Shapes.to_data(typed),
           MishkaAutomation.Shapes.to_data(defaults[:settings])} do
-      {%{"event" => event}, _kept} when is_binary(event) and event != "" -> event
-      {_typed, %{"event" => event}} when is_binary(event) -> event
-      _none -> ""
+      {%{^name => value}, _kept} when value not in [nil, ""] -> value
+      {_typed, %{^name => value}} -> value
+      _none -> nil
     end
   end
-
-  defp picked_event(state), do: FormState.value(state, :event, "")
 
   @doc """
   What the form starts from: a new trigger with the site's defaults, or `trigger`'s own values.
@@ -416,6 +504,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   @spec defaults(String.t(), MishkaAutomation.Trigger.t() | nil, String.t() | nil) :: map()
   def defaults(workflow_id, trigger, site_id) do
     site = MishkaAutomation.Triggers.Defaults.all(site_id)
+    gathered = MishkaAutomation.Triggers.Gather.plan(%{})
 
     base = %{
       workflow_id: workflow_id,
@@ -427,6 +516,9 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       cron: "0 2 * * *",
       verify: "hmac_sha256",
       respond: "started",
+      gather: false,
+      gather_most: gathered.most,
+      gather_seconds: gathered.seconds,
       dedupe: true,
       signed: site["signed"]
     }
@@ -450,7 +542,10 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       own_changes: settings["own_changes"],
       verify: settings["verify"],
       respond: settings["respond"],
-      signal: settings["name"]
+      signal: settings["name"],
+      gather: settings["gather"],
+      gather_most: settings["gather_most"],
+      gather_seconds: settings["gather_seconds"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
@@ -535,13 +630,28 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
       "only_when" => typed[:only_when],
       "own_changes" => own_changes(typed[:own_changes])
     }
+    |> Map.merge(gather(typed))
   end
 
-  defp settings("webhook", typed),
-    do: %{"verify" => typed[:verify], "respond" => typed[:respond] || "started"}
+  defp settings("webhook", typed) do
+    Map.merge(
+      %{"verify" => typed[:verify], "respond" => typed[:respond] || "started"},
+      gather(typed)
+    )
+  end
 
   defp settings("signal", typed), do: %{"name" => typed[:signal]}
   defp settings(_kind, _typed), do: %{}
+
+  # Kept only while it gathers, so any other trigger's settings read as before.
+  defp gather(%{gather: true} = typed),
+    do: %{
+      "gather" => true,
+      "gather_most" => typed[:gather_most],
+      "gather_seconds" => typed[:gather_seconds]
+    }
+
+  defp gather(_typed), do: %{}
 
   # "skip" is the default, so it is not stored: a trigger saved before the choice reads the same.
   defp own_changes("start"), do: "start"

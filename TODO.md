@@ -51,6 +51,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A page opened on a draft already ahead of the live version misses the undo back to it:** such a page, while it only watches, has not heard which draft is live, so the pill keeps "v2 draft" after the other page undoes to exactly the live version, until a publish or a reload. Every page open at the publish follows it. Closing it takes a read of the live version for each such page. `builder/document.ex` `drafted/3` (#266)
 - [ ] **A top-bar registry:** the top bar of the builder gets its entries from a registry that an extension can add to. A feature for later, not a fix. Noted as m16 in #92 (#92)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
+- [ ] **A For each over 1,000 items** is allowed by its items limit and refused by the run's limit of 1,000 step runs, which no page shows. Issue: [#347](https://github.com/mishka-group/mishka_automation/issues/347). `workflow/definition.ex` `Limits`, `engine/branches.ex` `within_steps`
 
 ## Runs list and one run
 
@@ -196,4 +197,4 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 
 ## Later version
 
-- [ ] **Not in the first version (owner, 2026-12-11):** runs started over the API with access keys, an OAuth app connection kind, the "Undo the finished steps" and "Ask a person" hooks, saving a group as a block, the Jizoku engine, Python and C++ script steps (#129, #130), bulk processing with Broadway (#143). The design boards show them; the pages show them as Sample rows or leave them out. (#157)
+- [ ] **Not in the first version (owner, 2026-12-11):** runs started over the API with access keys, an OAuth app connection kind, the "Undo the finished steps" and "Ask a person" hooks, saving a group as a block, the Jizoku engine, Python and C++ script steps (#129, #130). The design boards show them; the pages show them as Sample rows or leave them out. (#157)

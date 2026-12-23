@@ -30,7 +30,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   "Make a new secret?") replaces the secret through `:new_secret`, so the old address and
   signature stop, and shows the new address and secret once, the same way.
 
-  Above the cards it says how many starts wait and for how long, what was turned away, and which
+  Above the cards it says how many starts wait and for how long, how many events wait to be
+  gathered (`MishkaAutomation.Triggers.Gather`), what was turned away, and which
   starts waited too long (`Words.waiting/1`, `MishkaAutomation.Triggers.Waiting`).
 
   It follows `automation:trigger:<workflow_id>` and the site's signals; the page hands it what it hears (`heard:`), and

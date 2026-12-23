@@ -15,7 +15,7 @@
 
 ## Open
 
-- #143: events in bulk are #343 (done) and #344, without Broadway: see
+- #143: events in bulk are #343 and #344 (both done), without Broadway: see
   `2026-12-23-events-that-wait.md` and ADR 0050.
 - #54: connectors themselves. First question for the owner: HTTP only, or a browser too.
 

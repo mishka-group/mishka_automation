@@ -43,6 +43,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   in the changeset's `held_spell` context (`:first` or `:behind`), for
   `MishkaAutomation.Resources.Notifiers.TellOwner`. A trigger's run was counted under the same lock by
   its fire.
+
+  The events a trigger gathered and will never start (`MishkaAutomation.Triggers.Gather`) become a
+  run that is cancelled in the same transaction (`given_up` in its `automation_trigger` context):
+  nothing of it runs, so neither the workflow's state nor the checks before a start refuse it.
   """
 
   use Ash.Resource.Change
@@ -70,7 +74,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     draft? = Changeset.get_argument(changeset, :draft) == true
 
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
-         {:ok, stored, version_id} <- pinned(workflow, sandbox, draft?),
+         {:ok, stored, version_id} <- pinned(changeset, workflow, sandbox, draft?),
          :ok <- before_start(workflow, changeset, context, sandbox),
          {:ok, definition} <-
            stored |> build(version_id, workflow) |> built(stored, version_id, workflow),
@@ -160,8 +164,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
       input: Changeset.get_attribute(changeset, :input) || %{}
     }
 
-    case MishkaAutomation.Engine.BeforeStart.check(workflow, start) do
-      :ok -> :ok
+    case given_up?(changeset) or MishkaAutomation.Engine.BeforeStart.check(workflow, start) do
+      passed when passed in [true, :ok] -> :ok
       {:error, sentence} -> {:error, :workflow_id, sentence}
     end
   end
@@ -170,8 +174,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     who = if changeset.context[:automation_trigger], do: :runs_as, else: :you
     start = %{actor: context.actor, start_key: key, sandbox: sandbox, who: who}
 
-    case MishkaAutomation.Engine.BeforeStart.rights(workflow, definition, start) do
-      :ok -> :ok
+    case given_up?(changeset) or
+           MishkaAutomation.Engine.BeforeStart.rights(workflow, definition, start) do
+      passed when passed in [true, :ok] -> :ok
       {:error, sentence} -> {:error, :workflow_id, sentence}
     end
   end
@@ -207,6 +212,17 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   defp found({:error, _error}),
     do: {:error, :workflow_id, gettext("This workflow is not one you may run.")}
+
+  defp pinned(changeset, workflow, sandbox, draft?) do
+    case {given_up?(changeset), workflow.live_version} do
+      {true, %{id: id, definition: stored}} -> {:ok, stored, id}
+      _starts -> pinned(workflow, sandbox, draft?)
+    end
+  end
+
+  # A run made only to be kept as one that never started.
+  defp given_up?(%{context: %{automation_trigger: %{given_up: true}}}), do: true
+  defp given_up?(_changeset), do: false
 
   defp pinned(_workflow, false, true),
     do: {:error, :sandbox, gettext("Only a sandbox run tries the draft.")}
