@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       `HubKey` is an access key's secret: a key never makes or reads a key.
       The kept rules' own rows (`HubRule :kept`, `:keep` and the rest) are the system's,
       written behind `ToolChange :rule`; their policy refuses every person.
-      `HubDoor` is the hub's own six tools (`find_tools`, `call_tool` and the rest), and
+      `HubDoor` is the hub's own eight tools (`find_tools`, `call_tool` and the rest), and
       `HubServer :call_tool` is the door to an outside server's tools, which the hub offers as
       that server's tools.
     * **The files a person downloads** (`RunExport`, `LedgerExport`, `LogExport`): made for a person
@@ -382,7 +382,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   ]
 
   @skip [
-          {HubDoor, :all, "the hub's own six tools: find_tools, call_tool and the rest"},
+          {HubDoor, :all, "the hub's own eight tools: find_tools, call_tool and the rest"},
           {MishkaAutomation.Builder.Agent, :all,
            "the workflow builder's own tools, hand-written: workflows.read_graph, .apply, .undo, .check and .draft"},
           {MishkaAutomation.Knowledge.Agent, :all,

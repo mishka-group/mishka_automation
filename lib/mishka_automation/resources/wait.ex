@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Wait do
   `MishkaAutomation.Resources.Fragments.WaitBudget`), or the
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
-  `expired` or `cancelled` after.
+  `expired` or `cancelled` after, or `taken_back` when the agent whose MCP hub call it is no longer
+  needs the answer.
 
   When its branch's gate closes it closes too, after commit (`:gate_closed`, delivered by
   `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
@@ -346,6 +347,24 @@ defmodule MishkaAutomation.Wait do
       end
     end
 
+    update :agent_add_line do
+      description "The agent that asked adds a line under its waiting MCP hub card (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+      argument :line, :string, allow_nil?: false, constraints: [max_length: 500]
+      argument :agent, :string, constraints: [max_length: 160]
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :line}
+    end
+
+    update :agent_take_back do
+      description "The agent that asked takes its waiting MCP hub card back: it ends with its reason and nobody answers it any more (`MishkaAutomation.Hub.AskedCard`)."
+      require_atomic? false
+      argument :why, :string, allow_nil?: false, constraints: [max_length: 500]
+      argument :agent, :string, constraints: [max_length: 160]
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :back}
+    end
+
     update :close do
       description "Its run was cancelled (`:run_cancelled`): it ends without waking anything."
       validate attribute_equals(:state, :open)
@@ -459,6 +478,8 @@ defmodule MishkaAutomation.Wait do
              :open_cap,
              :open_extension,
              :reopen_share,
+             :agent_add_line,
+             :agent_take_back,
              :expire,
              :release,
              :release_held,
@@ -507,7 +528,7 @@ defmodule MishkaAutomation.Wait do
       allow_nil? false
       public? true
       default :open
-      constraints one_of: [:open, :answered, :expired, :cancelled]
+      constraints one_of: [:open, :answered, :expired, :cancelled, :taken_back]
     end
 
     attribute :purpose, :atom do

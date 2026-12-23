@@ -2126,6 +2126,75 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
              )
     end
 
+    defp agent_writes!(card, action, words) do
+      card
+      |> Ash.Changeset.for_update(action, Map.put(words, :agent, "Claude Code"),
+        tenant: card.site_id,
+        authorize?: false
+      )
+      |> Ash.update!()
+    end
+
+    test "shows a line its agent adds while it is read, and a press on what was read before is held",
+         ctx do
+      card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()})
+      {:ok, view, _html} = live(ctx.conn, @path <> "?card=" <> card.id)
+      render_async(view)
+      refute has_element?(view, "[data-testid=card-lines]")
+
+      agent_writes!(card, :agent_add_line, %{line: "It is due <b>today</b>."})
+      assert render(view) =~ "It is due &lt;b&gt;today&lt;/b&gt;."
+      assert has_element?(view, "[data-testid=card-lines] [data-testid=card-line]", "Claude Code")
+
+      # The version of the card before the line, as a button pressed in that moment sends it.
+      render_click(view, "approve", %{
+        "card" => card.id,
+        "version" => to_string(Press.version(card))
+      })
+
+      assert render(view) =~ Press.changed_text()
+      assert Ash.reload!(card, authorize?: false).state == :open
+
+      approve(view)
+      assert Ash.reload!(card, authorize?: false).state == :answered
+    end
+
+    test "leaves the deck when its agent takes it back, and Expired says who and why", ctx do
+      master = create_admin("m#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+      why = "The invoice was cancelled meanwhile."
+
+      for {conn, person} <- [
+            {ctx.conn, ctx.admin},
+            {log_in(build_conn_for_host(), master), master}
+          ] do
+        card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, person)
+        {:ok, view, _html} = live(conn, @path)
+        render_async(view)
+        assert has_element?(view, "#row-#{card.id}")
+
+        agent_writes!(card, :agent_take_back, %{why: why})
+        said = ~s(Claude Code took this question back: "The invoice was cancelled meanwhile".)
+        html = view |> render() |> unmarked() |> String.replace("&quot;", "\"")
+        assert html =~ said
+        refute has_element?(view, "#row-#{card.id}")
+        refute has_element?(view, "[data-testid=chosen-approve]")
+
+        {:ok, view, _html} = live(conn, @path <> "?tab=expired&card=" <> card.id)
+        render_async(view)
+        assert has_element?(view, "#row-#{card.id} [data-testid=card-kind]", "Taken back")
+        assert has_element?(view, "[data-testid=phone-expired] [data-testid=drawer-taken-back]")
+        refute has_element?(view, "[data-testid=chosen-card]")
+
+        view |> element("#lately-#{card.id}") |> render_click()
+
+        assert has_element?(
+                 view,
+                 "[data-testid=drawer-taken-back]",
+                 "nobody can answer it any more"
+               )
+      end
+    end
+
     test "names the call, never a run, in its reject form and its answers", ctx do
       master = create_admin("m#{System.unique_integer([:positive])}@example.com", nil, ["*"])
 

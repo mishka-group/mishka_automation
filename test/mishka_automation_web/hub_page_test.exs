@@ -1003,7 +1003,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
         |> MishkaAutomation.Test.Hub.hub_answer()
         |> then(fn {200, %{"tools" => tools}} -> tools end)
         |> Enum.reject(
-          &(&1["name"] in ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval))
+          &(&1["name"] in ~w(call_tool decision_add_line decision_status decision_take_back describe_tool find_tools lua_docs lua_eval))
         )
 
       assert wire != []

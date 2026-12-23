@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   alias MishkaAutomation.Hub.{Caller, Catalog, Group, Tool}
   alias MishkaAutomation.Hub.Protocol.AshAi
 
-  @fixed ~w(find_tools describe_tool call_tool decision_status lua_docs lua_eval)
+  @fixed ~w(find_tools describe_tool call_tool decision_status decision_add_line decision_take_back lua_docs lua_eval)
   @wire ~r/^[a-zA-Z0-9_-]{1,64}$/
   @budget 32_000
   @budget_key "automation.hub.full_budget"

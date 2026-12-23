@@ -11,13 +11,33 @@ One MCP server per site, at `https://<site>/mcp/<group>`, that lets an AI agent 
 Codex, any MCP client) use the CMS as one person of that site. Every Ash action of every installed
 extension is a tool or skipped with a written reason (`test/mishka_automation/hub/coverage_test.exs`
 prints the counts). An agent sees a few fixed tools (`find_tools`, `describe_tool`, `call_tool`,
-`decision_status`, `lua_docs`, `lua_eval`) and finds the rest by search (ADR 0021). Every call,
+`decision_status`, `decision_add_line`, `decision_take_back`, `lua_docs`, `lua_eval`) and finds the
+rest by search (ADR 0021). Every call,
 from a tool or a Lua script, passes one door: `MishkaAutomation.Hub.Call.run/3`.
 
 What the admin presses, an agent calls, for the same person: the Settings page's switches too
 (`automation:settings_switches:*`, `MishkaAutomation.Settings.Switches`): Automation on or off for
 the site, a plugin, a provider or a model on or off, and the order of the hooks around a step,
 each asking first, with `state` reading what they hold.
+
+## An agent's own question
+
+A call that asks a person first answers `asked` with a call id, and its card waits on Decisions.
+Until someone answers, the agent that asked (the same key or sign-in of the same person) may:
+
+- **`decision_status`** `{"call": "…"}`: read how it stands; approved, the call runs then, once.
+- **`decision_add_line`** `{"call": "…", "line": "It is due today."}`: add a line under the request,
+  shown with the agent's name and the time. At most five lines of 500 letters. A yes still runs
+  what was asked, and the card gets no more time. A person who was reading the card is asked to
+  read it again before their answer counts.
+- **`decision_take_back`** `{"call": "…", "why": "The invoice was cancelled."}`: end the card when
+  its answer is no longer needed. It leaves the deck of everyone at once, stays under Expired as
+  "Taken back" with who and why, and the call never runs. A yes or a no given first stands
+  (`not_waiting`).
+
+Another agent's call is not found, on this site or another. A card a workflow's own step opened is
+not reached: it belongs to the run. Each of the two leaves a line in the hub's log, with the call's
+id and never the words (`MishkaAutomation.Hub.AskedCard`).
 
 ## Knowledge
 

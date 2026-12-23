@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
 
   A card is `%{id, title, said, who, agent, tool, body, asked_at, ends_at, open, locked}`: `said`
   the plain sentence it opens with on this record and `who` the line of who asks
-  (`MishkaAutomation.Hub.Asked`), `open` `%{href, label}` its own view on the Decisions page, and
+  (`MishkaAutomation.Hub.Asked`), `body` the call's arguments and the lines its agent added since
+  (`MishkaAutomation.Hub.AskedCard`), `open` `%{href, label}` its own view on the Decisions page, and
   `locked` nil, or the sentence that says the person may only read it: its call acts as someone
   with more rights, such as a master
   (`MishkaAutomation.Resources.Validations.MayAnswer.locks/2`); such a card is drawn with that
@@ -30,6 +31,7 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Hub.Asked
   alias MishkaAutomation.Resources.Validations.MayAnswer
   alias MishkaAutomation.Wait
@@ -107,11 +109,23 @@ defmodule MishkaAutomation.Hooks.BuilderAgentCards do
       who: Asked.who(decision),
       agent: decision["agent"],
       tool: decision["tool"],
-      body: decision["body"],
+      body: body(decision),
       asked_at: wait.inserted_at,
       ends_at: wait.until,
       open: %{href: Routes.decisions_path(wait.id), label: gettext("Open in Decisions")},
       locked: Map.get(locks, wait.id)
     }
+  end
+
+  # The call's own arguments, then what its agent added while the card waits.
+  defp body(decision) do
+    case Card.added_lines(decision) do
+      [] ->
+        decision["body"]
+
+      lines ->
+        said = Enum.map(lines, &gettext("{$agent} added: {$line}", agent: &1.by, line: &1.text))
+        [decision["body"] | said] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join("\n")
+    end
   end
 end

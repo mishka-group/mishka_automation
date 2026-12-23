@@ -270,6 +270,8 @@ defmodule MishkaAutomation.Hub.Call do
           | {:blocked, String.t()}
           | :rejected
           | :expired
+          | :taken_back
+          | {:not_waiting, String.t()}
           | :call_not_found
           | {:check, String.t()}
           | {:invalid, String.t(), Error.t()}
@@ -398,13 +400,14 @@ defmodule MishkaAutomation.Hub.Call do
   @doc """
   How the asked call `call_id` of `caller` stands: `{:asked, …}` while its card waits; once it is
   approved, the call runs now (once, whoever asks) and this is its answer; `{:refused, :rejected}`
-  or `{:refused, :expired}` when the person said no or the card ended;
+  or `{:refused, :expired}` when the person said no or the card ended, `{:refused, :taken_back}`
+  when the agent took its question back (`MishkaAutomation.Hub.AskedCard`);
   `{:refused, :call_not_found}` for a call of another client or none. A call that already ran
   answers `{:done, outcome}`.
   """
   @spec status(Caller.t(), String.t()) :: answer() | {:done, atom()}
   def status(%Caller{} = caller, call_id) when is_binary(call_id) do
-    with {:ok, %HubCall{} = call} <- own_call(caller, call_id),
+    with {:ok, %HubCall{} = call} <- own(caller, call_id),
          {:ok, card} <-
            Ash.get(MishkaAutomation.Wait, call.card_id, authorize?: false, tenant: caller.site_id) do
       settled(caller, call, card)
@@ -1651,7 +1654,12 @@ defmodule MishkaAutomation.Hub.Call do
   defp sentence(text) when is_binary(text) and text != "", do: String.slice(text, 0, 500)
   defp sentence(_error), do: gettext("The tool could not run.")
 
-  defp own_call(caller, call_id) do
+  @doc """
+  The asked call `call_id` when it is `caller`'s own: made on this site by the same key or sign-in
+  of the same person, with a card. `:error` for any other, one of another agent too.
+  """
+  @spec own(Caller.t(), String.t()) :: {:ok, HubCall.t()} | :error
+  def own(%Caller{} = caller, call_id) do
     case Ash.get(HubCall, call_id, authorize?: false, tenant: caller.site_id) do
       {:ok, %HubCall{outcome: _outcome, card_id: card_id} = call} when not is_nil(card_id) ->
         mine(call, caller)
@@ -1680,6 +1688,7 @@ defmodule MishkaAutomation.Hub.Call do
     do: approved(caller, call)
 
   defp settled(_caller, call, %{state: :answered}), do: ended(call, :rejected)
+  defp settled(_caller, call, %{state: :taken_back}), do: ended(call, :taken_back)
   defp settled(_caller, call, _card), do: ended(call, :expired)
 
   defp approved(caller, call) do
@@ -1719,7 +1728,9 @@ defmodule MishkaAutomation.Hub.Call do
       |> Ash.Changeset.for_update(:claim, %{}, authorize?: false, tenant: call.site_id)
       |> Ash.update()
 
-  defp ended(call, reason) do
+  @doc "Writes that the asked `call` never runs, and why: its row ends, its kept arguments go."
+  @spec ended(HubCall.t(), :rejected | :expired | :taken_back) :: {:refused, refusal()}
+  def ended(call, reason) when reason in [:rejected, :expired, :taken_back] do
     settle(call, :refused, Atom.to_string(reason), %{}, nil)
     {:refused, reason}
   end

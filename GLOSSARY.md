@@ -945,9 +945,9 @@ as the person on the page, read only, logged like an agent's call under the clie
 _Avoid_: playground, sandbox (a sandbox is a run's dry run)
 
 **Fixed tools**:
-The six MCP tools an agent sees at `/mcp/<group>` in search mode (`MishkaAutomation.HubDoor`):
-`find_tools`, `describe_tool`, `call_tool`, `decision_status`, `lua_docs`, `lua_eval` (the last
-two only on a site with Lua on).
+The eight MCP tools an agent sees at `/mcp/<group>` in search mode (`MishkaAutomation.HubDoor`):
+`find_tools`, `describe_tool`, `call_tool`, `decision_status`, `decision_add_line`,
+`decision_take_back`, `lua_docs`, `lua_eval` (the last two only on a site with Lua on).
 _Avoid_: meta-tools, built-ins
 
 **Full mode**:

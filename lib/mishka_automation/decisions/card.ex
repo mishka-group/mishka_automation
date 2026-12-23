@@ -879,6 +879,40 @@ defmodule MishkaAutomation.Decisions.Card do
   defp rejected_then(_stop), do: gettext("Stopped.")
 
   @doc """
+  Who took the MCP hub `card` back and why, without the last period: the agent by its name and its
+  own words (`MishkaAutomation.Hub.AskedCard.take_back/3`).
+  """
+  @spec taken_back_text(map()) :: String.t()
+  def taken_back_text(%{decision: decision}) do
+    back = (decision || %{})["taken_back"] || %{}
+
+    plain("default", gettext_noop("{$agent} took this question back: \"{$why}\""),
+      agent: agent_name(back["by"]),
+      why: String.trim_trailing(back["why"] || "", ".")
+    )
+  end
+
+  @doc "The lines the agent that asked added under its request, oldest first, each with its writer and time."
+  @spec added_lines(map() | nil) :: [%{text: String.t(), by: String.t(), at: DateTime.t() | nil}]
+  def added_lines(%{"lines" => lines}) when is_list(lines),
+    do: for(%{"text" => text} = line <- lines, do: added_line(text, line))
+
+  def added_lines(_decision), do: []
+
+  defp added_line(text, line) do
+    at =
+      case DateTime.from_iso8601(line["at"] || "") do
+        {:ok, at, _offset} -> at
+        _bad -> nil
+      end
+
+    %{text: text, by: agent_name(line["by"]), at: at}
+  end
+
+  defp agent_name(name) when is_binary(name) and name != "", do: name
+  defp agent_name(_none), do: gettext("The agent")
+
+  @doc """
   What followed the card `decision` when nobody answered it in time, as its then line says it,
   without its last period: the run stopped, took its path for no answer, the group counted it as
   refused, the step went on as approved, or it failed as set.

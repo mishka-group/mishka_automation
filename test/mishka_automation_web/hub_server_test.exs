@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.HubServerTest do
   @moduledoc """
   The MCP hub's address (#174, #185): with a live key of the site and the group, an agent on a
-  search group lists the six fixed tools, finds a tool, reads its arguments, calls it as its
+  search group lists the eight fixed tools, finds a tool, reads its arguments, calls it as its
   person and looks at a call that asked first; on a full group it lists its person's own tools
   beside them and calls one by its name. The sign-in cases run on both kinds of group: any other
   key is a 401 that points at the resource's metadata and names the group's scope, a site
@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
   end
 
   describe "a search group" do
-    test "lists the six fixed tools and no other", ctx do
+    test "lists the eight fixed tools and no other", ctx do
       names =
         ctx.searcher
         |> mcp(rpc("tools/list"))
@@ -131,7 +131,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
         |> Enum.map(& &1["name"])
 
       assert Enum.sort(names) ==
-               ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval)
+               ~w(call_tool decision_add_line decision_status decision_take_back describe_tool find_tools lua_docs lua_eval)
     end
 
     test "finds a tool, reads its arguments and calls it as the key's person", ctx do
@@ -368,7 +368,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
   end
 
   describe "a full group" do
-    @fixed ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval)
+    @fixed ~w(call_tool decision_add_line decision_status decision_take_back describe_tool find_tools lua_docs lua_eval)
     @wire ~r/^[a-zA-Z0-9_-]{1,64}$/
 
     # The dev group holds every derived tool of Automation, over the page's window: a budget no

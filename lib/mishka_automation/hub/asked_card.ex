@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.AskedCard do
+  @moduledoc """
+  What an agent does with its own question while it waits for a person (#13): the card a call of
+  the MCP hub that asks first opened (`MishkaAutomation.Hub.Call`), by the call's id. The hub's
+  fixed tools `decision_add_line` and `decision_take_back` (`MishkaAutomation.HubDoor`) are these
+  two, so every group's agent has them, beside `decision_status`.
+
+    * `add_line/3` puts a line under the request, with the agent's name and the time: at most
+      five of 500 letters each. A yes still runs the call as it was asked, and the card ends when
+      it would have;
+    * `take_back/3` ends the card: it leaves the deck of everyone who looks at it, stays in the
+      history with the agent's name and its reason, and the call never runs. A yes or a no that
+      was given first stands.
+
+  Only the agent that asked does either: the same key or sign-in of the same person
+  (`MishkaAutomation.Hub.Call.own/2`), on the site it asked on; another's call is not found, as
+  `decision_status` says it. A card a workflow's own step opened has no call here, so it is never
+  reached. Each one that is done, and each refusal of a card that waits no more, leaves a line in
+  the hub's log (`MishkaAutomation.HubCall`), with the call's id and never the words.
+
+  Queries: the call, its card, the card locked and written, the site's open cards counted for the
+  menu as after any change of a card, the log's line; taking back writes the call's end too.
+  """
+
+  alias MishkaAutomation.Hub.{Call, Caller}
+  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.Resources.Changes.AgentOnCard
+  alias MishkaAutomation.Wait
+
+  @line_tool "decision_add_line"
+  @back_tool "decision_take_back"
+
+  @type answer :: {:ok, map()} | {:refused, :call_not_found | {:not_waiting, String.t()}}
+
+  @doc "Adds `line` under the request of the asked call `call_id` of `caller`: how many it has now."
+  @spec add_line(Caller.t(), String.t(), String.t()) :: answer()
+  def add_line(%Caller{} = caller, call_id, line) do
+    with {:ok, call, card} <- own(caller, call_id),
+         {:ok, card} <- write(caller, call, card, {@line_tool, :agent_add_line, %{line: line}}) do
+      lines = length(card.decision["lines"])
+      {:ok, %{lines: lines, left: AgentOnCard.most() - lines}}
+    end
+  end
+
+  @doc "Takes the question of the asked call `call_id` of `caller` back, with the reason `why`."
+  @spec take_back(Caller.t(), String.t(), String.t()) :: answer()
+  def take_back(%Caller{} = caller, call_id, why) do
+    with {:ok, call, card} <- own(caller, call_id),
+         {:ok, _card} <- write(caller, call, card, {@back_tool, :agent_take_back, %{why: why}}) do
+      Call.ended(call, :taken_back)
+      {:ok, %{}}
+    end
+  end
+
+  defp own(caller, call_id) do
+    with {:ok, %HubCall{} = call} <- Call.own(caller, call_id),
+         {:ok, %Wait{} = card} <-
+           Ash.get(Wait, call.card_id, authorize?: false, tenant: caller.site_id) do
+      {:ok, call, card}
+    else
+      _none -> {:refused, :call_not_found}
+    end
+  end
+
+  defp write(caller, call, card, {tool, action, words}) do
+    started = System.monotonic_time()
+    facts = %{started: started, args: %{"call" => call.id}}
+
+    card
+    |> Ash.Changeset.for_update(action, Map.put(words, :agent, agent(caller)),
+      tenant: caller.site_id,
+      authorize?: false
+    )
+    |> Ash.update()
+    |> case do
+      {:ok, written} ->
+        Call.log(caller, tool, :ok, facts)
+        {:ok, written}
+
+      {:error, error} ->
+        Call.log(caller, tool, :refused, Map.put(facts, :reason, "not_waiting"))
+        {:refused, {:not_waiting, sentence(error)}}
+    end
+  end
+
+  defp agent(%Caller{client_name: name}) when is_binary(name), do: String.slice(name, 0, 160)
+  defp agent(_caller), do: nil
+
+  defp sentence(%{errors: [%{message: message} | _]}) when is_binary(message), do: message
+  defp sentence(error), do: Exception.message(error)
+end

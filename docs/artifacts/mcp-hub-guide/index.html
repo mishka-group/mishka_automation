@@ -245,13 +245,15 @@ SPDX-License-Identifier: Apache-2.0
 
 <h3>The token line and the bar</h3>
 <p>Every card shows a bar named <strong>What the tool list costs a model</strong>, and a sentence under it, for example: "An agent searches these tools, so the list costs about 479 tokens, 1% of a 32,000-token window (estimated)."</p>
-<p>A model reads its tool list every time it answers, so a long list is a cost. The hub estimates that cost as the size of the list in JSON bytes divided by 4, against a 32,000-token window. The word "searches" matters. A big group does not hand over all its tools. It hands over six <em>door tools</em>, and the agent finds the tool it needs by asking:</p>
+<p>A model reads its tool list every time it answers, so a long list is a cost. The hub estimates that cost as the size of the list in JSON bytes divided by 4, against a 32,000-token window. The word "searches" matters. A big group does not hand over all its tools. It hands over eight <em>door tools</em>, and the agent finds the tool it needs by asking:</p>
 <table>
   <tr><th>Door tool</th><th>What the agent gives it</th><th>What it does</th></tr>
   <tr><td><code>find_tools</code></td><td><code>{"text": "list workflows"}</code></td><td>Searches the tools it may use.</td></tr>
   <tr><td><code>describe_tool</code></td><td><code>{"name": "workflows.list"}</code></td><td>Says what a tool takes and what it gives.</td></tr>
   <tr><td><code>call_tool</code></td><td><code>{"name": "...", "arguments": {...}}</code></td><td>Calls one tool.</td></tr>
   <tr><td><code>decision_status</code></td><td><code>{"call": "..."}</code></td><td>Asks how a call that waited for a person ended (section 8).</td></tr>
+  <tr><td><code>decision_add_line</code></td><td><code>{"call": "...", "line": "..."}</code></td><td>Adds a line to the agent's own question while it waits, five at most (section 8).</td></tr>
+  <tr><td><code>decision_take_back</code></td><td><code>{"call": "...", "why": "..."}</code></td><td>Takes the agent's own question back while it waits; the call never runs (section 8).</td></tr>
   <tr><td><code>lua_docs</code></td><td><code>{"name": "..."}</code> or <code>{"search": "..."}</code></td><td>Reads the Lua guide (section 16).</td></tr>
   <tr><td><code>lua_eval</code></td><td><code>{"script": "..."}</code></td><td>Runs one Lua script that calls many tools.</td></tr>
 </table>
@@ -542,6 +544,13 @@ claude mcp login mishka-all</code></pre>
 </figure>
 <div class="note">The button's wording comes from the card used by workflow runs. For an agent's call there is no run to stop; the call alone is refused.</div>
 <p>Two more refusals you may see in the log: "a person said no" (this rejection) and "not a tool it may use" (the agent named a tool that is not offered to it). The second one answers <code>not_found</code>: "No tool of this name is open to you here...".</p>
+
+<h4>What the agent may still do while the card waits</h4>
+<p>Only the agent that asked, with the same key and person, can do two things with its own question:</p>
+<ul>
+  <li><strong>Add a line</strong> (<code>decision_add_line</code>). You see it on the card under "Added by the agent", with its name and the time. At most five lines. A yes still runs the request as it was first asked. If a line arrives while you are pressing Approve, the page says "This card changed while you read it. Read it again, then answer."</li>
+  <li><strong>Take it back</strong> (<code>decision_take_back</code>), when the answer is no longer needed. The card leaves the deck at once and nobody can answer it. Under <strong>Expired</strong> it stays as "Taken back", with who took it back and why. The call never runs. If you answered first, your answer stands.</li>
+</ul>
 
 <h3 id="asks-next">After you answer</h3>
 <p>The page shows your answer before it moves on, so a press is never taken for a failure. This is the same for Approve and Reject.</p>

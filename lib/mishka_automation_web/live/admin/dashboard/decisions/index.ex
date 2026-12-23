@@ -719,11 +719,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     case gone do
       [] -> socket
-      _gone -> answered_elsewhere(socket, gone, open_id)
+      _gone -> socket |> tell_taken_back(open_id, deck) |> answered_elsewhere(gone, open_id)
     end
   end
 
   defp settle_answered_elsewhere(socket, _before, _open_id, _deck), do: socket
+
+  # The card open on the page went because its agent took it back: who and why, in a toast, from
+  # the newest ended cards the deck just read.
+  defp tell_taken_back(socket, open_id, deck) do
+    case Enum.find(deck.lately, &(&1.id == open_id and &1.state == :taken_back)) do
+      nil -> socket
+      card -> Toast.push(socket, :warn, Card.taken_back_text(card) <> ".")
+    end
+  end
 
   defp answered_elsewhere(socket, gone, open_id) do
     user = socket.assigns.current_user
@@ -1189,7 +1198,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: gettext("Cards you answer show here with what happened next.")
 
   defp empty_list_text(%{key: "expired"}),
-    do: gettext("A card that ends with no answer shows here, with what followed.")
+    do:
+      gettext(
+        "A card that ends with no answer, or that its agent takes back, shows here with what followed."
+      )
 
   defp empty_list_text(_tab),
     do: gettext("Every card is answered. New ones show here the moment a run asks.")
@@ -1339,19 +1351,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp lately_cols,
     do: "grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_150px_170px_70px_minmax(0,1.4fr)]"
 
-  defp lately_entry(%{state: :expired}), do: Parts.expired_entry()
+  defp lately_entry(%{state: state} = card) when state in [:expired, :taken_back],
+    do: Parts.state_entry(card)
+
   defp lately_entry(card), do: Parts.answer_entry(card.answer_kind)
 
-  defp via(%{state: :expired}), do: gettext("nobody answered")
+  defp via(%{state: state} = card) when state in [:expired, :taken_back],
+    do: Parts.unanswered_text(card)
+
   defp via(%{card_class: "risk"}), do: gettext("in the admin, a risky action")
   defp via(_card), do: gettext("in the admin")
 
-  defp lately_waited(%{state: :expired, until: %DateTime{} = until, inserted_at: at}),
-    do: Parts.waited(DateTime.diff(until, at))
+  defp lately_waited(%{state: state, until: %DateTime{} = until, inserted_at: at})
+       when state in [:expired, :taken_back],
+       do: Parts.waited(DateTime.diff(until, at))
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
   defp lately_then(%{state: :expired, decision: decision}), do: Card.expired_text(decision)
+  defp lately_then(%{state: :taken_back} = card), do: Card.taken_back_text(card)
 
   defp lately_then(card), do: card.then_text
 
@@ -1445,6 +1463,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           "This is exactly what the run will use. Nothing changes between this view and the action."
         )}
       </Components.drawer_note>
+    </div>
+    """
+  end
+
+  defp drawer_body(%{drawer: {:card, %{state: :taken_back} = card}} = assigns) do
+    assigns = assign(assigns, :card, card)
+
+    ~H"""
+    <div class="flex flex-col gap-[18px]" data-testid="drawer-taken-back">
+      <Components.drawer_section title={gettext("What happened")}>
+        <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]">
+          {Card.taken_back_text(@card)}. {gettext(
+            "It ended {$ago}, after {$waited}. The call never ran, and nobody can answer it any more.",
+            ago: Parts.ago(@card.until),
+            waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
+          )}
+        </p>
+      </Components.drawer_section>
+      <Parts.added_lines card={@card} />
+      <Components.drawer_section title={gettext("Who was asked")}>
+        <Components.drawer_rows rows={[
+          {gettext("People"), People.who(@card), nil},
+          {gettext("Reminders sent"), @card.reminders_sent, "drawer-reminders"}
+        ]} />
+      </Components.drawer_section>
     </div>
     """
   end
@@ -1696,14 +1739,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       data-testid="phone-expired"
     >
       <div class="flex flex-wrap items-center gap-3 border-b border-[#f0efea] px-5 py-4">
-        <Parts.state_square entry={Parts.expired_entry()} />
+        <Parts.state_square entry={Parts.state_entry(@card)} />
         <div class="min-w-0 flex-[1_1_200px]">
           <h2 class={["m-0 text-[17px] font-semibold text-[#17161a]", Components.space_font()]}>
             {@card.title}
           </h2>
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
         </div>
-        <Parts.tag entry={Parts.expired_entry()} />
+        <Parts.tag entry={Parts.state_entry(@card)} />
       </div>
       <div class="px-5 py-4">
         <.drawer_body drawer={{:card, @card}} me="" />
@@ -2039,6 +2082,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               </button>
             </div>
           </div>
+
+          <Parts.added_lines card={@card} class="mt-3.5" />
 
           <div :if={@question && @open && @options} class="mt-3.5" data-testid="chosen-options">
             <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Your answer")}</div>

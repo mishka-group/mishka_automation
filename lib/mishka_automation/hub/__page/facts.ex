@@ -79,7 +79,16 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     :down_since,
     :auth
   ]
-  @door [:find_tools, :describe_tool, :call_tool, :decision_status, :lua_docs, :lua_eval]
+  @door [
+    :find_tools,
+    :describe_tool,
+    :call_tool,
+    :decision_status,
+    :decision_add_line,
+    :decision_take_back,
+    :lua_docs,
+    :lua_eval
+  ]
 
   @typedoc "One tool group as the page draws it."
   @type group :: %{

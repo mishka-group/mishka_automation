@@ -1303,7 +1303,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   @doc """
   The dark call log: every call through the hub, newest first, as it happens. Its line under the
   title says which calls leave a row: a tool's call, a Lua script and a refused input do; the
-  catalogue's reads (`find_tools`, `describe_tool`, `lua_docs`) and `decision_status` do not
+  catalogue's reads (`find_tools`, `describe_tool`, `lua_docs`) and `decision_status` do not, and
+  what an agent writes on its own waiting question (`MishkaAutomation.Hub.AskedCard`) does
   (ADR 0025, point 13).
   """
   def calls(assigns) do

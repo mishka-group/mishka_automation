@@ -14,6 +14,8 @@ defmodule MishkaAutomation.Hub.DoorInput do
   | `describe_tool` | `name` (required): up to #{200} letters |
   | `call_tool` | `name` (required): up to #{200} letters; `arguments`: an object, at most #{1024} KiB and #{32} levels deep |
   | `decision_status` | `call` (required): the call's id |
+  | `decision_add_line` | `call` (required): the call's id; `line` (required): up to #{500} letters |
+  | `decision_take_back` | `call` (required): the call's id; `why` (required): up to #{500} letters |
   | `lua_docs` | `name` or `search`, not both: each up to #{200} letters |
   | `lua_eval` | `script` (required): up to #{20_000} letters, as a Lua step's |
 
@@ -63,6 +65,32 @@ defmodule MishkaAutomation.Hub.DoorInput do
 
     guardedstruct authorized_fields: true do
       field :call, String.t(), enforce: true, derives: "validate(string, uuid)"
+    end
+  end
+
+  defmodule AddLine do
+    @moduledoc "The arguments of `decision_add_line`, see `MishkaAutomation.Hub.DoorInput`."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :call, String.t(), enforce: true, derives: "validate(string, uuid)"
+
+      field :line, String.t(),
+        enforce: true,
+        derives: "sanitize(trim) validate(string, not_empty, max_len=500)"
+    end
+  end
+
+  defmodule TakeBack do
+    @moduledoc "The arguments of `decision_take_back`, see `MishkaAutomation.Hub.DoorInput`."
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :call, String.t(), enforce: true, derives: "validate(string, uuid)"
+
+      field :why, String.t(),
+        enforce: true,
+        derives: "sanitize(trim) validate(string, not_empty, max_len=500)"
     end
   end
 
@@ -116,6 +144,8 @@ defmodule MishkaAutomation.Hub.DoorInput do
     describe_tool: Describe,
     call_tool: CallTool,
     decision_status: Status,
+    decision_add_line: AddLine,
+    decision_take_back: TakeBack,
     lua_docs: LuaDocs,
     lua_eval: LuaEval
   }

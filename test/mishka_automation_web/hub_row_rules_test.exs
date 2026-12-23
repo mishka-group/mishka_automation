@@ -37,7 +37,7 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
   # An MCP's rule added, once its rules are in memory: the row read as the person, the line's
   # checks and the rows written (measured before the line named its MCP; naming it adds none).
   @mcp_rule_queries 7
-  @door ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval)
+  @door ~w(call_tool decision_add_line decision_status decision_take_back describe_tool find_tools lua_docs lua_eval)
 
   setup :serve_localhost!
 

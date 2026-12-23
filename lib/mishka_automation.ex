@@ -39,6 +39,8 @@ defmodule MishkaAutomation do
     tool :describe_tool, MishkaAutomation.HubDoor, :describe_tool
     tool :call_tool, MishkaAutomation.HubDoor, :call_tool
     tool :decision_status, MishkaAutomation.HubDoor, :decision_status
+    tool :decision_add_line, MishkaAutomation.HubDoor, :decision_add_line
+    tool :decision_take_back, MishkaAutomation.HubDoor, :decision_take_back
     tool :lua_docs, MishkaAutomation.HubDoor, :lua_docs
     tool :lua_eval, MishkaAutomation.HubDoor, :lua_eval
   end

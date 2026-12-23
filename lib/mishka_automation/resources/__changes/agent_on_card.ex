@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
+  @moduledoc """
+  What the agent that asked writes on its own waiting MCP hub card (`MishkaAutomation.Wait`,
+  #13), kept in the card's `decision`:
+
+    * `say: :line` (`:agent_add_line`): one more line under its request, in `"lines"`, each
+      `%{"text", "by", "at"}`, at most `most/0`. What a yes runs and the card's time stay as they
+      were;
+    * `say: :back` (`:agent_take_back`): the card ends as `:taken_back` now, with
+      `"taken_back"` (`%{"why", "by"}`), and nobody answers it any more.
+
+  The action locks the card first (`get_and_lock_for_update`), so an answer that was given before
+  wins and a line is never lost to another one written at the same moment. A person who read the
+  card before a line came is asked to read it again (`MishkaAutomationWeb.Decisions.Press`). Whose
+  card it is, `MishkaAutomation.Hub.AskedCard` asks before.
+  """
+
+  use Ash.Resource.Change
+  use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidArgument
+
+  @most 5
+
+  @doc "How many lines an agent adds to one card at most."
+  @spec most() :: pos_integer()
+  def most, do: @most
+
+  @impl true
+  def change(changeset, opts, _context),
+    do: Changeset.before_action(changeset, &written(&1, &1.data, opts[:say]))
+
+  defp written(%{valid?: false} = changeset, _card, _say), do: changeset
+
+  defp written(changeset, %{state: :open, purpose: :hub} = card, say),
+    do: said(say, changeset, card.decision || %{})
+
+  defp written(changeset, _answered_or_ended, _say),
+    do:
+      refused(
+        changeset,
+        gettext_noop("This question is not waiting any more: it was answered or it ended.")
+      )
+
+  defp said(:line, changeset, decision) do
+    lines = decision["lines"] || []
+
+    case length(lines) do
+      @most ->
+        refused(
+          changeset,
+          gettext_noop("This question has {$most} added lines, the most it holds.")
+        )
+
+      _room ->
+        line = %{
+          "text" => Changeset.get_argument(changeset, :line),
+          "by" => Changeset.get_argument(changeset, :agent),
+          "at" => DateTime.to_iso8601(DateTime.utc_now())
+        }
+
+        put(changeset, decision, "lines", lines ++ [line])
+    end
+  end
+
+  defp said(:back, changeset, decision) do
+    back = %{
+      "why" => Changeset.get_argument(changeset, :why),
+      "by" => Changeset.get_argument(changeset, :agent)
+    }
+
+    changeset
+    |> put(decision, "taken_back", back)
+    |> Changeset.force_change_attributes(%{
+      state: :taken_back,
+      until: DateTime.utc_now(),
+      remind_at: nil
+    })
+  end
+
+  defp put(changeset, decision, key, value),
+    do: Changeset.force_change_attribute(changeset, :decision, Map.put(decision, key, value))
+
+  defp refused(changeset, sentence),
+    do:
+      Changeset.add_error(
+        changeset,
+        InvalidArgument.exception(field: :call, message: plain("default", sentence, most: @most))
+      )
+end

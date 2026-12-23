@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
     "hub_test:project:create",
     "hub_test:project:update"
   ]
-  @door ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval)
+  @door ~w(call_tool decision_add_line decision_status decision_take_back describe_tool find_tools lua_docs lua_eval)
 
   setup :serve_localhost!
 

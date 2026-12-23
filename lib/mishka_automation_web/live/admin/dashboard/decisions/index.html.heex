@@ -255,7 +255,7 @@ SPDX-License-Identifier: Apache-2.0
               id={settled_id(@settling, @held, deck.chosen)}
               settled={@settling[settled_id(@settling, @held, deck.chosen)]}
             />
-          <% deck.chosen && deck.chosen.state != :expired -> %>
+          <% deck.chosen && !Parts.unanswered?(deck.chosen) -> %>
             <.arrived_note
               :if={@arrived != nil and @arrived != :empty and @arrived.id == deck.chosen.id}
               arrived={@arrived}

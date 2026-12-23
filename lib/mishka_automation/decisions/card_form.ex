@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Decisions.CardForm do
   require Ash.Query
 
   alias Ash.Error.Changes.InvalidAttribute
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.People
 
   @doc """
@@ -71,6 +72,8 @@ defmodule MishkaAutomation.Decisions.CardForm do
   end
 
   def settled_text(%{state: :answered}, _actor), do: gettext("This card was answered already.")
+
+  def settled_text(%{state: :taken_back} = card, _actor), do: Card.taken_back_text(card) <> "."
   def settled_text(_ended, _actor), do: gettext("This card ended with no answer.")
 
   @doc """
