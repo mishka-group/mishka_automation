@@ -13,8 +13,12 @@ defmodule MishkaAutomation.Run.Export do
   | Group | Columns |
   |---|---|
   | `steps` "Steps" | `steps_done`, `steps_total`, `at_step` |
+  | `cost` "Cost" | `cost` in US dollars, `model_calls`, `unpriced_calls` |
   | `started_by` "Who started it" | `started_by`, `started_by_kind` |
   | `io` "Inputs and outputs" | `input`, `output` (as JSON) |
+
+  A call to a model with no known price adds nothing to `cost`: with `unpriced_calls` above 0 it is
+  the least the run cost.
 
   ## Column groups of other extensions
 
@@ -153,6 +157,13 @@ defmodule MishkaAutomation.Run.Export do
         values: {__MODULE__, :steps}
       },
       %Group{
+        key: "cost",
+        label: gettext_noop("Cost"),
+        columns: ["cost", "model_calls", "unpriced_calls"],
+        loads: [:cost, :model_calls, :unpriced_calls],
+        values: {__MODULE__, :cost}
+      },
+      %Group{
         key: "started_by",
         label: gettext_noop("Who started it"),
         columns: ["started_by", "started_by_kind"],
@@ -174,6 +185,10 @@ defmodule MishkaAutomation.Run.Export do
 
   @doc false
   def steps(run), do: [run.steps_done, run.steps_total, run.current_step_name]
+
+  @doc false
+  def cost(run),
+    do: [Decimal.to_string(run.cost, :normal), run.model_calls, run.unpriced_calls]
 
   @doc false
   def started_by(run), do: [run.started_by_text, run.started_by_kind]

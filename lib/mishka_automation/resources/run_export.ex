@@ -249,7 +249,7 @@ defmodule MishkaAutomation.RunExport do
     attribute :columns, {:array, :string} do
       allow_nil? false
       public? true
-      default ["steps"]
+      default ["steps", "cost"]
 
       description "The column groups the file holds beside a run's own (`MishkaAutomation.Run.Export.groups/0`)."
     end

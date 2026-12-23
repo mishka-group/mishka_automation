@@ -12,6 +12,8 @@ defmodule MishkaAutomation.RunExportTest do
   # One test registers a plugin on a global event.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaAutomation.Test.Spend, only: [usage!: 2]
+
   require Ash.Query
 
   alias MishkaAutomation.RunExport
@@ -79,6 +81,22 @@ defmodule MishkaAutomation.RunExportTest do
     assert export.body =~ ~s("{""ok"":1}")
   end
 
+  test "it says what each run cost, and the calls whose price is not known; it is on from the start",
+       ctx do
+    [run | _more] = ctx.runs
+    usage!(ctx.site, run_id: run.id, cost: "0.034")
+    usage!(ctx.site, run_id: run.id, cost: "0", cost_from: :none)
+
+    export = MishkaAutomation.make_run_export!(%{range: :today}, ctx.opts)
+    assert ["run,workflow," <> named | rows] = lines(export.body)
+    assert String.ends_with?(named, ",cost,model_calls,unpriced_calls")
+    assert ["0.034,2,1", "0,0,0"] = rows |> Enum.map(&last_three/1) |> Enum.sort(:desc)
+
+    assert {"Cost", "cost"} in MishkaAutomation.Run.Export.options()
+  end
+
+  defp last_three(line), do: line |> String.split(",") |> Enum.slice(-3..-1//1) |> Enum.join(",")
+
   test "the file hides a value under a secret's name", ctx do
     [run | _more] = ctx.runs
     Ash.Seed.update!(run, %{input: %{"token" => "t0k"}, data: %{"api_key" => "sk-1"}})
@@ -135,7 +153,7 @@ defmodule MishkaAutomation.RunExportTest do
     {%{count: 2}, few} =
       queries(fn ->
         MishkaAutomation.make_run_export!(
-          %{range: :today, columns: ["steps", "started_by"]},
+          %{range: :today, columns: ["steps", "cost", "started_by"]},
           ctx.opts
         )
       end)
@@ -146,7 +164,7 @@ defmodule MishkaAutomation.RunExportTest do
     {%{count: 8}, many} =
       queries(fn ->
         MishkaAutomation.make_run_export!(
-          %{range: :today, columns: ["steps", "started_by"]},
+          %{range: :today, columns: ["steps", "cost", "started_by"]},
           ctx.opts
         )
       end)
