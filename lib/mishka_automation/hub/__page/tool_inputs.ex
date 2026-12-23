@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Hub.Page.ToolInputs do
 
   The schema picks a field's control: a value of a fixed list and yes or no are a select, a number
   a number box, text a text box, and a list, an object or a value of more than one kind a box that
-  takes JSON or text. A name stays text: nothing an outside server sends becomes an atom.
+  takes JSON or text. A name stays text: nothing an outside server sends becomes an atom. Its hint
+  is the schema's own description as a person reads it (`said/1`).
 
   `read/2` checks what was typed before anything is called: what is needed is there, a value is of
   the schema's kind, one of its list and between its smallest and largest. The rest of a schema is
@@ -28,6 +29,11 @@ defmodule MishkaAutomation.Hub.Page.ToolInputs do
   @type input :: %{name: String.t(), schema: map(), needed?: boolean()}
 
   @searched 20
+
+  # What names code: a module (`MyApp.Thing`) or a function (`list/2`).
+  @code ~S"(?:\b[A-Z]\w+(?:\.[A-Z]\w+)+|\b[a-z_][\w.]*[?!]?/\d\b)"
+  @code_bracket Regex.compile!(" ?\\([^()]*#{@code}[^()]*\\)", "u")
+  @names_code Regex.compile!(@code, "u")
 
   @doc "What `tool` takes, the needed ones first, then by name."
   @spec of(Tool.t()) :: [input()]
@@ -85,10 +91,32 @@ defmodule MishkaAutomation.Hub.Page.ToolInputs do
     end
   end
 
-  defp said(%{"description" => text}) when is_binary(text),
-    do: text |> String.replace(~r/\s+/u, " ") |> String.slice(0, 160)
+  @doc """
+  The hint of a field whose schema is `schema`, at most 160 letters, or nil: its description as a
+  person reads it. The code marks go, and so does each bracket or clause that names a module or a
+  function; a word of the code (`:page`) stays as the word. So "The settings, by path
+  (`MyApp.Settings`)" reads "The settings, by path".
+  """
+  @spec said(map()) :: String.t() | nil
+  def said(%{"description" => text}) when is_binary(text) do
+    text
+    |> String.replace(~r/\s+/u, " ")
+    |> String.replace(@code_bracket, "")
+    |> String.replace(~r/(?<![\w)"']):(?=[a-z])|`/u, "")
+    |> String.split(~r/(?<=[,;.])\s+/u)
+    |> Enum.reject(&(&1 =~ @names_code))
+    |> Enum.join(" ")
+    |> String.trim()
+    |> String.trim_trailing(",")
+    |> String.trim_trailing(";")
+    |> String.slice(0, 160)
+    |> case do
+      "" -> nil
+      hint -> hint
+    end
+  end
 
-  defp said(_schema), do: nil
+  def said(_schema), do: nil
 
   # The JSON kinds a value may have, in the schema's order; none when it names none.
   defp kinds(%{"type" => type}) when is_binary(type), do: [type]

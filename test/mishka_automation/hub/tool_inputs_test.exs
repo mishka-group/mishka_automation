@@ -47,6 +47,32 @@ defmodule MishkaAutomation.Hub.ToolInputsTest do
     assert %{placeholder: "What to ask."} = Map.new(hd(keys))
   end
 
+  test "a hint keeps the words and drops the code: its marks, modules and functions" do
+    for {text, hint} <- [
+          {"One of `:daily` or `weekly`: how often", "One of daily or weekly: how often"},
+          {"The settings, by path (see `MyApp.Settings.Schema`)", "The settings, by path"},
+          {"Uploads it takes, one per `allow_upload/3` it calls", "Uploads it takes"},
+          {"Its text (at most 20 letters); `text/1` cuts it.", "Its text (at most 20 letters)"},
+          {"`MyApp.Thing`", nil},
+          {"24/7, or 1/2 of a day. See example.com", "24/7, or 1/2 of a day. See example.com"}
+        ],
+        do: assert(ToolInputs.said(%{"description" => text}) == hint)
+  end
+
+  test "no field of any tool of the site shows a code mark, a module or a function in its hint" do
+    hints =
+      for tool <- Catalog.site_known(create_site!().id),
+          key <- ToolInputs.keys(tool),
+          hint = key[:placeholder],
+          do: {tool.name, key[:name], hint}
+
+    assert hints != []
+
+    assert Enum.filter(hints, fn {_tool, _field, hint} ->
+             hint =~ ~r{`|[A-Z]\w+\.[A-Z]\w+|[a-z_]\w*/\d\b|(^|\s):[a-z]}
+           end) == []
+  end
+
   test "a long list of choices is searched" do
     many = for n <- 1..21, do: "choice #{n}"
     [key] = ToolInputs.keys(outside(%{"pick" => %{"enum" => many}}))
