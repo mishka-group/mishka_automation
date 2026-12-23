@@ -12,6 +12,7 @@ whether it is current.
 | [agents/jido.md](agents/jido.md) | where to read Jido 3, ash_jido and Ash AI, and how to fetch their source | current |
 | [agents/extension-wiring.md](agents/extension-wiring.md) | how the extension joins the CMS: application plugins, routes, sidebar, install, admin pages | current |
 | [agents/working.md](agents/working.md) | the CMS host, working beside other agents, a browser check, which shipped code to copy, how a gap is kept | current |
+| [the `mishka-localize-image` skill](../.claude/skills/mishka-localize-image/SKILL.md) | languages and pictures: which call of the core, Localize, localize_web and Image, and how to test it | current |
 | [agents/words.md](agents/words.md) | every word a person reads: gettext the CMS's way | current |
 | [agents/generators.md](agents/generators.md) | which Igniter task makes what, macros and Spark DSLs, a library's usage rules | current |
 | [agents/usage-rules.md](agents/usage-rules.md) | a link to the usage rules of every library, written by `mix usage_rules.sync` | generated |

@@ -25,6 +25,7 @@ behind the pointers below: read the page when its row matches what you are about
 | design data, rules, reactions, history or jobs, or move Ash | `docs/agents/ash.md` |
 | touch Jido, ash_jido, Ash AI or Lua, or write what an agent framework would have | `docs/agents/jido.md` |
 | write a word a person reads | `docs/agents/words.md` |
+| format a number, a date, a list or an order; touch languages, translations or pictures | the skill `mishka-localize-image` |
 | add a dependency, a resource, a mix task, a macro or a DSL | `docs/agents/generators.md` |
 | write a feature's first test | `docs/agents/testing.md` |
 | see a change working in the browser, before you call a visible change done | the skill `verify` |

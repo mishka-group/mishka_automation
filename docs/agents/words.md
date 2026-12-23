@@ -5,14 +5,10 @@ extension; this repo has no backend and no `priv/gettext` of its own. Current (2
 
 - A module that shows text: `use Gettext, backend: MishkaCmsCore.Gettext`, then `gettext/1,2`
   and `dgettext/2` (a domain only when the core has it).
-- Messages are MessageFormat 2, as the core's Localize layer reads them: `{$name}` placeholders,
-  a literal brace escaped (`\\{`), a plural as one message with `.input {$count :number}` and
-  `.match` (no `ngettext`). A page's values come wrapped in bidi isolates; text that is stored or
-  leaves a page (an agent's or the API's answer, a step's output, a card, a kept log line, a mail, a
-  name) goes through `MishkaCmsCore.Localized.plain/3` with a `gettext_noop/1` msgid, and has
-  none. A test compares through `unmarked/1`, `words/1` or `attribute_words/3`.
-- Work in another process (a task, a sandbox) is worded by the caller, or through
-  `MishkaGervaz.Messages.start_async/4` and `assign_async/4` on a page: a task has no locale.
+- How a message is written (MessageFormat 2, plural forms, isolates), in which language a task or a job speaks, and how a
+  number, a date or a list is formatted: the skill `mishka-localize-image`, `references/languages.md`. Here a text that leaves
+  the page is an agent's or the API's answer, a step's output, a card, a kept log line, a mail or a name; a sandbox starts with
+  no language, as a task does; and a test compares through `unmarked/1`, `words/1` or `attribute_words/3`.
 - A permission name is written whole (`~w(admin:dashboard:automation:run admin:api:automation:run)`),
   never glued from pieces; a prefix is `{:under, prefix}` (`test/mishka_automation/permission_names_test.exs`).
 - Text declared at compile time (sidebar items, the installer's `extra`, a step type's label,
