@@ -72,11 +72,13 @@ defmodule MishkaAutomation.Knowledge.Numbers do
 
   @doc """
   The pieces of `site_id` that `actor` may read and how many have a vector in the site's live
-  space: `embedded` is `nil` while no space is live, which the page says as "full text only".
+  space: `embedded` is `nil` while no space is live, which the page says as "full text only", and
+  `failure` is why the live space does not embed now, nil when it does.
   """
   @spec pieces(map(), String.t()) :: %{
           count: non_neg_integer(),
-          embedded: non_neg_integer() | nil
+          embedded: non_neg_integer() | nil,
+          failure: String.t() | nil
         }
   def pieces(actor, site_id) do
     site_id
@@ -85,9 +87,13 @@ defmodule MishkaAutomation.Knowledge.Numbers do
   end
 
   defp pieces(nil, actor, site_id),
-    do: %{count: Ash.count!(KnowledgePiece, actor: actor, tenant: site_id), embedded: nil}
+    do: %{
+      count: Ash.count!(KnowledgePiece, actor: actor, tenant: site_id),
+      embedded: nil,
+      failure: nil
+    }
 
-  defp pieces(%{id: space_id}, actor, site_id) do
+  defp pieces(%{id: space_id, failure: failure}, actor, site_id) do
     embedded = Ash.Query.filter(KnowledgePiece, exists(vectors, space_id == ^space_id))
 
     KnowledgePiece
@@ -96,6 +102,7 @@ defmodule MishkaAutomation.Knowledge.Numbers do
       tenant: site_id
     )
     |> Map.new(fn {key, count} -> {key, count || 0} end)
+    |> Map.put(:failure, failure)
   end
 
   @doc """
@@ -210,14 +217,16 @@ defmodule MishkaAutomation.Knowledge.Numbers do
   defp uuid(_value), do: nil
 
   @doc """
-  `part` of `whole` as a whole percent, `nil` of nothing.
+  `part` of `whole` as a whole percent, `nil` of nothing. Rounded down, so 100% is all of them.
 
       iex> MishkaAutomation.Knowledge.Numbers.percent(87, 100)
       87
+      iex> MishkaAutomation.Knowledge.Numbers.percent(299, 300)
+      99
       iex> MishkaAutomation.Knowledge.Numbers.percent(0, 0)
       nil
   """
   @spec percent(non_neg_integer(), non_neg_integer()) :: non_neg_integer() | nil
   def percent(_part, 0), do: nil
-  def percent(part, whole), do: round(part * 100 / whole)
+  def percent(part, whole), do: div(part * 100, whole)
 end

@@ -81,5 +81,28 @@ defmodule MishkaAutomationWeb.KnowledgeBuiltInDrawerTest do
 
     assert text(view, "[data-testid=knowledge-system-to-embed]") == ["0 pieces"]
     assert text(view, "[data-testid=knowledge-system-embedded]") == ["100% of the pieces"]
+    refute has_element?(view, "[data-testid=knowledge-system-stopped]")
+  end
+
+  @tag :capture_log
+  test "with a model that cannot be asked it says so once, whatever is embedded already", ctx do
+    note!(ctx, title: "Refund policy", text: "A refund takes fourteen days.")
+    index!(ctx.site)
+    space = stub_embedder(ctx.site, [["refund", "money back"]])
+    embed!(ctx.site)
+    Ash.Seed.update!(space, %{model: "gone"})
+    MishkaAutomation.Knowledge.Spaces.forget(ctx.site.id)
+    embed!(ctx.site)
+
+    view = open_drawer(ctx.site_admin_conn)
+    assert unmarked(render(view)) =~ "all embedded, stopped"
+    refute unmarked(render(view)) =~ "100% embedded"
+    assert [why] = text(view, "[data-testid=knowledge-system-stopped]")
+    assert why =~ "Nothing new is embedded now: Its embedder does not offer this model now."
+
+    note!(ctx, title: "Parcels", text: "Parcels leave the warehouse on Monday.")
+    index!(ctx.site)
+    view = open_drawer(ctx.site_admin_conn)
+    assert unmarked(render(view)) =~ "1 waits, stopped"
   end
 end

@@ -1413,6 +1413,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
             <span :if={!@bytes} class="mk-skel inline-block h-3 w-12 rounded"></span>
           </dd>
         </dl>
+        <Components.drawer_note
+          :if={@numbers.pieces[:failure]}
+          tone={:warn}
+          testid="knowledge-system-stopped"
+        >
+          {gettext(
+            "Nothing new is embedded now: {$why} Until it is, a search may read the words alone. The model is in Settings, under Knowledge.",
+            why: @numbers.pieces.failure
+          )}
+        </Components.drawer_note>
       </section>
       <.waiting reader={@reader} source="note" />
     </div>

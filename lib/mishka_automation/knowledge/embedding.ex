@@ -199,8 +199,12 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     end
   end
 
-  # The space's embedder with its model, or why neither can be asked now.
-  defp usable(space) do
+  @doc """
+  The embedder of `space` with its model, or `{:unusable, sentence}` when neither can be asked now:
+  it is not installed, no provider is picked, or it does not offer the model.
+  """
+  @spec usable(KnowledgeSpace.t()) :: {:ok, module(), map()} | {:unusable, String.t()}
+  def usable(space) do
     with {:ok, embedder} <- installed(space),
          {:ok, model} <- model(embedder, space) do
       {:ok, embedder, model}
@@ -370,18 +374,23 @@ defmodule MishkaAutomation.Knowledge.Embedding do
 
   @doc """
   Logs that `space` began to fail, or embeds again, when its `failure` is another one than `before`:
-  one line for each change, however often its job runs in between.
+  one line for each change, however often its job runs in between. Every node then reads its spaces
+  again (`MishkaAutomation.Knowledge.Spaces.forget/1`), so Knowledge says it at once.
   """
   @spec told(KnowledgeSpace.t(), String.t() | nil) :: :ok
   def told(%{failure: same}, same), do: :ok
 
-  def told(%{failure: nil} = space, _before),
-    do: Logger.info("[Knowledge] Space #{named(space)} embeds again.")
+  def told(%{failure: nil} = space, _before) do
+    Logger.info("[Knowledge] Space #{named(space)} embeds again.")
+    Spaces.forget(space.site_id)
+  end
 
   def told(%{failure: sentence} = space, _before) do
     Logger.warning(
       "[Knowledge] Space #{named(space)} does not embed: #{sentence} Its next look is at the next change of a note, and once an hour."
     )
+
+    Spaces.forget(space.site_id)
   end
 
   defp named(space), do: "#{space.id} (#{space.model}, site #{space.site_id})"

@@ -187,10 +187,23 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         count: count
       )
 
-  @doc "The words under Pieces: \"full text only\" until an embedder is set."
+  @doc "The words under Pieces: \"full text only\" until an embedder is set, and that it stopped when its model cannot be asked."
   @spec embedded(map()) :: String.t()
   def embedded(%{embedded: nil}), do: gettext("full text only")
   def embedded(%{count: 0}), do: gettext("none embedded yet")
+
+  def embedded(%{count: count, embedded: embedded, failure: why}) when is_binary(why) do
+    case max(count - embedded, 0) do
+      0 ->
+        gettext("all embedded, stopped")
+
+      waiting ->
+        gettext(
+          ".input {$n :number}\n.match $n\none {{1 waits, stopped}}\n* {{{$n} wait, stopped}}",
+          n: waiting
+        )
+    end
+  end
 
   def embedded(%{count: count, embedded: embedded}),
     do: gettext("{$percent}% embedded", percent: Numbers.percent(embedded, count))
