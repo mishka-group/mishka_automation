@@ -183,7 +183,7 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
       </div>
 
       <div :if={@state.has_more?} class="flex justify-center px-5 pt-3">
-        <Shared.render_load_more
+        <Helpers.load_more
           static={@static}
           state={@state}
           myself={@myself}

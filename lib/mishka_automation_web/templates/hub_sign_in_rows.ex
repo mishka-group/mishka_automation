@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Templates.HubSignInRows do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Hub.Cells
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -99,7 +100,7 @@ defmodule MishkaAutomationWeb.Templates.HubSignInRows do
       </div>
 
       <div :if={@state.has_more?} class="flex justify-center pt-3">
-        <Shared.render_load_more
+        <Helpers.load_more
           static={@static}
           state={@state}
           myself={@myself}

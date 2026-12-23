@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Templates.BulkLeftRows do
         {gettext("Nothing here matches")}
       </p>
       <div :if={@state.has_more?} class="mt-2 flex justify-center" data-testid="bulk-left-more">
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>

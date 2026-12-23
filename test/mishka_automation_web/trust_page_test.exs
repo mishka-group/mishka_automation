@@ -100,6 +100,18 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     |> Ash.read!(tenant: workflow.site_id, authorize?: false)
   end
 
+  defp seed_change!(workflow, reason) do
+    Ash.Seed.seed!(LevelChange, %{
+      site_id: workflow.site_id,
+      workflow_id: workflow.id,
+      workflow_name: workflow.name,
+      kind: :dropped,
+      level: 1,
+      from: 2,
+      reason: reason
+    })
+  end
+
   defp rename!(from, to) do
     repo = Application.fetch_env!(:mishka_cms_core, :repo)
     Ecto.Adapters.SQL.query!(repo, "ALTER TABLE #{from} RENAME TO #{to}")
@@ -261,6 +273,34 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       refute has_element?(view, "[data-testid=panel-head-error]")
       refute has_element?(view, "#trust-history", "could not be read")
       assert has_element?(view, "[data-testid=trust-level-2-count]", "1")
+    end
+
+    test "a failed read of the history's next page keeps the rows drawn and says so with Try again",
+         ctx do
+      for number <- 1..22, do: seed_change!(ctx.workflow, "Change #{number}")
+      rows = "#trust-history [data-testid=trust-history-row]"
+      more = "#trust-history button[phx-click=load_more]"
+
+      view = open(as(ctx.admin))
+      assert length(texts(view, rows)) == 20
+
+      rename!("mishka_automation_level_changes", "mishka_automation_level_changes_gone")
+
+      capture_log(fn ->
+        view |> element(more) |> render_click()
+        render_async(view)
+      end)
+
+      assert has_element?(view, "#trust-history [role=alert]", "The next rows could not be read.")
+      refute has_element?(view, "#trust-history", "The history could not be read.")
+      assert length(texts(view, rows)) == 20
+
+      rename!("mishka_automation_level_changes_gone", "mishka_automation_level_changes")
+      view |> element(more, "Try again") |> render_click()
+      drawn(view)
+
+      refute has_element?(view, "#trust-history [role=alert]")
+      assert length(texts(view, rows)) >= 22
     end
 
     test "the level texts say what each level lets a workflow do", ctx do

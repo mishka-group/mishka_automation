@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
   alias MishkaAutomation.Evals
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Evals.Words
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -88,7 +89,7 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
         </div>
       </div>
       <div :if={@state.has_more?} class="mt-2 flex justify-center" data-testid="eval-cases-more">
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>

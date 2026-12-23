@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
     features [:paginate]
   end
 
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaAutomationWeb.Templates.KnowledgeMemoryPages
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
@@ -104,7 +105,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeWaitingItems do
         class="mt-2 flex justify-center"
         data-testid="knowledge-waiting-more"
       >
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>

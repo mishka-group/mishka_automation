@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryPages do
   end
 
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -80,7 +81,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeMemoryPages do
         class="mt-2.5 flex justify-center"
         data-testid="knowledge-memory-pages-more"
       >
-        <Shared.render_load_more
+        <Helpers.load_more
           static={@static}
           state={@state}
           myself={@myself}

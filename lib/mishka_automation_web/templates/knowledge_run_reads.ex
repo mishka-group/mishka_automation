@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
   Knowledge's "Read by runs today" (#233), the template of `MishkaAutomation.KnowledgeSearch`'s
   `:knowledge_runs_today` table: one line for each search a run step made today, with a green dot
   when it found something (grey for "nothing found"), its workflow and step, how many notes it
-  found and its time. A line opens its run on that step. A new search slides in at the top.
+  found and its time. A line opens its run on that step, for who may open that run. A new search slides in at the top.
 
   ## Test ids
 
@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
   end
 
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -79,7 +80,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
         </div>
       </div>
       <div :if={@state.has_more?} class="mt-2 flex justify-center" data-testid="knowledge-reads-more">
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>
@@ -96,30 +97,47 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeRunReads do
       |> assign(:workflow, workflow_name(search))
 
     ~H"""
-    <.link
+    <div
       id={@id}
-      navigate={Routes.run_path(@record.run_id, step: @record.step_id)}
-      class={[
-        "mk-row flex items-center gap-2.5 rounded-lg p-1.5 text-[12.5px] text-inherit no-underline",
-        @new? && "[animation:mk-in_.3s]"
-      ]}
+      class={@new? && "[animation:mk-in_.3s]"}
       data-testid="knowledge-read"
       data-hits={@record.hits}
     >
-      <span class={[
-        "size-2 flex-none rounded-full",
-        (@record.hits > 0 && "bg-[#1f9d6b]") || "bg-[#cfcdc6]"
-      ]}></span>
-      <span class="min-w-0 flex-auto truncate font-semibold text-[#3a382f]">
-        {Enum.join(Enum.reject([@workflow, @record.step_id], &(&1 in [nil, ""])), " · ")}
-      </span>
-      <span class="rounded-full border border-[#ecebe6] bg-[#faf9f6] px-2 py-0.5 text-[11px] font-semibold text-[#5c5a54]">
-        {found(@record.hits)}
-      </span>
-      <span class={["text-[11px] text-[#6f6d68]", Components.mono_font()]}>
-        {Calendar.strftime(@record.inserted_at, "%H:%M:%S")}
-      </span>
-    </.link>
+      <.link
+        :if={match?(%{run: %{id: _id}}, @record)}
+        navigate={Routes.run_path(@record.run_id, step: @record.step_id)}
+        class={[line_class(), "mk-row"]}
+      >
+        <.line record={@record} workflow={@workflow} />
+      </.link>
+      <div :if={!match?(%{run: %{id: _id}}, @record)} class={line_class()}>
+        <.line record={@record} workflow={@workflow} />
+      </div>
+    </div>
+    """
+  end
+
+  defp line_class,
+    do: "flex items-center gap-2.5 rounded-lg p-1.5 text-[12.5px] text-inherit no-underline"
+
+  attr(:record, :map, required: true)
+  attr(:workflow, :string, required: true)
+
+  defp line(assigns) do
+    ~H"""
+    <span class={[
+      "size-2 flex-none rounded-full",
+      (@record.hits > 0 && "bg-[#1f9d6b]") || "bg-[#cfcdc6]"
+    ]}></span>
+    <span class="min-w-0 flex-auto truncate font-semibold text-[#3a382f]">
+      {Enum.join(Enum.reject([@workflow, @record.step_id], &(&1 in [nil, ""])), " · ")}
+    </span>
+    <span class="rounded-full border border-[#ecebe6] bg-[#faf9f6] px-2 py-0.5 text-[11px] font-semibold text-[#5c5a54]">
+      {found(@record.hits)}
+    </span>
+    <span class={["text-[11px] text-[#6f6d68]", Components.mono_font()]}>
+      {Calendar.strftime(@record.inserted_at, "%H:%M:%S")}
+    </span>
     """
   end
 

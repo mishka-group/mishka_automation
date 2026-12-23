@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
   alias MishkaAutomation.Knowledge.SourceForm
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -86,7 +87,7 @@ defmodule MishkaAutomationWeb.Templates.KnowledgeSourceRows do
         class="mt-2 flex justify-center"
         data-testid="knowledge-sources-more"
       >
-        {Shared.render_load_more(assigns)}
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
       </div>
       {Shared.render_overlays(assigns)}
     </div>
