@@ -242,6 +242,7 @@ defmodule MishkaAutomation.Hub.Call do
   require Logger
 
   alias MishkaAutomation.Hub.{
+    AnswerData,
     AnswerSize,
     Asked,
     Caller,
@@ -1405,7 +1406,7 @@ defmodule MishkaAutomation.Hub.Call do
   # A read has nothing to prove. A change of a tool an extension declares as an operation leaves a
   # receipt where the CMS keeps them (`MishkaAutomation.Receipts.ToolReceipt`).
   defp with_receipt(ash_tool, _tool, %{type: :read}, args, context, _site_id, _how),
-    do: {AshAi.Tools.execute(ash_tool, args, context), nil}
+    do: {execute(ash_tool, args, context), nil}
 
   defp with_receipt(ash_tool, tool, _change, args, %{context: given} = context, site_id, how) do
     ToolReceipt.track(
@@ -1420,10 +1421,19 @@ defmodule MishkaAutomation.Hub.Call do
       ],
       fn receipt ->
         context = %{context | context: %{given | shared: Map.merge(given.shared, receipt)}}
-        AshAi.Tools.execute(ash_tool, args, context)
+        execute(ash_tool, args, context)
       end,
       &evidence/1
     )
+  end
+
+  # Ash AI's answer, made JSON here (`MishkaAutomation.Hub.AnswerData`): its own encoder fails on a
+  # value no JSON has.
+  defp execute(ash_tool, args, context) do
+    case AshAi.Tools.execute(ash_tool, args, context, encode?: false) do
+      {:ok, data, raw} -> {:ok, AnswerData.json(data), raw}
+      failed -> failed
+    end
   end
 
   # What the core's receipt reads of an Ash AI answer: the record, or only that it was refused,

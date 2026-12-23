@@ -49,3 +49,11 @@ defimpl AshAi.ToToolError, for: MishkaAutomation.Hub.Strict.Refused do
       |> MishkaAutomation.Hub.Strict.Refused.table_of()
       |> MishkaAutomation.Hub.Error.text()
 end
+
+# A read of one record (`get?`) whose call named none finds many. Ash AI has no words for it and
+# would say the tool broke; the agent has to say which one.
+defimpl AshAi.ToToolError, for: Ash.Error.Invalid.MultipleResults do
+  def to_tool_error(_error),
+    do:
+      ~s(invalid query: this tool reads one record and more than one is here. Say which in filter, such as {"id": {"eq": "<id from a read>"}})
+end

@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Hub.Include do
   answer's records, as the call's actor, tenant and context, with the related reads' own
   policies and field policies: one query a path, whatever the number of records. The records'
   own values are reused (`reuse_values?: true`), so the answer's records are not read again for
-  the attributes that join them. Each related
+  the attributes that join them, unless the call's `fields` left one out: one query more then, on
+  the call's site. Each related
   query selects the destination's public attributes that are not sensitive and its primary key,
   and a relationship to many holds at most `related` records each
   (`MishkaAutomation.Hub.Tool.include_limits/0`); `into/4` names the paths whose list goes on past
@@ -66,7 +67,9 @@ defmodule MishkaAutomation.Hub.Include do
         {{:ok, answer, raw}, []}
 
       records ->
-        with {:ok, records} <- load(records, own, opts[:on] || opts),
+        on = opts[:on] || opts
+
+        with {:ok, records} <- load(records, own ++ unread(records, resource, tree), on),
              {:ok, records} <- load(records, related, opts) do
           {records, first_only} = first_ones(records, tree, [])
 
@@ -81,6 +84,16 @@ defmodule MishkaAutomation.Hub.Include do
   end
 
   def into(answered, _resource, _paths, _opts), do: {answered, []}
+
+  # The attributes that join the related records and that the call's `fields` left out: read on the
+  # record's own site, since a master's twin runs with no tenant.
+  defp unread([record | _records], resource, tree) do
+    for {name, _children} <- tree,
+        %{source_attribute: attribute} = Info.relationship(resource, name),
+        match?(%{^attribute => %Ash.NotLoaded{}}, record),
+        uniq: true,
+        do: attribute
+  end
 
   defp load(records, [], _opts), do: {:ok, records}
 

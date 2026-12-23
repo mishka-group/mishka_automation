@@ -210,10 +210,14 @@ defmodule MishkaAutomation.Hub.Error do
   defp line(@because <> sentence), do: entry("forbidden", sentence(sentence))
 
   defp line(line) do
-    with nil <- Regex.run(~r/^Invalid value for identity argument ([A-Za-z0-9_]+)/, line),
+    with nil <- Regex.run(~r/^Missing required \w+ argument: ([A-Za-z0-9_]+)$/, line),
+         nil <- Regex.run(~r/^Invalid value for identity argument ([A-Za-z0-9_]+)/, line),
          nil <- Regex.run(~r/^([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*): (.+)$/s, line) do
       line |> code(:none) |> unfielded(line)
     else
+      ["Missing" <> _rest, field] ->
+        fielded("required", field, "is required")
+
       [_line, field] ->
         entry("invalid_input", no_id(field), [field])
 
