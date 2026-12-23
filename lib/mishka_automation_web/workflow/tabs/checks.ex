@@ -4,50 +4,79 @@
 
 defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   @moduledoc """
-  The "Checks and evals" tab of One workflow (#56): on the left the checks on its steps (the step,
-  its checks, what happens when one fails, how often they pass) with "Add a check", which opens
+  The "Checks and evals" tab of One workflow (#56, #330): on the left the checks on its steps (the
+  step, its checks, what happens when one fails, how often they pass) with "Add a check", which opens
   the builder where a check is added to a step; on the right its eval suite, each case with its
-  result. A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
+  newest result, Run it now and the way to the suite's own page. A part of `automation.workflow`'s
+  `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
-  Automation records no check and no eval suite yet, so both come from
-  `MishkaAutomationWeb.Workflow.Sample`, which follows the design's rule from the workflow's
-  steps: a workflow with no AI step has no eval suite.
+  The suite is `MishkaAutomationWeb.Workflow.Proof`'s, read off the paint and again as its cases and runs
+  change; a workflow with no AI step has none. Automation records no check on a step yet, so those
+  come from `MishkaAutomationWeb.Workflow.Sample`.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Scope
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Workflow.{Page, Sample}
+  alias MishkaAutomationWeb.Evals.{CaseDrawer, Words}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow.{Page, Proof, Sample}
 
   @impl true
+  def update(%{heard: %{topic: "automation:eval_" <> _rest}}, socket), do: {:ok, read(socket)}
   def update(%{heard: _message}, socket), do: {:ok, socket}
-  def update(%{changed: true}, socket), do: {:ok, socket}
-  def update(%{retry: _key}, socket), do: {:ok, socket}
+  def update(%{changed: true}, socket), do: {:ok, read(socket)}
+  def update(%{retry: _key}, socket), do: {:ok, read(socket)}
 
   def update(assigns, socket) do
-    lane = Page.lane(assigns.record)
-
     new_socket =
-      assign(socket,
-        workflow: assigns.record,
-        checks: Sample.checks(lane),
-        suite: Sample.suite(assigns.record, lane)
-      )
+      socket
+      |> assign(workflow: assigns.record, actor: assigns.context.actor)
+      |> assign(checks: assigns.record |> Page.lane() |> Sample.checks())
+      |> read_once()
 
     {:ok, new_socket}
   end
 
-  # TODO: run the workflow's eval suite once eval suites exist, with its progress live on the tab
-  @impl true
-  def handle_event("run_suite", _params, socket) do
-    MishkaGervaz.Toast.send_toast(
-      :info,
-      gettext("Eval cases are samples for now, so there is nothing to run yet.")
-    )
+  defp read_once(%{assigns: %{proof: _read}} = socket), do: socket
+  defp read_once(socket), do: read(socket)
 
-    {:noreply, socket}
+  defp read(%{assigns: %{workflow: workflow, actor: actor}} = socket) do
+    MishkaGervaz.Messages.assign_async(socket, :proof, fn ->
+      suite = Proof.suite(workflow, actor)
+
+      {:ok,
+       %{
+         proof: %{
+           suite: suite,
+           cases: Proof.cases(suite, actor),
+           may?: suite != nil and Ash.can?({suite, :configure}, actor, tenant: suite.site_id)
+         }
+       }}
+    end)
   end
+
+  @impl true
+  def handle_event(
+        "run_suite",
+        _params,
+        %{assigns: %{proof: %{result: %{suite: suite}}}} = socket
+      )
+      when not is_nil(suite) do
+    case Scope.update(suite, :ask, %{}, socket.assigns.actor) do
+      {:ok, _asked} ->
+        MishkaGervaz.Toast.send_toast(:ok, gettext("It runs now. Its result shows here."))
+
+      {:error, _refused} ->
+        MishkaGervaz.Toast.send_toast(:error, gettext("It could not start. Try again."))
+    end
+
+    {:noreply, read(socket)}
+  end
+
+  def handle_event("run_suite", _params, socket), do: {:noreply, socket}
 
   @impl true
   def render(assigns) do
@@ -128,84 +157,123 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
         </div>
       </section>
 
-      <section class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
-        <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3">
-          <div>
-            <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-              {gettext("Its eval suite")}
-              <Components.sample_chip :if={@suite} title={Sample.why()} testid="suite-sample" />
-            </h2>
-            <div class="mt-[3px] text-xs font-medium text-[#6f6d68]" data-testid="checks-suite-sub">
-              {suite_sub(@suite, @workflow)}
-            </div>
-          </div>
-          <Components.action_button
-            :if={@suite}
-            icon="beaker"
-            phx-click="run_suite"
-            phx-target={@myself}
-            data-testid="checks-run-suite"
-          >
-            {gettext("Run it now")}
-          </Components.action_button>
-        </div>
-        <div
-          :for={item <- (@suite && @suite.cases) || []}
-          class="flex items-center gap-2.5 border-t border-[#f0efea] px-5 py-[9px]"
-          data-testid="checks-case"
-        >
-          <span class={[
-            "flex h-[18px] w-[18px] flex-none items-center justify-center rounded-full text-white",
-            (item.ok? && "bg-[#1f9d6b]") || "bg-[#c8546d]"
-          ]}>
-            <Components.glyph name={(item.ok? && "check") || "x"} size={10} stroke="3" />
-          </span>
-          <span class="flex-auto text-[12.5px] font-semibold text-[#17161a]">{item.name}</span>
-          <span class="text-[11.5px] font-medium text-[#6f6d68]">
-            {(item.ok? && gettext("passed")) || gettext("failed")}
-          </span>
-        </div>
-        <div
-          :if={is_nil(@suite)}
-          class="flex flex-col items-center gap-1 border-t border-[#f0efea] px-5 py-7 text-center"
-          data-testid="checks-no-suite"
-        >
-          <div class="text-[13.5px] font-bold text-[#17161a]">{gettext("No eval suite")}</div>
-          <div class="text-xs font-medium text-[#6f6d68]">
-            {gettext("It has no AI part, so there is nothing to prove with cases.")}
-          </div>
-        </div>
-        <div :if={@suite} class="border-t border-[#f0efea] px-5 py-3">
-          <.link
-            navigate={Sample.suite_path(@workflow)}
-            class="text-xs font-extrabold whitespace-nowrap text-[#4f4bcc] no-underline"
-            data-testid="checks-open-suite"
-          >
-            {gettext("Open the suite")}
-          </.link>
-        </div>
-      </section>
+      <.suite proof={@proof} myself={@myself} />
     </div>
     """
   end
 
+  attr(:proof, :map, required: true)
+  attr(:myself, :any, required: true)
+
+  defp suite(assigns) do
+    found = assigns.proof.result || %{suite: nil, cases: [], may?: false}
+
+    assigns =
+      assigns
+      |> assign(found)
+      |> assign(:reading?, not assigns.proof.ok? and is_nil(assigns.proof.failed))
+      |> assign(:failed?, not assigns.proof.ok? and not is_nil(assigns.proof.failed))
+      |> assign(:running, running(found.suite))
+
+    ~H"""
+    <section
+      class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+      data-testid="checks-suite"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3">
+        <div class="min-w-0 flex-[1_1_180px]">
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Its eval suite")}
+          </h2>
+          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]" data-testid="checks-suite-sub">
+            {Proof.line(@suite, ran(@suite))}
+          </div>
+        </div>
+        <Components.action_button
+          :if={@suite && @suite.cases_count > 0 && @may?}
+          icon="beaker"
+          phx-click="run_suite"
+          phx-target={@myself}
+          phx-disable-with={gettext("Starting…")}
+          disabled={@running != nil or @suite.asked_at != nil}
+          data-testid="checks-run-suite"
+        >
+          {(@running && gettext("Running…")) || gettext("Run it now")}
+        </Components.action_button>
+      </div>
+      <div :if={@running} class="px-5 pb-3" data-testid="checks-suite-progress">
+        <div
+          role="progressbar"
+          aria-label={gettext("Cases that ran")}
+          aria-valuemin="0"
+          aria-valuemax={@running.cases}
+          aria-valuenow={@running.done}
+          class="h-1.5 overflow-hidden rounded bg-[#e4e2f7]"
+        >
+          <div class="h-full rounded bg-[#6d69e6]" style={"width: #{share(@running)}%"}></div>
+        </div>
+        <div class="mt-1.5 text-xs font-medium text-[#6f6d68]">{Words.result(@running)}</div>
+      </div>
+      <div :if={@reading?} class="mk-late flex flex-col gap-1 px-5 pb-4">
+        <span :for={_ <- 1..4} class="mk-skel h-8 rounded-lg"></span>
+      </div>
+      <div
+        :if={@failed?}
+        class="border-t border-[#f0efea] px-5 py-7 text-center text-xs font-medium text-[#6f6d68]"
+        role="alert"
+        data-testid="checks-suite-failed"
+      >
+        {gettext("Its eval suite could not be read. Open the tab again.")}
+      </div>
+      <.link
+        :for={{kase, {mark, said}} <- standing(@suite, @cases)}
+        navigate={Routes.eval_suite_path(@suite.id) <> "?case=" <> kase.id}
+        class="mk-row flex items-center gap-2.5 border-t border-[#f0efea] px-5 py-[9px] no-underline"
+        data-testid="checks-case"
+        data-state={mark}
+      >
+        <CaseDrawer.mark status={mark} />
+        <span class="min-w-0 flex-auto text-[12.5px] font-semibold text-[#17161a] [overflow-wrap:anywhere]">
+          {kase.name}
+        </span>
+        <span class="flex-none text-[11.5px] font-medium text-[#6f6d68]">{said}</span>
+      </.link>
+      <div
+        :if={@proof.ok? and is_nil(@suite)}
+        class="flex flex-col items-center gap-1 border-t border-[#f0efea] px-5 py-7 text-center"
+        data-testid="checks-no-suite"
+      >
+        <div class="text-[13.5px] font-bold text-[#17161a]">{gettext("No eval suite")}</div>
+        <div class="text-xs font-medium text-[#6f6d68]">
+          {gettext("It has no AI part, so there is nothing to prove with cases.")}
+        </div>
+      </div>
+      <div :if={@suite} class="border-t border-[#f0efea] px-5 py-3">
+        <.link
+          navigate={Routes.eval_suite_path(@suite.id)}
+          class="text-xs font-extrabold whitespace-nowrap text-[#4f4bcc] no-underline"
+          data-testid="checks-open-suite"
+        >
+          {gettext("Open the suite")}
+        </.link>
+      </div>
+    </section>
+    """
+  end
+
+  defp standing(nil, _cases), do: []
+  defp standing(suite, cases), do: Enum.map(cases, &{&1, Proof.stands(suite, &1)})
+
+  defp running(%{current_run: %{} = run}), do: run
+  defp running(_suite), do: nil
+
+  defp share(%{cases: 0}), do: 0
+  defp share(run), do: div(run.done * 100, run.cases)
+
+  defp ran(%{last_run: %{finished_at: at}}) when not is_nil(at), do: WorkflowParts.ago(at)
+  defp ran(_not_yet), do: ""
+
   defp grid, do: "grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_54px]"
 
   defp low?(rate), do: rate |> Integer.parse() |> elem(0) < 90
-
-  defp suite_sub(nil, _workflow), do: gettext("Proof that its AI parts still work.")
-
-  defp suite_sub(%{run?: false, total: total}, _workflow),
-    do: gettext("{$total} cases, not run yet.", total: total)
-
-  defp suite_sub(%{passed: passed, total: total}, %{live_version: %{number: number}}),
-    do:
-      gettext("{$passed} of {$total} cases pass. Last run: when v{$n} was published.",
-        passed: passed,
-        total: total,
-        n: number
-      )
-
-  defp suite_sub(%{passed: passed, total: total}, _workflow),
-    do: gettext("{$passed} of {$total} cases pass.", passed: passed, total: total)
 end

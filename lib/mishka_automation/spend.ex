@@ -143,7 +143,7 @@ defmodule MishkaAutomation.Spend do
   @doc """
   Keeps one call that spent (`MishkaAutomation.Usage`), once by its `:key`; see the moduledoc.
 
-  `attrs` holds the site (`:site_id`), the key, the `:kind` (`:model`, `:knowledge`, `:tool`, `:agent`)
+  `attrs` holds the site (`:site_id`), the key, the `:kind` (`:model`, `:knowledge`, `:tool`, `:agent`, `:eval`)
   and what the usage row names: the run, step run, turn, workflow, project, who started the run, the
   person it counts against (who started it, when a person did and none is given), the bot and
   team, the provider, model, job, tool and MCP server, the tokens, `fell_back` and `refused`.
@@ -190,6 +190,8 @@ defmodule MishkaAutomation.Spend do
     |> Map.merge(%{cost: cost, cost_from: cost_from})
   end
 
+  # A trial of an eval suite is the site's own, whoever asked for it.
+  defp starter(%{kind: :eval}), do: nil
   defp starter(%{started_by_kind: :person, started_by_id: id}), do: id
   defp starter(_attrs), do: nil
 

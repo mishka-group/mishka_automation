@@ -51,6 +51,15 @@ defmodule MishkaAutomation.Engine.DurableCleanup do
     later(run, left)
   end
 
+  @doc "The execution ids of the Durable records a step run left: none for a step that keeps none."
+  @spec ids(MishkaAutomation.StepRun.t()) :: [String.t()]
+  def ids(%{type: type, execution_id: id, slices: slices}) do
+    case String.ends_with?(id, ":chunk") or Engine.Piece.durable?(%{"type" => type}) do
+      true -> [id | for(n <- 1..slices//1, do: "#{id}:s#{n}")]
+      false -> []
+    end
+  end
+
   defp gone?(instance, run_id, id) do
     {:ok, ref} = Jido.Durable.ref(instance, id)
 

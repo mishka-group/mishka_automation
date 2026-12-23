@@ -118,6 +118,11 @@ defmodule MishkaAutomationWeb.Routes do
         "/automation/control/log/exports/:id",
         MishkaAutomation.LogExport,
         {MishkaAutomation.Run.LogFile, :file}
+      ),
+      MishkaCmsCoreWeb.DownloadController.route(
+        "/automation/evals/:id/cases",
+        MishkaAutomation.EvalSuite,
+        {MishkaAutomation.Evals.CasesFile, :file}
       )
     ]
   end
@@ -417,6 +422,10 @@ defmodule MishkaAutomationWeb.Routes do
   @spec eval_suite_path(String.t(), String.t() | nil) :: String.t()
   def eval_suite_path(part, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/evals/#{URI.encode(part)}", tab)
+
+  @doc "The address of the file of an eval suite's cases (`MishkaAutomation.Evals.CasesFile`)."
+  @spec eval_cases_path(String.t()) :: String.t()
+  def eval_cases_path(suite_id), do: eval_suite_path(suite_id) <> "/cases"
 
   @doc "The address of one outside server of the MCP hub (#66), on its tab `tab` when one is given."
   @spec hub_server_path(String.t(), String.t() | nil) :: String.t()

@@ -76,7 +76,7 @@ defmodule MishkaAutomation.EvalSuite do
 
   @parts [:steps, :tools, :bots, :knowledge, :hub, :coding, :checks, :builder, :safety]
   @order Enum.map(@parts, &to_string/1)
-  @settings [:name, :proves, :bar, :stops, :runs_on, :after_changes]
+  @settings [:name, :proves, :bar, :stops, :runs_on, :after_changes, :tries, :cap]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
   @writes [
     :to_run,
@@ -221,6 +221,7 @@ defmodule MishkaAutomation.EvalSuite do
                   :could_not,
                   :cases_count,
                   :current_run,
+                  :alone_run,
                   last_run: [:by]
                 ]
               )
@@ -275,7 +276,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     create :make do
       description "Makes a suite of one's own on the person's own site (New suite): what it proves, its bar and when it runs, empty or with the examples of another suite of the same subject. It warns only, and runs as them."
-      accept [:subject, :name, :proves, :bar, :runs_on]
+      accept [:subject, :name, :proves, :bar, :runs_on, :cap]
       argument :copy_of, :uuid
       validate {TenantContext, require_master: false}
       change Evals.Made
@@ -283,7 +284,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     create :master_make do
       description "Makes a suite of one's own on the site a master names."
-      accept [:site_id, :subject, :name, :proves, :bar, :runs_on]
+      accept [:site_id, :subject, :name, :proves, :bar, :runs_on, :cap]
       argument :copy_of, :uuid
       validate present(:site_id)
       validate {TenantContext, require_master: true}
@@ -332,17 +333,19 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     update :ask do
-      description "Asks a run of the suite of the person's own site now (Run it now); it reads as them when it reads as nobody yet."
+      description "Asks a run of the suite of the person's own site now (Run it now), or of its one example `case_id` (Run it again); it reads as them when it reads as nobody yet."
       require_atomic? false
       accept []
+      argument :case_id, :uuid
       validate {TenantContext, require_master: false}
       change Evals.Ask
     end
 
     update :master_ask do
-      description "Asks a run of a suite of any site now: a master."
+      description "Asks a run of a suite of any site now, or of its one example `case_id`: a master."
       require_atomic? false
       accept []
+      argument :case_id, :uuid
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
@@ -374,7 +377,11 @@ defmodule MishkaAutomation.EvalSuite do
              )
 
       change atomic_update(:asked_at, expr(if is_nil(asked_at), do: now(), else: asked_at))
-      change atomic_update(:asked_why, expr(if is_nil(asked_at), do: ^arg(:why), else: asked_why))
+
+      change atomic_update(
+               :asked_why,
+               expr(if is_nil(asked_at) or asked_why == "case", do: ^arg(:why), else: asked_why)
+             )
 
       change {EvalAskedFor, do: :set}
     end
@@ -568,6 +575,21 @@ defmodule MishkaAutomation.EvalSuite do
       description "The share of its cases, in percent, that must pass."
     end
 
+    attribute :tries, :integer do
+      public? true
+      constraints min: 1, max: 5
+
+      description "How often each example is tried in a run; as often as its subject says when empty."
+    end
+
+    attribute :cap, :decimal do
+      public? true
+      default Decimal.new("0.5")
+      constraints min: 0
+
+      description "What one run may cost at most, in US dollars, half a dollar until it is set; no cap when empty. A run at its cap leaves the rest of its examples out and says so."
+    end
+
     attribute :stops, :atom do
       allow_nil? false
       public? true
@@ -684,6 +706,16 @@ defmodule MishkaAutomation.EvalSuite do
       description "Its newest finished run: what its button and pill say."
     end
 
+    has_one :alone_run, MishkaAutomation.EvalRun do
+      public? true
+      read_action :everywhere
+      destination_attribute :suite_id
+      from_many? true
+      filter expr(state == :apart)
+      sort finished_at: :desc
+      description "The newest run of one example by itself, which is no result of the suite."
+    end
+
     has_one :newest_run, MishkaAutomation.EvalRun do
       public? true
       read_action :everywhere
@@ -698,7 +730,7 @@ defmodule MishkaAutomation.EvalSuite do
       public? true
       read_action :everywhere
       destination_attribute :suite_id
-      filter expr(state != :running)
+      filter expr(state not in [:running, :apart])
       sort finished_at: :desc
       limit 14
       description "Its last fourteen runs that ended, newest first: the bars of its row."

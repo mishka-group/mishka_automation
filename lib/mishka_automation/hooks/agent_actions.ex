@@ -115,7 +115,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       (#242, #328, #329) made once and asked by the system (`EvalSuite :provide`,
       `:provide_workflow`, `:asked`, `:unasked`, `:changed`, `:begun`, its jobs, and those of
       `EvalFullRun`), a source's cases (`EvalCase :ship`, `:unship`), the ones a new suite takes
-      along (`:copy`) and a run's rows
+      along (`:copy`), what a try read outside (`:keep_reads`) and a run's rows
       (`EvalRun`, `EvalResult`), its run's own; what a source that captures by itself remembers of its pages (`KnowledgeSourceEntry`, #238) and
       its run's captures (`KnowledgeCapture :from_source`); the triggers' read,
       `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
@@ -401,6 +401,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.SettingsForm, "EvalSuite :configure"},
     {MishkaAutomation.Evals.Page.SuiteForm, "EvalSuite :make"},
     {MishkaAutomation.Evals.Page.WhenForm, "the site's night of the evals (Evals.Night.put/3)"},
+    {MishkaAutomation.Evals.Page.WorkflowCaseForm, "EvalCase :add and :edit"},
+    {MishkaAutomation.Evals.Page.ImportForm, "EvalCase :add and :edit, once a case"},
     {MishkaAutomation.Knowledge.Page.EmbeddingForm,
      "KnowledgeSpace :start, after Settings shows what it costs"},
     {MishkaAutomation.Knowledge.Page.RerankerForm,
@@ -523,6 +525,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :drop_with_workflow,
              :fail
            ], @engine},
+          {Run, [:try_example],
+           "one safe try of an example, made and removed only by its suite's run"},
           {StepRun, [:read], @primary},
           {StepRun, [:every_site], @every_site},
           {StepRun, [:gate_at, :of_run],
@@ -812,10 +816,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {EvalCase, [:read], @primary},
           {EvalCase, [:everywhere], @every_site},
           {EvalCase, [:copy], "an example a new suite takes along, written only by its make"},
+          {EvalCase, [:keep_reads],
+           "what a try of a workflow's case read outside, kept only by its suite's run"},
           {EvalCase, [:ship, :unship], "a source's case, kept in step only by its suite's run"},
           {EvalRun, [:read], @primary},
           {EvalRun, [:everywhere], @every_site},
-          {EvalRun, [:begin, :progress, :finish, :fail, :halt],
+          {EvalRun, [:begin, :progress, :finish, :finish_apart, :fail, :halt],
            "a run, written only by its suite's run"},
           {EvalResult, [:read], @primary},
           {EvalResult, [:everywhere], @every_site},
@@ -916,7 +922,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {EvalSuite, [:make, :master_make, :configure, :master_configure, :remove, :master_remove]},
     {EvalFullRun, [:start, :master_start]},
-    {EvalCase, [:remove, :master_remove]},
+    {EvalCase, [:remove, :master_remove, :fetch_again, :master_fetch_again]},
     {Skill,
      [
        :create,

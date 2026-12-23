@@ -102,12 +102,14 @@ defmodule MishkaAutomation.AI.Step do
   The call `MishkaAutomation.AI.Call` is asked for a step with `settings`, the run's `data`, the
   engine's `context` and the stable `system` prompt (`MishkaAutomation.AI.Prompt.system/2`);
   `extra` adds to it (a `schema`, a `turn`), and its `messages` take the place of the step's `prompt`
-  for a step that has none. The step's skills end the system prompt
+  for a step that has none. A trial of an eval suite is asked for the site and its project, never
+  against its workflow's own budget. The step's skills end the system prompt
   (`MishkaAutomation.AI.Skills.put/2`); a private question hands its own in the context's `:skills`.
   """
   @spec request(struct(), map(), map(), String.t(), keyword()) :: map()
   def request(settings, data, context, system, extra \\ []) do
     workflow_id = workflow_id(context[:origin])
+    trial? = is_binary(context[:trial])
     started_by = started_by(context[:started_by_kind])
 
     settings
@@ -121,14 +123,15 @@ defmodule MishkaAutomation.AI.Step do
       run_id: context[:run_id],
       step_id: context[:step_id],
       step_run_id: context[:step_run_id],
-      workflow_id: workflow_id,
+      workflow_id: if(not trial?, do: workflow_id),
       project_id: project_id(context[:site_id], workflow_id),
       scope: scope(context),
       visit: context[:visit] || 1,
       attempt: context[:attempt] || 1,
       actor_id: actor_id(context[:actor]),
       started_by_kind: started_by,
-      attended?: started_by == :person
+      attended?: started_by == :person,
+      trial?: trial?
     })
     |> Map.merge(Map.new(extra))
     |> Skills.put(context[:skills] || settings.skills)

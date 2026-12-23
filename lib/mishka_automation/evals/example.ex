@@ -28,6 +28,12 @@ defmodule MishkaAutomation.Evals.Example do
       structs: Expected
 
     field :held, boolean(), default: false, derives: "validate(boolean)"
+
+    field :kept, map(),
+      default: %{},
+      derives: "validate(map)",
+      doc:
+        "What its subject had it keep of a try before (`c:MishkaAutomation.Evals.Subject.outcome/2`)."
   end
 
   @doc "The example of a row of `MishkaAutomation.EvalCase`."
@@ -38,7 +44,8 @@ defmodule MishkaAutomation.Evals.Example do
       name: kase.name,
       input: kase.input,
       expect: Enum.map(kase.expect, &Expected.load/1),
-      held: kase.held
+      held: kase.held,
+      kept: kase.kept
     )
   end
 end

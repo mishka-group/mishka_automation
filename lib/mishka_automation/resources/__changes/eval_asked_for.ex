@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Changes.EvalAskedFor do
   @moduledoc """
   What a run of a `MishkaAutomation.EvalSuite` was asked to try, `asked_for`, moved with the ask in
-  the same atomic update: `:set` keeps the `for` argument when one was given (`:asked`), `:take`
+  the same atomic update: `:set` keeps the `for` argument when one was given and lets go of the one
+  example an ask before it named (`:asked`), since the whole suite covers it, `:take`
   empties it when the run that begins takes the ask made at `at` (`:begun`), so what an ask made
   since names stays. A map has no atomic cast of its own in Ash, so its expression is handed over
   as it is.
@@ -25,7 +26,7 @@ defmodule MishkaAutomation.Resources.Changes.EvalAskedFor do
 
   defp asked_for(changeset, :set) do
     case Ash.Changeset.get_argument(changeset, :for) do
-      nil -> %{}
+      nil -> %{asked_for: {:atomic, expr(if asked_why == "case", do: nil, else: asked_for)}}
       map -> %{asked_for: {:atomic, expr(type(^map, :map))}}
     end
   end

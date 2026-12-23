@@ -34,20 +34,24 @@ defmodule MishkaAutomation.AI.WorstCase do
 
   @doc """
   The worst case of the call `data` describes, as `"automation:ai:before_call"` hands it: its
-  `request`, `provider`, `model`, `effort` and `server_fallback`.
+  `request`, `provider`, `model`, `effort` and `server_fallback`. `more` bytes of the prompt are not
+  known yet (a page not read, an answer of a step before it), and such a prompt is no longer than the
+  model takes when that is known.
   """
-  @spec of(map()) :: Decimal.t()
-  def of(%{kind: kind, request: request, model: model}) when kind in [:embed, :rerank] do
+  @spec of(map(), non_neg_integer()) :: Decimal.t()
+  def of(data, more \\ 0)
+
+  def of(%{kind: kind, request: request, model: model}, _more) when kind in [:embed, :rerank] do
     request.messages
     |> Enum.sum_by(&byte_size(&1.content))
     |> Gate.tokens()
     |> Gate.worst(0, %{input: model.price_in, output: nil, cache_write: nil})
   end
 
-  def of(%{kind: :transcribe, request: %{seconds: seconds}} = data),
+  def of(%{kind: :transcribe, request: %{seconds: seconds}} = data, _more),
     do: seconds |> Decimal.new() |> Decimal.mult(data[:price_minute] || 0) |> Decimal.div(60)
 
-  def of(%{request: request, provider: provider, model: model} = data) do
+  def of(%{request: request, provider: provider, model: model} = data, more) do
     %{cost: cost, limits: limits} = provider |> spec(model) |> Spend.listing()
 
     most =
@@ -71,7 +75,9 @@ defmodule MishkaAutomation.AI.WorstCase do
       |> Kernel.++(Enum.flat_map(request.context || [], &said/1))
       |> Enum.reduce(0, &(byte_size(&1 || "") + &2))
       |> Kernel.+(tools_bytes(request.tools, provider.wire))
+      |> Kernel.+(more)
       |> Gate.tokens()
+      |> within(more, limits)
 
     data
     |> Map.get(:server_fallback, [])
@@ -79,6 +85,11 @@ defmodule MishkaAutomation.AI.WorstCase do
     |> Enum.reduce(Decimal.new(0), &Decimal.max/2)
     |> Decimal.add(Gate.worst(tokens, out, prices))
   end
+
+  defp within(tokens, more, %{context: context}) when more > 0 and is_integer(context),
+    do: min(tokens, context)
+
+  defp within(tokens, _more, _limits), do: tokens
 
   defp listed(id) do
     %{cost: cost} = id |> Provider.messages_spec() |> Spend.listing()

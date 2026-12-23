@@ -1,0 +1,390 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Evals.CaseDrawer do
+  @moduledoc """
+  The body of a case's drawer on an eval suite's page (#330, design board Suite): what it is handed,
+  what a good answer has, what it gave last time, its history, and what a person may do with it.
+
+  The suite of a workflow shows the whole input as data and each try (`t:try/0`): how it went, how long
+  it took, what it cost, the sentence of each check, and what the workflow answered, folded. Another
+  subject says its input in its own words (`MishkaAutomation.Evals.asks/2`) and the one sentence that
+  decided.
+
+  `kase` is a `MishkaAutomation.EvalCase` with its `last_result`, and in its metadata `:names` and
+  `:history` (`read/3`).
+
+  ## Test ids
+
+  `eval-case-drawer-body`, `eval-case-input`, `eval-case-check`, `eval-case-names`, `eval-case-try`,
+  `eval-case-said`, `eval-case-answered`, `eval-case-expected`, `eval-case-above`, `eval-case-history`,
+  `eval-case-kept`, `eval-case-run`, `eval-case-edit`, `eval-case-fetch`, `eval-case-hold`,
+  `eval-case-remove`.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{EvalCase, EvalResult, Evals, Plugins}
+  alias MishkaAutomation.Evals.Verdict
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Evals.Words
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+
+  @past 10
+
+  @typedoc "One try of a result: how it went, its checks, and what the workflow answered."
+  @type try :: %{
+          n: pos_integer(),
+          status: String.t() | nil,
+          ms: integer() | nil,
+          cost: Decimal.t() | nil,
+          verdicts: [Verdict.t()],
+          answered: String.t() | nil
+        }
+
+  @doc "The case `id` of `suite` as `actor` may read it, with all the drawer shows; nil for none."
+  @spec read(struct(), String.t(), map()) :: EvalCase.t() | nil
+  def read(suite, id, actor) do
+    opts = [actor: actor, tenant: suite.site_id]
+
+    with {:ok, _uuid} <- Ecto.UUID.cast(id),
+         {:ok, %EvalCase{} = kase} <-
+           EvalCase
+           |> Ash.Query.filter(id == ^id and suite_id == ^suite.id)
+           |> Ash.Query.load([:last_result])
+           |> Ash.read_one(opts) do
+      place =
+        Evals.place(suite.subject, kase.input, %{actor: actor, site_id: suite.site_id})
+
+      names = Evals.named([kase], actor)
+
+      kase
+      |> Map.put(:subject, place)
+      |> Ash.Resource.put_metadata(:names, names[kase.id] || [])
+      |> Ash.Resource.put_metadata(:history, history(kase, opts))
+    else
+      _none -> nil
+    end
+  end
+
+  defp history(kase, opts) do
+    EvalResult
+    |> Ash.Query.filter(case_id == ^kase.id)
+    |> Ash.Query.select([:id, :state])
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(@past)
+    |> Ash.read!(opts)
+    |> Enum.frequencies_by(& &1.state)
+  end
+
+  @doc "The body of the drawer."
+  attr(:suite, :map, required: true)
+  attr(:kase, :map, required: true)
+  attr(:may?, :boolean, required: true)
+  attr(:edits?, :boolean, required: true)
+
+  @spec case_drawer(map()) :: Phoenix.LiveView.Rendered.t()
+  def case_drawer(assigns) do
+    kase = assigns.kase
+    result = loaded(kase.last_result)
+
+    assigns =
+      assigns
+      |> assign(:result, result)
+      |> assign(:verdict, Words.verdict(result))
+      |> assign(:tries, tries(result, kase))
+      |> assign(:checks, checks(assigns.suite, kase))
+      |> assign(:names, kase.__metadata__[:names] || [])
+      |> assign(:history, kase.__metadata__[:history] || %{})
+      |> assign(:kept, kept(kase))
+
+    ~H"""
+    <div class="flex flex-col gap-4 text-[12.5px]" data-testid="eval-case-drawer-body">
+      <Components.drawer_section title={gettext("Input")} testid="eval-case-input">
+        <Components.drawer_code
+          :if={@suite.kind == :workflow}
+          id="eval-case-input-copy"
+          title={gettext("What it is started with")}
+          code={pretty(shown(@kase.input))}
+        />
+        <p :if={@suite.kind != :workflow} class="m-0 font-semibold text-[#17161a]">
+          {Evals.asks(@suite.subject, @kase.input)}
+        </p>
+        <p :if={@kase.subject} class="m-0 mt-1 text-[#6f6d68]">
+          {gettext("Asked in {$place}", place: @kase.subject)}
+        </p>
+      </Components.drawer_section>
+
+      <Components.drawer_section title={gettext("What a good answer has")}>
+        <p
+          :for={check <- @checks}
+          class="m-0 mt-1 font-semibold text-[#17161a] [overflow-wrap:anywhere]"
+          data-testid="eval-case-check"
+        >
+          {check.expects}
+        </p>
+        <ul
+          :if={@names != []}
+          class="m-0 mt-1 flex list-none flex-col gap-1 p-0"
+          data-testid="eval-case-names"
+        >
+          <li :for={name <- @names} class="flex items-center gap-1.5 text-[#17161a]">
+            <Components.glyph name="book" size={12} />
+            <span class="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+          </li>
+        </ul>
+      </Components.drawer_section>
+
+      <Components.drawer_section title={gettext("What it gave last time")}>
+        <p class="m-0 font-bold text-[#17161a]">{Words.case_result(@result)}</p>
+        <p
+          :if={@verdict && (@tries == [] or @suite.kind != :workflow)}
+          class="m-0 mt-1 text-[#3a382f]"
+          data-testid="eval-case-expected"
+        >
+          {@verdict.reason}
+        </p>
+        <div :if={@suite.kind == :workflow} class="mt-2 flex flex-col gap-2">
+          <.one_try :for={try <- @tries} try={try} alone?={match?([_only], @tries)} />
+        </div>
+        <section :if={above(@verdict) != []} data-testid="eval-case-above">
+          <h4 class="m-0 mt-2 text-[11px] font-bold text-[#6f6d68]">
+            {(@verdict.measure && gettext("Above it")) || gettext("What came instead")}
+          </h4>
+          <ol class="m-0 mt-1 ps-5 text-[#3a382f]">
+            <li :for={title <- above(@verdict)}>{title}</li>
+          </ol>
+        </section>
+      </Components.drawer_section>
+
+      <Components.drawer_section title={gettext("Its history")} testid="eval-case-history">
+        <Components.drawer_rows rows={[
+          {gettext("Last {$n} runs", n: past()), Words.history(@history)},
+          {gettext("Grader"), Words.grader(@kase)},
+          {gettext("Set"), (@kase.held && gettext("Held back")) || gettext("Training")},
+          {gettext("Comes"), Words.origin(@kase)},
+          {gettext("Added"), WorkflowParts.ago(@kase.inserted_at)}
+        ]} />
+      </Components.drawer_section>
+
+      <Components.drawer_note :if={@result && @result.change == :broke} tone={:warn}>
+        {gettext("It passed before and does not pass now. That counts as \"got worse\".")}
+      </Components.drawer_note>
+      <Components.drawer_note :if={@kept} tone={:info} testid="eval-case-kept">
+        {gettext(
+          "It keeps what was read outside {$when}, so every try reads the same and nothing is asked twice.",
+          when: WorkflowParts.ago(@kept)
+        )}
+      </Components.drawer_note>
+      <Components.drawer_note :if={@kase.origin == :plugin} tone={:info}>
+        {gettext("A plugin ships this case. It can be held back, never changed or removed here.")}
+      </Components.drawer_note>
+
+      <div :if={@may?} class="flex flex-wrap gap-2">
+        <Components.action_button
+          variant={:primary}
+          icon="play"
+          phx-click="eval_case_run"
+          phx-disable-with={gettext("Starting…")}
+          data-testid="eval-case-run"
+        >
+          {(@result && gettext("Run it again")) || gettext("Run this case")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@kase.origin == :hand and @edits?}
+          icon="edit"
+          phx-click="eval_case_edit"
+          data-testid="eval-case-edit"
+        >
+          {gettext("Edit")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@kept}
+          icon="loop"
+          phx-click="eval_case_fetch"
+          data-testid="eval-case-fetch"
+        >
+          {gettext("Fetch it again")}
+        </Components.action_button>
+        <Components.action_button phx-click="eval_case_hold" data-testid="eval-case-hold">
+          {(@kase.held && gettext("Use it for training again")) || gettext("Hold it back")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@kase.origin == :hand}
+          variant={:danger_outline}
+          icon="trash"
+          phx-click="eval_case_remove"
+          data-testid="eval-case-remove"
+        >
+          {gettext("Remove")}
+        </Components.action_button>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:try, :map, required: true)
+  attr(:alone?, :boolean, required: true)
+
+  defp one_try(assigns) do
+    ~H"""
+    <article
+      class="rounded-xl border border-[#ecebe6] bg-white px-3 py-2.5"
+      data-testid="eval-case-try"
+      data-status={@try.status}
+    >
+      <header class="flex items-center gap-2">
+        <.mark status={@try.status} />
+        <span class="font-bold text-[#17161a]">
+          {(@alone? && Words.try_result(@try.status)) ||
+            gettext("Try {$n}: {$result}", n: @try.n, result: Words.try_result(@try.status))}
+        </span>
+        <span class={["ms-auto text-[11px] text-[#6f6d68]", Components.mono_font()]}>
+          {Words.time(@try.ms)}{@try.cost && " · " <> Words.cost(@try.cost)}
+        </span>
+      </header>
+      <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+        <li
+          :for={verdict <- @try.verdicts}
+          class="flex items-start gap-2 text-[#3a382f]"
+          data-testid="eval-case-said"
+          data-status={verdict.status}
+        >
+          <.mark status={to_string(verdict.status)} />
+          <span class="min-w-0 [overflow-wrap:anywhere]">
+            {verdict.reason}
+            <span :if={!verdict.must and verdict.status == :fail} class="text-[#6f6d68]">
+              {gettext("It may pass without this.")}
+            </span>
+          </span>
+        </li>
+      </ul>
+      <details :if={@try.answered} class="mt-2" data-testid="eval-case-answered">
+        <summary class="cursor-pointer text-[11.5px] font-bold text-[#4f4bcc]">
+          {gettext("Got")}
+        </summary>
+        <div class="mt-1.5"><Components.drawer_code code={@try.answered} /></div>
+      </details>
+    </article>
+    """
+  end
+
+  @doc "The board's round mark of a case or a check: a tick, a cross, or empty for what gave no result."
+  attr(:status, :string, default: nil)
+
+  @spec mark(map()) :: Phoenix.LiveView.Rendered.t()
+  def mark(assigns) do
+    ~H"""
+    <span
+      class={[
+        "mt-px flex size-[15px] flex-none items-center justify-center rounded-full text-[9px] leading-none font-bold text-white",
+        colour(@status)
+      ]}
+      aria-hidden="true"
+    >
+      {sign(@status)}
+    </span>
+    """
+  end
+
+  defp colour("pass"), do: "bg-[#1f9d6b]"
+  defp colour("fail"), do: "bg-[#c8546d]"
+  defp colour("unsteady"), do: "bg-[#e0a23a]"
+  defp colour("running"), do: "bg-[#6d69e6] [animation:mk-pulse_1s_infinite]"
+  defp colour(_none), do: "bg-[#d6d3cb]"
+
+  defp sign("pass"), do: "✓"
+  defp sign("fail"), do: "×"
+  defp sign("unsteady"), do: "!"
+  defp sign("running"), do: "…"
+  defp sign(_none), do: ""
+
+  @doc "The tries of a `result` of `kase`, each with its checks; none for a result that keeps none."
+  @spec tries(struct() | nil, struct()) :: [try()]
+  def tries(%{tries: [_first | _rest] = tries, verdicts: verdicts}, kase) do
+    said = verdicts |> Enum.map(&Verdict.load/1) |> Enum.group_by(& &1.try)
+
+    for %{"try" => n} = try <- tries do
+      %{
+        n: n,
+        status: try["status"],
+        ms: try["ms"],
+        cost: cost(try["cost"]),
+        verdicts: said[n] || [],
+        answered: answered(try["outcome"], kase)
+      }
+    end
+  end
+
+  def tries(_none, _kase), do: []
+
+  defp cost(nil), do: nil
+  defp cost(cost), do: Decimal.new(cost)
+
+  # What its steps answered, or would have used, without the ones the example hands in itself.
+  defp answered(%{"steps" => %{} = steps}, kase) do
+    handed = Map.merge(kase.kept || %{}, kase.input["given"] || %{})
+
+    for {id, %{} = step} <- Enum.sort(steps),
+        not is_map_key(handed, id),
+        value = step["would"] || step["output"],
+        value not in [nil, %{}],
+        into: %{} do
+      {step["name"] || id, value}
+    end
+    |> case do
+      none when none == %{} -> nil
+      answered -> pretty(answered)
+    end
+  end
+
+  defp answered(_other, _kase), do: nil
+
+  # A given answer is shown only when there is one: most examples have a start and nothing else.
+  defp shown(%{"start" => start} = input) when is_map(start) do
+    if input["given"] in [nil, %{}], do: start, else: input
+  end
+
+  defp shown(input), do: input
+
+  defp pretty(value), do: Jason.encode!(value, pretty: true)
+
+  defp checks(suite, kase) do
+    always =
+      with {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),
+           true <- function_exported?(subject, :checks, 0) do
+        Enum.map(subject.checks(), &%{"check" => &1.check, "options" => &1.options})
+      else
+        _none -> []
+      end
+
+    Evals.checks(kase.expect ++ always)
+  end
+
+  # When the oldest of its kept answers was read; nil when it keeps none.
+  defp kept(%{kept: %{} = kept}) when kept != %{} do
+    kept
+    |> Enum.flat_map(fn {_id, answer} ->
+      case DateTime.from_iso8601(answer["at"] || "") do
+        {:ok, at, _offset} -> [at]
+        _none -> []
+      end
+    end)
+    |> Enum.min(DateTime, fn -> nil end)
+  end
+
+  defp kept(_none), do: nil
+
+  # What a check says came before the expected one, or in its place.
+  defp above(%{evidence: %{"above" => [_first | _more] = titles}}), do: titles
+  defp above(_none), do: []
+
+  defp past, do: @past
+
+  defp loaded(%Ash.NotLoaded{}), do: nil
+  defp loaded(value), do: value
+end

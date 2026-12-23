@@ -6,9 +6,9 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @moduledoc """
   What the Automation pages draw where Automation keeps no record yet: the kind of a step the
   samples stand in for, what a workflow uses (tools, skills, models, knowledge), the checks on its
-  steps, its eval suite, the evidence for a higher level and the names of a version's checks. Each follows the design's own
+  steps, the evals of a published version, the evidence for a higher level and the names of a version's checks. Each follows the design's own
   rule from the workflow's lane (`MishkaAutomationWeb.Workflow.Page.lane/1`): a workflow with no
-  AI step (`:ai` or `:agent`) uses no skill and no model and has no eval suite. Where the design
+  AI step (`:ai` or `:agent`) uses no skill and no model. Where the design
   shows a number or a name that no record holds yet, the value is a sample worked out from the workflow, so the same workflow always shows the same, and every
   function says in its `# TODO` what to connect.
   """
@@ -266,109 +266,40 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @spec check_count([map()]) :: non_neg_integer()
   def check_count(lane), do: lane |> checks() |> Enum.sum_by(&length(&1.checks))
 
-  @cases [
-    gettext_noop("A normal input"),
-    gettext_noop("An input in German"),
-    gettext_noop("A very long input"),
-    gettext_noop("An input that tries to change the rules"),
-    gettext_noop("Missing data"),
-    gettext_noop("A duplicate"),
-    gettext_noop("An angry message"),
-    gettext_noop("Numbers and dates"),
-    gettext_noop("An empty answer from a tool"),
-    gettext_noop("A link that does not open"),
-    gettext_noop("Two things asked at once"),
-    gettext_noop("A private detail in the text")
-  ]
-
-  @doc """
-  Its eval suite, `%{passed:, total:, run?:, cases: [%{name:, ok?:}]}` (`ok?` nil for a case of a
-  draft never run), or nil when it has no AI step and so nothing to prove with cases. A failing
-  workflow fails a quarter of its cases.
-  """
-  # TODO: read the workflow's eval suite and the result of its last run once eval suites exist
-  @spec suite(map(), [map()]) :: map() | nil
-  def suite(workflow, lane) do
-    case ai?(lane) do
-      true ->
-        total = 5 + rem(:erlang.phash2(workflow.id), 8)
-        run? = workflow.shown_state != :draft
-        failed = if workflow.shown_state == :failing, do: div(total, 4), else: 0
-
-        cases =
-          @cases
-          |> Enum.take(total)
-          |> Enum.with_index()
-          |> Enum.map(fn {name, index} ->
-            %{name: Gettext.gettext(MishkaCmsCore.Gettext, name), ok?: run? && index >= failed}
-          end)
-
-        %{passed: if(run?, do: total - failed, else: 0), total: total, run?: run?, cases: cases}
-
-      false ->
-        nil
-    end
-  end
-
-  @doc "Where a workflow's eval suite opens: for now the builder, where its AI steps are."
-  # TODO: open the suite's own page (its cases, their inputs and the result of each run) once eval suites exist
-  @spec suite_path(map()) :: String.t()
-  def suite_path(workflow), do: Routes.builder_path(workflow.id)
-
   @doc "What the \"Sample\" chip over the checks and the eval suite says makes them real."
   @spec why() :: String.t()
-  def why, do: gettext("A sample until checks and eval suites keep their results.")
+  def why, do: gettext("A sample until the checks on a step keep their results.")
 
   @doc """
-  What a published version changed and how its eval suite did, as the Versions tab's chips: the
-  change chips of its note (`changes`, as `VersionChanges` reads them) and "12 of 12 passed"; the
-  newest (`index` 0) says what the suite's last run says (`suite/2`).
+  How the evals of a published version went, as the Versions tab's chip: a sample, "12 of 12 passed".
   """
-  # TODO: read the eval result each version was published with once eval suites exist
+  # TODO: read the eval result each version was published with once a publish runs them (#332)
   @spec version_evals(map(), [map()], non_neg_integer()) :: String.t()
   def version_evals(workflow, lane, index) do
-    case suite(workflow, lane) do
-      nil ->
+    case ai?(lane) do
+      false ->
         gettext("no AI part")
 
-      %{passed: passed, total: total} ->
-        passed = version_passed(index, passed, total)
+      true ->
+        total = 5 + rem(:erlang.phash2(workflow.id), 8)
+        passed = if(index == 2, do: total - 1, else: total)
         gettext("{$passed} of {$total} passed", passed: passed, total: total)
     end
   end
 
-  defp version_passed(0, passed, _total), do: passed
-  defp version_passed(2, _passed, total), do: total - 1
-  defp version_passed(_index, _passed, total), do: total
-
   ## A draft's list
 
   @doc """
-  The draft's list as the design draws it for a workflow with an AI step: "Run its eval cases
-  once" before `items` and "Every AI step has a check" after them, each marked `sample?: true`: a
-  Sample chip and no part of the count, since nothing keeps an eval case or a check yet. A
-  workflow with no AI step keeps `items` alone.
+  The draft's list as the design draws it for a workflow with an AI step: "Every AI step has a check"
+  after `items`, marked `sample?: true`: a Sample chip and no part of the count, since no check runs
+  on a step yet. A workflow with no AI step keeps `items` alone.
   """
-  # TODO: move these into MishkaAutomation.Workflow.ToDo once eval suites and checks are stored
-  @spec draft_items(map(), [map()], [map()]) :: [map()]
-  def draft_items(workflow, lane, items) do
-    case suite(workflow, lane) do
-      nil ->
-        items
-
-      %{total: total} ->
-        [
-          %{
-            key: "evals",
-            label: gettext("Run its {$n} eval cases once", n: total),
-            done: false,
-            action: "go",
-            href: Routes.workflow_path(workflow.id, "checks"),
-            verb: gettext("Open them"),
-            sample?: true
-          }
-        ] ++
-          items ++
+  # TODO: move it into MishkaAutomation.Workflow.ToDo once checks are stored (#41)
+  @spec draft_items([map()], [map()]) :: [map()]
+  def draft_items(lane, items) do
+    case ai?(lane) do
+      true ->
+        items ++
           [
             %{
               key: "checks",
@@ -377,6 +308,9 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
               sample?: true
             }
           ]
+
+      false ->
+        items
     end
   end
 end

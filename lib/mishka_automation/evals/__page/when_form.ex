@@ -109,13 +109,19 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
           end
         end
 
-        field :cap, :text do
-          readonly true
+        field :cap, :number do
+          visible &WhenForm.night?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "A night run may cost at most") end
-            placeholder fn -> dgettext("mishka_gervaz", "Nothing to pay") end
-            description fn -> dgettext("mishka_gervaz", "Comes with cases that ask a model.") end
+            suffix "USD"
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It stops when it would cost more, and says which cases did not run."
+              )
+            end
           end
         end
       end
@@ -138,7 +144,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
 
     create :save do
       description "Keeps the site's night of the evals, as the person."
-      accept [:night, :hour]
+      accept [:night, :hour, :cap]
       manual __MODULE__.Save
     end
   end
@@ -157,7 +163,11 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
 
     attribute :plugin, :boolean, public?: true
     attribute :tell, :string, public?: true
-    attribute :cap, :string, public?: true
+
+    attribute :cap, :decimal,
+      public?: true,
+      default: Decimal.new(3),
+      constraints: [min: 0, max: 1000]
   end
 
   @doc "The hours the design offers, with the one kept now when it is another."
@@ -202,8 +212,10 @@ defmodule MishkaAutomation.Evals.Page.WhenForm.Save do
     night = Changeset.get_attribute(changeset, :night)
     hour = Changeset.get_attribute(changeset, :hour)
 
-    with {:ok, _kept} <- Night.put(actor, actor.site_id, %{on?: night, hour: hour}),
-         do:
-           {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), night: night, hour: hour})}
+    cap = Changeset.get_attribute(changeset, :cap) || Night.of(actor.site_id).cap
+    kept = %{id: Ash.UUID.generate(), night: night, hour: hour, cap: cap}
+
+    with {:ok, _kept} <- Night.put(actor, actor.site_id, %{on?: night, hour: hour, cap: cap}),
+         do: {:ok, struct(changeset.resource, kept)}
   end
 end

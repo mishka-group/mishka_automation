@@ -130,6 +130,7 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:ran_ms) => integer(),
           optional(:timeout_ms) => pos_integer(),
           optional(:sandbox) => boolean(),
+          optional(:trial) => String.t() | nil,
           optional(:stand_in) => map() | nil,
           optional(:let) => String.t() | nil,
           optional(:set) => map(),
@@ -286,6 +287,7 @@ defmodule MishkaAutomation.Engine.Piece do
         let: Map.get(piece, :let),
         checkpoint: Map.get(piece, :checkpoint),
         sandbox: sandbox(piece),
+        trial: Map.get(piece, :trial),
         stand_in: Map.get(piece, :stand_in)
       }
     }

@@ -40,6 +40,11 @@ defmodule MishkaAutomation.Engine.Sandbox do
       `sandbox_runs`, or one with no effect that asks no person, may be picked so
       (`check_choice/2`).
 
+  A trial of an eval suite (`MishkaAutomation.Engine.Trial`, `:trial` in the context) is a sandbox run
+  too: the engine picks what answers each step of it, a step that only reads runs (mode `"read"`),
+  and beside `"would"` a step with an effect says whether its action would take it
+  (`"dry_check"`, `MishkaAutomation.StepType.DryCheck`).
+
   `MishkaAutomation.Engine.Sandbox.Ready` says, before a try, what the author should set up.
 
   ## Telemetry
@@ -62,6 +67,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Shapes
+  alias MishkaAutomation.StepType.DryCheck
 
   @doc """
   What a step of `module` answers in place of running, given its built `settings` and the
@@ -100,6 +106,9 @@ defmodule MishkaAutomation.Engine.Sandbox do
         instead(module, settings, Map.delete(context, :stand_in))
     end
   end
+
+  def instead(_module, _settings, %{trial: id, stand_in: %{"mode" => "read"}}) when is_binary(id),
+    do: :run
 
   def instead(module, settings, %{sandbox: true, stand_in: %{"mode" => "ask"}} = context) do
     case Plugins.values(module) do
@@ -259,13 +268,23 @@ defmodule MishkaAutomation.Engine.Sandbox do
     do: %{"recorded" => true, "answered_by" => "sandbox"}
 
   defp output(:effect, module, settings, context) do
-    written = %{"recorded" => true, "would" => preview(module, settings, context)}
+    written =
+      Map.merge(
+        %{"recorded" => true, "would" => preview(module, settings, context)},
+        dry(module, settings, context)
+      )
 
     case function_exported?(module, :sample, 2) do
       true -> module.sample(settings, context) |> Map.merge(written) |> Map.put("sample", true)
       false -> written
     end
   end
+
+  # A trial asks the action itself whether it would take it, since nobody looks at what was written.
+  defp dry(module, settings, %{trial: id} = context) when is_binary(id),
+    do: %{"dry_check" => DryCheck.of(module, settings, context)}
+
+  defp dry(_module, _settings, _context), do: %{}
 
   defp preview(module, settings, context) do
     case function_exported?(module, :preview, 2) do

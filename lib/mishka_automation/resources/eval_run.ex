@@ -18,7 +18,9 @@ defmodule MishkaAutomation.EvalRun do
       gates. Only a done run is what the next one is compared with (`against_id`) and what the
       suite's page says;
     * `:stopped` when a person stopped it, or what it tests changed while it ran;
-    * `:failed` when it could not run or go on.
+    * `:failed` when it could not run or go on;
+    * `:apart` once the one example it was asked to try again has its result ("Run it again" on a
+      case): it says nothing of the suite, opens no gate and is never compared with.
 
   A stopped or failed run keeps the results it has, says how far it came, and never opens a gate.
 
@@ -29,7 +31,10 @@ defmodule MishkaAutomation.EvalRun do
   and `unsteady` ones on some only. Beside the run it is compared with,
   `worse` broke and `better` were fixed. `reused` ones did not change and kept a verdict of a run
   before, the oldest of `reused_from`. `under_bar` says that the examples it could judge are under
-  the bar, which a run with no result at all never is.
+  the bar, which a run with no result at all never is. A run that reached what one run of its suite
+  may cost (`cap`) ran the examples that did not pass last time first, then the newest: `left_out`
+  counts those it did not try, which are no part of its `cases`, and it passes only when it reaches
+  the bar whatever they would have given.
 
   A run that a full run of the site asked names it in `full_run_id` (`MishkaAutomation.EvalFullRun`),
   whose numbers are the sums of its runs.
@@ -121,6 +126,7 @@ defmodule MishkaAutomation.EvalRun do
         :against_id,
         :tries,
         :bar,
+        :cap,
         :cases,
         :full_run_id
       ]
@@ -137,9 +143,17 @@ defmodule MishkaAutomation.EvalRun do
 
     update :finish do
       description "Keeps a run's counts, reports and gates once its examples ran: the suite's run's own."
-      accept @numbers ++ [:done, :passed, :report, :gates, :cost, :ms]
+      accept @numbers ++ [:done, :passed, :report, :gates, :cost, :ms, :left_out]
       change filter(expr(state == :running))
       change set_attribute(:state, :done)
+      change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
+
+    update :finish_apart do
+      description "Keeps the counts of a run of one example, which says nothing of its suite: the suite's run's own."
+      accept @numbers ++ [:done, :passed, :cost, :ms, :left_out]
+      change filter(expr(state == :running))
+      change set_attribute(:state, :apart)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
     end
 
@@ -179,7 +193,7 @@ defmodule MishkaAutomation.EvalRun do
   end
 
   policies do
-    policy action([:begin, :progress, :finish, :fail, :halt]) do
+    policy action([:begin, :progress, :finish, :finish_apart, :fail, :halt]) do
       forbid_if always()
     end
 
@@ -240,7 +254,7 @@ defmodule MishkaAutomation.EvalRun do
       allow_nil? false
       public? true
       default :running
-      constraints one_of: [:running, :done, :stopped, :failed]
+      constraints one_of: [:running, :done, :apart, :stopped, :failed]
     end
 
     attribute :version, :string do
@@ -280,6 +294,22 @@ defmodule MishkaAutomation.EvalRun do
     end
 
     attribute :bar, :integer, allow_nil?: false, public?: true, default: 90
+
+    attribute :cap, :decimal do
+      public? true
+      constraints min: 0
+
+      description "What it may cost at most, in US dollars: its suite's as it began; nil for no cap."
+    end
+
+    attribute :left_out, :integer do
+      allow_nil? false
+      public? true
+      default 0
+      constraints min: 0
+      description "How many examples it did not try, since its cap was reached."
+    end
+
     attribute :cases, :integer, allow_nil?: false, public?: true, default: 0
 
     attribute :done, :integer do

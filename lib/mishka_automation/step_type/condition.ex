@@ -273,10 +273,20 @@ defmodule MishkaAutomation.StepType.Condition do
 
   defp step(_value, _part), do: :error
 
-  defp holds?(%{path: path, op: op, value: value}, data) do
-    left = read(data, path)
-    compare(op, left, like(left, value))
-  end
+  defp holds?(%{path: path, op: op, value: value}, data),
+    do: data |> read(path) |> holds?(op, value)
+
+  @doc """
+  Whether `left` compares with `value` by the operator `op` of `operators/0`, as a rule of this step
+  does: a value a form gives as text takes the type of `left`.
+
+      iex> MishkaAutomation.StepType.Condition.holds?(200, "eq", "200")
+      true
+      iex> MishkaAutomation.StepType.Condition.holds?("Billing", "one_of", "Sales, Billing")
+      true
+  """
+  @spec holds?(term(), String.t(), term()) :: boolean()
+  def holds?(left, op, value), do: compare(op, left, like(left, value))
 
   defp compare("empty", left, _right), do: empty?(left)
   defp compare("not_empty", left, _right), do: not empty?(left)

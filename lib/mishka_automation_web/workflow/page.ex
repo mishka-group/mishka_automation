@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
   alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
-  alias MishkaAutomationWeb.Workflow.Sample
+  alias MishkaAutomationWeb.Workflow.{Proof, Sample}
 
   @doc """
   The workflow `id` as `actor` reads it, with everything the head, the banner and the lane draw,
@@ -38,7 +38,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
          {:ok, loaded} <- Ash.load(workflow, loads(), actor: actor, tenant: workflow.site_id) do
       {:ok,
-       loaded |> failing_call(actor) |> skipping_connection(actor) |> budgeted() |> needed(actor)}
+       loaded
+       |> failing_call(actor)
+       |> skipping_connection(actor)
+       |> budgeted(actor)
+       |> needed(actor)}
     end
   end
 
@@ -56,9 +60,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def needs(%{__metadata__: %{needs_said: said}}), do: said
   def needs(_workflow), do: []
 
-  # Whether a draft with an AI step has a month's budget of its own, for its list: one more query,
-  # only for such a draft. A yes or no, so it is read for everyone who may open the draft.
-  defp budgeted(%{shown_state: :draft} = workflow) do
+  # Whether a draft with an AI step has a month's budget of its own, and its eval suite, for its list:
+  # two more reads, only for such a draft. The budget is a yes or no, so it is read for everyone who
+  # may open the draft.
+  defp budgeted(%{shown_state: :draft} = workflow, actor) do
     case workflow |> lane() |> Sample.ai?() do
       true ->
         budget? =
@@ -68,14 +73,16 @@ defmodule MishkaAutomationWeb.Workflow.Page do
           )
           |> Ash.exists?(tenant: workflow.site_id, authorize?: false)
 
-        Ash.Resource.put_metadata(workflow, :budget?, budget?)
+        workflow
+        |> Ash.Resource.put_metadata(:budget?, budget?)
+        |> Ash.Resource.put_metadata(:evals, Proof.suite(workflow, actor))
 
       false ->
         workflow
     end
   end
 
-  defp budgeted(workflow), do: workflow
+  defp budgeted(workflow, _actor), do: workflow
 
   # The connection a workflow skips its runs for (ADR 0020), for the banner's link: one more
   # query, only while it skips, and only when the reader may read the connection.
@@ -876,7 +883,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(%{shown_state: :draft} = workflow, _viewer) do
-    kept = budget_item(workflow) ++ (workflow.to_do || [])
+    evals = Proof.to_do(workflow.__metadata__[:evals])
+    kept = evals ++ budget_item(workflow) ++ (workflow.to_do || [])
     done = Enum.count(kept, & &1.done)
 
     %{
@@ -888,7 +896,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
           else: gettext("Finish the list, then publish it. A draft costs nothing.")
         ),
       count: gettext("{$done} of {$total} done", done: done, total: length(kept)),
-      items: Sample.draft_items(workflow, lane(workflow), kept)
+      items: Sample.draft_items(lane(workflow), kept)
     }
   end
 

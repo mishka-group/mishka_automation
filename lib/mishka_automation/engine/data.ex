@@ -31,9 +31,9 @@ defmodule MishkaAutomation.Engine.Data do
     %{"start" => start_key, "type" => trigger && trigger.type}
   end
 
-  @doc "What a step reads under `run`: `\"number\"`, the run's number in its site, counted from 1."
+  @doc "What a step reads under `run`: `\"number\"`, the run's number in its site, counted from 1; 0 for a trial."
   @spec run(MishkaAutomation.Run.t()) :: map()
-  def run(%{number: number}), do: %{"number" => number}
+  def run(%{number: number}), do: %{"number" => number || 0}
 
   @doc "The key of a join's reference to its gate."
   @spec branches() :: String.t()

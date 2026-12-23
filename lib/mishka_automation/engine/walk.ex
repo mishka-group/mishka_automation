@@ -143,7 +143,8 @@ defmodule MishkaAutomation.Engine.Walk do
     Piece,
     PluginSettings,
     Step,
-    Subflow
+    Subflow,
+    Trial
   }
 
   alias MishkaAutomation.Engine.Needs.Notice
@@ -332,6 +333,7 @@ defmodule MishkaAutomation.Engine.Walk do
       data: given,
       resume: resume,
       sandbox: state.run.sandbox,
+      trial: Trial.of(state.run),
       stand_in: stand_in(state.run, step),
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
@@ -461,7 +463,7 @@ defmodule MishkaAutomation.Engine.Walk do
   # A sandbox run is held by no level; a step it runs for real is still never one the site blocks.
   defp way(%{run: %{sandbox: true} = run} = state, step, _facts, _answer, _visit) do
     case stand_in(run, step) do
-      %{"mode" => "run"} -> blocked(state, step, fn -> nil end)
+      %{"mode" => mode} when mode in ["run", "read"] -> blocked(state, step, fn -> nil end)
       _written_down -> nil
     end
   end
@@ -1892,9 +1894,12 @@ defmodule MishkaAutomation.Engine.Walk do
   What a sandbox run does with `step` instead of the default (`MishkaAutomation.Engine.Sandbox`):
   the run's own stand-in for it (`MishkaAutomation.Run`'s `stand_ins`), else the answer its author
   picked in the Builder (`%{"outcome" => ..., "output" => ...}`) or `%{"mode" => "run"}` for "Run
-  it for real". Nil for a real run, or a step left to the default.
+  it for real". Nil for a real run, or a step left to the default. A trial of an eval suite has its
+  own answers, whatever the author picked (`MishkaAutomation.Engine.Trial.stand_in/2`).
   """
   @spec stand_in(map(), map()) :: map() | nil
+  def stand_in(%{trial_of_id: id} = run, step) when is_binary(id), do: Trial.stand_in(run, step)
+
   def stand_in(%{sandbox: true} = run, %{"id" => id} = step) do
     Map.get(run.stand_ins || %{}, id) || choice(step["sandbox"])
   end

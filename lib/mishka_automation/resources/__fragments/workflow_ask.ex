@@ -9,6 +9,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAsk do
   Only the system makes one (`authorize?: false`): no person and no tool does.
   A message to the assistant makes one too, in the project of the workflow it is about
   (`MishkaAutomation.AI.Assistant`, #323).
+  So does a run of an eval suite: its trials run a copy of the workflow it tests, so none of them is a
+  run of that workflow (`MishkaAutomation.Evals.Trial`, #330).
   `MishkaAutomation.Resources.Changes.AskDraft` says where it goes; the sweep of template tries
   (`:sweep_template_try`) removes it with its run a day later.
   """
@@ -21,7 +23,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAsk do
   actions do
     create :create_ask do
       description "Makes the hidden one-step draft of a question asked in one call."
-      accept [:name]
+      accept [:name, :step_retries]
       argument :draft, :map, allow_nil?: false
 
       argument :project_id, :uuid do

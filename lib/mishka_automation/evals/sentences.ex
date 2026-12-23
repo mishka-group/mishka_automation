@@ -191,6 +191,34 @@ defmodule MishkaAutomation.Evals.Sentences do
       )
 
   @doc """
+  What a run at its cap says: how many of its examples ran.
+
+      iex> MishkaAutomation.Evals.Sentences.capped(14, 40) |> unmarked()
+      "It ran 14 of 40. The cap was reached."
+  """
+  @spec capped(non_neg_integer(), pos_integer()) :: String.t()
+  def capped(ran, of),
+    do: gettext("It ran {$ran} of {$of}. The cap was reached.", ran: ran, of: of)
+
+  @doc """
+  How many examples answer now one way and now another; nil for none.
+
+      iex> MishkaAutomation.Evals.Sentences.unsteady(1) |> unmarked()
+      "1 is unsteady: it passes on some tries and not on others."
+      iex> MishkaAutomation.Evals.Sentences.unsteady(0)
+      nil
+  """
+  @spec unsteady(non_neg_integer()) :: String.t() | nil
+  def unsteady(0), do: nil
+
+  def unsteady(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 is unsteady: it passes on some tries and not on others.}}\n* {{{$count} are unsteady: they pass on some tries and not on others.}}",
+        count: count
+      )
+
+  @doc """
   How many examples a comparison left out and why, from the counts of each reason (`"edited"`,
   `"checks"`, `"tries"`, `"no_result"`, `"new"`); nil when none was.
   """

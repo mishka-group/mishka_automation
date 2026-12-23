@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Resources.Changes.PutNumber do
   counts from 1. In the create's transaction, a lock held for the site until it commits
   (`pg_advisory_xact_lock`) makes two runs started at once take two numbers, then the site's
   highest number is read (one aggregate); two queries per start. The number is unique in its site
-  (identity `:number_in_site`).
+  (identity `:number_in_site`). A trial of an eval suite (`trial_of_id`) takes none.
   """
 
   use Ash.Resource.Change
@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Resources.Changes.PutNumber do
   def change(changeset, _opts, _context) do
     Changeset.before_action(changeset, &number/1)
   end
+
+  defp number(%{action: %{name: :try_example}} = changeset),
+    do: Changeset.force_change_attribute(changeset, :number, nil)
 
   defp number(%{tenant: site_id} = changeset) when is_binary(site_id) do
     repo = AshPostgres.DataLayer.Info.repo(changeset.resource, :mutate)

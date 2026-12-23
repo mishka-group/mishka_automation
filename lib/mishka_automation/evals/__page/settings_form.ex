@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
   @moduledoc """
   The Settings tab of an eval suite's page (#242, #329, design board Suite): its name, what it
   proves, its bar (the share of cases that must pass), what a failure stops, when it runs by
-  itself, after how many changes of what it tests, and whether it reads as the person saving. What a
+  itself, after how many changes of what it tests, how often each case is tried, what one run may cost,
+  and whether it reads as the person saving. What a
   failure can stop and what its changes are called come from its subject
   (`MishkaAutomation.Evals.Subject`, `stops` and `changes`): a subject that counts no change has no
   field for it, and a suite a person made only warns. A workflow's suite has its workflow's name,
@@ -23,6 +24,7 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
 
   alias MishkaAutomation.Evals.Page.SettingsForm
   alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.Evals.Words
 
   mishka_gervaz do
     form do
@@ -41,7 +43,17 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
 
       groups do
         group :settings do
-          fields [:name, :proves, :bar, :stops, :runs_on, :after_changes, :read_as_me]
+          fields [
+            :name,
+            :proves,
+            :bar,
+            :stops,
+            :runs_on,
+            :after_changes,
+            :tries,
+            :cap,
+            :read_as_me
+          ]
 
           ui do
             columns 2
@@ -101,6 +113,30 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
           end
         end
 
+        field :tries, :select do
+          options &SettingsForm.tries_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Each case is tried") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A model does not answer the same twice. More tries tell luck from work, and cost more."
+              )
+            end
+          end
+        end
+
+        field :cap, :select do
+          options &SettingsForm.cap_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "One run may cost at most") end
+            description &SettingsForm.cap_text/0
+          end
+        end
+
         field :read_as_me, :toggle do
           default false
 
@@ -141,6 +177,8 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
         :stops,
         :runs_on,
         :after_changes,
+        :tries,
+        :cap,
         :read_as_me
       ]
 
@@ -176,6 +214,8 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
       default: 10,
       constraints: [min: 1, max: 10_000]
 
+    attribute :tries, :integer, public?: true, constraints: [min: 1, max: 5]
+    attribute :cap, :decimal, public?: true, constraints: [min: 0]
     attribute :read_as_me, :boolean, public?: true, default: false
 
     attribute :kept, :struct,
@@ -198,7 +238,7 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
     stops = if(given(state, :kind) == :made, do: [], else: values(state, :stops, []))
 
     for stop <- stops ++ [:nothing],
-        do: {MishkaAutomationWeb.Evals.Words.stops(stop), to_string(stop)}
+        do: {Words.stops(stop), to_string(stop)}
   end
 
   @doc "Whether the suite has a name of its own to change: a workflow's has its workflow's."
@@ -237,6 +277,39 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
     end
   end
 
+  @doc "How often each example is tried in a run."
+  @spec tries_options() :: [{String.t(), String.t()}]
+  def tries_options,
+    do: [
+      {dgettext("mishka_gervaz", "Once"), "1"}
+      | for(
+          tries <- 2..5,
+          do: {dgettext("mishka_gervaz", "{$n} times", n: tries), to_string(tries)}
+        )
+    ]
+
+  @doc "What one run may cost: the design's sums, the one kept now when it is another, or no cap."
+  @spec cap_options(map()) :: [{String.t(), String.t()}]
+  def cap_options(state) do
+    kept = List.wrap(given(state, :cap))
+
+    (kept ++ ["0.5", "1", "5"])
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.uniq()
+    |> Enum.sort_by(&Decimal.new/1, Decimal)
+    |> Enum.map(&{Words.cost(Decimal.new(&1)), &1})
+    |> Kernel.++([{dgettext("mishka_gervaz", "No limit of its own"), ""}])
+  end
+
+  @doc "What happens at the cap."
+  @spec cap_text() :: String.t()
+  def cap_text,
+    do:
+      dgettext(
+        "mishka_gervaz",
+        "It stops when it would cost more, and says how many cases did not run."
+      )
+
   @doc "When a suite runs by itself."
   @spec runs_options() :: [{String.t(), String.t()}]
   def runs_options,
@@ -259,7 +332,7 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm.Save do
   alias Ash.Changeset
   alias MishkaAutomation.EvalSuite
 
-  @fields ~w(name proves bar stops runs_on after_changes read_as_me)a
+  @fields ~w(name proves bar stops runs_on after_changes tries cap read_as_me)a
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do

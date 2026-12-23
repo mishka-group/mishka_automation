@@ -169,6 +169,7 @@ defmodule MishkaAutomation do
       define :edit_eval_case, action: :edit
       define :hold_eval_case, action: :hold
       define :remove_eval_case, action: :remove
+      define :fetch_eval_case_again, action: :fetch_again
     end
 
     resource MishkaAutomation.EvalRun do
@@ -609,6 +610,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.SettingsForm
     resource MishkaAutomation.Evals.Page.SuiteForm
     resource MishkaAutomation.Evals.Page.WhenForm
+    resource MishkaAutomation.Evals.Page.WorkflowCaseForm
+    resource MishkaAutomation.Evals.Page.ImportForm
     resource MishkaAutomation.Evals.Page.Search
     resource MishkaAutomation.Bots.Search
     resource MishkaAutomation.Knowledge.Page.EmbeddingForm

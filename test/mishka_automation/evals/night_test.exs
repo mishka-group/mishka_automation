@@ -13,9 +13,9 @@ defmodule MishkaAutomation.Evals.NightTest do
   setup :automation_site
 
   test "a site has a night at two until it says otherwise, in its own time zone", ctx do
-    assert Night.of(ctx.site.id) == %{on?: true, hour: 2}
+    assert Night.of(ctx.site.id) == %{on?: true, hour: 2, cap: Decimal.new(3)}
     {:ok, _kept} = Night.put(ctx.admin, ctx.site.id, %{on?: true, hour: 4})
-    assert Night.of(ctx.site.id) == %{on?: true, hour: 4}
+    assert Night.of(ctx.site.id) == %{on?: true, hour: 4, cap: Decimal.new(3)}
 
     {:ok, local} = DateTime.shift_zone(~U[2026-12-23 12:00:00Z], Night.zone(ctx.site.id))
     at_four = DateTime.add(~U[2026-12-23 12:00:00Z], 4 - local.hour, :hour)

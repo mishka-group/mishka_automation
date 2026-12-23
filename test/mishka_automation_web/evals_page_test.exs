@@ -373,7 +373,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       |> form("#evals-when-window form")
       |> render_submit(%{"form" => %{"night" => "true", "hour" => "4"}})
 
-      assert Night.of(ctx.site.id) == %{on?: true, hour: 4}
+      assert Night.of(ctx.site.id) == %{on?: true, hour: 4, cap: Decimal.new(3)}
       assert text(view, "[data-testid=evals-when-night]") =~ "04:00"
 
       view = open(person(ctx, @writes))

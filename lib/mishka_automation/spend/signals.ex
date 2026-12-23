@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Spend.Signals do
 
       argument :kind, :atom,
         allow_nil?: false,
-        constraints: [one_of: [:model, :knowledge, :tool, :agent]]
+        constraints: [one_of: [:model, :knowledge, :tool, :agent, :eval]]
 
       argument :workflow_id, :uuid
       argument :project_id, :uuid

@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
   | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
   | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped` |
-  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt` |
+  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, the `rule.*` ones |
   | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `knowledge.ranks` |
   | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
@@ -111,7 +111,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.Channels.Platform
   alias MishkaAutomation.Coding.{Agent, Box, Host}
   alias MishkaAutomation.Coding.Hosts.GitHub
-  alias MishkaAutomation.Evals.{Gate, Grader, Report, Subject}
+  alias MishkaAutomation.Evals.{Check, Gate, Grader, Report, Subject}
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
@@ -348,7 +348,18 @@ defmodule MishkaAutomation.Plugins do
     checks: %{
       event: Events.checks(),
       behaviour: Grader,
-      core: [Eval.FoundWithin, MishkaAutomation.Receipts.Check]
+      core: [
+        Eval.FoundWithin,
+        Check.Value,
+        Check.Holds,
+        Check.HoldsNone,
+        Check.OneOf,
+        Check.Length,
+        Check.Shape,
+        Check.Called,
+        Check.Accepts,
+        MishkaAutomation.Receipts.Check
+      ]
     },
     eval_reports: %{
       event: Events.eval_reports(),

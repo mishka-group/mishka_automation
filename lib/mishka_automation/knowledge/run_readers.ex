@@ -130,8 +130,8 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
       reader = %{
         made.reader
         | step_id: context[:step_id],
-          caller: caller,
-          call: Map.take(context, @call)
+          caller: if(context[:trial], do: :eval, else: caller),
+          call: call(context)
       }
 
       {:ok, %{made | reader: reader}}
@@ -144,6 +144,12 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
   end
 
   def for_step(_context, _caller), do: {:error, gettext("Knowledge is read only inside a run.")}
+
+  # A trial of an eval suite reads what its workflow reads, and no budget of the workflow pays for it.
+  defp call(%{trial: id} = context) when is_binary(id),
+    do: context |> Map.take(@call -- [:started_by_kind]) |> Map.put(:workflow_id, nil)
+
+  defp call(context), do: Map.take(context, @call)
 
   defp kept_or_made(nil, run_id, actor, site_id), do: made(run_id, actor, site_id)
 
@@ -175,7 +181,7 @@ defmodule MishkaAutomation.Knowledge.RunReaders do
            Reader.new(actor,
              site_id: run.site_id,
              project_id: run.workflow.project_id,
-             workflow_id: run.workflow_id,
+             workflow_id: run.trial_of_id || run.workflow_id,
              run_id: run.id,
              personal: false
            ) do

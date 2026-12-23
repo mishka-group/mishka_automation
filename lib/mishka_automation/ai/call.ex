@@ -1106,7 +1106,7 @@ defmodule MishkaAutomation.AI.Call do
     %{
       site_id: request.site_id,
       key: usage_key(request, call) <> suffix,
-      kind: :model,
+      kind: if(request.trial?, do: :eval, else: :model),
       run_id: request.run_id,
       step_run_id: request.step_run_id,
       turn: request.turn,

@@ -928,9 +928,10 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp color(:knowledge, _index), do: "#b7791f"
   defp color(:tool, _index), do: "#1f9d6b"
   defp color(:agent, _index), do: "#17161a"
+  defp color(:eval, _index), do: "#3f7cc4"
   defp color(_model, index), do: Enum.at(@colors, rem(index, length(@colors)))
 
-  @doc "The key a model row sends when pressed: `model:<provider>:<model>`, `knowledge`, `tool`, `agent` or `other`."
+  @doc "The key a model row sends when pressed: `model:<provider>:<model>`, `knowledge`, `tool`, `agent`, `eval` or `other`."
   @spec key(MishkaAutomation.Spend.Budgets.part_key()) :: String.t()
   def key({:model, provider, model}), do: "model:#{provider}:#{model}"
   def key(kind), do: Atom.to_string(kind)
@@ -940,6 +941,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   def part_key("knowledge"), do: :knowledge
   def part_key("tool"), do: :tool
   def part_key("agent"), do: :agent
+  def part_key("eval"), do: :eval
   def part_key("other"), do: :other
 
   def part_key("model:" <> rest) do
@@ -954,11 +956,12 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp blank(""), do: nil
   defp blank(value), do: value
 
-  @doc ~s(What a part of By model is called: the model's name in the price list, "Knowledge", "Tools that cost money", "Coding agents".)
+  @doc ~s(What a part of By model is called: the model's name in the price list, "Knowledge", "Tools that cost money", "Coding agents", "Evals".)
   @spec part_name(map()) :: String.t()
   def part_name(%{kind: :knowledge}), do: gettext("Knowledge")
   def part_name(%{kind: :tool}), do: gettext("Tools that cost money")
   def part_name(%{kind: :agent}), do: gettext("Coding agents")
+  def part_name(%{kind: :eval}), do: gettext("Evals")
   def part_name(%{kind: :other}), do: gettext("Other models")
 
   def part_name(%{provider: provider, model: model}) do
@@ -971,6 +974,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   defp part_note(%{kind: :knowledge}), do: gettext("Embedding its notes and ranking its hits")
   defp part_note(%{kind: :tool}), do: gettext("Search, fetch and outside services")
   defp part_note(%{kind: :agent}), do: gettext("Coding agents on the server")
+  defp part_note(%{kind: :eval}), do: gettext("Trying the examples of the workflows")
   defp part_note(%{kind: :other}), do: gettext("The models with less spend")
 
   defp part_note(%{jobs: [_job | _more] = jobs, fallback_of: [_other | _others] = others}),

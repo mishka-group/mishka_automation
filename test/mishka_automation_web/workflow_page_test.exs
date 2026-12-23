@@ -135,7 +135,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=lane-step-fetch]", words("Not tried yet"))
   end
 
-  test "a draft with an AI step: its month budget is real, its evals and checks are samples",
+  test "a draft with an AI step: its month budget and evals are real, its checks are samples",
        ctx do
     ask = %{
       "id" => "write",
@@ -157,8 +157,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       banner = Page.banner(read, actor)
       real = Enum.reject(banner.items, &Map.get(&1, :sample?, false))
 
-      assert length(banner.items) - length(real) == 2
+      assert length(banner.items) - length(real) == 1
       assert %{done: false} = Enum.find(real, &(&1.key == "budget"))
+      assert %{done: false, label: label} = Enum.find(real, &(&1.key == "evals"))
+      assert label =~ "Add an eval case"
 
       assert unmarked(banner.count) ==
                "#{Enum.count(real, & &1.done)} of #{length(real)} done"
@@ -169,8 +171,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-to-do-budget-action]", "Set it")
     refute has_element?(view, "[data-testid=workflow-to-do-budget] [data-role=sample]")
 
-    for key <- ["evals", "checks"],
-        do: assert(has_element?(view, "[data-testid=workflow-to-do-#{key}] [data-role=sample]"))
+    assert has_element?(view, "[data-testid=workflow-to-do-checks] [data-role=sample]")
+    refute has_element?(view, "[data-testid=workflow-to-do-evals] [data-role=sample]")
+
+    assert has_element?(
+             view,
+             "[data-testid=workflow-to-do-evals-action][href*='/automation/evals/']",
+             "Open the suite"
+           )
 
     budget!(ctx, workflow, :month)
     view = open(ctx.conn, workflow)
@@ -1741,35 +1749,31 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   end
 
   describe "the Checks and evals tab of a workflow with an AI step" do
-    test "its suite says when it last ran, Run it now answers, and Open the suite opens", ctx do
-      draft = put_in(@draft, ["steps", Access.at(0), "id"], "ai_fetch")
+    test "its suite has no case yet, says so, and opens on its own page", ctx do
+      step = %{
+        "id" => "write",
+        "group" => "main",
+        "type" => "ai.generate",
+        "name" => "Write",
+        "settings" => %{"job" => "default", "prompt" => "A title about {{input.about}}"}
+      }
 
-      workflow =
-        %{project_id: ctx.project.id, draft: draft}
-        |> create_workflow!(ctx.opts)
-        |> MishkaAutomation.publish_workflow!(ctx.opts)
+      draft = update_in(@draft, ["steps"], &(&1 ++ [step]))
+      workflow = create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
 
       view = open(ctx.conn, workflow)
       refute has_element?(view, "[data-testid=record-tabs-checks-count]")
-      assert has_element?(view, "[data-testid=workflow-proof] [data-role=sample]")
+      render_async(view)
+      assert has_element?(view, "[data-testid=proof-evals]", "no case yet")
+      assert has_element?(view, "[data-testid=proof-sample]")
 
       view = open(ctx.conn, workflow, "?tab=checks")
+      render_async(view)
       assert has_element?(view, "[data-testid=checks-sample][data-role=sample]")
-      assert has_element?(view, "[data-testid=suite-sample][data-role=sample]")
-
-      assert has_element?(
-               view,
-               "[data-testid=checks-suite-sub]",
-               words("Last run: when v1 was published.")
-             )
-
-      view |> element("[data-testid=checks-run-suite]") |> render_click()
-      assert unmarked(render(view)) =~ "nothing to run yet"
-
-      assert has_element?(
-               view,
-               "[data-testid=checks-open-suite][href='#{@root}/#{workflow.id}/edit']"
-             )
+      refute has_element?(view, "[data-testid=suite-sample]")
+      assert has_element?(view, "[data-testid=checks-suite-sub]", "No case yet")
+      refute has_element?(view, "[data-testid=checks-run-suite]")
+      assert has_element?(view, "[data-testid=checks-open-suite][href*='/automation/evals/']")
     end
   end
 

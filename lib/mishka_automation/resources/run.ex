@@ -76,6 +76,13 @@ defmodule MishkaAutomation.Run do
   destroyed only with its workflow, `:drop_with_workflow`; the Workflows list reads the
   run's workflow row again on them), and on `automation:run:<id>` for one run's page.
 
+  ## A trial of an eval suite
+
+  An example of a workflow's suite runs as a run too (`:try_example`, `trial_of_id`,
+  `MishkaAutomation.Evals.Trial`), in the sandbox, of a hidden copy of the workflow. It is not one of
+  the workflow's runs: nobody reads it, it has no number, its changes are told on its own topic
+  alone, and it is deleted as it ends.
+
   ## On every create and stop
 
     * A run starts only on a site whose Automation is on (#31,
@@ -118,6 +125,11 @@ defmodule MishkaAutomation.Run do
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @run_areas ["admin:dashboard:automation:run", "admin:api:automation:run"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+
+  @doc "Whether a change of the run is told on its site's topics: never for a trial of an eval suite."
+  @spec listed?(Ash.Notifier.Notification.t()) :: boolean()
+  def listed?(%{data: %{trial_of_id: nil}}), do: true
+  def listed?(_trial), do: false
 
   postgres do
     table "mishka_automation_runs"
@@ -302,6 +314,33 @@ defmodule MishkaAutomation.Run do
       ]
 
       change set_attribute(:mode, :memory)
+    end
+
+    create :try_example do
+      description "Runs an example of an eval suite as a safe trial of the workflow it tests: the suite's run's own (`MishkaAutomation.Evals.Trial`)."
+      accept [:workflow_id, :input, :stand_ins, :trial_of_id]
+
+      argument :start_key, :string do
+        constraints max_length: 40
+
+        description "The key of the start it begins at; the main one when empty."
+      end
+
+      argument :seconds, :integer do
+        allow_nil? false
+        constraints min: 1
+
+        description "How long it may take, whatever its workflow's own limit."
+      end
+
+      validate present(:trial_of_id)
+      validate {TenantContext, require_master: false}
+      change set_attribute(:sandbox, true)
+      change set_attribute(:started_by_kind, :person)
+      change relate_actor(:started_by, allow_nil?: true)
+      change Changes.StartRun
+      change Changes.TrialRun
+      change Changes.EnqueueAdvance
     end
 
     create :master_start do
@@ -547,8 +586,12 @@ defmodule MishkaAutomation.Run do
       authorize_if always()
     end
 
-    policy action(:engine_read) do
+    policy action([:engine_read, :try_example]) do
       forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if expr(is_nil(trial_of_id))
     end
 
     policy action([
@@ -617,9 +660,9 @@ defmodule MishkaAutomation.Run do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:run"
 
-    publish_all :create, [[nil, :site_id], "created"]
-    publish_all :update, [[nil, :site_id], "updated"]
-    publish_all :destroy, [[nil, :site_id], "destroyed"]
+    publish_all :create, [[nil, :site_id], "created"], filter: &__MODULE__.listed?/1
+    publish_all :update, [[nil, :site_id], "updated"], filter: &__MODULE__.listed?/1
+    publish_all :destroy, [[nil, :site_id], "destroyed"], filter: &__MODULE__.listed?/1
     publish_all :update, [:id]
   end
 
@@ -664,6 +707,10 @@ defmodule MishkaAutomation.Run do
     end
 
     attribute :sandbox, :boolean, allow_nil?: false, default: false, public?: true
+
+    attribute :trial_of_id, :uuid do
+      description "The workflow whose eval suite tries an example with this run (`MishkaAutomation.Evals.Trial`); nil for every other run. A trial is read by nobody and is on no list."
+    end
 
     attribute :mode, :atom do
       allow_nil? false

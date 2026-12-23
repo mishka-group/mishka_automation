@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Evals, EvalSuite, Plugins}
-  alias MishkaAutomation.Evals.{Numbers, Verdict}
+  alias MishkaAutomation.Evals.{Numbers, Runner, Sentences, Verdict}
   alias MishkaAutomationWeb.Design
 
   @first ["range", "comparison"]
@@ -138,8 +138,28 @@ defmodule MishkaAutomationWeb.Evals.Words do
 
   def result(%{cases: cases, no_result: none}) when cases == none, do: gettext("No result")
 
+  def result(%{state: :apart, unsteady: 1}), do: gettext("One case: unsteady")
+  def result(%{state: :apart, passing: 1}), do: gettext("One case: it passes")
+  def result(%{state: :apart}), do: gettext("One case: it does not pass")
+
   def result(%{passing: passing, cases: cases, no_result: none}),
     do: gettext("{$passing} of {$cases} pass", passing: passing, cases: cases - none)
+
+  @doc """
+  What `suite` says of an example that was run by itself after its last full run, whose result the
+  suite's own does not count; nil when none was, or when the runs are not loaded.
+  """
+  @spec alone(map()) :: String.t() | nil
+  def alone(%{alone_run: %{state: :apart, finished_at: at} = run, last_run: %{finished_at: last}}) do
+    if DateTime.after?(at, last), do: since(run)
+  end
+
+  def alone(_suite), do: nil
+
+  defp since(%{unsteady: 1}), do: gettext("One case was run by itself since, and is unsteady.")
+  defp since(%{passing: 1}), do: gettext("One case was run by itself since, and passes.")
+  defp since(%{no_result: 1}), do: gettext("One case was run by itself since, with no result.")
+  defp since(_run), do: gettext("One case was run by itself since, and does not pass.")
 
   @doc "The counts behind a run's share, as the tip of its row says them; nil for none."
   @spec counts(map() | nil) :: String.t() | nil
@@ -157,6 +177,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
     tone |> Design.tone() |> Map.merge(%{label: label, pulse: nil})
   end
 
+  defp ended(%{state: :apart} = run), do: {:mute, result(run)}
   defp ended(%{state: :stopped}), do: {:mute, gettext("Stopped")}
   defp ended(%{state: :failed}), do: {:mute, gettext("Not checked")}
   defp ended(%{cases: cases, no_result: cases}), do: {:mute, gettext("Not checked")}
@@ -175,8 +196,25 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def said(run, suite) do
     said = Evals.said(run, suite)
     first = Enum.flat_map(@first, &Map.get(said, &1, []))
-    first ++ (said |> Map.drop(@first) |> Enum.sort() |> Enum.flat_map(&elem(&1, 1)))
+    rest = said |> Map.drop(@first) |> Enum.sort() |> Enum.flat_map(&elem(&1, 1))
+    ran(run) ++ first ++ rest ++ paid(run)
   end
+
+  defp ran(%{left_out: left, cases: cases}) when is_integer(left) and left > 0,
+    do: [Sentences.capped(cases, cases + left)]
+
+  defp ran(_whole), do: []
+
+  # The luck of a model's answers, and what the run took: only for one that paid a model.
+  defp paid(%{cost: %Decimal{} = cost} = run) do
+    [
+      Sentences.unsteady(run.unsteady || 0),
+      gettext("It took {$time} and cost {$cost}.", time: time(run.ms), cost: cost(cost))
+    ]
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp paid(_free), do: []
 
   @doc """
   What a run that did not reach its end tried, from its kept results: how many of its cases, and
@@ -215,7 +253,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def tone(nil), do: :mute
   def tone(%{state: :running}), do: :info
   def tone(%{state: :failed}), do: :bad
-  def tone(%{state: :stopped}), do: :mute
+  def tone(%{state: state}) when state in [:stopped, :apart], do: :mute
   def tone(%{passed: true, worse: worse}) when worse > 0, do: :warn
   def tone(%{passed: true}), do: :ok
   def tone(_run), do: :warn
@@ -229,8 +267,54 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def case_result(%{state: :no_result}), do: gettext("No result")
   def case_result(%{change: :broke} = result), do: with_short(gettext("Got worse"), result)
   def case_result(%{state: :pass} = result), do: with_short(gettext("Pass"), result)
-  def case_result(%{state: :unsteady}), do: gettext("Unsteady")
+  def case_result(%{state: :unsteady} = result), do: unsteady(result)
   def case_result(result), do: with_short(gettext("Does not pass"), result)
+
+  # A table reads no tries, only what each check said of each: the same count.
+  defp unsteady(%{verdicts: [_first | _rest] = verdicts}) do
+    tries =
+      verdicts
+      |> Enum.map(&Verdict.load/1)
+      |> Enum.group_by(& &1.try)
+      |> Enum.map(fn {_try, verdicts} -> Runner.status(verdicts) end)
+
+    gettext("Unsteady ({$passing} of {$tries})",
+      passing: Enum.count(tries, &(&1 == :pass)),
+      tries: length(tries)
+    )
+  end
+
+  defp unsteady(_result), do: gettext("Unsteady")
+
+  @doc "How one try went."
+  @spec try_result(String.t() | nil) :: String.t()
+  def try_result("pass"), do: gettext("Passed")
+  def try_result("fail"), do: gettext("Does not pass")
+  def try_result(_none), do: gettext("No result")
+
+  @doc """
+  How a case did in its last runs, from how often it stood in each state.
+
+      iex> MishkaAutomationWeb.Evals.Words.history(%{pass: 7, fail: 3}) |> unmarked()
+      "7 passed, 3 did not"
+      iex> MishkaAutomationWeb.Evals.Words.history(%{})
+      "never ran"
+  """
+  @spec history(%{optional(atom()) => pos_integer()}) :: String.t()
+  def history(states) do
+    [:pass, :fail, :unsteady, :no_result]
+    |> Enum.filter(&states[&1])
+    |> Enum.map(&stood(&1, states[&1]))
+    |> case do
+      [] -> gettext("never ran")
+      words -> Enum.join(words, ", ")
+    end
+  end
+
+  defp stood(:pass, count), do: gettext("{$count} passed", count: count)
+  defp stood(:fail, count), do: gettext("{$count} did not", count: count)
+  defp stood(:unsteady, count), do: gettext("{$count} unsteady", count: count)
+  defp stood(:no_result, count), do: gettext("{$count} with no result", count: count)
 
   defp with_short(words, result) do
     case result.verdicts |> Verdict.deciding() |> Evals.short() do

@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Evals.Subject do
           do: {:ok, %{data: %{products: MyShop.search(catalogue, example.input["words"])}}}
       end
 
-  The runner (`MishkaAutomation.Evals.Runner`) owns the rest: the tries, their time limit, the
+  The runner (`MishkaAutomation.Evals.Runner`) owns the rest: the tries, what a run may cost, their time limit, the
   checks, what is kept, the comparison and the cost.
 
     * `prepare/2` is called once each time the run's job starts. Its `version` is anything that says
@@ -72,13 +72,23 @@ defmodule MishkaAutomation.Evals.Subject do
   @typedoc """
   A gervaz form that writes one example: a resource whose `:save` answers the kept
   `MishkaAutomation.EvalCase` as its `kept`. The page opens it with the suite's `suite_id` and
-  `site_id`, and with what its own `defaults/1` answers for the example it edits (nil for a new
-  one); `says/0` is the line under the window's title.
+  `site_id`, and with what its own `defaults/2` answers for the example it edits (nil for a new
+  one) and `%{suite: suite, actor: actor}`; `says/0` is the line under the window's title.
   """
   @type case_form :: module()
 
-  @typedoc "What one try gave: the data the checks read, and what it cost when it cost something."
-  @type outcome :: %{required(:data) => map(), optional(:cost) => Decimal.t() | number() | nil}
+  @typedoc """
+  What one try gave: the data the checks read, and what it cost when it cost something. `kept` is
+  what the example keeps for the tries after it, in `example.kept`. `once` says that this example
+  can only give the same again, so its other tries are not asked (read of the first try of an
+  example `first_alone?/2` names).
+  """
+  @type outcome :: %{
+          required(:data) => map(),
+          optional(:cost) => Decimal.t() | number() | nil,
+          optional(:kept) => map(),
+          optional(:once) => boolean()
+        }
 
   guardedstruct do
     field :part, atom(),
@@ -167,6 +177,27 @@ defmodule MishkaAutomation.Evals.Subject do
              [example :: Example.t(), state :: term()],
              {:ok, outcome()} | {:no_result, String.t()} | {:stop, String.t()},
              doc: "Runs one example once."
+
+    callback :checks, [], [Example.Expected.t()],
+      doc: "The checks each of its examples has besides its own.",
+      optional: true
+
+    callback :first_alone?, [example :: Example.t(), state :: term()], boolean(),
+      doc:
+        "Whether the first try of `example` runs before its others, which are then handed what it kept.",
+      optional: true
+
+    callback :worst, [example :: Example.t(), state :: term()], Decimal.t(),
+      doc:
+        "The most one try of `example` may cost, in US dollars: what a run with a cap makes room for before it asks.",
+      optional: true
+
+    callback :rehearsed,
+             [suite :: struct(), asked :: map()],
+             {:ok, state :: term()} | {:error, String.t()},
+             doc:
+               "What `worst/2` needs for `suite`, with nothing made ready: read by a page that says what a run may cost before it is asked.",
+             optional: true
 
     callback :input, [input :: map(), context :: map()], {:ok, map()} | {:error, String.t()},
       doc:
