@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Coding.TaskChoices do
+  @moduledoc """
+  What the form "New task" offers (`MishkaAutomation.Coding.Tasks.TaskForm`, #40): where the work is
+  written, who does it and how much it may do alone, and which of its fields show.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.{Design, FormState, Pickers}
+
+  @anyone "any"
+
+  @doc "The value of \"Whoever takes it\"."
+  @spec anyone() :: String.t()
+  def anyone, do: @anyone
+
+  @doc "What the work is."
+  @spec sources() :: [keyword()]
+  def sources,
+    do: [
+      [value: "issue", label: gettext("An issue"), description: gettext("Its number.")],
+      [
+        value: "link",
+        label: gettext("A link"),
+        description: gettext("A pull request, a failing CI run or an advisory.")
+      ],
+      [
+        value: "text",
+        label: gettext("I describe it"),
+        description: gettext("What is wrong, in your words.")
+      ]
+    ]
+
+  @doc "Every coding agent of this installation, and whoever takes it."
+  @spec agents() :: [keyword()]
+  def agents do
+    named =
+      for info <- Plugins.infos(:coding_agents),
+          do: [value: info.key, label: info.label, description: info.summary]
+
+    named ++
+      [
+        [
+          value: @anyone,
+          label: gettext("Whoever takes it"),
+          description: gettext("It waits as \"Ready\" until an agent claims it.")
+        ]
+      ]
+  end
+
+  @doc """
+  The levels a new task may have: at 1 and 2 a person says yes before a pull request, and 3 and 4
+  are closed, since no coding task has earned them.
+  """
+  @spec levels() :: [keyword()]
+  def levels do
+    for level <- Design.levels() do
+      [
+        value: to_string(level),
+        label: gettext("Level {$level}", level: level),
+        description:
+          if(level <= 2, do: Design.level(level).rule, else: gettext("Needs evidence first")),
+        disabled: level > 2
+      ]
+    end
+  end
+
+  @doc "The paired machines of the form's site that run the picked agent, by name."
+  @spec machines(Ash.Query.t(), map()) :: Ash.Query.t()
+  def machines(query, state) do
+    case Pickers.site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        agent = FormState.value(state, :agent, @anyone)
+
+        query
+        |> Ash.Query.filter(site_id == ^site_id and agent == ^agent)
+        |> Ash.Query.sort(name: :asc, id: :asc)
+    end
+  end
+
+  @doc "Whether the work is an issue."
+  @spec issue?(map()) :: boolean()
+  def issue?(state), do: from(state) == "issue"
+
+  @doc "Whether the work is behind a link."
+  @spec link?(map()) :: boolean()
+  def link?(state), do: from(state) == "link"
+
+  @doc "Whether a person describes the work."
+  @spec text?(map()) :: boolean()
+  def text?(state), do: from(state) == "text"
+
+  defp from(state), do: FormState.value(state, :from, "issue")
+
+  @doc "Whether one agent is picked, so a machine of it may be too."
+  @spec named?(map()) :: boolean()
+  def named?(state), do: not open?(state)
+
+  @doc "Whether any agent may take it."
+  @spec open?(map()) :: boolean()
+  def open?(state), do: FormState.value(state, :agent, @anyone) == @anyone
+end

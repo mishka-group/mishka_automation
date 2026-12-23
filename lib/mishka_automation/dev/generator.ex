@@ -858,6 +858,7 @@ defmodule MishkaAutomation.Dev.Generator do
         body: nil,
         base: nil,
         agent: nil,
+        machine_id: nil,
         level: 1,
         outside: false,
         rounds: 2,

@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Coding.Tasks do
 
   ## Which machine takes which task
 
-  A machine takes a ready task of its projects, for its own agent or for any. It takes none while it is
+  A machine takes a ready task of its projects, for its own agent or for any, and one that names a
+  machine only when it is that one (`fits/2`). It takes none while it is
   paused, outside its hours (the site's time zone), or while it holds as many as it may. A task
   with work from outside goes only to a machine that has a strict box
   (`MishkaAutomation.Coding.Box`).
@@ -151,16 +152,44 @@ defmodule MishkaAutomation.Coding.Tasks do
     do: Ash.Query.filter(CodingTask, machine_id == ^machine.id and state in ^CodingTask.held())
 
   defp fitting(machine) do
-    strict? =
-      :coding_boxes
-      |> Plugins.infos()
-      |> Enum.any?(&(&1.key in machine.boxes and &1.module.info().strict?))
+    strict? = strict?(machine)
 
     Ash.Query.filter(
       CodingTask,
       state == :ready and project_id in ^machine.project_ids and
+        (is_nil(machine_id) or machine_id == ^machine.id) and
         (is_nil(agent) or agent == ^machine.agent) and (not outside or ^strict?)
     )
+  end
+
+  defp strict?(%{boxes: boxes}) do
+    :coding_boxes
+    |> Plugins.infos()
+    |> Enum.any?(&(&1.key in boxes and &1.module.info().strict?))
+  end
+
+  @doc "Whether `machine` may ever take a task with `wanted`'s project, agent and `outside`, or why not."
+  @spec fits(CodingMachine.t() | nil, map()) :: :ok | {:error, String.t()}
+  def fits(machine, wanted) do
+    cond do
+      is_nil(machine) or not is_nil(machine.unpaired_at) ->
+        {:error, gettext("This machine is not paired any more.")}
+
+      wanted.agent not in [nil, machine.agent] ->
+        {:error, gettext("This machine has another agent.")}
+
+      wanted.project_id not in machine.project_ids ->
+        {:error, gettext("This project may not send work to this machine.")}
+
+      wanted.outside and not strict?(machine) ->
+        {:error,
+         gettext(
+           "Code from outside needs a gVisor or microVM sandbox, and this machine has none."
+         )}
+
+      true ->
+        :ok
+    end
   end
 
   # Why the machine takes nothing now, whatever is ready.
@@ -213,7 +242,7 @@ defmodule MishkaAutomation.Coding.Tasks do
       |> Ash.read_one!(tenant: site_id, actor: actor, authorize?: false)
 
     case task do
-      nil ->
+      gone when is_nil(gone) or gone.state == :ready ->
         {:error,
          gettext(
            "This task is not yours. If your claim ended, call tasks.list and claim it again."
@@ -310,12 +339,13 @@ defmodule MishkaAutomation.Coding.Tasks do
     end
   end
 
-  @doc "Makes every task `machine` holds ready again, since its machine is gone."
+  @doc "Makes every task `machine` holds, or that waits for it alone, ready for any other, since it is gone."
   @spec release(CodingMachine.t()) :: :ok
   def release(machine) do
-    machine
-    |> holding()
-    |> Ash.Query.filter(state != :opening)
+    CodingTask
+    |> Ash.Query.filter(
+      machine_id == ^machine.id and state != :opening and state not in ^CodingTask.ended()
+    )
     |> Ash.read!(tenant: machine.site_id, authorize?: false)
     |> Enum.each(&act(&1, :let_go, %{}))
   end

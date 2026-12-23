@@ -103,6 +103,19 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     }
   end
 
+  @doc "The command that adds the hub of `site_id` to the first agent a person starts; nil with no site or no such agent."
+  @spec connect(String.t() | nil) :: String.t() | nil
+  def connect(nil), do: nil
+
+  def connect(site_id) do
+    address = site_id |> Facts.origin() |> Facts.address("dev")
+
+    :coding_agents
+    |> Plugins.all()
+    |> Enum.filter(&(:pull in &1.info().ways))
+    |> Enum.find_value(&List.first(connect(&1, address)))
+  end
+
   defp command(%{kind: :mcp} = machine, origin, code) do
     lines =
       case Plugins.fetch(:coding_agents, machine.agent) do

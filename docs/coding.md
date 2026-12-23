@@ -3,9 +3,9 @@
 Claude Code, Codex and OpenCode take work from a site and do it on a machine that is not the CMS
 (`MishkaAutomation.Coding`, [ADR 0059](adr/0059-the-site-decides-and-a-machine-only-works.md)).
 **Built today:** the three kinds of plugin, the plugin with its switch and settings, the two shapes, the
-machines with their pairing and pages, the tasks with the six tools of an agent, GitHub as a code host, and
-the runner with its three agents, its container and its checks. **Not built yet:** the pages of the tasks,
-work sent to a runner, the way out of the container and the checks' page (#24).
+machines with their pairing and pages, the tasks with the six tools of an agent, GitHub as a code host, the
+runner with its three agents, its container and its checks, and the page Coding agents with its factory floor.
+**Not built yet:** the page of one task, work sent to a runner, the way out of the container and the checks' page (#24).
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -191,6 +191,9 @@ Ed25519 over exactly its bytes.
 | `/agents` | Coding agents (#40) | `automation:agents` |
 | `/agents/jobs/:id` | One task (#70) | `automation:agents` |
 | `/agents/machines/:id` | One machine (#71) | `automation:agents` |
+
+The list reads the floor once and splits it in memory (`Coding.Floor`): the tasks, who works now with the last
+lines, and what the agents ask. An answer given there answers the card of Decisions.
 
 `automation:agents:write` is for what changes something. They follow `MishkaAutomation.Topics.coding/1`. A
 part that is not built is drawn pale with what it waits for (`MishkaAutomationWeb.Components.later/1`).

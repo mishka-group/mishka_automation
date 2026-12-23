@@ -150,6 +150,13 @@ defmodule MishkaAutomation.CodingMachine do
       prepare {MishkaAutomation.Coding.Machines.List, []}
     end
 
+    read :pick do
+      description "The paired machines a task may be made for, a page at a time (`MishkaAutomationWeb.Coding.TaskChoices.machines/2` scopes it to one site)."
+      multitenancy :bypass
+      pagination offset?: true, required?: false
+      filter expr(is_nil(unpaired_at) and not is_nil(paired_at))
+    end
+
     read :master_get do
       description "One machine of any site by id: a master's page."
       get? true

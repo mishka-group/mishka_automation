@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Coding.Agent.Codex do
-  @moduledoc "Codex, started by a person. A runner has no adapter for it yet."
+  @moduledoc "Codex, started by a person. A runner starts no agent yet (#24)."
   use MishkaAutomation.Coding.Agent,
     key: "codex",
     label: "Codex",

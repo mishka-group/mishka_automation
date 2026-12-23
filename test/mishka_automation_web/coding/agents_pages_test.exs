@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
 
   test "the list says which parts are not built, and which agents there are", ctx do
     view = ctx |> as([@agents]) |> open(Routes.agents_path())
+    _read = render_async(view)
 
     later =
       view
@@ -46,12 +47,15 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
       |> Enum.flat_map(&LazyHTML.attribute(&1, "data-testid"))
 
     assert later ==
-             ~w(agents-later-mcp agents-later-floor agents-later-now agents-later-rules)
+             ~w(agents-later-steps agents-later-rules agents-later-templates)
 
     refute has_element?(view, "[data-testid=agents-pair]"), "a reader pairs nothing"
-    assert has_element?(view, "[data-testid=agents-new-task][disabled]")
-    refute has_element?(view, "[data-agent=claude_code] [data-testid=coding-agent-push]")
-    assert has_element?(view, "[data-agent=codex] [data-testid=coding-agent-push]")
+
+    for agent <- ~w(claude_code codex opencode),
+        do: assert(has_element?(view, "[data-testid=coding-agent][data-agent=#{agent}]"))
+
+    for agent <- ~w(codex opencode),
+        do: assert(has_element?(view, "[data-agent=#{agent}] [data-testid=coding-agent-push]"))
   end
 
   test "an address that names nothing says so, with the way back", ctx do

@@ -34,7 +34,10 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
   # Every tool whose twin reads with `multitenancy :bypass_all`: what it loads skips the tenant too,
   # so a new one is looked at before it is named here.
   @bypass_all ~w(
+    automation:coding_line:list
     automation:coding_machine:list
+    automation:coding_message:list
+    automation:coding_task:list
   )
 
   setup do

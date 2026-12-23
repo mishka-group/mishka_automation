@@ -348,7 +348,7 @@ defmodule MishkaAutomation.Coding.MachinesTest do
             {[project_ids: []], :project_ids, "at least one"},
             {[project_ids: [Ash.UUID.generate()]], :project_ids, "of this site"},
             {[at_once: 9], :at_once, "whole number between"},
-            {[kind: :runner, agent: "codex"], :agent, "no adapter"},
+            {[kind: :runner, agent: "codex"], :agent, "does not start this agent"},
             {[agent: "somebody"], :agent, "the list"}
           ] do
         params =
