@@ -733,7 +733,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
           </span>
           <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
             <Components.card_label>{gettext("Kind")}</Components.card_label>
-            {step.type}{step.draft_only? && gettext(", in a draft")}
+            {step.type}{if step.draft_only?, do: gettext(", in a draft")}
           </span>
           <span class={[
             "text-right text-xs text-[#17161a]",
