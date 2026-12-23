@@ -374,6 +374,31 @@ defmodule MishkaAutomation.Hub.Servers do
 
   defp live(_site_id), do: []
 
+  @doc """
+  Why `tools/1` leaves out `tool`, one of an outside server of `caller`'s site: `{:paused, name}`,
+  or `{:sign_in, name}` when the server wants the caller's own sign-in and has none; nil for any
+  other tool. Two queries at most.
+  """
+  @spec held_up(Caller.t(), Tool.t()) :: {:paused | :sign_in, String.t()} | nil
+  def held_up(_caller, %Tool{server_id: nil}), do: nil
+
+  def held_up(%Caller{site_id: site_id, user: user}, %Tool{server_id: id}) do
+    case Enum.find(live(site_id), &(&1.id == id)) do
+      %{health: :paused, name: name} -> {:paused, name}
+      %{name: name} = server -> unsigned(per_person?(server.auth), server, user, name)
+      nil -> nil
+    end
+  end
+
+  defp unsigned(false, _server, _user, _name), do: nil
+
+  defp unsigned(true, server, user, name) do
+    case MapSet.member?(signed_in([server], user), server.id) do
+      true -> nil
+      false -> {:sign_in, name}
+    end
+  end
+
   defp signed_in(servers, user) do
     case for(server <- servers, per_person?(server.auth), do: server.id) do
       [] ->

@@ -507,6 +507,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.HubDoor
     resource MishkaAutomation.Hub.Page.ScopeForm
     resource MishkaAutomation.Hub.Page.ServerKeyForm
+    resource MishkaAutomation.Hub.Page.ToolArgs
     resource MishkaAutomation.Knowledge.Page.NoteEditForm
     resource MishkaAutomation.Knowledge.Page.NoteMoveForm
     resource MishkaAutomation.Knowledge.Page.CaptureForm

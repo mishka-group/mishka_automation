@@ -823,6 +823,55 @@ defmodule MishkaAutomation.Hub.Catalog do
     end
   end
 
+  @doc """
+  What `verdict_of/4` answers for the tool `name` of the group `key`, and where that is
+  `not_found`, why, for a person who opened the tool by its name: `{:off, tool}` (turned off in
+  the Library), `{:sign_in, tool, server}` (its server wants this person's own sign-in) or
+  `{:paused, tool, server}`, `server` being its name. Only for a tool `caller` could use but for
+  that: one of a master's, or one they hold no permission for, stays `{:error, :not_found}`, as a
+  name nobody declared does. At most four queries more, all for a tool of an outside server.
+  """
+  @spec standing(Caller.t(), String.t(), String.t()) ::
+          {:ok, Tool.t(), Rule.t()}
+          | {:person, Tool.t(), Rule.t()}
+          | {:hidden, Tool.t(), Rule.t()}
+          | {:off, Tool.t()}
+          | {:sign_in | :paused, Tool.t(), String.t()}
+          | {:error, :not_found}
+  def standing(%Caller{} = caller, key, name) do
+    case verdict_of(caller, key, name) do
+      {:error, :not_found} -> beyond(caller, name)
+      found -> found
+    end
+  end
+
+  defp beyond(caller, name) do
+    with true <- Caller.on_own_site?(caller) and Caller.staff?(caller),
+         %Tool{} = tool <- named(caller, name),
+         true <- permitted?(tool, caller) do
+      case MapSet.member?(StandIns.tools_off(caller.site_id), name) do
+        true -> {:off, tool}
+        false -> held_up(caller, tool)
+      end
+    else
+      _no_word -> {:error, :not_found}
+    end
+  end
+
+  defp named(caller, name) do
+    caller.site_id
+    |> site_known()
+    |> seen_by(caller.user)
+    |> Enum.find(&(&1.name == name))
+  end
+
+  defp held_up(caller, tool) do
+    case Servers.held_up(caller, tool) do
+      {why, server} -> {why, tool, server}
+      nil -> {:error, :not_found}
+    end
+  end
+
   defp judged(%Rule{cap: cap} = verdict, tool) when cap in [:alone, :ask],
     do: {:ok, tool, verdict}
 

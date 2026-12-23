@@ -106,13 +106,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.{Auth, Call, Catalog, Numbers, RuleForm, Rules}
-  alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Page.{Facts, ToolArgs}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubClient, HubMcp, HubServer, Topics}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, Calls, KeyWindow, McpWindow, RuleWindow, Sections}
+
+  alias MishkaAutomationWeb.Hub.{
+    Actions,
+    Calls,
+    KeyWindow,
+    McpWindow,
+    RuleWindow,
+    Sections,
+    Tryout
+  }
+
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
@@ -505,6 +515,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(:mcp_form, nil)
 
     {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %ToolArgs{} = form}, socket) do
+    :ok = Tryout.called(form)
+    {:noreply, socket}
   end
 
   def handle_info({:form_saved, :create, %RuleForm{}}, socket) do

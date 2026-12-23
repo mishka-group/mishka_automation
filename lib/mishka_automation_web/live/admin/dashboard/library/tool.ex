@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   alias MishkaAutomation.{BlockRule, Events, HubServer, People, Tools, Topics}
   alias MishkaAutomation.Hub.Numbers
-  alias MishkaAutomation.Hub.Page.{Agent, Facts}
+  alias MishkaAutomation.Hub.Page.{Agent, Facts, ToolArgs}
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Hub.Rules.Names
   alias MishkaAutomation.Settings.StandIns
@@ -525,6 +525,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       )
 
   @impl true
+  def handle_info({:form_saved, :create, %ToolArgs{} = form}, socket) do
+    :ok = ToolTry.called(form)
+    {:noreply, socket}
+  end
+
   def handle_info({:toast_undo, {:tool_policy, policy}}, socket),
     do: {:noreply, set_policy(socket, policy, ToolChanges.undo_reason(), false)}
 

@@ -61,7 +61,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`,
         `Trust.LedgerSearch`, `Library.*`, `People.Search`, `People.ProjectPick`,
         `Template.Page.SiteForm`, `Workflow.Page.LowerManyForm`, `Workflow.Page.MoveForm`);
-      * a check that keeps nothing (`Template.Page.AnswersForm`, `StepType.Page.TryForm`);
+      * a check that keeps nothing (`Template.Page.AnswersForm`, `StepType.Page.TryForm`,
+        `Hub.Page.ToolArgs`);
       * a form over a stored action, which is the agent's tool: the answers of a card
         (`Wait :answer`, `:give`), the proof of a raise (`Wait :put_evidence`), a person's roles
         (`ProjectMember :add`, `:change_role`), a template's use (`Workflow
@@ -370,7 +371,11 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.Triggers.DefaultsForm
   ]
 
-  @checks [MishkaAutomation.Template.Page.AnswersForm, MishkaAutomation.StepType.Page.TryForm]
+  @checks [
+    MishkaAutomation.Template.Page.AnswersForm,
+    MishkaAutomation.StepType.Page.TryForm,
+    MishkaAutomation.Hub.Page.ToolArgs
+  ]
 
   @skip [
           {HubDoor, :all, "the hub's own six tools: find_tools, call_tool and the rest"},
