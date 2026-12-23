@@ -4,8 +4,10 @@
 
 defmodule MishkaAutomation.Engine.Sandbox do
   @moduledoc """
-  The sandbox lane (#56, #57): a run started in the sandbox reads for real and only writes down
-  its outside actions. `MishkaAutomation.Engine.Step` asks `instead/3` before it calls a step
+  The sandbox lane (#56, #57): a run started in the sandbox changes nothing and reaches nothing
+  outside: it only writes such a step down. A web request that only reads reaches another server too,
+  so it goes out only when the author picks "Run it for real" for its step
+  (`mode: "run"`, below). `MishkaAutomation.Engine.Step` asks `instead/3` before it calls a step
   type, for every piece and every item of a chunk, so no lane of the engine reaches past it.
 
     * A step whose type's `effect` is not `:none` (it changes something, here or elsewhere) is not
@@ -20,7 +22,8 @@ defmodule MishkaAutomation.Engine.Sandbox do
       `MishkaAutomation.Resources.Changes.StartRun`), it runs as in a real run instead, and its
       card names only the person who started the try (`MishkaAutomation.StepType.Human.decision/4`),
       who alone sees and answers it; the run waits for that answer.
-    * Everything else runs as in a real run: a condition, a delay, a fan-out, a read with no effect.
+    * Everything else runs as in a real run: a condition, a delay, a fan-out, a read of
+      this site's own data whose type has no effect.
     * A step given a stand-in answers that outcome and output before any of the above, for a read
       too, for each item of a fan-out and for a person's step: the sandbox tries the path a real
       answer would take. Its step run is marked `recorded`, and its output carries

@@ -608,7 +608,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   defp try_note(_record),
     do:
       gettext(
-        "A run in the sandbox reads for real; every outside action is only written down, not done. Nothing is saved, and no workflow changes."
+        "A run in the sandbox reaches no other server: every outside action, a web request that only reads too, is only written down, not done. Nothing is saved, and no workflow changes."
       )
 
   attr(:result, :map, default: nil)

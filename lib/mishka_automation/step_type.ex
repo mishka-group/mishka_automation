@@ -92,8 +92,9 @@ defmodule MishkaAutomation.StepType do
 
   ## In the sandbox
 
-  A sandbox run (`MishkaAutomation.Engine.Sandbox`) reads for real and writes down every step with
-  an effect instead of running it. A step type helps the sandbox with these, each optional:
+  A sandbox run (`MishkaAutomation.Engine.Sandbox`) writes down every step with an effect, a web
+  request that only reads among them, instead of running it, unless its author picks "Run it for
+  real". A step type helps the sandbox with these, each optional:
 
     * `c:preview/2`: what the step would send, which the run page shows (no secret in it).
     * `c:sample/2`: an output like a real one, so the steps after it read its fields in the

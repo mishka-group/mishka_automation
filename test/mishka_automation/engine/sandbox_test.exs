@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Engine.SandboxTest do
   @moduledoc """
-  A sandbox run reads for real and only writes down its outside actions
+  A sandbox run reaches nothing outside and only writes down its outside actions
   (`MishkaAutomation.Engine.Sandbox`): an `http` step sends nothing, in a piece and in a chunk of a
   for-each, and an approval opens no card.
   """
