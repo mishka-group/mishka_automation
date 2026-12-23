@@ -166,7 +166,8 @@ defmodule MishkaAutomation.ChannelTest do
              |> Enum.sort() == Enum.sort([channel.id, made.id])
     end
 
-    test "a site's channels join the chat platforms, Custom, in one query", ctx do
+    test "a site's channels join the chat platforms, Custom, in one query beside its accounts'",
+         ctx do
       MishkaAutomation.create_channel!(attrs(), ctx.opts)
 
       assert Channels.all() == []
@@ -184,7 +185,12 @@ defmodule MishkaAutomation.ChannelTest do
                }
              ] = channels
 
-      assert queried == ["mishka_automation_channels"]
+      # The part lists both, and each is a table of its own: one read each, however many rows.
+      assert Enum.sort(queried) == [
+               "mishka_automation_channel_accounts",
+               "mishka_automation_channels"
+             ]
+
       assert Channels.all(create_site!().id) == []
     end
   end
