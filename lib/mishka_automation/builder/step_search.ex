@@ -27,7 +27,8 @@ defmodule MishkaAutomation.Builder.StepSearch do
   the value to send, with its words where they say more. A long list of choices, such as the CMS
   tools a step may call or the events a workflow may start on, gives the ones the words fit best and
   how many there are (`choices_in_all`), so nobody takes the few it shows for all. A CMS tool says
-  what it needs and what more it takes, an event what it `hands` the run.
+  what it needs and what more it takes, a read what its `records_hold`, an event what it `hands` the
+  run.
 
   The settings every step of a model takes and few set, such as `effort`, are named under `also`
   alone; a step type found by its key says them whole.
@@ -57,6 +58,8 @@ defmodule MishkaAutomation.Builder.StepSearch do
   # Of the CMS events, a key each, and of the first of them the fields they hand on.
   @events 20
   @hands 5
+  # The most fields told of the records a read hands on.
+  @record_fields 25
   # What every step of a model hands on beside its answer, which no workflow is built from.
   @bookkeeping ~w(model fell_back usage card)
   # What every step of a model takes beside its question, seldom set.
@@ -145,7 +148,8 @@ defmodule MishkaAutomation.Builder.StepSearch do
 
   defp own(more, module) do
     info = module.info()
-    {info.key, Enum.join([info.label, info.summary, Map.get(info, :family), more], " ")}
+    asked_by = if function_exported?(module, :asked_by, 0), do: module.asked_by()
+    {info.key, Enum.join([info.label, info.summary, Map.get(info, :family), asked_by, more], " ")}
   end
 
   # What the words fit, best first. A word counts for more the fewer items it fits, so "blog" weighs
@@ -451,5 +455,14 @@ defmodule MishkaAutomation.Builder.StepSearch do
       needs: needs,
       takes: Enum.map(tool.takes, & &1.name) -- needs
     }
+    |> Map.merge(records(tool))
+  end
+
+  # What a step reads of each record a read hands on, as `steps.<id>.output.records`.
+  defp records(tool) do
+    case Tools.records_hold(tool) do
+      [] -> %{}
+      fields -> %{records_hold: Enum.take(fields, @record_fields)}
+    end
   end
 end

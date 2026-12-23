@@ -147,6 +147,10 @@ defmodule MishkaAutomation.Test.PluginCase do
 
     assert MapSet.member?(ids, part.entry) and MapSet.member?(ids, part.exit)
     assert Enum.all?(part.edges, &(MapSet.member?(ids, &1.from) and MapSet.member?(ids, &1.to)))
+
+    if function_exported?(plugin, :hands_on, 0),
+      do: assert(<<_word, _::binary>> = plugin.hands_on())
+
     registered!(part.steps)
   end
 

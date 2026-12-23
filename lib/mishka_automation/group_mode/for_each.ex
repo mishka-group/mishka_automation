@@ -22,6 +22,11 @@ defmodule MishkaAutomation.GroupMode.ForEach do
     do: Parts.for_each(group, members, source(group), rules)
 
   @impl true
+  def hands_on,
+    do:
+      "Its steps read the one at hand as item, and index from 0. An item whose step fails ends there; the others go on with on_failure continue. A later group reads steps.<group>__join.output: a list, one entry an item, in order, each with status (ok, failed or skipped), output (what its last step gave) and error. A check that said no is ok here, with what it found in its output: find those by output.healthy, not by status."
+
+  @impl true
   def check(group, _members) do
     case source(group) do
       nil ->

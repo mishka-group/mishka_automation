@@ -47,6 +47,16 @@ defmodule MishkaAutomation.Builder.StepSearchTest do
     end
   end
 
+  test "the words people ask by find a step whose own words are others", ctx do
+    for words <- [
+          "every Wednesday go through the comments, send me the list in one message",
+          "check a web address each morning and let me know"
+        ] do
+      %{step_types: found} = search(ctx, words)
+      assert "cms.notify" in Enum.map(found, & &1.type), words
+    end
+  end
+
   test "an outcome that means the step did not go well is told as one a failure pipe follows",
        ctx do
     assert %{outcomes: outcomes, failures: ["unhealthy"]} =
@@ -85,6 +95,21 @@ defmodule MishkaAutomation.Builder.StepSearchTest do
     assert %{choices: [first | _others] = tools} = field(call, "tool")
     assert length(tools) in 1..6
     assert %{value: "runtime:media:" <> _action, changes: _effect, takes: _more} = first
+  end
+
+  test "a CMS tool that reads says what each record of it holds, one that changes does not",
+       ctx do
+    tools =
+      for words <- ["list the media library", "upload a picture to the media library"],
+          %{choices: found} <- [ctx |> search(words) |> type("cms.tool_call") |> field("tool")],
+          tool <- found,
+          do: tool
+
+    assert [%{records_hold: [_one | _more] = fields} | _] =
+             Enum.filter(tools, &(&1.changes == :none))
+
+    assert "id" in fields
+    refute Enum.any?(tools, &(&1.changes != :none and is_map_key(&1, :records_hold)))
   end
 
   test "a form of a page is an event to start on, whatever word it is asked by, with what it hands",

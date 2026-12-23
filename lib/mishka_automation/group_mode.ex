@@ -50,5 +50,13 @@ defmodule MishkaAutomation.GroupMode do
     callback :check, [group :: map(), members :: [map()]], :ok | {:error, String.t()},
       doc: "A mode's own rule on a group, beside the draft's; `:ok` when not given.",
       optional: true
+
+    callback :hands_on, [], String.t(),
+      doc: """
+      What a later group reads of a group of this mode, in one sentence of English for an agent
+      (`workflows.read_graph`), with `<group>` for its key; not given when that is only what its
+      steps answered.
+      """,
+      optional: true
   end
 end

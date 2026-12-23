@@ -13,13 +13,13 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   | `op` | Needs | Takes | Made by |
   |---|---|---|---|
-  | `add_step` | `type`, `group` | `id`, `name`, `settings` | the library's `MishkaAutomationWeb.Builder.Document.new_node/3`, `settings` built with the type's settings |
+  | `add_step` | `type`, `group` | `id`, `name`, `settings`, `after` | the library's `MishkaAutomationWeb.Builder.Document.new_node/3`, `settings` built with the type's settings |
   | `set_up_step` | `step` | `settings`, `setup` | the type's settings (`MishkaAutomation.Workflow.Definition.build_step/1`); `setup` is the Guard (`MishkaAutomation.Builder.StepGuard`: `timeout_seconds`, `attempts`, `fallback`, `review`) |
   | `rename_step` | `step`, `name` | | `MishkaAutomation.Builder.Rename` |
-  | `move_step` | `step`, `group` | | `MishkaAutomation.Builder.MoveStep` |
+  | `move_step` | `step`, `group` | `after` | `MishkaAutomation.Builder.MoveStep` |
   | `remove_step` | `step` | | the canvas's delete |
-  | `add_group` | `name` | `id`, `setup` | the toolbar's + Group, then `set_up_group` |
-  | `set_up_group` | `group`, `setup` | | `MishkaAutomation.Builder.GroupSetup` (`mode`, `items`, `times`, `join`, `count`, `max_parallel`, `level`, `note`, `parent`…) |
+  | `add_group` | | `id`, `name` (either names it), `setup` | the toolbar's + Group, then `set_up_group` |
+  | `set_up_group` | `group`, `setup` | | `MishkaAutomation.Builder.GroupSetup` (`mode`, `items`, `times`, `join`, `count`, `max_parallel`, `level`, `note`, `parent`…); with a `parent`, `after_in_parent` says where in it |
   | `rename_group` | `group`, `name` | | `MishkaAutomation.Builder.Rename` |
   | `remove_group` | `group` | | the canvas's delete (a group holding steps stays) |
   | `add_pipe` | `from`, `to` | `kind`, `name`, `setup` | `MishkaAutomation.Builder.AddPipe` (`value`, `path`, `is`, `compared_with`; a loop's `rounds`, `while`, `script`); with a `kind` the pipe of that kind, as `set_up_pipe` makes it (`always` follows with no condition, `success` and `failure` an outcome, `on`) |
@@ -27,6 +27,11 @@ defmodule MishkaAutomation.Builder.AgentOp do
   | `remove_pipe` | `pipe` | | the canvas's delete |
   | `set_trigger` | `type` | `settings` | the library's Triggers (`MishkaAutomationWeb.Builder.TriggerPart.set/3`), `settings` built with the trigger's settings |
   | `set_inputs` | `fields` | | `MishkaAutomation.Builder.WorkflowInputs`, the shape checked by `MishkaAutomation.Schema.builder/1` |
+
+  `after` names the step or the inner group a new or moved step runs just after, in the group it goes
+  to; without it the step goes last. The longer name of a new part is cut at a word to what the
+  canvas's form takes, and a pipe said from the last step of a group, or to the first of one, is the
+  group's.
 
   A key an op does not take is refused by name, so an agent never sends a value it believes was
   kept. A step's settings must build: a person may leave a step half set up while typing, an
@@ -45,18 +50,19 @@ defmodule MishkaAutomation.Builder.AgentOp do
   alias MishkaAutomation.Builder.{AddPipe, Edits, GroupSetup, MoveStep, Rename, StepGuard, Typed}
   alias MishkaAutomation.Builder.WorkflowInputs
   alias MishkaAutomation.{Plugins, Shapes}
-  alias MishkaAutomation.StepType.Condition
+  alias MishkaAutomation.StepType.{Condition, ForEach}
   alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
+  alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op, as: GraphOp
 
   @takes %{
-    "add_step" => {~w(type group), ~w(id name settings)},
+    "add_step" => {~w(type group), ~w(id name settings after)},
     "set_up_step" => {~w(step), ~w(settings setup)},
     "rename_step" => {~w(step name), []},
-    "move_step" => {~w(step group), []},
+    "move_step" => {~w(step group), ~w(after)},
     "remove_step" => {~w(step), []},
-    "add_group" => {~w(name), ~w(id setup)},
+    "add_group" => {[], ~w(id name setup)},
     "set_up_group" => {~w(group setup), []},
     "rename_group" => {~w(group name), []},
     "remove_group" => {~w(group), []},
@@ -88,6 +94,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
     field :pipe, String.t(), derives: "validate(string, not_empty, max_len=80)"
     field :from, String.t(), derives: "validate(string, not_empty, max_len=80)"
     field :to, String.t(), derives: "validate(string, not_empty, max_len=80)"
+    field :after, String.t(), derives: "validate(string, not_empty, max_len=80)"
     field :id, String.t(), derives: "validate(string, max_len=40, regex=^[a-z][a-z0-9_]*$)"
     field :type, String.t(), derives: "validate(string, not_empty, max_len=120)"
     field :kind, String.t(), derives: "validate(string, not_empty, max_len=120)"
@@ -153,18 +160,23 @@ defmodule MishkaAutomation.Builder.AgentOp do
       "type" =>
         "string, text, integer, float, boolean, date, datetime, select, multi_select, group or list",
       "required" => "true or false",
+      "fields" =>
+        "a group or a list: what one item holds, each said as here; a list of addresses has one field address, read as {{item.address}} in a loop over input.<name>",
       "default" => "its value when none is given"
     }
 
   # The group's rules an agent sets most, their choices the plugins' own.
   defp group_keys,
     do: %{
-      "mode" => offered(:group_modes),
+      "mode" => modes(),
       "items" => "for_each: the list it goes through, a path like steps.fetch.output.items",
       "times" => "for_each: how many times it runs, in place of a list",
       "join" => "together and for_each, when it is done: " <> offered(:join_rules),
       "count" => "how many must succeed, for a join that counts",
-      "parent" => "the group it sits inside",
+      "parent" =>
+        "the group it sits inside, as one step of it; no pipe goes to or from such a group",
+      "after_in_parent" =>
+        "only with a parent: the step or group of the parent that runs just before it; left out: it runs last",
       "on_failure" => "when a step fails: " <> offered(:failure_rules),
       "retry_times" => "tries of the whole group",
       "max_parallel" => "how many run at once",
@@ -180,9 +192,19 @@ defmodule MishkaAutomation.Builder.AgentOp do
       "is" => Enum.map_join(Condition.operators(), ", ", &elem(&1, 1)),
       "compared_with" => "the value it is compared with",
       "on" =>
-        "the outcome a success pipe follows, or a failure pipe for one of the step's failures; an always or a condition pipe follows only ok",
+        "the outcome a success pipe follows, or a failure pipe for one of the step's failures; an always or a condition pipe follows only ok. A group that runs together or for_each ends as one, ok or error, whatever one of its steps ended with",
       "rounds" => "2 to 5: a loop, back to an earlier group, while the condition holds"
     }
+
+  # What each mode does and what a later group reads of it, a line each, from the modes themselves.
+  defp modes do
+    :group_modes
+    |> Plugins.all()
+    |> Enum.map_join("\n", fn mode ->
+      hands_on = if function_exported?(mode, :hands_on, 0), do: " " <> mode.hands_on()
+      "#{mode.info().key}: #{mode.info().summary}#{hands_on}"
+    end)
+  end
 
   defp offered(plugins), do: plugins |> Plugins.infos() |> Enum.map_join(", ", & &1.key)
 
@@ -214,11 +236,26 @@ defmodule MishkaAutomation.Builder.AgentOp do
     }
 
   defp unknown(key, op),
-    do: %{
-      field: :op,
-      action: :authorized_fields,
-      message: plain("default", gettext_noop("{$op} does not take {$key}."), op: op, key: key)
-    }
+    do: %{field: :op, action: :authorized_fields, message: not_taken(op, key)}
+
+  @doc "Why `op` does not take `key`, and where it goes when that is its `setup`."
+  @spec not_taken(String.t(), String.t()) :: String.t()
+  def not_taken(op, key) do
+    case Enum.find(ops(), &(&1.op == op)) do
+      %{setup: %{^key => _words}} ->
+        plain("default", gettext_noop("{$op} takes {$key} inside its setup."), op: op, key: key)
+
+      %{needs: needs, takes: takes} ->
+        plain("default", gettext_noop("{$op} does not take {$key}. It takes {$keys}."),
+          op: op,
+          key: key,
+          keys: Enum.join(needs ++ takes, ", ")
+        )
+
+      nil ->
+        plain("default", gettext_noop("{$op} does not take {$key}."), op: op, key: key)
+    end
+  end
 
   @doc """
   The ops of the builder's graph that make `op` on `document` (the editor's graph, a
@@ -230,9 +267,10 @@ defmodule MishkaAutomation.Builder.AgentOp do
   def graph_ops(%{op: "add_step"} = op, document, ctx) do
     with {:ok, group} <- container(document, op.group, :group),
          {:ok, item} <- new_step(op, document, ctx),
-         {:ok, item} <- named(item, op.name, "step"),
-         {:ok, item} <- settled(item, op.settings) do
-      {:ok, [%{"kind" => "add_node", "item" => item, "container" => group}]}
+         {:ok, item} <- named(item, fitting(op), "step"),
+         {:ok, item} <- settled(item, op.settings),
+         {:ok, at} <- slot(document, group, op.after, nil) do
+      {:ok, [Map.merge(%{"kind" => "add_node", "item" => item, "container" => group}, at)]}
     end
   end
 
@@ -252,13 +290,10 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   def graph_ops(%{op: "move_step"} = op, document, _ctx) do
     with {:ok, node} <- step(document, op.step),
-         {:ok, to} <- container(document, op.group, :group) do
-      form(MoveStep, :move, %{
-        subject: op.step,
-        name: Helpers.field(node, :label),
-        from: Helpers.field(node, :container),
-        to: to
-      })
+         {:ok, to} <- container(document, op.group, :group),
+         {:ok, at} <- slot(document, to, op.after, op.step),
+         {:ok, [moved]} <- moved(at, node, to) do
+      {:ok, [Map.merge(moved, at)]}
     end
   end
 
@@ -269,7 +304,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   def graph_ops(%{op: "add_group"} = op, document, ctx) do
     with {:ok, item} <- new_group(op, document),
-         {:ok, item} <- named(item, op.name, "group"),
+         {:ok, item} <- named(item, fitting(op), "group"),
          {:ok, setup} <- group_setup(item["id"], op.setup, add_container(item, document), ctx) do
       {:ok, [%{"kind" => "add_container", "item" => item} | setup]}
     end
@@ -298,8 +333,8 @@ defmodule MishkaAutomation.Builder.AgentOp do
   # A condition and a loop have a form of their own, below.
   def graph_ops(%{op: "add_pipe", kind: kind} = op, document, _ctx)
       when is_binary(kind) and kind not in ~w(condition loop script_loop) do
-    with {:ok, from} <- container(document, op.from, :from),
-         {:ok, to} <- container(document, op.to, :to) do
+    with {:ok, from} <- on_canvas(document, op.from, :from),
+         {:ok, to} <- on_canvas(document, op.to, :to) do
       # The plain pipe the canvas draws, then the one it is made into, as one op.
       %{op: %{"item" => item} = added} = Edits.made(:add_pipe, %{from: from, to: to})
       item = Map.put(item, "id", Ash.UUID.generate())
@@ -312,10 +347,13 @@ defmodule MishkaAutomation.Builder.AgentOp do
   end
 
   def graph_ops(%{op: "add_pipe"} = op, document, _ctx) do
-    with {:ok, from} <- container(document, op.from, :from),
-         {:ok, to} <- container(document, op.to, :to) do
+    with {:ok, from} <- on_canvas(document, op.from, :from),
+         {:ok, to} <- on_canvas(document, op.to, :to) do
       args =
-        op.setup |> atomized(AddPipe, :add) |> Map.merge(%{from: from, to: to, name: op.name})
+        op.setup
+        |> then(&(&1 && &1 |> Shapes.to_data() |> bare("value")))
+        |> atomized(AddPipe, :add)
+        |> Map.merge(%{from: from, to: to, name: op.name})
 
       form(AddPipe, :add, args)
     end
@@ -368,11 +406,83 @@ defmodule MishkaAutomation.Builder.AgentOp do
     end
   end
 
+  # The name of a new part as the canvas's form takes one, cut at a word: only a name, so a turn is
+  # not spent on it.
+  defp fitting(%{name: nil}), do: nil
+
+  defp fitting(%{op: op, name: name}) do
+    most = @name_most[op]
+    name = String.trim(name)
+
+    case String.length(name) > most do
+      true -> name |> String.slice(0, most) |> at_a_word(String.at(name, most))
+      false -> name
+    end
+  end
+
+  @joining ~w(a an and at by each for from in into of on or the to with)
+
+  defp at_a_word(cut, " "), do: ended_well(String.split(cut))
+
+  defp at_a_word(cut, _inside_a_word) do
+    case cut |> String.split(" ") |> Enum.drop(-1) do
+      [] -> cut
+      words -> ended_well(words)
+    end
+  end
+
+  # Without the words a cut name would end on and mean nothing by ("Write and save the").
+  defp ended_well(words) do
+    words
+    |> Enum.reverse()
+    |> Enum.drop_while(&(String.downcase(&1) in @joining))
+    |> case do
+      [] -> Enum.join(words, " ")
+      kept -> kept |> Enum.reverse() |> Enum.join(" ")
+    end
+  end
+
   defp named(item, nil, _of), do: {:ok, item}
 
   defp named(item, name, of) do
     with {:ok, _op} <- form(Rename, :rename, %{subject: item["id"], name: name, of: of}),
          do: {:ok, Map.put(item, "label", String.trim(name))}
+  end
+
+  # A move inside its own group is one only when it says where; the canvas's form refuses the rest.
+  defp moved(%{"index" => _at}, node, to),
+    do: {:ok, [%{"kind" => "move_node", "id" => Helpers.field(node, :id), "container" => to}]}
+
+  defp moved(_last, node, to) do
+    form(MoveStep, :move, %{
+      subject: Helpers.field(node, :id),
+      name: Helpers.field(node, :label),
+      from: Helpers.field(node, :container),
+      to: to
+    })
+  end
+
+  # Where a part goes in `group`: just after the member `after` names, or last.
+  defp slot(_document, _group, nil, _moved), do: {:ok, %{}}
+
+  defp slot(document, group, member, moved) do
+    document
+    |> Graph.members(group)
+    |> Enum.map(&Helpers.field(&1, :id))
+    |> List.delete(moved)
+    |> Enum.find_index(&(&1 == member))
+    |> case do
+      nil ->
+        {:error,
+         {:after,
+          plain("default", gettext_noop("{$id} is not a step or a group inside {$group}."),
+            id: member,
+            group: group
+          )}}
+
+      at ->
+        {:ok, %{"index" => at + 1}}
+    end
   end
 
   defp settled(item, nil), do: {:ok, item}
@@ -417,6 +527,9 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   # A NEW GROUP is the toolbar's + Group: in order, under the key the agent names, else one made
   # from its name.
+  defp new_group(%{id: nil, name: nil} = op, _document),
+    do: {:error, {:name, needed("name", op.op).message}}
+
   defp new_group(op, document) do
     base =
       (op.id || op.name)
@@ -428,12 +541,21 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
     %{
       "id" => Document.free_id(base, document),
-      "label" => op.name,
+      "label" => op.name || label_of(op.id),
       "badge" => Document.mode_label("in_order"),
       "data" => %{"mode" => "in_order", "rules" => %{}}
     }
     |> own_id(op.id, document)
   end
+
+  # A group named by its id alone reads it as words, as short as the canvas's form takes a name.
+  defp label_of(id),
+    do:
+      id
+      |> String.replace("_", " ")
+      |> String.capitalize()
+      |> String.slice(0, 24)
+      |> String.trim()
 
   defp add_container(item, document) do
     container = %{id: item["id"], label: item["label"], parent: nil, data: item["data"]}
@@ -480,10 +602,61 @@ defmodule MishkaAutomation.Builder.AgentOp do
       times: rules["times"]
     }
 
-    values = Shapes.to_data(setup)
+    {member, values} = setup |> Shapes.to_data() |> bare("items") |> Map.pop("after_in_parent")
+    checked = atomized(values, GroupSetup, :keep)
 
-    with {:ok, _checked} <- form(GroupSetup, :keep, atomized(setup, GroupSetup, :keep), :record),
-         do: {:ok, Typed.ops(GroupSetup, id, values, defaults)}
+    with {:ok, _checked} <- form(GroupSetup, :keep, checked, :record),
+         :ok <- a_list(values["items"]),
+         {:ok, ops} <- seated(document, id, member, values["parent"] || defaults.parent),
+         do: {:ok, Typed.ops(GroupSetup, id, values, defaults) ++ ops}
+  end
+
+  # The list of a loop is a path, as the for-each step holds it (`StepType.ForEach.Settings`).
+  defp a_list(nil), do: :ok
+
+  defp a_list(items) do
+    case ForEach.Settings.builder(%{"items" => items}) do
+      {:ok, _path} ->
+        :ok
+
+      {:error, _not_a_path} ->
+        {:error,
+         {:items,
+          plain(
+            "default",
+            gettext_noop("items is the path of a list, like steps.fetch.output.records."),
+            []
+          )}}
+    end
+  end
+
+  # A path written as a text writes it, `{{path}}`, is that path where only a path can stand.
+  defp bare(setup, key) do
+    with text when is_binary(text) <- setup[key],
+         [_all, path] <- Regex.run(~r/^\s*\{\{\s*([^{}\s]+)\s*\}\}\s*$/, text) do
+      Map.put(setup, key, path)
+    else
+      _as_it_is -> setup
+    end
+  end
+
+  # An inner group's place among what its parent holds, when the setup names what runs before it.
+  defp seated(_document, _id, nil, _parent), do: {:ok, []}
+
+  defp seated(_document, _id, _member, parent) when parent in [nil, ""],
+    do:
+      {:error,
+       {:after_in_parent,
+        plain(
+          "default",
+          gettext_noop("after_in_parent is for a group inside another: name its parent."),
+          []
+        )}}
+
+  defp seated(document, id, member, parent) do
+    with {:ok, parent} <- container(document, parent, :parent),
+         {:ok, at} <- slot(document, parent, member, id),
+         do: {:ok, [Map.merge(%{"kind" => "nest", "id" => id, "container" => parent}, at)]}
   end
 
   defp trigger_settings(_ops, %{settings: nil}), do: {:ok, []}
@@ -598,9 +771,63 @@ defmodule MishkaAutomation.Builder.AgentOp do
   defp container(document, id, field) do
     case Enum.any?(document.containers, &(Helpers.field(&1, :id) == id)) do
       true -> {:ok, id}
-      false -> {:error, {field, gone(:group, id)}}
+      false -> {:error, {field, no_group(document, id)}}
     end
   end
+
+  # A step's id where a group's goes is told which group holds the step.
+  defp no_group(document, id) do
+    case Enum.find(document.nodes, &(Helpers.field(&1, :id) == id)) do
+      nil ->
+        gone(:group, id)
+
+      node ->
+        plain(
+          "default",
+          gettext_noop(
+            "{$id} is a step: name its group, {$group}. The steps of one group run one after another, with no pipe between them."
+          ),
+          id: id,
+          group: Helpers.field(node, :container)
+        )
+    end
+  end
+
+  # A group a pipe may leave or reach: one inside another has none.
+  defp on_canvas(document, id, field) do
+    with {:ok, id} <- container(document, end_of(document, id, field), field) do
+      group = Enum.find(document.containers, &(Helpers.field(&1, :id) == id))
+
+      case Helpers.field(group, :parent) do
+        nil -> {:ok, id}
+        parent -> {:error, {field, inside(id, parent)}}
+      end
+    end
+  end
+
+  # The group a pipe said by a step means: it leaves after a group's last step and enters at its
+  # first, so of those two only.
+  defp end_of(document, id, field) do
+    with %{} = node <- Enum.find(document.nodes, &(Helpers.field(&1, :id) == id)),
+         group = Helpers.field(node, :container),
+         members = Graph.members(document, group),
+         ^id <- Helpers.field(if(field == :from, do: List.last(members), else: hd(members)), :id) do
+      group
+    else
+      _a_group_or_between -> id
+    end
+  end
+
+  defp inside(id, parent),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "{$id} is inside {$parent}, so no pipe goes to or from it: join the groups that are inside none."
+        ),
+        id: id,
+        parent: parent
+      )
 
   defp gone(:step, id), do: plain("default", gettext_noop("There is no step {$id}."), id: id)
   defp gone(:group, id), do: plain("default", gettext_noop("There is no group {$id}."), id: id)

@@ -119,6 +119,9 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert compares =~ "not_empty"
       assert %{fields: %{"type" => types}} = Enum.find(read.ops, &(&1.op == "set_inputs"))
       assert Enum.all?(~w(string integer select), &(types =~ &1))
+      assert %{setup: %{"mode" => modes}} = Enum.find(read.ops, &(&1.op == "add_group"))
+      assert modes =~ "for_each: Runs its steps once for each item of a list."
+      assert modes =~ "steps.<group>__join.output"
     end
 
     test "read_graph tells a step and the trigger as the canvas draws them now, not as they were made",
@@ -174,8 +177,15 @@ defmodule MishkaAutomation.Builder.AgentTest do
         end
 
         assert {:ok, _fits} = apply!(ctx, sent.(most), %{dry_run: true})
-        assert {:error, _too_long} = apply!(ctx, sent.(most + 1), %{dry_run: true})
+        longer = apply!(ctx, sent.(most + 1), %{dry_run: true})
+        # A new part's name is cut; one a person has read is not changed behind their back.
+        assert elem(longer, 0) == if(op in ~w(add_step add_group), do: :ok, else: :error)
       end
+
+      assert {:ok, _applied} =
+               apply!(ctx, [%{"op" => "add_group", "name" => "Show all the translations"}])
+
+      assert %{"name" => "Show all"} = List.last(saved(ctx.workflow).draft["groups"])
     end
 
     test "a step that ends by its labels is followed by a pipe of each label", ctx do
@@ -263,6 +273,142 @@ defmodule MishkaAutomation.Builder.AgentTest do
 
       {:ok, session} = DocumentSession.resume(WorkflowKind.key(), ctx.workflow.id, ctx.admin.id)
       assert [%{id: ^step_id, agent: "Claude Code", label: "Agent's change"} | _] = session.past
+    end
+
+    test "every refused op is told at once, and not one that only follows from another", ctx do
+      refused =
+        ctx
+        |> apply!([
+          %{"op" => "add_group", "name" => "Loop", "id" => "loop", "parent" => "main"},
+          %{"op" => "add_step", "type" => "delay", "group" => "loop", "id" => "inner"},
+          %{"op" => "set_up_step", "step" => "inner", "settings" => %{"seconds" => 5}},
+          %{"op" => "add_group", "name" => "In", "id" => "in", "setup" => %{"parent" => "main"}},
+          %{"op" => "add_pipe", "from" => "main", "to" => "in"},
+          %{"op" => "rename_step", "step" => "ghost", "name" => "Ok"}
+        ])
+        |> refusal()
+
+      assert refused =~ "ops.0.parent"
+      assert refused =~ "add_group takes parent inside its setup"
+      assert refused =~ "ops.4.to"
+      assert refused =~ "in is inside main"
+      assert refused =~ "ops.5.step"
+      refute refused =~ "ops.1" or refused =~ "ops.2" or refused =~ "ops.3"
+      assert [%{"key" => "main"}] = saved(ctx.workflow).draft["groups"]
+    end
+
+    test "a part goes after the one its op names, a loop inside a group too", ctx do
+      log = fn id, more ->
+        Map.merge(
+          %{
+            "op" => "add_step",
+            "type" => "flow.log",
+            "group" => "main",
+            "id" => id,
+            "settings" => %{"message" => "Hi"}
+          },
+          more
+        )
+      end
+
+      assert {:ok, _applied} =
+               apply!(ctx, [
+                 log.("last", %{}),
+                 log.("second", %{"after" => "wait"}),
+                 %{
+                   "op" => "add_group",
+                   "id" => "each_one",
+                   "setup" => %{
+                     "mode" => "for_each",
+                     "items" => "input.items",
+                     "parent" => "main",
+                     "after_in_parent" => "wait"
+                   }
+                 },
+                 log.("inside", %{"group" => "each_one"}),
+                 log.("third", %{"after" => "each_one"}),
+                 %{"op" => "move_step", "step" => "wait", "group" => "main", "after" => "second"}
+               ])
+
+      draft = saved(ctx.workflow).draft
+
+      assert %{"name" => "Each one", "place" => 0} =
+               Enum.find(draft["groups"], &(&1["key"] == "each_one"))
+
+      assert for(%{"group" => "main", "id" => id} <- draft["steps"], do: id) ==
+               ~w(third second wait last)
+
+      refused =
+        refusal(
+          apply!(ctx, [
+            log.("lost", %{"after" => "inside"}),
+            %{"op" => "add_group", "setup" => %{}},
+            %{
+              "op" => "set_up_group",
+              "group" => "main",
+              "setup" => %{"after_in_parent" => "wait"}
+            }
+          ])
+        )
+
+      assert refused =~ "inside is not a step or a group inside main"
+      assert refused =~ "add_group needs name"
+      assert refused =~ "after_in_parent is for a group inside another"
+    end
+
+    test "a pipe named by a step between others is told the step's group, by its last step it is the group's",
+         ctx do
+      last = %{
+        "op" => "add_step",
+        "type" => "flow.log",
+        "group" => "main",
+        "id" => "last",
+        "settings" => %{"message" => "Hi"}
+      }
+
+      next = [last, %{"op" => "add_group", "id" => "next", "name" => "Next"}]
+      pipe = %{"op" => "add_pipe", "to" => "next"}
+
+      assert refusal(apply!(ctx, next ++ [Map.put(pipe, "from", "wait")])) =~
+               "wait is a step: name its group, main"
+
+      assert {:ok, _applied} = apply!(ctx, next ++ [Map.put(pipe, "from", "last")])
+      assert [%{"from" => "main", "to" => "next"}] = saved(ctx.workflow).draft["pipes"]
+    end
+
+    test "a loop's list may be written as a text writes a path; what is no path is refused at once",
+         ctx do
+      loop = fn items ->
+        [
+          %{
+            "op" => "add_group",
+            "id" => "each",
+            "setup" => %{"mode" => "for_each", "items" => items}
+          }
+        ]
+      end
+
+      assert refusal(apply!(ctx, loop.("the posts of the week"))) =~ "items is the path of a list"
+      assert {:ok, _applied} = apply!(ctx, loop.("{{ steps.wait.output.list }}"))
+
+      assert %{"rules" => %{"items" => "steps.wait.output.list"}} =
+               Enum.find(saved(ctx.workflow).draft["groups"], &(&1["key"] == "each"))
+    end
+
+    test "set_inputs asks for a list, with what one item of it holds", ctx do
+      ask = fn row -> [%{"op" => "set_inputs", "fields" => [row]}] end
+      row = %{"name" => "pages", "label" => "Pages", "type" => "list", "required" => true}
+
+      assert refusal(apply!(ctx, ask.(row))) =~ "A group or a list needs at least one field"
+
+      one = %{"name" => "address", "label" => "Address", "type" => "string"}
+      assert {:ok, _applied} = apply!(ctx, ask.(Map.put(row, "fields", [one])))
+
+      assert %{"fields" => [%{"name" => "pages", "fields" => [%{"name" => "address"}]}]} =
+               saved(ctx.workflow).draft["inputs"]
+
+      assert {:ok, read} = agent(:read_graph, %{id: ctx.workflow.id}, ctx.admin, ctx.site.id)
+      assert %{fields: %{"fields" => _said}} = Enum.find(read.ops, &(&1.op == "set_inputs"))
     end
 
     test "a dry run stores nothing and answers the draft as it would be", ctx do

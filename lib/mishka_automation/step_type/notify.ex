@@ -55,6 +55,11 @@ defmodule MishkaAutomation.StepType.Notify do
   @sent [:mishka_cms, :automation_notify, :sent]
   @type_name "automation:step:notify"
 
+  @impl MishkaAutomation.StepType
+  @doc "A person who asks for a notification seldom calls it one."
+  def asked_by,
+    do: "tell me, let me know, show me, send me one message, report, alert, remind, inbox"
+
   defmodule Settings do
     @moduledoc """
     Who is told (`user:<id>`, `role:<name>` or `permission:<name>`, as a card names who answers),

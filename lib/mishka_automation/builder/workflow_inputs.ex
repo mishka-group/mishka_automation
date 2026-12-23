@@ -226,8 +226,16 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
       "type" => type,
       "required" => row["required"] in [true, "true", "on"]
     })
+    |> inner(row, type)
     |> default(row, stored, type)
   end
+
+  # The fields one item of a list or a group holds, for a row that says them (an agent's; the form
+  # has no column for them).
+  defp inner(field, %{"fields" => [_one | _more] = rows}, type) when type in ~w(group list),
+    do: Map.put(field, "fields", rows |> Enum.filter(&named?/1) |> Enum.map(&field(&1, %{})))
+
+  defp inner(field, _row, _type), do: field
 
   # Rows with no column for a default (a question's form) leave the field's own as it was.
   defp default(field, %{"default" => typed}, _stored, type),

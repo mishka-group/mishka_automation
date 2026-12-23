@@ -45,9 +45,13 @@ id and never the words (`MishkaAutomation.Hub.AskedCard`).
   built from: `step_types`, ten a page, each with its `settings` (what a field takes, its choices),
   its `outcomes` and what it `gives` a later step, and on page one `starts`, the ways a workflow
   starts. `every` names every step type; a type named by its key comes first. A CMS tool or a CMS event
-  is a choice of its step or start, those that fit the words, with `choices_in_all` for how many there are.
+  is a choice of its step or start, those that fit the words, with `choices_in_all` for how many there are;
+  a tool that reads says what its `records_hold`.
 - **`workflows.read_graph`**, **`workflows.apply`** and **`workflows.check`** read, change and check the
-  draft while a person has turned agents on for it (ADR 0031).
+  draft while a person has turned agents on for it (ADR 0031). `apply` lands every op or none; one that
+  is refused says up to eight of its faults at once, each with its place (`ops.4.to`), and leaves out
+  those that only follow from another. A step or an inner group goes last in its group, or just after
+  the member `after` names.
 
 ## A run's answer
 
