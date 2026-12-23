@@ -326,6 +326,17 @@ defmodule MishkaAutomation.Tools do
     end
   end
 
+  # The action names that read as a verb before their thing ("publish a blog post"). An action may as
+  # well be named after what it lists or answers (`published`, `stats`), so any other name is quoted.
+  @verbs ~w(
+    activate add apply approve archive assign build cancel change check clone compile copy count
+    create deactivate decide delete deliver destroy detach disable disconnect discard duplicate edit
+    enable erase expand export find flag fork get import install invite list move open pause pick pin
+    preview publish purge put read refund register remove rename repair reply reset restart restore
+    resume revoke run save schedule search send set settle start stop sync tidy unarchive undo
+    uninstall unpin unpublish unregister update upgrade upload
+  )
+
   @doc """
   The name a person reads for the tool `name`, on a card: what its action does to its `resource`
   for a tool of an Ash action, else its own words. Never the id.
@@ -343,7 +354,11 @@ defmodule MishkaAutomation.Tools do
   def readable(name, resource) do
     case String.split(name, ":") do
       [_app, thing, action] ->
-        of_action(spaced(action), (resource && thing(resource)) || spaced(thing))
+        of_action(
+          spaced(action),
+          (resource && thing(resource)) || spaced(thing),
+          action in @verbs
+        )
 
       _own ->
         name |> String.split([":", "."]) |> Enum.map(&spaced/1) |> own_words()
@@ -352,10 +367,14 @@ defmodule MishkaAutomation.Tools do
 
   @doc """
   What the tool `name` does to its `resource`, inside a sentence: `{:does, "create a blog post"}` for
-  an action said in one word, else `{:named, readable}`, its readable name (`readable/2`).
+  an action whose name is one verb, else `{:named, readable}`, its readable name (`readable/2`): one of
+  more words, or one named after what it lists or answers ("Published: blog post").
 
       iex> MishkaAutomation.Tools.act("blog:blog_post:publish", nil)
       {:does, "publish a blog post"}
+
+      iex> MishkaAutomation.Tools.act("blog:blog_post:published", nil)
+      {:named, "Published: blog post"}
 
       iex> MishkaAutomation.Tools.act("knowledge.save", nil)
       {:named, "Knowledge: save"}
@@ -366,19 +385,15 @@ defmodule MishkaAutomation.Tools do
 
     with [_app, _thing, action] <- String.split(name, ":"),
          verb = spaced(action),
-         false <- String.contains?(verb, " ") do
+         true <- action in @verbs do
       {:does, String.replace_prefix(readable, String.capitalize(verb), verb)}
     else
       _more_than_a_verb -> {:named, readable}
     end
   end
 
-  defp of_action(action, thing) do
-    case String.contains?(action, " ") do
-      true -> String.capitalize(action) <> ": " <> thing
-      false -> String.capitalize(action) <> " " <> article(thing)
-    end
-  end
+  defp of_action(verb, thing, true), do: String.capitalize(verb) <> " " <> article(thing)
+  defp of_action(words, thing, false), do: String.capitalize(words) <> ": " <> thing
 
   defp own_words([one]), do: String.capitalize(one)
 
