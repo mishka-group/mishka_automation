@@ -7,17 +7,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   Where a site connects its account on a chat platform (#61, design board Connect) at
   `/admin/dashboard/automation/bots/channels/:platform/connect`, by the platform's key.
 
-  What the platform hears and how it listens is real (`MishkaAutomation.Channels.Platform`). The
-  steps themselves are not built yet: no key can be typed here, and the page says so. A platform
-  that is not installed is not here; a master picks a site first, since an account is one site's.
+  Every word and step is the platform's own guide (`MishkaAutomation.Channels.Platform.Guide`), and
+  how far it is, is the account's row (`MishkaAutomation.ChannelAccount`): a page left half way goes
+  on where it was. The page opens the account being connected, else the one connected last, else it
+  begins one. `?account=<id>` opens one and `?new` begins another beside those connected.
+
+  What is typed goes from its gervaz form (`MishkaAutomation.Channels.Page.KeysForm`) to the platform
+  and then into the sealed row, in this page's own process, which keeps it out of the log
+  (`MishkaAutomationWeb.SecretPage`). A step that waits for a message ends when the message
+  arrives: the page follows `MishkaAutomation.Topics.bots/1` and asks nothing again.
+
+  A platform that is not installed is not here; a master picks a site first, since an account is
+  one site's.
 
   ## Test ids
 
-  `automation-channel-connect-page`, `channel-later-steps`; the rest in
+  `automation-channel-connect-page`, `connect-progress`, `connect-start-over`, `connect-finished`,
+  `connect-open-channel`; the rest in `MishkaAutomationWeb.Channels.ConnectParts` and
   `MishkaAutomationWeb.Channels.Parts`.
   """
 
-  use MishkaCmsCore.ExtensionLiveView
+  use MishkaCmsCore.ExtensionLiveView, log: false
 
   on_mount(
     {MishkaCmsCore.LiveUserAuth,
@@ -26,21 +36,295 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   )
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
+  on_mount(MishkaAutomationWeb.SecretPage)
 
-  alias MishkaAutomationWeb.Channels.Parts
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomation.{ChannelAccount, ChannelRoom, Plugins, Scope, Topics}
+  alias MishkaAutomation.Channels.Accounts
+  alias MishkaAutomation.Channels.Page.KeysForm
+  alias MishkaAutomation.Channels.Platform.Guide
+  alias MishkaAutomation.Resources.Changes.ChannelAccountStep
+  alias MishkaAutomationWeb.Channels.{ConnectParts, Parts}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaGervaz.Toast
+  alias Phoenix.Socket.Broadcast
+
+  @help "connect-help"
+  @rooms 20
 
   @impl true
-  def mount(_params, _session, socket),
-    do: {:ok, assign(socket, :page_title, gettext("Connect a chat platform"))}
+  def mount(_params, _session, socket) do
+    new_socket =
+      socket
+      |> assign(page_title: gettext("Connect a platform"), account: nil, busy: nil, refused: nil)
+      |> stream_configure(:rooms, dom_id: &"connect-room-#{&1.id}")
+      |> stream(:rooms, [])
+      |> Windows.attach()
+      |> Toast.attach()
+      |> LivePage.follow(&Topics.bots/1)
+
+    {:ok, new_socket}
+  end
 
   @impl true
-  def handle_params(%{"platform" => key}, _uri, socket) do
-    case Parts.platform(key) do
-      {_module, info} -> {:noreply, assign(socket, key: key, info: info)}
-      nil -> {:noreply, assign(socket, key: key, info: nil)}
+  def handle_params(%{"platform" => key} = params, _uri, socket) do
+    {:noreply, socket |> assign(key: key) |> opened(Parts.platform(key), params)}
+  end
+
+  defp opened(socket, nil, _params), do: assign(socket, info: nil)
+
+  defp opened(%{assigns: %{all_sites: true}} = socket, {_module, info}, _params),
+    do: assign(socket, info: info)
+
+  defp opened(%{assigns: %{current_user: user}} = socket, {module, info}, params) do
+    accounts = Accounts.list(user.site_id, user)
+
+    socket
+    |> assign(info: info, module: module, host: Accounts.host(user.site_id))
+    |> assign(accounts: accounts, platforms: Plugins.all(:platforms))
+    |> shown(accounts |> Enum.filter(&(&1.platform == info.key)) |> chosen(params))
+  end
+
+  defp chosen(accounts, %{"account" => id}), do: Enum.find(accounts, &(&1.id == id))
+  defp chosen(accounts, %{"new" => _begin}), do: connecting(accounts)
+
+  defp chosen(accounts, _params),
+    do:
+      connecting(accounts) ||
+        accounts |> Enum.reject(&(&1.state == :disconnected)) |> List.last()
+
+  defp connecting(accounts), do: Enum.find(accounts, &(&1.state == :connecting))
+
+  # With no account the page begins one once it is connected; its first paint draws the guide.
+  defp shown(socket, nil) do
+    if connected?(socket), do: begin(socket), else: drawn(socket, blank(socket))
+  end
+
+  defp shown(socket, account), do: socket |> drawn(account) |> arrive()
+
+  defp blank(%{assigns: %{current_user: %{site_id: site_id}, info: info}}),
+    do: %ChannelAccount{
+      site_id: site_id,
+      platform: info.key,
+      token: "…",
+      state: :connecting,
+      step: 0,
+      settings: %{},
+      hints: %{},
+      found: %{}
+    }
+
+  defp begin(%{assigns: %{current_user: user, info: info}} = socket) do
+    case Scope.create(ChannelAccount, :connect, %{platform: info.key}, user, user.site_id) do
+      {:ok, account} -> socket |> drawn(account) |> listed(account)
+      {:error, _refused} -> drawn(socket, blank(socket))
     end
   end
+
+  defp drawn(%{assigns: %{module: module, host: host}} = socket, account) do
+    guide = Accounts.guide(account, module, host)
+
+    socket
+    |> assign(account: account, guide: guide, way: Guide.way(guide, account.way))
+    |> listing()
+  end
+
+  # The rooms are read when their step opens: a stream keeps no row while its list is not drawn.
+  defp listing(%{assigns: %{account: account, guide: guide} = assigns} = socket) do
+    wanted = if lists_rooms?(account, guide), do: account.id
+
+    case assigns[:rooms_of] do
+      ^wanted -> socket
+      _other -> socket |> assign(:rooms_of, wanted) |> rooms()
+    end
+  end
+
+  defp lists_rooms?(%{state: :connecting, step: step}, guide),
+    do: guide.steps |> Enum.take(step + 1) |> Enum.any?(&(&1.kind == :rooms))
+
+  defp lists_rooms?(_connected, _guide), do: true
+
+  defp listed(socket, account) do
+    update(socket, :accounts, &with_account(&1, account))
+  end
+
+  defp with_account(accounts, %{id: id} = account) do
+    case Enum.find_index(accounts, &(&1.id == id)) do
+      nil -> accounts ++ [account]
+      at -> List.replace_at(accounts, at, account)
+    end
+  end
+
+  defp rooms(%{assigns: %{rooms_of: nil}} = socket), do: socket
+
+  defp rooms(%{assigns: %{account: account, current_user: user}} = socket) do
+    rooms =
+      ChannelRoom
+      |> Ash.Query.for_read(:read, %{}, actor: user, tenant: account.site_id)
+      |> Ash.Query.filter_input(%{account_id: %{eq: account.id}, out_at: %{is_nil: true}})
+      |> Ash.Query.sort(seen_at: :desc)
+      |> Ash.Query.limit(@rooms)
+      |> Ash.read!(page: false)
+
+    stream(socket, :rooms, rooms, reset: true)
+  end
+
+  # A step that does itself begins when the page reaches it, after its busy line is drawn.
+  defp arrive(%{assigns: %{account: account, guide: guide, busy: nil, refused: nil}} = socket) do
+    if connected?(socket) and at(account, guide) == :auto and not ready?(account, guide) do
+      send(self(), {:set_up, account.id, account.step})
+      assign(socket, :busy, :setting_up)
+    else
+      socket
+    end
+  end
+
+  defp arrive(socket), do: socket
+
+  defp at(%{state: :connecting, step: step}, guide), do: guide.steps |> Enum.at(step) |> kind()
+  defp at(_connected, _guide), do: nil
+
+  defp kind(nil), do: nil
+  defp kind(%{kind: kind}), do: kind
+
+  defp ready?(account, guide),
+    do: guide.steps |> Enum.at(account.step) |> ChannelAccountStep.ready?(account)
+
+  @impl true
+  def handle_event("next", _params, socket) do
+    case act(socket, :next) do
+      {:ok, %{assigns: %{account: %{state: :connected} = account}} = new_socket} ->
+        said =
+          gettext("{$name} is connected: {$account}.", name: label(socket), account: account.name)
+
+        {:noreply, Toast.push(new_socket, :ok, said)}
+
+      {_done, new_socket} ->
+        {:noreply, new_socket}
+    end
+  end
+
+  def handle_event("back", _params, socket) do
+    {_done, new_socket} = act(socket, :back)
+    {:noreply, new_socket}
+  end
+
+  def handle_event("set_up", _params, socket),
+    do: {:noreply, socket |> assign(busy: nil, refused: nil) |> arrive()}
+
+  def handle_event("listen", %{"way" => way}, socket) when is_binary(way) do
+    {_done, new_socket} = act(socket, :listen, %{way: way})
+    {:noreply, new_socket}
+  end
+
+  def handle_event("help", _params, socket),
+    do: {:noreply, Windows.open(socket, @help, :drawer)}
+
+  def handle_event("start_over", _params, socket) do
+    confirm = [
+      title: gettext("Start over with {$name}?", name: label(socket)),
+      body:
+        gettext(
+          "What you pasted here is removed and the steps begin again. An account that is already connected is not touched."
+        ),
+      tone: :warn,
+      confirm_label: gettext("Start over"),
+      cancel_label: gettext("Go on with it")
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, nil, "begin_again")}
+  end
+
+  # A connected account is left as it is: another one begins beside it.
+  def handle_event(
+        "begin_again",
+        _params,
+        %{assigns: %{account: %{state: state}, key: key}} = socket
+      )
+      when state in [:connected, :paused],
+      do: {:noreply, push_patch(socket, to: Routes.channel_connect_path(key) <> "?new=1")}
+
+  def handle_event("begin_again", _params, socket) do
+    case act(socket, :start_over) do
+      {:ok, new_socket} ->
+        said = gettext("The steps of {$name} begin again.", name: label(socket))
+        {:noreply, Toast.push(new_socket, :info, said)}
+
+      {:refused, new_socket} ->
+        {:noreply, new_socket}
+    end
+  end
+
+  # One step as the person. A refusal says why, and draws the account as it is now.
+  defp act(%{assigns: %{account: account, current_user: user}} = socket, step, params \\ %{}) do
+    case Scope.update(account, step, params, user) do
+      {:ok, changed} ->
+        {:ok, moved(socket, changed)}
+
+      {:error, refused} ->
+        {:refused, socket |> again() |> Toast.push(:warn, Parts.refusal(refused))}
+    end
+  end
+
+  defp moved(socket, account) do
+    socket
+    |> assign(busy: nil, refused: nil)
+    |> drawn(account)
+    |> listed(account)
+    |> arrive()
+  end
+
+  defp again(%{assigns: %{account: account, current_user: user}} = socket) do
+    case Ash.get(ChannelAccount, account.id, actor: user, tenant: account.site_id) do
+      {:ok, now} -> socket |> drawn(now) |> listed(now)
+      {:error, _gone} -> socket
+    end
+  end
+
+  defp label(%{assigns: %{info: info}}), do: info.label
+
+  @impl true
+  def handle_info({:set_up, id, step}, %{assigns: %{account: %{id: id, step: step}}} = socket) do
+    %{account: account, current_user: user} = socket.assigns
+
+    case Scope.update(account, :set_up, %{}, user) do
+      {:ok, changed} ->
+        {:noreply, moved(socket, changed)}
+
+      {:error, refused} ->
+        {:noreply, socket |> again() |> assign(busy: nil, refused: Parts.refusal(refused))}
+    end
+  end
+
+  def handle_info({:set_up, _id, _step}, socket), do: {:noreply, assign(socket, :busy, nil)}
+
+  def handle_info({:form_saved, :create, %KeysForm{}}, socket),
+    do: {:noreply, socket |> assign(refused: nil) |> again()}
+
+  # Another tab, the door, or the inbox moved an account of this site.
+  def handle_info(
+        %Broadcast{payload: %{data: %ChannelAccount{id: id} = account}},
+        %{assigns: %{account: %{id: id}}} = socket
+      ),
+      do: {:noreply, socket |> drawn(account) |> listed(account)}
+
+  def handle_info(
+        %Broadcast{payload: %{data: %ChannelAccount{} = account}},
+        %{assigns: %{accounts: _accounts}} = socket
+      ),
+      do: {:noreply, listed(socket, account)}
+
+  def handle_info(
+        %Broadcast{payload: %{data: %ChannelRoom{account_id: id} = room}},
+        %{assigns: %{account: %{id: id}}} = socket
+      ) do
+    case room.out_at do
+      nil -> {:noreply, stream_insert(socket, :rooms, room, at: 0)}
+      _out -> {:noreply, stream_delete(socket, :rooms, room)}
+    end
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
   def render(%{info: nil} = assigns) do
@@ -64,35 +348,202 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
         counts={assigns[:sidebar_counts]}
       />
       <Components.page_head
-        title={gettext("Connect {$name}", name: @info.label)}
+        title={gettext("Connect a platform")}
         crumbs={[
           %{label: gettext("Automation"), navigate: Routes.overview_path()},
           %{label: gettext("Bots"), navigate: Routes.bots_path()},
-          %{label: @info.label, navigate: Routes.channel_path(@key)},
           %{label: gettext("Connect")}
         ]}
       >
         <:sub>
-          {gettext("A site connects its own bot account, and decides how much the bot hears.")}
+          {gettext(
+            "A site connects its own bot account. A few short steps, and you choose how much the bot hears."
+          )}
         </:sub>
+        <:actions>
+          <Components.action_button
+            navigate={Routes.bots_path()}
+            icon="back"
+            data-testid="connect-bots"
+          >
+            {gettext("Back to Bots")}
+          </Components.action_button>
+        </:actions>
       </Components.page_head>
 
       <Parts.pick_site :if={@all_sites} />
-      <div class="grid grid-cols-2 items-start gap-4 max-[980px]:grid-cols-1">
-        <Components.later
-          icon="link"
-          title={gettext("The steps")}
-          text={
-            gettext(
-              "What to do on the platform, where to type its key, and a check that a message arrives and is answered."
-            )
-          }
-          why={gettext("Not built yet. No account can be connected today.")}
-          testid="channel-later-steps"
-        />
-        <Parts.facts info={@info} />
-      </div>
+      <.steps :if={@account} {assigns} />
+      <Ask.window question={@question} />
+      <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
     """
+  end
+
+  defp steps(assigns) do
+    %{account: account, guide: guide} = assigns
+    count = length(guide.steps)
+    finished? = account.state != :connecting
+
+    assigns =
+      assign(assigns,
+        cards: cards(assigns),
+        count: count,
+        finished?: finished?,
+        done: if(finished?, do: count, else: account.step),
+        help: guide.steps |> Enum.at(account.step) |> helps()
+      )
+
+    ~H"""
+    <ConnectParts.cards platforms={@cards} key={@key} />
+
+    <div class="grid grid-cols-1 items-start gap-4 min-[1080px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      <Components.card body_class="px-[22px] pt-5 pb-1.5 max-[640px]:px-4" testid="connect-steps">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="min-w-0">
+            <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+              {gettext("Connect {$name}", name: @info.label)}
+            </h2>
+            <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">{@guide.lead}</p>
+          </div>
+          <span class="flex items-center gap-2">
+            <ConnectParts.progress_pill
+              progress={if @finished?, do: :connected, else: {:step, @account.step + 1, @count}}
+              testid="connect-progress"
+            />
+            <button
+              :if={@done > 0}
+              type="button"
+              phx-click="start_over"
+              class="cursor-pointer border-0 bg-transparent p-0 text-[11.5px] font-extrabold text-[#4f4bcc]"
+              data-testid="connect-start-over"
+            >
+              {gettext("Start over")}
+            </button>
+          </span>
+        </div>
+        <progress
+          value={@done}
+          max={@count}
+          aria-label={gettext("Steps done")}
+          class={[
+            "mt-3.5 block h-[5px] w-full appearance-none overflow-hidden rounded-[3px] [&::-moz-progress-bar]:rounded-[3px] [&::-webkit-progress-bar]:bg-[#eceae4] [&::-webkit-progress-value]:rounded-[3px] [&::-webkit-progress-value]:transition-all",
+            if(@finished?,
+              do: "[&::-moz-progress-bar]:bg-[#1f9d6b] [&::-webkit-progress-value]:bg-[#1f9d6b]",
+              else: "[&::-moz-progress-bar]:bg-[#5b57d6] [&::-webkit-progress-value]:bg-[#5b57d6]"
+            )
+          ]}
+        ></progress>
+        <ol class="m-0 mt-[18px] list-none p-0">
+          <ConnectParts.step
+            :for={{step, index} <- Enum.with_index(@guide.steps)}
+            step={step}
+            index={index}
+            last?={index + 1 == @count}
+            account={@account}
+            rooms={@streams.rooms}
+            busy={@busy}
+            refused={@refused}
+          >
+            <:form>
+              <.live_component
+                module={MishkaGervaz.Form.Web.Live}
+                id={"connect-keys-#{index}"}
+                resource={KeysForm}
+                current_user={@current_user}
+                submit={:external}
+                defaults={%{account_id: @account.id, keys: keys(step, @info)}}
+              />
+            </:form>
+          </ConnectParts.step>
+        </ol>
+        <div
+          :if={@finished?}
+          class="mk-in mb-4 flex flex-wrap items-center gap-3 rounded-[14px] border border-[#cfe9dc] bg-[#f3f8f4] px-[15px] py-[13px]"
+          data-testid="connect-finished"
+        >
+          <span class="flex size-9 flex-none items-center justify-center rounded-[10px] bg-[#dff1e7] text-[#177a53]">
+            <Components.glyph name="check" size={18} stroke="2.4" />
+          </span>
+          <div class="min-w-0 flex-[1_1_260px]">
+            <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+              {gettext("{$name} is connected", name: @info.label)}
+            </div>
+            <div class="mt-0.5 text-xs font-medium text-[#6f6d68]">
+              {gettext("{$account}. Messages for it are kept and read from now on.",
+                account: @account.name || @info.label
+              )}
+            </div>
+          </div>
+          <Components.action_button
+            variant={:primary}
+            navigate={Routes.channel_path(@key)}
+            data-testid="connect-open-channel"
+          >
+            {gettext("Open the channel")}
+          </Components.action_button>
+          <Components.action_button navigate={Routes.bots_path()}>
+            {gettext("Back to Bots")}
+          </Components.action_button>
+        </div>
+      </Components.card>
+
+      <div class="flex flex-col gap-4">
+        <ConnectParts.hears guide={@guide} way={@way} />
+        <ConnectParts.proof guide={@guide} />
+        <ConnectParts.after_it key={@key} />
+      </div>
+    </div>
+
+    <ConnectParts.foot guide={@guide} way={@way} />
+
+    <Windows.drawer id="connect-help" title={gettext("Nothing arrives?")} show>
+      <div class="text-xs font-bold text-[#3a382f]">{gettext("What to check")}</div>
+      <ul class="m-0 mt-2 flex list-none flex-col gap-2 p-0">
+        <li
+          :for={line <- @help}
+          class="rounded-[11px] bg-[#faf9f6] px-3 py-2.5 text-[12.5px] leading-[1.5] font-medium text-[#3a382f]"
+        >
+          {line}
+        </li>
+      </ul>
+      <p class="mt-3 text-xs font-medium text-[#6f6d68]">
+        {gettext(
+          "We keep waiting. You can leave this page: the account stays as \"connecting\" and you can continue from Bots."
+        )}
+      </p>
+    </Windows.drawer>
+    """
+  end
+
+  defp helps(nil), do: []
+  defp helps(%{help: help}), do: help
+
+  # Each installed platform with how far this site is on it, from the one list the page read.
+  defp cards(%{platforms: platforms, accounts: accounts, current_user: %{site_id: site_id}}) do
+    Enum.map(platforms, fn module ->
+      info = module.info()
+      guide = Accounts.words(module, site_id)
+      mine = Enum.filter(accounts, &(&1.platform == info.key))
+
+      %{
+        info: info,
+        guide: guide,
+        way: Guide.way(guide, nil),
+        progress: ConnectParts.progress(mine, length(guide.steps))
+      }
+    end)
+  end
+
+  defp keys(step, info) do
+    secrets = Enum.map(info.secrets, &to_string/1)
+
+    Enum.map(step.fields, fn field ->
+      %{
+        name: field.key,
+        label: field.label,
+        placeholder: field.placeholder,
+        secret?: field.key in secrets
+      }
+    end)
   end
 end

@@ -145,6 +145,12 @@ Built (2026-11-30): `MishkaAutomation.Workflow.Definition` (with `Trigger`, `Ste
 `format`, `options`); `Schema.derives/1` turns them into the `derives` string, so no admin text is
 ever parsed as one. `url` is checked by `cast/2` itself, because guarded_struct's `url` op asks DNS.
 
+## A page a plugin describes: one shape
+
+`MishkaAutomation.Channels.Platform.Guide` is every word, step and field of the connect page of a chat
+platform. A list `sub_field` in it says `structs: true, default: []`: without the default a missing list
+is `nil`, and the page would have to ask each time.
+
 ## A main_validator sees the input, not the struct
 
 Found while building `Schema` (guarded_struct 0.1.11, `runtime.ex` `build_prepared/2`):

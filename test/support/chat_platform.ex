@@ -9,6 +9,7 @@ defmodule MishkaAutomation.Test.ChatPlatform do
   """
 
   alias MishkaAutomation.Channels.{Heard, Proof}
+  alias MishkaAutomation.Channels.Platform.Guide
 
   defmodule Settings do
     @moduledoc "What an account of `MishkaAutomation.Test.ChatPlatform` needs."
@@ -25,6 +26,7 @@ defmodule MishkaAutomation.Test.ChatPlatform do
     summary: "Rooms and direct messages of the probe chat.",
     settings: Settings,
     secrets: [:signing],
+    makes: [:made],
     listens: [:webhook],
     hears: [:direct, :press],
     text_limit: 20
@@ -90,8 +92,74 @@ defmodule MishkaAutomation.Test.ChatPlatform do
 
   defp said(%{"text" => text}), do: %{kind: :direct, text: text}
 
+  @doc "Two steps: the secret, and then the probe chat tests the address."
   @impl true
-  def setup(_account), do: {:ok, %{external_id: "bot-1", name: "Probe"}}
+  def guide(account) do
+    Guide.builder(%{
+      arrive: "Messages arrive by a webhook",
+      paste: "the signing secret",
+      time: "about a minute",
+      lead: "You make the bot at Probe chat.",
+      proof: "Probe chat signs every request.",
+      header: "x-probe-signature",
+      limits: ["20 characters a message"],
+      ways: [
+        %{
+          key: "meant",
+          title: "Only what is meant for it",
+          text: "Nothing else.",
+          open: "no connection kept open",
+          footer: "Nothing keeps a connection open.",
+          hears: [%{text: "Direct messages", answer: :yes}]
+        }
+      ],
+      steps: [
+        %{
+          kind: :fields,
+          title: "Paste the secret",
+          text: "It is sealed.",
+          fields: [%{key: "signing", label: "Signing secret"}]
+        },
+        %{
+          kind: :wait,
+          waits_for: :handshake,
+          title: "Probe chat checks the address",
+          text: "Paste it there.",
+          code_title: "The address",
+          code: account.address,
+          waiting: "Waiting for the test",
+          got: "Probe chat tested the address"
+        }
+      ]
+    })
+  end
+
+  @impl true
+  def check(%{secrets: %{signing: "refused" <> _rest}}),
+    do: {:error, "Probe chat does not know this secret."}
+
+  def check(%{secrets: %{signing: "bot-" <> _rest = signing}}),
+    do: {:ok, %{external_id: signing, name: "Probe", found: ["It is Probe"]}}
+
+  def check(_account), do: {:ok, %{external_id: "bot-1", name: "Probe", found: ["It is Probe"]}}
+
+  @impl true
+  def setup(account) do
+    Kernel.send(self(), {:chat_set_up, account})
+    {:ok, ["The address is known"]}
+  end
+
+  @impl true
+  def teardown(account) do
+    Kernel.send(self(), {:chat_ended, account})
+    {:error, "Probe chat is down."}
+  end
+
+  @impl true
+  def handshake(%{body: ~s({"test":) <> _rest = body}, _account),
+    do: {:reply, 200, "text/html", body}
+
+  def handshake(_request, _account), do: :none
 
   @impl true
   def render(message, _account) do

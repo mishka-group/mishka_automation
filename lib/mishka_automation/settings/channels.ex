@@ -32,6 +32,8 @@ defmodule MishkaAutomation.Settings.Channels do
       "Connected" once a connection of that name is there, and the connections table calls it a
       chat channel (or an OAuth app, `service: :oauth_app`);
     * `summary` - one line on what it hears;
+    * `account` and `page` - only for a chat account the site connected
+      (`MishkaAutomation.Hooks.ChatAccounts`): its state, and the page it opens;
     * `custom` - true only for a channel a site admin made (`MishkaAutomation.Hooks.CustomChannels`).
 
   ```elixir
@@ -77,6 +79,10 @@ defmodule MishkaAutomation.Settings.Channels do
       field(:summary, String.t(), derives: "validate(string)")
       field(:plugin, String.t(), derives: "validate(string, not_empty)")
       field(:service, atom(), default: :chat, derives: "validate(enum=Atom[chat::oauth_app])")
+      field(:page, String.t(), derives: "validate(string, not_empty)")
+
+      field(:account, atom(), derives: "validate(enum=Atom[connected::paused::failing])")
+
       field(:custom, boolean(), default: false, derives: "validate(boolean)")
     end
   end
@@ -132,6 +138,9 @@ defmodule MishkaAutomation.Settings.Channels do
 
     case is_map(entry) && Channel.builder(entry) do
       {:ok, %{custom: true} = built} ->
+        [built]
+
+      {:ok, %{page: page} = built} when is_binary(page) ->
         [built]
 
       {:ok, built} ->

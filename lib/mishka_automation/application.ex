@@ -186,6 +186,11 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.BotPage
   ]
 
+  # The practice chat of a development site, a chat platform with no account anywhere
+  # (`automation:channel:platforms`), and a site's connected accounts among its channels
+  # (`automation:channels`, #48).
+  @channels [MishkaAutomation.Hooks.PracticeChat, MishkaAutomation.Hooks.ChatAccounts]
+
   # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`),
   # and their source in the Control room's log (`automation:event:write`).
   @receipts [MishkaAutomation.Hooks.SaveReceipts, MishkaAutomation.Hooks.ReceiptSource]
@@ -227,6 +232,7 @@ defmodule MishkaAutomation.Application do
         @coding ++
         @mail ++
         @bots ++
+        @channels ++
         @hub ++
         MishkaAutomation.Plugins.ai_hooks() ++
         builder(builder?())
@@ -262,6 +268,7 @@ defmodule MishkaAutomation.Application do
         MishkaAutomation.Knowledge.RunReaders,
         MishkaAutomation.Triggers.DeepStops,
         MishkaAutomation.Triggers.TurnedAway,
+        MishkaAutomation.Channels.Practice.World,
         {AshAuthentication.Oauth2Server.Supervisor,
          otp_app: :mishka_automation, list_tenants: &MishkaAutomation.Hub.OAuth.site_ids/0}
       ] ++

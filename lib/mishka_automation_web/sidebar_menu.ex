@@ -264,6 +264,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            },
            %{
              extension: :mishka_automation,
+             key: "automation.channel.practice",
+             label: gettext_noop("The practice chat"),
+             icon: "hero-chat-bubble-left-right",
+             path: "/admin/dashboard/automation/bots",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice,
+             nav: false,
+             mark: "automation.bots",
+             permissions: @channels_write
+           },
+           %{
+             extension: :mishka_automation,
              key: "automation.library",
              label: gettext_noop("Library"),
              icon: "hero-squares-2x2",

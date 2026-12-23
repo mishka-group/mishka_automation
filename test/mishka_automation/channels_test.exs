@@ -136,7 +136,7 @@ defmodule MishkaAutomation.ChannelsTest do
   end
 
   test "a platform is found by its key while its extension is on" do
-    assert Plugins.all(:platforms) == []
+    assert Plugins.fetch(:platforms, "probe.chat") == :error
     :ok = plug_in(:platforms, ChatPlatform.Hook)
     assert {:ok, ChatPlatform} = Plugins.fetch(:platforms, "probe.chat")
   end

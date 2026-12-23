@@ -301,6 +301,33 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Generator.channel()
     |> Generator.generate()
 
+    # A chat account with a room it was seen in and something it heard there.
+    chat = opts |> Generator.channel_account() |> Generator.generate()
+
+    {:ok, _room} =
+      Ash.create(
+        MishkaAutomation.ChannelRoom,
+        %{account_id: chat.id, external_id: "g7", name: "Support chat", kind: :group},
+        action: :see,
+        tenant: site.id,
+        context: @engine
+      )
+
+    {:ok, _event} =
+      Ash.create(
+        MishkaAutomation.ChannelEvent,
+        %{
+          account_id: chat.id,
+          event_id: "1",
+          kind: :direct,
+          text: "When do you open?",
+          at: DateTime.utc_now()
+        },
+        action: :keep,
+        tenant: site.id,
+        context: @engine
+      )
+
     # A model provider with its key (a connection of its own), two conformed models and a job.
     %{provider: provider, models: %{"claude-opus-5-5" => opus, "claude-sonnet-5-5" => sonnet}} =
       model_provider!("anthropic", ~w(claude-opus-5-5 claude-sonnet-5-5), opts)
@@ -1842,6 +1869,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     # The workflow a bot runs as is kept by the bot's own actions (`MishkaAutomation.Bots.Body`).
     {Workflow, :create_for_bot},
     {Workflow, :keep_for_bot},
+    {MishkaAutomation.ChannelRoom, :see},
+    {MishkaAutomation.ChannelEvent, :keep},
+    {MishkaAutomation.ChannelEvent, :refuse},
+    {MishkaAutomation.ChannelEvent, :told},
     {ProjectMember, :first},
     {Workflow, :hand_over},
     {Workflow, :skip_runs},

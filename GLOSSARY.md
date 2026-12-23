@@ -316,6 +316,11 @@ _Avoid_: connection (that is a step's sign-in), user (that is a person of the si
 **Room**:
 One place an account is in and can write to: a direct talk, a group or a channel of the platform.
 
+**Practice chat**:
+The chat platform of a development site (`MishkaAutomation.Channels.Practice`): it lives in this
+server's memory, meets the same address and checks as any platform, and is not in a production build.
+_Avoid_: mock, fake, sandbox
+
 **Heard**:
 One thing a platform told a site, in shared words (`MishkaAutomation.Channels.Heard`). Whoever takes it
 says so; nobody else acts on it.

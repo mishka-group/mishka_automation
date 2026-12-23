@@ -711,6 +711,27 @@ assert_received {_event, ^ref, _, %{target: "my_chat", outcome: :delivered}}
 
 `alert_deliver_test.exs` is the whole test.
 
+### What is heard in a chat
+
+`MishkaAutomation.Test.Chat` connects an account on the practice chat through its real steps, and
+plays the people: a test of a bot, a workflow or a hook on `"automation:channel:heard"` needs no platform
+of its own. The site is the one its host names, so the test takes `serve_localhost!/1` and is
+`async: false`:
+
+```elixir
+import MishkaAutomation.Test.Chat
+
+chat = connect_chat!(ctx)
+200 = say(chat, "/order 12")
+200 = say(chat, "@Shop helper when do you open?", in: group())
+drain()
+assert [_hello, %{kind: :command, state: :told}, %{kind: :mention}] = events(chat)
+```
+
+`MishkaAutomation.Channels.Practice.World` presses buttons (`press/5`), repeats an event or signs it
+wrong (`deliver/3`), and decides how the next sends end (`answer_with/2`): a 429 with a time, down, no
+answer, no such room. `door_test.exs` uses all of it.
+
 ### A chat platform
 
 Automation brings no chat platform of its own: Telegram, Slack or any other is one plugin on

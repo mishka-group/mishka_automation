@@ -39,20 +39,20 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     |> Enum.flat_map(&LazyHTML.attribute(&1, "data-testid"))
   end
 
-  test "Bots says which parts are not built, and that no chat platform is installed", ctx do
+  test "Bots says which parts are not built, and lists the platforms that are installed", ctx do
     view = ctx |> as([@bots]) |> open(Routes.bots_path())
 
     assert later(view) == ["bots-later-teams"]
     refute has_element?(view, "[data-testid=bots-new]")
-    assert has_element?(view, "[data-testid=channels-platforms-none]")
+    refute has_element?(view, "[data-testid=channels-platforms-none]")
+    assert has_element?(view, "[data-testid=channels-platform][data-platform=practice]")
+    refute has_element?(view, "[data-testid=channels-platform][data-platform='#{@chat}']")
   end
 
   test "a platform an extension brings is listed, with a page and its connect page", ctx do
     :ok = plug_in(:platforms, ChatPlatform.Hook)
     conn = as(ctx, [@bots, @channels <> ":write"])
     view = open(conn, Routes.bots_path())
-
-    refute has_element?(view, "[data-testid=channels-platforms-none]")
 
     {:ok, page, _html} =
       view
@@ -72,8 +72,8 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
       |> render_click()
       |> follow_redirect(conn, Routes.channel_connect_path(@chat))
 
-    assert later(connect) == ["channel-later-steps"]
-    refute has_element?(connect, "[data-testid=automation-channel-connect-page] input")
+    assert later(connect) == []
+    assert has_element?(connect, "[data-testid=connect-step][data-at=now]")
   end
 
   test "an address that names nothing says so, with the way back", ctx do
@@ -143,7 +143,8 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
              {"automation.bot", false},
              {"automation.team", false},
              {"automation.channel", false},
-             {"automation.channel.connect", false}
+             {"automation.channel.connect", false},
+             {"automation.channel.practice", false}
            ]
 
     assert SidebarMenu.permissions("automation.channel.connect") == [@channels <> ":write"]

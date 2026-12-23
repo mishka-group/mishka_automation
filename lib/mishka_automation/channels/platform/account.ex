@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Channels.Platform.Account do
   `settings` is the platform's own guarded struct without its secrets, and `secrets` holds those by
   name, opened for this call alone. They are never in `inspect/1`, and never kept or logged.
   `address` is where the platform sends this account's events, nil while it has none; `external_id`
-  is who the account is on the platform, nil before the first `setup/1`.
+  is who the account is on the platform, nil before the first `check/1`. `way` is the key of the way it
+  listens in, one of the platform's own (`MishkaAutomation.Channels.Platform.Guide`), nil for its first.
   """
 
   use GuardedStruct
@@ -31,6 +32,7 @@ defmodule MishkaAutomation.Channels.Platform.Account do
       default: :webhook,
       derives: "validate(enum=Atom[webhook::poll::socket])"
 
+    field :way, String.t(), derives: "validate(optional=[string, max_len=40])"
     field :address, String.t(), derives: "validate(optional=[string, max_len=2000])"
     field :settings, struct()
     dynamic_field :secrets, default: %{}

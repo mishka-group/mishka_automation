@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Channels.Platform do
   | It says | What it is |
   |---|---|
   | `settings`, `secrets` | the guarded struct of what one account needs, and which of its fields are secrets, kept sealed and never shown again |
+  | `makes` | the names of the secrets the site makes itself, 32 random bytes each, new every time the account is connected, and sealed as the others |
   | `listens` | how its events arrive: `:webhook` (it calls the site's address), `:poll` (the site asks for them), `:socket` (a kept connection) |
   | `hears` | which kinds of `MishkaAutomation.Channels.Heard` it tells |
   | `text_limit`, `button_limit`, `room_gap_ms` | the most characters and buttons of one message, and the least time between two messages to one room |
@@ -42,6 +43,13 @@ defmodule MishkaAutomation.Channels.Platform do
   what the body says of itself. An account with no secret refuses every request. Then `c:handshake/2` answers a platform that only
   asks whether anybody is there, and `c:heard/2` tells what happened: an empty list when it is
   nothing for this site.
+
+  ## An account is connected in steps
+
+  `c:guide/1` says what a person does and reads, as data, and the connect page draws it
+  (`MishkaAutomation.Channels.Platform.Guide`). `c:check/1` asks the platform who the typed secrets
+  belong to, before anything is saved; `c:setup/1` then tells it where this site listens. Both say
+  what they found in whole sentences, which the page keeps beside the step.
 
   ## A send says how it ended
 
@@ -59,7 +67,7 @@ defmodule MishkaAutomation.Channels.Platform do
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
   alias MishkaAutomation.Channels.{Heard, Message}
-  alias MishkaAutomation.Channels.Platform.{Account, Request}
+  alias MishkaAutomation.Channels.Platform.{Account, Guide, Request}
 
   @typedoc "How a send or an edit ended."
   @type sent ::
@@ -77,6 +85,11 @@ defmodule MishkaAutomation.Channels.Platform do
       default: [],
       derives: "validate(list, max_len=10)",
       doc: "The fields of `settings` that are secrets."
+
+    field :makes, list(atom()),
+      default: [],
+      derives: "validate(list, max_len=10)",
+      doc: "The names of the secrets the site makes itself, never fields of `settings`."
 
     field :listens, list(atom()),
       enforce: true,
@@ -132,11 +145,24 @@ defmodule MishkaAutomation.Channels.Platform do
              doc:
                "What a proven request tells, or nothing when it is not for this site. An event that was asked for or came over a kept connection arrives as a request with its body alone."
 
+    callback :guide,
+             [account :: Account.t()],
+             {:ok, Guide.t()} | {:error, term()},
+             doc:
+               "What a person does to connect `account`, built with `Guide.builder/1`. Reads nothing and sends nothing; asked too for an account that is not there yet, with no address and no settings."
+
+    callback :check,
+             [account :: Account.t()],
+             {:ok, %{external_id: String.t(), name: String.t(), found: [String.t()]}}
+             | {:error, String.t()},
+             doc:
+               "Asks the platform who the secrets belong to: its own id and name of the account, and what was found, a sentence each. Changes nothing there."
+
     callback :setup,
              [account :: Account.t()],
-             {:ok, %{external_id: String.t(), name: String.t()}} | {:error, String.t()},
+             {:ok, [String.t()]} | {:error, String.t()},
              doc:
-               "Checks the secret, tells the platform where to send its events, and answers who the account is there. Safe to run again."
+               "Tells the platform where to send its events and what it may be asked, and says what was done, a sentence each. Safe to run again."
 
     callback :teardown,
              [account :: Account.t()],

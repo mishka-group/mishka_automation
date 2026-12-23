@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   alias MishkaAutomation.Channel
   alias MishkaAutomation.Channel.Listening
   alias MishkaAutomation.Settings.{Channels, ChannelTestForm}
+  alias MishkaAutomationWeb.Channels.Parts
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ChannelWindow, ConnectionCells, Frame}
   alias MishkaAutomationWeb.Triggers.Words
@@ -85,7 +86,7 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :channels, &fresh/1)}
 
   defp fresh(socket) do
-    channels = Channels.all()
+    channels = socket.assigns.context.site_id |> Channels.all() |> Enum.reject(& &1.custom)
     assign(socket, channels: channels, connections: connections(socket, channels))
   end
 
@@ -316,11 +317,8 @@ defmodule MishkaAutomationWeb.Settings.Channels do
               {channel.connection}
             </span>
             <Frame.pill
-              tone={(@connections[channel.connection] && :ok) || :mute}
-              label={
-                (@connections[channel.connection] && gettext("Connected")) ||
-                  gettext("No account yet")
-              }
+              tone={tone(channel, @connections)}
+              label={state(channel, @connections)}
               testid="settings-channel-state"
             />
             <span class="inline-flex text-[#a8a5a0]"><Components.glyph name="chevr" size={14} /></span>
@@ -347,7 +345,7 @@ defmodule MishkaAutomationWeb.Settings.Channels do
 
         <Frame.note>
           {gettext(
-            "A platform is a plugin and its account is a connection. What each bot may hear and do is set on its platform page."
+            "A platform is a plugin, and a site connects its own account to it. What each bot may hear and do is set on its platform page."
           )}
         </Frame.note>
       </Frame.part>
@@ -456,6 +454,20 @@ defmodule MishkaAutomationWeb.Settings.Channels do
     </div>
     """
   end
+
+  defp tone(%{account: nil, connection: name}, connections),
+    do: if(connections[name], do: :ok, else: :mute)
+
+  defp tone(%{account: :connected}, _connections), do: :ok
+  defp tone(%{account: :paused}, _connections), do: :warn
+  defp tone(%{account: :failing}, _connections), do: :bad
+
+  defp state(%{account: nil, connection: name}, connections),
+    do: if(connections[name], do: gettext("Connected"), else: gettext("No account yet"))
+
+  defp state(%{account: state}, _connections), do: Parts.state(state)
+
+  defp channel_path(%{page: page}, _connections) when is_binary(page), do: page
 
   defp channel_path(%{plugin: plugin}, _connections) when is_binary(plugin),
     do: Routes.plugin_path(plugin)

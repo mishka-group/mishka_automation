@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaCmsCoreWeb.Live.Admin.RecordPage
 
   @doc "The platform an address names, `{module, its info}`, or nil when none has that key."
@@ -25,11 +25,49 @@ defmodule MishkaAutomationWeb.Channels.Parts do
     end
   end
 
+  @doc "The state of a chat account, as a page says it."
+  @spec state(atom()) :: String.t()
+  def state(:connecting), do: gettext("Being connected")
+  def state(:connected), do: gettext("Connected")
+  def state(:paused), do: gettext("Paused")
+  def state(:failing), do: gettext("Failing")
+  def state(:disconnected), do: gettext("Not connected")
+
+  @doc "The tone of that state."
+  @spec tone(atom()) :: :ok | :warn | :bad | :info | :mute
+  def tone(:connected), do: :ok
+  def tone(:paused), do: :warn
+  def tone(:failing), do: :bad
+  def tone(:connecting), do: :info
+  def tone(:disconnected), do: :mute
+
+  @doc """
+  What a platform with these `accounts` of one site says of itself: its worst live account, else the
+  one being connected, else `:disconnected`. One that was opened and not begun counts as none.
+  """
+  @spec standing([MishkaAutomation.ChannelAccount.t()]) :: atom()
+  def standing(accounts) do
+    begun =
+      accounts |> Enum.reject(&(&1.state == :connecting and &1.step == 0)) |> Enum.map(& &1.state)
+
+    Enum.find([:failing, :paused, :connected, :connecting], :disconnected, &(&1 in begun))
+  end
+
+  attr(:accounts, :list,
+    default: [],
+    doc: "the site's chat accounts (`MishkaAutomation.Channels.Accounts.list/2`)"
+  )
+
   attr(:testid, :string, default: "channels-platforms")
 
-  @doc "The chat platforms this installation has, each a link to its page."
+  @doc "The chat platforms this installation has, each a link to its page, with how this site is on it."
   def platforms(assigns) do
-    assigns = assign(assigns, :platforms, Plugins.infos(:platforms))
+    standings =
+      assigns.accounts
+      |> Enum.group_by(& &1.platform)
+      |> Map.new(fn {key, mine} -> {key, standing(mine)} end)
+
+    assigns = assign(assigns, platforms: Plugins.infos(:platforms), standings: standings)
 
     ~H"""
     <Components.card
@@ -63,9 +101,21 @@ defmodule MishkaAutomationWeb.Channels.Parts do
             {platform.summary}
           </span>
         </span>
-        <Components.chip>{gettext("Not connected")}</Components.chip>
+        <.state_pill state={Map.get(@standings, platform.key, :disconnected)} />
       </Components.list_row>
     </Components.card>
+    """
+  end
+
+  attr(:state, :atom, required: true)
+
+  @doc "The state of an account as a pill."
+  def state_pill(assigns) do
+    entry = assigns.state |> tone() |> Design.tone() |> Map.put(:label, state(assigns.state))
+    assigns = assign(assigns, :entry, entry)
+
+    ~H"""
+    <Components.pill entry={@entry} testid="channel-state" />
     """
   end
 
@@ -87,7 +137,9 @@ defmodule MishkaAutomationWeb.Channels.Parts do
         </dd>
         <dt class="font-semibold text-[#6f6d68]">{gettext("What a bot hears")}</dt>
         <dd class="m-0 flex flex-wrap gap-1.5" data-testid="channel-hears">
-          <Components.chip :for={kind <- @info.hears}>{hears(kind)}</Components.chip>
+          <Components.chip :for={kind <- @info.hears} class="!whitespace-normal">
+            {hears(kind)}
+          </Components.chip>
         </dd>
         <dt class="font-semibold text-[#6f6d68]">{gettext("The longest message")}</dt>
         <dd class="m-0 font-bold text-[#17161a]">
@@ -110,6 +162,13 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   defp hears(:room), do: gettext("Every message of a room, when a site turns it on")
   defp hears(:added), do: gettext("Being added to a room")
   defp hears(:removed), do: gettext("Being taken out of a room")
+
+  @doc "Why a change of an account was refused, in one sentence."
+  @spec refusal(term()) :: String.t()
+  def refusal(%Ash.Error.Invalid{errors: [%{message: message} | _more]}) when is_binary(message),
+    do: message
+
+  def refusal(_refused), do: gettext("That could not be saved. Look at the page again.")
 
   @doc "What a page says of a platform that is not installed."
   def not_here(assigns) do

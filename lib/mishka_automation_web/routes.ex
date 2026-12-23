@@ -72,6 +72,9 @@ defmodule MishkaAutomationWeb.Routes do
       {:live, "/automation/bots", MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index, :index},
       {:live, "/automation/bots/teams/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team,
        :show},
+      # Before the platforms: the page where a person plays everybody in the practice chat.
+      {:live, "/automation/bots/channels/practice/chat",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Practice, :show},
       {:live, "/automation/bots/channels/:platform",
        MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show, :show},
       {:live, "/automation/bots/channels/:platform/connect",
@@ -130,6 +133,8 @@ defmodule MishkaAutomationWeb.Routes do
        :receive, private: %{accepts: :any}},
       {:get, "/webhooks/automation/answers/:token",
        MishkaAutomationWeb.Triggers.WebhookController, :ask, private: %{accepts: :any}},
+      {:post, "/webhooks/automation_:platform/:token",
+       MishkaAutomationWeb.Channels.DoorController, :receive, private: %{accepts: :any}},
       {:post, "/mcp/:group", @hub, :post, private: %{accepts: :any}},
       {:get, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
       {:delete, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
@@ -393,6 +398,10 @@ defmodule MishkaAutomationWeb.Routes do
   @spec machine_path(String.t(), String.t() | nil) :: String.t()
   def machine_path(machine_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/agents/machines/#{URI.encode(machine_id)}", tab)
+
+  @doc "The practice chat of a development site, where a person plays everybody in it."
+  @spec practice_path() :: String.t()
+  def practice_path, do: "/admin/dashboard/automation/bots/channels/practice/chat"
 
   @doc "The Evals page (#43, #329), with its view (`filter`) and search (`q`) when given."
   @spec evals_path(keyword() | [{String.t(), String.t()}]) :: String.t()

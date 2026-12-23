@@ -70,8 +70,7 @@ defmodule MishkaAutomation.Channels do
   It answers before the platform does. How the send ended is on the delivery, and on the page of
   the channel.
 
-  No platform is connected yet (#48), so no site has a room and every well-made message is
-  answered `{:error, sentence}`.
+  Nothing is sent to a room yet (#48): every well-made message is answered `{:error, sentence}`.
   """
   @spec deliver(String.t(), String.t(), Message.t() | map(), String.t()) ::
           {:ok, String.t()} | {:error, String.t()}

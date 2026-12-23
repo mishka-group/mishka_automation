@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Dev.Generator do
     BotItem,
     Budget,
     Channel,
+    ChannelAccount,
     Connection,
     ConnectionCall,
     HubClient,
@@ -606,6 +607,20 @@ defmodule MishkaAutomation.Dev.Generator do
         note: nil,
         site_id: nil
       )
+    )
+  end
+
+  @doc """
+  A chat account of a site (`MishkaAutomation.ChannelAccount`, `:connect`), at its first step on the
+  chat platform `platform`, the practice chat unless another is named.
+  `MishkaAutomation.Test.Chat.connect_chat!/2` takes one through all of its steps.
+  """
+  @spec channel_account(keyword()) :: Ash.Generator.stream_data()
+  def channel_account(opts \\ []) do
+    changeset_generator(
+      ChannelAccount,
+      twin(ChannelAccount, :connect, opts),
+      options(opts, platform: "practice", site_id: nil)
     )
   end
 

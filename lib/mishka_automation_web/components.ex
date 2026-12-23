@@ -1443,7 +1443,10 @@ defmodule MishkaAutomationWeb.Components do
         </button>
       </div>
       <div
-        class={[mono_font(), "text-[11.5px] leading-[1.6] whitespace-pre-wrap text-[#e8e6f0]"]}
+        class={[
+          mono_font(),
+          "text-[11.5px] leading-[1.6] wrap-anywhere whitespace-pre-wrap text-[#e8e6f0]"
+        ]}
         phx-no-format
       >{@code}</div>
     </div>

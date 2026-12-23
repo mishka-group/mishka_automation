@@ -32,6 +32,11 @@ same time, so what stands between them is decided first.
    sent again by itself, since no platform of the first three takes a key on a send.
 8. **One live topic**, `automation:<site>:bots`, for the five pages (#76): what changed is the event's
    name, the record its data.
+9. **An account keeps its own secrets**, all of them sealed together in its row
+   (`MishkaAutomation.ChannelAccount`), and is no connection of Settings: a connection is one key a
+   workflow may name, while these are made, checked and renewed as one, and only the platform reads them.
+10. **Every platform is connected on the same page.** It brings a guide (`Channels.Platform.Guide`): its
+    steps, its fields and its words. Pasted secrets are saved only once the platform says whose they are.
 
 ## Why not `"automation:channels"`
 

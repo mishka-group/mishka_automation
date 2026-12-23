@@ -161,6 +161,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     * `:person`: where a site's prompts and its provider's key go (`ModelProvider :create`,
       `:update`, `ModelProviderKey :add`, `:update`): its address, its headers, its keys and its
       monthly cap. An agent that read a hidden instruction must not send either elsewhere.
+    * `:person`: a chat account of the site (`ChannelAccount`): connecting it takes secrets a
+      person pastes, and how much it hears, that it goes on after a pause and that it ends are
+      theirs too. Pausing one asks.
     * `:person`: deleting for good: a workflow, a project, a named draft, an alert, a saved
       template, a connection, a chat channel. A removal with no undo is permanent in the Library
       (it asks first, ADR 0030 point 1); the rule keeps it for a person, and the Library counts it
@@ -207,6 +210,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     BulkRow,
     BulkWork,
     Channel,
+    ChannelAccount,
+    ChannelEvent,
+    ChannelRoom,
     Connection,
     ConnectionCall,
     ConnectionChange,
@@ -361,6 +367,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Workflow.Page.MemoryLimitsForm, "Workflow :control_memory"},
     {MishkaAutomation.Settings.SecretForm, "Connection :update"},
     {MishkaAutomation.Settings.ChannelTestForm, "Channel :update, a send a person presses"},
+    {MishkaAutomation.Channels.Page.KeysForm, "ChannelAccount :check"},
     {MishkaAutomation.Settings.ProviderKeyForm,
      "ModelProvider :create and :update, Connection :create and ModelProviderKey :add"},
     {MishkaAutomation.Settings.ProviderLimitsForm, "ModelProvider :update"},
@@ -561,6 +568,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {Alert, [:read], @primary},
           {Alert, [:engine_read, :check], @engine},
           {Channel, [:master_get], @one_row},
+          {ChannelAccount, [:engine_read, :shaken, :heard_from], @engine},
+          {ChannelRoom, [:engine_read, :see, :left], @engine},
+          {ChannelEvent, [:engine_read, :keep, :refuse, :tell, :told, :give_up, :trim, :trimmed],
+           @engine},
+          {MishkaAutomation.Channels.Practice.SayForm, :all,
+           "what a person plays in the practice chat of a development site"},
           {Connection, [:master_get], @one_row},
           {Connection, [:engine_read, :sign, :remind, :try_again, :skipping, :working, :used],
            @engine},
@@ -813,6 +826,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.ModelProvider, [:create, :update]},
     {MishkaAutomation.ModelProviderKey, [:add, :update]},
     {Channel, [:destroy]},
+    {ChannelAccount,
+     [:connect, :check, :set_up, :next, :back, :listen, :start_over, :resume, :disconnect]},
     {Trigger, [:new_secret]},
     {Project, [:destroy]},
     {KnowledgeMemory, [:destroy]},
@@ -858,6 +873,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
      ]},
     {KnowledgeSource, [:edit, :turn, :run_now, :remove, :bring_back]},
     {Channel, [:create, :update]},
+    {ChannelAccount, [:pause]},
     {Alert, [:set]},
     {MemoryAction, [:control_site, :control_node]},
     {StepTypeSwitch, [:turn_off]},

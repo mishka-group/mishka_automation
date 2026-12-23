@@ -24,7 +24,8 @@ defmodule MishkaAutomation.Test.PlatformCase do
       end
 
   `module:` writes the test that the module meets its contract: every secret is a field of its
-  settings, and `edits?` comes with `edit/4`. The assertions:
+  settings, `edits?` comes with `edit/4`, and its guide builds, has a way to listen, and asks for
+  fields its settings have. The assertions:
 
     * `assert_proven/4`: the platform's own request is believed; without its headers, with an
       account that has another secret or none, and, unless `body?: false`, with one more byte in
@@ -95,6 +96,21 @@ defmodule MishkaAutomation.Test.PlatformCase do
           function_exported?(module, :edit, 4),
           "#{inspect(module)} says it edits and has no edit/4"
         )
+
+    assert_guide(module, values)
+  end
+
+  defp assert_guide(module, values) do
+    {:ok, guide} =
+      values.key |> account(address: "https://example.com/hook") |> module.guide()
+
+    asked = for %{fields: fields} <- guide.steps, %{key: key} <- fields, do: key
+
+    assert guide.ways != [], "the guide of #{inspect(module)} has no way to listen"
+    assert guide.steps != [], "the guide of #{inspect(module)} has no step"
+
+    assert asked -- Enum.map(keys(values.settings), &to_string/1) == [],
+           "the guide of #{inspect(module)} asks for a value its settings do not have"
 
     :ok
   end

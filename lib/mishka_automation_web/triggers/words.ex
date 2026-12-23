@@ -90,14 +90,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   @doc "The host of `site_id`, for a webhook's address; nil when the site has none."
   @spec host(String.t() | nil) :: String.t() | nil
-  def host(nil), do: nil
-
-  def host(site_id) do
-    case Ash.get(MishkaCmsCore.Runtime.Site, site_id, action: :read_any, authorize?: false) do
-      {:ok, %{host: host}} when is_binary(host) -> host
-      _none -> nil
-    end
-  end
+  defdelegate host(site_id), to: MishkaAutomation.Channels.Accounts
 
   @doc "The code box of a trigger card."
   @spec code(MishkaAutomation.Trigger.t(), String.t() | nil) :: String.t()

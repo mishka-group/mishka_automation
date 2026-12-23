@@ -407,6 +407,12 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.SkillFile
     resource MishkaAutomation.SkillUse
 
+    resource MishkaAutomation.ChannelAccount
+    resource MishkaAutomation.ChannelRoom
+    resource MishkaAutomation.ChannelEvent
+    resource MishkaAutomation.Channels.Page.KeysForm
+    resource MishkaAutomation.Channels.Practice.SayForm
+
     resource MishkaAutomation.Channel do
       define :create_channel, action: :create
       define :list_channels, action: :read

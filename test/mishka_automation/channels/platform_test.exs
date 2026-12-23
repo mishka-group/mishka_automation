@@ -110,6 +110,8 @@ defmodule MishkaAutomation.Channels.PlatformTest do
             hears: [#{inspect(kind)}], text_limit: 1
           def verify(_request, _account), do: :ok
           def heard(_request, _account), do: {:ok, []}
+          def guide(_account), do: {:error, "No."}
+          def check(_account), do: {:error, "No."}
           def setup(_account), do: {:error, "No."}
           def render(_message, _account), do: []
           def send(_payload, _room, _account), do: {:refused, "No."}
