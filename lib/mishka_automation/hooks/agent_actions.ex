@@ -498,6 +498,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :settle,
              :settle_with_effects,
              :late,
+             :say_made,
              :at_work_of_run,
              :stop,
              :keep,

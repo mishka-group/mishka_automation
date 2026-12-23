@@ -551,9 +551,17 @@ defmodule MishkaAutomation.StepType do
       doc: """
       For a type whose effects are ours (`repeat: :ours`): delivers one effect a step of it
       answered (`MishkaAutomation.Effect`), with its `payload` (string keys) and
-      `%{site_id:, run_id:, key:, actor:}`, `key` being the effect's own (the step's stable key).
-      It runs in the effect's job, in the transaction that marks it delivered; `{:error, why}`
-      tries it again later.
+      `%{site_id:, run_id:, step_run_id:, key:, actor:}`, `key` being the effect's own (the step's
+      stable key). It runs in the effect's job, in the transaction that marks it delivered;
+      `{:error, why}` tries it again later.
+      """
+
+    callback :undelivered, [payload :: map(), context :: map(), why :: String.t()], :ok,
+      optional: true,
+      doc: """
+      For a type whose effects are ours: the last try of one effect failed for the reason `why`, a
+      sentence, so the type may say it in what its step handed on. `payload` and the context are
+      `c:deliver/2`'s, without `:actor`; it runs in the transaction that marks the effect failed.
       """
 
     callback :seed, [], map(),

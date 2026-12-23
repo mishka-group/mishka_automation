@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Changes.DeliverEffect do
   @moduledoc """
   The body of an effect's `:deliver` job (`MishkaAutomation.Effect`): calls the `deliver/2` of the
   step type that asked for it (found by its `kind`, `MishkaAutomation.Plugins`) with its payload
-  and `%{site_id:, run_id:, key:, actor:}`, in the action's transaction, then marks it
+  and `%{site_id:, run_id:, step_run_id:, key:, actor:}`, in the action's transaction, then marks it
   `delivered`. A row already delivered is left as it is. A delivery that answers `{:error, why}`
   fails the job, which Oban tries again; a type that is gone, or has no `deliver/2`, fails it
   too.
@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.DeliverEffect do
   end
 
   defp deliver(changeset, %{state: :pending} = effect, actor) do
-    given = %{site_id: effect.site_id, run_id: effect.run_id, key: effect.key, actor: actor}
+    given = effect |> Map.take([:site_id, :run_id, :step_run_id, :key]) |> Map.put(:actor, actor)
 
     case delivered(Plugins.fetch(:step_types, effect.kind), effect.payload, given) do
       :ok ->

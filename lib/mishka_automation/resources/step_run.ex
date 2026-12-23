@@ -310,6 +310,15 @@ defmodule MishkaAutomation.StepRun do
       change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
     end
 
+    update :say_made do
+      description "What a step of ours made is known only after it ended (an email its provider took): its `made` lines are written again, and nothing else of its output."
+      argument :lines, :map, allow_nil?: false
+
+      change atomic_update(:output, expr(fragment("(? || ?)", output, ^arg(:lines))),
+               cast_atomic?: false
+             )
+    end
+
     update :slice do
       description "A checkpointing step did a part of its work: its checkpoint, its calls and its time so far."
       require_atomic? false
@@ -370,7 +379,16 @@ defmodule MishkaAutomation.StepRun do
     end
 
     bypass [
-      action([:record, :open_gate, :slice, :settle, :settle_with_effects, :late, :close_gate]),
+      action([
+        :record,
+        :open_gate,
+        :slice,
+        :settle,
+        :settle_with_effects,
+        :late,
+        :say_made,
+        :close_gate
+      ]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -422,6 +440,7 @@ defmodule MishkaAutomation.StepRun do
              :settle,
              :settle_with_effects,
              :late,
+             :say_made,
              :at_work_of_run,
              :stop,
              :count_branch,

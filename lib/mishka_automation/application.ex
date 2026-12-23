@@ -164,6 +164,14 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Activity.ScriptSitesChanges
   ]
 
+  # What the mail provider answered to a "Send an email" step (`mail:delivered`, `mail:failed`,
+  # `mail:not_configured`).
+  @mail [
+    MishkaAutomation.Hooks.EmailTaken,
+    MishkaAutomation.Hooks.EmailRefused,
+    MishkaAutomation.Hooks.EmailNoProvider
+  ]
+
   # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`).
   @receipts [MishkaAutomation.Hooks.SaveReceipts]
 
@@ -198,6 +206,7 @@ defmodule MishkaAutomation.Application do
         @topbar_search ++
         @activity_sources ++
         @receipts ++
+        @mail ++
         @hub ++
         MishkaAutomation.Plugins.ai_hooks() ++
         builder(builder?())

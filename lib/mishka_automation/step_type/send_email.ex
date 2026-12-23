@@ -14,8 +14,11 @@ defmodule MishkaAutomation.StepType.SendEmail do
   (`MishkaAutomation.Effect`), which the engine writes once with the step's settle and delivers
   once (`deliver/2`) with the step's key as the email's `idempotency_key`, so a step run again
   after a crash, or a delivery tried again, never sends it twice. A site with no ready provider
-  fails the delivery, which is tried again later. Its output holds a `made` line ("An email was
-  sent to ana@example.org") that a finished run lists under "What it produced".
+  fails the delivery, which is tried again later.
+
+  Its output holds a `made` line that a finished run lists under "What it produced". The run ends
+  before the email is on its way, so the line says that it waits to be sent, and is written again
+  once that is known (`answered/2`, `undelivered/3`): the provider took it, or why it was not sent.
 
   It reaches outside the site (`effect: :outside`): a sandbox run writes the email down
   (`preview/2`) and sends nothing.
@@ -33,9 +36,19 @@ defmodule MishkaAutomation.StepType.SendEmail do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Ash.Query
+  require Logger
+
   alias MishkaAutomation.Helpers.Email
+  alias MishkaAutomation.StepRun
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaCmsCore.Mail
+  alias MishkaCmsCore.Mail.Delivery
+
+  @key "cms.send_email"
+
+  # The line of a step is written by the engine, never by a person.
+  @engine %{private: %{ash_oban?: true}}
 
   defmodule Settings do
     @moduledoc "Whom the email goes to, its subject and its text; `{{path}}` takes a value of the run."
@@ -102,11 +115,7 @@ defmodule MishkaAutomation.StepType.SendEmail do
            output: %{
              "to" => email["to"],
              "subject" => email["subject"],
-             "made" => [
-               Made.line(
-                 plain("default", gettext_noop("An email was sent to {$to}"), to: email["to"])
-               )
-             ]
+             "made" => [line(:waiting, email["to"])]
            },
            effects: [%{payload: Map.put(email, "actor_id", actor_id(context[:actor]))}]
          }}
@@ -136,11 +145,12 @@ defmodule MishkaAutomation.StepType.SendEmail do
   @impl MishkaAutomation.StepType
   @doc """
   Delivers the email a step answered (`MishkaAutomation.Effect`) through the site's provider,
-  with the step's key as its `idempotency_key`. A plugin of the core that stopped it is not a
-  failure; a site with no ready provider is, and the delivery is tried again.
+  with the step's key as its `idempotency_key`, about the step's own record, by which the provider's
+  answer finds it. A plugin of the core that stopped it is not a failure, and the line says so; a
+  site with no ready provider is, and the delivery is tried again.
   """
   @spec deliver(map(), map()) :: :ok | {:error, term()}
-  def deliver(payload, %{site_id: site_id, run_id: run_id, key: key}) do
+  def deliver(payload, %{site_id: site_id, step_run_id: step_run_id, key: key}) do
     body = payload["body"] || ""
 
     site_id
@@ -154,12 +164,75 @@ defmodule MishkaAutomation.StepType.SendEmail do
       site_id: site_id,
       purpose: "automation_step",
       idempotency_key: "automation_step/#{key}",
-      about: {MishkaAutomation.Run, run_id},
+      about: {StepRun, step_run_id},
       actor: actor(payload["actor_id"])
     )
     |> case do
-      {:ok, _sent} -> :ok
-      {:error, reason} -> {:error, reason}
+      {:ok, :suppressed} -> say({:refused, :suppressed}, payload["to"], step_run_id, site_id)
+      {:ok, _queued} -> :ok
+      {:error, reason} -> {:error, Mail.describe(reason)}
     end
   end
+
+  @impl MishkaAutomation.StepType
+  @doc "The last try to hand the email over failed: the step's line says that it was not sent, and why."
+  @spec undelivered(map(), map(), String.t()) :: :ok
+  def undelivered(payload, %{site_id: site_id, step_run_id: step_run_id}, why),
+    do: say({:not_sent, why}, payload["to"], step_run_id, site_id)
+
+  @doc """
+  What the site's provider answered to the email of a step, from the core's mail events
+  (`MishkaAutomation.Hooks.EmailTaken`, `EmailRefused`, `EmailNoProvider`), written as the step's
+  line: `:sent`, or `{:refused, reason}` once it will not be tried again. The email is read once by
+  its id. One the core did not take, for want of a provider, is left to the outbox, which tries again.
+  """
+  @spec answered(map(), :sent | {:refused, term()}) :: :ok
+  def answered(%{delivery_id: id, site_id: site_id}, answer) do
+    about = to_string(StepRun)
+
+    Delivery
+    |> Ash.Query.filter(id == ^id and about_resource == ^about and not is_nil(provider))
+    |> Ash.Query.select([:about_id, :recipient])
+    |> Ash.read_one(tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, %Delivery{about_id: step_run_id, recipient: to}} ->
+        say(answer, to, step_run_id, site_id)
+
+      _another ->
+        :ok
+    end
+  end
+
+  # One write, and none for the email a plugin asked for after a step of another type.
+  defp say(answer, to, step_run_id, site_id) do
+    StepRun
+    |> Ash.Query.filter(id == ^step_run_id and type == ^@key)
+    |> Ash.bulk_update(:say_made, %{lines: %{"made" => [line(answer, to)]}},
+      tenant: site_id,
+      authorize?: false,
+      context: @engine,
+      return_errors?: true,
+      notify?: true
+    )
+    |> case do
+      %{status: :success} ->
+        :ok
+
+      %{errors: errors} ->
+        Logger.warning(
+          "[MishkaAutomation] the line of email step #{step_run_id} was not written: #{Enum.map_join(errors, " ", &Exception.message/1)}"
+        )
+    end
+  end
+
+  defp line(:waiting, to),
+    do: made(gettext_noop("The email to {$to} is waiting to be sent"), to: to)
+
+  defp line(:sent, to), do: made(gettext_noop("An email was sent to {$to}"), to: to)
+  defp line({:refused, reason}, to), do: line({:not_sent, Mail.describe(reason)}, to)
+
+  defp line({:not_sent, why}, to),
+    do: made(gettext_noop("The email to {$to} was not sent: {$why}"), to: to, why: why)
+
+  defp made(sentence, values), do: "default" |> plain(sentence, values) |> Made.line()
 end
