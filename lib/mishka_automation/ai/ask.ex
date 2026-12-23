@@ -33,6 +33,10 @@ defmodule MishkaAutomation.AI.Ask do
     * `private`: true for a text that is one person's own, such as a note of their notebook: the
       question keeps no run, see "A private question". With `by_itself: true` nobody is there (a
       source read on its schedule), so only the keys for runs that start by themselves are used.
+    * `model_id`: one of the site's models, in place of the job's.
+    * `skills`: for a private question only, the skills its answer follows, each as an AI step reads
+      one (`t:MishkaAutomation.Skills.live/0`), so a version that is not live yet can be tried
+      (`MishkaAutomation.Skills.Trial`). Their files the model asked for are in `files_read`.
     * `instructions`, `max_tokens` (1024), `timeout_ms` (a minute, ten at most) and `name`, what
       its run is called.
 
@@ -66,7 +70,7 @@ defmodule MishkaAutomation.AI.Ask do
 
   ## Its answers
 
-    * `{:ok, %{answer:, model:, usage:, run_id:}}`: the text, or the object of the schema with
+    * `{:ok, %{answer:, model:, usage:, run_id:, files_read:}}`: the text, or the object of the schema with
       string keys;
     * `{:error, :not_available}`: Automation or its AI part is off on the site, the site turned the
       step type off, or no model is set for the job nor for `default`;
@@ -126,6 +130,13 @@ defmodule MishkaAutomation.AI.Ask do
       derives: "validate(boolean)",
       doc: "Of a private question: nobody pressed anything for it, so it is asked as a source's."
 
+    field :model_id, String.t(), derives: "validate(optional=[string, uuid])"
+
+    field :skills, list(map()),
+      default: [],
+      derives: "validate(list, max_len=20)",
+      doc: "Of a private question: the skills its answer follows, as an AI step reads them."
+
     field :instructions, String.t(),
       derives: "sanitize(trim) validate(optional=[string, max_len=20000])"
 
@@ -146,7 +157,8 @@ defmodule MishkaAutomation.AI.Ask do
              answer: String.t() | map(),
              model: String.t(),
              usage: map(),
-             run_id: String.t() | nil
+             run_id: String.t() | nil,
+             files_read: [String.t()]
            }}
           | {:error, :not_available | :timeout | String.t() | [map()]}
 
@@ -164,10 +176,11 @@ defmodule MishkaAutomation.AI.Ask do
   def ask(request) do
     with {:ok, ask} <- builder(request),
          :ok <- of_site(ask),
+         :ok <- given_skills(ask),
          {:ok, type, settings} <- step(ask),
          :ok <- on(ask.site_id, [type]),
-         {:ok, job} <- job(ask.site_id, ask.job),
-         {:ok, answer} <- answered(ask, type, %{settings | job: job}) do
+         {:ok, model} <- model(ask),
+         {:ok, answer} <- answered(ask, type, Map.merge(settings, model)) do
       {:ok, answer}
     else
       {:error, %{errors: _errors} = error} -> {:error, sentence(error)}
@@ -187,6 +200,17 @@ defmodule MishkaAutomation.AI.Ask do
   defp of_site(%{actor: %{site_id: nil}}), do: :ok
   defp of_site(%{actor: %{site_id: site_id}, site_id: site_id}), do: :ok
   defp of_site(_ask), do: {:error, gettext("This person is not of this site.")}
+
+  defp given_skills(%{skills: [_one | _more], private: false}),
+    do: {:error, gettext("Only a private question brings its own skills.")}
+
+  defp given_skills(_ask), do: :ok
+
+  defp model(%{model_id: id}) when is_binary(id), do: {:ok, %{model_id: id}}
+
+  defp model(ask) do
+    with {:ok, job} <- job(ask.site_id, ask.job), do: {:ok, %{job: job}}
+  end
 
   # The step type of the question with its settings, checked before anything is written.
   defp step(%{schema: nil} = ask) do
@@ -325,7 +349,8 @@ defmodule MishkaAutomation.AI.Ask do
       actor: ask.actor,
       started_by_kind: if(ask.by_itself, do: :source, else: :person),
       sandbox: true,
-      stand_in: %{"mode" => "run"}
+      stand_in: %{"mode" => "run"},
+      skills: if(ask.skills != [], do: ask.skills)
     }
 
     fn ->
@@ -392,7 +417,8 @@ defmodule MishkaAutomation.AI.Ask do
            answer: said(schema, output),
            model: output["model"],
            usage: output["usage"],
-           run_id: run_id
+           run_id: run_id,
+           files_read: output["files_read"] || []
          }}
 
       %{"outcome" => "invalid", "output" => %{"errors" => errors}} ->
@@ -408,7 +434,7 @@ defmodule MishkaAutomation.AI.Ask do
 
   defp no_answer, do: gettext("The model gave no answer.")
 
-  @about ~w(model fell_back usage card)
+  @about ~w(model fell_back usage card files_read)
 
   defp said(nil, %{"text" => text}), do: text
   defp said(_schema, output), do: Map.drop(output, @about)

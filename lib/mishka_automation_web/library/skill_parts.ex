@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Skills
+  alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Settings.Frame
@@ -233,8 +234,8 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       {gettext("Folder name"), skill.slug},
       {gettext("Category"), category(skill.category)},
       {gettext("Came from"), came_from(skill), "skill-source"},
-      {gettext("Evals of the parts that use it"),
       {gettext("Who may use it"), kept_for(skill.kept), "skill-kept"},
+      {gettext("Evals of the parts that use it"),
        gettext("none yet: no eval suite checks a skill")}
     ]
   end
@@ -247,7 +248,6 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   defp came_from(%{source: :global}), do: gettext("A master, for every site")
   defp came_from(%{source: :site}), do: gettext("This site")
 
-  defp sent(skill) do
   defp kept_for(nil), do: gettext("Every workflow it reaches")
 
   defp kept_for(%{who: :projects, names: []}),
@@ -262,6 +262,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   defp kept_for(%{who: :owner, names: [name]}),
     do: gettext("Workflows {$name} owns", name: name)
 
+  defp sent(skill) do
     [
       %{
         title: gettext("With every call of a step that names it: SKILL.md"),
@@ -541,6 +542,14 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     </Components.block>
     """
   end
+
+  @doc "The `versions` of `skill` as `{label, number}`, newest first; a plugin's skill has the one."
+  @spec version_options(map(), [map()]) :: [{String.t(), String.t()}]
+  def version_options(%{source: :plugin} = skill, _none),
+    do: version_options(skill.source, [plugin_version(skill)])
+
+  def version_options(_skill, versions),
+    do: for(version <- versions, do: {version_title(version), to_string(version.number)})
 
   defp plugin_version(skill),
     do: %{number: 1, state: :live, note: skill.plugin, by_name: nil, copy_of: nil, live_at: nil}
@@ -825,6 +834,80 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     </div>
     """
   end
+
+  @doc "The two answers of a test side by side (`MishkaAutomation.Skills.Trial.run/3`), nil while they are awaited."
+  attr(:tried, :map, required: true)
+
+  def trial(%{tried: nil} = assigns) do
+    ~H"""
+    <div class="flex flex-col gap-3" data-testid="skill-trial-waits">
+      <Components.drawer_note tone={:info}>
+        {gettext("Running. The model is asked twice, once with each. This can take a minute.")}
+      </Components.drawer_note>
+      <Components.list_state status={:loading} rows={3} />
+    </div>
+    """
+  end
+
+  def trial(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-[18px]" data-testid="skill-trial">
+      <Components.drawer_section :for={side <- @tried.sides} title={side_title(side)}>
+        <div data-testid="skill-trial-side" data-version={side.version || "none"}>
+          <p
+            :if={side.text}
+            class="m-0 whitespace-pre-wrap rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-[12.5px] leading-[1.55] text-[#17161a] [overflow-wrap:anywhere]"
+            data-testid="skill-trial-answer"
+            phx-no-format
+          >{side.text}</p>
+          <p :if={side.text} class="m-0 mt-1.5 text-[11.5px] font-medium text-[#6f6d68]">
+            {side_note(side)}
+          </p>
+          <Components.drawer_note :if={side.error} tone={:warn}>{side.error}</Components.drawer_note>
+        </div>
+      </Components.drawer_section>
+      <Components.drawer_section title={gettext("The work")}>
+        <Components.drawer_code id="skill-trial-work" code={@tried.text} />
+      </Components.drawer_section>
+      <Components.drawer_note testid="skill-trial-cost">
+        {trial_cost(@tried.sides)}
+      </Components.drawer_note>
+    </div>
+    """
+  end
+
+  defp side_title(%{version: nil}), do: gettext("Without the skill")
+
+  defp side_title(%{version: number}),
+    do: gettext("With version {$n :number}", n: number)
+
+  defp side_note(side) do
+    files =
+      if side.files != [], do: gettext("it read {$files}", files: Enum.join(side.files, ", "))
+
+    [
+      side.model,
+      gettext("{$n} tokens", n: Frame.number(side.tokens)),
+      Words.cost(dollars(side.cost), side.unpriced, 4),
+      files
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(" · ")
+  end
+
+  defp trial_cost(sides) do
+    cost = Enum.reduce(sides, Decimal.new(0), &Decimal.add(dollars(&1.cost), &2))
+    unpriced = Enum.sum_by(sides, & &1.unpriced)
+
+    gettext(
+      "The test cost {$cost}, from the site's budget. It is not counted as a run, and its answers are not kept.",
+      cost: Words.cost(cost, unpriced, 4)
+    )
+  end
+
+  defp dollars(nil), do: Decimal.new(0)
+  defp dollars(cost) when is_float(cost), do: Decimal.from_float(cost)
+  defp dollars(cost), do: Decimal.new(cost)
 
   defp change_text(:same), do: gettext("Unchanged.")
   defp change_text(:changed), do: gettext("Unchanged.")

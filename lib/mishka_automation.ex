@@ -448,6 +448,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Library.Search
     resource MishkaAutomation.Library.SourcePick
     resource MishkaAutomation.Library.SkillForm
+    resource MishkaAutomation.Library.SkillTrialForm
     resource MishkaAutomation.Library.SkillVersionForm
     resource MishkaAutomation.Workflow.Page.LowerManyForm
     resource MishkaAutomation.Workflow.Page.MoveForm

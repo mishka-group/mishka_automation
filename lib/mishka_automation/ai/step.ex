@@ -16,7 +16,7 @@ defmodule MishkaAutomation.AI.Step do
     * `finish/2` turns a call's answer into the step's:
       * an answer: the step's outcome and output, with `model`, `fell_back` (nil, or
         `%{"from" =>, "why" =>, "said" =>}`), `usage` (the tokens and the cost of every call the
-        step made) and `card` (the chips, evidence and "Look at it" a decision card after it
+        step made), `files_read` when its model asked for a file of its skills, and `card` (the chips, evidence and "Look at it" a decision card after it
         shows, `MishkaAutomation.Decisions.Card`); a `model_call` line per call: the model, the
         tokens, the cost, the cache read and whether it fell back (the budget gate's
         cheaper-model sentence when it moved the call);
@@ -77,7 +77,7 @@ defmodule MishkaAutomation.AI.Step do
   }
 
   # What `finish/2` puts beside a step's own values.
-  @meta ~w(model fell_back usage card)
+  @meta ~w(model fell_back usage card files_read)
 
   @typedoc "What a step has once its model answered: its outcome, its output, the answers, its card."
   @type done :: {:done, String.t(), map(), [Answer.t()], map()}
@@ -103,7 +103,7 @@ defmodule MishkaAutomation.AI.Step do
   engine's `context` and the stable `system` prompt (`MishkaAutomation.AI.Prompt.system/2`);
   `extra` adds to it (a `schema`, a `turn`), and its `messages` take the place of the step's `prompt`
   for a step that has none. The step's skills end the system prompt
-  (`MishkaAutomation.AI.Skills.put/2`).
+  (`MishkaAutomation.AI.Skills.put/2`); a private question hands its own in the context's `:skills`.
   """
   @spec request(struct(), map(), map(), String.t(), keyword()) :: map()
   def request(settings, data, context, system, extra \\ []) do
@@ -131,7 +131,7 @@ defmodule MishkaAutomation.AI.Step do
       attended?: started_by == :person
     })
     |> Map.merge(Map.new(extra))
-    |> Skills.put(settings.skills)
+    |> Skills.put(context[:skills] || settings.skills)
   end
 
   # The scope its usage rows' keys begin with: a woken piece's own.
@@ -465,7 +465,11 @@ defmodule MishkaAutomation.AI.Step do
       "usage" => Enum.reduce(answers, @usage, &summed/2),
       "card" => card
     }
+    |> Map.merge(files_read(List.last(answers).files_read))
   end
+
+  defp files_read([]), do: %{}
+  defp files_read(files), do: %{"files_read" => files}
 
   @doc "Why another model answered (`fell_back` of an answer) as a row or an output keeps it; nil for none."
   @spec fell_back(map() | nil) :: map() | nil

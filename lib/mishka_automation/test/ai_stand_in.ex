@@ -49,6 +49,8 @@ defmodule MishkaAutomation.Test.AIStandIn do
       at once;
     * `{:hold_after, turn, events}`: the stream of `turn` stops after its first `events` server-sent
       events (counted as for `:broken`), told and let go as a `:hold`: a call a test cuts midway;
+    * `{:by, fun}`: the turn `fun` gives for the request's decoded body: two calls sent at the same
+      moment, each answered by what it asked;
     * `{:recorded, path}`: an answer recorded from a real provider, a fixture file of
       `test/fixtures/ai/` (`%{"status", "content_type", "retry_after", "body"}`, its keys,
       session ids and account ids cut out by `scrubbed/2`);
@@ -99,6 +101,7 @@ defmodule MishkaAutomation.Test.AIStandIn do
       [turn | rest] -> {turn, rest}
       [] -> {nil, []}
     end)
+    |> by(body)
     |> held(owner, request.port)
     |> case do
       {:forward, address, path} ->
@@ -111,6 +114,9 @@ defmodule MishkaAutomation.Test.AIStandIn do
         reply(turn, wire, body)
     end
   end
+
+  defp by({:by, fun}, body), do: fun.(body)
+  defp by(turn, _body), do: turn
 
   defp held({:hold, turn}, owner, port) do
     wait(owner, port)

@@ -541,6 +541,16 @@ section and write another skill's heading.
   with the share of their runs that loaded it, and its latest uses. A plugin's skill is read only
   and names its package. A site admin writes their site's; a global one is written by a master on
   All sites, who opens a site's skill as that site's admin (`?site=`).
+- **Who may use it** (#65, `Skills.Access`): `who` is `:site` (the default), `:projects` with
+  `project_ids`, or `:owner`. A workflow it leaves out cannot pick it, and a draft that newly names
+  it holds its publish (the to-do item `skills`, rule `ai_skill_kept`). One whose live version names
+  it goes on, publishes again and its Audit says so. No run checks it. One query a publish, and the
+  workflow with its live version when a named skill is kept for some.
+- **Test it on a draft** (#65, `Skills.Trial`): a pasted text, or an AI step that ran asked again as
+  a text answer, is answered with one version of the skill and, beside it, with another one or none.
+  Both are private questions (`AI.Ask` with `skills`): no run, no `SkillUse`, nothing kept of the
+  text or the answers; the calls and their cost count for the person and the site. A skill that is
+  off can be tried.
 - **Added**: New skill in the Library, or `mix mishka_automation.skill.import <folder> --site
   <host or id> [--live]` (or `--global`), which prints each file with its kind and tokens.
 
@@ -1085,6 +1095,8 @@ MishkaAutomation.ask(%{
   person's, not in a project's. One that is late goes on and is still counted. With
   `by_itself: true` nobody pressed anything for it, so only the keys for runs that start by
   themselves are used.
+  It may name its model (`model_id`) and carry the skills it is asked with as they stand
+  (`skills`, `t:MishkaAutomation.Skills.live/0`), which is how a skill's draft is tried.
 - **It waits** in the caller's process and the engine's queue does the work, so never call it inside
   a database transaction or in a LiveView's own process: use `start_async/3`.
 
@@ -1106,7 +1118,7 @@ Each has its line in `TODO.md` too.
 
 - **Packages to release:** the Builder library's Tools and Skills tabs wait for
   mishka_cms_builder 0.0.6 (#284), and rows that move for mishka_gervaz 0.0.17 (#289).
-- **Skills:** a test of one skill on a text, with it and without it (#65), and its eval suites
+- **Skills:** the eval suites of a skill
   before it goes live (#43).
 - **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).
 - **My own agent and Server agent** as the one who does the work (#40).

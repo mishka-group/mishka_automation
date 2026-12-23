@@ -23,6 +23,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   read only and say who changes them. No eval suite checks a skill before it goes live (#43): the
   page says so where a version is made live.
 
+  Who may write skills can **Test it on a draft** (`MishkaAutomation.Skills.Trial`): a piece of work
+  answered with one version and, beside it, with another one or none, shown in the drawer with
+  their cost. Both are real calls of the site's model; no run is started and nothing is kept. A
+  master on All sites says in the form whose model answers.
+
   A change of the skill, of the workflows that name it and a new use of it are read again in place
   (`MishkaAutomation.Topics.skills/1`, `skill_uses/1`, `workflows/1`), once for a burst.
   """
@@ -37,9 +42,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Library.{SkillFiles, SkillVersionForm}
+  alias MishkaAutomation.Library.{SkillFiles, SkillTrialForm, SkillVersionForm}
   alias MishkaAutomation.{Scope, Skill, SkillUse, Topics, Workflow}
-  alias MishkaAutomation.Skills.Page
+  alias MishkaAutomation.Skills.{Page, Trial}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.SkillParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
@@ -52,6 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
 
   @tabs ~w(overview files versions used)
   @window "skill-version-window"
+  @trial "skill-trial-window"
   @drawer "skill-drawer"
   @none %{steps: 0, runs: 0, loaded: 0, workflows: 0}
 
@@ -64,7 +70,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       |> assign(page_title: gettext("Skill"), site_id: socket.assigns.current_user.site_id)
       |> assign(params: %{}, tab: "overview", slug: nil, skill: nil, sites: nil)
       |> assign(writer?: Page.writer?(socket.assigns.current_user))
-      |> assign(shown: Page.per(), fresh: [], open: nil, form: nil, round: 0)
+      |> assign(shown: Page.per(), fresh: [], open: nil, form: nil, trial: nil, round: 0)
       |> assign(counts: @none, uses: [], files: [], versions: [], used: %{steps: [], count: 0})
       |> Ask.attach()
       |> Windows.attach(start_over: :round)
@@ -179,6 +185,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
 
   def handle_async(:tab_read, {:ok, _another_tab}, socket), do: {:noreply, socket}
 
+  # Shown only while its drawer still waits for it.
+  def handle_async(:trial, {:ok, {:ok, tried}}, %{assigns: %{open: {:trial, _waits}}} = socket),
+    do: {:noreply, assign(socket, :open, {:trial, tried})}
+
+  def handle_async(:trial, {:ok, {:error, sentence}}, socket),
+    do: {:noreply, socket |> Windows.close(@drawer) |> Toast.push(:error, sentence, ms: 7000)}
+
+  def handle_async(:trial, {:exit, _reason}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@drawer)
+      |> Toast.push(:error, gettext("The test could not be run. Try again."), ms: 7000)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:trial, _no_longer_shown, socket), do: {:noreply, socket}
+
   def handle_async(part, {:exit, reason}, socket),
     do: {:noreply, PageRead.failed(socket, part, __MODULE__, reason)}
 
@@ -239,6 +263,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
     end
   end
 
+  def handle_event("test", _params, %{assigns: %{writer?: true, skill: %{} = skill}} = socket),
+    do: {:noreply, test(socket, skill)}
+
   # Only who may write the skill is asked anything; the action checks it again.
   def handle_event(event, params, %{assigns: %{skill: %{editable?: true}}} = socket),
     do: {:noreply, change(event, params, socket)}
@@ -247,6 +274,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
 
   defp drawer(socket, open, title),
     do: socket |> assign(open: open, open_title: title) |> Windows.open(@drawer, :drawer)
+
+  # The draft that waits is what is tried first, beside the live version; else the live one, beside
+  # the step without the skill.
+  defp test(socket, skill) do
+    %{current_user: user, site_id: site_id} = socket.assigns
+
+    form = %{
+      versions: SkillParts.version_options(skill, Page.versions(skill, user)),
+      offers: site_id && Trial.offers(site_id, user),
+      asked: gettext("Rewrite this text so it is ready to use."),
+      version: skill.draft || skill.live,
+      beside: if(skill.draft && skill.live, do: to_string(skill.live), else: "none")
+    }
+
+    socket
+    |> assign(:trial, form)
+    |> update(:round, &(&1 + 1))
+    |> Windows.open(@trial)
+  end
 
   # The form opens on what is saved now, not on what the page read when it was opened.
   defp change("write", _params, socket) do
@@ -496,6 +542,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   def handle_info({:form_cancelled, SkillVersionForm}, socket),
     do: {:noreply, Windows.close(socket, @window)}
 
+  def handle_info(
+        {:form_saved, :create, %SkillTrialForm{} = form},
+        %{assigns: %{skill: %{} = skill}} = socket
+      ) do
+    %{current_user: user, site_id: site_id} = socket.assigns
+    work = SkillTrialForm.work(form, site_id)
+
+    new_socket =
+      socket
+      |> Windows.close(@trial)
+      |> drawer({:trial, nil}, gettext("Test \"{$title}\" on a draft", title: skill.title))
+      |> MishkaGervaz.Messages.start_async(:trial, fn -> Trial.run(skill, work, user) end)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, SkillTrialForm}, socket),
+    do: {:noreply, Windows.close(socket, @trial)}
+
   def handle_info({:toast_undo, :turn_on}, %{assigns: %{skill: %{editable?: true}}} = socket),
     do: {:noreply, change("turn_on", %{}, socket)}
 
@@ -603,6 +668,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
         </:sub>
         <:actions>
           <MishkaAutomationWeb.Live.switch held={@live_held} />
+        </:actions>
+        <:actions :if={@writer?}>
+          <Components.action_button
+            icon="play"
+            phx-click="test"
+            class="h-10"
+            data-testid="skill-test"
+          >
+            {gettext("Test it on a draft")}
+          </Components.action_button>
         </:actions>
         <:actions :if={@skill.editable?}>
           <Components.action_button
@@ -712,6 +787,50 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
         </:footer>
       </UIAdapter.window>
 
+      <UIAdapter.window
+        :if={@writer?}
+        id="skill-trial-window"
+        icon="play"
+        title={gettext("Test \"{$title}\" on a draft", title: @skill.title)}
+        sub={
+          gettext(
+            "Give it a piece of work. You see what the step would do with the skill and without."
+          )
+        }
+        request_close={Windows.ask_close("skill-trial-window")}
+        class="sm:w-[min(680px,calc(100vw-48px))]"
+      >
+        <.live_component
+          :if={@trial}
+          module={MishkaGervaz.Form.Web.Live}
+          id={"skill-trial-#{@round}"}
+          resource={SkillTrialForm}
+          current_user={@current_user}
+          defaults={@trial}
+          submit={:external}
+          notify_dirty
+        />
+        <:footer>
+          <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+            {gettext("Two real calls of the site's model. Nothing outside is changed.")}
+          </span>
+          <Components.action_button
+            phx-click={Windows.ask_close("skill-trial-window")}
+            data-testid="skill-trial-cancel"
+          >
+            {gettext("Cancel")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:primary}
+            type="submit"
+            form={"skill-trial-#{@round}-form"}
+            data-testid="skill-trial-run"
+          >
+            {gettext("Run the test")}
+          </Components.action_button>
+        </:footer>
+      </UIAdapter.window>
+
       <Windows.drawer
         id="skill-drawer"
         title={assigns[:open_title] || gettext("Skill")}
@@ -723,6 +842,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
         <SkillParts.file :if={match?({:file, _file}, @open)} file={elem(@open, 1)} />
         <SkillParts.version_files :if={match?({:version, _files}, @open)} files={elem(@open, 1)} />
         <SkillParts.changes :if={match?({:changes, _changes}, @open)} changes={elem(@open, 1)} />
+        <SkillParts.trial :if={match?({:trial, _tried}, @open)} tried={elem(@open, 1)} />
       </Windows.drawer>
 
       <Ask.window question={@question} />
