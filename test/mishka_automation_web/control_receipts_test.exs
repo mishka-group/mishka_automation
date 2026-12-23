@@ -215,12 +215,12 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
   end
 
   test "Node narrows them, and is offered only when the receipts come from two nodes", ctx do
-    here = Fixture.save!(ctx.site.id, operation: "blog:post:publish", node: "web@one")
+    here = Fixture.save!(ctx.site.id, operation: "blog:post:publish", node: :web@one)
     path = @path <> "?level=debug&source=receipt"
     view = open(ctx.reader, path)
     refute has_element?(view, "[data-testid=control-receipt-node]")
 
-    there = Fixture.save!(ctx.site.id, operation: "blog:post:archive", node: "web@two")
+    there = Fixture.save!(ctx.site.id, operation: "blog:post:archive", node: :web@two)
     view = open(ctx.reader, path)
 
     assert has_element?(
@@ -230,7 +230,7 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
            )
 
     view
-    |> form("form[phx-change=receipt_op]", %{op: "", rnode: "web@two"})
+    |> form("form[phx-change=receipt_op]", %{op: "", rnode: :web@two})
     |> render_change()
 
     render_async(view)

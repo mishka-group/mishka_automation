@@ -136,7 +136,8 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:input) => map(),
           optional(:origin) => MishkaAutomation.Engine.Origin.t() | nil,
           optional(:log) => list(),
-          optional(:effects) => list()
+          optional(:effects) => list(),
+          optional(:receipt_id) => String.t() | nil
         }
 
   @typedoc "Why a step's tool failed, and the receipt the CMS kept of it."

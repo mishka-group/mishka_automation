@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Test.Receipts do
       started_mono: System.monotonic_time(),
       finished_at: finished_at,
       elapsed_us: 4_120,
-      node: opts |> Keyword.get(:node, node()) |> to_string()
+      node: Keyword.get(opts, :node, node())
     }
   end
 
