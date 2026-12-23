@@ -87,6 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Plugins, SavedTemplate, Scope, Template, TemplateFeature, Topics}
+  alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Template.Page.{SiteForm, UseForm}
   alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.{Parts, RenameWindow, Setup, UseWindow}
@@ -118,6 +119,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         used: false,
         use_needs: [],
         use_lacking: [],
+        usual: nil,
+        usual_for: nil,
         use_featured: false,
         may_feature: false,
         use_answers: %{},
@@ -146,10 +149,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       |> assign(params: kept, step: step(kept["step"]))
       |> pick(kept["template"])
       |> place(kept["site"])
+      |> read_usual()
       |> use_window(kept["use"] == "1")
 
     {:noreply, new_socket}
   end
+
+  # What the last runs of the workflows made from the template cost on its site, read once for each
+  # template and site shown; a template that calls no model has nothing to read.
+  defp read_usual(%{assigns: %{entry: %{key: key} = entry, use_context: context}} = socket) do
+    site_id = context.site_id
+
+    case is_binary(site_id) and Parts.calls_model?(entry) and
+           socket.assigns.usual_for != {key, site_id} do
+      true ->
+        socket
+        |> assign(:usual_for, {key, site_id})
+        |> Panel.read(:usual, fn ->
+          {:ok, %{key: key, usual: SpendPage.template_usual(site_id, key, context.actor)}}
+        end)
+
+      false ->
+        socket
+    end
+  end
+
+  defp read_usual(socket), do: socket
 
   # The Use window follows the address: open while it holds `use=1`, closed once it does not.
   defp use_window(%{assigns: %{entry: %{} = entry, use_context: context}} = socket, true) do
@@ -675,6 +700,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           entry={@entry}
           step={@step}
           context={@use_context}
+          usual={@usual}
           setup_parts={@setup_parts}
         />
       </.async_result>
@@ -684,6 +710,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         entry={@entry}
         needs={@use_needs}
         lacking={@use_lacking}
+        usual={@usual}
         context={@use_context}
         featured={@use_featured}
         may_feature={@may_feature}
@@ -710,6 +737,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   attr(:step, :integer, required: true)
   attr(:context, :map, required: true)
   attr(:setup_parts, :list, required: true)
+  attr(:usual, :any, default: nil)
 
   defp gallery(assigns) do
     cat = assigns.params["cat"] || Template.all_group()
@@ -785,6 +813,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         entry={@entry}
         step={@step}
         context={@context}
+        usual={@usual}
         setup_parts={@setup_parts}
       />
     </div>

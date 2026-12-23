@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
 
   alias MishkaAutomation.Template
   alias MishkaAutomationWeb.{Components, Design}
+  alias MishkaAutomationWeb.Run.Costs
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.RecordPage
@@ -93,20 +94,36 @@ defmodule MishkaAutomationWeb.Template.Parts do
   end
 
   @doc """
-  What a run of a template costs, as the panel and the Use window say it: its developer's words
+  What a run of a template costs, as the panel and the Use window say it: what the last runs of the
+  workflows made from it cost on the site (`usual`, the page's read of
+  `MishkaAutomation.Spend.Page.template_usual/3`, for this template), else its developer's words
   (`usual_cost`), else "No model cost, it has no AI step" when none of its steps calls a model;
   nil (nothing shown) for a template with an AI step whose developer said nothing, as a sample
   figure would not be true.
   """
-  @spec cost_of(map()) :: String.t() | nil
-  def cost_of(%{usual_cost: cost}) when is_binary(cost), do: cost
+  @spec cost_of(map(), Phoenix.LiveView.AsyncResult.t() | nil) :: String.t() | nil
+  def cost_of(entry, usual \\ nil)
 
-  def cost_of(%{steps: steps}) do
-    case Enum.any?(steps, &(&1.kind in [:ai, :agent])) do
+  def cost_of(%{key: key}, %{result: %{key: key, usual: %{"runs" => runs} = usual}}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{About {$cost} a run, from its last run here}}\n* {{About {$cost} a run, from its last {$count} runs here}}",
+        count: runs,
+        cost: Costs.a_run(usual)
+      )
+
+  def cost_of(%{usual_cost: cost}, _usual) when is_binary(cost), do: cost
+
+  def cost_of(entry, _usual) do
+    case calls_model?(entry) do
       true -> nil
       false -> gettext("No model cost, it has no AI step")
     end
   end
+
+  @doc "Whether a step of the template calls a model."
+  @spec calls_model?(map()) :: boolean()
+  def calls_model?(%{steps: steps}), do: Enum.any?(steps, &(&1.kind in [:ai, :agent]))
 
   @doc """
   "On {site}", the site a master sets the template up on, from the site cache (no query); nothing

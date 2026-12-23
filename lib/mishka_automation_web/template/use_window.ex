@@ -45,6 +45,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   @doc "The window for the template `entry`; `needs` are `MishkaAutomation.Template.needs/3`'s."
   attr(:entry, :map, required: true)
   attr(:needs, :list, required: true)
+  attr(:usual, :any, default: nil, doc: "the page's read of its last runs' cost")
   attr(:lacking, :list, default: [], doc: "`MishkaAutomation.Template.lacking/3`'s sentences")
   attr(:context, :map, required: true)
   attr(:round, :integer, required: true, doc: "starts the form over when it changes")
@@ -100,7 +101,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             checked={@featured}
           />
         </form>
-        <Parts.begins cost={Parts.cost_of(@entry)} class="mb-3" />
+        <Parts.begins cost={Parts.cost_of(@entry, @usual)} class="mb-3" />
         <Parts.lacking sentences={@lacking} class="mb-3" />
         <div :if={@missing != []} class="mb-3 flex flex-col gap-1.5">
           <p

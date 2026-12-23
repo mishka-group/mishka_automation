@@ -41,7 +41,18 @@ defmodule MishkaAutomation.Spend.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{AgentTurn, Budget, ModelProvider, Run, Spend, StepRun, Usage, UsageDay}
+  alias MishkaAutomation.{
+    AgentTurn,
+    Budget,
+    ModelProvider,
+    Run,
+    Spend,
+    StepRun,
+    Usage,
+    UsageDay,
+    Workflow
+  }
+
   alias MishkaAutomation.Helpers.Reads
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -324,6 +335,65 @@ defmodule MishkaAutomation.Spend.Page do
   end
 
   def usual(_workflow_id, _step_id, _site_id, _actor), do: nil
+
+  @doc """
+  What a run of the workflows made from the template `key` cost on `site_id`, from the last 20
+  finished runs outside the sandbox of its 50 newest workflows: the shape
+  `MishkaAutomationWeb.Run.Costs.a_run/1` words as an average. nil before one of them finished, on
+  All sites, and for a person who may not read usage. Three queries at most.
+  """
+  @spec template_usual(String.t() | nil, String.t(), map() | nil) :: map() | nil
+  def template_usual(site_id, key, actor) when is_binary(site_id) and is_binary(key) do
+    with true <- reads?(actor),
+         {:ok, [_one | _more] = workflows} <- made_from(key, site_id),
+         {:ok, [_first | _rest] = runs} <- finished_runs(workflows, site_id, actor),
+         {:ok, sums} <- runs_cost(runs, site_id, actor) do
+      %{"runs" => length(runs), "spent" => to_string(sums.cost), "unpriced" => sums.unpriced}
+    else
+      _none_or_refused -> nil
+    end
+  end
+
+  def template_usual(_site_id, _key, _actor), do: nil
+
+  defp made_from(key, site_id) do
+    Workflow
+    |> Ash.Query.filter(template_key == ^key and template_try == false)
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(50)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.unset(:load)
+    |> Ash.read(tenant: site_id, authorize?: false, page: false)
+  end
+
+  defp finished_runs(workflows, site_id, actor) do
+    ids = Enum.map(workflows, & &1.id)
+
+    Run
+    |> reader(site_id, actor)
+    |> Ash.Query.filter(
+      workflow_id in ^ids and state in [:succeeded, :failed] and sandbox == false
+    )
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(20)
+    |> Ash.Query.select([:id])
+    |> Ash.read(page: false)
+  end
+
+  defp runs_cost(runs, site_id, actor) do
+    ids = Enum.map(runs, & &1.id)
+
+    Usage
+    |> reader(site_id, actor)
+    |> Ash.Query.filter(run_id in ^ids)
+    |> Ash.aggregate(
+      [
+        {:unpriced, :count, query: Ash.Query.filter(Usage, cost_from in [:none, :partial])},
+        {:cost, :sum, field: :cost, default: Decimal.new(0)}
+      ],
+      Spend.as_system(site_id, actor)
+    )
+  end
 
   defp last_runs(workflow_id, site_id, actor) do
     Run

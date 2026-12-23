@@ -5,8 +5,8 @@
 defmodule MishkaAutomationWeb.WorkflowSampleTest do
   @moduledoc """
   The placeholders the pages show until Automation records them
-  (`MishkaAutomationWeb.Workflow.Sample`): a sample step's stand-in kind, a draft's list,
-  its versions' evals and what a template usually costs.
+  (`MishkaAutomationWeb.Workflow.Sample`): a sample step's stand-in kind, a draft's list and
+  its versions' evals.
   """
   use ExUnit.Case, async: true
 
@@ -46,10 +46,5 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
     assert unmarked(Sample.version_evals(workflow, lane, 0)) == "#{passed} of #{total} passed"
     assert unmarked(Sample.version_evals(workflow, lane, 1)) == "#{total} of #{total} passed"
     assert unmarked(Sample.version_evals(workflow, [%{kind: :auto}], 0)) == "no AI part"
-  end
-
-  test "a template's usual cost is priced from the kinds of its steps" do
-    assert unmarked(Sample.usual_cost([%{kind: :ai}, %{kind: :check}])) == "about $0.05 a run"
-    assert unmarked(Sample.usual_cost([%{kind: :auto}])) == "nothing, it calls no model"
   end
 end

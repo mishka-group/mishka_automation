@@ -32,8 +32,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
   The Pick step says what the template does with the answers so far
   (`MishkaAutomation.Template.describe/2`), what the person may not do that a step of it does
   (`Parts.lacking/1`, #318), and shows what its workflow begins with (`Parts.begins/1`):
-  the template's usual cost when its developer declared one (`MishkaAutomation.Template`,
-  `usual_cost`) or its steps call no model, and the level it starts at. It also reads, once,
+  the template's usual cost (`Parts.cost_of/2`: what its last runs on the site cost, else what its
+  developer declared, `usual_cost`, else that its steps call no model), and the level it starts at. It also reads, once,
   the projects the person may add a workflow to
   (`MishkaAutomation.Resources.Changes.FromTemplate.projects/3`): with none, it says to make one
   there and goes no further, as the workflow could not be made at the end.
@@ -103,7 +103,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   def update(assigns, socket) do
     new_socket =
       socket
-      |> assign(Map.take(assigns, [:id, :setup_parts]))
+      |> assign(Map.take(assigns, [:id, :setup_parts, :usual]))
       |> placed(assigns.context)
       |> chosen(assigns.entry)
       |> stepped(assigns.step)
@@ -473,7 +473,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
           <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
         </div>
         <Parts.lacking sentences={@lacking} class="mt-3.5" />
-        <Parts.begins cost={Parts.cost_of(@entry)} class="mt-3.5" />
+        <Parts.begins cost={Parts.cost_of(@entry, @usual)} class="mt-3.5" />
         <div
           :if={@projects == [] and @context.site_id != nil}
           class="mt-3.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"

@@ -68,7 +68,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Templates
 
-- [ ] **Usual cost** of a template. Real once it is read from the runs of the workflows made from it, which record what they cost now (#266). `workflow/sample.ex` `usual_cost` (#34)
 - [ ] **Describe what you want:** the AI assistant drafts a workflow from what a person writes; until it exists the button opens Start empty and carries the "Sample" chip. `hooks/templates_page.ex` (#19; the page #34)
 
 ## Decisions
