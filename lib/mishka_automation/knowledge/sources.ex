@@ -398,7 +398,8 @@ defmodule MishkaAutomation.Knowledge.Sources do
         :edit,
         %{text: read.text, what_changed: gettext("The page changed.")},
         actor: actor,
-        tenant: source.site_id
+        tenant: source.site_id,
+        context: %{captured: true}
       )
       |> Ash.update()
     end

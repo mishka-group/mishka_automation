@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   `knowledge-note-version`, `knowledge-note-replaced-by`, `knowledge-note-edit-version`,
   `knowledge-note-read`, `knowledge-note-reads-empty`, `knowledge-note-who`,
   `knowledge-note-history` (`data-kind`), `knowledge-note-share-ask`, `knowledge-note-take-back`,
-  `knowledge-note-banner-approve`, `knowledge-note-banner-narrow`.
+  `knowledge-note-banner-approve`, `knowledge-note-banner-narrow`, `knowledge-note-banner-only-me`.
   """
 
   use Phoenix.Component
@@ -58,14 +58,19 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   The banner over the numbers: Marked old, Archived or It waits for a person, each with its
   button; a fresh note has none. A held note's says who kept it and why, and that no search finds
   it until a person approves it; a person who may share notes gets Approve and Keep narrow on its
-  open request (`share`), anyone else a link to the requests.
+  open request (`share`), anyone else a link to the requests. The owner of a personal one
+  (`mine?`) has "Only me", their own choice being enough. One nobody is asked about (its request
+  was kept narrow or taken back) offers the choice again: "Ask to share it wider", when the page
+  has that button (`may_ask?`).
   """
   attr(:note, :map, required: true)
   attr(:share, :map, default: nil)
   attr(:decides?, :boolean, default: false)
+  attr(:mine?, :boolean, default: false)
+  attr(:may_ask?, :boolean, default: false)
 
   def banner(assigns) do
-    assigns = assign(assigns, :banner, banner_for(assigns.note, assigns.share, assigns.decides?))
+    assigns = assign(assigns, :banner, banner_for(assigns.note, assigns))
 
     ~H"""
     <section
@@ -109,6 +114,15 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
         {@banner.button}
       </button>
       <button
+        :if={@banner[:mine?]}
+        type="button"
+        class={[b2(), "border-[#c3c1f0] bg-[#f2f1fc] text-[#4f4bcc]"]}
+        phx-click="knowledge_only_me"
+        data-testid="knowledge-note-banner-only-me"
+      >
+        {gettext("Only me")}
+      </button>
+      <button
         :if={@banner[:request_id]}
         type="button"
         class={[b2(), "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"]}
@@ -132,36 +146,39 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     """
   end
 
-  defp banner_for(%{state: :needs_approval} = note, share, decides?) do
+  defp banner_for(%{state: :needs_approval} = note, page) do
     held = %{
       frame: "border-[#f3e2b8] bg-[#fdf8ec]",
       tile: "bg-[#fdf3dc] text-[#8a5a00]",
       icon: "user",
       title: gettext("It waits for a person"),
-      text: held_text(note)
+      text: held_text(note, page),
+      mine?: page.mine?
     }
 
-    case {share, decides?} do
-      {%{id: id}, true} ->
+    case page do
+      %{share: %{id: id}, decides?: true} ->
         Map.put(held, :request_id, id)
 
-      _asker ->
+      %{share: %{}} ->
         Map.merge(held, %{
           button: gettext("Open the requests"),
           navigate: Routes.knowledge_path() <> "#share"
         })
+
+      %{may_ask?: true} ->
+        Map.merge(held, %{button: gettext("Ask to share it wider"), event: "share"})
+
+      _nobody_asked ->
+        held
     end
   end
 
-  defp banner_for(note, _share, _decides?), do: banner_for(note)
+  defp banner_for(note, _page), do: banner_for(note)
 
   # The truth of a held note: who kept it, why it waits, and that search finds it nowhere yet.
-  defp held_text(note) do
-    waits =
-      gettext(
-        "No search finds it yet, not even its own {$scope}. A person who may share notes approves it and picks how far it reaches.",
-        scope: note.scope |> Words.scope_name() |> String.downcase()
-      )
+  defp held_text(note, page) do
+    waits = held_words(note, page)
 
     kept =
       case note.held_reason do
@@ -174,6 +191,31 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
 
     kept <> " " <> waits
   end
+
+  defp held_words(_note, %{mine?: true, share: nil}),
+    do:
+      gettext(
+        "No search finds it yet, and nobody is asked about it. Say who it is for: with Only me your own searches find it."
+      )
+
+  defp held_words(_note, %{mine?: true}),
+    do:
+      gettext(
+        "No search finds it yet. With Only me your own searches find it; a person who may share notes picks anything wider."
+      )
+
+  defp held_words(_note, %{share: nil}),
+    do:
+      gettext(
+        "No search finds it yet, and nobody is asked about it. Ask to share it, and a person who may share notes decides."
+      )
+
+  defp held_words(note, _page),
+    do:
+      gettext(
+        "No search finds it yet, not even its own {$scope}. A person who may share notes approves it and picks how far it reaches.",
+        scope: note.scope |> Words.scope_name() |> String.downcase()
+      )
 
   defp banner_for(%{state: :old}),
     do: %{

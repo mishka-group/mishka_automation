@@ -36,7 +36,8 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
     make_old: :master_make_old,
     make_fresh: :master_make_fresh,
     archive: :master_archive,
-    bring_back: :master_bring_back
+    bring_back: :master_bring_back,
+    keep_mine: :master_keep_mine
   }
 
   @edit_window "knowledge-note-edit-window"
@@ -128,6 +129,21 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
 
   def fresh_text(_note), do: gettext("It is fresh again. Search returns it.")
 
+  @doc "Whether `note` is personal and `person`'s own: \"Only me\" is theirs to say."
+  @spec mine?(map(), map()) :: boolean()
+  def mine?(%{scope: :personal, owner_id: id}, %{id: id}), do: true
+  def mine?(_note, _person), do: false
+
+  @doc "\"Only me\" on a held note: its owner's own searches find it from now on, nobody else's."
+  @spec only_me(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def only_me(socket),
+    do:
+      done(
+        socket,
+        life(socket, :keep_mine, %{}),
+        gettext("It is kept for you alone. Your own searches find it in a moment.")
+      )
+
   @doc "Brings the page's archived note back, in the state it had."
   @spec bring_back(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def bring_back(socket, _params),
@@ -153,7 +169,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
       )
 
   @doc """
-  Runs the life step `action` (`:make_old`, `:make_fresh`, `:archive`, `:bring_back`) on the
+  Runs the life step `action` (`:make_old`, `:make_fresh`, `:archive`, `:bring_back`, `:keep_mine`) on the
   page's note with `input`, as the person on the page in the note's site (a master on All sites
   through the twin, with no tenant).
   """

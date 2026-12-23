@@ -27,6 +27,8 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
   the board lets a person pick alone, so it is not a share: only from the capturer's own notebook,
   only by them, only to a project's memory they may add to, as the project's note or one
   workflow's of that project. Wider than the project, "The whole site", stays a share (#235).
+  One that is held (it looks private) goes there held and asks for that place, unless its capturer
+  may share notes themselves.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -34,7 +36,7 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.Knowledge.NoteScope
+  alias MishkaAutomation.Knowledge.{NoteScope, Share}
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.KnowledgeMemory
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
@@ -126,6 +128,7 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
       |> Changeset.force_change_attribute(:workflow_id, workflow_id)
       |> Changeset.force_change_attribute(:run_id, nil)
       |> Changeset.force_change_attribute(:step_id, nil)
+      |> let_go(actor)
       |> left(from, to)
     else
       {:ok, _other_kinds} ->
@@ -135,6 +138,22 @@ defmodule MishkaAutomation.Knowledge.NoteMove do
         Changeset.add_error(changeset, field: :memory_id, message: message(reason))
     end
   end
+
+  # A held note others will find waits for a person who may share notes. The capturer who is one,
+  # and was asked where it belongs after it was held (`chosen`), has decided with that answer.
+  defp let_go(%{data: %{state: :needs_approval}, context: %{chosen: true}} = changeset, actor) do
+    case Share.may_share?(actor) and KnowledgeNoteSave.by_hand?(changeset) do
+      true ->
+        changeset
+        |> AshStateMachine.transition_state(:fresh)
+        |> Changeset.force_change_attribute(:held_reason, nil)
+
+      false ->
+        changeset
+    end
+  end
+
+  defp let_go(changeset, _actor), do: changeset
 
   # A note that leaves a memory kept in another system leaves its pieces there too: they are
   # forgotten in the old one once the move is written, and the index job keeps them in the new

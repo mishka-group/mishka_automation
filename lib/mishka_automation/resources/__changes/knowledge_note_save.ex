@@ -33,7 +33,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   note that asks for the whole site of a shared memory, from someone who may not share notes, is
   kept narrow (a run's for its workflow, anyone else's for them alone), and a held note waits
   held; either opens a `MishkaAutomation.KnowledgeShareRequest` in the same transaction
-  (`:open_for`), unless the note has one open already.
+  (`:open_for`, `MishkaAutomation.Resources.Changes.KnowledgeNoteHeld`), unless the note has one
+  open already.
 
   A lesson (`lesson: true`, the `:learn` action, `MishkaAutomation.Knowledge.Lesson`) is a
   person's note that always waits, unless a plugin refuses it, and asks to reach the project
@@ -91,7 +92,6 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     |> Changeset.force_change_attribute(:version_number, number)
     |> Changeset.before_action(&versioned(&1, number, actor))
     |> Changeset.before_action(&save(&1, actor))
-    |> Changeset.after_action(&shared(&1, &2, actor))
   end
 
   # The version is built once the text is final: a link or a file of "Add a note" is fetched in
@@ -490,25 +490,21 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
     changeset
     |> AshStateMachine.transition_state(:needs_approval)
     |> Changeset.force_change_attribute(:held_reason, sentence)
-    |> Changeset.put_context(:share_asked, asked(changeset, sentence, memory))
+    |> lesson_asks(memory)
   end
 
-  # A lesson asks for its project's workflows, and says the draft it came from.
-  defp asked(%{context: %{lesson: true}} = changeset, _sentence, memory),
-    do: %{
+  # A lesson asks for its project's workflows, and says the draft it came from; any other held
+  # note asks for its own place (`KnowledgeNoteHeld`).
+  defp lesson_asks(%{context: %{lesson: true}} = changeset, memory) do
+    Changeset.put_context(changeset, :share_asked, %{
       origin: :lesson,
       to_scope: :project,
       to_memory_id: memory.id,
       why: Changeset.get_attribute(changeset, :source)
-    }
+    })
+  end
 
-  defp asked(changeset, sentence, memory),
-    do: %{
-      origin: :held,
-      to_scope: Changeset.get_attribute(changeset, :scope),
-      to_memory_id: memory.id,
-      why: sentence
-    }
+  defp lesson_asks(changeset, _memory), do: changeset
 
   # A new note that asks for the whole site, from someone who may not share notes, waits narrow.
   defp narrowed(%{action_type: :create} = changeset, memory, actor) do
@@ -533,18 +529,6 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   end
 
   defp narrowed(changeset, _memory, _actor), do: changeset
-
-  defp shared(%{context: %{share_asked: asked}}, note, actor) do
-    KnowledgeShareRequest
-    |> Ash.Query.filter(note_id == ^note.id and state == :open)
-    |> Ash.exists?(tenant: note.site_id, authorize?: false)
-    |> case do
-      true -> {:ok, note}
-      false -> open_for(note, asked, actor)
-    end
-  end
-
-  defp shared(_changeset, note, _actor), do: {:ok, note}
 
   @doc """
   Opens the request `note` asks by itself (`asked`: its `origin`, `to_scope`, `to_memory_id`,
@@ -572,6 +556,10 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       {:error, error} -> {:error, error}
     end
   end
+
+  @doc "Whether a person does `changeset` by hand: no agent of the MCP hub and no run."
+  @spec by_hand?(Changeset.t()) :: boolean()
+  def by_hand?(changeset), do: through(changeset) == :person
 
   defp origin(%{context: %{shared: %{automation_origin: %{} = origin}}}), do: origin
   defp origin(_changeset), do: %{}

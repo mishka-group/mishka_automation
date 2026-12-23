@@ -560,12 +560,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   # A capture that found its place: the form starts over, and a toast says where it went.
   defp placed(socket, capture) do
-    tone = if capture.place == :site, do: :warn, else: :ok
+    tone = if capture.place == :site or waits?(capture), do: :warn, else: :ok
 
     socket
     |> answered()
     |> Toast.push(tone, placed_text(capture))
   end
+
+  defp waits?(capture), do: Ash.Resource.get_metadata(capture, :waits) == true
+
+  defp placed_text(%{place: place, title: title, __metadata__: %{waits: true}})
+       when place in [:workflow, :project],
+       do:
+         gettext(
+           "\"{$title}\" was saved to the project. It looks private, so it waits for a person before search finds it.",
+           title: title
+         )
 
   defp placed_text(%{place: :workflow, title: title}),
     do: gettext("\"{$title}\" was saved to this workflow.", title: title)

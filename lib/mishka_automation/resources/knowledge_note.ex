@@ -15,7 +15,9 @@ defmodule MishkaAutomation.KnowledgeNote do
 
     * `:fresh`: found by search;
     * `:needs_approval`: kept but waiting for a person, with the sentence why in `held_reason`
-      (`MishkaAutomation.Knowledge.BeforeSave`); `:approve` makes it fresh;
+      (`MishkaAutomation.Knowledge.BeforeSave`), and always with an open share request
+      (`MishkaAutomation.Resources.Changes.KnowledgeNoteHeld`); `:approve` makes it fresh, and so
+      does the owner of a personal one with `:keep_mine`, "Only me";
     * `:old`: its end date passed (`ends_at`, the `:mark_old` trigger); an edit makes it fresh;
     * `:archived`: deleted softly (`AshArchival`, `:archive`): every read but the engine's leaves
       it out, and the `:purge` trigger deletes it with its versions 90 days later.
@@ -51,6 +53,7 @@ defmodule MishkaAutomation.KnowledgeNote do
 
   alias MishkaAutomation.Resources.Changes.{
     KnowledgeNoteCapture,
+    KnowledgeNoteHeld,
     KnowledgeNoteInput,
     KnowledgeNoteItem,
     KnowledgeNoteLife,
@@ -109,6 +112,8 @@ defmodule MishkaAutomation.KnowledgeNote do
     :master_move,
     :place,
     :master_place,
+    :keep_mine,
+    :master_keep_mine,
     :bring_back,
     :master_bring_back
   ]
@@ -165,6 +170,10 @@ defmodule MishkaAutomation.KnowledgeNote do
 
       transition :approve, from: :needs_approval, to: :fresh
       transition :master_approve, from: :needs_approval, to: :fresh
+      transition :keep_mine, from: [:needs_approval, :fresh], to: :fresh
+      transition :master_keep_mine, from: [:needs_approval, :fresh], to: :fresh
+      transition :place, from: [:needs_approval, :fresh, :old], to: :fresh
+      transition :master_place, from: [:needs_approval, :fresh, :old], to: :fresh
       transition :mark_old, from: :fresh, to: :old
       transition :make_old, from: [:fresh, :needs_approval], to: :old
       transition :master_make_old, from: [:fresh, :needs_approval], to: :old
@@ -501,6 +510,26 @@ defmodule MishkaAutomation.KnowledgeNote do
       change KnowledgeNoteItem
     end
 
+    update :keep_mine do
+      description "Lets a personal note of the person's own site that waits be found by its owner alone, by its owner's own choice: Capture's and the note page's \"Only me\"."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change {KnowledgeNoteLife, step: :mine}
+      change KnowledgeNoteItem
+    end
+
+    update :master_keep_mine do
+      description "Lets a personal note of any site that waits be found by its owner alone: a master, for their own note."
+      require_atomic? false
+      multitenancy :bypass
+      accept []
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change {KnowledgeNoteLife, step: :mine}
+      change KnowledgeNoteItem
+    end
+
     update :bring_back do
       description "Brings an archived note of the person's own site back, in the state it had."
       require_atomic? false
@@ -586,6 +615,7 @@ defmodule MishkaAutomation.KnowledgeNote do
 
   changes do
     change MishkaAutomation.Resources.Changes.StillThere, on: [:update]
+    change KnowledgeNoteHeld, on: [:create, :update]
   end
 
   multitenancy do

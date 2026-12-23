@@ -121,6 +121,13 @@ with, each one writing its own permission check.
 - **`jido_memory`**: Jido 2.4, records by namespace with no site or policy, no vector search
   (`docs/agents/jido.md`).
 
+## Amended (a held note, 2026-12-23)
+
+A personal note that is held, because its text looks private, is let go by its owner's own choice,
+"Only me": by point 11 nobody else finds it and no run reads it, so there is nothing for another
+person to decide. Anything wider waits for a person who may share notes, and a held note's request
+is made in the transaction that holds it.
+
 ## Amended (#243, 2026-12-20)
 
 A memory system a plugin adds is behind the same door and is not trusted: Knowledge hands it the

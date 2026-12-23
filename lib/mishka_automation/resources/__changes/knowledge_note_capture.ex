@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteCapture do
       it is the person's notebook that is looked at;
     * `hold`, a sentence: the note is kept waiting for a person (`:needs_approval`) with it, as a
       capture holds a note that looks private. A note the checks hold already keeps their
-      sentence.
+      sentence. `MishkaAutomation.Resources.Changes.KnowledgeNoteHeld` asks for it.
 
   The read happens before the transaction, so the add allows its filter policy to be checked on
   the row it wrote (`allow_post_action_authorization?`): the only thing a refused add did outside

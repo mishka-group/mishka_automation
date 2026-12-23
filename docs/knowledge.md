@@ -184,8 +184,8 @@ bot, later the AI step): it writes a `KnowledgeCapture` row and its job (`:run`,
 The note waits in the person's notebook until they say where it belongs: the project or one
 workflow (`KnowledgeNote :place`, only to a project memory they may write), only them, or the
 whole site, which keeps it theirs and waits for the share request (#235). A capture whose text
-looks private is held for a person (`needs_approval`), and an approved held note indexes its
-private shapes. Add a note takes a link or a file the same way, fetched when it is saved.
+looks private is held (`needs_approval`): no search finds it until that answer ("A held note",
+below). Add a note takes a link or a file the same way, fetched when it is saved.
 A capture that cannot be done ends `:failed` with its sentence in `failure`, and its input is
 cleared; one that failed before its source found a title is named by what the person gave: a
 link's address as the sources list writes it (`Capture.address/2`), a file's name (read as the
@@ -952,6 +952,32 @@ AshOban trigger. A person who may share answers from Knowledge without the Decis
 `knowledge:share:decided`, telemetry `[:mishka_cms, :automation_knowledge, :share, :asked |
 :decided]`. A held note's page says who kept it and that no search finds it yet; a run's "What it
 read" with more notes opens Knowledge filtered to that run (`?run=`).
+
+**A held note always has somebody to let it go.** Whichever action leaves a note
+`needs_approval`, its open share request is made in the same transaction
+(`Changes.KnowledgeNoteHeld`, on every create and update of `KnowledgeNote`): for the place it is
+in, for its new place after a move, and again once an old or archived one is back. Approved by
+hand, its request ends. The one exception is a capture that asks "Where does it belong?": its
+owner is the one asked, and nobody else is told of it before they answer, as the title may be the
+private part. Their answer settles it with the capture, in one transaction (`Capture.place/4`):
+
+| Answer | A text that looks private |
+|---|---|
+| Only me | found at once, by its owner alone (`:keep_mine`): nobody else ever finds it, so their own choice is enough |
+| This workflow, This project | goes there held, with its request; for a person who may share notes (`Share.may_share?/1`) their own answer is enough |
+| The whole site | stays in the notebook, held, with a request for the whole site |
+| Cancel | archived |
+
+A place said before the text was read (`place:` of `Capture.start/4`) answers nothing about what
+is in it: a project's note waits there with its request, and so does each note of a source that
+captures by itself, in a notebook too. After Keep narrow or Take it back a held note has no
+request; its page then says that nobody is asked, with "Only me" for its owner and "Ask to share
+it wider". "Only me" is said by hand only: no agent of the hub and no run can (`Hub.Rules`, "a
+person"). What was never held but looks private (a text kept by a step, Blog's and Document's
+records) is held back at the index instead: its row under "What waits" has "Index it anyway"
+(`KnowledgeItem :index_anyway`) for whoever manages the memories, and for the owner of a personal
+note. A private text a person writes by hand into their own notebook is found by them alone, with
+no question.
 
 **A lesson from a rejection (built, #315).** "Keep this as a lesson" on a decision card, for a
 rejection and for a draft sent back, keeps the reviewer's reason as a note of the kind Lesson

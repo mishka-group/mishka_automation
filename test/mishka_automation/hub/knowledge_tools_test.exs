@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
   use MishkaAutomation.Test.Case, async: false
   use MishkaAutomation.Test.HubToolCase, module: MishkaAutomation.Hooks.HubTools
 
-  import MishkaAutomation.Test.Knowledge, only: [note!: 2, index!: 1, reader: 2]
+  import MishkaAutomation.Test.Knowledge, only: [note!: 2, index!: 1, reader: 2, share_request: 1]
   import MishkaAutomation.Test.HubLua, only: [caller: 3, lua_eval: 2, lua_docs: 2, ran: 1]
 
   alias MishkaAutomation.Hub.{Catalog, Rules, Tool}
@@ -362,6 +362,8 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
         note = Ash.get!(KnowledgeNote, id, tenant: ctx.site.id, authorize?: false)
         assert %{state: :needs_approval, added_through: :agent, site_id: site_id} = note
         assert site_id == ctx.site.id
+        assert %{origin: :held, to_scope: scope} = share_request(note)
+        assert scope == note.scope
       end
 
       index!(ctx.site)

@@ -9,9 +9,10 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
 
     * a note that is fresh once the action is written (an add, an edit, an approve) makes or
       marks its item stale with a copy of its memory, scope and current version
-      (`KnowledgeItem :track`, one upsert) and queues the item's `:index` job (one insert); an
-      approved note was held by a person's choice, so its private shapes may be found
-      (`index_private`): the person who approved it said so;
+      (`KnowledgeItem :track`, one upsert) and queues the item's `:index` job (one insert). Its
+      private shapes may be found (`index_private`) when a person said so: a held note that turns
+      fresh was let go by one, and what a person writes by hand into their own notebook is found
+      by nobody else. A captured text says nothing yet (`captured` in the context);
     * a note that is old, archived or waits for a person withdraws its item (a new note that
       waits has none yet): its pieces are
       deleted and the item is `:gone` (one delete and one update, no read), and the site's
@@ -26,6 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
   require Ash.Query
 
   alias MishkaAutomation.{KnowledgeItem, KnowledgePiece}
+  alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
 
   @stale [:mishka_cms, :automation_knowledge, :item, :stale]
   @gone [:mishka_cms, :automation_knowledge, :item, :gone]
@@ -39,15 +41,27 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteItem do
   def gone_event, do: @gone
 
   @impl true
-  def change(changeset, _opts, _context) do
+  def change(changeset, _opts, context) do
     Ash.Changeset.after_action(changeset, fn changeset, note ->
       case {note.state, changeset.action_type} do
-        {:fresh, _type} -> track(note, changeset.action.name in [:approve, :master_approve])
+        {:fresh, _type} -> track(note, allowed?(changeset, note, context.actor))
         {_held, :create} -> {:ok, note}
         _out -> withdraw(note)
       end
     end)
   end
+
+  defp allowed?(%{action: %{name: name}}, _note, _actor)
+       when name in [:keep_mine, :master_keep_mine],
+       do: true
+
+  defp allowed?(%{action_type: :update, data: %{state: :needs_approval}}, _note, _actor), do: true
+  defp allowed?(%{context: %{captured: true}}, _note, _actor), do: false
+
+  defp allowed?(changeset, %{scope: :personal, owner_id: id}, %{id: id}),
+    do: KnowledgeNoteSave.by_hand?(changeset)
+
+  defp allowed?(_changeset, _note, _actor), do: false
 
   @doc """
   Makes or marks `note`'s item stale with its copies and queues its index job; `approved?` lets

@@ -31,11 +31,14 @@ defmodule MishkaAutomation.Knowledge.Capture do
     3. **Tag**: the source's own tags (a link's site, a file's format) and the enrichers';
     4. **Embed**: the note is kept in the person's notebook, the narrowest place, and indexed and
        embedded as every note is; the step counts its pieces up as they are embedded
-       (`progress/1`). A note that looks private (a key, a phone number, an email address) waits
-       for a person instead (`hold_private`, on unless the caller turns it off);
+       (`progress/1`). A note that looks private (a key, a phone number, an email address) is
+       held instead (`hold_private`, on unless the caller turns it off): no search finds it until
+       a person decides;
     5. **Ask where it belongs**: "This workflow", "The project", "Only me" or "The whole site".
        Wider than the project asks a person: "The whole site" keeps the note for its capturer
        alone and opens a share request (#235). A caller that knows where it goes says so in `place:`.
+       For a held note "Only me" is enough, since nobody else finds it; a wider place asks a person
+       who may share notes, in the same transaction (`place/4`).
 
   Nothing is shared wider until a person says so. A person has one capture running at a time:
   a second is told "It is being captured. One moment."
@@ -52,9 +55,10 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   require Ash.Query
 
+  alias Ash.Error.Changes.StaleRecord
   alias MishkaAutomation.Knowledge.{Chunker, Enricher, Index, Parser, Source}
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeItem, KnowledgeNote, KnowledgePiece}
-  alias MishkaAutomation.Resources.Changes.KnowledgeNoteSave
+  alias MishkaAutomation.Resources.Changes.KnowledgeNoteHeld
   alias MishkaCmsCore.Accounts.AdminSite
 
   @span [:mishka_cms, :automation_knowledge, :capture]
@@ -392,8 +396,6 @@ defmodule MishkaAutomation.Knowledge.Capture do
     end
   end
 
-  defp held?(%{steps: steps}), do: Enum.any?(steps, &(&1["said"] == "held"))
-
   defp steps(capture, nil),
     do: failed(capture, "fetch", gettext("Whoever captured it is gone."), [], given(capture, nil))
 
@@ -452,8 +454,8 @@ defmodule MishkaAutomation.Knowledge.Capture do
     done = [fetched, summarized, tagged(facts, tags)]
     capture = advance(capture, %{steps: done ++ [step("embed", "running", "keeping")]})
 
-    case kept(capture, read, facts, tags, actor) do
-      {:ok, note} -> asked(capture, note, done, actor)
+    case asked(capture, &kept(capture, read, facts, tags, actor, &1), done, actor) do
+      {:ok, ended} -> ended
       {:error, sentence} -> failed(capture, "embed", sentence, done, capture.title)
     end
   end
@@ -526,7 +528,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
   defp why(%{why: why}), do: %{"why" => to_string(why)}
   defp why(_facts), do: %{}
 
-  defp kept(capture, read, facts, tags, actor) do
+  defp kept(capture, read, facts, tags, actor, context) do
     private = Enum.filter(facts.private, &(&1 in Index.settings().hold))
 
     args =
@@ -549,7 +551,11 @@ defmodule MishkaAutomation.Knowledge.Capture do
       end)
 
     KnowledgeNote
-    |> Ash.Changeset.for_create(:add, args, actor: actor, tenant: capture.site_id)
+    |> Ash.Changeset.for_create(:add, args,
+      actor: actor,
+      tenant: capture.site_id,
+      context: Map.put(context, :captured, true)
+    )
     |> Ash.create()
     |> case do
       {:ok, note} -> {:ok, note}
@@ -563,34 +569,44 @@ defmodule MishkaAutomation.Knowledge.Capture do
         names: Index.private_names(private)
       )
 
-  defp asked(capture, note, done, actor) do
+  # The capture asks its person where the note belongs, a held one too (`capture_asks`): nobody
+  # else is told of it before that answer (`KnowledgeNoteHeld`).
+  defp asked(%{asked_place: nil} = capture, keep, done, _actor) do
+    with {:ok, note} <- keep.(%{capture_asks: true}), do: {:ok, asking(capture, note, done)}
+  end
+
+  # Whoever started it said where it belongs, before anyone knew what it holds: the note is kept
+  # and placed in one transaction, so one that waits is never without its request. A place that
+  # cannot be had keeps the note in the notebook, a held one asking there, and the capture asks.
+  defp asked(%{asked_place: place} = capture, keep, done, actor) do
+    picked = %{memory_id: capture.memory_id, workflow_id: capture.workflow_id, known: true}
+
+    [KnowledgeNote, KnowledgeCapture]
+    |> Ash.transact(fn ->
+      with {:ok, note} <- keep.(%{capture_asks: true}),
+           do: capture |> asking(note, done) |> place(place, actor, picked)
+    end)
+    |> case do
+      {:ok, {:ok, placed}} ->
+        {:ok, placed}
+
+      {:error, _sentence} ->
+        with {:ok, note} <- keep.(%{}), do: {:ok, asking(capture, note, done)}
+    end
+  end
+
+  defp asking(capture, note, done) do
     embed =
       case note.state do
         :needs_approval -> step("embed", "waiting", "held", %{"why" => note.held_reason})
         _fresh -> step("embed", "running", "embedding")
       end
 
-    capture =
-      advance(capture, %{
-        note_id: note.id,
-        state: :asking,
-        steps: done ++ [embed, step("place", "running", "asking")]
-      })
-
-    case capture.asked_place do
-      nil -> capture
-      place -> placed_now(capture, place, actor)
-    end
-  end
-
-  defp placed_now(capture, place, actor) do
-    case place(capture, place, actor, %{
-           memory_id: capture.memory_id,
-           workflow_id: capture.workflow_id
-         }) do
-      {:ok, placed} -> placed
-      {:error, _sentence} -> capture
-    end
+    advance(capture, %{
+      note_id: note.id,
+      state: :asking,
+      steps: done ++ [embed, step("place", "running", "asking")]
+    })
   end
 
   # A capture that fails before its source found a title is named by what the person gave: a
@@ -641,14 +657,22 @@ defmodule MishkaAutomation.Knowledge.Capture do
   @doc """
   Places the note of `capture` (the fifth step) as `actor`, who captured it:
 
-    * `:personal`, "Only me": it stays in their notebook;
+    * `:personal`, "Only me": it stays in their notebook. One held because it looks private waits
+      no longer: nobody else finds it, so their own choice is enough (`KnowledgeNote :keep_mine`),
+      unless a source captured it by itself, which no person has looked at yet;
     * `:site`, "The whole site": it stays in their notebook, for them alone, and asks to be
       shared with the site's own memory, or with the shared memory the capture's `memory_id`
       names (a source's, #238) (`MishkaAutomation.KnowledgeShareRequest`, #235);
     * `:project`, "The project", and `:workflow`, "This workflow": it goes to the project memory
       `memory_id` names (the one the capture offered when none is given, or the only one they
       may add to), as the project's note or as `workflow_id`'s
-      (`MishkaAutomation.KnowledgeNote :place`).
+      (`MishkaAutomation.KnowledgeNote :place`). A held one goes there held and asks for that place
+      in the same transaction, unless they may share notes themselves
+      (`MishkaAutomation.Knowledge.Share.may_share?/1`).
+
+  The note and the capture change together or not at all; the capture's metadata `waits` says
+  whether its note still waits for a person. `known: true` in `picked` says the place
+  was given before the text was read, so it answers nothing about what was found in it.
 
   The capture is then saved and its input forgotten. Answers the capture, or the sentence that
   says why not (a choice the person must still make answers `{:error, :choose}`, one placed or
@@ -664,24 +688,68 @@ defmodule MishkaAutomation.Knowledge.Capture do
   def place(%{by_id: by_id}, _place, %{id: id}, _picked) when by_id != id,
     do: {:error, gettext("Only who captured it says where it belongs.")}
 
-  def place(capture, :personal, actor, _picked), do: finished(capture, :personal, actor)
+  def place(capture, :personal, actor, picked),
+    do: together(capture, :personal, actor, %{}, fn -> only_me(capture, actor, picked) end)
 
-  def place(capture, :site, actor, _picked) do
-    with :ok <- ask_site(capture, actor), do: finished(capture, :site, actor)
-  end
+  def place(capture, :site, actor, _picked),
+    do: together(capture, :site, actor, %{}, fn -> ask_site(capture, actor) end)
 
   def place(capture, place, actor, picked) when place in [:project, :workflow] do
     workflow_id = if place == :workflow, do: picked[:workflow_id] || capture.workflow_id
 
     with {:ok, memory_id} <- project_memory(capture, actor, picked[:memory_id]),
-         :ok <- if(place == :workflow and is_nil(workflow_id), do: {:error, :choose}, else: :ok),
-         {:ok, _note} <- placed_note(capture, actor, memory_id, workflow_id) do
-      finished(capture, place, actor, %{memory_id: memory_id, workflow_id: workflow_id})
+         :ok <- if(place == :workflow and is_nil(workflow_id), do: {:error, :choose}, else: :ok) do
+      together(
+        capture,
+        place,
+        actor,
+        %{memory_id: memory_id, workflow_id: workflow_id},
+        fn -> placed_note(capture, actor, memory_id, workflow_id, picked) end
+      )
     end
   end
 
   def place(_capture, _place, _actor, _picked),
     do: {:error, gettext("Pick where it belongs.")}
+
+  # The note's own step (`move`, which answers the note, or nil when it is left as it is) and the
+  # end of the capture, in one transaction.
+  defp together(capture, place, actor, picked, move) do
+    [KnowledgeNote, KnowledgeCapture]
+    |> Ash.transact(fn ->
+      with {:ok, note} <- move.(), do: finished(capture, place, actor, note, picked)
+    end)
+    |> ended()
+  end
+
+  # A note that waits for nobody is left as it is; one of a capture told not to hold what looks
+  # private is let be found too, since its index would hold it back.
+  defp only_me(capture, actor, picked) do
+    case held?(capture) or not capture.hold_private do
+      true ->
+        with {:ok, note} <- captured(capture, actor), do: mine(capture, note, actor, picked)
+
+      false ->
+        {:ok, nil}
+    end
+  end
+
+  defp mine(%{knowledge_source_id: id}, %{state: :needs_approval} = note, actor, %{known: true})
+       when is_binary(id),
+       do: KnowledgeNoteHeld.opened(note, actor)
+
+  defp mine(%{knowledge_source_id: id}, note, _actor, %{known: true}) when is_binary(id),
+    do: {:ok, note}
+
+  defp mine(_capture, %{state: state} = note, actor, _picked)
+       when state in [:needs_approval, :fresh],
+       do: MishkaAutomation.Scope.update(note, :keep_mine, %{}, actor)
+
+  # Marked old on its page while its capture asked.
+  defp mine(_capture, note, _actor, _picked), do: {:ok, note}
+
+  defp captured(capture, actor),
+    do: Ash.get(KnowledgeNote, capture.note_id, actor: actor, tenant: capture.site_id)
 
   defp project_memory(_capture, _actor, memory_id) when is_binary(memory_id), do: {:ok, memory_id}
 
@@ -707,45 +775,32 @@ defmodule MishkaAutomation.Knowledge.Capture do
       |> MishkaAutomation.Knowledge.NoteForm.writable(site_id)
       |> Enum.filter(&(&1.kind == :project))
 
-  defp placed_note(capture, actor, memory_id, workflow_id) do
-    with {:ok, note} <-
-           Ash.get(KnowledgeNote, capture.note_id, actor: actor, tenant: capture.site_id) do
+  defp placed_note(capture, actor, memory_id, workflow_id, picked) do
+    with {:ok, note} <- captured(capture, actor) do
       note
       |> Ash.Changeset.for_update(:place, %{memory_id: memory_id, workflow_id: workflow_id},
         actor: actor,
-        tenant: capture.site_id
+        tenant: capture.site_id,
+        context: %{captured: true, chosen: picked[:known] != true}
       )
       |> Ash.update()
-    end
-    |> case do
-      {:ok, note} -> {:ok, note}
-      {:error, error} -> {:error, sentence(error)}
     end
   end
 
   # "The whole site": the note stays in the notebook and asks to be shared with the site's own
-  # memory, or the shared memory the capture names (#235); a note that already asks (held) keeps
-  # its request.
-  defp ask_site(%{note_id: nil}, _actor), do: {:error, gettext("It is not kept yet.")}
-
+  # memory, or the shared memory the capture names (#235). A held one that asked for the notebook
+  # it waits in, since an edit or a place it could not have, asks for the site instead.
   defp ask_site(capture, actor) do
     with {:ok, note} <-
-           Ash.get(KnowledgeNote, capture.note_id,
-             tenant: capture.site_id,
-             authorize?: false
-           ),
-         false <- is_binary(open_share(note)),
+           Ash.get(KnowledgeNote, capture.note_id, tenant: capture.site_id, authorize?: false),
          {:ok, shared} <- shared_memory(capture),
-         {:ok, _note} <-
-           KnowledgeNoteSave.open_for(
-             note,
-             %{origin: :kept, to_scope: :site, to_memory_id: shared.id},
-             actor
-           ) do
-      :ok
-    else
-      true -> :ok
-      {:error, error} -> {:error, sentence(error)}
+         {:ok, note} <-
+           if(waits?(note), do: KnowledgeNoteHeld.close(note, [:held]), else: {:ok, note}) do
+      KnowledgeNoteHeld.opened(
+        note,
+        %{origin: :kept, to_scope: :site, to_memory_id: shared.id, why: note.held_reason},
+        actor
+      )
     end
   end
 
@@ -758,17 +813,18 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   defp shared_memory(capture), do: MishkaAutomation.Knowledge.site_memory(capture.site_id)
 
-  defp open_share(note) do
-    note
-    |> Ash.load!([:open_share_id], authorize?: false)
-    |> Map.get(:open_share_id)
-  end
-
-  defp finished(capture, place, actor, picked \\ %{}) do
+  # The fourth step of a held note that waits no longer goes on as any other's: it is indexed now.
+  defp finished(capture, place, actor, note, picked) do
     steps =
       Enum.map(capture.steps, fn
-        %{"key" => "place"} -> step("place", "done", "placed_" <> Atom.to_string(place))
-        step -> step
+        %{"key" => "place"} ->
+          step("place", "done", "placed_" <> Atom.to_string(place))
+
+        %{"said" => "held"} = step ->
+          if(waits?(note), do: step, else: step("embed", "running", "embedding"))
+
+        step ->
+          step
       end)
 
     capture
@@ -780,8 +836,18 @@ defmodule MishkaAutomation.Knowledge.Capture do
       authorize?: false
     )
     |> Ash.update()
-    |> ended()
+    |> case do
+      {:ok, saved} -> {:ok, Ash.Resource.put_metadata(saved, :waits, waits?(note))}
+      {:error, error} -> {:error, error}
+    end
   end
+
+  defp waits?(%{state: :needs_approval}), do: true
+  defp waits?(_note), do: false
+
+  @doc "Whether the note of `capture` was held when it was captured and nobody let it be found since."
+  @spec held?(KnowledgeCapture.t()) :: boolean()
+  def held?(%{steps: steps}), do: Enum.any?(steps || [], &(&1["said"] == "held"))
 
   @doc """
   Cancels `capture` where it asks where it belongs, as `actor`, who captured it: it ends
@@ -846,16 +912,15 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   # The end of a capture's placing: a capture that no longer asks (placed or cancelled meanwhile)
   # is `:answered`, so a page that showed it says nothing twice.
+  defp ended({:ok, {:ok, capture}}), do: {:ok, capture}
   defp ended({:ok, capture}), do: {:ok, capture}
 
-  defp ended({:error, %{errors: errors} = error}) do
-    case Enum.any?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do
+  defp ended({:error, error}) do
+    case error |> Map.get(:errors, [error]) |> Enum.any?(&match?(%StaleRecord{}, &1)) do
       true -> {:error, :answered}
       false -> {:error, sentence(error)}
     end
   end
-
-  defp ended({:error, error}), do: {:error, sentence(error)}
 
   ## What a page shows
 
@@ -966,7 +1031,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   defp item_progress(capture, item, pieces, states) do
     cond do
-      held?(capture) -> %{state: :held, embedded: 0, pieces: 0}
+      held?(capture) and out?(item) -> %{state: :held, embedded: 0, pieces: 0}
       is_nil(item) -> %{state: :indexing, embedded: 0, pieces: 0}
       item.state == :failed -> %{state: :failed, embedded: 0, pieces: 0, failure: item.failure}
       item.state in [:stale, :indexing] -> %{state: :indexing, embedded: 0, pieces: 0}

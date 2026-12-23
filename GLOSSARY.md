@@ -1297,8 +1297,9 @@ _Avoid_: visibility, audience, reach (that is a piece's tags)
 
 **Held note**:
 A note kept but waiting for a person (`needs_approval`), with the sentence why: an agent wrote it
-where the memory says so, or a plugin on `"knowledge:note:before_save"` held it. A person who
-shares approves it.
+where the memory says so, its captured text looks private, or a plugin on
+`"knowledge:note:before_save"` held it. It has an open Share request, which a person who shares
+approves; the owner of a personal one lets it go with "Only me".
 _Avoid_: pending note, draft, quarantined note
 
 **Source (of Knowledge)**:
@@ -1378,7 +1379,7 @@ _Avoid_: loader, splitter, extractor
 
 **Held back (an item)**:
 An item that failed because its text holds a private shape (a key, an email address, a phone
-number) and nobody said it may be found; Try again with "Index it anyway" lets it be.
+number) and nobody said it may be found; "Index it anyway" lets it be.
 Not a Held note, which waits before it is kept.
 _Avoid_: quarantined, redacted, blocked
 

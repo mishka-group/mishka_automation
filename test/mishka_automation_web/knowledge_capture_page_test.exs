@@ -11,7 +11,14 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Test.Knowledge,
-    only: [decide_share: 4, run_captures!: 0, serve_page: 1, serve_page: 2]
+    only: [
+      decide_share: 4,
+      reader: 2,
+      run_captures!: 0,
+      serve_page: 1,
+      serve_page: 2,
+      share_request: 1
+    ]
 
   require Ash.Query
 
@@ -128,6 +135,54 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
       told = view |> element("[data-testid=knowledge-capture-told]") |> render() |> unmarked()
       assert told =~ "First lines kept, no model is set. Found by its words, no embedder is set."
       refute unmarked(render(view)) =~ "It was summarized, tagged and embedded."
+    end
+  end
+
+  test "a text that looks private: Only me ends the wait, a project asks a person unless they may share",
+       ctx do
+    project = create_project!([name: "Content"], actor: ctx.site_admin, tenant: ctx.site.id)
+    {:ok, _made} = MishkaAutomation.Knowledge.ensure_memories(ctx.site.id)
+
+    member =
+      reader(ctx.site,
+        permissions: [
+          "admin:dashboard:automation:knowledge",
+          "admin:dashboard:automation:knowledge:write"
+        ],
+        project: project,
+        role: :editor
+      )
+
+    member_conn = log_in(build_conn_for_host(), member)
+    own = "Pick Only me and your own searches find it"
+    shares = "until you pick how far it reaches"
+
+    for {conn, actor, place, state, says, tells} <- [
+          {ctx.master_conn, ctx.master, "personal", :fresh, shares, "is kept for you alone."},
+          {ctx.site_admin_conn, ctx.site_admin, "project", :fresh, shares,
+           "was saved to the project."},
+          {member_conn, member, "personal", :fresh, own, "is kept for you alone."},
+          {member_conn, member, "project", :needs_approval, own,
+           "It looks private, so it waits for a person before search finds it."}
+        ] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      save(view, %{"source" => "text", "text" => "Call the desk on +971 4 123 4567."})
+      run_captures!()
+      render_async(view)
+
+      assert view |> element("[data-testid=knowledge-capture-ask]") |> render() |> unmarked() =~
+               says
+
+      view
+      |> element("[data-testid=knowledge-capture-place][data-place=#{place}]")
+      |> render_click()
+
+      assert unmarked(render(view)) =~ tells
+      %{note_id: id} = ctx |> mine(actor) |> Enum.max_by(& &1.inserted_at, DateTime)
+      note = Ash.get!(KnowledgeNote, id, tenant: ctx.site.id, authorize?: false)
+      assert note.state == state
+      assert is_map(share_request(note)) == (state == :needs_approval)
     end
   end
 
