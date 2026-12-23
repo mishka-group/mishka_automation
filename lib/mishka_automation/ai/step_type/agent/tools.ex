@@ -586,7 +586,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     case Call.run(plan.caller, entry.name, arguments(args),
            asked: asked?,
            asked_first: asked?,
-           key: "#{plan.key}:#{id}"
+           key: "#{plan.key}:#{id}",
+           most: @result_most - 1_000
          ) do
       {:ok, answer} ->
         {:ok, answer |> JSON.encode!() |> String.slice(0, @result_most)}

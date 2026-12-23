@@ -136,7 +136,9 @@ defmodule MishkaAutomation.Hub.Call do
        server behind its breaker and limits (`MishkaAutomation.Hub.Servers.call/4`) and answers
        what it said as data. A read hands on at most its page size
        (`MishkaAutomation.Hub.Tool.page_size/1`, the action's `max_page_size` unless a developer
-       sets less) and says whether there are `"more"`; a failure answers Ash AI's short sentence (`AshAi.Tool.Errors`), and an
+       sets less) and says whether there are `"more"`; an answer too big for an agent is cut to its
+       first records and says so in `"note"`, with how to ask for less
+       (`MishkaAutomation.Hub.AnswerSize`); a failure answers Ash AI's short sentence (`AshAi.Tool.Errors`), and an
        error of the code itself only an id the server log names.
     8. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
        row is written; what it answers is not read.
@@ -225,6 +227,7 @@ defmodule MishkaAutomation.Hub.Call do
   require Logger
 
   alias MishkaAutomation.Hub.{
+    AnswerSize,
     Asked,
     Caller,
     Catalog,
@@ -300,6 +303,7 @@ defmodule MishkaAutomation.Hub.Call do
   0016), so step 5 does not ask again; every other step still runs. `key: "…"`, the caller's own
   name for this very call, so a call sent again under it runs once (see "A key" in the moduledoc).
   `tool_step: true` and `asked_first: true` are kept on its row (`MishkaAutomation.HubCall`).
+  `most: bytes`, the biggest answer the caller hands on, in place of the hub's own cap.
   `tried_on: :hub` or `:tool`, the page whose Try it sent it: the card of a call that asks first
   keeps it, and lives as long as that page waits (`MishkaAutomation.Hub.TriedCard`).
   """
@@ -951,7 +955,8 @@ defmodule MishkaAutomation.Hub.Call do
     how = %{
       approved: opts[:asked] == true,
       key: keyed(tool, opts[:key]),
-      tool_step: opts[:tool_step] == true
+      tool_step: opts[:tool_step] == true,
+      bytes: bytes(opts)
     }
 
     {{outcome, answer, kept}, said} = once(caller, tool, args, site_id, how)
@@ -968,6 +973,12 @@ defmodule MishkaAutomation.Hub.Call do
 
     answer
   end
+
+  # The biggest answer: what the caller itself hands on (`most`), a tool step's whole page, or the
+  # hub's own cap.
+  defp bytes(%{most: most}) when is_integer(most), do: most
+  defp bytes(%{tool_step: true}), do: :infinity
+  defp bytes(_opts), do: AnswerSize.limits()[:bytes]
 
   # A read changes nothing, so it runs again under the same key and writes no claim.
   defp keyed(%{risk: :read}, _key), do: nil
@@ -1308,21 +1319,116 @@ defmodule MishkaAutomation.Hub.Call do
     }
 
     action = Info.action(tool.resource, tool.action)
+    paths = Tool.included(tool, args["include"])
+    asked = limit(tool, args["limit"])
+    page = AnswerSize.page(asked, tool.resource, paths)
+    args = Map.put(args, "limit", page)
 
-    tool
-    |> Tool.ash_tool(
-      Tool.own_fields(tool, args["fields"]),
-      Tool.own_inputs(tool, args["field_inputs"])
-    )
-    |> AshAi.Tools.execute(bounded(action, tool, sited), context)
-    |> decoded()
-    |> Include.into(
-      tool.resource,
-      Tool.included(tool, args["include"]),
-      Map.put(context, :fields, Tool.related_fields(tool, args["fields"], args["field_inputs"]))
-    )
+    fields = Tool.own_fields(tool, args["fields"])
+    inputs = Tool.own_inputs(tool, args["field_inputs"])
+
+    ran =
+      tool
+      |> Tool.ash_tool(fields, inputs)
+      |> AshAi.Tools.execute(bounded(action, page, sited), context)
+
+    {answered, first_only} =
+      ran
+      |> decoded()
+      |> Include.into(
+        tool.resource,
+        paths,
+        Map.merge(context, %{
+          site_id: site_id,
+          fields: Tool.related_fields(tool, args),
+          own: Tool.afterwards(tool, fields, inputs),
+          on: own_side(tool, site_id, context)
+        })
+      )
+
+    answered
     |> unsecreted(answered(action, tool.resource))
     |> shaped(action, tool, args)
+    |> fitted(ran, %{
+      bytes: how[:bytes],
+      paths: Enum.map(paths, &Atom.to_string(hd(&1))),
+      page: if(page < asked, do: page),
+      first_only: first_only
+    })
+  end
+
+  # Where `Tool.afterwards/3`'s fields are loaded: a master's twin that reads one site's resource on
+  # the call's site, any other as the read ran.
+  defp own_side(tool, site_id, context) do
+    case Tool.site_twin?(tool) do
+      true -> %{context | tenant: site_id}
+      false -> context
+    end
+  end
+
+  # The answer kept under its biggest size, saying what was cut (`MishkaAutomation.Hub.AnswerSize`).
+  # With no related records its size is that of the JSON Ash AI answered, so nothing is measured
+  # again.
+  defp fitted({:ok, {:ok, answer}, kept}, {:ok, json, raw}, %{paths: paths} = how) do
+    bytes = if paths == [] and byte_size(json) <= how.bytes, do: :infinity, else: how.bytes
+
+    case answer do
+      %{"records" => records} ->
+        {shown, cut} = AnswerSize.fitted(records, bytes, paths)
+        answer = shortened(answer, shown, cut, raw)
+        kept = %{kept | count: length(shown), more: answer["more"]}
+        page = if answer["more"], do: how.page
+
+        {:ok, {:ok, noted(answer, Map.merge(cut, %{page: page, first_only: how.first_only}))},
+         kept}
+
+      %{"record" => record} ->
+        {[record], cut} = AnswerSize.fitted([record], bytes, paths)
+        cut = Map.put(cut, :first_only, how.first_only)
+        {:ok, {:ok, noted(%{answer | "record" => record}, cut)}, kept}
+
+      %{"made" => made} when paths != [] ->
+        {[answer], cut} = AnswerSize.fitted([answer], bytes, paths)
+        said = cut |> Map.put(:first_only, how.first_only) |> AnswerSize.note() |> List.wrap()
+        {:ok, {:ok, %{answer | "made" => made ++ said}}, kept}
+
+      _value ->
+        {:ok, {:ok, answer}, kept}
+    end
+  end
+
+  defp fitted(answered, _ran, _how), do: answered
+
+  # A page cut to its first records ends at the last one shown, so the next call reads on from it.
+  defp shortened(answer, shown, %{kept: {count, _all}}, raw) do
+    cursors =
+      for {key, value} <- cursors(raw, count),
+          Map.has_key?(answer, key),
+          into: %{},
+          do: {key, value}
+
+    answer |> Map.merge(%{"records" => shown, "more" => true}) |> Map.merge(cursors)
+  end
+
+  defp shortened(answer, shown, _cut, _raw), do: %{answer | "records" => shown}
+
+  defp cursors(%{results: results} = page, count) do
+    last = Enum.at(results, count - 1)
+
+    %{
+      "has_more" => true,
+      "end_keyset" => last && last.__metadata__[:keyset],
+      "next_offset" => (Map.get(page, :offset) || 0) + count
+    }
+  end
+
+  defp cursors(_records, _count), do: %{}
+
+  defp noted(answer, cut) do
+    case AnswerSize.note(cut) do
+      nil -> answer
+      note -> Map.put(answer, "note", note)
+    end
   end
 
   # A master's tenant action runs as the master acting in that site (`AdminSite.acting/2`, as an
@@ -1579,11 +1685,11 @@ defmodule MishkaAutomation.Hub.Call do
   defp unsecret_nested(%{} = record, resource), do: unsecret(record, resource)
   defp unsecret_nested(value, _resource), do: value
 
-  defp bounded(%{type: :read, pagination: false}, tool, args),
-    do: Map.put(args, "limit", limit(tool, args["limit"]) + 1)
+  defp bounded(%{type: :read, pagination: false}, page, args),
+    do: Map.put(args, "limit", page + 1)
 
-  defp bounded(%{type: :read}, tool, args), do: Map.put(args, "limit", limit(tool, args["limit"]))
-  defp bounded(_action, _tool, args), do: args
+  defp bounded(%{type: :read}, page, args), do: Map.put(args, "limit", page)
+  defp bounded(_action, _page, args), do: args
 
   defp limit(tool, asked) when is_integer(asked) and asked >= 0,
     do: min(asked, Tool.page_size(tool))

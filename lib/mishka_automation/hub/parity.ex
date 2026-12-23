@@ -124,7 +124,9 @@ defmodule MishkaAutomation.Hub.Parity do
   defp field_gaps(_resource, []), do: []
 
   defp field_gaps(resource, [read | _reads]) do
-    taken = %Tool{name: "parity:check", resource: resource, action: read} |> Tool.field_names()
+    tool = %Tool{name: "parity:check", resource: resource, action: read}
+    twin = %{tool | as_master: true, master_action: read}
+    taken = Tool.field_names(tool) ++ Tool.field_names(twin)
 
     case json_fields(resource) -- taken do
       [] -> []

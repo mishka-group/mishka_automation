@@ -76,12 +76,12 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
 
   @doc """
   The list definitions of `tools`: each `%{"name", "description", "inputSchema"}`, its wire name,
-  its summary (its name when it has none) and `MishkaAutomation.Hub.Tool.schema/1`, sorted by
-  name. A tool whose wire name is not one every client takes, or that two tools share, is left
+  its summary (its name when it has none) and `MishkaAutomation.Hub.Tool.listed_schema/1`, sorted
+  by name. A tool whose wire name is not one every client takes, or that two tools share, is left
   out. The hub page counts the same definitions (`MishkaAutomation.Hub.Page.Facts`).
   """
   @spec definitions([Tool.t()]) :: [map()]
-  def definitions(tools) when is_list(tools), do: definitions(tools, &Tool.schema/1)
+  def definitions(tools) when is_list(tools), do: definitions(tools, &Tool.listed_schema/1)
 
   @doc """
   The list definitions of the tools `caller` may use in the group `key`, as `tools/list` adds

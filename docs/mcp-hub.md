@@ -127,20 +127,34 @@ same shapes (ADR 0036). `describe_tool` lists each option with the names it take
   and was not sent is refused as `required`.
 - **`include`**: related records to answer with each record, by relationship or a path joined by a
   dot (`comments.author_profile`). The paths are the resource's JSON:API `includes`; a resource
-  without JSON:API offers its public relationships to resources with policies, one level deep. A
-  master is offered the `master_*` relationships, anyone else the site's. One query a path, read as
-  the person, each path capped. A create and an update take it too, loaded once the action ran.
+  without JSON:API offers its public relationships to resources with policies, and a call may go on
+  from each by the same rule (`runs.workflow`). A master is offered the `master_*` relationships,
+  anyone else the site's. One query a path, whatever the number of records, read as the person and
+  held to the call's site, each path capped. A create and an update take it too, loaded once the
+  action ran.
+- **`filter`** and **`sort`** name the fields the person may read, also through a relationship:
+  `{"project": {"name": {"eq": "Website"}}}`. A sensitive field, or a relationship only a master
+  reads, is refused as `unknown_field` in a filter, a sort and a `result_type`.
 - **`limit`**: from 1 to the read's own `max_page_size` (a read with no pagination: 100).
 
 Sensitive fields stay out at any depth: an attribute, calculation or aggregate marked sensitive is
-never selected, never offered, and left out of nested records and embedded values too
-(`MishkaAutomation.Hub.Call.unsecret/2`).
+never selected, never offered, and left out of nested records, embedded values, records a
+calculation answers and what a version kept (`MishkaAutomation.Hub.Call.unsecret/2`).
+`test/mishka_automation/hub/nested_answers_test.exs` asks every read of the catalogue for every
+path and field it takes, as a site admin and as a master, and looks for a sensitive value and for
+another site's record: a new resource is in it with no line added.
 
-A developer sets the caps in `config.exs`:
+An answer has a biggest size. One over it holds its first records, says `more`, and its `note` says
+what was cut and how to ask for less: name `fields`, include less, or send a smaller `limit`. The
+next page goes on from the last record shown. A workflow's tool step gets its page whole.
+
+A developer sets the caps in `config.exs` (`related` of `:hub_answer` is the most related records
+one page may load, so a page with many paths is shorter):
 
 ```elixir
 config :mishka_automation, :hub_include, paths: 10, depth: 2, related: 20
 config :mishka_automation, :hub_page_size, 100
+config :mishka_automation, :hub_answer, bytes: 200_000, related: 5_000
 ```
 
 `MishkaAutomation.Hub.Parity.gaps/0` lists every place a tool answers less than the JSON:API (a

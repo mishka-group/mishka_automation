@@ -411,7 +411,73 @@ defmodule MishkaAutomation.Hub.Tool do
   defp loaded(tool, nil, _inputs), do: tool.loads
 
   defp loaded(tool, fields, inputs),
-    do: tool |> picked(fields, &loadable/1) |> with_arguments(tool.resource, inputs)
+    do:
+      tool
+      |> picked(fields, &loadable/1)
+      |> Enum.reject(&afterwards?(tool, &1))
+      |> with_arguments(tool.resource, inputs)
+
+  @doc """
+  The calculations and aggregates among `fields`, the names a call sent of `tool`'s own, that the
+  read itself cannot answer, so `MishkaAutomation.Hub.Include.into/4` loads them on its records
+  as it does related ones:
+
+    * one worked out by a module whose value Ash AI cannot write as JSON, a plain map or a struct
+      that is no resource (a workflow's `to_do`);
+    * every one of a master's twin that reads a resource kept to one site: its read runs with no
+      tenant, which a count of the site's related records refuses. They are loaded on the call's
+      site.
+
+  No query.
+  """
+  @spec afterwards(t(), [String.t()] | nil, map() | nil) :: [atom() | {atom(), map()}]
+  def afterwards(_tool, nil, _inputs), do: []
+
+  def afterwards(tool, fields, inputs),
+    do:
+      tool
+      |> picked(fields, &loadable/1)
+      |> Enum.filter(&afterwards?(tool, &1))
+      |> with_arguments(tool.resource, inputs)
+
+  defp afterwards?(tool, name), do: site_twin?(tool) or untyped?(tool.resource, name)
+
+  @doc """
+  Whether `tool` is a master's twin that reads, with no tenant, a resource kept to one site
+  (`global? false`). No query.
+  """
+  @spec site_twin?(t()) :: boolean()
+  def site_twin?(%__MODULE__{resource: resource} = tool),
+    do:
+      twin?(tool) and match?(%{type: :read}, Ash.Resource.Info.action(resource, tool.action)) and
+        not is_nil(Ash.Resource.Info.multitenancy_strategy(resource)) and
+        not Ash.Resource.Info.multitenancy_global?(resource)
+
+  defp untyped?(resource, name) do
+    case Ash.Resource.Info.calculation(resource, name) do
+      %{calculation: {Ash.Resource.Calculation.Expression, _opts}} ->
+        false
+
+      %{type: {:array, type}, constraints: constraints} ->
+        untyped_value?(type, constraints[:items] || [])
+
+      %{type: type, constraints: constraints} ->
+        untyped_value?(type, constraints)
+
+      nil ->
+        false
+    end
+  end
+
+  defp untyped_value?(Ash.Type.Map, constraints), do: constraints[:fields] in [nil, []]
+  defp untyped_value?(Ash.Type.Term, _constraints), do: true
+
+  defp untyped_value?(Ash.Type.Struct, constraints),
+    do:
+      constraints[:fields] in [nil, []] and
+        not Ash.Resource.Info.resource?(constraints[:instance_of])
+
+  defp untyped_value?(_type, _constraints), do: false
 
   @doc """
   `names`, calculations and aggregates of `resource` to load, each calculation that `inputs`
@@ -464,7 +530,7 @@ defmodule MishkaAutomation.Hub.Tool do
 
   def field_names(%__MODULE__{} = tool) do
     case answers_record?(tool) do
-      true -> resource_fields(tool.resource)
+      true -> resource_fields(tool.resource, mode(tool))
       false -> []
     end
   end
@@ -472,10 +538,16 @@ defmodule MishkaAutomation.Hub.Tool do
   @doc """
   The names a call may name in `fields` for a record of `resource`, a related one included:
   its public attributes that are not sensitive, then its public calculations and aggregates,
-  none sensitive (see `field_names/1`). No query.
+  none sensitive (see `field_names/1`). `mode` is who asks, as in `include_paths/2`: a `master_`
+  calculation or aggregate reads through a master's relationship, which refuses a site, so only a
+  `:twin` is offered it. No query.
   """
-  @spec resource_fields(module()) :: [atom()]
-  def resource_fields(resource), do: attributes(resource) ++ loadable(resource)
+  @spec resource_fields(module(), :twin | :tenant) :: [atom()]
+  def resource_fields(resource, mode),
+    do: attributes(resource) ++ Enum.reject(loadable(resource), &masters?(&1, mode))
+
+  defp masters?(_name, :twin), do: false
+  defp masters?(name, :tenant), do: name |> Atom.to_string() |> String.starts_with?("master_")
 
   # A read, a create or an update answers records, so it takes `fields` and `include`; a removal
   # and a generic action do not.
@@ -521,7 +593,9 @@ defmodule MishkaAutomation.Hub.Tool do
 
     * the paths of the resource's JSON:API `includes` (`AshJsonApi.Resource.Info.includes/1`),
       each prefix its own path; a resource without a `json_api` block offers its public
-      relationships whose destination has policies (`Ash.Policy.Authorizer`), one level deep;
+      relationships whose destination has policies (`Ash.Policy.Authorizer`), one level deep,
+      and a call may go on from each by the same rule (`"runs.workflow"`), up to `depth`: listing
+      those too would make every such tool's schema pages long;
     * each name along a path is a public relationship;
     * `:twin`, a master's call with no tenant, takes the `master_` relationship of a name that
       has one and never a `tenant_` one; `:tenant`, a call on a site, never takes a `master_`
@@ -618,6 +692,56 @@ defmodule MishkaAutomation.Hub.Tool do
 
   defp includable?(tool), do: answers_record?(tool)
 
+  # The path a call names in `include`: one `include_names/1` lists, or, for a resource with no
+  # JSON:API `includes` to follow, one that goes on from there by the same rule at every step (a
+  # public relationship to a resource with policies), at most `depth` long. Nil for any other.
+  defp path_of(tool, name) when is_binary(name) do
+    parts = String.split(name, ".")
+
+    case name in include_names(tool) do
+      true ->
+        Enum.map(parts, &String.to_existing_atom/1)
+
+      false ->
+        if goes_on?(tool) and length(parts) <= include_limits()[:depth], do: walked(tool, parts)
+    end
+  end
+
+  defp path_of(_tool, _not_a_name), do: nil
+
+  # Whether a path of `tool` may go on past the listed ones: its resource names none itself.
+  defp goes_on?(%{resource: resource} = tool),
+    do:
+      include_limits()[:depth] > 1 and includable?(tool) and
+        AshJsonApi.Resource not in Spark.extensions(resource)
+
+  defp walked(tool, parts) do
+    parts
+    |> Enum.reduce_while({[], tool.resource}, fn part, {path, resource} ->
+      case Enum.find(steps(resource, mode(tool)), &(Atom.to_string(&1.name) == part)) do
+        nil -> {:halt, nil}
+        step -> {:cont, {[step.name | path], step.destination}}
+      end
+    end)
+    |> case do
+      nil -> nil
+      {path, _resource} -> Enum.reverse(path)
+    end
+  end
+
+  # The relationships of `resource` a path may take as `mode` reads them, by the fallback rule.
+  defp steps(resource, mode),
+    do:
+      for(
+        %{name: name, destination: destination} = relationship <-
+          Ash.Resource.Info.public_relationships(resource),
+        Ash.Policy.Authorizer in Ash.Resource.Info.authorizers(destination),
+        variant?(resource, name, mode),
+        do: relationship
+      )
+
+  defp mode(tool), do: if(twin?(tool), do: :twin, else: :tenant)
+
   @doc """
   The JSON:API type of `resource`, the key a call's `fields` names its records by: its
   `json_api` type (`"blog_post"`), else its short name (`"entry"`). No query.
@@ -634,26 +758,23 @@ defmodule MishkaAutomation.Hub.Tool do
 
   @doc """
   The types `tool`'s `fields` may name, by type (`type_of/1`): its own resource's, then the
-  destination of each relationship `include_names/1` offers. No query.
+  destination of each relationship `include_names/1` offers, and of each path of `include`, what
+  a call names, that goes on from there. No query.
   """
-  @spec field_types(t()) :: %{String.t() => module()}
-  def field_types(%__MODULE__{} = tool) do
+  @spec field_types(t(), [String.t()] | nil) :: %{String.t() => module()}
+  def field_types(%__MODULE__{} = tool, include \\ nil) do
+    listed = if includable?(tool), do: include_paths(tool), else: []
+
     related =
-      for path <- tool |> include_names() |> Enum.map(&String.split(&1, ".")),
+      for path <- Enum.uniq(listed ++ included(tool, include)),
           resource = destination(tool.resource, path),
           do: {type_of(resource), resource}
 
     Map.new([{type_of(tool.resource), tool.resource} | related])
   end
 
-  defp destination(resource, []), do: resource
-
-  defp destination(resource, [name | rest]) do
-    relationship =
-      Enum.find(Ash.Resource.Info.relationships(resource), &(Atom.to_string(&1.name) == name))
-
-    destination(relationship.destination, rest)
-  end
+  defp destination(resource, path),
+    do: Enum.reduce(path, resource, &Ash.Resource.Info.relationship(&2, &1).destination)
 
   @doc """
   The fields of `tool`'s own records among `fields`, a call's checked `fields`: the list itself,
@@ -664,29 +785,26 @@ defmodule MishkaAutomation.Hub.Tool do
   def own_fields(tool, %{} = fields), do: Map.get(fields, type_of(tool.resource))
 
   @doc """
-  The fields of the related records among `fields`, a call's checked `fields` map, by resource,
-  as atoms (`%{Tag => [:name]}`), a related record of the tool's own type among them; empty for a
-  list, which names only the tool's own. No query.
+  The fields of the related records among the `fields` of `args`, a call's checked arguments, by
+  resource, as atoms (`%{Tag => [:name]}`), a related record of the tool's own type among them;
+  empty when `fields` is a list, which names only the tool's own. No query.
   """
-  @spec related_fields(t(), [String.t()] | map() | nil, map() | nil) ::
-          %{module() => [atom() | {atom(), map()}]}
-  def related_fields(tool, fields, inputs \\ nil)
-
-  def related_fields(%__MODULE__{} = tool, %{} = fields, inputs) do
-    for {type, resource} <- field_types(tool),
+  @spec related_fields(t(), map()) :: %{module() => [atom() | {atom(), map()}]}
+  def related_fields(%__MODULE__{} = tool, %{"fields" => %{} = fields} = args) do
+    for {type, resource} <- field_types(tool, args["include"]),
         names = fields[type],
         is_list(names),
         into: %{} do
-      allowed = Map.new(resource_fields(resource), &{Atom.to_string(&1), &1})
+      allowed = Map.new(resource_fields(resource, mode(tool)), &{Atom.to_string(&1), &1})
 
       {resource,
        names
        |> Enum.flat_map(&List.wrap(allowed[&1]))
-       |> with_arguments(resource, (inputs || %{})[type])}
+       |> with_arguments(resource, (args["field_inputs"] || %{})[type])}
     end
   end
 
-  def related_fields(_tool, _fields, _inputs), do: %{}
+  def related_fields(_tool, _args), do: %{}
 
   @doc "The `field_inputs` of `tool`'s own type among a call's checked `inputs`, or nil."
   @spec own_inputs(t(), map() | nil) :: map() | nil
@@ -702,10 +820,8 @@ defmodule MishkaAutomation.Hub.Tool do
   def included(_tool, nil), do: []
   def included(_tool, []), do: []
 
-  def included(%__MODULE__{} = tool, names) do
-    paths = Map.new(include_paths(tool), &{Enum.join(&1, "."), &1})
-    for name <- names, {:ok, path} <- [Map.fetch(paths, name)], do: path
-  end
+  def included(%__MODULE__{} = tool, names),
+    do: for(name <- names, path = path_of(tool, name), do: path)
 
   @doc """
   The action `caller` runs for `tool` (ADR 0027): a master its master twin when it has one, else
@@ -1013,6 +1129,8 @@ defmodule MishkaAutomation.Hub.Tool do
 
   @fields_said_text "The fields to answer, beside the id. Without it, every attribute; a calculation or a count is answered only when named here. A field you may not read is left out."
 
+  @fields_listed_text "The fields to answer, beside the id: a list of this tool's own, or an object of lists by type for the related records of include too (describe_tool lists each type's). Without it, every attribute; a calculation or a count only when named."
+
   defp fields_property(tool, names) do
     listed = %{"type" => "string", "enum" => Enum.map(names, &Atom.to_string/1)}
 
@@ -1025,13 +1143,16 @@ defmodule MishkaAutomation.Hub.Tool do
           "type" => ["array", "object"],
           "items" => listed,
           "properties" =>
-            Map.new([{type_of(tool.resource), names} | resource_names(related)], fn {type, names} ->
-              {type,
-               %{
-                 "type" => "array",
-                 "items" => %{"type" => "string", "enum" => Enum.map(names, &Atom.to_string/1)}
-               }}
-            end),
+            Map.new(
+              [{type_of(tool.resource), names} | resource_names(related, mode(tool))],
+              fn {type, names} ->
+                {type,
+                 %{
+                   "type" => "array",
+                   "items" => %{"type" => "string", "enum" => Enum.map(names, &Atom.to_string/1)}
+                 }}
+              end
+            ),
           "additionalProperties" => false,
           "description" =>
             @fields_said_text <>
@@ -1040,8 +1161,8 @@ defmodule MishkaAutomation.Hub.Tool do
     end
   end
 
-  defp resource_names(types),
-    do: for({type, resource} <- types, do: {type, resource_fields(resource)})
+  defp resource_names(types, mode),
+    do: for({type, resource} <- types, do: {type, resource_fields(resource, mode)})
 
   defp with_include(schema, tool) do
     case include_names(tool) do
@@ -1052,10 +1173,42 @@ defmodule MishkaAutomation.Hub.Tool do
         put_in(schema, ["properties", "include"], %{
           "type" => "array",
           "maxItems" => include_limits()[:paths],
-          "items" => %{"type" => "string", "enum" => names},
+          "items" => include_items(tool, names),
           "description" =>
             "Related records to answer with each record, as JSON:API's include: a relationship, or a path of them joined by a dot. At most #{include_limits()[:related]} related records each; a related record or field you may not read is left out."
         })
+    end
+  end
+
+  # The paths listed, and for a resource that names none itself the shape of one that goes on.
+  defp include_items(tool, names) do
+    listed = %{"type" => "string", "enum" => names}
+
+    case goes_on?(tool) do
+      true -> %{"anyOf" => [listed, %{"type" => "string", "pattern" => "^[a-z_]+\\.[a-z_]+$"}]}
+      false -> listed
+    end
+  end
+
+  @doc """
+  `schema/1` as a list of many tools carries it (`MishkaAutomation.Hub.Protocol.Full`): the types
+  `fields` takes are named with no list of their fields, which `describe_tool` answers for the one
+  tool an agent calls, so `include` never makes a list pages longer. No query.
+  """
+  @spec listed_schema(t()) :: map()
+  def listed_schema(%__MODULE__{} = tool) do
+    case schema(tool) do
+      %{"properties" => %{"fields" => %{"properties" => %{} = types} = fields}} = schema ->
+        short = %{
+          fields
+          | "properties" => Map.new(types, fn {type, _names} -> {type, %{"type" => "array"}} end),
+            "description" => @fields_listed_text
+        }
+
+        put_in(schema, ["properties", "fields"], short)
+
+      schema ->
+        schema
     end
   end
 
@@ -1389,8 +1542,8 @@ defmodule MishkaAutomation.Hub.Tool do
          {:ok, arranged} <- paged(tool, arranged),
          {:ok, arranged} <- Options.check(arranged),
          {:ok, arranged} <- queried(tool, arranged),
-         {:ok, arranged} <- fielded(tool, arranged),
          {:ok, arranged} <- with_included(tool, arranged),
+         {:ok, arranged} <- fielded(tool, arranged),
          do: with_inputs(tool, arranged)
   end
 
@@ -1417,8 +1570,6 @@ defmodule MishkaAutomation.Hub.Tool do
 
   defp queried(_tool, arranged), do: {:ok, arranged}
 
-  defp mode(tool), do: if(twin?(tool), do: :twin, else: :tenant)
-
   # `field_inputs` names only calculations with arguments of the types the tool answers, and
   # only their arguments; each calculation `fields` names gets every argument it needs.
   defp with_inputs(tool, arranged) do
@@ -1427,7 +1578,7 @@ defmodule MishkaAutomation.Hub.Tool do
         {:ok, arranged}
 
       _fields ->
-        argued = argued(tool)
+        argued = argued(tool, arranged["include"])
         inputs = arranged["field_inputs"] || %{}
 
         with :ok <- inputs_known(argued, inputs),
@@ -1571,11 +1722,10 @@ defmodule MishkaAutomation.Hub.Tool do
     do: {:ok, Map.delete(arranged, "include")}
 
   defp with_included(tool, %{"include" => include} = arranged) do
-    allowed = include_names(tool)
     most = include_limits()[:paths]
     asked = Enum.uniq(include)
 
-    case {Enum.reject(asked, &(is_binary(&1) and &1 in allowed)), length(asked)} do
+    case {Enum.reject(asked, &path_of(tool, &1)), length(asked)} do
       {[], count} when count <= most ->
         {:ok, Map.put(arranged, "include", asked)}
 
@@ -1594,20 +1744,33 @@ defmodule MishkaAutomation.Hub.Tool do
 
       {unknown, _count} ->
         {:invalid, :value,
-         Error.invalid("unknown_include", unknown_includes(unknown, allowed), ["include"])}
+         Error.invalid("unknown_include", unknown_includes(tool, unknown), ["include"])}
     end
   end
 
   defp with_included(_tool, arranged), do: {:ok, arranged}
 
-  defp unknown_includes(unknown, allowed) do
-    {rest, bindings} = cut(allowed)
+  defp unknown_includes(tool, [first | _rest] = unknown) do
+    {rest, bindings} = tool |> includes_near(first) |> cut()
 
     plain(
       "default",
       unknown_includes_line(rest),
       [{:unknown, unknown |> Enum.map(&field_word/1) |> Strict.names()} | bindings]
     )
+  end
+
+  # What to name beside an unknown path: where its first step can go on when it takes one, else
+  # the tool's own list.
+  defp includes_near(tool, unknown) do
+    with true <- is_binary(unknown) and goes_on?(tool),
+         [step, _wrong] <- String.split(unknown, ".", parts: 2),
+         [name] <- path_of(tool, step),
+         [_one | _more] = next <- tool.resource |> destination([name]) |> steps(mode(tool)) do
+      Enum.map(next, &"#{step}.#{&1.name}")
+    else
+      _own -> include_names(tool)
+    end
   end
 
   defp unknown_includes_line([]),
@@ -1637,8 +1800,8 @@ defmodule MishkaAutomation.Hub.Tool do
   end
 
   # The calculations with arguments of each type `tool` answers, by type then name.
-  defp argued(tool) do
-    for {type, resource} <- field_types(tool),
+  defp argued(tool, include \\ nil) do
+    for {type, resource} <- field_types(tool, include),
         calculations = argued_calculations(resource),
         calculations != %{},
         into: %{},
@@ -1670,11 +1833,11 @@ defmodule MishkaAutomation.Hub.Tool do
   end
 
   defp fielded(tool, %{"fields" => %{} = fields} = arranged) do
-    types = field_types(tool)
+    types = field_types(tool, arranged["include"])
 
     fields
     |> Enum.reduce_while({:ok, %{}}, fn {type, names}, {:ok, taken} ->
-      case typed(types, type, names) do
+      case typed({types, mode(tool)}, type, names) do
         {:ok, names} -> {:cont, {:ok, Map.put(taken, type, names)}}
         refused -> {:halt, refused}
       end
@@ -1688,10 +1851,10 @@ defmodule MishkaAutomation.Hub.Tool do
   defp fielded(_tool, arranged), do: {:ok, arranged}
 
   # One type of a `fields` map: a type the tool answers, with a list of its fields.
-  defp typed(types, type, names) when is_list(names) do
+  defp typed({types, mode}, type, names) when is_list(names) do
     case Map.fetch(types, type) do
       {:ok, resource} ->
-        allowed = resource |> resource_fields() |> Enum.map(&Atom.to_string/1)
+        allowed = resource |> resource_fields(mode) |> Enum.map(&Atom.to_string/1)
 
         case Enum.reject(names, &(is_binary(&1) and &1 in allowed)) do
           [] ->
@@ -1707,7 +1870,7 @@ defmodule MishkaAutomation.Hub.Tool do
     end
   end
 
-  defp typed(types, type, _names) when is_map_key(types, type),
+  defp typed({types, _mode}, type, _names) when is_map_key(types, type),
     do:
       {:invalid, :value,
        Error.invalid(
@@ -1720,7 +1883,7 @@ defmodule MishkaAutomation.Hub.Tool do
          ["fields", type]
        )}
 
-  defp typed(types, type, _names), do: unknown_type(types, type)
+  defp typed({types, _mode}, type, _names), do: unknown_type(types, type)
 
   defp unknown_type(types, type),
     do:

@@ -22,7 +22,7 @@ only by that person's policies and field policies, never with a sensitive field.
    values by the resource each key points to (`Limits.secrets/1`), and the related query of
    `include` selects only public attributes that are not sensitive.
 3. **`include` as JSON:API's.** Its paths are the resource's `includes`, or for a resource without
-   JSON:API its public relationships to resources with policies, one level deep. A master is
+   JSON:API its public relationships to resources with policies. A master is
    offered the `master_*` variants, anyone else the site's; the rest is hidden. Related records are
    loaded after the action with `Ash.load/3` (`reuse_values?: true`), one query a path, as the
    person, capped by `config :mishka_automation, :hub_include` (10 paths, depth 2, 20 related a
@@ -39,3 +39,18 @@ only by that person's policies and field policies, never with a sensitive field.
 
 A call with `include` runs one more query a path, nothing more without it; a read with `fields`
 selects less than one without. The checks are pure and run before anything reads.
+
+## Since 2026-12-23
+
+1. **A second level without JSON:API.** `include` of such a resource goes on from a relationship by
+   the same rule, up to `depth`. The schema lists the first level and a pattern for the rest, as
+   listing every path would make the tools' list pages longer.
+2. **What a query names is held as what it answers.** `Hub.QueryFields` refuses a sensitive field,
+   and a relationship only a master reads, in `filter`, `sort` and `result_type`.
+3. **A related record is on the call's site.** Every related query is filtered by the site too, so
+   a reference that crosses sites answers nothing, also to a master, whose read has no tenant.
+4. **An answer has a biggest size** (`Hub.AnswerSize`, `config :mishka_automation, :hub_answer`):
+   its first records, `more`, and a `note` that says how to ask for less. A refusal would cost the
+   agent the call and tell it nothing.
+5. **Held by a test that knows no resource.** `nested_answers_test` seeds a row of each resource on
+   two sites, with references that cross them, and asks every read for everything it takes.
