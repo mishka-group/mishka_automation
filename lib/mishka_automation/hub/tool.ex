@@ -115,7 +115,7 @@ defmodule MishkaAutomation.Hub.Tool do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Caller, Error, Limits, Reach, Strict}
+  alias MishkaAutomation.Hub.{Caller, Error, Limits, QueryFields, Reach, Strict}
 
   @tasks MishkaAutomation.Hub.Tool.Schemas
   @fields_said 30
@@ -514,7 +514,7 @@ defmodule MishkaAutomation.Hub.Tool do
   """
   @spec include_paths(t()) :: [[atom()]]
   def include_paths(%__MODULE__{} = tool),
-    do: include_paths(tool, if(twin?(tool), do: :twin, else: :tenant))
+    do: include_paths(tool, mode(tool))
 
   @doc """
   The relationship paths `tool`'s resource offers to `include`, read as `mode` reads them:
@@ -1145,6 +1145,7 @@ defmodule MishkaAutomation.Hub.Tool do
   defp built(tool) do
     tool
     |> ash_tool()
+    |> QueryFields.offered()
     |> AshAi.Tools.parameter_schema(strict: false)
     |> with_operators(tool.resource)
   end
@@ -1387,10 +1388,36 @@ defmodule MishkaAutomation.Hub.Tool do
     with {:ok, arranged} <- arranged,
          {:ok, arranged} <- paged(tool, arranged),
          {:ok, arranged} <- Options.check(arranged),
+         {:ok, arranged} <- queried(tool, arranged),
          {:ok, arranged} <- fielded(tool, arranged),
          {:ok, arranged} <- with_included(tool, arranged),
          do: with_inputs(tool, arranged)
   end
+
+  # A read's `filter`, `sort` and aggregate name only what its answer may hold
+  # (`MishkaAutomation.Hub.QueryFields`).
+  defp queried(%{get_by: []} = tool, arranged) do
+    case QueryFields.hidden(tool.resource, arranged, mode(tool)) do
+      nil ->
+        {:ok, arranged}
+
+      {option, name} ->
+        said =
+          plain(
+            "default",
+            gettext_noop("{$option} names {$unknown}, which this tool does not take."),
+            option: option,
+            unknown: Strict.name(name)
+          )
+
+        sentence = [said | List.wrap(takes(tool, option))] |> Enum.join(" ")
+        {:invalid, :value, Error.invalid("unknown_field", sentence, [option])}
+    end
+  end
+
+  defp queried(_tool, arranged), do: {:ok, arranged}
+
+  defp mode(tool), do: if(twin?(tool), do: :twin, else: :tenant)
 
   # `field_inputs` names only calculations with arguments of the types the tool answers, and
   # only their arguments; each calculation `fields` names gets every argument it needs.
