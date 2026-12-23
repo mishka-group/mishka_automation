@@ -67,6 +67,17 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
   defp drain_embed,
     do: Oban.drain_queue(queue: :knowledge_embed, with_safety: false, with_recursion: true)
 
+  # The lines `run` logs about `space`, the ones that are no warning too.
+  defp told(space, run) do
+    Logger.put_module_level(Embedding, :info)
+    on_exit(fn -> Logger.delete_module_level(Embedding) end)
+
+    run
+    |> ExUnit.CaptureLog.capture_log()
+    |> String.split("\n")
+    |> Enum.filter(&(&1 =~ space.id))
+  end
+
   defp watch_embed, do: watch_telemetry([Embedder.span_event() ++ [:stop]])
 
   defp embedded(ref, purpose) do
@@ -235,23 +246,54 @@ defmodule MishkaAutomation.Knowledge.EmbeddingTest do
       assert MapSet.size(MapSet.difference(now, before)) == 1
     end
 
-    test "a failure is tried five times, logged with its reason, then kept on the space", ctx do
+    test "a failure is tried five times, then kept on the space and logged once, as is its end",
+         ctx do
       space = stub_embedder(ctx.site, @concepts)
       note!(ctx.memory, title: "Refunds", text: "A refund.", actor: ctx.admin)
       index!(ctx.site)
       why = "The provider answered 400: API key not valid."
-      KnowledgeStubEmbedder.script(for _try <- 1..5, do: {:error, why})
+      KnowledgeStubEmbedder.script(for _try <- 1..10, do: {:error, why})
 
-      log =
-        ExUnit.CaptureLog.capture_log(fn ->
+      failing = fn ->
+        told(space, fn ->
           assert %{failure: 4} = embed!(ctx.site, with_scheduled: true, with_safety: true)
+          assert space(space).failure == why
         end)
+      end
 
-      assert space(space).failure == why
-      ours = log |> String.split("\n") |> Enum.filter(&(&1 =~ space.id))
-      assert [_, _, _, _, _] = ours, "one line a try"
-      assert Enum.all?(ours, &(&1 =~ "[warning] [Knowledge] A batch of space" and &1 =~ why))
-      refute log =~ "Ash.Error"
+      assert [line] = failing.()
+      assert line =~ "[warning] [Knowledge] Space #{space.id}"
+      assert line =~ "does not embed: " <> why
+
+      assert failing.() == [], "the same failure is no news"
+
+      assert [line] = told(space, fn -> embed!(ctx.site) end)
+      assert line =~ "[info] [Knowledge] Space #{space.id}" and line =~ "embeds again"
+      assert %{failure: nil, embedded: 1} = space(space)
+    end
+
+    test "a model its embedder does not offer is looked for once a wake, not tried again", ctx do
+      space = stub_embedder(ctx.site, @concepts)
+      note!(ctx.memory, title: "Refunds", text: "A refund.", actor: ctx.admin)
+      index!(ctx.site)
+      Ash.Seed.update!(space, %{model: "gone"})
+      Spaces.forget(ctx.site.id)
+      ref = watch_embed()
+
+      assert [line] = told(space, fn -> assert %{success: 1, failure: 0} = embed!(ctx.site) end)
+      assert line =~ "does not embed: Its embedder does not offer this model now."
+      assert space(space).failure == "Its embedder does not offer this model now."
+
+      # No try waits, so nothing runs before the next wake, which looks once and says nothing new.
+      assert %{success: 0} = Oban.drain_queue(queue: :knowledge_embed, with_scheduled: true)
+      assert [] = told(space, fn -> assert %{success: 1, failure: 0} = embed!(ctx.site) end)
+      refute_received {_event, ^ref, _measurements, %{purpose: :document}}
+
+      Ash.Seed.update!(space(space), %{model: "concepts"})
+      Spaces.forget(ctx.site.id)
+      assert [line] = told(space, fn -> embed!(ctx.site) end)
+      assert line =~ "embeds again"
+      assert %{failure: nil, embedded: 1} = space(space)
     end
 
     test "a batch that waits logs nothing, and one that breaks logs its error once", ctx do

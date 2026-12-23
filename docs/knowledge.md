@@ -466,6 +466,10 @@ statement and keeps `embedded`, `tokens`, `cost` and the cursor on the space. A 
 the next one after it commits, so sites take turns. Each index job that wrote pieces wakes the
 site's spaces (no query while the node keeps them, `Knowledge.Spaces`), and an hourly sweep repairs
 a missed wake. An edit of one paragraph embeds one piece, since only new pieces have no vector.
+A provider's failure is tried five times with a growing wait. An embedder that cannot be asked (none
+installed, no provider picked, the model not offered) is looked at once a wake and not tried again.
+Either is kept on the space (`failure`) for Settings, and the log has one warning when it begins and one
+line when the space embeds again.
 
 **A change of model.** When a building space finds no piece left, `"knowledge:space:before_swap"`
 may hold it (a sentence kept as `held`, the sweep asks again); else one update of both rows makes
