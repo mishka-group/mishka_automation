@@ -24,6 +24,8 @@ Everything planned is built and on master. These things are left before #266, #2
 
 **An AI step reads notes and lessons before it asks and keeps its answer after (#314, stage C of #247) is built** (2026-12-23): two hooks of the step pipeline, "Add notes and lessons" and "Write memory", over `Knowledge.StepNotes`, with a switch each on the step (`docs/ai.md`, "Notes and lessons before, a note after"). A lesson is read when it is a note of the kind `lesson` that is `fresh`, of the workflow, its project or the site; "Keep this as a lesson" makes them (#315). A `before_run` plugin may hand a step data in its settings for one call, and both events carry the run's data, the step's context, `log` and (after) `effects`. Left: one look in Chrome at the two switches and at a run's "What it read", as master and site admin (#317).
 
+**The small gaps of the first stage** (2026-12-23), one commit each: Escape asks before a typed form is lost with other windows on the page (#77; the press is sent whole in tests by `ConnCase.press_escape/1`), a skipped step says why (#57), "Saved just now" and "It ends" (#72), a publish refuses a connection the site does not have (#10, `Connection.Missing`), the Cost group of the export (#29), three tabs on a phone (#152), a card's evidence and risk sentence from its step (#148, #30), and why a step is asked again (#12, `Engine.Step.sent_back/2`). Left, each with a proposal on its issue: a named extra permission to start a workflow (#10), and an agent that adds to its waiting question or takes it back (#13).
+
 The suite's media files go to a folder under the system's temporary one (`config/test.exs`, `media_static_dir`), removed when the suite ends.
 
 ## Done (on master, issues closed)
