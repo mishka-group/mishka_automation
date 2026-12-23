@@ -16,7 +16,8 @@ defmodule MishkaAutomation.HubCall do
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
       `rejected`, `expired`, `taken_back` (the agent took its question back), `server_removed`
       (its outside server was removed while its card waited), `window_closed` (a person tried it
-      and closed the window before its card was answered), `not_waiting` (it
+      and closed the window before its card was answered), `changed` (the record was no longer as
+      the card showed it), `lapsed` (the yes was older than it lasts), `not_waiting` (it
       wrote on a question that waits no more), `invalid` (it sent input the tool does not take), and of a keyed call
       (#273) `uncertain` (it was started before and may have run) or `key_reused`; and, for a known
       key or sign-in the door refused before any tool, `revoked`, `ended`, `not_allowed`, once a
@@ -30,8 +31,9 @@ defmodule MishkaAutomation.HubCall do
       `invalid` keeps instead the sentence the hub answered and what the input did wrong in a
       word (`said/2`, read with `refusal/1` and `refusal_kind/1`): the hub's own words, naming
       keys (each cut to 64 letters, at most ten), never a value.
-    * `pending`: the arguments of a call that asked first, sealed, kept only until it runs (private,
-      never shown, never sent on a PubSub message), then cleared. `ran_at` is set once, by the
+    * `pending`: the arguments of a call that asked first, sealed, and a mark of the record as the
+      card showed it (`MishkaAutomation.Hub.Seen`), kept only until it runs (private, never shown,
+      never sent on a PubSub message), then cleared. `ran_at` is set once, by the
       atomic `:claim`, so an approved call runs once however many times it is asked about.
     * `run_id`: the run that made the call (the caller's origin): an agent step, a script, a web
       call to the site's own hub or a "Use a CMS tool" step; nil for an agent or a page.

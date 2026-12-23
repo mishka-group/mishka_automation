@@ -386,12 +386,15 @@ defmodule MishkaAutomation.Hub.DryRun do
   defp subject(%Tool{resource: resource}, action, _args, input, opts),
     do: {:ok, Ash.ActionInput.for_action(resource, action.name, input, opts), nil}
 
-  defp record(_tool, id, _opts) when not is_binary(id) or id == "",
+  @doc """
+  The record an update or a removal of `tool` changes, by its `id`, read as `opts` say and as the
+  call itself reads it, or `{:invalid, sentence}` when it is not there for them.
+  """
+  @spec record(Tool.t(), term(), keyword()) :: {:ok, struct()} | {:invalid, String.t()}
+  def record(_tool, id, _opts) when not is_binary(id) or id == "",
     do: {:invalid, plain("default", gettext_noop("Name the record to change by its \"id\"."), [])}
 
-  # A master twin reads its record with the twin of the primary read, as its call does
-  # (`MishkaAutomation.Hub.Tool.read_action/1`).
-  defp record(tool, id, opts) do
+  def record(tool, id, opts) do
     opts =
       case Tool.read_action(tool) do
         nil -> opts

@@ -81,6 +81,25 @@ defmodule MishkaAutomation.Hooks.CardSettings do
           ]
       ),
       Settings.define(
+        keys.yes_lasts,
+        :select,
+        common ++
+          [
+            default: defaults.yes_lasts,
+            options: [
+              {gettext_noop("1 hour"), 1},
+              {gettext_noop("4 hours"), 4},
+              {gettext_noop("24 hours"), 24},
+              {gettext_noop("3 days"), 72}
+            ],
+            label: gettext_noop("A yes to an agent lasts"),
+            description:
+              gettext_noop(
+                "An agent runs what a person approved within this time, and only while the record is as the card showed it. Later it asks again."
+              )
+          ]
+      ),
+      Settings.define(
         keys.on_end,
         :select,
         common ++

@@ -256,6 +256,7 @@ defmodule MishkaAutomation.Hub.Call do
     Open,
     OpenLog,
     Rules,
+    Seen,
     Strict,
     Tool
   }
@@ -293,6 +294,8 @@ defmodule MishkaAutomation.Hub.Call do
           | :taken_back
           | :server_removed
           | :window_closed
+          | {:lapsed, String.t()}
+          | {:changed, String.t()}
           | {:not_waiting, String.t()}
           | :call_not_found
           | {:check, String.t()}
@@ -426,7 +429,9 @@ defmodule MishkaAutomation.Hub.Call do
   How the asked call `call_id` of `caller` stands: `{:asked, …}` while its card waits; once it is
   approved, the call runs now (once, whoever asks) and this is its answer; `{:refused, :rejected}`
   or `{:refused, :expired}` when the person said no or the card ended, `{:refused, :taken_back}`
-  when the agent took its question back and `{:refused, :server_removed}` when the outside server
+  when the agent took its question back, `{:refused, {:changed, sentence}}` when the record is no
+  longer as the card showed it, `{:refused, {:lapsed, sentence}}` when the yes is older than it lasts
+  (`automation.cards.yes_lasts`, a day), and `{:refused, :server_removed}` when the outside server
   of its tool was removed (`MishkaAutomation.Hub.AskedCard`);
   `{:refused, :call_not_found}` for a call of another client or none. A call that already ran
   answers `{:done, outcome}`.
@@ -845,18 +850,36 @@ defmodule MishkaAutomation.Hub.Call do
   defp asked_anew(caller, tool, args, {verdict, site_id, built}, opts) do
     asking = asking(caller, tool, verdict)
     writes = DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id)
+    pending = %{args: args, seen: seen(tool, args, built)}
 
     with {:ok, card} <- card(caller, tool, args, writes, {asking, opts[:tried_on]}),
          {:ok, call} <-
            log(caller, tool.name, :asked, %{
              args: args,
              card_id: card.id,
-             pending: args,
+             pending: pending,
              reason: asking
            }) do
       {:asked, %{call: call.id, card: card.id, status: "waiting"}}
     else
       _failed -> {:failed, gettext("The decision card could not be opened.")}
+    end
+  end
+
+  # What a yes to the call holds to (`MishkaAutomation.Hub.Seen`): the record as its action read it
+  # for the card, or the tool as an outside server described it.
+  defp seen(%Tool{server_id: server_id} = tool, _args, _built) when is_binary(server_id),
+    do: %{"tool" => described(tool)}
+
+  defp seen(tool, args, {_action, _subject, record}), do: Seen.of(record, sent(tool, args))
+  defp seen(_tool, _args, nil), do: nil
+
+  defp described(tool), do: Handed.seal([tool.summary, tool.input_schema])
+
+  defp sent(tool, args) do
+    case Tool.args(tool, args) do
+      %{"input" => %{} = input} -> Map.keys(input)
+      _none -> []
     end
   end
 
@@ -1414,7 +1437,7 @@ defmodule MishkaAutomation.Hub.Call do
   # A read has nothing to prove. A change of a tool an extension declares as an operation leaves a
   # receipt where the CMS keeps them (`MishkaAutomation.Receipts.ToolReceipt`).
   defp with_receipt(ash_tool, _tool, %{type: :read}, args, context, _site_id, _how),
-    do: {execute(ash_tool, args, context), nil}
+    do: {execute(ash_tool, args, context, nil), nil}
 
   defp with_receipt(ash_tool, tool, _change, args, %{context: given} = context, site_id, how) do
     ToolReceipt.track(
@@ -1429,7 +1452,7 @@ defmodule MishkaAutomation.Hub.Call do
       ],
       fn receipt ->
         context = %{context | context: %{given | shared: Map.merge(given.shared, receipt)}}
-        execute(ash_tool, args, context)
+        execute(ash_tool, args, context, how[:seen])
       end,
       &evidence/1
     )
@@ -1437,8 +1460,8 @@ defmodule MishkaAutomation.Hub.Call do
 
   # Ash AI's answer, made JSON here (`MishkaAutomation.Hub.AnswerData`): its own encoder fails on a
   # value no JSON has.
-  defp execute(ash_tool, args, context) do
-    case AshAi.Tools.execute(ash_tool, args, context, encode?: false) do
+  defp execute(ash_tool, args, context, seen) do
+    case Seen.run(ash_tool, args, context, seen) do
       {:ok, data, raw} -> {:ok, AnswerData.json(data), raw}
       failed -> failed
     end
@@ -1938,23 +1961,27 @@ defmodule MishkaAutomation.Hub.Call do
   defp settled(_caller, call, %{state: :open}),
     do: {:asked, %{call: call.id, card: call.card_id, status: "waiting"}}
 
-  defp settled(caller, call, %{state: :answered, answer: %{"answer" => "approved"}}),
-    do: approved(caller, call)
+  defp settled(caller, call, %{state: :answered, answer: %{"answer" => "approved"}} = card),
+    do: approved(caller, call, card)
 
   defp settled(_caller, call, %{state: :answered}), do: ended(call, :rejected)
   defp settled(_caller, call, %{state: :taken_back}), do: ended(call, :taken_back)
   defp settled(_caller, call, _card), do: ended(call, :expired)
 
-  defp approved(caller, call) do
+  defp approved(caller, call, card) do
     started = System.monotonic_time()
 
     with {:ok, claimed} <- claim(call),
+         :ok <- in_time(call, card),
          {:ok, tool, verdict} <- found(caller, call.tool),
          args = opened(claimed.pending),
+         seen = claimed.pending["seen"],
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
+         :ok <- as_shown(caller, tool, args, site_id, seen),
          {:ok, _ask?} <- checked(caller, tool, args, site_id, verdict) do
-      {outcome, answer, kept} = executed(caller, tool, args, site_id, %{approved: true})
+      how = %{approved: true, seen: seen, bytes: AnswerSize.limits()[:bytes]}
+      {outcome, answer, kept} = executed(caller, tool, args, site_id, how)
       {reason, failed} = failure(answer)
       settle(claimed, outcome, reason, (failed && HubCall.failed(failed)) || kept, started)
       answer
@@ -1973,6 +2000,69 @@ defmodule MishkaAutomation.Hub.Call do
 
       _taken ->
         {:done, :ok}
+    end
+  end
+
+  # A yes is good for the hours the site gives it (`automation.cards.yes_lasts`).
+  defp in_time(%{site_id: site_id}, %{answered_at: answered_at}) do
+    hours = Cards.get(site_id).yes_lasts
+
+    case DateTime.diff(DateTime.utc_now(), answered_at, :second) <= hours * 3600 do
+      true ->
+        :ok
+
+      false ->
+        said =
+          plain(
+            "default",
+            gettext_noop(
+              "The yes is older than the {$hours} hours it lasts on this site, so the call was not run. Ask again."
+            ),
+            hours: Integer.to_string(hours)
+          )
+
+        {:refused, {:lapsed, said}}
+    end
+  end
+
+  # A yes belongs to the record as the card showed it. The write holds to the same record once more,
+  # in its own transaction (`MishkaAutomation.Hub.Seen.run/4`).
+  defp as_shown(_caller, _tool, _args, _site_id, nil), do: :ok
+
+  defp as_shown(_caller, %Tool{server_id: server_id} = tool, _args, _site_id, seen)
+       when is_binary(server_id) do
+    case seen["tool"] in [nil, described(tool)] do
+      true ->
+        :ok
+
+      false ->
+        said =
+          plain(
+            "default",
+            gettext_noop(
+              "The server describes this tool in other words since the person was asked, so nothing ran. Read it again and ask again."
+            ),
+            []
+          )
+
+        {:refused, {:changed, said}}
+    end
+  end
+
+  defp as_shown(caller, tool, args, site_id, seen) do
+    {tenant, args} = Tool.on_site(tool, site_id, Map.delete(args, "site"))
+
+    opts = [
+      actor: actor(caller, tenant),
+      tenant: tenant,
+      context: %{shared: shared(caller, %{approved: true})}
+    ]
+
+    with {:ok, record} <- DryRun.record(tool, Tool.args(tool, args)["id"], opts),
+         [_name | _more] = names <- Seen.changed(seen, record) do
+      {:refused, {:changed, Seen.sentence(names, tool.resource)}}
+    else
+      _as_shown_or_gone -> :ok
     end
   end
 
@@ -2159,8 +2249,8 @@ defmodule MishkaAutomation.Hub.Call do
 
   # The clear arguments of an asked call wait sealed (`MishkaCmsCore.Settings.seal/2`), so a copy
   # of the database holds none of them; they are opened once, when the approved call runs.
-  defp sealed(%{} = args),
-    do: %{"sealed" => args |> JSON.encode!() |> Settings.seal(@pending_salt)}
+  defp sealed(%{args: args, seen: seen}),
+    do: %{"sealed" => args |> JSON.encode!() |> Settings.seal(@pending_salt), "seen" => seen}
 
   defp sealed(_none), do: nil
 
@@ -2198,6 +2288,8 @@ defmodule MishkaAutomation.Hub.Call do
   defp reason({:person, _sentence}), do: "person"
   defp reason({:never, _sentence}), do: "never"
   defp reason({:blocked, _sentence}), do: "rule:blocked"
+  defp reason({:lapsed, _sentence}), do: "lapsed"
+  defp reason({:changed, _sentence}), do: "changed"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
 
   defp meta(caller, name),

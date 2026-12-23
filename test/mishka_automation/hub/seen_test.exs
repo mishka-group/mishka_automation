@@ -1,0 +1,202 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.SeenTest do
+  @moduledoc """
+  A yes belongs to the record as the card showed it (ADR 0060): it runs once, on that record, within
+  the hours the site gives it.
+  """
+  # Cards go out on the node's events, and the settings cache is the node's.
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.HubLua, only: [caller: 3]
+  import MishkaAutomation.Test.HubToolCase, only: [people!: 1, call_tool: 3]
+
+  alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomation.Hub.{Call, Seen}
+  alias MishkaAutomation.{HubCall, Project, Scope, Tools, Wait}
+  alias MishkaAutomation.Settings.StandIns
+
+  @moduletag :capture_log
+  @project "automation:project:update"
+  @page "runtime:page:update"
+  @remove "runtime:page:destroy"
+
+  setup do
+    people = people!(["admin:dashboard:automation:*", "admin:dashboard:runtime:page"])
+    project = create_project!(name: "Shop", actor: people.admin, tenant: people.site.id)
+    Map.put(people, :project, project)
+  end
+
+  defp agent(ctx, user \\ nil),
+    do: caller(user || ctx.admin, ctx.site.id, group: "all", read_only: false)
+
+  defp ask!(ctx, name, args, user \\ nil) do
+    {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), :ask)
+    assert {:asked, %{call: call, card: card}} = ctx |> agent(user) |> call_tool(name, args)
+    {call, Ash.get!(Wait, card, authorize?: false, tenant: ctx.site.id)}
+  end
+
+  defp yes!(card, user),
+    do: {:ok, _} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, user)
+
+  defp approved!(ctx, name, args) do
+    {call, card} = ask!(ctx, name, args)
+    yes!(card, ctx.admin)
+    call
+  end
+
+  defp renames(ctx, name \\ "Store"),
+    do: %{"id" => ctx.project.id, "input" => %{"name" => name}}
+
+  defp name_of(ctx),
+    do: Ash.get!(Project, ctx.project.id, authorize?: false, tenant: ctx.site.id).name
+
+  defp by_hand!(ctx, name) do
+    Project
+    |> Ash.get!(ctx.project.id, authorize?: false, tenant: ctx.site.id)
+    |> Scope.update(:update, %{name: name}, ctx.admin)
+  end
+
+  test "a yes runs on the record the card showed", ctx do
+    call = approved!(ctx, @project, renames(ctx))
+
+    assert {:ok, %{"name" => "Store"}} = Call.status(agent(ctx), call)
+    assert name_of(ctx) == "Store"
+  end
+
+  test "a record changed since the card opened is left alone: the agent reads what changed and may ask again",
+       ctx do
+    call = approved!(ctx, @project, renames(ctx))
+    {:ok, _} = by_hand!(ctx, "Market")
+
+    assert {:refused, {:changed, sentence}} = Call.status(agent(ctx), call)
+    assert sentence =~ "name"
+    refute sentence =~ "Market"
+    assert name_of(ctx) == "Market"
+
+    assert %{outcome: :refused, reason: "changed", pending: nil} =
+             Ash.get!(HubCall, call, authorize?: false, tenant: ctx.site.id)
+
+    assert {:done, :refused} = Call.status(agent(ctx), call)
+    again = approved!(ctx, @project, renames(ctx))
+    refute again == call
+    assert {:ok, %{"name" => "Store"}} = Call.status(agent(ctx), again)
+  end
+
+  test "a change of what the call does not write counts too, for a master as well", ctx do
+    page = create_page!(site_id: ctx.site.id, name: "Home", template: "<p>One</p>")
+    args = %{"id" => page.id, "input" => %{"name" => "Start"}}
+    {call, card} = ask!(ctx, @page, args, ctx.master)
+    yes!(card, ctx.master)
+
+    page
+    |> Ash.Changeset.for_update(:update, %{template: "<p>Two</p>"},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+    |> Ash.update!()
+
+    assert {:refused, {:changed, sentence}} = Call.status(agent(ctx, ctx.master), call)
+    assert sentence =~ "template"
+  end
+
+  test "a change that lands between the look and the write is met by the write itself", ctx do
+    call = approved!(ctx, @project, renames(ctx))
+    test = self()
+    looks = :counters.new(1, [])
+    id = {__MODULE__, test}
+
+    # The second read of the project is the write's own look; the change lands right after it.
+    :telemetry.attach(
+      id,
+      [:ash, :mishka_automation, :read, :stop],
+      fn _event, _measures, %{resource_short_name: name}, _config ->
+        if self() == test and name == :project do
+          :counters.add(looks, 1, 1)
+          if :counters.get(looks, 1) == 2, do: {:ok, _} = by_hand!(ctx, "Market")
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(id) end)
+
+    assert {:failed, _text} = answer = Call.status(agent(ctx), call)
+
+    assert %{"errors" => [%{"code" => "forbidden", "message" => said}]} =
+             MishkaAutomation.Hub.Error.of(answer)
+
+    assert said =~ "name"
+    assert name_of(ctx) == "Market"
+  end
+
+  test "a removal takes only the record that was shown", ctx do
+    kept = create_page!(site_id: ctx.site.id, name: "kept", template: "<p>One</p>")
+    gone = create_page!(site_id: ctx.site.id, name: "gone", template: "<p>One</p>")
+
+    [kept_call, gone_call] =
+      for page <- [kept, gone], do: approved!(ctx, @remove, %{"id" => page.id})
+
+    kept
+    |> Ash.Changeset.for_update(:update, %{template: "<p>Two</p>"},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+    |> Ash.update!()
+
+    assert {:refused, {:changed, _sentence}} = Call.status(agent(ctx), kept_call)
+    assert {:ok, %{"name" => "gone"}} = Call.status(agent(ctx), gone_call)
+
+    pages = Ash.read!(MishkaCmsCore.Runtime.Page, authorize?: false, tenant: ctx.site.id)
+    assert Enum.map(pages, & &1.name) == ["kept"]
+  end
+
+  test "a yes runs once, whoever looks at the same time", ctx do
+    call = approved!(ctx, "automation:project:create", %{"input" => %{"name" => "Only one"}})
+    looks = for _look <- 1..6, do: Task.async(fn -> Call.status(agent(ctx), call) end)
+    answers = Task.await_many(looks)
+
+    assert [{:ok, %{"name" => "Only one"}}] = Enum.filter(answers, &match?({:ok, _answer}, &1))
+
+    projects = Ash.read!(Project, authorize?: false, tenant: ctx.site.id)
+    assert Enum.count(projects, &(&1.name == "Only one")) == 1
+  end
+
+  test "a yes lasts the hours of its site, a day when it sets none", ctx do
+    aged = fn hours ->
+      {call, card} = ask!(ctx, @project, renames(ctx))
+      yes!(card, ctx.admin)
+      at = DateTime.add(DateTime.utc_now(), -hours * 3600 - 60, :second)
+
+      Ecto.Adapters.SQL.query!(
+        MishkaAutomation.Repo,
+        "UPDATE mishka_automation_waits SET answered_at = $1 WHERE id = $2",
+        [at, Ecto.UUID.dump!(card.id)]
+      )
+
+      call
+    end
+
+    assert {:refused, {:lapsed, sentence}} = Call.status(agent(ctx), aged.(24))
+    assert sentence =~ "24"
+    assert name_of(ctx) == "Shop"
+
+    MishkaCmsCore.Settings.put(Settings.keys().yes_lasts, 72, site_id: ctx.site.id)
+    assert {:ok, %{"name" => "Store"}} = Call.status(agent(ctx), aged.(24))
+  end
+
+  test "every field that moves by itself is a field of its resource" do
+    for {resource, names} <- Seen.moving(), is_list(names), name <- names do
+      assert Ash.Resource.Info.attribute(resource, name), "#{inspect(resource)} has no #{name}"
+    end
+  end
+
+  test "a record that works by itself is held to its name and to what the call writes" do
+    run = struct(MishkaAutomation.Run, state: :running, steps_done: 1, note: "a")
+    seen = Seen.of(run, ["note"])
+
+    assert Seen.changed(seen, %{run | steps_done: 2}) == []
+  end
+end

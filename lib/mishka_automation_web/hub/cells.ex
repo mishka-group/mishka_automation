@@ -194,6 +194,8 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def refused_text("taken_back"), do: gettext("refused: the agent took it back")
   def refused_text("server_removed"), do: gettext("refused: its server was removed")
   def refused_text("window_closed"), do: gettext("refused: the window that asked was closed")
+  def refused_text("lapsed"), do: gettext("refused: the yes was too old")
+  def refused_text("changed"), do: gettext("refused: the record changed after the yes was asked")
   def refused_text("not_waiting"), do: gettext("refused: the question waits no more")
   def refused_text("revoked"), do: gettext("refused: key revoked")
   def refused_text("ended"), do: gettext("refused: key ended")

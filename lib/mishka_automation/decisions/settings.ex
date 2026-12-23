@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Decisions.Settings do
   |---|---|---|
   | `automation.cards.remind_after` | minutes before the people are reminded, again each time; `0` never | `30` |
   | `automation.cards.ends_after` | hours a card waits before it ends | `24` (owner, 2026-12-02) |
+  | `automation.cards.yes_lasts` | hours an agent has to run what a person said yes to on a hub card | `24` |
   | `automation.cards.on_end` | `stop` the run, ask the `next` person, or ask the `owner` | `stop` |
   | `automation.cards.channels` | where cards and reminders go: `admin`, `email` | `["admin"]` |
   | `automation.cards.quiet_hours` | no reminder between 22:00 and 07:00 in the site's time zone; the end keeps counting | `true` |
@@ -33,6 +34,7 @@ defmodule MishkaAutomation.Decisions.Settings do
   @built_in %{
     remind_after: 30,
     ends_after: 24,
+    yes_lasts: 24,
     on_end: "stop",
     channels: ["admin"],
     quiet_hours: true
@@ -41,6 +43,7 @@ defmodule MishkaAutomation.Decisions.Settings do
   @keys %{
     remind_after: "automation.cards.remind_after",
     ends_after: "automation.cards.ends_after",
+    yes_lasts: "automation.cards.yes_lasts",
     on_end: "automation.cards.on_end",
     channels: "automation.cards.channels",
     quiet_hours: "automation.cards.quiet_hours"
@@ -55,6 +58,7 @@ defmodule MishkaAutomation.Decisions.Settings do
   @type t :: %{
           remind_after: non_neg_integer(),
           ends_after: pos_integer(),
+          yes_lasts: pos_integer(),
           on_end: String.t(),
           channels: [String.t()],
           quiet_hours: boolean()
@@ -88,7 +92,11 @@ defmodule MishkaAutomation.Decisions.Settings do
   end
 
   defp valid(value, :remind_after, _default) when is_integer(value) and value >= 0, do: value
-  defp valid(value, :ends_after, _default) when is_integer(value) and value > 0, do: value
+
+  defp valid(value, name, _default)
+       when name in [:ends_after, :yes_lasts] and is_integer(value) and value > 0,
+       do: value
+
   defp valid(value, :on_end, _default) when value in @on_end_choices, do: value
   defp valid(value, :quiet_hours, _default) when is_boolean(value), do: value
 
