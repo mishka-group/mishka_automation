@@ -464,6 +464,12 @@ the step added up) and `card`.
   (`model`, `usage`, `card`, …) is refused when the workflow is published, with a sentence.
 - **A crash** between the call and the engine's settle reads the step's saved Durable answer: the
   model is asked once.
+- **A round that was sent back** (#12): a step a loop or a person sent back is asked again with
+  why, with nothing written for it in its prompt. `AI.Prompt.messages/3` adds two fenced parts
+  after the prompt, "Why you are asked again" (what the check or the person said) and "Your answer
+  before", from the step's context (`:sent_back`, `Engine.Step.sent_back/2`, which any step type
+  reads). A part the prompt already reads itself (`{{steps.<id>.…}}`) is not said twice. The text
+  between the fences is data, since it may come from outside.
 - **The sandbox** writes an AI step down with its sample (and what it would send) unless its
   author picked "Run it for real"; `sandbox_warnings/2` says a run for real spends.
 - **A card** after an AI step shows the step's chips, evidence and "Look at it"

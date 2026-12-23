@@ -135,6 +135,7 @@ defmodule MishkaAutomation.Engine.Walk do
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomation.Workflow.Draft
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @refused ["rejected", "timed_out"]
@@ -301,7 +302,8 @@ defmodule MishkaAutomation.Engine.Walk do
       step: step,
       visit: visit,
       attempt: attempt,
-      data: state |> owner.given() |> Map.put("round", visit),
+      data:
+        state |> owner.given() |> Map.put("round", visit) |> with_back(state.data, step["id"]),
       resume: resume,
       sandbox: state.run.sandbox,
       stand_in: stand_in(state.run, step),
@@ -766,6 +768,12 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
+  # Who sent the step back for this round, when one did (`MishkaAutomation.Engine.Step.sent_back/2`).
+  defp with_back(given, %{"back" => back}, id) when is_map_key(back, id),
+    do: Map.put(given, "back", Map.take(back, [id]))
+
+  defp with_back(given, _data, _id), do: given
+
   # What the attempt received, as its step run keeps it (no secret): its settings, the output of the
   # step before it in this job, the run's input, and the answer it woke with.
   defp received(piece, state) do
@@ -1193,7 +1201,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
         state
         |> Map.update!(:data, &Map.put(&1, "sent_back", round))
-        |> move(to)
+        |> move(to, state.current)
 
       {:error, message} ->
         fail(state, message)
@@ -1358,7 +1366,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp over(_within, edge, key, taken, state) do
     state
     |> put_in_data(["edges", key], taken)
-    |> move(edge.to)
+    |> move(edge.to, edge.max_visits && edge.from)
   end
 
   defp exhausted(state, edge) do
@@ -1371,7 +1379,9 @@ defmodule MishkaAutomation.Engine.Walk do
     })
   end
 
-  defp move(state, to) do
+  # `back`, the step that sent the cursor back to `to`, is kept while `to` runs that round, so the
+  # step reads why (`MishkaAutomation.Engine.Step.sent_back/2`); any other way in forgets it.
+  defp move(state, to, back \\ nil) do
     visit = (get_in(state.data, ["visits", to]) || 0) + 1
 
     from = state.current
@@ -1380,12 +1390,39 @@ defmodule MishkaAutomation.Engine.Walk do
       state
       |> put_in_data(["visits", to], visit)
       |> put_in_data(["attempts", to], 1)
+      |> came_back(to, back)
       |> Map.put(:current, to)
 
     state
     |> progress(boundary?(state, from) or boundary?(state, to))
     |> walk()
   end
+
+  defp came_back(%{data: %{"back" => _kept}} = state, to, nil),
+    do: update_in(state.data["back"], &Map.delete(&1, to))
+
+  defp came_back(state, _to, nil), do: state
+
+  defp came_back(state, to, from) do
+    from = asked_back(state, from)
+    put_in_data(state, ["back", to], %{"from" => from, "name" => step_name(state.steps, from)})
+  end
+
+  # A pipe's condition compiles to a step of its own, which only reads what the steps before it said:
+  # the nearest one that is no condition is who sent the cursor back.
+  defp asked_back(state, from, seen \\ []) do
+    with true <- asks_only?(state.steps[from]),
+         %{from: before} <- Enum.find(state.edges, &(&1.to == from and &1.from not in seen)) do
+      asked_back(state, before, [from | seen])
+    else
+      _said_it -> from
+    end
+  end
+
+  defp asks_only?(%{"type" => type} = step) when type in ["condition", "script"],
+    do: Draft.made?(step)
+
+  defp asks_only?(_step), do: false
 
   # Where the cursor is gets written only next to a step kept in a Durable record (an effect) and
   # before a card opens: between steps that are harmless to repeat it is written by the job's end,

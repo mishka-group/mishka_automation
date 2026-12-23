@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Engine.Step do
   `MishkaAutomation.Engine.Origin`), the level the step runs at (`:level`, 1 to 4, the run's or the
   step's own lower one; nil in a sandbox run), which a step that gates its own calls reads (an
   agent's tools), the piece's own Durable id (`:piece_id`: a job that runs again keeps it, a piece
-  woken by a wait has a new one), and `:resume` after a wait. Any other key with no value is left
+  woken by a wait has a new one), `:sent_back` in a round a loop or a person's "ask for changes" sent
+  it back for (`sent_back/2`), and `:resume` after a wait. Any other key with no value is left
   out, so a step that never waited sees no `:resume`.
 
   The Durable record keeps only the person's id (`:actor_id`); the user itself is the one the job
@@ -61,6 +62,8 @@ defmodule MishkaAutomation.Engine.Step do
   defp run_step(%{stop: stop}, _params) when is_binary(stop), do: {:error, stop}
 
   defp run_step(context, %{type: type} = params) do
+    context = with_sent_back(context, Map.get(params, :data))
+
     with {:ok, module} <- step_type(Plugins.fetch(:step_types, type), type),
          {:ok, settings} <- settings(Plugins.values(module).settings, Map.get(params, :settings)) do
       input = Map.get(params, :data) || %{}
@@ -71,6 +74,42 @@ defmodule MishkaAutomation.Engine.Step do
       end
     end
   end
+
+  defp with_sent_back(context, data) do
+    case sent_back(context[:step_id], data) do
+      nil -> context
+      back -> Map.put(context, :sent_back, back)
+    end
+  end
+
+  @doc """
+  Why the step `id` runs once more, read from the run's `data` (#12): the step that sent the run back
+  to it (`:from`, `:name`), what that one ended on and said (`:outcome`, `:said`, its output: a
+  check's findings, a person's note), and what this step answered the round before (`:before`). nil
+  in a round nothing sent back.
+
+      iex> steps = %{"check" => %{"outcome" => "failed", "output" => "Too long."}, "write" => %{"output" => "Hi"}}
+      iex> data = %{"back" => %{"write" => %{"from" => "check", "name" => "Check"}}, "steps" => steps}
+      iex> MishkaAutomation.Engine.Step.sent_back("write", data)
+      %{from: "check", name: "Check", outcome: "failed", said: "Too long.", before: "Hi"}
+      iex> MishkaAutomation.Engine.Step.sent_back("check", data)
+      nil
+  """
+  @spec sent_back(String.t() | nil, map() | nil) :: map() | nil
+  def sent_back(id, %{"back" => back} = data) when is_map_key(back, id) do
+    %{"from" => from, "name" => name} = back[id]
+    said = get_in(data, ["steps", from]) || %{}
+
+    %{
+      from: from,
+      name: name,
+      outcome: said["outcome"],
+      said: said["output"],
+      before: get_in(data, ["steps", id, "output"])
+    }
+  end
+
+  def sent_back(_id, _data), do: nil
 
   defp run_as(module, params, context) do
     case actor(context) do

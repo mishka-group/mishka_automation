@@ -115,7 +115,7 @@ defmodule MishkaAutomation.AI.Step do
     |> Map.merge(%{
       site_id: context[:site_id],
       system: system,
-      messages: extra[:messages] || Prompt.messages(settings, data),
+      messages: extra[:messages] || Prompt.messages(settings, data, context),
       max_tokens: settings.max_tokens,
       effort: Map.get(@efforts, settings.effort),
       run_id: context[:run_id],
@@ -315,7 +315,7 @@ defmodule MishkaAutomation.AI.Step do
       "model" => settings.model_id || settings.job,
       "effort" => settings.effort,
       "system" => system,
-      "prompt" => prompt || Prompt.asked(settings, context[:data] || %{}),
+      "prompt" => prompt || Prompt.asked(settings, context[:data] || %{}, context),
       "skills" => settings.skills,
       "max_tokens" => settings.max_tokens
     }

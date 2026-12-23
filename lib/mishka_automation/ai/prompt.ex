@@ -13,11 +13,12 @@ defmodule MishkaAutomation.AI.Prompt do
       names. Two runs of one step send the same bytes, so the provider's prompt cache reads them
       (`MishkaAutomation.AI.Call` marks the system prompt for it); a skill changes them only when
       a new version of it goes live.
-    * `messages/2`: the step's `prompt` as the one user message, its `{{path}}` placeholders
+    * `messages/3`: the step's `prompt` as the one user message, its `{{path}}` placeholders
       filled from the run's data (`MishkaAutomation.StepType.Helpers.written/2`): the only part
       that changes from run to run. A text the workflow did not write (a fetched page, an email)
       goes between a line `<<<name` and a line `name>>>` of the prompt, so the model is told it is
-      data and it cannot close its own fence (`MishkaAutomation.AI.Fence.filled/2`).
+      data and it cannot close its own fence (`MishkaAutomation.AI.Fence.filled/2`). In a round a
+      loop or a person sent the step back for, what sent it back follows (`again/3`).
     * `given/1`: what the step was given from Knowledge for this call (`notes.given`,
       `MishkaAutomation.Knowledge.StepNotes`), after the prompt: the lessons, then the notes, each
       fenced with its title and where it came from inside the fence
@@ -26,7 +27,14 @@ defmodule MishkaAutomation.AI.Prompt do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.AI.Fence
+  alias MishkaAutomation.Engine.Lines
+
+  # What an AI step hands on besides its answer, which says nothing to a model.
+  @not_said ~w(model fell_back usage card recorded would sample stand_in turns)
+  @longest 6_000
 
   @doc """
   The system prompt of a step with `settings` and its own `task` (nil for none): the task and the
@@ -96,15 +104,22 @@ defmodule MishkaAutomation.AI.Prompt do
 
       iex> MishkaAutomation.AI.Prompt.messages(%{prompt: "Order {{input.id}}"}, %{"input" => %{"id" => 7}})
       [%{role: "user", content: "Order 7"}]
-  """
-  @spec messages(map(), map()) :: [%{role: String.t(), content: String.t()}]
-  def messages(settings, data),
-    do: [%{role: "user", content: asked(settings, data)}]
 
-  @doc "The text of `messages/2`: the filled prompt, then what the step was given to read."
-  @spec asked(map(), map()) :: String.t()
-  def asked(settings, data) do
-    [Fence.filled(settings.prompt, data), given(settings)]
+  `context` is the step's: in a round it was sent back for, the message says why (`again/3`).
+  """
+  @spec messages(map(), map(), map()) :: [%{role: String.t(), content: String.t()}]
+  def messages(settings, data, context \\ %{}),
+    do: [%{role: "user", content: asked(settings, data, context)}]
+
+  @doc """
+  The text of `messages/3`: the filled prompt, why the step is asked again when it is, then what it
+  was given to read.
+  """
+  @spec asked(map(), map(), map()) :: String.t()
+  def asked(settings, data, context \\ %{}) do
+    goal = settings.prompt |> Fence.filled(data) |> again(settings.prompt, context)
+
+    [goal, given(settings)]
     |> Enum.reject(&is_nil/1)
     |> Enum.join("\n\n")
   end
@@ -138,4 +153,60 @@ defmodule MishkaAutomation.AI.Prompt do
       {"#{heading} #{n}", Enum.join(text, "\n\n")}
     end
   end
+
+  @doc """
+  `content` with what sent the step back after it (`:sent_back` of its `context`,
+  `MishkaAutomation.Engine.Step.sent_back/2`): "Why you are asked again", what the check found or
+  the person wrote, and "Your answer before", each fenced as data and cut at #{@longest} characters.
+  What the step's own `written` prompt reads itself is not said twice, and a round nothing sent
+  back leaves `content` as it is.
+  """
+  @spec again(String.t(), String.t() | nil, map()) :: String.t()
+  def again(content, written, %{sent_back: %{} = back} = context) do
+    found = {gettext("Why you are asked again"), back.from, found(back)}
+    before = {gettext("Your answer before"), context[:step_id], said(back.before)}
+
+    case for {title, id, "" <> text} <- [found, before],
+             not reads?(written, id),
+             do: {title, text} do
+      [] -> content
+      sections -> content <> "\n\n" <> Fence.blocks(sections)
+    end
+  end
+
+  def again(content, _written, _context), do: content
+
+  defp reads?(written, id), do: is_binary(written) and String.contains?(written, "steps.#{id}.")
+
+  defp found(%{name: name, outcome: outcome, said: said}) do
+    ended =
+      plain("default", gettext_noop("{$step} ended with {$outcome}."),
+        step: name,
+        outcome: outcome || "ok"
+      )
+
+    [ended, said(said)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join("\n")
+  end
+
+  # What an output says to a model: its own words, else its values by name, no secret among them.
+  defp said(%{} = output) do
+    output
+    |> Map.drop(@not_said)
+    |> Lines.received()
+    |> Enum.sort()
+    |> Enum.reject(fn {_name, value} -> value in [nil, "", [], %{}] end)
+    |> Enum.map_join("\n", fn {name, value} -> "#{name}: #{text(value)}" end)
+    |> cut()
+  end
+
+  defp said(nil), do: nil
+  defp said(output), do: output |> text() |> cut()
+
+  defp text(value) when is_binary(value), do: value
+  defp text(value), do: JSON.encode!(value)
+
+  defp cut(""), do: nil
+  defp cut(text), do: String.slice(text, 0, @longest)
 end

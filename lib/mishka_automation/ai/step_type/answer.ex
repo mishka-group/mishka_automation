@@ -255,7 +255,8 @@ defmodule MishkaAutomation.AI.StepType.Answer do
   end
 
   defp answered(sources, settings, data, context) do
-    messages = [%{role: "user", content: content(settings, data, sources)}]
+    asked = settings |> content(data, sources) |> Prompt.again(settings.question, context)
+    messages = [%{role: "user", content: asked}]
     extra = [schema: Written.schema(), messages: messages]
     request = Step.request(settings, data, context, system(settings), extra)
     kept = Step.kept(context)

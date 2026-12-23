@@ -168,6 +168,9 @@ defmodule MishkaAutomation.StepType do
       that writes through Ash passes `Origin.opts(context, tenant: ..., actor: ...)`, so the CMS
       event its write fires does not start its own workflow again;
     * `:resume` after a wait, and `:sandbox` in a sandbox run;
+    * `:sent_back`, in a round a loop or a person's "ask for changes" sent the step back for: who
+      did, what it said and what this step answered before
+      (`MishkaAutomation.Engine.Step.sent_back/2`), else nil;
     * `:let`, when a person let the step run on a card that said what it does (`c:card/2`): the
       engine has checked that it still does that, so a step that would ask first asks no second
       time.

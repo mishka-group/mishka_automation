@@ -165,7 +165,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   end
 
   defp next(settings, data, context, turns, plan) do
-    case {ToolLoop.pending_tool_calls(messages(settings, data, turns)),
+    case {ToolLoop.pending_tool_calls(messages(settings, data, context, turns)),
           cap(settings, turns, most(context))} do
       {[_one | _more], _cap} -> loop(settings, data, context, turns, plan, List.last(turns))
       {[], nil} -> loop(settings, data, context, turns, plan, nil)
@@ -234,7 +234,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
     walked =
       settings
-      |> messages(data, turns)
+      |> messages(data, context, turns)
       |> ToolLoop.stream(
         model: model,
         req_llm: Wire,
@@ -307,11 +307,13 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp task(nil), do: String.trim(@task)
   defp task(_fields), do: String.trim(@task) <> "\n" <> @answer_task
 
-  # The goal first, its fences marked as every AI step's (`MishkaAutomation.AI.Fence`), then the
-  # notes and lessons it was given (`given/2`), then every kept turn's messages, as they were sent
-  # and answered.
-  defp messages(settings, data, turns) do
-    [Fence.filled(settings.prompt, data), given(settings, turns)]
+  # The goal first, its fences marked as every AI step's (`MishkaAutomation.AI.Fence`), with why it
+  # is asked again when it was sent back (`Prompt.again/3`), then the notes and lessons it was given
+  # (`given/2`), then every kept turn's messages, as they were sent and answered.
+  defp messages(settings, data, context, turns) do
+    goal = settings.prompt |> Fence.filled(data) |> Prompt.again(settings.prompt, context)
+
+    [goal, given(settings, turns)]
     |> Enum.reject(&is_nil/1)
     |> Enum.map(&Context.user/1)
     |> Kernel.++(Enum.flat_map(turns, &Transcript.from_parts(replayed(&1.parts))))

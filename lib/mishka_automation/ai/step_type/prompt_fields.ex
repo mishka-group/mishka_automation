@@ -14,7 +14,7 @@ defmodule MishkaAutomation.AI.StepType.PromptFields do
       prompt when empty), the memories it narrows the workflow's to (`memory_ids`) and how many
       notes at most (`limit`, 1 to 10, 5 unless set). `given` is what the step pipeline's "Add notes
       and lessons" read for this call (`MishkaAutomation.Knowledge.StepNotes`), never saved: the
-      request sends it after the prompt as data (`MishkaAutomation.AI.Prompt.messages/2`);
+      request sends it after the prompt as data (`MishkaAutomation.AI.Prompt.messages/3`);
     * `keep`: whether its answer is kept as a note after it (`on`, off unless set), of this run or
       of its workflow (`scope`, `run` unless set), by the pipeline's "Write memory".
   """
