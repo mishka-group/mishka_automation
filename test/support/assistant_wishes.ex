@@ -55,9 +55,21 @@ defmodule MishkaAutomation.Test.AssistantWishes do
   def all, do: tuned() ++ unseen() ++ unseen_again() ++ unseen_third() ++ unseen_last()
 
   @doc "What of `wish` the `answer` and the `draft` it left do not hold, in words."
-  @spec missing(t(), AssistantMessage.t(), map()) :: [String.t()]
+  @spec missing(t(), AssistantMessage.t() | nil, map()) :: [String.t()]
   def missing(wish, answer, draft),
     do: for({words, holds?} <- wish.holds, not holds?(holds?, draft, answer), do: words)
+
+  @doc "`wish` as its answer is judged: all it holds but what a run of the draft does."
+  @spec of_answer(t()) :: t()
+  def of_answer(wish), do: %{wish | misses: wish.misses -- [@runs]}
+
+  @doc "`wish` as its draft alone is judged, and a run of it; no answer is asked for."
+  @spec of_draft(t()) :: t()
+  def of_draft(wish) do
+    holds = for {_words, check} = hold <- wish.holds, is_function(check, 1), do: hold
+    words = [@runs | Enum.map(holds, &elem(&1, 0))]
+    %{wish | holds: holds, misses: Enum.filter(wish.misses, &(&1 in words))}
+  end
 
   @doc "What of `wish` a run of its draft did not do, in words: `run` is nil when it did not publish."
   @spec undone(t(), Run.t() | nil) :: [String.t()]

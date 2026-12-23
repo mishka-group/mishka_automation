@@ -26,9 +26,8 @@ defmodule MishkaAutomation.AI.AssistantTest do
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCore.Install.Extensions
 
-  # The assistant's door is in mishka_cms_builder 0.0.6, which Hex has not yet (TODO.md).
-  @moduletag skip:
-               if(!Door.there?(), do: "the installed mishka_cms_builder has no assistant's door")
+  # The builder's part for an assistant is in mishka_cms_builder 0.0.6 (TODO.md).
+  @moduletag skip: if(!Door.there?(), do: "the installed builder has no part for an assistant")
 
   @monday [
     %{
@@ -638,6 +637,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
           do: Ash.destroy!(job, authorize?: false, tenant: ctx.site.id)
 
       refute Assistant.available?(ctx.site.id)
+      assert Assistant.missing(ctx.site.id) =~ "no model for the assistant"
       assert {:error, :not_available} = Assistant.ask(ctx.page, "Hello.", ctx.admin)
       assert talk(ctx) == []
     end

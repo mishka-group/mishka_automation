@@ -16,13 +16,9 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.{AssistantMessage, Run, Workflow}
   alias MishkaAutomation.Builder.Door
-  alias MishkaAutomation.Test.{AI, AssistantPage}
+  alias MishkaAutomation.Test.{AI, AssistantPage, WorkflowAgent}
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCore.Install.Extensions
-
-  # The assistant's door is in mishka_cms_builder 0.0.6, which Hex has not yet (TODO.md).
-  @moduletag skip:
-               if(!Door.there?(), do: "the installed mishka_cms_builder has no assistant's door")
 
   # A public address written as an IP, so the check needs no DNS; Req.Test answers for it.
   @page "http://93.184.215.14/"
@@ -77,6 +73,13 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
     answer
   end
 
+  # The same `ops` by the same tool, sent by an agent outside, so on any builder.
+  defp drafted!(ctx, ops) do
+    input = %{"id" => ctx.workflow.id, "label" => "As asked", "ops" => ops}
+    :ok = WorkflowAgent.open!(ctx.workflow, ctx.admin)
+    assert {:ok, _landed} = WorkflowAgent.call(ctx.admin, ctx.site.id, "workflows.apply", input)
+  end
+
   defp published!(ctx, person) do
     Workflow
     |> Ash.get!(ctx.workflow.id, action: :read_any, actor: person)
@@ -95,7 +98,9 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
   end
 
   for who <- [:site_admin, :master] do
-    @tag who: who
+    # Needs the assistant's part of the builder (mishka_cms_builder 0.0.6, TODO.md).
+    @tag who: who,
+         skip: if(!Door.there?(), do: "the installed builder has no part for an assistant")
     test "a #{who} asks, publishes and tries what was drafted", ctx do
       person =
         if ctx.who == :master,
@@ -139,7 +144,7 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
 
   # A message sorted by Classify, then the group that notes a complaint, down `pipe`.
   defp sorted!(ctx, pipe) do
-    asked!(ctx, ctx.admin, "Sort the message and note a complaint.", [
+    drafted!(ctx, [
       add("main", "ai.classify", "sort", "Sort it", %{
         "prompt" => "{{input.message}}",
         "labels" => [
@@ -188,7 +193,7 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
   # A model asks with a step whether its rules hold, then leads on by a pipe that reads the answer.
   test "a group whose last step asks a rule leads on by a condition that reads what it answered",
        ctx do
-    asked!(ctx, ctx.admin, "Tell me of a file bigger than 5 MB.", [
+    drafted!(ctx, [
       add("main", "condition", "size", "Bigger than 5 MB", %{
         "rules" => [%{"path" => "input.size", "op" => "gt", "value" => 5_242_880}]
       }),
@@ -232,7 +237,7 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
       end
     end)
 
-    asked!(ctx, ctx.admin, "Tell me which linked pages do not answer.", [
+    drafted!(ctx, [
       add("main", "http", "page", "Read the page", %{"url" => @page}),
       add("main", "data.transform", "links", "Its links", %{
         "set" => %{"list" => %{"links" => "steps.page.output.body", "of" => @page}}

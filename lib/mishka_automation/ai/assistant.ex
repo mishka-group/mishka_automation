@@ -53,7 +53,8 @@ defmodule MishkaAutomation.AI.Assistant do
     * `{:ok, answer}`: the answer's row, `working`, or `failed` at once when the site's rules keep
       the draft from an agent. How it ends is told on `MishkaAutomation.Topics.assistant/1`;
     * `{:error, :not_available}`: no model is set for the job `assistant` nor for `default`, the
-      Agent step is off, or the installed builder has no door for an assistant. Nothing is kept;
+      Agent step is off, or the installed builder has no door for an assistant (`missing/1` says
+      which in a sentence). Nothing is kept;
     * `{:error, sentence}`: the person may not edit this workflow, the page is not theirs, the
       answer before it still works, or the message is empty or too long. Nothing is kept.
 
@@ -141,13 +142,35 @@ defmodule MishkaAutomation.AI.Assistant do
   @spec available?(String.t()) :: boolean()
   def available?(site_id), do: match?({:ok, _job}, ready(site_id))
 
+  @doc "Why it cannot answer on `site_id`, for the page that would offer it; nil when it can. Two queries."
+  @spec missing(String.t()) :: String.t() | nil
+  def missing(site_id) do
+    case ready(site_id) do
+      {:ok, _job} ->
+        nil
+
+      {:error, :no_door} ->
+        Door.gone()
+
+      {:error, :step_off} ->
+        gettext("The assistant works with the Agent step, which is turned off on this site.")
+
+      {:error, :no_model} ->
+        gettext(
+          "The site has no model for the assistant: set one in Settings, Models and providers."
+        )
+    end
+  end
+
   defp ready(site_id) do
-    with true <- Door.there?(),
-         :ok <- Ask.on(site_id, [Agent]),
-         {:ok, job} <- Ask.job_of(site_id, @job) do
+    with {:door, true} <- {:door, Door.there?()},
+         {:step, :ok} <- {:step, Ask.on(site_id, [Agent])},
+         {:model, {:ok, job}} <- {:model, Ask.job_of(site_id, @job)} do
       {:ok, job}
     else
-      _not_there -> {:error, :not_available}
+      {:door, _none} -> {:error, :no_door}
+      {:step, _off} -> {:error, :step_off}
+      {:model, _none} -> {:error, :no_model}
     end
   end
 
@@ -157,7 +180,7 @@ defmodule MishkaAutomation.AI.Assistant do
   def ask(%{kind: kind, id: id, token: token}, text, person) do
     with {:ok, text} <- worded(text),
          {:ok, workflow} <- editable(kind, id, person),
-         {:ok, job} <- ready(workflow.site_id),
+         {:ok, job} <- job(workflow.site_id),
          {:ok, talk} <- free(workflow) do
       asked = %{workflow: workflow, person: person, text: text, talk: talk, job: job}
 
@@ -166,6 +189,10 @@ defmodule MishkaAutomation.AI.Assistant do
         {:error, sentence} -> asked |> kept(%{state: :failed, note: sentence}) |> told()
       end
     end
+  end
+
+  defp job(site_id) do
+    with {:error, _why} <- ready(site_id), do: {:error, :not_available}
   end
 
   # A secret typed into a message is hidden before anything reads or keeps it: the value after a name

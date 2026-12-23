@@ -8,6 +8,9 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
   (OpenCode Go's `deepseek-v4.1-flash`) and replayed: each wish of
   `MishkaAutomation.Test.AssistantWishes`, with what a good draft of it holds.
 
+  Each is replayed twice: its tool calls against the hub's own tools, whose draft is then published
+  and run, on any builder; and through the assistant itself, with the builder that has its door.
+
   Every run replays `test/fixtures/ai/opencode_go/openai_chat/assistant/<wish>/` with no key and no
   network. A recording run (`mix mishka_automation.ai.record`) forwards the calls, 8 a wish at most
   as the assistant's own limit is, and writes them again, scrubbed; it stops at $0.05. The committed
@@ -23,12 +26,18 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
   alias MishkaAutomation.{AssistantMessage, Run, Workflow}
   alias MishkaAutomation.Builder.Door
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.Test.{AI, AIStandIn, AssistantPage, AssistantWishes, BlogDesk, GoGateway}
-  alias MishkaCmsCore.Install.Extensions
 
-  # The assistant's door is in mishka_cms_builder 0.0.6, which Hex has not yet (TODO.md).
-  @moduletag skip:
-               if(!Door.there?(), do: "the installed mishka_cms_builder has no assistant's door")
+  alias MishkaAutomation.Test.{
+    AI,
+    AIStandIn,
+    AssistantPage,
+    AssistantWishes,
+    BlogDesk,
+    GoGateway,
+    WorkflowAgent
+  }
+
+  alias MishkaCmsCore.Install.Extensions
 
   @fixtures "test/fixtures/ai/opencode_go/openai_chat/assistant"
   @model "deepseek-v4.1-flash"
@@ -80,11 +89,9 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
         Path.join(dir, "#{call}.json")
       )
 
-  # `text` asked about a new, empty workflow: the answer and the draft it left.
-  defp wished!(ctx, wish, text) do
-    key = (AI.recording?() && AI.real_env()["OPENCODE_API_KEY"]) || "sk-test-recorded"
-
-    stand_in = wish |> turns() |> AI.stand_in!()
+  # The provider of the recordings, its model on the job of the assistant.
+  defp provided!(turns, key, ctx) do
+    stand_in = AI.stand_in!(turns)
 
     %{models: models} =
       AI.provider!(
@@ -106,14 +113,20 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
     |> Generator.model_job()
     |> Generator.generate()
 
+    %{stand_in: stand_in}
+  end
+
+  # `text` asked about a new, empty workflow: the answer and the draft it left.
+  defp wished!(ctx, wish, text) do
+    key = (AI.recording?() && AI.real_env()["OPENCODE_API_KEY"]) || "sk-test-recorded"
+    wish |> turns() |> provided!(key, ctx)
     workflow = workflow!(ctx)
     page = AssistantPage.open!(workflow, ctx.admin)
     assert {:ok, %{run_id: run_id}} = Assistant.ask(page, text, ctx.admin)
     drain()
 
-    answer = AssistantMessage.of_run(run_id, ctx.site.id)
-    draft = Ash.get!(Workflow, workflow.id, action: :read_any, authorize?: false).draft
-    {answer, draft, stand_in}
+    {AssistantMessage.of_run(run_id, ctx.site.id),
+     Ash.get!(Workflow, workflow.id, action: :read_any, authorize?: false).draft}
   end
 
   # The draft published and run as its person, its models and the web standing in; nil when it does
@@ -191,21 +204,70 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
     |> Ash.create!()
   end
 
-  for %{key: key, set: set, misses: misses} = wish <- AssistantWishes.all() do
-    held = if misses == [], do: "holds all it asks", else: "misses what is noted"
+  # What the model sent, given to the hub's own tools as an agent outside sends it, one recorded
+  # answer after the other: the draft they leave.
+  defp built!(ctx, wish) do
+    workflow = workflow!(ctx)
+    :ok = WorkflowAgent.open!(workflow, ctx.admin)
 
-    @tag wish: key
-    test "#{set}: \"#{wish.wish}\" #{held}", ctx do
-      wish = Enum.find(AssistantWishes.all(), &(&1.key == ctx.wish))
-      {answer, draft, stand_in} = wished!(ctx, wish.key, wish.wish)
+    # A call whose input is no map is refused before the tool, by the agent step too.
+    for body <- bodies(wish),
+        {tool, %{"input" => %{} = input}} <- calls(body),
+        do: WorkflowAgent.call(ctx.admin, ctx.site.id, String.replace(tool, "-", "."), input)
 
-      # A recording asks the provider for the answer only; the replay runs the draft.
-      undone =
-        if wish.run && not AI.recording?(),
-          do: AssistantWishes.undone(wish, ran!(ctx, wish, draft, stand_in)),
-          else: []
+    Ash.get!(Workflow, workflow.id, action: :read_any, authorize?: false).draft
+  end
 
-      assert AssistantWishes.missing(wish, answer, draft) ++ undone == wish.misses
+  defp bodies(wish) do
+    dir = Path.join(@fixtures, wish)
+
+    for call <- 1..length(Path.wildcard(dir <> "/*.json")) do
+      dir |> Path.join("#{call}.json") |> File.read!() |> JSON.decode!() |> Map.fetch!("body")
+    end
+  end
+
+  # The tool calls of one streamed answer, whose names and arguments come in pieces.
+  defp calls(body) do
+    pieces =
+      for "data: {" <> _json = line <- String.split(body, "\n"),
+          %{"choices" => [%{"delta" => %{"tool_calls" => calls}} | _more]} when is_list(calls) <-
+            [
+              line |> String.replace_prefix("data: ", "") |> JSON.decode!()
+            ],
+          %{"index" => at, "function" => function} <- calls,
+          do: {at, function}
+
+    for {_at, functions} <- Enum.group_by(pieces, &elem(&1, 0), &elem(&1, 1)) do
+      whole = &Enum.map_join(functions, fn piece -> piece[&1] || "" end)
+      {whole.("name"), JSON.decode!(whole.("arguments"))}
+    end
+  end
+
+  # On any builder: the tools take what the model sent, and a run of the draft does what was asked.
+  for %{key: key, set: set, run: %{}} = wish <- AssistantWishes.all() do
+    @tag draft: key
+    test "the tools make the draft of #{set} \"#{wish.wish}\", and it runs", ctx do
+      wish =
+        AssistantWishes.all() |> Enum.find(&(&1.key == ctx.draft)) |> AssistantWishes.of_draft()
+
+      stand_in = provided!([], "sk-test-recorded", ctx).stand_in
+      draft = built!(ctx, wish.key)
+      undone = AssistantWishes.undone(wish, ran!(ctx, wish, draft, stand_in))
+      assert AssistantWishes.missing(wish, nil, draft) ++ undone == wish.misses
+    end
+  end
+
+  # With the assistant's part of the builder (mishka_cms_builder 0.0.6, TODO.md): the same recorded
+  # answers through `Assistant.ask/3`, with what it says it did.
+  for %{key: key, set: set, wish: text} <- AssistantWishes.all() do
+    @tag wish: key,
+         skip: if(!Door.there?(), do: "the installed builder has no part for an assistant")
+    test "the assistant answers #{set} \"#{text}\" as is noted", ctx do
+      wish =
+        AssistantWishes.all() |> Enum.find(&(&1.key == ctx.wish)) |> AssistantWishes.of_answer()
+
+      {answer, draft} = wished!(ctx, wish.key, wish.wish)
+      assert AssistantWishes.missing(wish, answer, draft) == wish.misses
     end
   end
 end

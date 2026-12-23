@@ -79,11 +79,17 @@ defmodule MishkaAutomation.Test.AssistantPage do
         stamp: loaded.stamp
       })
 
-    :ok = MishkaCmsBuilder.Assistant.seat(session.token, person)
+    # Found at run time, as `Builder.Door` finds it: the released builder may have no such part.
+    for assistant <- [MishkaCmsBuilder.Assistant],
+        Code.ensure_loaded?(assistant),
+        do: :ok = assistant.seat(session.token, person)
+
     %{kind: WorkflowKind.key(), id: id, token: session.token}
   end
 
-  defp close_all do
+  @doc "Closes every editor session of the node."
+  @spec close_all() :: :ok
+  def close_all do
     for token <- EditorSessionState.tokens(),
         match?({:ok, _session}, DocumentSession.fetch(token)),
         do: DocumentSession.close(token)
