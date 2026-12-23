@@ -500,6 +500,33 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert %{fields: %{"fields" => _said}} = Enum.find(read.ops, &(&1.op == "set_inputs"))
     end
 
+    test "set_inputs asks for one of some choices, each a word or a value with its words", ctx do
+      ask = fn row -> [%{"op" => "set_inputs", "fields" => [row]}] end
+      row = %{"name" => "length", "type" => "select"}
+      assert refusal(apply!(ctx, ask.(row))) =~ "at least one option"
+
+      assert {:ok, _applied} = apply!(ctx, ask.(Map.put(row, "options", ["short"])))
+      same = apply!(ctx, ask.(Map.put(row, "options", ["short"])))
+      assert refusal(same) =~ "The draft is like that already"
+
+      for options <- [
+            ["short", "Very long"],
+            [
+              %{"value" => "short", "label" => "short"},
+              %{"value" => "very_long", "label" => "Very long"}
+            ]
+          ],
+          key <- ["options", "choices"] do
+        row = Map.put(row, "label", "By #{key} #{is_map(hd(options))}")
+        assert {:ok, _applied} = apply!(ctx, ask.(Map.put(row, key, options)))
+
+        assert %{"fields" => [%{"options" => [%{"value" => "short"}, long]}]} =
+                 saved(ctx.workflow).draft["inputs"]
+
+        assert %{"value" => "very_long", "label" => "Very long"} = long
+      end
+    end
+
     test "a dry run stores nothing and answers the draft as it would be", ctx do
       revision = saved(ctx.workflow).draft_revision
       ops = [%{"op" => "rename_step", "step" => "wait", "name" => "Wait a bit"}]

@@ -269,6 +269,36 @@ defmodule MishkaAutomationWeb.Builder.WorkflowInputsTest do
     assert "Say: To sam@shop.test" in lines
   end
 
+  test "the choices of a field are typed one on each line, and one that stays keeps its value",
+       ctx do
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.workflow.id))
+    render_hook(view, "set_left_tab", %{"tab" => "inspector"})
+    length = %{"name" => "length", "label" => "Length", "type" => "select"}
+
+    add(view)
+    type(view, %{"0" => %{length | "type" => "string"}})
+    refute has_element?(view, "#{@form} textarea"), "a text has no choices"
+
+    type(view, %{"0" => length})
+    type(view, %{"0" => Map.put(length, "choices", "Short\nVery long")})
+
+    options = fn ->
+      hd(WorkflowInputs.fields(WorkflowInputs.of(session(ctx.workflow).document)))["options"]
+    end
+
+    assert options.() == [
+             %{"value" => "short", "label" => "Short"},
+             %{"value" => "very_long", "label" => "Very long"}
+           ]
+
+    type(view, %{"0" => Map.put(length, "choices", "Medium\nShort\n\n")})
+    assert Enum.map(options.(), & &1["value"]) == ["medium", "short"]
+    assert has_element?(view, "#{@form} textarea", "Medium")
+
+    render_hook(view, "undo", %{})
+    assert Enum.map(options.(), & &1["value"]) == ["short", "very_long"]
+  end
+
   test "a workflow made from a template is tried with the template's own sample",
        %{conn: conn, admin: admin, site: site} = ctx do
     workflow =
@@ -355,6 +385,24 @@ defmodule MishkaAutomationWeb.Builder.WorkflowInputsTest do
 
       assert %{"fields" => [retyped]} =
                WorkflowInputs.from_rows([%{"name" => "tier", "type" => "string"}], stored)
+
+      note = %{"value" => "g1", "label" => "Gold", "note" => "Best"}
+      noted = put_in(stored, ["fields", Access.at(0), "options"], [note])
+
+      assert %{"fields" => [%{"options" => [^note, silver, arabic]}]} =
+               WorkflowInputs.from_rows(
+                 [
+                   %{
+                     "name" => "tier",
+                     "type" => "select",
+                     "choices" => "Gold\nSilver\n\u0630\u0647\u0628"
+                   }
+                 ],
+                 noted
+               )
+
+      assert %{"value" => "silver"} = silver
+      assert %{"value" => "choice_3"} = arabic
 
       assert Map.take(retyped, ~w(help options)) == %{"help" => "Pick one"}
       assert WorkflowInputs.from_rows([%{"name" => " "}], stored) == nil

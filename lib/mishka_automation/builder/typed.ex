@@ -1064,6 +1064,7 @@ defmodule MishkaAutomation.Builder.Typed do
       "label" => field["label"],
       "type" => field["type"] || "string",
       "required" => field["required"] == true,
+      "choices" => WorkflowInputs.choice_lines(field),
       "fields" => WorkflowInputs.item_rows(field)
     }
   end

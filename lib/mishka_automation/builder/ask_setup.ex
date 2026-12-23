@@ -123,7 +123,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "The answer is the run's output under each field's name: small letters, digits and _. A list or a group opens the fields of its item. Choices are set in the Code view."
+                "The answer is the run's output under each field's name: small letters, digits and _. A list or a group opens the fields of its item. A choice is read in small letters, with _ for a space."
               )
             end
           end
@@ -164,6 +164,14 @@ defmodule MishkaAutomation.Builder.AskSetup do
           nested_field :required, :checkbox do
             ui do
               label fn -> dgettext("mishka_gervaz", "Required") end
+            end
+          end
+
+          nested_field :choices, :textarea do
+            visible &ItemFields.chooses?/1
+
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Choices, one on each line") end
             end
           end
 

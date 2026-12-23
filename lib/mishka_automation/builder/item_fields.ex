@@ -50,6 +50,11 @@ defmodule MishkaAutomation.Builder.ItemFields do
   def holds?(%{"type" => type}), do: type in ~w(list group)
   def holds?(_row), do: false
 
+  @doc "Whether the field a row makes is answered by a choice."
+  @spec chooses?(map()) :: boolean()
+  def chooses?(%{"type" => type}), do: type in ~w(select multi_select)
+  def chooses?(_row), do: false
+
   @impl MishkaGervaz.Form.Web.Events
   def handle("remove_key_row" = event, %{"field" => field} = params, socket) do
     {:noreply, new_socket} = super(event, params, socket)

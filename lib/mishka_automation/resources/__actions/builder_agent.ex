@@ -163,11 +163,30 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     with {:ok, read} <- builder(:read_kind, %{id: id}, call),
          {:ok, graph} <- Graph.builder(read.document),
          {:ok, made} <- translated(ops, graph, ctx(id, call)),
+         :ok <- changing(made),
          graph_ops = Enum.flat_map(made, & &1.graph_ops) ++ Room.places(graph, left(made, graph)),
          {:ok, landed} <-
            builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call) do
       if !dry_run?, do: noted(call.answer, made, landed)
       {:ok, as_drawn(landed)}
+    end
+  end
+
+  # Ops that leave the draft as it was make no undo step, and the agent is told so.
+  defp changing(made) do
+    case Enum.all?(made, &(&1.graph_ops == [])) do
+      true ->
+        invalid(
+          :ops,
+          plain(
+            "default",
+            gettext_noop("The draft is like that already: this changes nothing."),
+            []
+          )
+        )
+
+      false ->
+        :ok
     end
   end
 

@@ -162,6 +162,8 @@ defmodule MishkaAutomation.Builder.AgentOp do
       "required" => "true or false",
       "fields" =>
         "a group or a list: what one item holds, each said as here; a list of addresses has one field address, read as {{item.address}} in a loop over input.<name>",
+      "options" =>
+        "a select or multi_select: its choices, each a word or {value, label}; a step reads the value",
       "default" => "its value when none is given"
     }
 
