@@ -14,6 +14,9 @@ defmodule MishkaAutomation.AI.Template.AskNotes do
       (`MishkaAutomation.Knowledge.RunReaders`).
     * With no note found no model is asked. With none that answers, the run says "The notes do not
       answer this." and makes nothing up.
+    * Its answer is for a person and weighs several notes, so it takes the job `default`, as every
+      template that writes for a person does; the two that only take facts out of one text take
+      `fast_cheap`.
     * A memory more is picked in the Builder, in "Memories it reads" of its search step.
   """
 

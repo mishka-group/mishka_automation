@@ -157,7 +157,7 @@ defmodule MishkaAutomation.StepType.Net do
     |> Req.Request.prepend_response_steps(net_answer: &whole/1)
     |> attached(request)
     |> Req.request()
-    |> message(request.most)
+    |> message(request)
   end
 
   defp attached(req, %{attach: attach}) when is_function(attach, 1), do: attach.(req)
@@ -241,7 +241,7 @@ defmodule MishkaAutomation.StepType.Net do
     {%{req | into: nil}, %{response | body: IO.iodata_to_binary(pieces)}}
   end
 
-  defp message({:ok, response}, most) do
+  defp message({:ok, response}, %{most: most}) do
     case Req.Response.get_private(response, :net_read, {0, []}) do
       {size, _pieces} when size > most ->
         {:error,
@@ -256,10 +256,32 @@ defmodule MishkaAutomation.StepType.Net do
     end
   end
 
-  defp message({:error, exception}, _most) do
-    reason = Exception.message(exception)
-    {:error, reason}
+  defp message({:error, exception}, %{url: url}),
+    do: {:error, exception |> unanswered() |> plain_of(URI.parse(url).host)}
+
+  # Why no answer came, with the server's name: a bare "socket closed" says nothing to a person.
+  defp unanswered(%{reason: :closed}),
+    do: gettext_noop("The server {$host} closed the connection without an answer.")
+
+  defp unanswered(%{reason: :econnrefused}),
+    do: gettext_noop("The server {$host} takes no connection at this address.")
+
+  defp unanswered(%{reason: :timeout}),
+    do: gettext_noop("The server {$host} did not answer in time.")
+
+  defp unanswered(%{reason: reason}) when reason in [:ehostunreach, :enetunreach, :nxdomain],
+    do: gettext_noop("The server {$host} could not be reached.")
+
+  defp unanswered(exception), do: {:other, Exception.message(exception)}
+
+  defp plain_of({:other, reason}, host) do
+    plain("default", gettext_noop("The server {$host} could not answer: {$reason}"),
+      host: host,
+      reason: reason
+    )
   end
+
+  defp plain_of(sentence, host), do: plain("default", sentence, host: host)
 
   defp outcome({:ok, %Req.Response{status: status}}), do: %{outcome: :answered, status: status}
   defp outcome({_refused_or_error, reason}), do: %{outcome: :failed, reason: reason}
