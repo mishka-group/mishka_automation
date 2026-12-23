@@ -177,8 +177,9 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.EmailNoProvider
   ]
 
-  # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`).
-  @receipts [MishkaAutomation.Hooks.SaveReceipts]
+  # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`),
+  # and their source in the Control room's log (`automation:event:write`).
+  @receipts [MishkaAutomation.Hooks.SaveReceipts, MishkaAutomation.Hooks.ReceiptSource]
 
   @doc """
   Every mishka_installer hook this extension ships, all of which `start/2` supervises, the AI

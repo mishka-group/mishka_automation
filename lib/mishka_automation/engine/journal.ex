@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Engine.Journal do
   @moduledoc """
   The one writer of a run's journal and of its steps' logs (`MishkaAutomation.RunEvent`): the
-  engine calls it, nothing else does.
+  engine calls it, and an extension for a line of its own kind (`"shop.refund"`, whose source in the
+  Control room's log it names on `"automation:event:write"`, `MishkaAutomation.Run.LogSources`).
 
       Journal.write(run, "run_started", message: "The run started.", meta: %{"sandbox" => true})
       Journal.write(run, "log", step_run: step_run, message: "GET https://example.com: 200")

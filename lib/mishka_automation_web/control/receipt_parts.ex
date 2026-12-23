@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
 
     * `receipt_line/1`: a receipt as a row of the log, opened in place by a `Phoenix.LiveView.JS`
       toggle, with its trace id, "Open the record" and "Copy as JSON";
-    * `receipt_filters/1`: Status, Who and Operation, shown while the Receipts source is on;
+    * `receipt_filters/1`: Status, Who, Operation and, when receipts of more than one node are in the
+      window, Node, shown while the Receipts source is on;
     * `receipt_trace/1`: the open trace of a receipt, its chips and its stage timeline
       (`MishkaAutomationWeb.Control.ReceiptTrace.build/3`); each stage opens in place to what was
       expected and what was seen; `receipt_gone/1` when the receipt cannot be read.
@@ -117,6 +118,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
         class="hidden w-full cursor-pointer border-0 bg-transparent px-3 py-[9px] text-left max-[1100px]:block"
         style={"box-shadow: inset 3px 0 0 #{@level.edge}"}
         aria-label={"#{@line.time} #{@level.label}: #{@line.message}"}
+        data-testid="control-line-sheet"
       >
         <span class="flex items-center gap-[7px] text-[10px] text-[#6f6d68]">
           <span class={Components.mono_font()}>{@line.time}</span>
@@ -195,28 +197,53 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
       <form
         id="control-receipt-op-form"
         phx-change="receipt_op"
-        class="ml-2 inline-flex items-center gap-1.5"
+        class="ml-2 inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 max-[640px]:ml-0"
       >
-        <label for="control-receipt-op" class="text-[10.5px] font-bold text-[#8a877f]">
-          {gettext("Operation")}
-        </label>
-        <select
+        <.names
           id="control-receipt-op"
           name="op"
-          class="mk-field h-7 max-w-[260px] rounded-lg border border-[#ecebe6] bg-white px-2 text-[11px] font-semibold text-[#3a382f]"
-          data-testid="control-receipt-op"
-        >
-          <option value="">{gettext("Any operation")}</option>
-          <option
-            :for={{name, count} <- @counts.operations}
-            value={name}
-            selected={@filters.op == name}
-          >
-            {gettext("{$name} ({$count})", name: name, count: count)}
-          </option>
-        </select>
+          label={gettext("Operation")}
+          any={gettext("Any operation")}
+          names={@counts.operations}
+          picked={@filters.op}
+        />
+        <.names
+          :if={length(@counts.nodes) > 1 or @filters.rnode}
+          id="control-receipt-node"
+          name="rnode"
+          label={gettext("Node")}
+          any={gettext("Any node")}
+          names={@counts.nodes}
+          picked={@filters.rnode}
+        />
       </form>
     </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:name, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:any, :string, required: true)
+  attr(:names, :list, required: true)
+  attr(:picked, :string, default: nil)
+
+  defp names(assigns) do
+    ~H"""
+    <span class="inline-flex items-center gap-1.5">
+      <label for={@id} class="text-[10.5px] font-bold text-[#8a877f]">{@label}</label>
+      <select
+        id={@id}
+        name={@name}
+        class="mk-field h-7 max-w-[260px] rounded-lg border border-[#ecebe6] bg-white px-2 text-[11px] font-semibold text-[#3a382f]"
+        data-testid={@id}
+      >
+        <option value="">{@any}</option>
+        <option :for={{name, count} <- @names} value={name} selected={@picked == name}>
+          {gettext("{$name} ({$count})", name: name, count: count)}
+        </option>
+      </select>
+    </span>
     """
   end
 
@@ -256,7 +283,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
   def receipt_trace(assigns) do
     ~H"""
     <div
-      class="mk-in mx-5 mt-3.5 rounded-[14px] border border-[#ecebe6] bg-white px-4 py-3.5 max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:bottom-0 max-[640px]:z-40 max-[640px]:mx-0 max-[640px]:max-h-[85vh] max-[640px]:overflow-y-auto max-[640px]:rounded-b-none max-[640px]:shadow-[0_-8px_30px_rgba(0,0,0,0.18)]"
+      class="mk-in mx-5 mt-3.5 rounded-[14px] border border-[#ecebe6] bg-white px-4 py-3.5 max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:bottom-0 max-[640px]:z-40 max-[640px]:mx-0 max-[640px]:max-h-[85vh] max-[640px]:overflow-y-auto max-[640px]:rounded-b-none max-[640px]:pb-24 max-[640px]:shadow-[0_-8px_30px_rgba(0,0,0,0.18)]"
       role="region"
       aria-label={gettext("Trace of receipt {$id}", id: @trace.receipt_id)}
       data-testid="control-receipt-trace"

@@ -10,8 +10,8 @@ defmodule MishkaAutomationWeb.Control.Receipts do
 
     * `page/4` - one page of receipts, newest first, keyset-paged. One query.
     * `newer/3` - the receipts saved after a time, what arrived live. One query.
-    * `counts/2` - every count the controls show: the operations seen in the window (one query),
-      then every count in one aggregate query.
+    * `counts/2` - every count the controls show: the operations and the nodes seen in the window
+      (one query), then every count in one aggregate query.
     * `trace/2` - one receipt by its id, for its open trace. One query.
     * `merge/4` - a page of the log from a page of each kind, newest first.
 
@@ -77,9 +77,9 @@ defmodule MishkaAutomationWeb.Control.Receipts do
   @doc """
   Every count of receipts the log's controls show for `user` and `args`, in one aggregate read:
   `:total` (the window), `:levels` (each level and up, the other filters kept), `:receipt` (the
-  Receipts chip: the level and the other filters kept), `:statuses`, `:who` and `:operations`
-  (each with the other receipt filters kept, the counts of their choices). The operations are
-  those of the receipts in the window, and the one picked.
+  Receipts chip: the level and the other filters kept), `:statuses`, `:who`, `:operations` and
+  `:nodes` (each with the other receipt filters kept, the counts of their choices). The operations
+  and the nodes are those of the receipts in the window, and the one picked.
   """
   @spec counts(map(), map()) :: map()
   def counts(user, args) do
@@ -91,11 +91,11 @@ defmodule MishkaAutomationWeb.Control.Receipts do
 
   defp counted(user, args) do
     others = Map.drop(args, [:since, :level, :source])
-    operations = operations(user, args)
+    {operations, nodes} = seen(user, args)
     base = Ash.Query.new(Receipt)
     keep = fn changes -> ReceiptLog.filter(base, Map.merge(others, changes)) end
 
-    aggregates = [{:total, :count} | aggregates(keep, args, operations)]
+    aggregates = [{:total, :count} | aggregates(keep, args, operations, nodes)]
 
     counts =
       user
@@ -111,17 +111,22 @@ defmodule MishkaAutomationWeb.Control.Receipts do
       statuses:
         Map.new(ReceiptLog.statuses(), &{&1, Map.get(counts, Reads.key(:status, &1)) || 0}),
       who: Map.new(ReceiptLog.who(), &{&1, Map.get(counts, Reads.key(:who, &1)) || 0}),
-      operations:
-        operations
-        |> Enum.with_index()
-        |> Enum.map(fn {name, index} -> {name, Map.get(counts, Reads.key(:op, index)) || 0} end)
-        |> Enum.filter(fn {name, count} -> count > 0 or name == args[:op] end)
+      operations: named(counts, :op, operations, args[:op]),
+      nodes: named(counts, :node, nodes, args[:rnode])
     }
   end
 
+  # The names of a select with their counts: the ones with a receipt, and the one picked.
+  defp named(counts, prefix, names, picked) do
+    names
+    |> Enum.with_index()
+    |> Enum.map(fn {name, index} -> {name, Map.get(counts, Reads.key(prefix, index)) || 0} end)
+    |> Enum.filter(fn {name, count} -> count > 0 or name == picked end)
+  end
+
   # Each count's own filter: the levels with the source, the Receipts chip with the level, and
-  # each choice of Status, Who and Operation with the level.
-  defp aggregates(keep, args, operations) do
+  # each choice of Status, Who, Operation and Node with the level.
+  defp aggregates(keep, args, operations, nodes) do
     level = args[:level]
 
     levels =
@@ -142,7 +147,13 @@ defmodule MishkaAutomationWeb.Control.Receipts do
       for {name, index} <- Enum.with_index(operations),
           do: {Reads.key(:op, index), :count, query: keep.(%{level: level, op: name})}
 
-    levels ++ [{:receipt, :count, query: keep.(%{level: level})}] ++ statuses ++ who ++ ops
+    nodes =
+      for {name, index} <- Enum.with_index(nodes),
+          do: {Reads.key(:node, index), :count, query: keep.(%{level: level, rnode: name})}
+
+    levels ++
+      [{:receipt, :count, query: keep.(%{level: level})}] ++
+      statuses ++ who ++ ops ++ nodes
   end
 
   defp empty do
@@ -152,26 +163,34 @@ defmodule MishkaAutomationWeb.Control.Receipts do
       receipt: 0,
       statuses: Map.new(ReceiptLog.statuses(), &{&1, 0}),
       who: Map.new(ReceiptLog.who(), &{&1, 0}),
-      operations: []
+      operations: [],
+      nodes: []
     }
   end
 
-  # The operations of the receipts the reader may read in the window, at most 100: one query.
-  defp operations(user, args) do
-    seen =
+  # The operations and the nodes of the receipts the reader may read in the window, at most 100
+  # pairs of them: one query.
+  defp seen(user, args) do
+    rows =
       user
       |> query(Map.take(args, [:since, :site_id]))
       |> Ash.Query.unset([:sort])
-      |> Ash.Query.distinct([:operation])
-      |> Ash.Query.select([:operation])
+      |> Ash.Query.distinct([:operation, :node])
+      |> Ash.Query.select([:operation, :node])
       |> Ash.Query.limit(100)
       |> Ash.read(Reads.reader(user))
       |> case do
-        {:ok, rows} -> Enum.map(rows, & &1.operation)
+        {:ok, rows} -> rows
         {:error, _error} -> []
       end
 
-    (seen ++ List.wrap(args[:op]))
+    {names(rows, :operation, args[:op]), names(rows, :node, args[:rnode])}
+  end
+
+  defp names(rows, field, picked) do
+    rows
+    |> Enum.map(&Map.get(&1, field))
+    |> Enum.concat(List.wrap(picked))
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.uniq()
     |> Enum.sort()

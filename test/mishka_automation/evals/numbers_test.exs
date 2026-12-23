@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Evals.NumbersTest do
     assert Numbers.compare(3, 3, 30) == :even
     assert Numbers.compare(0, 6, 12) == :better
     assert Numbers.compare(2, 0, 6) == :looks_worse
+    for few <- 0..20, do: assert(Numbers.compare(few + 1, few, 100) == :luck)
   end
 
   property "a range holds the share, stays between 0 and 1 and narrows with more of the same" do

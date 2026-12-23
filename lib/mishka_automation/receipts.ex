@@ -25,6 +25,8 @@ defmodule MishkaAutomation.Receipts do
 
   alias MishkaAutomation.Receipt
 
+  require Ash.Query
+
   @app :mishka_automation
   @kinds %{"master" => :master, "user" => :user, "system" => :system}
   @stage_keys ~w(kind name key layer status reason limits at elapsed_us expected observed)
@@ -88,6 +90,49 @@ defmodule MishkaAutomation.Receipts do
 
   defp list(value) when is_list(value), do: value
   defp list(_value), do: []
+
+  @doc """
+  The stage that stopped a receipt with `stages`, or nil when none did: the first that failed, else
+  the first of the `required` names not verified, else the first not verified. `stages` are the
+  core's or a saved row's.
+
+      iex> stages = [%{"name" => "ui", "status" => "unverified"}, %{"name" => "db", "status" => "failed"}]
+      iex> MishkaAutomation.Receipts.stopped_at(stages, ["db"])
+      %{"name" => "db", "status" => "failed"}
+      iex> MishkaAutomation.Receipts.stopped_at([%{"name" => "db", "status" => "verified"}], ["db"])
+      nil
+  """
+  @spec stopped_at([map()], [String.t() | atom()]) :: map() | nil
+  def stopped_at(stages, required) do
+    required = Enum.map(required, &to_string/1)
+    open = Enum.reject(stages, &(stood(&1, :status) in ["verified", "skipped"]))
+
+    Enum.find(open, &(stood(&1, :status) == "failed")) ||
+      Enum.find(open, &(stood(&1, :name) in required)) ||
+      List.first(open)
+  end
+
+  defp stood(stage, key),
+    do: to_string(Map.get(stage, key) || Map.get(stage, Atom.to_string(key)))
+
+  @doc """
+  The saved receipts of `ids` on `site_id` that `actor` may read, by their id: what a page shows
+  beside the steps or the calls that name them. One query, none for no id. One not saved yet, gone
+  or not the reader's is not in it.
+  """
+  @spec of([String.t() | nil], map() | nil, String.t()) :: %{String.t() => Receipt.t()}
+  def of(ids, actor, site_id) do
+    case ids |> Enum.reject(&is_nil/1) |> Enum.uniq() do
+      [] ->
+        %{}
+
+      ids ->
+        Receipt
+        |> Ash.Query.filter(receipt_id in ^ids)
+        |> Ash.read!(actor: actor, tenant: site_id)
+        |> Map.new(&{&1.receipt_id, &1})
+    end
+  end
 
   @doc """
   The newest saved receipts, for a developer in IEx. `opts`: `:site_id` (one site; every site when

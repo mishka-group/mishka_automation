@@ -287,7 +287,7 @@ defmodule MishkaAutomation.StepRun do
 
     update :late do
       description "What it brought back after its run or its branch had ended: kept to be read, and followed by nothing."
-      accept [:outcome, :output, :error]
+      accept [:outcome, :output, :error, :receipt_id]
 
       argument :state, :atom,
         allow_nil?: false,
@@ -342,7 +342,8 @@ defmodule MishkaAutomation.StepRun do
         :finished_at,
         :recorded,
         :level_gate,
-        :blocked_by
+        :blocked_by,
+        :receipt_id
       ]
 
       argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
@@ -362,7 +363,8 @@ defmodule MishkaAutomation.StepRun do
         :finished_at,
         :recorded,
         :level_gate,
-        :blocked_by
+        :blocked_by,
+        :receipt_id
       ]
 
       argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
@@ -613,6 +615,13 @@ defmodule MishkaAutomation.StepRun do
       constraints max_length: 120
 
       description "The pattern of the site's `MishkaAutomation.BlockRule` that refused it, when one did."
+    end
+
+    attribute :receipt_id, :string do
+      public? true
+      constraints max_length: 64
+
+      description "The receipt the CMS kept of the tool the step called (`MishkaAutomation.Receipt`), nil when it kept none."
     end
 
     create_timestamp :inserted_at, public?: true

@@ -181,6 +181,28 @@ defmodule MishkaAutomationWeb.Run.Page do
     end
   end
 
+  @doc "The receipts the CMS kept of the tools the run's steps called (#341), by their ids."
+  @spec receipt_ids(Run.t()) :: [String.t()]
+  def receipt_ids(run),
+    do: for(%{receipt_id: id} when is_binary(id) <- step_runs(run), uniq: true, do: id)
+
+  @doc """
+  `lane` with the receipt of each step (`:receipt`, nil for none), from `receipts`, by id, those the
+  reader may read. A step whose receipt failed says so in its meta line, whatever its own state.
+  """
+  @spec with_receipts([map()], %{String.t() => map()}) :: [map()]
+  def with_receipts(lane, receipts) do
+    for step <- lane do
+      receipt = Map.get(receipts, step.step_run && step.step_run.receipt_id)
+      %{step | meta: receipt_meta(step.meta, receipt)} |> Map.put(:receipt, receipt)
+    end
+  end
+
+  defp receipt_meta(meta, %{status: :failed}),
+    do: [meta, gettext("receipt failed")] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
+
+  defp receipt_meta(meta, _receipt), do: meta
+
   # Each step with its place in the lane and its number among the steps a person made; a join or a
   # check a pipe compiled to has a place and no number, so the numbers go as far as `steps_total`.
   defp numbered(steps) do

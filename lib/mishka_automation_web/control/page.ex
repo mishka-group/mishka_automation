@@ -814,7 +814,8 @@ defmodule MishkaAutomationWeb.Control.Page do
   Every count the log's controls show for `user` and `args`, in one aggregate read: `:total` (the
   lines of the window, before every filter), `:levels` (for each level, the lines of it and up
   that the other filters keep, the segment's counts) and `:sources` (for each source, its lines
-  that the other filters and the level keep, the chips' counts).
+  that the other filters and the level keep, the chips' counts; the receipts' is
+  `MishkaAutomationWeb.Control.Receipts.counts/2`).
   """
   @spec log_counts(map(), map()) :: %{
           total: non_neg_integer(),
@@ -825,6 +826,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     window = Map.take(args, [:since, :site_id])
     base = Ash.Query.new(RunEvent)
     others = Map.drop(args, [:since, :level, :source])
+    names = Log.log_sources() -- [:receipt]
 
     levels =
       for level <- Log.levels() do
@@ -833,7 +835,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       end
 
     sources =
-      for source <- Log.sources() do
+      for source <- names do
         query = Log.filter(base, Map.merge(others, %{level: args[:level], source: source}))
         {Reads.key(:source, source), :count, query: query}
       end
@@ -848,7 +850,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     %{
       total: Map.get(counts, :total) || 0,
       levels: Map.new(Log.levels(), &{&1, Map.get(counts, Reads.key(:level, &1)) || 0}),
-      sources: Map.new(Log.sources(), &{&1, Map.get(counts, Reads.key(:source, &1)) || 0})
+      sources: Map.new(names, &{&1, Map.get(counts, Reads.key(:source, &1)) || 0})
     }
   end
 

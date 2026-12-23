@@ -342,6 +342,28 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     end
   end
 
+  test "a site that never allows the tool before the samples come keeps its rule, twice over",
+       ctx do
+    site = create_site!()
+    opts = [actor: ctx.master, tenant: site.id]
+    rule = "installer:library:uninstall"
+    {:ok, own} = MishkaAutomation.block_step(rule, "Our own reason.", opts)
+
+    {[first, second], _log} =
+      with_log(fn ->
+        for _again <- 1..2, do: Samples.seed(site.id, ctx.master, @light).workflows
+      end)
+
+    assert "Tell the team on Telegram" in first
+    refute "Remove unused libraries" in first
+    assert second == []
+
+    rules = Ash.read!(MishkaAutomation.BlockRule, tenant: site.id, authorize?: false)
+    assert [%{id: id, why: "Our own reason."}] = Enum.filter(rules, &(&1.pattern == rule))
+    assert id == own.id
+    assert length(rules) == length(SampleWorkflows.block_rules())
+  end
+
   test "a sample started by a blog post's publish reads only fields that event hands" do
     :ok = plug_in(MishkaAutomation.Events.trigger_events(), BlogPostFields)
 

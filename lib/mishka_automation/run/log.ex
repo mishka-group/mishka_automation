@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Run.Log do
   | decision | `wait_opened`, `card_passed`, `card_answered` |
   | step | `step_*`, `gate_*`, `chunk_step`, `log`, `log_*` |
   | system | an extension's kind (`name.kind`) |
+  | an extension's own | its kinds, once it names the source (`MishkaAutomation.Run.LogSources`) |
 
   The other sources an AI step may write (tools, checks, channels, coding agents) are listed so the
   page draws their chips, and count nothing until a plugin writes their kinds.
@@ -44,6 +45,7 @@ defmodule MishkaAutomation.Run.Log do
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Run.Helpers
+  alias MishkaAutomation.Run.LogSources
 
   @errors ~w(run_failed step_failed log_error)
   @warns ~w(step_retried step_late run_cancelled wait_opened card_passed log_warn starts_turned_away)
@@ -55,7 +57,6 @@ defmodule MishkaAutomation.Run.Log do
 
   @levels [:debug, :info, :warn, :error]
   @sources [:run, :step, :model, :tool, :check, :decision, :channel, :agent, :system]
-  @log_sources @sources ++ [:receipt]
   @windows [{"hour", 60 * 60}, {"day", 24 * 60 * 60}, {"week", 7 * 24 * 60 * 60}]
 
   @doc "The kinds of error lines."
@@ -91,11 +92,11 @@ defmodule MishkaAutomation.Run.Log do
   def sources, do: @sources
 
   @doc """
-  Every source of the log, in the order the page draws their chips: the runs' lines and `:receipt`,
-  the saved receipts (`MishkaAutomation.Receipts.Log`).
+  Every source of the log, in the order the page draws their chips: the runs' own and the ones
+  plugins add (`MishkaAutomation.Run.LogSources`), `:receipt` among them.
   """
   @spec log_sources() :: [atom()]
-  def log_sources, do: @log_sources
+  def log_sources, do: @sources ++ LogSources.keys()
 
   @doc "The windows of the log, shortest first, each `{word, seconds}`."
   @spec windows() :: [{String.t(), pos_integer()}]
@@ -136,7 +137,10 @@ defmodule MishkaAutomation.Run.Log do
   def source_of(kind) when kind in @step_kinds, do: :step
 
   def source_of(kind) when is_binary(kind) do
-    if String.contains?(kind, "."), do: :system, else: :step
+    case String.split(kind, ".", parts: 2) do
+      [name, _kind] -> Enum.find(LogSources.keys(), :system, &(to_string(&1) == name))
+      [_kind] -> :step
+    end
   end
 
   @doc "The levels a pick of `level` keeps: it and every one above it."
@@ -151,7 +155,7 @@ defmodule MishkaAutomation.Run.Log do
 
   @doc "The source a word names, nil for any other."
   @spec source_atom(term()) :: atom() | nil
-  def source_atom(word), do: Enum.find(@log_sources, &(to_string(&1) == to_string(word)))
+  def source_atom(word), do: Enum.find(log_sources(), &(to_string(&1) == to_string(word)))
 
   @doc "The trace id of a run: `tr-` and the last eight characters of its id."
   @spec trace_id(String.t() | nil) :: String.t() | nil
@@ -191,21 +195,37 @@ defmodule MishkaAutomation.Run.Log do
 
   @doc """
   Keeps the lines of `sources`: one source, a list of them, or their words joined by commas
-  (`"run,step"`). nil, or no source it knows, keeps every source; `receipt` alone keeps no run's
-  line (a receipt is not one).
+  (`"run,step"`). nil, or no source it knows, keeps every source. A source a plugin added keeps the
+  lines whose kind starts with its key and a dot, and "System" none of those; `receipt` alone keeps
+  no run's line (a receipt is not one).
   """
   @spec keep_source(Ash.Query.t(), atom() | String.t() | [atom() | String.t()] | nil) ::
           Ash.Query.t()
   def keep_source(query, sources) do
     case source_list(sources) do
-      [] ->
-        query
+      [] -> query
+      picked -> Ash.Query.filter(query, ^any_source(picked))
+    end
+  end
 
-      picked ->
-        case picked -- [:receipt] do
-          [] -> Ash.Query.filter(query, false)
-          sources -> Ash.Query.filter(query, source in ^sources)
-        end
+  defp any_source(picked) do
+    added = LogSources.keys()
+
+    picked
+    |> Enum.map(&of_source(&1, added))
+    |> Enum.reduce(fn one, others -> Ash.Expr.expr(^others or ^one) end)
+  end
+
+  defp of_source(:system, added) do
+    Enum.reduce(added, Ash.Expr.expr(source == :system), fn key, kept ->
+      Ash.Expr.expr(^kept and not string_starts_with(kind, ^LogSources.prefix(key)))
+    end)
+  end
+
+  defp of_source(key, added) do
+    case key in added do
+      true -> Ash.Expr.expr(string_starts_with(kind, ^LogSources.prefix(key)))
+      false -> Ash.Expr.expr(source == ^key)
     end
   end
 

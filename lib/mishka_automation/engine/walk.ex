@@ -915,7 +915,11 @@ defmodule MishkaAutomation.Engine.Walk do
     output = Shapes.to_data(output)
 
     piece =
-      Map.merge(piece, %{log: Map.get(done, :log, []), effects: Map.get(done, :effects, [])})
+      Map.merge(piece, %{
+        log: Map.get(done, :log, []),
+        effects: Map.get(done, :effects, []),
+        receipt_id: Map.get(done, :receipt_id)
+      })
 
     case Hooks.after_run(state.run, piece.step, step_run, outcome, output, given(piece)) do
       :ok ->
@@ -1039,9 +1043,16 @@ defmodule MishkaAutomation.Engine.Walk do
     end)
   end
 
+  # The tool failed, and the CMS kept a receipt of it.
+  defp answered({kind, %{message: message, receipt_id: id}}, step_run, piece, state)
+       when kind in [:failed, :final],
+       do: answered({kind, message}, step_run, Map.put(piece, :receipt_id, id), state)
+
   defp answered({kind, message}, step_run, piece, state)
        when kind in [:failed, :final, :uncertain] do
-    settled(state, piece, step_run, %{state: :failed, error: message}, fn step_run ->
+    attributes = %{state: :failed, error: message, receipt_id: Map.get(piece, :receipt_id)}
+
+    settled(state, piece, step_run, attributes, fn step_run ->
       :ok = Hooks.on_error(state.run, piece.step, step_run, message)
       retry = piece.step["retry"]
 
@@ -1096,7 +1107,8 @@ defmodule MishkaAutomation.Engine.Walk do
       outcome: outcome,
       output: output,
       recorded: recorded?,
-      effects: piece.effects
+      effects: piece.effects,
+      receipt_id: Map.get(piece, :receipt_id)
     }
 
     settled(state, piece, step_run, attributes, fn step_run ->
@@ -1655,7 +1667,7 @@ defmodule MishkaAutomation.Engine.Walk do
     |> Ash.Changeset.for_update(
       :late,
       attributes
-      |> Map.take([:outcome, :output, :error, :ran_ms])
+      |> Map.take([:outcome, :output, :error, :ran_ms, :receipt_id])
       |> Map.put(:state, if(step_run.branch_id, do: :skipped, else: :cancelled)),
       state.opts
     )

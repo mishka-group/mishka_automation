@@ -19,7 +19,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   own: "Budget for this run" (`MishkaAutomation.Spend.Page.run_budget/2`), again only when the
   run's cost or its going on changes, and the Cost tab (`MishkaAutomation.Spend.Page.step/5`),
   only while it is open and again only when its step or the run's calls change; "Show more
-  calls" reads twenty more.
+  calls" reads twenty more. The receipts the CMS kept of its tool steps (#341,
+  `MishkaAutomation.Receipts.of/3`) are one query more, only for a run whose steps left some.
 
   ## Parts
 
@@ -40,7 +41,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   dropped), and its site's workflows, so a rename of the workflow it names (its own, the run that
   started it, the runs it started) shows; another workflow's change is dropped. The site's spend
   (`MishkaAutomation.Topics.spend/1`) moves its amounts as each call is kept; another run's call
-  is dropped. A burst of changes reads the run again once (`LivePage.soon/2`), and the lines written
+  is dropped. So does each agent receipt saved of a step it shows (`MishkaAutomation.Topics.events/1`,
+  #341), which the CMS may announce after the step ended. A burst of changes reads the run again once (`LivePage.soon/2`), and the lines written
   since the last one it holds (`RunEvent :after_seq`), so a missed or doubled message changes
   nothing. Pause live holds it all; Resume reads once. While it follows the newest run, a run of
   its workflow that starts moves the page to it.
@@ -64,7 +66,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   require Ash.Query
 
-  alias MishkaAutomation.{CardClass, People, Run, RunEvent, Scope, Topics, Usage, Workflow}
+  alias MishkaAutomation.{
+    CardClass,
+    People,
+    Receipt,
+    Receipts,
+    Run,
+    RunEvent,
+    Scope,
+    Topics,
+    Usage,
+    Workflow
+  }
+
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Decisions.People, as: Answerers
   alias MishkaAutomation.Run.List, as: RunList
@@ -100,6 +114,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         run: nil,
         params: %{},
         lane: [],
+        receipts: %{},
         step: nil,
         picked: false,
         tabs: [],
@@ -141,7 +156,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   defp site_topics(site_id),
     do:
       Topics.cards(site_id) ++
-        Topics.runs(site_id) ++ Topics.workflows(site_id) ++ Topics.spend(site_id)
+        Topics.runs(site_id) ++
+        Topics.workflows(site_id) ++ Topics.spend(site_id) ++ Topics.events(site_id)
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
@@ -165,7 +181,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     user = socket.assigns.current_user
     context = %{actor: user, site_id: run.site_id, record: run}
     tabs = PageParts.all(@page, :tab, context)
-    lane = Page.lane(run)
+    receipts = run |> Page.receipt_ids() |> Receipts.of(user, run.site_id)
+    lane = run |> Page.lane() |> Page.with_receipts(receipts)
     {step, picked} = Page.record(lane, run, socket.assigns.params["step"])
 
     {cost_panels, panels} =
@@ -178,6 +195,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       zone: RunList.zone(run.site_id),
       context: context,
       lane: lane,
+      receipts: receipts,
       step: step,
       picked: picked,
       tabs: tabs,
@@ -369,6 +387,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   ## Live
 
   @impl true
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %{data: %Receipt{receipt_id: id}}} = message,
+        %{assigns: %{run: %Run{} = run}} = socket
+      ) do
+    case id in Page.receipt_ids(run) do
+      true -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+      false -> to_tab(message, socket)
+    end
+  end
+
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
     case {own_topic?(message), ours?(message, socket.assigns.run)} do
       {false, _ours} -> to_tab(message, socket)

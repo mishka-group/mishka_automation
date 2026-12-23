@@ -14,6 +14,10 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   the tab opens or its step changes, as the person who looks (their site's turns only), and
   never again for a message it heard.
 
+  A call the CMS kept a receipt of (#341) says what it found (`MishkaAutomationWeb.Run.ReceiptLine`),
+  read with the turns in one query more, only when a call names one, and again when that receipt is
+  saved (`MishkaAutomation.Topics.events/1`, handed on by the page).
+
   Above the turns it says which tools of the step its model was not given, and why: the step's own
   log line (`MishkaAutomation.AI.StepType.Agent.LeftOut`), read by its key when the tab opens and
   when the step moves on.
@@ -24,18 +28,19 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
 
   require Ash.Query
 
-  alias MishkaAutomation.{AgentTurn, RunEvent, Topics}
+  alias MishkaAutomation.{AgentTurn, Receipt, Receipts, RunEvent, Topics}
   alias MishkaAutomation.AI.StepType.Agent.LeftOut
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Run.Costs
+  alias MishkaAutomationWeb.Run.{Costs, ReceiptLine}
 
   @impl true
   def mount(socket) do
     {:ok,
      assign(socket,
        turns: [],
+       receipts: %{},
        live: nil,
        read_for: nil,
        followed: nil,
@@ -89,10 +94,12 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
         socket
 
       {_other, "ai.agent"} ->
-        assign(socket, turns: turns(run, step, context), live: nil, read_for: key)
+        socket
+        |> assign(turns: turns(run, step, context), live: nil, read_for: key)
+        |> receipts()
 
       {_other, _not_an_agent} ->
-        assign(socket, turns: [], live: nil, read_for: key)
+        assign(socket, turns: [], receipts: %{}, live: nil, read_for: key)
     end
   end
 
@@ -108,6 +115,12 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
       {:error, _refused} -> []
     end
   end
+
+  defp receipts(%{assigns: %{record: %{run: run}, context: context}} = socket),
+    do: assign(socket, :receipts, Receipts.of(receipt_ids(socket), context.actor, run.site_id))
+
+  defp receipt_ids(%{assigns: %{turns: turns}}),
+    do: for(turn <- turns, %{"receipt" => id} <- turn.calls, do: id)
 
   # The step's line of the tools left out, once for each state the step is seen in.
   defp told(%{assigns: %{record: %{run: run, step: step}, context: context}} = socket) do
@@ -153,10 +166,17 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
           |> Kernel.++([turn])
           |> Enum.sort_by(& &1.turn)
 
-        assign(socket, turns: turns, live: nil)
+        socket |> assign(turns: turns, live: nil) |> named_receipts(turn)
 
       false ->
         socket
+    end
+  end
+
+  defp heard(socket, %Phoenix.Socket.Broadcast{payload: %{data: %Receipt{receipt_id: id}}}) do
+    case id in receipt_ids(socket) do
+      true -> receipts(socket)
+      false -> socket
     end
   end
 
@@ -169,6 +189,14 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
   end
 
   defp heard(socket, _message), do: socket
+
+  # A turn that came with a receipt the tab has not read yet.
+  defp named_receipts(%{assigns: %{receipts: read}} = socket, turn) do
+    case Enum.any?(turn.calls, &(&1["receipt"] && not is_map_key(read, &1["receipt"]))) do
+      true -> receipts(socket)
+      false -> socket
+    end
+  end
 
   defp mine?(%{assigns: %{record: %{step: step}}}, step_id, visit),
     do: step.id == step_id and visit(step) == visit
@@ -243,6 +271,11 @@ defmodule MishkaAutomationWeb.AI.Run.Turns do
               >
                 {Lines.received_text(call["result"])}
               </code>
+              <ReceiptLine.line
+                receipt={@receipts[call["receipt"]]}
+                class="mt-1"
+                testid="run-turn-call-receipt"
+              />
             </li>
           </ul>
         </li>

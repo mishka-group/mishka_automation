@@ -39,6 +39,8 @@ defmodule MishkaAutomation.Evals.SentencesTest do
            "2 got better, 0 got worse. It looks better, but 6 examples cannot prove it."},
           {1, 6, 12,
            "6 got better, 1 got worse. It looks better, but 12 examples cannot prove it."},
+          {0, 1, 30, "1 got better, 0 got worse. That can be luck."},
+          {2, 1, 30, "2 got worse, 1 got better. That can be luck."},
           {6, 0, 12, "6 got worse, 0 got better. That is unlikely to be luck."},
           {8, 1, 30, "8 got worse, 1 got better. That is unlikely to be luck."},
           {7, 1, 30,

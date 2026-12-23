@@ -6,9 +6,10 @@ defmodule MishkaAutomation.Tools.Stopped do
   @moduledoc """
   The "Use a CMS tool" steps of a draft whose tool no run may use as the site stands
   (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a
-  person's only, under a rule of Never allowed, or nothing installed has it; and those a rule stops
-  with the very values written in the step (`MishkaAutomation.StepType.ToolCall.by_input/4`). Every run
-  fails at such a step, so the builder's Audit says it on the step
+  person's only, under a rule of Never allowed, a reader of what belongs to one person alone
+  (`MishkaAutomation.Hub.Rules.one_persons/0`, which no rule opens to a run), or nothing installed
+  has it; and those a rule stops with the very values written in the step
+  (`MishkaAutomation.StepType.ToolCall.by_input/4`). Every run fails at such a step, so the builder's Audit says it on the step
   (`MishkaAutomationWeb.Builder.Audit`, `tool_stopped`, `never_allowed` and `tool_values`) and holds
   the publish, which is refused with the same words
   (`MishkaAutomation.Resources.Changes.Publish`). A try in the sandbox calls no tool that changes
@@ -22,10 +23,13 @@ defmodule MishkaAutomation.Tools.Stopped do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Rights, Use}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @one_persons Rules.one_persons()
 
   @typedoc """
   One step: its `id` and `name`, what stops its `tool`, how to change it, and what that is: the tool
@@ -81,6 +85,15 @@ defmodule MishkaAutomation.Tools.Stopped do
           stand |> stopped(tool) |> or_values(tool, step, site_id, owner) do
       %{id: step["id"], name: step["name"], message: message, suggestion: suggestion, by: by}
     end
+  end
+
+  defp stopped(%{cap: :never}, %{resource: resource, name: name}) when resource in @one_persons do
+    [
+      tool:
+        {plain("default", gettext_noop("Its tool {$tool} reads what belongs to one person alone"),
+           tool: name
+         ), gettext("Take the step out: no run reads it, whatever the rules of the site say.")}
+    ]
   end
 
   defp stopped(stand, %{name: name}) do

@@ -42,8 +42,11 @@ defmodule MishkaAutomation.Dev.Samples do
   workflow made now that waits on a webhook, a CMS event or a named signal is fired once through
   `MishkaAutomation.fire_trigger/3`, so the Triggers part lists real signals; a workflow that runs
   in memory is not, since its runs keep no rows to settle. The site's sample
-  blocklist (`MishkaAutomation.Dev.SampleWorkflows.block_rules/0`) is added by the master before
-  any workflow runs, so "Remove unused libraries" is refused by it. The master also names the site
+  blocklist (`MishkaAutomation.Dev.SampleWorkflows.block_rules/0`) is added by the master once
+  "Remove unused libraries" is live and before it runs: a workflow whose tool the site never allows
+  is not published, and one that is live already stays live and is refused at the step. On a site
+  that never allows the tool before the sample is there (`MishkaAutomation.Tools.Stopped`), that
+  sample is not made. The master also names the site
   among the sites that may run workflows in memory (`MishkaAutomation.Memory.sites_key/0`) before
   any workflow is made, so "Route a payment event" can be published in memory.
 
@@ -112,6 +115,7 @@ defmodule MishkaAutomation.Dev.Samples do
   }
 
   alias MishkaAutomation.Test.Engine
+  alias MishkaAutomation.Tools.Stopped
   alias MishkaCmsCore.Dev.Seeds
   alias MishkaCmsCore.Install.Extensions
 
@@ -142,14 +146,14 @@ defmodule MishkaAutomation.Dev.Samples do
     people = people(site_id)
     projects = projects(site_id, master, people)
     people_states(site_id, master, projects, people)
-    block_rules(site_id, master)
     memory_on(site_id, master)
     connections(site_id, master)
     there = names(site_id)
 
     made =
       for spec <- SampleWorkflows.all(people, many(opts)),
-          not MapSet.member?(there, spec.name) do
+          not MapSet.member?(there, spec.name),
+          publishable?(spec, site_id, people) do
         spec
         |> cut(Keyword.get(opts, :history))
         |> make(projects[spec.project], site_id, master, people)
@@ -157,6 +161,7 @@ defmodule MishkaAutomation.Dev.Samples do
         spec.name
       end
 
+    block_rules(site_id, master)
     models(site_id, master)
     connection_calls(site_id, master)
     signals(site_id, made)
@@ -335,6 +340,12 @@ defmodule MishkaAutomation.Dev.Samples do
 
   ## One workflow
 
+  # A tool the site turned off or never allows holds the publish, and the site's choice stays.
+  defp publishable?(%{versions: []}, _site_id, _people), do: true
+
+  defp publishable?(spec, site_id, people),
+    do: Stopped.of_workflow(spec.draft, site_id, nil, people[spec.owner]) == []
+
   defp make(spec, project_id, site_id, master, people) do
     owner = people[spec.owner]
 
@@ -350,6 +361,8 @@ defmodule MishkaAutomation.Dev.Samples do
       |> Generator.workflow()
       |> Generator.generate()
       |> publish(spec, owner)
+
+    if blocked?(spec), do: block_rules(site_id, master)
 
     who = %{
       master: master,
@@ -942,6 +955,13 @@ defmodule MishkaAutomation.Dev.Samples do
   end
 
   ## The blocklist
+
+  # Whether a step of `spec` is one the sample rules never allow: its runs come after them.
+  defp blocked?(%{draft: %{"steps" => steps}}) do
+    Enum.any?(SampleWorkflows.block_rules(), fn %{pattern: pattern} ->
+      Enum.any?(steps, &BlockRule.blocks_step?(pattern, &1))
+    end)
+  end
 
   # The site's sample rules (`SampleWorkflows.block_rules/0`), each added by the master unless one
   # of its pattern is there.

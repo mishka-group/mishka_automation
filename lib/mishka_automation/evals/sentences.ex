@@ -10,8 +10,8 @@ defmodule MishkaAutomation.Evals.Sentences do
     * A share is always said with its counts, and a range in words. Under 20 examples it is said
       in tens ("between 6 and 10 in 10"), from 20 in hundreds, so the words are never finer than
       the examples; under #{MishkaAutomation.Evals.Numbers.least()} no range is said.
-    * A comparison says what got worse and what got better first, then one of three: it is unlikely
-      to be luck, it only looks so, or it cannot be told. How many examples were left out, and
+    * A comparison says what got worse and what got better first, then one of four: it is unlikely
+      to be luck, it only looks so, it can be luck, or it cannot be told. How many examples were left out, and
       why, is said beside it.
 
   No sentence uses the words of statistics.
@@ -166,6 +166,8 @@ defmodule MishkaAutomation.Evals.Sentences do
     do: gettext("{$Few} examples are too few to tell a change from luck.", Few: spelled(of))
 
   defp meaning(:even, _broke, _of), do: gettext("Neither is better by that.")
+
+  defp meaning(:luck, _broke, _of), do: gettext("That can be luck.")
 
   defp meaning(proven, _broke, _of) when proven in [:better, :worse],
     do: gettext("That is unlikely to be luck.")

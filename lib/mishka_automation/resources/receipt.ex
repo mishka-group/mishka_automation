@@ -235,6 +235,7 @@ defmodule MishkaAutomation.Receipt do
       argument :op, :string
       argument :rstatus, :string
       argument :rsource, :string
+      argument :rnode, :string
       prepare MishkaAutomation.Resources.Preparations.ReceiptLog
       pagination keyset?: true, required?: false, default_limit: 40
     end
@@ -257,6 +258,7 @@ defmodule MishkaAutomation.Receipt do
       argument :op, :string
       argument :rstatus, :string
       argument :rsource, :string
+      argument :rnode, :string
       validate {TenantContext, require_master: true}
       prepare MishkaAutomation.Resources.Preparations.ReceiptLog
       pagination keyset?: true, required?: false, default_limit: 40

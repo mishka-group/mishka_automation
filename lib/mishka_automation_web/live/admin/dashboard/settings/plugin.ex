@@ -99,6 +99,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @hub_open_gate Events.hub_open_gate()
   @hub_person_actions Events.hub_person_actions()
   @people_tiles Events.people_tiles()
+  @event_write Events.event_write()
   @knowledge_sections Events.knowledge_sections()
   @knowledge_note_before_save Events.knowledge_note_before_save()
   @knowledge_item_before_index Events.knowledge_item_before_index()
@@ -1328,6 +1329,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     do: gettext("hides or adds a button on a person's agent access")
 
   defp other_event_text(@people_tiles), do: gettext("adds numbers to the top of People")
+
+  defp other_event_text(@event_write),
+    do: gettext("adds a source to the log of the Control room")
 
   defp other_event_text(@knowledge_sections),
     do: gettext("hides or reorders the sections of the Knowledge page")

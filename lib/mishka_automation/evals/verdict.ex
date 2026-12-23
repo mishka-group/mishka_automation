@@ -68,8 +68,17 @@ defmodule MishkaAutomation.Evals.Verdict do
           required(:reason) => String.t(),
           optional(:evidence) => map(),
           optional(:measure) => number() | nil,
-          optional(:cost) => Decimal.t() | nil
+          optional(:cost) => Decimal.t() | number() | nil
         }
+
+  @doc """
+  A cost in US dollars as it is kept, from a `Decimal` or a number: the `cost` of a model's answer
+  (`MishkaAutomation.AI.Call.Answer`) is a number. Anything else stays what it is.
+  """
+  @spec dollars(term()) :: term()
+  def dollars(cost) when is_integer(cost), do: Decimal.new(cost)
+  def dollars(cost) when is_float(cost), do: Decimal.from_float(cost)
+  def dollars(cost), do: cost
 
   @doc "The outcome does what the check asks: `opts` are `evidence:`, `measure:` and `cost:`."
   @spec pass(String.t(), keyword()) :: answer()
@@ -111,7 +120,7 @@ defmodule MishkaAutomation.Evals.Verdict do
         |> String.slice(0, @reason),
       evidence: evidence,
       measure: number(Map.get(answer, :measure)),
-      cost: Map.get(answer, :cost)
+      cost: dollars(Map.get(answer, :cost))
     })
     |> Map.reject(fn {_field, value} -> is_nil(value) end)
     |> builder()

@@ -485,7 +485,7 @@ defmodule MishkaAutomation.Evals.Runner do
   defp asked(subject, example, state), do: subject.outcome(example, state)
 
   defp plained({:ok, %{data: data} = outcome}) when is_map(data),
-    do: {:ok, %{data: Kept.plain(data), cost: Map.get(outcome, :cost)}}
+    do: {:ok, %{data: Kept.plain(data), cost: outcome |> Map.get(:cost) |> Verdict.dollars()}}
 
   defp plained(answer), do: answer
 

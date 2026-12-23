@@ -59,6 +59,9 @@ defmodule MishkaAutomation.Evals.KeptTest do
     assert verdict ==
              verdict |> Verdict.dump() |> JSON.encode!() |> JSON.decode!() |> Verdict.load()
 
+    # A model answer's cost is a plain number.
+    assert Verdict.stamped(%{answer | cost: 0.0012}, @stamp) == {:ok, verdict}
+
     for odd <- [
           true,
           nil,
