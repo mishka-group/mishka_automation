@@ -390,6 +390,10 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       description "The state of the run the card belongs to, `warned` for one that finished with a warning, read with the card; nil for a card of no run."
     end
 
+    calculate :workflow_archived, :boolean, expr(run.workflow.state == :archived) do
+      description "Whether the card's run belongs to an archived workflow, so it can't be answered."
+    end
+
     calculate :run_ended_on, :string, expr(run.ended_on) do
       description "The outcome nothing follows that its run ended on, else nil."
     end

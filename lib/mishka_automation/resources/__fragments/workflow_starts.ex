@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
   next of its waiting starts may begin. It exists only while starts wait for their minute: the
   first one held queues it, and it queues itself again while more wait.
 
+  `:end_archived` ends the runs of an archived workflow (`MishkaAutomation.Workflow.Archived`).
+
   `turning_away_since` is set while events and calls are turned away, and `too_old_told_on` on the
   day its owner was told of starts that waited too long: each is written by one conditional update,
   so of two servers one tells. The engine alone may run these actions (the resource's policies).
@@ -61,6 +63,25 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
         worker_opts(unique: MishkaAutomation.Triggers.Waiting.one_job())
         worker_module_name(MishkaAutomation.Triggers.Workers.StartWaiting)
       end
+
+      trigger :end_archived do
+        action :end_archived
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                state == :archived and archived_at <= ago(1, :minute) and
+                  exists(runs, state in [:held, :queued, :running, :waiting])
+              )
+
+        queue(:automation)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_opts(unique: MishkaAutomation.Workflow.Archived.one_job())
+        worker_module_name(MishkaAutomation.Engine.Workers.EndArchived)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.EndArchived)
+      end
     end
   end
 
@@ -71,6 +92,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
       transaction? false
       accept []
       change MishkaAutomation.Resources.Changes.StartWaiting
+    end
+
+    update :end_archived do
+      description "The engine: it is archived, so the runs it still has are stopped, with their cards."
+      require_atomic? false
+      transaction? false
+      accept []
+      change {MishkaAutomation.Resources.Changes.EndArchived, do: :end}
     end
 
     update :turning_away do

@@ -592,7 +592,7 @@ defmodule MishkaAutomation.Workflow do
     end
 
     update :archive do
-      description "Hides it from the list and stops it; keeps why, when and who."
+      description "Hides it from the list; its runs that have not ended are stopped a minute later. Keeps why, when and who."
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :reason, :string, constraints: [max_length: 500]
@@ -601,6 +601,7 @@ defmodule MishkaAutomation.Workflow do
       change atomic_update(:archived_from, expr(state))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
+      change {Changes.EndArchived, do: :queue}
 
       emit MishkaAutomation.Engine.Signals, :workflow_moved,
         fields: [workflow_id: :id],
@@ -608,7 +609,7 @@ defmodule MishkaAutomation.Workflow do
     end
 
     update :master_archive do
-      description "Hides it from the list and stops it; keeps why, when and who, on any site: a master."
+      description "Hides it from the list; its runs that have not ended are stopped a minute later. Keeps why, when and who, on any site: a master."
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
@@ -619,6 +620,7 @@ defmodule MishkaAutomation.Workflow do
       change atomic_update(:archived_from, expr(state))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
+      change {Changes.EndArchived, do: :queue}
 
       emit MishkaAutomation.Engine.Signals, :workflow_moved,
         fields: [workflow_id: :id],
@@ -748,7 +750,8 @@ defmodule MishkaAutomation.Workflow do
         :drop_level,
         :sweep_template_try,
         :count_workflows,
-        :start_waiting
+        :start_waiting,
+        :end_archived
       ]),
       AshOban.Checks.AshObanInteraction
     ] do
@@ -772,6 +775,7 @@ defmodule MishkaAutomation.Workflow do
              :skip_runs,
              :stop_skipping,
              :start_waiting,
+             :end_archived,
              :turning_away,
              :turned_away_over,
              :too_old_told,

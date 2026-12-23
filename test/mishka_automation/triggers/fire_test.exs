@@ -471,9 +471,12 @@ defmodule MishkaAutomation.Triggers.FireTest do
       MishkaAutomation.archive_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
       AshOban.schedule(Run, :release_all_held)
       Engine.drain()
+      assert Enum.any?(runs(ctx), &(&1.state == :held)), "an Undo still finds it"
 
-      assert [held] = Enum.filter(runs(ctx), &(&1.state == :cancelled))
-      assert held.error =~ "stopped being live"
+      MishkaAutomation.Test.Later.minute_later(ctx.workflow)
+      refute Enum.any?(runs(ctx), &(&1.state == :held))
+      assert [held | _] = Enum.filter(runs(ctx), &(&1.state == :cancelled))
+      assert held.error =~ "was archived"
     end
   end
 

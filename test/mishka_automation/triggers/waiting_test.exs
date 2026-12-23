@@ -413,6 +413,9 @@ defmodule MishkaAutomation.Triggers.WaitingTest do
     test "an archived workflow's are cancelled with a sentence", ctx do
       MishkaAutomation.archive_workflow!(workflow(ctx), %{reason: "Done"}, opts(ctx))
       next_minute(ctx)
+      assert states(ctx).held == 5
+
+      ctx |> workflow() |> MishkaAutomation.Test.Later.minute_later()
       refute Map.has_key?(states(ctx), :held)
       assert Enum.count(runs(ctx), &(&1.state == :cancelled)) == 5
       assert jobs() == []

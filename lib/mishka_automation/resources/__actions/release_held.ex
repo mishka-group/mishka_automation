@@ -23,8 +23,8 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   is passed over: `MishkaAutomation.Engine.Needs.Wake` lets it wait its turn again.
 
   Within a workflow the runs held for a slot come before those held for the minute, each oldest
-  first, so a run started by hand never waits behind a flood. Held runs of an archived workflow
-  are cancelled with a sentence.
+  first, so a run started by hand never waits behind a flood. Held runs of an archived workflow end
+  with its others (`MishkaAutomation.Workflow.Archived`).
 
   One release reads the workflows with held runs and what each may start (one read, and it ends
   there when none has any), the site's free slots (one), and the oldest held runs of the workflows
@@ -97,15 +97,13 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
   defp pass(site_id, opts) do
     {workflows, waits} = able(site_id)
-    {live, gone} = Enum.split_with(workflows, &(&1.state in [:active, :paused]))
-
-    ended = Enum.reduce(gone, 0, &(cancel(&1) + &2))
+    live = Enum.filter(workflows, &(&1.state in [:active, :paused]))
     started = live |> Enum.filter(&begins?/1) |> begin(site_id)
 
     Enum.each(live, &minute(&1, started[&1.id] || [], opts[:net?]))
 
     %{
-      count: Enum.reduce(started, ended, fn {_id, runs}, count -> count + length(runs) end),
+      count: started |> Map.values() |> Enum.sum_by(&length/1),
       room: for(workflow <- live, room?(workflow, started[workflow.id]), do: workflow.id),
       waits: waits
     }
@@ -288,22 +286,6 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
     )
 
     run
-  end
-
-  defp cancel(workflow) do
-    reason = gettext("The workflow stopped being live before this run's turn came.")
-
-    Run
-    |> Ash.Query.filter(workflow_id == ^workflow.id and state == :held)
-    |> Ash.Query.sort(id: :asc)
-    |> read(@most, workflow)
-    |> Enum.map(fn run ->
-      run
-      |> Ash.Changeset.for_update(:cancel, %{reason: reason}, engine(run, nil))
-      |> Ash.Changeset.set_context(%{warn_on_transaction_hooks?: false})
-      |> Ash.update!()
-    end)
-    |> length()
   end
 
   # What is left of the starts held for the minute, once the minute is used up, waits for the

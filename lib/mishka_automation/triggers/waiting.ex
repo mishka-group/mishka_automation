@@ -36,7 +36,8 @@ defmodule MishkaAutomation.Triggers.Waiting do
 
   A paused workflow, and one that skips its runs while a connection is refused (ADR 0020), lets
   none begin: its starts wait on, within the same limits, and begin once it is on again
-  (`MishkaAutomation.Resources.Changes.LetWaitingBegin`). An archived workflow's are cancelled.
+  (`MishkaAutomation.Resources.Changes.LetWaitingBegin`). An archived workflow's end with its other
+  runs (`MishkaAutomation.Workflow.Archived`).
 
   ## Who is told
 

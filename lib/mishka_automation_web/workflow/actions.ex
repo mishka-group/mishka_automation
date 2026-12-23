@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Schema, Scope, Workflow}
   alias MishkaAutomation.Triggers.Waiting
-  alias MishkaAutomation.Workflow.{Definition, PutBack, StarterPermission}
+  alias MishkaAutomation.Workflow.{Archived, Definition, PutBack, StarterPermission}
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
 
@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
         gettext(
           ".input {$count :number}\n.match $count\none {{It leaves this list and starts nothing. Its run is kept. You can restore it from the Archived view.}}\n* {{It leaves this list and starts nothing. Its {$count} runs are kept. You can restore it from the Archived view.}}",
           count: workflow.run_count || 0
-        ),
+        ) <> ended_with([workflow]),
       tone: :danger,
       confirm_label: gettext("Archive it"),
       reason: [
@@ -135,6 +135,15 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     ]
 
     Ask.ask(socket, confirm, workflow, "do_archive", %{"id" => workflow.id})
+  end
+
+  @doc "What the question before an archive adds about the runs of `workflows` it ends, if any."
+  @spec ended_with([Workflow.t()]) :: String.t()
+  def ended_with(workflows) do
+    case workflows |> Archived.ends() |> Archived.said() do
+      "" -> ""
+      said -> " " <> said
+    end
   end
 
   @doc "Archives the workflow `id` with `reason`, with Undo."

@@ -12,6 +12,14 @@
   `WorkflowNeeds.needs_shown/0` and a run's `needs_text`; `MishkaAutomationWeb.Needs` draws the story, and
   `Library.ToolNeeds` the tool's page.
 
+## Done beside it (ADR 0057)
+
+- An archive queues `:end_archived` for a minute later; `Workflow.Archived` stops the runs, two hundred a job. A
+  cron of five minutes on the same trigger finds what a lost job left. `Validations.MayAnswer` refuses the
+  cards at once.
+- A test calls `MishkaAutomation.Test.Later.minute_later/1`, not the scheduler: while the job is scheduled, its
+  uniqueness keeps a second one out.
+
 ## Gotchas
 
 - Whoever adds a place that turns a tool off, or a reason of another kind, calls

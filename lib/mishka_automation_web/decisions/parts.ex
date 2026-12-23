@@ -672,7 +672,15 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   @doc "What the page loads of the run a card belongs to, all in the deck's own read."
   @spec run_loads() :: [atom()]
-  def run_loads, do: [:run_state, :run_ended_on, :run_ended_at, :run_reached, :run_stopped_short]
+  def run_loads,
+    do: [
+      :run_state,
+      :workflow_archived,
+      :run_ended_on,
+      :run_ended_at,
+      :run_reached,
+      :run_stopped_short
+    ]
 
   @doc """
   The steps the card said would follow (`decision["next"]`), each with whether its run went

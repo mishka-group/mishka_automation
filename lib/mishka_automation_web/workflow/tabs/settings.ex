@@ -250,7 +250,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
                   {gettext("Archive this workflow")}
                 </span>
                 <span class="block text-[11.5px] font-medium text-[#6f6d68]">
-                  {gettext("It starts nothing and keeps its runs. You can restore it.")}
+                  {gettext(
+                    "It starts nothing. Runs that have not ended are stopped, the others are kept. You can restore it."
+                  )}
                 </span>
               </span>
               <Components.action_button phx-click="archive" data-testid="danger-archive">

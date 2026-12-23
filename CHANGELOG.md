@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- An archived workflow ends the runs it still has, a minute after the archive, so an Undo loses nothing.
+  None of its cards can be answered from the archive on, and the question before it says how many runs
+  and cards end.
 - A tool a live workflow can't run without is turned off: its new starts wait instead of failing halfway,
   and a run under way waits at the step. They go on in order when the tool is on again, or end after the
   hours a start may wait. Every page says what waits, since when, who turned the tool off and why, and

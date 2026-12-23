@@ -103,7 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Resources.Validations.MayAnswer, as: Answers
   alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Wait
-  alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -354,8 +354,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp missing(_card, _opts), do: []
 
-  # Why the reader may only read the chosen card: an open MCP hub card that acts as someone with
-  # more rights (`MishkaAutomation.Resources.Validations.MayAnswer.locks/2`).
+  # Why the reader may only read the chosen card: its workflow is archived, or it is an open MCP hub
+  # card that acts as someone with more rights
+  # (`MishkaAutomation.Resources.Validations.MayAnswer.locks/2`).
+  defp locked(%{state: :open, workflow_archived: true}, _user), do: Archived.lock_sentence()
+
   defp locked(%{state: :open, purpose: :hub} = card, user),
     do: Map.get(Answers.locks([card], user), card.id)
 
@@ -1239,13 +1242,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do:
       gettext("{$who}. Nobody has to answer it any more.",
         who: RunParts.stopped_why(run, user, name)
-      )
+      ) <> stopped_for(run)
 
   defp ended_text(%{card: %{run_state: state}}, _user)
        when state in [:failed, :succeeded, :warned],
        do: gettext("Nobody has to answer it any more.")
 
   defp ended_text(_going_on, _user), do: gettext("Its run went on without an answer.")
+
+  defp stopped_for(%{error: why}) when is_binary(why) and why != "",
+    do: " " <> gettext("Why: {$reason}", reason: MishkaAutomation.Engine.Errors.readable(why))
+
+  defp stopped_for(_run), do: ""
 
   defp lately_empty_title(picks) do
     case narrowed?(picks) do

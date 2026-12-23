@@ -475,6 +475,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :skip_runs,
              :stop_skipping,
              :start_waiting,
+             :end_archived,
              :turning_away,
              :turned_away_over,
              :too_old_told,

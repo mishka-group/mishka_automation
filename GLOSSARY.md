@@ -64,6 +64,11 @@ _Avoid_: plugin (for a hook), callback, listener (unless it is a trigger's)
 A versioned graph stored as data: steps, branches, capped loops, waits, fan-out and human steps.
 _Avoid_: flow, pipeline, automation, scenario
 
+**Archived workflow**:
+One put away for good: it starts nothing, and its runs that have not ended are stopped a minute later
+with the archive's reason, their cards with them (`MishkaAutomation.Workflow.Archived`, ADR 0057).
+_Avoid_: paused, off, deleted
+
 **Delete wait**:
 The days an archived workflow with runs waits before a site's admin may delete it for good, its
 site's "Days an archived workflow with runs waits before it can be deleted" (90 by default,

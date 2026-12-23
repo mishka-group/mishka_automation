@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   least the rights of the person it acts as can answer this one."; `:master_only`: "Only a master
   can answer this one."); a level card the actor may not raise that far
   (`MishkaAutomation.Workflow.Trust.may_raise/3`, read only then); else "This decision is not one
-  you may answer.". Nobody signed in answers none.
+  you may answer.". Nobody signed in answers none. A card whose workflow is archived is answered by
+  nobody (`MishkaAutomation.Workflow.Archived`): its run ends.
 
   `lock_sentence/1` words a lock for the pages that show a card the reader may only read.
   """
@@ -23,6 +24,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Audience
+  alias MishkaAutomation.Workflow.Archived
 
   @impl true
   def validate(changeset, _opts, %{actor: %{id: id} = actor}) when is_binary(id) do
@@ -30,7 +32,8 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
     reads_all = MishkaAutomation.Resources.Preparations.MayAnswer.reads_all?(actor)
 
     changeset.data
-    |> Ash.load([waits_for: Map.put(args, :reads_all, reads_all), hub_lock: args],
+    |> Ash.load(
+      [:workflow_archived, waits_for: Map.put(args, :reads_all, reads_all), hub_lock: args],
       tenant: changeset.tenant,
       authorize?: false
     )
@@ -38,6 +41,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   end
 
   def validate(_changeset, _opts, _context), do: refuse()
+
+  defp refusal({:ok, %{workflow_archived: true}}, _actor),
+    do: {:error, field: :answer, message: Archived.lock_sentence()}
 
   defp refusal({:ok, %{waits_for: true, hub_lock: :none}}, _actor), do: :ok
 
