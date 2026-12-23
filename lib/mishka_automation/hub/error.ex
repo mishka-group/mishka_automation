@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Hub.Error do
 
       Error.of({:refused, :not_found})
       #=> %{"class" => "not_found",
-      #     "errors" => [%{"code" => "not_found", "fields" => [], "message" => "No tool of this name is open to you here."}]}
+      #     "errors" => [%{"code" => "not_found", "fields" => [], "message" => "No tool of this name is open to you here: …"}]}
 
   `class` is one of `invalid` (the call sent what the tool does not take), `forbidden` (a rule, a
   check, a limit or the site keeps it), `not_found` (no tool or call of this name is the
@@ -37,6 +37,8 @@ defmodule MishkaAutomation.Hub.Error do
   a field and `failed` for none), its `fields` the field, and its `message` one sentence
   ("Title is required."). The `class` is `forbidden`, `not_found` or `unknown` when an error
   says so, else `invalid`; a failure of the code itself says only the id the server log names.
+  A refusal of the action's own policies says why when it is known (`because/1`): the policy's own
+  sentence, or the permissions one of which the person lacks.
   A failure that comes as the error itself is read by `MishkaAutomation.Hub.Error.Raised`.
   A record the action did not find says so as a record ("No record of this id is here…", code
   `not_found`), never as a tool, and an id that is not an id at all ("Invalid value for identity
@@ -65,7 +67,13 @@ defmodule MishkaAutomation.Hub.Error do
   @unexpected gettext_noop(
                 "The tool failed with an error in its own code, not in what you sent; the server log names it by the id {$id}. Try again without the fields it computes, or tell a person."
               )
-  @forbidden gettext_noop("The person this runs as may not do this.")
+  @forbidden gettext_noop(
+               "The person this runs as may not do this. Sent again it is refused again: tell a person what you need."
+             )
+  @because "forbidden because: "
+  @no_tool gettext_noop(
+             "No tool of this name is open to you here: the name is wrong, or this site, this key or its person's permissions leave it out. Don't guess names: find_tools answers the ones you have."
+           )
   @no_id gettext_noop(
            "{$field} is not an id of this tool's records. Send the id as a read of them answers it."
          )
@@ -79,6 +87,14 @@ defmodule MishkaAutomation.Hub.Error do
   @doc "The sentence of a record the action did not find: none of this id is here for the caller."
   @spec not_there() :: String.t()
   def not_there, do: said(@not_there)
+
+  @doc "The sentence of a call the action's policies refuse, when they do not say why."
+  @spec not_yours() :: String.t()
+  def not_yours, do: said(@forbidden)
+
+  @doc "The sentence of a tool that is not there for the caller, and what to do instead."
+  @spec no_tool() :: String.t()
+  def no_tool, do: said(@no_tool)
 
   @doc "The sentence of an id that is no id of the tool's records, sent as `field`."
   @spec no_id(String.t()) :: String.t()
@@ -95,7 +111,7 @@ defmodule MishkaAutomation.Hub.Error do
   def of({:refused, :not_found}),
     do:
       table("not_found", [
-        entry("not_found", said(gettext_noop("No tool of this name is open to you here.")))
+        entry("not_found", said(@no_tool))
       ])
 
   def of({:refused, :call_not_found}),
@@ -176,6 +192,22 @@ defmodule MishkaAutomation.Hub.Error do
       errors -> table(class(errors), errors)
     end
   end
+
+  @doc """
+  The line of a failure whose policy says why, for `failed/1`: code `forbidden`, with that sentence.
+  """
+  @spec because(String.t()) :: String.t()
+  def because(sentence), do: @because <> sentence
+
+  @doc "The sentence a refusing policy of `error` gives itself (its `error_message`), or nil."
+  @spec own_words(term()) :: String.t() | nil
+  def own_words(%{custom_message: sentence}) when is_binary(sentence) and sentence != "",
+    do: sentence
+
+  def own_words(%{errors: errors}) when is_list(errors), do: Enum.find_value(errors, &own_words/1)
+  def own_words(_error), do: nil
+
+  defp line(@because <> sentence), do: entry("forbidden", sentence(sentence))
 
   defp line(line) do
     with nil <- Regex.run(~r/^Invalid value for identity argument ([A-Za-z0-9_]+)/, line),

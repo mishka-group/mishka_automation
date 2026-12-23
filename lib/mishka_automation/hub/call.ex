@@ -772,8 +772,8 @@ defmodule MishkaAutomation.Hub.Call do
       {:invalid, said} ->
         {:refused, {:invalid, :value, Error.invalid("invalid_input", said, [])}}
 
-      {:refused, reason} ->
-        {:refused, reason}
+      {:refused, :forbidden} ->
+        {:refused, {:check, DryRun.forbidden(tool, args, opts) || Error.not_yours()}}
     end
   end
 
@@ -1377,6 +1377,7 @@ defmodule MishkaAutomation.Hub.Call do
       )
 
     answered
+    |> explained(tool, Map.take(sited, ["id", "input"]), context)
     |> unsecreted(answered(action, tool.resource))
     |> shaped(action, tool, args)
     |> fitted(ran, %{
@@ -1387,6 +1388,19 @@ defmodule MishkaAutomation.Hub.Call do
     })
     |> told_receipt(receipt, caller)
   end
+
+  # Ash AI says only "forbidden" of a policy's refusal: the sentence says what is missing and what to
+  # do about it, when the policy or the person's permissions tell.
+  defp explained({:error, text} = failed, tool, args, context) when is_binary(text) do
+    with true <- "forbidden" in String.split(text, "\n"),
+         why when is_binary(why) <- DryRun.forbidden(tool, args, Map.to_list(context)) do
+      {:error, Error.because(why)}
+    else
+      _not_said -> failed
+    end
+  end
+
+  defp explained(answered, _tool, _args, _context), do: answered
 
   # A read has nothing to prove. A change of a tool an extension declares as an operation leaves a
   # receipt where the CMS keeps them (`MishkaAutomation.Receipts.ToolReceipt`).

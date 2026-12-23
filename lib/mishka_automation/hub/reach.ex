@@ -86,6 +86,31 @@ defmodule MishkaAutomation.Hub.Reach do
   def refused?(plan, user) when is_list(plan), do: walk(plan, user, false)
   def refused?(_plan, _user), do: false
 
+  @doc """
+  The permissions one of which `user` must hold and holds none of, by the first policy of `plan`
+  that fails for want of one; `[]` when none does. For a call the policies refused, so the
+  sentence says what is missing. No query.
+  """
+  @spec missing([step()], map() | nil) :: [String.t()]
+  def missing(plan, user) do
+    Enum.find_value(plan, [], fn {bypass?, _applies, checks} ->
+      with false <- bypass?,
+           :fail <- outcome(checks, user),
+           [_one | _more] = names <- wanted(checks),
+           do: names,
+           else: (_other -> nil)
+    end)
+  end
+
+  # The dashboard's names: a hub call comes from that surface.
+  defp wanted(checks) do
+    for {:authorize_if, AccessPermissions, opts} <- checks,
+        name <- List.wrap(opts[:permissions]),
+        is_binary(name) and not String.starts_with?(name, "admin:api"),
+        uniq: true,
+        do: name
+  end
+
   defp walk([], _user, _open?), do: false
 
   defp walk([{true, applies, checks} | rest], user, open?) do

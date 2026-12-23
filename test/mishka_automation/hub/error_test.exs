@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Hub.ErrorTest do
                Error.failed("forbidden")
 
       assert "forbidden" |> Error.failed() |> Error.sentence_of() ==
-               "The person this runs as may not do this."
+               "The person this runs as may not do this. Sent again it is refused again: tell a person what you need."
 
       assert %{"class" => "invalid", "errors" => [%{"code" => "no_such_input"}]} =
                Error.failed("no such input: color")

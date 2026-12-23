@@ -324,7 +324,8 @@ defmodule MishkaAutomation.Hub.CallTest do
         role: :viewer
       })
 
-      assert {:refused, :forbidden} =
+      # Refused by name of what it wants, before anybody is asked.
+      assert {:refused, {:check, _why}} =
                Call.dry_run(caller(ctx), "hub_test:project:update", %{
                  "id" => project.id,
                  "input" => %{"name" => "Mine now"}

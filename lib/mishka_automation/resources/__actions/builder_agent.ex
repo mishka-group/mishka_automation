@@ -35,7 +35,8 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.AssistantMessage
-  alias MishkaAutomation.Builder.{AgentOp, Changed, Door}
+  alias MishkaAutomation.Builder.{AgentOp, Changed, Door, Refused}
+  alias MishkaAutomation.Hub.Error
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.{Code, Nodes, WorkflowKind}
   alias MishkaCmsBuilder.AgentKindDocument
@@ -208,7 +209,23 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
       context: call.context
     )
     |> Ash.run_action()
+    |> with_why(args.id, call)
   end
+
+  # The builder's refusal in its own words (agents are off for the document, `Refused`), for a
+  # workflow the caller may read: any other id is one that is not there, whoever has it.
+  defp with_why({:error, %Ash.Error.Forbidden{} = error}, id, call) do
+    case {Error.own_words(error), stamp(id, call)} do
+      {nil, _any} -> {:error, error}
+      {_why, nil} -> not_there(id)
+      {why, _stamp} -> {:error, Refused.exception(sentence: why)}
+    end
+  end
+
+  defp with_why(answer, _id, _call), do: answer
+
+  defp not_there(id),
+    do: {:error, Ash.Error.Query.NotFound.exception(resource: Workflow, primary_key: id)}
 
   defp ctx(id, call),
     do: %{actor: call.actor, site_id: call.actor.site_id || call.tenant, id: id}
@@ -318,7 +335,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
         :ok
 
       nil ->
-        {:error, Ash.Error.Query.NotFound.exception(resource: Workflow, primary_key: id)}
+        not_there(id)
 
       _moved ->
         invalid(

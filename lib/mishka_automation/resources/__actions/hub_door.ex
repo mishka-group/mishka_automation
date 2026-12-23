@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     Caller,
     Catalog,
     DoorInput,
+    Error,
     Group,
     Hints,
     Open,
@@ -329,12 +330,15 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
   defp not_found(:full),
     do:
-      gettext(
-        "No tool of this name is open to you here. Call one of the tools tools/list names, or use find_tools when it names only the fixed tools; read one with describe_tool."
-      )
+      Error.no_tool() <>
+        " " <>
+        plain(
+          "default",
+          gettext_noop("tools/list names them too, unless it names only the fixed tools."),
+          []
+        )
 
-  defp not_found(_search),
-    do: gettext("No tool of this name is open to you here. Use find_tools.")
+  defp not_found(_search), do: Error.no_tool()
 
   # The group the door read for this caller, else read now (one read for a made MCP).
   defp listing(%Caller{tool_group: %Group{mode: mode}}), do: mode

@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.Hub.{Error, Limits, Tool}
+  alias MishkaAutomation.Hub.{Error, Limits, Reach, Tool}
   alias MishkaAutomation.Resources.Changes.Helpers, as: Changes
   alias MishkaAutomation.Tools.Handed
 
@@ -109,6 +109,45 @@ defmodule MishkaAutomation.Hub.DryRun do
     do: changeset |> Changes.refusals() |> valid(resource)
 
   defp foreseen(_no_changeset, _resource), do: :ok
+
+  @doc """
+  Why the policies of `tool`'s action refuse `args`, as a sentence that says what to do, or nil when
+  they do not say or the call is refused for something else: the refusing policy's own
+  `error_message` ("Agents are off for this page. A person turns them on…"), or the permissions one
+  of which the person lacks (`MishkaAutomation.Hub.Reach.missing/2`). A record the caller cannot
+  read answers nil, as one that is not there: the sentence never says it exists. For a call that
+  was just refused: it costs the read of its record and its policies' queries again.
+  """
+  @spec forbidden(Tool.t(), map(), keyword()) :: String.t() | nil
+  def forbidden(%Tool{} = tool, args, opts) do
+    with {:ok, action, subject, _record} <- built(tool, args, opts),
+         {:ok, false, error} <-
+           Ash.can(subject, opts[:actor],
+             tenant: opts[:tenant],
+             maybe_is: false,
+             return_forbidden_error?: true
+           ) do
+      Error.own_words(error) || lacks(tool.resource, action.name, opts[:actor])
+    else
+      _refused_otherwise -> nil
+    end
+  end
+
+  defp lacks(resource, action, actor) do
+    case resource |> Reach.plan(action) |> Reach.missing(actor) do
+      [] ->
+        nil
+
+      names ->
+        plain(
+          "default",
+          gettext_noop(
+            "The person this runs as needs one of these permissions: {$names}. An administrator gives it to them; until then the same call is refused again."
+          ),
+          names: Enum.join(names, ", ")
+        )
+    end
+  end
 
   @doc """
   Every value the call of `tool` with `args` writes, as the pairs a decision card says them by
