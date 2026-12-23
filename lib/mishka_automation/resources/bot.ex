@@ -1,0 +1,436 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Bot do
+  @moduledoc """
+  A bot of a site (#38, #59): a name, one narrow job, a model, what it may use and its limits. It
+  works alone, for the person who answers for it (`owner`).
+
+  ## Its account
+
+  It acts under an account of its own (`account`, `MishkaAutomation.Bots.Account`), made with it, which
+  nobody can sign in to. What it does stands under its name.
+
+  ## States
+
+  A bot is on unless it is paused (`paused_at`, by whom and why) or archived (`archived_at`). `state`
+  says it in one word, with `awake` while it works on an item and `asleep` while it does not. A paused
+  bot starts nothing, and what waits for it stays in its mailbox. An archived one also loses what its
+  account holds, and the hub's keys that act as it are revoked in the same transaction
+  (`MishkaAutomation.Resources.Changes.BotEnds`).
+
+  ## Who may do what
+
+  Reading takes the bots area of Automation, changing one its write area
+  (`admin:dashboard:automation:bots`, `:bots:write`), on the person's own site; a master works on any
+  site. A person gives a bot only the tools they may use themselves
+  (`MishkaAutomation.Bots.Tools.beyond/2`).
+
+  ## Real time
+
+  Each write is told on the site's bots topic (`MishkaAutomation.Topics.bots/1`) as `bot`.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub]
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Changes.{BotBack, BotEnds, BotIs, BotMade}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Accounts.User
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.{SameSiteReference, TenantContext}
+
+  @writers ["admin:dashboard:automation:bots:write", "admin:api:automation:bots:write"]
+  @readers ["admin:dashboard:automation:bots", "admin:api:automation:bots"] ++ @writers
+  @told [
+    :name,
+    :job,
+    :words,
+    :persona,
+    :model_id,
+    :owner_id,
+    :tools,
+    :level,
+    :at_once,
+    :wakes_a_day,
+    :run_minutes
+  ]
+
+  @archived dgettext_noop("errors", "This bot is archived. Restore it first.")
+
+  postgres do
+    table "mishka_automation_bots"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :account, on_delete: :restrict
+      reference :owner, on_delete: :nilify
+      reference :model, on_delete: :nilify
+      reference :paused_by, on_delete: :nilify
+      reference :archived_by, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:account_id], unique: true, all_tenants?: true
+      index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
+      index [:model_id], where: "model_id IS NOT NULL", all_tenants?: true
+      index [:paused_by_id], where: "paused_by_id IS NOT NULL", all_tenants?: true
+      index [:archived_by_id], where: "archived_by_id IS NOT NULL", all_tenants?: true
+    end
+  end
+
+  guardedstruct do
+    auto_wire true
+
+    field :name, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=40)"
+
+    field :job, :string,
+      derives: "sanitize(trim, squish) validate(string, not_empty, max_len=160)"
+
+    field :words, :string, derives: "sanitize(trim) validate(optional=[string, max_len=4000])"
+
+    field :persona, :string,
+      derives: "sanitize(trim, squish) validate(optional=[string, max_len=120])"
+  end
+
+  actions do
+    read :read do
+      description "The bots of the person's own site."
+      primary? true
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+    end
+
+    read :by_account do
+      description "Automation's own: the bot of an account, on any site (`MishkaAutomation.Bots.Account`)."
+      multitenancy :bypass
+    end
+
+    read :master_get do
+      description "Reads one bot of any site by id: a master."
+      get? true
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+    end
+
+    create :create do
+      description "Makes a bot on the person's own site, with an account of its own. It is asleep until something reaches it."
+      primary? true
+      accept @told
+      validate {TenantContext, require_master: false}
+      change BotMade
+    end
+
+    create :master_create do
+      description "Makes a bot on the site a master picks."
+      accept [:site_id | @told]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change BotMade
+    end
+
+    update :edit do
+      description "Changes who a bot is, what it may use or its limits. Its next wake uses the change."
+      primary? true
+      require_atomic? false
+      accept @told
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:archived_at, nil), message: @archived
+      change BotIs
+    end
+
+    update :master_edit do
+      description "Changes a bot of any site: a master."
+      require_atomic? false
+      accept @told
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate attribute_equals(:archived_at, nil), message: @archived
+      change BotIs
+    end
+
+    update :pause do
+      description "Stops a bot from waking. A run that is going finishes, and what waits stays in its mailbox."
+      require_atomic? false
+      accept [:pause_note]
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:archived_at, nil), message: @archived
+      change set_attribute(:paused_at, &DateTime.utc_now/0)
+      change relate_actor(:paused_by, allow_nil?: true)
+    end
+
+    update :master_pause do
+      description "Stops a bot of any site from waking: a master."
+      require_atomic? false
+      accept [:pause_note]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate attribute_equals(:archived_at, nil), message: @archived
+      change set_attribute(:paused_at, &DateTime.utc_now/0)
+      change relate_actor(:paused_by, allow_nil?: true)
+    end
+
+    update :resume do
+      description "Lets a paused bot wake again."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change set_attribute(:paused_at, nil)
+      change set_attribute(:paused_by_id, nil)
+      change set_attribute(:pause_note, nil)
+    end
+
+    update :master_resume do
+      description "Lets a paused bot of any site wake again: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:paused_at, nil)
+      change set_attribute(:paused_by_id, nil)
+      change set_attribute(:pause_note, nil)
+    end
+
+    update :archive do
+      description "Ends a bot, with a reason: it never wakes, its account holds nothing and its agent keys are revoked. Its record and runs are kept."
+      require_atomic? false
+      accept [:archive_note]
+      require_attributes [:archive_note]
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:archived_at, nil), message: @archived
+      change set_attribute(:archived_at, &DateTime.utc_now/0)
+      change relate_actor(:archived_by, allow_nil?: true)
+      change BotEnds
+    end
+
+    update :master_archive do
+      description "Ends a bot of any site, with a reason: a master."
+      require_atomic? false
+      accept [:archive_note]
+      require_attributes [:archive_note]
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate attribute_equals(:archived_at, nil), message: @archived
+      change set_attribute(:archived_at, &DateTime.utc_now/0)
+      change relate_actor(:archived_by, allow_nil?: true)
+      change BotEnds
+    end
+
+    update :restore do
+      description "Brings an archived bot back, asleep. Its agent keys stay revoked."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change set_attribute(:archived_at, nil)
+      change set_attribute(:archived_by_id, nil)
+      change set_attribute(:archive_note, nil)
+      change BotBack
+    end
+
+    update :master_restore do
+      description "Brings an archived bot of any site back, asleep: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:archived_at, nil)
+      change set_attribute(:archived_by_id, nil)
+      change set_attribute(:archive_note, nil)
+      change BotBack
+    end
+  end
+
+  policies do
+    policy action(:by_account) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @readers}
+    end
+
+    policy action_type([:create, :update]) do
+      authorize_if {AccessPermissions, permissions: @writers}
+    end
+
+    policy action_type([:read, :update]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation"
+
+    publish_all :create, [:site_id, "bots"], event: "bot"
+    publish_all :update, [:site_id, "bots"], event: "bot"
+  end
+
+  validations do
+    # Also what keeps the account of a bot on its site: the core asks every such link before it lets
+    # an account move to another site or to none.
+    validate {SameSiteReference,
+              field: :account_id,
+              resource: User,
+              label: dgettext_noop("errors", "account"),
+              read_action: :related},
+             before_action?: true
+
+    validate {SameSiteReference,
+              field: :owner_id,
+              resource: User,
+              label: dgettext_noop("errors", "person"),
+              shared?: :master,
+              read_action: :related},
+             before_action?: true
+
+    validate {MishkaAutomation.Resources.Validations.OnSite,
+              field: :model_id,
+              resource: MishkaAutomation.Model,
+              message: gettext_noop("Pick a model of this site.")}
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :name, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 40
+      description "Shown in chats, on cards and in the activity log."
+    end
+
+    attribute :job, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 160
+      description "Its one narrow job, in a sentence."
+    end
+
+    attribute :words, :string do
+      public? true
+      constraints max_length: 4000
+      description "Its role in its own words: what it does, what it never does, who it asks."
+    end
+
+    attribute :persona, :string do
+      public? true
+      constraints max_length: 120
+      description "A few words about its tone."
+    end
+
+    attribute :tools, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 40, items: [max_length: 200]
+      description "The tools it may call, by the names the MCP hub knows."
+    end
+
+    attribute :level, :integer do
+      allow_nil? false
+      public? true
+      default 1
+      constraints min: 1, max: 2
+      description "How much it may do alone."
+    end
+
+    attribute :at_once, :integer do
+      allow_nil? false
+      public? true
+      default 1
+      constraints min: 1, max: 10
+      description "Runs at once, at most; a wake over it waits."
+    end
+
+    attribute :wakes_a_day, :integer do
+      allow_nil? false
+      public? true
+      default 30
+      constraints min: 1, max: 500
+    end
+
+    attribute :run_minutes, :integer do
+      allow_nil? false
+      public? true
+      default 10
+      constraints min: 1, max: 120
+      description "A run ends after so many minutes."
+    end
+
+    attribute :paused_at, :utc_datetime_usec, public?: true
+    attribute :pause_note, :string, public?: true, constraints: [max_length: 200]
+    attribute :archived_at, :utc_datetime_usec, public?: true
+    attribute :archive_note, :string, public?: true, constraints: [max_length: 200]
+
+    create_timestamp :inserted_at, public?: true
+    update_timestamp :updated_at, public?: true
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :account, User do
+      domain MishkaCmsCore.Accounts
+      allow_nil? false
+      public? true
+      read_action :related
+      sortable? false
+      description "The account it acts under; nobody signs in to it."
+    end
+
+    belongs_to :owner, User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+      description "The person who answers for it."
+    end
+
+    belongs_to :model, MishkaAutomation.Model do
+      public? true
+      description "The model it thinks with; the one of the site's default job when empty."
+    end
+
+    belongs_to :paused_by, User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+    end
+
+    belongs_to :archived_by, User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+    end
+  end
+end

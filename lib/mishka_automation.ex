@@ -139,6 +139,15 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.KnowledgeVector
 
+    resource MishkaAutomation.Bot do
+      define :make_bot, action: :create
+      define :edit_bot, action: :edit
+      define :pause_bot, action: :pause
+      define :resume_bot, action: :resume
+      define :archive_bot, action: :archive
+      define :restore_bot, action: :restore
+    end
+
     resource MishkaAutomation.EvalSuite do
       define :eval_suite, action: :of_subject, args: [:subject]
       define :configure_eval_suite, action: :configure
