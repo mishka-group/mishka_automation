@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Memory.Fire do
   @typedoc "What a memory fire did."
   @type fired ::
           {:started, String.t()}
-          | {:answered, Memory.Run.outcome() | :crashed, map()}
+          | {:answered, Memory.Run.outcome() | :answered | :crashed | :cancelled, map()}
           | {:skipped | :repeated, String.t()}
           | {:refused, Memory.refusal()}
           | :spill
