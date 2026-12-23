@@ -9,7 +9,8 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   forced tool.
 
   Its shape is either the `fields` a person adds in the form (each a `name`, a `kind`, whether it
-  is `needed`, a `help` line the model reads, and for a text the `most` letters it may have), or
+  is `needed`, a `help` line the model reads, and for a text the `most` letters it may have and
+  the `choices` it may be, apart by commas), or
   `shape`, the name of a guarded_struct module
   an extension offers (`shapes/0`), which `Jido.Joi.from/2` (`Jido.Joi.GuardedStruct`) must read:
   a plain struct of text, whole-number and yes-or-no fields. The name is looked up among the
@@ -101,6 +102,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
         field :most, integer(),
           derives: "validate(optional=[integer, min_len=1, max_len=20000])",
           doc: "The most letters a text may have, for a step after it that takes no longer one."
+
+        field :choices, String.t(),
+          derives: "sanitize(trim) validate(optional=[string, max_len=500])",
+          doc: "The only answers a text may be, apart by commas; empty: any."
       end
 
       field :shape, String.t(),
@@ -304,7 +309,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     properties =
       Map.new(fields, fn field ->
         {json, _derive} = Map.fetch!(@kinds, field.kind)
-        {field.name, described(json, help(field))}
+        {field.name, json |> chosen(field) |> described(help(field))}
       end)
 
     json = %{
@@ -424,12 +429,39 @@ defmodule MishkaAutomation.AI.StepType.Extract do
       is_integer(field.most) and length(String.codepoints(text)) > field.most ->
         {:error, name <> " " <> gettext("must be at most {$most} letters.", most: field.most)}
 
+      text != "" and outside?(text, choices(field)) ->
+        {:error,
+         name <>
+           " " <> gettext("must be one of:") <> " " <> Enum.join(choices(field), ", ") <> "."}
+
       true ->
         {:ok, name, text}
     end
   end
 
   defp fitting(%{name: name}, value), do: {:ok, name, value}
+
+  # The only answers a text field may be; none when any text will do.
+  defp choices(%{kind: "text"} = field) do
+    field
+    |> Map.get(:choices)
+    |> to_string()
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp choices(_no_text), do: []
+
+  defp outside?(_text, []), do: false
+  defp outside?(text, choices), do: text not in choices
+
+  defp chosen(json, field) do
+    case choices(field) do
+      [] -> json
+      choices -> Map.put(json, "enum", choices)
+    end
+  end
 
   defp must_be("text"), do: gettext("must be a text.")
   defp must_be("number"), do: gettext("must be a number.")
@@ -445,22 +477,22 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   @impl MishkaAutomation.StepType
   @doc "The prompt as it would be sent, and the shape it asks for."
   def preview(settings, context) do
-    shape =
+    {shape, json} =
       case schema(settings) do
-        {:ok, {_how, _shape, json}} -> json
-        :error -> nil
+        {:ok, {_how, _shape, json} = shape} -> {shape, json}
+        :error -> {nil, nil}
       end
 
     settings
-    |> Step.preview(context, Prompt.system(settings, task()))
-    |> Map.put("shape", MishkaAutomation.Shapes.to_data(shape))
+    |> Step.preview(context, Prompt.system(settings, task(shape)))
+    |> Map.put("shape", Shapes.to_data(json))
   end
 
   @impl MishkaAutomation.StepType
   @doc "A like-real object, one sample value for each field, so the steps after it read them."
   def sample(settings, _context) do
     (settings.fields || [])
-    |> Map.new(&{&1.name, sample_value(&1.kind)})
+    |> Map.new(&{&1.name, List.first(choices(&1)) || sample_value(&1.kind)})
     |> Map.merge(%{
       "model" => "sample",
       "fell_back" => nil,
@@ -479,18 +511,46 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   @doc "Run it for real calls the model and spends."
   def sandbox_warnings(_settings, context), do: Step.sandbox_warnings(context)
 
-  defp task,
-    do:
+  # The fields are named here too: a provider that holds an answer to its schema may keep the schema
+  # from the model, which then writes what it guesses the fields are.
+  defp task(shape) do
+    asked =
       gettext(
-        "Read the fields of the answer's shape out of the user's message. Leave out a field the message does not hold, unless the shape needs it."
+        "Answer with one JSON object of these fields, read out of the user's message. Leave out a field that is not needed when the message does not hold it."
       )
+
+    Enum.join([asked | Enum.map(told(shape), &line/1)], "\n")
+  end
+
+  defp told({:fields, fields, json}),
+    do:
+      for(%{name: name} <- fields, do: {name, json["properties"][name], name in json["required"]})
+
+  defp told({:module, _module, json}) do
+    %{"properties" => properties} = json = Shapes.to_data(json)
+    needed = json["required"] || []
+    for {name, property} <- properties, do: {name, property, name in needed}
+  end
+
+  defp told(nil), do: []
+
+  defp line({name, property, needed?}) do
+    picks =
+      property["enum"] && gettext("One of:") <> " " <> Enum.join(property["enum"], ", ") <> "."
+
+    needed = if needed?, do: gettext("needed"), else: gettext("not needed")
+
+    ["- #{name} (#{property["type"]}, #{needed}):", property["description"], picks]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" ")
+  end
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with :call <- Step.sandbox(__MODULE__, settings, data, context, "ok"),
          {:ok, {_how, _shape, json} = shape} <- settings |> schema() |> shape() do
       request =
-        Step.request(settings, data, context, Prompt.system(settings, task()), schema: json)
+        Step.request(settings, data, context, Prompt.system(settings, task(shape)), schema: json)
 
       kept = Step.kept(context)
 

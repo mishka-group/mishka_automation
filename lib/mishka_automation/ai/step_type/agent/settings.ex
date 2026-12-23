@@ -93,6 +93,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Settings do
         derives: "sanitize(trim) validate(string, max_len=300)"
 
       field :most, integer(), derives: "validate(optional=[integer, min_len=1, max_len=20000])"
+
+      field :choices, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=500])",
+        doc: "The only answers a text may be, apart by commas; empty: any."
     end
   end
 

@@ -491,6 +491,26 @@ defmodule MishkaAutomation.AI.StepTypesTest do
                run(Extract, settings, %{}, context(ctx))
     end
 
+    test "extract holds a text to the only answers it may be, and tells the model them", ctx do
+      fields = [%{"name" => "urgency", "choices" => "low, normal,high,"}]
+      settings = %{"prompt" => "x", "fields" => fields}
+      AI.expect_call(ctx.stand_in, {:object, %{"urgency" => "Highest"}})
+      AI.expect_call(ctx.stand_in, {:object, %{"urgency" => "high"}})
+
+      assert {:ok, %{outcome: "ok", output: %{"urgency" => "high"}}} =
+               run(Extract, settings, %{}, context(ctx))
+
+      %{body: body} = AI.assert_asked(ctx.stand_in)
+
+      assert body["output_config"]["format"]["schema"]["properties"]["urgency"]["enum"] ==
+               ["low", "normal", "high"]
+
+      %{body: %{"messages" => [_user, _answer, %{"content" => said}]}} =
+        AI.assert_asked(ctx.stand_in)
+
+      assert unmarked(said) =~ "urgency must be one of: low, normal, high."
+    end
+
     test "extract, sent back with a note its prompt reads: any field said, changed or left out counts",
          ctx do
       fields = [%{"name" => "title"}, %{"name" => "tag", "needed" => false}]
