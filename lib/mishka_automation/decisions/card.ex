@@ -639,6 +639,9 @@ defmodule MishkaAutomation.Decisions.Card do
       {"cap", _to, _rule} ->
         gettext("The cap stays as it is, with your reason.")
 
+      {"call", _to, _rule} ->
+        gettext("The call does not run, and the agent is told no. Your reason is kept.")
+
       {"told", _to, _rule} ->
         gettext("The agent is told no, with your reason, and goes on without this tool.")
 
@@ -690,6 +693,9 @@ defmodule MishkaAutomation.Decisions.Card do
     case on_reject(decision) do
       {"cap", _to, _rule} ->
         gettext("The cap stays as it is.")
+
+      {"call", _to, _rule} ->
+        gettext("The call did not run, and the agent is told no.")
 
       {"told", _to, _rule} ->
         gettext("The agent was told no, with the reason, and went on without this tool.")
@@ -754,6 +760,10 @@ defmodule MishkaAutomation.Decisions.Card do
   def answered_text(nil, kind), do: answered(on_reject(nil), kind)
 
   defp answered({"group", _to, _rule}, :approved), do: gettext("Approved. The group counts it.")
+
+  defp answered({"call", _to, _rule}, :approved),
+    do: gettext("Approved. The agent may make the call it asked for.")
+
   defp answered(_on_reject, :approved), do: gettext("Approved. The run goes on.")
 
   defp answered({"fail", to, _rule}, :rejected) when is_binary(to),
@@ -771,6 +781,9 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp answered({"cap", _to, _rule}, :rejected),
     do: gettext("Rejected. The cap stays as it is.")
+
+  defp answered({"call", _to, _rule}, :rejected),
+    do: gettext("Rejected. The call does not run, and the agent is told no.")
 
   defp answered({"told", _to, _rule}, :rejected),
     do: gettext("Rejected. The agent is told no and goes on without this tool.")
@@ -835,6 +848,9 @@ defmodule MishkaAutomation.Decisions.Card do
 
   def expired_text(decision), do: decision |> on_expire() |> expired_line()
 
+  defp expired_line({"call", _to, _rule}),
+    do: gettext("The call did not run, and the agent is told no")
+
   defp expired_line({"path", to, _rule}),
     do:
       plain("default", gettext_noop("The run took its path for no answer, to \"{$step}\""),
@@ -887,7 +903,7 @@ defmodule MishkaAutomation.Decisions.Card do
   @doc """
   What follows when nobody answers the card `decision` in time: `{kind, step, rule}` with `kind`
   one of `stop`, `path`, `group`, `approve`, `fail` and `told` (an agent's tool card: the agent is
-  told no and goes on), the name of the step its path leads to,
+  told no and goes on) and `call` (an MCP hub call's card), the name of the step its path leads to,
   and the label of its group's join rule when it is inside one. A card that does not say is
   `stop`.
   """
@@ -896,6 +912,7 @@ defmodule MishkaAutomation.Decisions.Card do
       when kind in ["stop", "path", "group", "approve", "fail", "told"],
       do: {kind, d["expire_to"], d["expire_rule"] && rule_label(d["expire_rule"])}
 
+  def on_expire(%{"card_class" => "hub"}), do: {"call", nil, nil}
   def on_expire(_decision), do: {"stop", nil, nil}
 
   @doc """
@@ -903,7 +920,9 @@ defmodule MishkaAutomation.Decisions.Card do
   with the name of the step its path for a rejection leads to, `{"group", nil, rule}` with the
   label of its group's join rule, or, on a look's card when its step failed, `{"fail", step, nil}`
   with the step its error path leads to (nil when the run fails), or `{"told", nil, nil}` on an
-  agent's tool card, whose agent is told no and goes on; `cap` on a cap's card, whose cap stays. A card that does not say is `stop`.
+  agent's tool card, whose agent is told no and goes on; `cap` on a cap's card, whose cap stays;
+  `call` on the card of an MCP hub call, which has no run: the call does not run. A card that does
+  not say is `stop`.
   """
   @spec on_reject(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
   def on_reject(%{"on_reject" => "path", "reject_to" => to}), do: {"path", to, nil}
@@ -911,6 +930,7 @@ defmodule MishkaAutomation.Decisions.Card do
   def on_reject(%{"on_reject" => "fail"} = d), do: {"fail", d["reject_to"], nil}
   def on_reject(%{"on_reject" => "told"}), do: {"told", nil, nil}
   def on_reject(%{"on_reject" => "cap"}), do: {"cap", nil, nil}
+  def on_reject(%{"card_class" => "hub"}), do: {"call", nil, nil}
   def on_reject(_decision), do: {"stop", nil, nil}
 
   @doc """

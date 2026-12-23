@@ -2088,6 +2088,40 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
              )
     end
 
+    test "names the call, never a run, in its reject form and its answers", ctx do
+      master = create_admin("m#{System.unique_integer([:positive])}@example.com", nil, ["*"])
+
+      for {conn, person} <- [
+            {ctx.conn, ctx.admin},
+            {log_in(build_conn_for_host(), master), master}
+          ] do
+        card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, person)
+        {:ok, view, _html} = live(conn, @path <> "?card=" <> card.id)
+        render_async(view)
+
+        view |> element("[data-testid=chosen-reject]") |> render_click()
+        assert has_element?(view, "[data-testid=reject-submit]", ~r/^\s*Reject\s*$/)
+        assert render(view) =~ "The call does not run, and the agent is told no."
+
+        reject(view, %{"note" => "Not today.", "reason_kind" => "not_now"})
+        html = unmarked(render(view))
+        assert html =~ "Rejected. The call does not run, and the agent is told no."
+        refute html =~ "The run was stopped"
+
+        {:ok, view, _html} = live(conn, @path <> "?tab=answered&card=" <> card.id)
+        render_async(view)
+        assert render(view) =~ "The call did not run, and the agent is told no."
+
+        card = hub_card!(ctx, %{"id" => Ecto.UUID.generate()}, person)
+        {:ok, view, _html} = live(conn, @path <> "?card=" <> card.id)
+        render_async(view)
+        approve(view)
+        html = unmarked(render(view))
+        assert html =~ "Approved. The agent may make the call it asked for."
+        refute html =~ "The run goes on"
+      end
+    end
+
     test "one that acts as a master is read, never answered, by the site's admin", ctx do
       master = create_admin("m#{System.unique_integer([:positive])}@example.com", nil, ["*"])
 
