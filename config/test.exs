@@ -23,6 +23,10 @@ config :mishka_automation, MishkaAutomation.Repo,
     "AUTOMATION_POOL"
     |> System.get_env("#{max(System.schedulers_online() * 2, 20)}")
     |> String.to_integer(),
+  # Postgres compiles (JIT) a query it takes for a costly one. The suite's rolled back rows leave the
+  # tables large and uncounted until autovacuum comes, so for the first minute it spends up to 5 s
+  # compiling a query over all sites that runs in 1 ms.
+  parameters: [jit: "off"],
   # a test whose processes share the sandbox's one connection (two trigger events at once) waits
   # for the other's whole transaction, longer than the default 50 ms under a busy machine
   queue_target: 5_000,
