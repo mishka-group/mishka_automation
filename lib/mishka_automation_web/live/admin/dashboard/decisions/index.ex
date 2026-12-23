@@ -2119,6 +2119,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             </div>
           </div>
 
+          <div :if={@d["risk"]} class="mt-4" data-testid="chosen-risk">
+            <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("What a yes leads to")}</div>
+            <div class="mt-2 rounded-xl border border-[#f3e3c3] bg-[#fdf8ee] px-[13px] py-[11px] text-[12.5px] font-semibold leading-[1.5] text-[#3a382f] [overflow-wrap:anywhere]">
+              {@d["risk"]}
+            </div>
+          </div>
+
           <div
             :if={@next_rows != []}
             class="mt-4 text-[10.5px] font-bold text-[#6f6d68]"

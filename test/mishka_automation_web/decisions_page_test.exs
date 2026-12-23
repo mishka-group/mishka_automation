@@ -1141,6 +1141,34 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       end
     end
 
+    test "what a yes leads to, as its step says it, stands on the card before it is answered",
+         ctx do
+      says = %{
+        ask("one", "Pay it")
+        | "settings" => %{
+            "prompt" => "Pay it?",
+            "answered_by" => ["role:publisher"],
+            "risk" => "{{input.amount}} <b>leaves</b> the account."
+          }
+      }
+
+      run!(ctx, "Pays", [says])
+
+      for who <- [:site_admin, :master] do
+        view = ctx |> conn_of(who) |> open()
+        assert has_element?(view, "[data-testid=chosen-risk]", "What a yes leads to")
+        assert has_element?(view, "[data-testid=chosen-risk]", "<b>leaves</b> the account.")
+        refute has_element?(view, "[data-testid=chosen-risk] b")
+      end
+    end
+
+    test "a card whose step says nothing of it leaves it to the steps after it", ctx do
+      run!(ctx, "Plain", [ask("one", "Go on")])
+      view = open(ctx.conn)
+      assert has_element?(view, "[data-testid=chosen-title]")
+      refute has_element?(view, "[data-testid=chosen-risk]")
+    end
+
     test "a tool step's card says what the tool is handed, and its button opens the whole as text",
          ctx do
       Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
