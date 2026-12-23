@@ -9,8 +9,9 @@ defmodule MishkaAutomation.HubDoor do
   (`MishkaAutomation.Hub.Protocol.AshAi`). Search mode: an agent finds a tool, reads its inputs and
   calls it by name, so a group of a hundred tools costs its context eight.
 
-    * `find_tools(text)`: the tools of the caller's group whose name and summary hold the words
-      (`MishkaAutomation.Hub.Catalog.find/3`); search by meaning waits for the AI line;
+    * `find_tools(text)`: the tools of the caller's group whose name and summary hold the words, or say
+      the same in others on a site with an embedding model (`MishkaAutomation.Hub.Catalog.search/4`);
+      `found_by` in the answer says which;
     * `describe_tool(name)`: one tool, with the JSON schema of its inputs;
     * `call_tool(name, arguments, key)`: runs it through the door (`MishkaAutomation.Hub.Call.run/4`),
       once under its `key` when it sends one;
@@ -34,11 +35,12 @@ defmodule MishkaAutomation.HubDoor do
 
   actions do
     action :find_tools, :map do
-      description "Finds the tools you may use here by words of their name and summary. Answers each tool's name, summary and risk; read one with describe_tool and run it with call_tool."
+      description "Finds the tools you may use here by words of their name and summary, and by meaning where the site has a model for it (found_by says which). Answers each tool's name, summary and risk; read one with describe_tool and run it with call_tool."
 
       argument :text, :string,
         allow_nil?: true,
-        description: "Words to look for; empty lists the first tools by name."
+        description:
+          "Words to look for, or what you want to do; empty lists the first tools by name."
 
       run {Door, op: :find}
     end

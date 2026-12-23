@@ -13,10 +13,11 @@ defmodule MishkaAutomationWeb.HubPageTest do
   use MishkaAutomation.Test.HubPageCase
 
   import MishkaAutomation.ConnCase, only: [press_escape: 1]
+  import MishkaAutomation.Test.Knowledge, only: [stub_embedder: 2]
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Key}
+  alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Key, ToolVectors}
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.{HubCall, HubClient, Tools}
   alias MishkaAutomation.Settings.StandIns
@@ -629,6 +630,32 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       view |> form("[data-testid=hub-tryout] form") |> render_change(%{"q" => "zzzz-qqqq"})
       assert has_element?(view, "[data-testid=hub-tryout-none]", "zzzz-qqqq")
+    end
+
+    test "the box says how a tool is found: by words, and on Enter by meaning too on a site with a model",
+         ctx do
+      by = "[data-testid=hub-tryout-by]"
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      assert has_element?(view, by, "this site has no embedding model")
+
+      stub_embedder(ctx.site, [["workflow", "conveyor"]])
+      ref = watch_telemetry([ToolVectors.embedded_event()])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      box = form(view, "[data-testid=hub-tryout] form", %{"q" => "conveyor"})
+
+      render_change(box)
+      assert has_element?(view, by, "Press Enter to find by meaning too")
+      assert has_element?(view, "[data-testid=hub-tryout-none]", "conveyor")
+
+      render_submit(box)
+      render_async(view)
+      assert has_element?(view, by, "press Enter again in a moment")
+      assert_receive {[_, _, _, :embedded], ^ref, _count, %{ok?: true}}
+
+      render_submit(box)
+      render_async(view)
+      assert has_element?(view, by <> "[data-by=meaning]", "by meaning")
+      assert has_element?(view, "[data-testid=hub-tryout-tool]")
     end
   end
 

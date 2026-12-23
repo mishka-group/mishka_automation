@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
+  alias MishkaAutomation.Hub.ToolVectors
   alias MishkaAutomation.{HubCall, HubMcp}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{Connect, McpWindow}
@@ -471,11 +472,21 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
       :search ->
         door = Facts.door()
 
-        gettext("{$count} fixed tools ({$names}), and it searches the {$tools} by words",
-          count: length(door),
-          names: Enum.join(door, ", "),
-          tools: count
-        )
+        given = [count: length(door), names: Enum.join(door, ", "), tools: count]
+
+        case ToolVectors.found_by(view.site_id) do
+          :meaning ->
+            gettext(
+              "{$count} fixed tools ({$names}), and it searches the {$tools} by words and by meaning",
+              given
+            )
+
+          :words ->
+            gettext(
+              "{$count} fixed tools ({$names}), and it searches the {$tools} by words",
+              given
+            )
+        end
     end
   end
 

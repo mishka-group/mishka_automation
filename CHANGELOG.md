@@ -32,3 +32,8 @@
 - A run goes on after the server stopped in the middle of a step. A step that must not repeat, such as
   a CMS tool or a call whose receiver ignores its key, is not called a second time: the step fails and
   says that its work may be done.
+- Overview and Workflows say that Automation is off on the site, who turned it off and why.
+- A list of up to 1,000 items goes through a For each with the settings nobody changed. The Audit says
+  when a workflow's own limit of step runs stops a shorter list.
+- On a site with an embedding model, an agent's `find_tools` finds a tool that says the same in other
+  words. Its answer and the MCP hub say how it finds.

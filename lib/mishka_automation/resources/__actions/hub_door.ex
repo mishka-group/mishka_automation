@@ -244,16 +244,17 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   # (`MishkaAutomation.Hub.Protocol.Full`): find_tools says so, from the one list it reads.
   defp found(:full, caller, text) do
     tools = Catalog.for(caller, caller.group)
-    answer = shown(Catalog.find(caller, caller.group, text, tools))
+    answer = shown(Catalog.search(caller, caller.group, text, tools))
 
     if tools == [] or Full.as_listed(caller.tool_group, tools, caller.site_id).mode == :full,
       do: answer,
       else: Map.put(answer, "message", over_budget(length(tools)))
   end
 
-  defp found(_search, caller, text), do: shown(Catalog.find(caller, caller.group, text))
+  defp found(_search, caller, text), do: shown(Catalog.search(caller, caller.group, text))
 
-  defp shown(tools), do: %{"status" => "ok", "tools" => Enum.map(tools, &listed/1)}
+  defp shown(%{tools: tools, by: by}),
+    do: %{"status" => "ok", "tools" => Enum.map(tools, &listed/1), "found_by" => to_string(by)}
 
   defp over_budget(count),
     do:

@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
 
   alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.McpPage
-  alias MishkaAutomation.Hub.Rules
+  alias MishkaAutomation.Hub.{Rules, ToolVectors}
   alias MishkaAutomation.People
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
@@ -401,9 +401,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   # How it really lists (its group's mode after its own choice and the budget,
   # `MishkaAutomation.Hub.Protocol.Full.as_listed/3`).
   defp mode_words(view) do
-    case listing(view) do
-      :full -> gettext("An agent sees them all at once.")
-      :search -> gettext("An agent finds them by words.")
+    case {listing(view), ToolVectors.found_by(view.site_id)} do
+      {:full, _found_by} -> gettext("An agent sees them all at once.")
+      {:search, :meaning} -> gettext("An agent finds them by words and by meaning.")
+      {:search, :words} -> gettext("An agent finds them by words.")
     end
   end
 

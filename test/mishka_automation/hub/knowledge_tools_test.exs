@@ -13,10 +13,12 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
   use MishkaAutomation.Test.Case, async: false
   use MishkaAutomation.Test.HubToolCase, module: MishkaAutomation.Hooks.HubTools
 
-  import MishkaAutomation.Test.Knowledge, only: [note!: 2, index!: 1, reader: 2, share_request: 1]
+  import MishkaAutomation.Test.Knowledge,
+    only: [note!: 2, index!: 1, reader: 2, share_request: 1, stub_embedder: 2]
+
   import MishkaAutomation.Test.HubLua, only: [caller: 3, lua_eval: 2, lua_docs: 2, ran: 1]
 
-  alias MishkaAutomation.Hub.{Catalog, Rules, Tool}
+  alias MishkaAutomation.Hub.{Catalog, Rules, Tool, ToolVectors}
   alias MishkaAutomation.{Knowledge, KnowledgeNote}
   alias MishkaAutomation.Knowledge.Search
   alias MishkaAutomationWeb.Routes
@@ -68,6 +70,47 @@ defmodule MishkaAutomation.Hub.KnowledgeToolsTest do
 
   defp cards(site_id),
     do: MishkaAutomation.Wait |> Ash.read!(tenant: site_id, authorize?: false) |> length()
+
+  describe "find_tools on a site with an embedding model" do
+    setup ctx do
+      stub_embedder(ctx.site, [["note", "scribble"], ["workflow"]])
+      %{caller: hub(ctx.admin, ctx.site.id), away: hub(ctx.stranger, ctx.other.id)}
+    end
+
+    defp named(%{tools: tools}), do: Enum.map(tools, & &1.name)
+
+    test "a tool that says the same in other words is found, and the answer says by meaning",
+         ctx do
+      ref = watch_telemetry([ToolVectors.embedded_event()])
+      site_id = ctx.site.id
+      count = length(Catalog.for(ctx.caller, "all"))
+
+      assert ToolVectors.found_by(site_id) == :meaning
+      assert %{by: :words, tools: []} = Catalog.search(ctx.caller, "all", "scribble")
+
+      assert_receive {[_, _, _, :embedded], ^ref, %{count: ^count},
+                      %{site_id: ^site_id, ok?: true}}
+
+      assert %{by: :meaning} = found = Catalog.search(ctx.caller, "all", "scribble")
+      assert Enum.any?(named(found), &(&1 =~ "knowledge_note"))
+      assert named(found) -- named(%{tools: Catalog.for(ctx.caller, "all")}) == []
+
+      assert Catalog.find(ctx.caller, "all", "scribble") == []
+      assert %{by: :words} = Catalog.search(ctx.caller, "all", "")
+
+      # Nothing is embedded twice.
+      Catalog.search(ctx.caller, "all", "workflow")
+      refute_received {[_, _, _, :embedded], ^ref, _count, _meta}
+    end
+
+    test "a site with none, and a caller with no person, find by words", ctx do
+      assert ToolVectors.found_by(ctx.other.id) == :words
+      assert %{by: :words} = Catalog.search(ctx.away, "all", "scribble")
+
+      tools = Catalog.for(ctx.caller, "all")
+      assert ToolVectors.strengths(%{ctx.caller | open: true}, "scribble", tools) == :words
+    end
+  end
 
   describe "the catalogue" do
     test "the three tools are in knowledge and all, the two reads also in read", ctx do

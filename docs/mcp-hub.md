@@ -12,7 +12,10 @@ Codex, any MCP client) use the CMS as one person of that site. Every Ash action 
 extension is a tool or skipped with a written reason (`test/mishka_automation/hub/coverage_test.exs`
 prints the counts). An agent sees a few fixed tools (`find_tools`, `describe_tool`, `call_tool`,
 `decision_status`, `decision_add_line`, `decision_take_back`, `lua_docs`, `lua_eval`) and finds the
-rest by search (ADR 0021). Every call,
+rest by search (ADR 0021): by the words of a tool's name and summary, and by meaning too on a site
+with an embedding model (Settings, Knowledge). `found_by` in the answer, and the hub's own page, say
+which. A tool is embedded once for each model and server node, so the first search after a start is by
+words (`MishkaAutomation.Hub.ToolVectors`). Every call,
 from a tool or a Lua script, passes one door: `MishkaAutomation.Hub.Call.run/3`.
 
 What the admin presses, an agent calls, for the same person: the Settings page's switches too
