@@ -94,6 +94,40 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
     end
   end
 
+  describe "a refused connection" do
+    setup ctx do
+      at = DateTime.add(DateTime.utc_now(), -3, :day)
+      connection = Ash.Seed.update!(ctx.connection, %{refused_at: at})
+      %{connection: connection, at: MishkaAutomationWeb.Run.Words.local(at, zone(ctx.site.id))}
+    end
+
+    test "of another day says the day, on its page and in the list", ctx do
+      day = Calendar.strftime(ctx.at, "%d %b %H:%M")
+
+      {:ok, _view, html} = live(ctx.site_conn, path(ctx.connection, "calls"))
+      assert unmarked(html) =~ "Refused since #{day}"
+      assert unmarked(html) =~ "Refused with 401 or 403 at #{day}"
+
+      {:ok, list, _html} =
+        live(ctx.site_conn, MishkaAutomationWeb.Routes.settings_path("connections"))
+
+      assert list |> render_async() |> unmarked() =~ "Refused since #{day}"
+    end
+
+    test "says its latest call as that call ended, not the refusal before it", ctx do
+      call!(ctx, 401)
+      call!(ctx, 500)
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "calls"))
+      band = view |> element("[data-testid=connection-band]") |> render() |> unmarked()
+
+      assert band =~ "500, 40 ms, at"
+      refute band =~ "Refused with 401 or 403"
+    end
+  end
+
+  defp zone(site_id), do: MishkaAutomation.Run.List.zone(site_id)
+
   describe "Calls" do
     test "says there are none, then takes a new call as it is kept", ctx do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "calls"))

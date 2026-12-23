@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Connection.Calls do
   read as the system in the connection's site:
 
     * `numbers/1`, one aggregate query: the calls and the refused ones today, when it was last
-      tested, and the 24 bars of the last 24 hours, each an hour of answered and refused calls;
+      tested, how its newest call ended, and the 24 bars of the last 24 hours, each an hour of answered and refused calls;
     * `used_by/2`, one query (and its count): the workflows whose steps name the connection
       (`Workflow` `:holding_connection`), each with its latest call and how it ended;
     * `page/3`, one query: a page of its calls, newest first, with the workflow's name, the run's
@@ -38,12 +38,16 @@ defmodule MishkaAutomation.Connection.Calls do
   @called [:mishka_cms, :automation_connection, :called]
   @engine %{private: %{ash_oban?: true}}
   @per 20
+  @last [:at, :outcome, :status, :ms]
 
   @typedoc "The numbers of a connection's page."
   @type numbers :: %{
           calls_today: non_neg_integer(),
           refused_today: non_neg_integer(),
           last_test_at: DateTime.t() | nil,
+          last_call:
+            %{at: DateTime.t(), outcome: atom(), status: integer() | nil, ms: integer() | nil}
+            | nil,
           first_hour: DateTime.t(),
           bars: [{non_neg_integer(), non_neg_integer()}]
         }
@@ -169,7 +173,7 @@ defmodule MishkaAutomation.Connection.Calls do
          query: Ash.Query.filter(ConnectionCall, at >= ^today and outcome == :refused)},
         {:last_test_at, :max,
          field: :at, query: Ash.Query.filter(ConnectionCall, source == :test)}
-      ] ++ bars
+      ] ++ Enum.map(@last, &last/1) ++ bars
 
     counts =
       ConnectionCall
@@ -184,6 +188,7 @@ defmodule MishkaAutomation.Connection.Calls do
       calls_today: Map.get(counts, :calls_today, 0),
       refused_today: Map.get(counts, :refused_today, 0),
       last_test_at: counts[:last_test_at],
+      last_call: counts[{:last, :at}] && Map.new(@last, &{&1, counts[{:last, &1}]}),
       bars:
         for(
           hour <- 0..23,
@@ -191,6 +196,12 @@ defmodule MishkaAutomation.Connection.Calls do
         ),
       first_hour: first
     }
+  end
+
+  # A field of the newest call, nil ones too, so every field is of the same call.
+  defp last(field) do
+    newest = Ash.Query.sort(ConnectionCall, at: :desc, id: :desc)
+    {{:last, field}, :first, field: field, query: newest, include_nil?: true}
   end
 
   defp bar(first, hour, outcome) do

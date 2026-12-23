@@ -836,6 +836,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         :if={!@testing?}
         connection={@connection}
         used={@used.count}
+        last_call={@numbers.last_call}
         gone?={@gone?}
         zone={@zone}
       />
@@ -956,7 +957,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <Windows.drawer
         id={@call_drawer}
         title={(@call && call_title(@call)) || gettext("A call")}
-        sub={@call && @name <> " · " <> when_text(@call.at, @zone)}
+        sub={@call && @name <> " · " <> ConnectionCells.when_text(@call.at, @zone)}
         icon="pulse"
         tone={@call && call_tone(@call)}
         chips={(@call && [{call_tone(@call), result_text(@call)}]) || []}
@@ -965,7 +966,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         <div :if={@call} class="flex flex-col gap-[18px]" data-testid="connection-call">
           <Components.drawer_section title={gettext("The call")}>
             <Components.drawer_rows rows={[
-              {gettext("When"), when_text(@call.at, @zone)},
+              {gettext("When"), ConnectionCells.when_text(@call.at, @zone)},
               {gettext("Who"), who_text(@call)},
               {gettext("What"), what_text(@call)},
               {gettext("Result"), result_text(@call)},
@@ -1127,6 +1128,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   attr(:used, :integer, required: true, doc: "how many workflows use it")
   attr(:gone?, :boolean, required: true)
   attr(:zone, :string, required: true)
+  attr(:last_call, :map, default: nil)
 
   defp band(%{gone?: true} = assigns) do
     ~H"""
@@ -1158,7 +1160,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
             {gettext(
               "The other side said no to its secret at {$time}. Make a new one at the service and replace it here. Nothing else has to change.",
-              time: clock(@connection.refused_at, @zone)
+              time: ConnectionCells.when_text(@connection.refused_at, @zone)
             )}
           </div>
         </div>
@@ -1177,9 +1179,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           "mt-1.5 text-[11.5px] leading-[1.6] text-[#e8e6f0] [overflow-wrap:anywhere]",
           Components.mono_font()
         ]}>
-          {gettext("Refused with 401 or 403 at {$time}. The answer itself is not kept.",
-            time: clock(@connection.refused_at, @zone)
-          )}
+          {latest_text(@last_call, @connection, @zone)}
         </div>
       </div>
     </section>
@@ -1615,7 +1615,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           data-testid="connection-call-line"
           data-outcome={call.outcome}
         >
-          <span class="w-12 flex-none text-[#8a877f]">{when_text(call.at, @zone)}</span>
+          <span class="w-12 flex-none text-[#8a877f]">{ConnectionCells.when_text(call.at, @zone)}</span>
           <span class="min-w-0 flex-auto text-[#c9c7d1]">
             {who_text(call)} · {what_text(call)}
           </span>
@@ -1857,8 +1857,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp last_note(_connection, _used), do: nil
 
+  # The newest call of all its kinds, or the refusal itself when no call of it is kept any more.
+  defp latest_text(%{at: at} = call, _connection, zone),
+    do:
+      gettext("{$result}, at {$time}. The answer itself is not kept.",
+        result: result_text(call),
+        time: ConnectionCells.when_text(at, zone)
+      )
+
+  defp latest_text(nil, %{refused_at: at}, zone),
+    do:
+      gettext("Refused with 401 or 403 at {$time}. The answer itself is not kept.",
+        time: ConnectionCells.when_text(at, zone)
+      )
+
   defp refused_note(%{health: :refused, refused_at: at}, _numbers, zone),
-    do: gettext("refused since {$time}", time: clock(at, zone))
+    do: gettext("refused since {$time}", time: ConnectionCells.when_text(at, zone))
 
   defp refused_note(_connection, %{refused_today: refused}, _zone) when refused > 0,
     do:
@@ -1904,16 +1918,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     do: gettext("{$status}, failed", status: status)
 
   defp result_text(%{outcome: :failed}), do: gettext("no answer")
-
-  defp when_text(at, zone) do
-    local = Words.local(at, zone)
-    today = DateTime.utc_now() |> Words.local(zone) |> DateTime.to_date()
-
-    case Date.compare(DateTime.to_date(local), today) do
-      :eq -> Calendar.strftime(local, "%H:%M")
-      _other -> Calendar.strftime(local, "%d %b %H:%M")
-    end
-  end
 
   defp ends(nil), do: gettext("never")
 

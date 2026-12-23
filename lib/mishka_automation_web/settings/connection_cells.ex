@@ -15,8 +15,10 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   require Ash.Query
 
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.Channels
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Run.Words
 
   @look [:refused, :ends_soon, :ended]
 
@@ -115,12 +117,29 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   end
 
   @doc """
+  A moment as a connection's page says it in the time zone of its site: the time of a call of today,
+  with its day before it when it was another day ("21 Oct 14:32").
+  """
+  @spec when_text(DateTime.t(), String.t() | nil) :: String.t()
+  def when_text(at, zone) do
+    local = Words.local(at, zone)
+    today = DateTime.utc_now() |> Words.local(zone) |> DateTime.to_date()
+
+    case Date.compare(DateTime.to_date(local), today) do
+      :eq -> Calendar.strftime(local, "%H:%M")
+      _other -> Calendar.strftime(local, "%d %b %H:%M")
+    end
+  end
+
+  @doc """
   The health pill of a connection, as `Components.pill/1` draws it: Healthy, "Refused since
-  12:45", Ended, Paused, or "Ends in 6 days".
+  12:45" (`when_text/2`), Ended, Paused, or "Ends in 6 days".
   """
   @spec health_entry(map()) :: map()
-  def health_entry(%{health: :refused, refused_at: %DateTime{} = at}),
-    do: entry(:bad, gettext("Refused since {$time}", time: Calendar.strftime(at, "%H:%M")))
+  def health_entry(%{health: :refused, refused_at: %DateTime{} = at} = connection) do
+    zone = connection |> Map.get(:site_id) |> RunList.zone()
+    entry(:bad, gettext("Refused since {$time}", time: when_text(at, zone)))
+  end
 
   def health_entry(%{health: health, ends_at: ends_at}), do: health_entry(health, ends_at)
 
