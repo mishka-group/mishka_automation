@@ -66,12 +66,12 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
     do: call_tool(caller, "runs.start", %{"input" => %{"workflow_id" => workflow.id}})
 
   describe "the catalogue" do
-    test "by hand, reads, the builder's draft, a start and Knowledge (its sources too): no publish, answer, level or policy tool" do
+    test "by hand, reads, the builder's draft, a start, Knowledge (its sources too) and pairing with a person's code: no publish, answer, level or policy tool" do
       ours =
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search receipts.read receipts.recent runs.answer runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.undo)
+               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search machines.pair receipts.read receipts.recent runs.answer runs.read runs.start workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
@@ -92,7 +92,8 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
                 {MishkaAutomation.Knowledge.Agent, :read_hits},
                 {MishkaAutomation.Knowledge.Agent, :read_answer},
                 {MishkaAutomation.KnowledgeNote, :add},
-                {MishkaAutomation.KnowledgeSource, :add}
+                {MishkaAutomation.KnowledgeSource, :add},
+                {MishkaAutomation.CodingMachine, :pair_agent}
               ]
             )
     end
