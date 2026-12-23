@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   @moduledoc """
   One workflow's Triggers tab (#56): a card for each of its triggers (`MishkaAutomation.Trigger`),
   the builder's first, with its kind, title, detail, last and next time, how often today a chain
-  of workflows deeper than the site allows was stopped on it (`Words.deep_stops/2`), its on/off switch (at
+  of workflows deeper than the site allows was stopped on it (`Words.deep_stops/2`), why the last
+  thing it heard started nothing (`MishkaAutomation.Triggers.Unstarted`), its on/off switch (at
   once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person, for a
   runner of the project), Edit and the trash (with Undo); "Add a trigger" opens the trigger form
   (`MishkaAutomation.Triggers.TriggerForm`) in a window the page keeps
@@ -29,7 +30,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   "Make a new secret?") replaces the secret through `:new_secret`, so the old address and
   signature stop, and shows the new address and secret once, the same way.
 
-  It follows `automation:trigger:<workflow_id>`; the page hands it what it hears (`heard:`), and
+  It follows `automation:trigger:<workflow_id>` and the site's signals; the page hands it what it hears (`heard:`), and
   `changed:`/`retry:` read it again. Adding, changing, switching and removing need the publisher
   role in the workflow's project; a viewer sees the cards only.
   """
@@ -39,7 +40,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
   alias MishkaAutomation.Resources.Changes.SyncTriggers
   alias MishkaAutomation.{Scope, Topics, Trigger}
-  alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaAutomation.Triggers.{TriggerForm, Unstarted}
   alias MishkaAutomation.TriggerType.Webhook
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.{Components, Routes}
@@ -55,6 +56,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     {:ok,
      assign(socket,
        triggers: nil,
+       unstarted: %{},
        today: Date.utc_today(),
        editing: nil,
        removing: nil,
@@ -86,10 +88,11 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
   defp follow(%{assigns: %{record: %{id: id}, followed: id}} = socket), do: socket
 
-  defp follow(%{assigns: %{record: %{id: id}}} = socket) do
+  defp follow(%{assigns: %{record: %{id: id, site_id: site_id}}} = socket) do
     case connected?(socket) do
       true ->
-        Enum.each(Topics.triggers(id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+        topics = Topics.triggers(id) ++ Topics.signals(site_id)
+        Enum.each(topics, &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
         assign(socket, :followed, id)
 
       false ->
@@ -108,6 +111,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       {:ok, triggers} ->
         assign(socket,
           triggers: triggers,
+          unstarted: Unstarted.by_trigger(triggers, workflow.site_id),
           today: Date.utc_today(),
           host: Words.host(workflow.site_id),
           may?: may?(workflow, context.actor),
@@ -117,6 +121,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       {:error, _refused} ->
         assign(socket,
           triggers: [],
+          unstarted: %{},
           today: Date.utc_today(),
           host: nil,
           may?: false,
@@ -524,6 +529,13 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           data-testid="trigger-deep-stops"
         >
           {Words.deep_stops(trigger, @today)}
+        </p>
+        <p
+          :if={signal = @unstarted[trigger.id]}
+          class="m-0 mt-2 text-xs font-semibold text-[#8a6414] [overflow-wrap:anywhere]"
+          data-testid="trigger-unstarted"
+        >
+          {Words.unstarted(signal)}
         </p>
         <p
           :if={not Words.copyable?(trigger)}

@@ -190,6 +190,18 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   def deep_stops(_trigger, _today), do: nil
 
+  @doc """
+  What a trigger card says when the last thing it heard started nothing, with why
+  (`MishkaAutomation.Triggers.Unstarted`).
+  """
+  @spec unstarted(MishkaAutomation.Signal.t()) :: String.t()
+  def unstarted(%{note: note, inserted_at: at}),
+    do:
+      gettext("The last time started nothing, {$when}: {$why}",
+        when: Localized.ago(at),
+        why: note
+      )
+
   @doc "The second line of a trigger card: when it fires next, or how it fires."
   @spec next(MishkaAutomation.Trigger.t()) :: String.t()
   def next(%{on: false}), do: gettext("off: it starts nothing")

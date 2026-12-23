@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{Project, Run, Scope, Topics}
+  alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
@@ -206,11 +206,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     end
   end
 
-  # A change of another workflow's run on the site is not this page's.
+  # A change of another workflow's run on the site is not this page's. A signal is followed by the
+  # Triggers tab for those that started nothing: a started one is heard as its run.
   defp ours?(%{payload: %{data: %Run{workflow_id: id}}}, %{id: id}), do: true
   defp ours?(%{payload: %{data: %Run{}}}, _workflow), do: false
   defp ours?(%{payload: %{data: %Project{id: id}}}, %{project_id: id}), do: true
   defp ours?(%{payload: %{data: %Project{}}}, _workflow), do: false
+
+  defp ours?(%{payload: %{data: %Signal{workflow_id: id, outcome: outcome}}}, workflow),
+    do: id == workflow.id and outcome not in [:started, :queued]
+
   defp ours?(_message, _workflow), do: true
 
   @doc false
