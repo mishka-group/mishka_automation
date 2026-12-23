@@ -423,8 +423,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       title: gettext("Pause \"{$name}\"?", name: to_string(connection.name)),
       body:
         gettext(
-          "No step and no bot can use it until you resume it. {$used} workflows use it: each one waits at its step and asks a person. The secret stays sealed, nothing is deleted.",
-          used: used.count
+          ".input {$count :number}\n.match $count\none {{No step and no bot can use it until you resume it. 1 workflow uses it: it waits at its step and asks a person. The secret stays sealed, nothing is deleted.}}\n* {{No step and no bot can use it until you resume it. {$count} workflows use it: each one waits at its step and asks a person. The secret stays sealed, nothing is deleted.}}",
+          count: used.count
         ),
       tone: :warn,
       confirm_label: gettext("Pause it"),
@@ -449,8 +449,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       title: gettext("Remove \"{$name}\"?", name: to_string(connection.name)),
       body:
         gettext(
-          "Its secret is destroyed and cannot be brought back. {$used} workflows use it. Each one stops at its step and asks, until you give it another connection.",
-          used: used.count
+          ".input {$count :number}\n.match $count\none {{Its secret is destroyed and cannot be brought back. 1 workflow uses it. It stops at its step and asks, until you give it another connection.}}\n* {{Its secret is destroyed and cannot be brought back. {$count} workflows use it. Each one stops at its step and asks, until you give it another connection.}}",
+          count: used.count
         ),
       tone: :danger,
       confirm_label: gettext("Remove it"),
@@ -929,8 +929,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         <:footer>
           <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
             {gettext(
-              "{$used} workflows use this connection. They go on with the new secret from their next step.",
-              used: @used.count
+              ".input {$count :number}\n.match $count\none {{1 workflow uses this connection. It goes on with the new secret from its next step.}}\n* {{{$count} workflows use this connection. They go on with the new secret from their next step.}}",
+              count: @used.count
             )}
           </p>
           <span class="flex-auto"></span>

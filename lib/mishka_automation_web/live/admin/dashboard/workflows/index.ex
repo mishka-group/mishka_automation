@@ -398,10 +398,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
             skipped_sentence(idle, total) <> refused_sentence(refused, total)
 
         confirm = [
-          title: gettext("Run {$count} workflows now?", count: runnable),
+          title:
+            gettext(
+              ".input {$count :number}\n.match $count\none {{Run 1 workflow now?}}\n* {{Run {$count} workflows now?}}",
+              count: runnable
+            ),
           body: body,
           tone: :info,
-          confirm_label: gettext("Start {$count} runs", count: runnable)
+          confirm_label:
+            gettext(
+              ".input {$count :number}\n.match $count\none {{Start 1 run}}\n* {{Start {$count} runs}}",
+              count: runnable
+            )
         ]
 
         socket
@@ -412,7 +420,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp ask_bulk(socket, "pause", workflows) do
     confirm = [
-      title: gettext("Pause {$count} workflows?", count: length(workflows)),
+      title:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{Pause 1 workflow?}}\n* {{Pause {$count} workflows?}}",
+          count: length(workflows)
+        ),
       body: gettext("New runs will not start. Runs that are going now finish."),
       tone: :warn,
       confirm_label: gettext("Pause them")
@@ -431,7 +443,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp ask_bulk(socket, "archive", workflows) do
     confirm = [
-      title: gettext("Archive {$count} workflows?", count: length(workflows)),
+      title:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{Archive 1 workflow?}}\n* {{Archive {$count} workflows?}}",
+          count: length(workflows)
+        ),
       body:
         gettext(
           "They leave this list and start nothing. Their runs are kept, and you can restore them."
@@ -603,7 +619,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     done = Actions.each(socket, lower, :lower_level, %{level: level, reason: reason})
 
     text =
-      gettext("{$count} workflows are at level {$level} or lower now.",
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow is at level {$level} or lower now.}}\n* {{{$count} workflows are at level {$level} or lower now.}}",
         count: length(workflows),
         level: level
       )
@@ -619,7 +636,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     name = project && project.name
 
     text =
-      gettext("{$count} workflows moved to {$project}.", count: length(done), project: name)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow moved to {$project}.}}\n* {{{$count} workflows moved to {$project}.}}",
+        count: length(done),
+        project: name
+      )
 
     socket
     |> ran("move", length(workflows), length(done))
@@ -768,10 +789,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp project_label(project, _user), do: project.name
 
   defp bulk_title(%{kind: "lower_level", workflows: workflows}),
-    do: gettext("Lower the level of {$count} workflows", count: length(workflows))
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Lower the level of 1 workflow}}\n* {{Lower the level of {$count} workflows}}",
+        count: length(workflows)
+      )
 
   defp bulk_title(%{kind: "move", workflows: workflows}),
-    do: gettext("Move {$count} workflows to a project", count: length(workflows))
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Move 1 workflow to a project}}\n* {{Move {$count} workflows to a project}}",
+        count: length(workflows)
+      )
 
   defp bulk_title(_picked), do: nil
 

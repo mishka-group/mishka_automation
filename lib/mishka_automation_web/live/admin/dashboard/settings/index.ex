@@ -225,7 +225,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       title: gettext("Switch Automation off on {$site}?", site: name),
       body:
         gettext(
-          "No trigger starts a run on this site and nobody can start one by hand. The {$count} runs that are going now finish. Nothing is deleted, and the other sites are not touched.",
+          ".input {$count :number}\n.match $count\none {{No trigger starts a run on this site and nobody can start one by hand. The 1 run that is going now finishes. Nothing is deleted, and the other sites are not touched.}}\n* {{No trigger starts a run on this site and nobody can start one by hand. The {$count} runs that are going now finish. Nothing is deleted, and the other sites are not touched.}}",
           count: going(site_id)
         ),
       tone: :danger,
