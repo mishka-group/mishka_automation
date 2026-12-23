@@ -885,7 +885,9 @@ note waits for a person as any note that reaches wider than its project.
 (`{{input.file}}`, its id): a PDF, a text, a web page, or a recording that the site's model for voice
 notes writes out (`Capture.read/3` with `write_out:`, so it counts in the run's budgets). It keeps no
 note. A file of another site, one that is gone, a kind nobody reads and a recording with no model end
-the step with their sentence. In the sandbox it answers a sample.
+the step with their sentence. In the sandbox it answers a sample. A rule that never allows a tool that
+reads the media library (`runtime:media:read`) stops this step too, and one on this step stops the tool
+(`Hub.Rules.Names`).
 
 **In an AI step (#314)**: a step whose settings turn `notes` or `keep` on reads before it asks and
 keeps its answer after (`Knowledge.StepNotes`; [ai.md](ai.md), "Notes and lessons before"). Two hooks of

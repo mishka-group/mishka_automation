@@ -22,7 +22,9 @@ defmodule MishkaAutomation.Hub.Rules.Names do
   Two tools that run the same action of the same resource belong here, and so does a step type or a
   script function that does what a tool does under another name. One with the tool's own name
   (`knowledge.search`, `knowledge.save`) needs no line. A read by id and its list are one act here,
-  as `workflows.read` and `workflows.list` are one action. `rule_names_test.exs` walks the catalogue,
+  as `workflows.read` and `workflows.list` are one action. The media library is such a read: its
+  tools hand on a file's address and the Read a file step (`knowledge.read_file`) its words, so a
+  file nobody may read through one is not read through the other. `rule_names_test.exs` walks the catalogue,
   the step types and the script functions, and fails on one nobody decided on.
 
   Left apart on purpose:
@@ -40,7 +42,14 @@ defmodule MishkaAutomation.Hub.Rules.Names do
       "automation:workflow:read",
       "automation.workflows.list"
     ],
-    ["runs.read", "automation:run:list", "automation.runs.list"]
+    ["runs.read", "automation:run:list", "automation.runs.list"],
+    [
+      "runtime:media:read",
+      "runtime:media:get",
+      "runtime:media:by_type",
+      "runtime:media:by_category",
+      "knowledge.read_file"
+    ]
   ]
 
   @names for act <- @acts, name <- act, into: %{}, do: {name, [name | List.delete(act, name)]}

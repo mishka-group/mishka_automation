@@ -243,6 +243,40 @@ defmodule MishkaAutomation.StepTypes.KnowledgeStepsTest do
     assert Ash.read!(MishkaAutomation.KnowledgeRead, tenant: site_id, authorize?: false) == []
   end
 
+  test "a file is not read by a step where the media library is never allowed, by either name",
+       ctx do
+    file = media_file!(ctx.site, "planning.txt", "We ship in March.")
+
+    draft = %{
+      "meta" => %{"name" => "Reads a file"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "g", "name" => "g"}],
+      "steps" => [
+        %{
+          "id" => "read",
+          "group" => "g",
+          "type" => "knowledge.read_file",
+          "name" => "Read",
+          "settings" => %{"file" => file.id}
+        }
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+    {:ok, _rule} = MishkaAutomation.block_step("runtime:media:*", "No files.", opts(ctx))
+
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    drain()
+
+    assert %{state: :cancelled, error: error} =
+             Ash.get!(MishkaAutomation.Run, run.id, opts(ctx))
+
+    assert error =~ "No files"
+
+    for tool <- ["runtime:media:read", "runtime:media:by_type"],
+        do: assert(MishkaAutomation.BlockRule.blocks?("knowledge.read_file", tool))
+  end
+
   test "a search with no person, or outside a run, says so in a sentence", ctx do
     {:ok, settings} = KnowledgeSearch.Settings.builder(%{"query" => "refunds"})
     nobody = StepTypeCase.context(site_id: ctx.site.id)
