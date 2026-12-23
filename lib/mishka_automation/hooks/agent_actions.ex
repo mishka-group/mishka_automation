@@ -383,6 +383,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   @checks [
     MishkaAutomation.Template.Page.AnswersForm,
     MishkaAutomation.StepType.Page.TryForm,
+    MishkaAutomation.Library.SkillTrialForm,
     MishkaAutomation.Hub.Page.ToolArgs
   ]
 
