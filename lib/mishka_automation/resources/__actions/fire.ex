@@ -35,7 +35,12 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
        `turned_away`;
     8. someone to run as: the workflow's owner, else the person who made it, else `failed`
        (`runs_as/1`);
-    9. the workflow does not skip its runs while a connection is refused (its
+    9. nothing the start surely needs is missing (#348, `MishkaAutomation.Engine.Needs`), such as a tool
+       that is off: else the run waits (`held` for `:needs`), within the same limits, until it is back.
+       The caller of a trigger that answers with the run's output (`respond: "output"`) would wait for
+       nothing, so its start is `skipped` with the reason, and the webhook says at once that the workflow
+       can't run now (`cannot_run?/1`);
+    10. the workflow does not skip its runs while a connection is refused (its
        `skipping_connection_id`, ADR 0020, `MishkaAutomation.Connection.Skips`), else the start
        is kept as a run in the state `skipped`, already ended, whose error and the signal's note
        name the connection, and the signal is `skipped`. Such a run holds no slot and can be run
@@ -46,7 +51,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   (`MishkaAutomation.Settings.Defaults.at_once/1`), each counting runs queued, running or
   waiting, sandbox runs aside: a fire over either, or while older held runs of the workflow wait,
   makes its run `held` and the signal `queued`, and the run keeps which limit held it
-  (`held_for`: `:workflow` or `:site`, `hold/1`); the oldest held runs of the site start when a
+  (`held_for`: `:workflow` or `:site`, `hold/2`); the oldest held runs of the site start when a
   run ends (`MishkaAutomation.Resources.Actions.ReleaseHeld`). A start over the workflow's starts
   a minute is held the same way (`held_for: :per_minute`), and the first of them queues the job
   that lets them begin. A waiting run keeps the version that was live when its event came. The checks, the start and the
@@ -85,7 +90,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       the metadata `:site_id`, `:trigger_id`, `:workflow_id`, `:source` and `:outcome`.
     * `[:mishka_cms, :automation_run, :held]` (`held_event/0`) when a fire's run is held, with the
       metadata `:site_id`, `:workflow_id`, `:run_id`, `:trigger_id` and `:held_for` (`:workflow`,
-      `:site` or `:per_minute`).
+      `:site`, `:per_minute` or `:needs`).
     * `[:mishka_cms, :automation_trigger, :unmatched]` (`unmatched_event/0`) when a CMS event or a
       named signal reached no trigger (none listens, or none's "Only when" held,
       `MishkaAutomation.Resources.Actions.SignalTriggers`), with the measurement `:listening` (how
@@ -102,7 +107,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   require Ash.Query
 
   alias MishkaAutomation.Connection.Skips
-  alias MishkaAutomation.Engine.{Lines, Origin}
+  alias MishkaAutomation.Engine.{Lines, Needs, Origin}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.{Plugins, Run, Signal}
   alias MishkaAutomation.Settings.{Defaults, Switch}
@@ -142,7 +147,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
              :ok <- Origin.not_own(trigger, workflow.id, Origin.from(given[:origin])),
              :ok <- Origin.not_too_deep(trigger, workflow.id, Origin.from(given[:origin])),
              :ok <- not_repeated(trigger, given[:event_id], given[:once]),
-             {:ok, turn} <- turn(workflow),
+             {:ok, turn} <- turn(workflow, trigger),
              {:ok, actor} <- runs_as(workflow) do
           start(workflow, trigger, module, actor, Map.merge(given, turn))
         end
@@ -238,7 +243,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
     locked(workflow, fn ->
       with [_ | _] = events <- Gather.oldest(trigger, asked),
-           {:ok, turn} <- gathered_turn(workflow, asked) do
+           {:ok, turn} <- gathered_turn(workflow, trigger, asked) do
         gathered(trigger, workflow, events, Map.merge(asked, turn))
       else
         [] -> :none
@@ -257,11 +262,11 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   defp told({:error, error}, _trigger), do: raise(Ash.Error.to_error_class(error))
   defp told(nothing, _trigger), do: nothing
 
-  defp gathered_turn(_workflow, %{give_up: reason}) when is_binary(reason),
+  defp gathered_turn(_workflow, _trigger, %{give_up: reason}) when is_binary(reason),
     do: {:ok, %{hold: {:workflow, :behind}}}
 
-  defp gathered_turn(workflow, _asked) do
-    with {:ok, %{skipped: _note}} <- turn(workflow), do: :stays
+  defp gathered_turn(workflow, trigger, _asked) do
+    with {:ok, %{skipped: _note}} <- turn(workflow, trigger), do: :stays
   end
 
   defp gathered(trigger, workflow, events, asked) do
@@ -391,7 +396,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     |> Ash.get!(trigger.workflow_id,
       tenant: trigger.site_id,
       authorize?: false,
-      load: [:owner]
+      load: [:owner, :live_needs]
     )
   end
 
@@ -443,8 +448,19 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   # Whether a trigger's start begins now, waits its turn, is kept as a `skipped` run, or is turned
   # away. A workflow that skips its runs while a connection is refused (ADR 0020) counts no slot.
-  # Two reads (three with none, one more for the site's slots).
-  defp turn(workflow) do
+  # Two reads (three with none, one more for the site's slots). What it needs is read with the
+  # workflow and asked in memory.
+  defp turn(workflow, trigger) do
+    needs = Needs.of_workflow(workflow, trigger.start_key)
+    missing = Needs.missing(needs, workflow.site_id)
+
+    case missing != %{} and answers?(trigger) do
+      true -> {:cannot_run, Needs.refused_note(missing)}
+      false -> turn(workflow, needs, missing)
+    end
+  end
+
+  defp turn(workflow, needs, missing) do
     limits = Waiting.limits(workflow)
     lately = started_lately(workflow)
 
@@ -453,13 +469,24 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
         {:ok, %{skipped: Skips.note(workflow)}}
 
       {room?, _connection_id} ->
-        waiting = waiting(workflow)
+        waiting = waiting(workflow, needs)
 
         workflow
-        |> hold(waiting, room? and waiting.minute == 0)
+        |> hold(waiting, missing, room? and waiting.minute == 0)
         |> kept(waiting, limits, lately)
     end
   end
+
+  # Whether whoever made the event waits for the run's answer.
+  defp answers?(%{settings: %{"respond" => "output"}}), do: true
+  defp answers?(_trigger), do: false
+
+  @doc """
+  Whether the signal a fire handed back says that the start was refused since something it needs is
+  missing and its caller waits for an answer.
+  """
+  @spec cannot_run?(Signal.t()) :: boolean()
+  def cannot_run?(signal), do: signal.__metadata__[:cannot_run] == true
 
   defp kept(nil, _waiting, _limits, _lately), do: {:ok, %{hold: nil}}
 
@@ -484,16 +511,21 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     )
   end
 
-  # The held runs of the workflow: all, those of its triggers, and those held for their minute.
-  defp waiting(workflow) do
+  # The held runs of the workflow: all that wait for no need, those of its triggers, those held for
+  # their minute, and those held for exactly what this start needs.
+  defp waiting(workflow, needs) do
     held = Ash.Query.filter(Run, workflow_id == ^workflow.id and state == :held)
 
     Ash.aggregate!(
       held,
       [
-        {:all, :count},
+        {:all, :count, query: [filter: expr(held_for != :needs)]},
         {:starts, :count, query: [filter: expr(started_by_kind not in ^@by_hand)]},
-        {:minute, :count, query: [filter: expr(held_for == :per_minute)]}
+        {:minute, :count, query: [filter: expr(held_for == :per_minute)]},
+        {:same, :count,
+         query: [
+           filter: expr(held_for == :needs and fragment("? = ?::text[]", needs, ^needs))
+         ]}
       ],
       tenant: workflow.site_id,
       authorize?: false
@@ -531,27 +563,40 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   end
 
   @doc """
-  Whether a new run of `workflow` that no trigger starts (a person's, another workflow's step's)
-  waits its turn, for which limit, and where in its workflow's
-  held spell: `{:workflow, :behind}` when older runs of it already wait, `{:workflow, :first}`
+  Whether a new run of `workflow` from the start `key` that no trigger starts (a person's, another
+  workflow's step's) waits its turn, for which limit, and where in its workflow's
+  held spell: `{:needs, :behind}` while something the start needs is missing
+  (`MishkaAutomation.Engine.Needs`), or older ones that needed it have not gone on yet; `{:workflow, :behind}` when older runs of it already wait, `{:workflow, :first}`
   when it has no free slot (`free_slots/1`), `{:site, :first}` when its site has none
   (`site_free_slots/1`), nil when it starts now. `:first` is the run that opens a held spell
   (none of the workflow's runs waits yet), the one its owner is told about
   (`MishkaAutomation.Resources.Notifiers.TellOwner`). The starts of its triggers that wait for
   their minute hold it back in nothing. Ask it under the start lock. Three reads.
   """
-  @spec hold(map()) :: {:workflow | :site, :first | :behind} | nil
-  def hold(workflow) do
-    waiting = waiting(workflow)
-    hold(workflow, %{waiting | all: waiting.all - waiting.minute}, true)
+  @spec hold(map(), String.t() | nil) :: {:workflow | :site | :needs, :first | :behind} | nil
+  def hold(workflow, key \\ nil) do
+    needs = Needs.of_workflow(workflow, key)
+    waiting = waiting(workflow, needs)
+
+    hold(
+      workflow,
+      %{waiting | all: waiting.all - waiting.minute},
+      Needs.missing(needs, workflow.site_id),
+      true
+    )
   end
 
-  defp hold(_workflow, waiting, false = _minute?) do
+  # Whoever writes the run says whether it is the first that waits for it
+  # (`MishkaAutomation.Resources.Changes.StartRun`).
+  defp hold(_workflow, %{same: same}, missing, _minute?) when missing != %{} or same > 0,
+    do: {:needs, :behind}
+
+  defp hold(_workflow, waiting, _missing, false = _minute?) do
     spell = if waiting.all > 0, do: :behind, else: :first
     {:per_minute, spell}
   end
 
-  defp hold(workflow, waiting, true) do
+  defp hold(workflow, waiting, _missing, true) do
     cond do
       waiting.all > 0 -> {:workflow, :behind}
       free_slots(workflow) == 0 -> {:workflow, :first}
@@ -636,6 +681,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   def held_note(%{held_for: :per_minute, site_id: site_id}),
     do: "per_minute" |> TriggerDefaults.get(site_id) |> Waiting.held_note()
 
+  def held_note(%{held_for: :needs, needs: needs, site_id: site_id}),
+    do: needs |> Needs.missing(site_id) |> Needs.note()
+
   def held_note(_run),
     do: gettext("The workflow runs as many as it may at once; this run waits its turn.")
 
@@ -653,6 +701,11 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     do: said
 
   defp said({outcome, note}), do: {outcome, note, nil}
+
+  defp store(trigger, workflow, source, :cannot_run, note, run, given) do
+    with {:ok, signal} <- store(trigger, workflow, source, :skipped, note, run, given),
+         do: {:ok, Ash.Resource.put_metadata(signal, :cannot_run, true)}
+  end
 
   # Turned away: nothing is stored, and this node remembers that the workflow is full.
   defp store(trigger, workflow, source, :turned_away, note, _run, _given) do

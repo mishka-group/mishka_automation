@@ -166,7 +166,8 @@ defmodule MishkaAutomationWeb.Control.Page do
   started in each span of ten seconds of the last two minutes, the oldest first, and the runs in
   flight at the end of each span), `:last_minute` (started in the last 60 seconds), `:busy` (queued
   or running, sandbox runs aside, as the site's runs-at-once limit counts them), `:held` (waiting
-  for a free place), and `:at_once`, the site's limit (nil on All sites). One aggregate read.
+  for a free place), `:needing` (waiting, to start or at a step, for a tool that is off or another
+  thing they can't run without), and `:at_once`, the site's limit (nil on All sites). One aggregate read.
   """
   @spec pulse(map(), DateTime.t()) :: map()
   def pulse(user, now \\ DateTime.utc_now()) do
@@ -182,7 +183,13 @@ defmodule MishkaAutomationWeb.Control.Page do
           {:last_minute, :count, query: Ash.Query.filter(Run, inserted_at >= ^minute)},
           {:busy, :count,
            query: Ash.Query.filter(Run, sandbox == false and state in [:queued, :running])},
-          {:held, :count, query: Ash.Query.filter(Run, state == :held)}
+          {:held, :count, query: Ash.Query.filter(Run, state == :held and held_for != :needs)},
+          {:needing, :count,
+           query:
+             Ash.Query.filter(
+               Run,
+               (state == :held and held_for == :needs) or (state == :waiting and waits_for_need)
+             )}
         ]
 
     counts =
@@ -199,6 +206,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       last_minute: got(counts, :last_minute),
       busy: got(counts, :busy),
       held: got(counts, :held),
+      needing: got(counts, :needing),
       at_once: at_once(user.site_id)
     }
   end

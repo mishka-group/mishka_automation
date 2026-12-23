@@ -329,7 +329,7 @@ defmodule MishkaAutomation.Memory.StepContextTest do
         settings: %{}
       }
 
-      entry = %{trigger: trigger, workflow: Map.put(workflow, :state, :active)}
+      entry = %{trigger: trigger, workflow: Map.merge(workflow, %{state: :active, needs: %{}})}
 
       assert {:skipped, note} = Memory.Fire.fire(entry, "e-1", %{"a" => 1})
       assert note =~ ~s(The connection "Mailer" was refused 3 times in a row)

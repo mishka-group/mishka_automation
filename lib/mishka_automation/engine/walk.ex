@@ -138,6 +138,7 @@ defmodule MishkaAutomation.Engine.Walk do
     Hooks,
     Limits,
     Lines,
+    Needs,
     Origin,
     Piece,
     PluginSettings,
@@ -145,10 +146,12 @@ defmodule MishkaAutomation.Engine.Walk do
     Subflow
   }
 
+  alias MishkaAutomation.Engine.Needs.Notice
   import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1, step_name: 2]
   alias MishkaAutomation.{BlockRule, People, Shapes, StepType}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Tools.Use
+  alias MishkaAutomation.Triggers.Waiting
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.Draft
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -292,7 +295,8 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp run_step(%{current: id, data: data} = state, visit, attempt) do
-    {answer, resume} = gate_answer(resume(data["resume"], id, visit))
+    {state, payload} = needed(state, id, resume(data["resume"], id, visit))
+    {answer, resume} = gate_answer(payload)
 
     case get_in(data, ["reviewing", id]) do
       %{"visit" => ^visit} = review -> reviewed(state, review, answer)
@@ -309,7 +313,11 @@ defmodule MishkaAutomation.Engine.Walk do
     given =
       state |> owner.given() |> Map.put("round", visit) |> with_back(state.data, step["id"])
 
-    way = state |> way(step, facts, answer, visit) |> unless_cannot(state, step, given)
+    way =
+      state
+      |> way(step, facts, answer, visit)
+      |> unless_needs(state, step, answer || resume)
+      |> unless_cannot(state, step, given)
 
     piece = %{
       run_id: state.run.id,
@@ -337,7 +345,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp step_at(step_run, piece, {step, place, facts, way}, {answer, resume}, state) do
     told_answer(state, {step, place}, step_run, answer || resume)
-    started(state.run, step, step_run, piece)
+    started(state.run, step, step_run, Map.put(piece, :went_on, went_on?(state, way)))
 
     piece =
       Map.merge(piece, %{
@@ -358,6 +366,9 @@ defmodule MishkaAutomation.Engine.Walk do
       {:cannot, reason} ->
         answered({:final, reason}, step_run, piece, state)
 
+      {:needs, missing} ->
+        needing(step_run, piece, state, missing)
+
       {:refused, reason} ->
         refused_to_run(step_run, piece, state, reason, answer)
 
@@ -370,6 +381,10 @@ defmodule MishkaAutomation.Engine.Walk do
         run_piece(step_run, step, Map.put(piece, :let, let), state)
     end
   end
+
+  # The step waited for something missing, and it is there.
+  defp went_on?(_state, {:needs, _missing}), do: false
+  defp went_on?(state, _way), do: state.needed != nil
 
   defp run_piece(step_run, step, piece, state) do
     case allowed(step_run, step, piece, state) do
@@ -476,6 +491,23 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
+  # A step waits for what it cannot run without (`MishkaAutomation.Engine.Needs`), whatever its level
+  # would do. A step a rule refuses stays refused, one whose card ended with its server ends as the
+  # card said, and a sandbox run waits for nothing.
+  defp unless_needs(way, %{run: %{sandbox: true}}, _step, _answer), do: way
+  defp unless_needs(way, _state, _step, %{"gone" => _server}), do: way
+
+  defp unless_needs({refused, _why} = way, _state, _step, _answer)
+       when refused in [:blocked, :refused, :cannot],
+       do: way
+
+  defp unless_needs(way, state, step, _answer) do
+    case step |> Needs.of_step() |> Needs.missing(state.run.site_id) do
+      missing when missing == %{} -> way
+      missing -> {:needs, missing}
+    end
+  end
+
   # Nobody is asked to let a step run that cannot run at all.
   defp unless_cannot(:ask, state, step, given) do
     actor = Origin.acting(state.run_actor, %{run_id: state.run.id})
@@ -540,6 +572,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp gated({:refused, _reason}), do: :asked
   defp gated({:blocked, _rule}), do: :blocked
   defp gated({:cannot, _reason}), do: nil
+  defp gated({:needs, _missing}), do: nil
   defp gated(way), do: way
 
   # A step a person let run keeps that answer for the attempts of this visit, with the mark of what
@@ -585,6 +618,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp gate_way({:refused, _reason}), do: :refused
   defp gate_way({:blocked, _rule}), do: :blocked
   defp gate_way({:cannot, _reason}), do: :cannot
+  defp gate_way({:needs, _missing}), do: :needs
   defp gate_way(way), do: way
 
   # The level gate holds the step: a card for that step, under its own key, so the step's own
@@ -740,6 +774,61 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
+  # What the step cannot run without is missing: the run waits here (`purpose: :needs`), with the
+  # answer the step was to begin with, a person's yes among them, kept in the cursor's data for when
+  # it goes on (`needed/3`). Each wait of a visit has a key of its own. A step whose time to wait is
+  # over fails with what is still missing.
+  defp needing(step_run, %{step: %{"id" => id}} = piece, state, missing) do
+    workflow = Needs.workflow(state.run)
+    hours = Waiting.limits(workflow).hours
+
+    case state.needed do
+      "late" ->
+        answered({:final, Needs.late_reason(missing, hours)}, step_run, piece, state)
+
+      _first_or_again ->
+        count = (get_in(state.data, ["needing", id, "count"]) || 0) + 1
+
+        asked = %{
+          kind: :timer,
+          purpose: :needs,
+          needs: Map.keys(missing),
+          until: DateTime.add(DateTime.utc_now(), hours, :hour),
+          run_left_ms: run_left(state.run),
+          key: "#{Piece.durable_id(piece)}:needs_#{count}"
+        }
+
+        state =
+          put_in_data(state, ["needing", id], %{"count" => count, "payload" => state.payload})
+
+        settled(state, piece, step_run, %{state: :waiting}, fn step_run ->
+          waited(state, piece, asked, &needed_told(&1, step_run, piece, state, workflow))
+        end)
+    end
+  end
+
+  defp needed_told(wait, step_run, piece, state, workflow) do
+    missing = Needs.missing(wait.needs, state.run.site_id)
+    Lines.waiting(state.run, piece.step, step_run, {:needs, Needs.short(missing)}, wait)
+
+    case Needs.begin(workflow, missing) do
+      true -> Notice.tell(workflow.id, workflow.site_id, wait.needs, :step)
+      false -> if map_size(missing) < length(wait.needs), do: Needs.changed()
+    end
+
+    wait(state)
+  end
+
+  # What a step that waited for something missing begins with: the answer it had before it, not the
+  # end of that wait, which only says whether its time is over (`:needed`).
+  defp needed(state, id, %{"need" => how}) do
+    payload = get_in(state.data, ["needing", id, "payload"])
+    {Map.merge(state, %{payload: payload, needed: how}), payload}
+  end
+
+  defp needed(state, _id, payload),
+    do: {Map.merge(state, %{payload: payload, needed: nil}), payload}
+
   defp not_let(step, %{"timeout" => true}),
     do:
       plain(
@@ -893,8 +982,10 @@ defmodule MishkaAutomation.Engine.Walk do
   defp of_branch(query, nil), do: Ash.Query.filter(query, is_nil(branch_id))
   defp of_branch(query, id), do: Ash.Query.filter(query, branch_id == ^id)
 
-  # A piece's first call says it started, and one a budget held that it goes on; any other call
+  # A piece's first call says it started, and one a budget or something missing held that it goes on; any other call
   # after a wait or a checkpoint goes on quietly.
+  defp started(run, step, step_run, %{went_on: true}), do: Lines.went_on(run, step, step_run)
+
   defp started(run, step, %{slices: 0} = step_run, %{resume: nil}),
     do: Lines.step_started(run, step, step_run)
 
@@ -1005,6 +1096,12 @@ defmodule MishkaAutomation.Engine.Walk do
         wait(state)
       end)
     end)
+  end
+
+  # The step itself found what it needs missing, a moment after the engine asked: it did nothing, and
+  # moves to its next slice, so what it runs when it goes on is a Durable execution of its own.
+  defp answered({:wait, %{needs: _needs}}, step_run, piece, state) do
+    sliced(state, piece, step_run, {step_run.checkpoint, 0}, fn _moved -> walk(state) end)
   end
 
   # A "Run another workflow" step: the engine starts the run it asks for and the wait that names it,
@@ -1769,12 +1866,12 @@ defmodule MishkaAutomation.Engine.Walk do
 
   # A person's card keeps its own expiry when the run does not count time waiting for a person
   # (`MishkaAutomation.Settings.Defaults`, `runs.count_waiting`): only a branch's own limit holds it, as
-  # it holds a budget wait whatever that setting says. Every other wait ends by the cursor's
-  # nearest limit.
+  # it holds a budget wait and one for something missing, whatever that setting says. Every other
+  # wait ends by the cursor's nearest limit.
   defp wait_cap(%{run: %{waiting_counts: false}} = state, %{kind: :decision}),
     do: state |> Map.get(:branch) |> branch_deadline()
 
-  defp wait_cap(state, %{purpose: :budget}),
+  defp wait_cap(state, %{purpose: purpose}) when purpose in [:budget, :needs],
     do: state |> Map.get(:branch) |> branch_deadline()
 
   defp wait_cap(state, _attributes), do: state.owner.deadline(state)

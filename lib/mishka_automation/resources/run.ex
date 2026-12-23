@@ -25,6 +25,8 @@ defmodule MishkaAutomation.Run do
   `held`, and `held_for` says which limit holds it (`:workflow` or `:site`). A trigger's start over
   the workflow's starts a minute waits the same way (`:per_minute`), for its minute, and only so
   many of a workflow's triggers' starts wait, for so long (`MishkaAutomation.Triggers.Waiting`).
+  A start whose steps surely need a tool that is off waits too (`:needs`,
+  `MishkaAutomation.Engine.Needs`).
   A run by hand waits for no minute. When a run ends or
   starts to wait it emits `:run_ended`, and `:release_held` starts the
   oldest held runs of its site while their workflow and the site have free slots (`:release`),
@@ -101,7 +103,8 @@ defmodule MishkaAutomation.Run do
       MishkaAutomation.Resources.Fragments.RunSpend,
       MishkaAutomation.Resources.Fragments.RunsAdmin,
       MishkaAutomation.Resources.Fragments.RunPage,
-      MishkaAutomation.Resources.Fragments.RunWake
+      MishkaAutomation.Resources.Fragments.RunWake,
+      MishkaAutomation.Resources.Fragments.RunNeeds
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -360,6 +363,7 @@ defmodule MishkaAutomation.Run do
       change filter(expr(state == :held))
       change set_attribute(:state, :queued)
       change set_attribute(:held_for, nil)
+      change set_attribute(:needs, [])
       change set_attribute(:started_at, &DateTime.utc_now/0)
       change Changes.EnqueueAdvance
     end
@@ -560,6 +564,8 @@ defmodule MishkaAutomation.Run do
              :fail,
              :release,
              :too_old,
+             :needs_missing,
+             :needs_met,
              :release_held,
              :stop_children,
              :end_work,
@@ -690,9 +696,9 @@ defmodule MishkaAutomation.Run do
 
     attribute :held_for, :atom do
       public? true
-      constraints one_of: [:workflow, :site, :per_minute]
+      constraints one_of: [:workflow, :site, :per_minute, :needs]
 
-      description "Which limit holds a held run: its workflow's runs at once, its site's, or the starts a minute of its workflow's triggers; nil once it starts."
+      description "What holds a held run: its workflow's runs at once, its site's, the starts a minute of its workflow's triggers, or something its steps need that is missing (`needs`); nil once it starts."
     end
 
     attribute :started_at, :utc_datetime_usec do

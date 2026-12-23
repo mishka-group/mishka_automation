@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   `MishkaAutomation.start_run` is handed in its `automation_trigger` context. It runs after the action's own changes, so it wins over `:start`'s
   "a person", and before the checks before a start, which then treat it as a trigger's start. A
   fire over the workflow's `max_parallel_runs`, the site's runs at once or the workflow's starts a
-  minute (`hold: {:workflow, _}`, `{:site, _}` or `{:per_minute, _}`,
+  minute, or whose steps need something missing (`hold: {:workflow, _}`, `{:site, _}`,
+  `{:per_minute, _}` or `{:needs, _}`,
   `MishkaAutomation.Resources.Actions.Fire`) makes the run `held`,
   keeping which limit held it in `held_for`, and puts its place in the workflow's held spell
   (`:first` or `:behind`) in the changeset's `held_spell` context for

@@ -228,11 +228,7 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
     end
   end
 
-  for {name, change, why} <- [
-        {"set to Never", :never, "This tool never runs from a workflow on this site."},
-        {"that is off", :off, "This tool is off."},
-        {"that is gone", :gone, "No installed extension has the tool"}
-      ],
+  for {name, change} <- [{"set to Never", :never}, {"that is off", :off}, {"that is gone", :gone}],
       {fields, level} <- [{%{}, 1}, {%{"review" => "before"}, 4}] do
     test "nobody is asked about a tool #{name}, at level #{level} with #{inspect(fields)}", ctx do
       step = use_tool(@writes, unquote(Macro.escape(fields)))
@@ -241,14 +237,13 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
 
       run = run_of!(workflow, ctx, ctx.admin)
 
-      assert run.state == :failed
-      assert unmarked(run.error) =~ unquote(why)
+      assert {run.state, run.held_for} == {:held, :needs}
       assert cards(ctx, run) == []
       refute called?(@writes)
     end
   end
 
-  test "a tool set to Never while its card waits is refused after the yes, and one yes is all",
+  test "a tool set to Never while its card waits holds the step after the yes, and one yes is all",
        ctx do
     run = run!(ctx, ctx.admin, use_tool(@writes), 1)
     assert [card] = cards(ctx, run)
@@ -257,9 +252,15 @@ defmodule MishkaAutomation.Trust.ToolLevelTest do
     MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
     drain()
 
-    assert %{state: :failed, error: error} = read!(ctx, run)
-    assert error =~ "never runs from a workflow"
+    assert read!(ctx, run).state == :waiting
     refute called?(@writes)
+
+    policy!(ctx, @writes, :alone)
+    drain()
+
+    assert read!(ctx, run).state == :succeeded
+    assert [_the_same] = cards(ctx, run)
+    assert called?(@writes)
   end
 
   for change <- [:never, :off] do

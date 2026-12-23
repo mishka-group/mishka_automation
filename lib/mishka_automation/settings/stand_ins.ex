@@ -256,6 +256,10 @@ defmodule MishkaAutomation.Settings.StandIns do
   defp merged(key, nil), do: own(key, nil)
   defp merged(key, site_id), do: Map.merge(own(key, nil), own(key, site_id))
 
+  @doc "The settings keys that say which tools run: what each may do alone, the ones turned off, and the outside ones a person confirmed as reads."
+  @spec tool_keys() :: [String.t()]
+  def tool_keys, do: [@tool_policy, @tools_off, @tool_reads]
+
   @doc "The topics a page of `site_id` follows to hear what is saved here (`MishkaAutomation.Settings.Store.topics/1`)."
   @spec topics(String.t() | nil) :: [String.t()]
   defdelegate topics(site_id), to: Store

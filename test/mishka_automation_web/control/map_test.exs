@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.Control.MapTest do
     %{
       work: work([], 0),
       runs: %{running: 1, total: 2, failed: 0},
-      pulse: %{held: 0},
+      pulse: %{held: 0, needing: 0},
       step_types: 3,
       models: [],
       skills: 0,

@@ -68,7 +68,8 @@ defmodule MishkaAutomation.HubServer do
     HubServerAddress,
     HubServerHealth,
     HubServerKey,
-    HubServerRemove
+    HubServerRemove,
+    ServerToolsChanged
   }
 
   alias MishkaAutomation.Resources.Validations.{HubGroup, HubServerSetup}
@@ -415,6 +416,10 @@ defmodule MishkaAutomation.HubServer do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:hub_servers"
     transform &MishkaAutomation.HubServer.message/1
+  end
+
+  changes do
+    change ServerToolsChanged, on: [:create, :update], where: [changing(:tools)]
   end
 
   multitenancy do

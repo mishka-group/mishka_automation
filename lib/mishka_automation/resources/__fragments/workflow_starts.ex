@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
       into a run (#344), all read in the row's own query (`shown/0`);
     * what a release asks of each workflow with waiting runs, in one read
       (`MishkaAutomation.Resources.Actions.ReleaseHeld`): `oldest_held_at`, `held_for_minute`,
-      `going_count`, `started_lately` and `oldest_started_lately`.
+      `held_with_needs`, `going_count`, `started_lately` and `oldest_started_lately`.
 
   The AshOban trigger `:start_waiting` (one job a workflow, no scheduler) runs at the time the
   next of its waiting starts may begin. It exists only while starts wait for their minute: the
@@ -30,6 +30,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
     of: Ash.Resource,
     extensions: [AshOban]
 
+  alias MishkaAutomation.Resources.Fragments.WorkflowNeeds
+
   @shown [
     :waiting_starts,
     :oldest_waiting_at,
@@ -43,7 +45,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
 
   @doc "What a page loads to say how many starts wait and how many were turned away."
   @spec shown() :: [atom()]
-  def shown, do: @shown
+  def shown, do: @shown ++ WorkflowNeeds.needs_shown()
 
   oban do
     triggers do
@@ -203,13 +205,19 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
     end
 
     min :oldest_held_at, :runs, :inserted_at do
-      filter expr(state == :held)
+      filter expr(state == :held and held_for != :needs)
       multitenancy :bypass
       authorize? false
     end
 
     count :held_for_minute, :runs do
       filter expr(state == :held and held_for == :per_minute)
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :held_with_needs, :runs do
+      filter expr(state == :held and held_for != :needs and fragment("? <> '{}'", needs))
       multitenancy :bypass
       authorize? false
     end

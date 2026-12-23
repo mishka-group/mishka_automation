@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Resources.Changes.VersionCounts do
   @moduledoc """
   The counts a `MishkaAutomation.Version` keeps for the Workflows page: its steps, its AI and
-  agent steps and its tool calls, read from the step types of its definition. Only the steps a
-  person made count, not the ones a group or a pipe compiled to
+  agent steps and its tool calls, read from the step types of its definition, and what each of its
+  starts needs (`MishkaAutomation.Engine.Needs.of_version/1`). Only the steps a person made count, not the ones a group or a pipe compiled to
   (`MishkaAutomation.Workflow.Draft.made?/1`).
   """
 
@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Resources.Changes.VersionCounts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
   @impl true
@@ -36,7 +37,8 @@ defmodule MishkaAutomation.Resources.Changes.VersionCounts do
     counts = %{
       step_count: length(kinds),
       ai_step_count: Enum.count(kinds, &(&1 in [:ai, :agent])),
-      tool_count: Enum.count(kinds, &(&1 == :tool))
+      tool_count: Enum.count(kinds, &(&1 == :tool)),
+      needs: Needs.of_version(definition)
     }
 
     Changeset.force_change_attributes(changeset, counts)

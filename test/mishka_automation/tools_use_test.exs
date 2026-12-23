@@ -228,22 +228,37 @@ defmodule MishkaAutomation.ToolsUseTest do
     end
   end
 
-  test "a tool that may never run, or that the blocklist names, is refused, and counts so", ctx do
+  test "a run on its way waits at a tool set to Never, and stops at one the blocklist names",
+       ctx do
+    policy!(ctx, @create, :alone)
     workflow = workflow!(ctx, "Makes projects", @create)
+    input = %{workflow_id: workflow.id, input: %{"name" => "From a run"}}
+
+    waits = start_run!(input, opts(ctx))
     policy!(ctx, @create, :never)
-    assert run!(ctx, workflow).state == :failed
+    drain()
+    assert Ash.get!(Run, waits.id, opts(ctx)).state == :waiting
+    assert {:ok, %{calls: 1, asked: 0, refused: 0}} = Use.numbers(@create, ctx.site.id)
+
+    assert {:ok, [%{result: :waits, asked?: false, ms: nil}]} =
+             Use.calls(@create, ctx.site.id)
+
+    policy!(ctx, @create, :alone)
+    drain()
+    stops = start_run!(input, opts(ctx))
 
     {:ok, _rule} =
       MishkaAutomation.block_step("automation_test:*:create", "A person makes them.", opts(ctx))
 
-    blocked = run!(ctx, workflow)
+    drain()
+    blocked = Ash.get!(Run, stops.id, opts(ctx))
     assert blocked.state == :cancelled
 
     [step_run] = step_runs(blocked, opts(ctx))
     assert {step_run.blocked_by, step_run.tool} == {"automation_test:*:create", @create}
 
-    assert {:ok, %{calls: 2, refused: 2}} = Use.numbers(@create, ctx.site.id)
-    assert {:ok, [%{result: :refused}, %{result: :refused}]} = Use.calls(@create, ctx.site.id)
+    assert {:ok, %{calls: 2, refused: 1}} = Use.numbers(@create, ctx.site.id)
+    assert {:ok, [%{result: :refused}, %{result: :answered}]} = Use.calls(@create, ctx.site.id)
   end
 
   test "a call that asks a person first counts as asked, waiting and once answered", ctx do

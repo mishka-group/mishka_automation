@@ -32,6 +32,9 @@ is also what bounds the rows a flooded webhook can write, so "keep everything" i
 
 A person's own run waits for no minute, is never turned away, and never ends for having waited.
 
+A start also waits here, by the same rules, while a tool its workflow can't run without is off
+(ADR 0055).
+
 ## Two servers
 
 The minute, the number that waits and the slots are read under the site's start lock, which a fire

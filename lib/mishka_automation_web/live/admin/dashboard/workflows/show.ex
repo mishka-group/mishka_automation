@@ -61,6 +61,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
@@ -215,6 +216,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   # A change of another workflow's run on the site is not this page's. A signal is followed by the
   # Triggers tab for those that started nothing: a started one is heard as its run.
+  # A tool of its site was turned off or on, or may run in another way: its starts may wait now.
+  defp tools_changed?(
+         %{payload: %{data: %{key: key, site_id: site_id}}},
+         %{assigns: %{workflow: %{site_id: own}}}
+       ),
+       do: key in StandIns.tool_keys() and site_id in [nil, own]
+
+  defp tools_changed?(_message, _socket), do: false
+
   defp ours?(%{payload: %{data: %Run{workflow_id: id}}}, %{id: id}), do: true
   defp ours?(%{payload: %{data: %Run{}}}, _workflow), do: false
   defp ours?(%{payload: %{data: %Project{id: id}}}, %{project_id: id}), do: true
@@ -612,17 +622,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_info({:toast_undo, {action, ids}}, socket),
     do: {:noreply, socket |> Actions.undo(action, ids) |> reload()}
 
-  def handle_info(
-        %Phoenix.Socket.Broadcast{topic: "setting:" <> _event} = message,
-        %{assigns: %{tab: %{component: tab, key: key}}} = socket
-      )
-      when tab != nil do
-    send_update(tab, id: "workflow-tab-" <> key, heard: message)
-    {:noreply, socket}
-  end
+  def handle_info(%Phoenix.Socket.Broadcast{topic: "setting:" <> _event} = message, socket) do
+    with %{tab: %{component: tab, key: key}} when tab != nil <- socket.assigns,
+         do: send_update(tab, id: "workflow-tab-" <> key, heard: message)
 
-  def handle_info(%Phoenix.Socket.Broadcast{topic: "setting:" <> _event}, socket),
-    do: {:noreply, socket}
+    {:noreply, if(tools_changed?(message, socket), do: reload(socket), else: socket)}
+  end
 
   def handle_info(
         %Phoenix.Socket.Broadcast{} = message,
@@ -761,6 +766,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         :if={@may.run and @workflow.state == :active}
         refusal={@start_refusal}
       />
+      <Parts.needs_banner workflow={@workflow} said={Page.needs(@workflow)} />
       <Parts.banner banner={@banner} workflow={@workflow} may={@may} />
       <PageParts.part
         :for={part <- @banners}

@@ -54,7 +54,8 @@ defmodule MishkaAutomation.Wait do
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
       # Track D
       MishkaAutomation.Resources.Fragments.WaitCard,
-      MishkaAutomation.Resources.Fragments.WaitBudget
+      MishkaAutomation.Resources.Fragments.WaitBudget,
+      MishkaAutomation.Resources.Fragments.WaitNeeds
     ]
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -217,7 +218,8 @@ defmodule MishkaAutomation.Wait do
         :child_run_id,
         :held_by_id,
         :held_amount,
-        :run_left_ms
+        :run_left_ms,
+        :needs
       ]
 
       change MishkaAutomation.Resources.Changes.StillGoing
@@ -474,7 +476,17 @@ defmodule MishkaAutomation.Wait do
     end
 
     bypass [
-      action([:engine_read, :open, :expire, :release, :release_held, :remind, :count_cards]),
+      action([
+        :engine_read,
+        :open,
+        :expire,
+        :release,
+        :release_held,
+        :needs_met,
+        :release_needing,
+        :remind,
+        :count_cards
+      ]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -521,6 +533,8 @@ defmodule MishkaAutomation.Wait do
              :expire,
              :release,
              :release_held,
+             :needs_met,
+             :release_needing,
              :close,
              :remind,
              :say_then,
@@ -585,10 +599,11 @@ defmodule MishkaAutomation.Wait do
                     :share,
                     :cap,
                     :extension,
-                    :budget
+                    :budget,
+                    :needs
                   ]
 
-      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run; `cap`: a budget or a model provider asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run; `extension`: an extension asks a person (`MishkaAutomation.API.Card`), with no run; `budget`: a step's model call waits for room in a budget (`held_by_id`)."
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run; `cap`: a budget or a model provider asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run; `extension`: an extension asks a person (`MishkaAutomation.API.Card`), with no run; `budget`: a step's model call waits for room in a budget (`held_by_id`); `needs`: a step waits for something it cannot run without, such as a tool that is off (`needs`)."
     end
 
     attribute :key, :string do

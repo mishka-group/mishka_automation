@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Events do
   | `pipe_kinds/0` | `"automation:pipe_kinds"` |
   | `pipe_colours/0` | `"automation:pipe_colours"` |
   | `risk_classes/0` | `"automation:risk_classes"` |
+  | `wait_reasons/0` | `"automation:wait_reasons"` |
   | `script_languages/0` | `"automation:script_languages"` |
   | `models/0` | `"automation:models"` (the model providers) |
   | `model_jobs/0` | `"automation:model_jobs"` (the jobs a step names instead of a model) |
@@ -208,6 +209,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:risk_classes` kind: `"automation:risk_classes"`.)
   @spec risk_classes() :: String.t()
   def risk_classes, do: "automation:risk_classes"
+
+  @doc ~s(The event of the `:wait_reasons` kind: `"automation:wait_reasons"`.)
+  @spec wait_reasons() :: String.t()
+  def wait_reasons, do: "automation:wait_reasons"
 
   @doc ~s(The event of the `:script_languages` kind: `"automation:script_languages"`.)
   @spec script_languages() :: String.t()

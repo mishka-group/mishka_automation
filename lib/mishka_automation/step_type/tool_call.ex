@@ -16,10 +16,12 @@ defmodule MishkaAutomation.StepType.ToolCall do
   hub's door asks: the blog's `create` asks when it publishes), read again each time it runs, on
   the run's site and on one its values name (`site_id`):
 
-    * a tool turned off ("Turn it off") fails the step with "This tool is off.", never tried
-      again;
-    * "Never", or a rule that caps it, fails it the same way; a rule that keeps it for a person
-      fails it with the rule's line;
+    * a tool turned off ("Turn it off"), set to "Never" here, kept for a person or gone with its
+      server is one the step waits for (#348, `MishkaAutomation.Engine.Needs`): the engine holds
+      the start of a run that surely reaches the step, or the run at the step, and says why. In a
+      sandbox run, which waits for nothing, the step fails;
+    * what a rule refuses to this one person, to these values, or never allows a run already under
+      way fails the step with the rule's line, never tried again;
     * "Ask first" opens a card for the person the run acts as (or the people `answered_by`
       names) and calls the tool only once it is approved; refused, the step ends `rejected`, also
       when the tool was set to run without asking while the card waited;
@@ -38,7 +40,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   asking" is the site's choice, and a level still asks before an outside or a permanent tool. When
   the level or the step's Guard asks, that card is this one (`card/2`, #310): one yes is for both,
   and "Ask first" opens no second card. A tool that no yes could let run (off, "Never", kept for a
-  person, or gone) opens no card at all: the step fails with why (`cannot/2`).
+  person, or gone) opens no card at all: the step waits for it, or fails with why (`cannot/2`).
 
   A tool of an outside server (`outside:<prefix>:<tool>`, #183), or one only the MCP hub's plugins
   declare (`"hub:tools"`, such as `knowledge.save`), runs through the hub's door
@@ -93,7 +95,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Engine.{Lines, Origin}
+  alias MishkaAutomation.Engine.{Lines, Needs, Origin}
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Rule, Rules, Servers}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Hub.Tool, as: HubTool
@@ -291,14 +293,30 @@ defmodule MishkaAutomation.StepType.ToolCall do
     tool = Tools.of(settings.tool, context[:site_id])
     args = Helpers.filled(settings.args, data)
 
-    with {:ok, verdict} <- usable(tool, args, context) do
-      case {verdict, context[:resume]} do
-        {%{cap: cap}, nil} when cap == :alone or is_map_key(context, :let) ->
-          call(tool, settings, data, context)
+    case {usable(tool, args, context), context[:resume]} do
+      {{:ok, %{cap: cap}}, nil} when cap == :alone or is_map_key(context, :let) ->
+        call(tool, settings, data, context)
 
-        {_asks_or_answered, resume} ->
-          asked(tool, settings, data, context, resume)
-      end
+      {{:ok, _asks_or_answered}, resume} ->
+        asked(tool, settings, data, context, resume)
+
+      {refused, _resume} ->
+        waits(refused, tool, context)
+    end
+  end
+
+  # The engine asked whether the tool runs a moment before (`MishkaAutomation.Engine.Needs`), and it was
+  # turned off since: the step did nothing, and its run waits for it. What a rule of the site never
+  # allows, or refuses to this one person, fails the step.
+  defp waits(refused, _tool, %{sandbox: true}), do: refused
+
+  defp waits(refused, tool, context) do
+    need = "tool:" <> tool.name
+
+    case Needs.missing([need], context[:site_id]) do
+      %{^need => %{source: :blocked}} -> refused
+      %{^need => _missing} -> {:ok, %{wait: %{needs: [need]}}}
+      _runs_for_others -> refused
     end
   end
 

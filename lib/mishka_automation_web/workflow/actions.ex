@@ -28,11 +28,12 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   require Ash.Query
 
-  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Engine.{Lines, Needs}
   alias MishkaAutomation.Helpers.{RunStart, Value}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Schema, Scope, Workflow}
+  alias MishkaAutomation.Triggers.Waiting
   alias MishkaAutomation.Workflow.{Definition, PutBack, StarterPermission}
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
@@ -432,6 +433,31 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
          do: sentence <> " " <> gettext("You can still try it in the sandbox.")
   end
 
+  @doc """
+  What a person reads before "Run now" starts a run that will wait, since something each way through
+  the live version needs is missing: "It will wait: "Publish a post" is off." (#348,
+  `MishkaAutomation.Engine.Needs`); nil when nothing is.
+  """
+  @spec needs_note(Workflow.t()) :: String.t() | nil
+  def needs_note(%{state: :active} = workflow) do
+    workflow =
+      Ash.load!(workflow, [:live_needs], lazy?: true, authorize?: false, tenant: workflow.site_id)
+
+    case workflow |> Needs.of_workflow(nil) |> Needs.missing(workflow.site_id) do
+      missing when missing == %{} ->
+        nil
+
+      missing ->
+        gettext(
+          "It will wait: {$what}. It starts by itself when that is back, or ends after {$hours} h. A sandbox run does not wait.",
+          what: Needs.short(missing),
+          hours: Waiting.limits(workflow).hours
+        )
+    end
+  end
+
+  def needs_note(_workflow), do: nil
+
   @doc "The note under the \"Run now\" form: what the workflow's level lets a run do alone."
   @spec run_note(1..4) :: String.t()
   def run_note(1), do: gettext("Level 1: it asks before every action.")
@@ -451,6 +477,12 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       cond do
         run.sandbox ->
           gettext("A sandbox run of \"{$name}\" started.", name: name)
+
+        run.state == :held and run.held_for == :needs ->
+          gettext("A run of \"{$name}\" waits: {$what}. It starts by itself when that is back.",
+            name: name,
+            what: run.needs |> Needs.missing(run.site_id) |> Needs.short()
+          )
 
         run.state == :held and run.held_for == :site ->
           gettext(

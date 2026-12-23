@@ -65,6 +65,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   | `200` | `answered`, or `ended`: the run ended well and no Answer step was on its way |
   | `202` | `running` or `waiting` (for a person, a time or another run): the answer is not there yet. `location`, and `location` in the body, is the address to ask later, `retry-after` when |
   | `502` | `failed` or `stopped` |
+  | `503` | the workflow can't run now, since something its steps need is missing, such as a tool that is off (`MishkaAutomation.Engine.Needs`): `%{error: "unavailable", reason: "workflow_waits"}`, with `retry-after: 60`. Nothing was started, and the trigger's log says what is missing |
 
   `GET /webhooks/automation/answers/:token` is that address. It is signed for the run and its site,
   good for seven days, answers the same words, and waits only when the call says `prefer: wait=`.
@@ -88,7 +89,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   | `504` | `respond: "output"`: the run ran past its time limit, `timeout` |
   | `429` | a limit of the workflow, the site or the node is full: `%{error: "busy", reason: "site_limit"}`, with `retry-after: 1`; when the workflow says `on_full: "spill"` the call is fired as a durable one instead |
   | `413` | the body is over the site's `memory.max_input_kb` |
-  | `503` | memory runs are off for the site, or the version may not run in memory |
+  | `503` | memory runs are off for the site, the version may not run in memory, or something its steps need is missing (`reason: "workflow_waits"`, with `retry-after: 60`): a memory run waits for nothing |
   """
 
   use Phoenix.Controller, formats: [:json]
@@ -257,6 +258,8 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     |> reply(503, %{error: "unavailable", reason: to_string(reason)})
   end
 
+  defp memory_reply(conn, {:refused, :workflow_waits}), do: cannot_run(conn)
+
   defp memory_reply(conn, {:refused, :too_large}),
     do: reply(conn, 413, %{error: "too_large"})
 
@@ -331,15 +334,33 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     do: turned_away(conn)
 
   defp heard({:ok, %{__metadata__: %{signal: signal}}}, conn, trigger, event_id) do
-    case answers?(trigger) and answering(signal, trigger, event_id) do
-      run_id when is_binary(run_id) -> told(conn, run_id, trigger.site_id, Answer.usual())
-      _at_once -> started(conn, signal)
+    case Actions.Fire.cannot_run?(signal) do
+      true -> cannot_run(conn)
+      false -> said(conn, signal, trigger, event_id)
     end
   end
 
   defp heard({:error, error}, conn, _trigger, _event_id) do
     Logger.error("Automation webhook failed: #{Exception.message(error)}")
     reply(conn, 500, %{error: "error"})
+  end
+
+  # What is missing is the site's own business: the caller hears that it is, not what.
+  defp cannot_run(conn) do
+    conn
+    |> put_resp_header("retry-after", "60")
+    |> reply(503, %{
+      error: "unavailable",
+      reason: "workflow_waits",
+      note: gettext("This workflow can't run now.")
+    })
+  end
+
+  defp said(conn, signal, trigger, event_id) do
+    case answers?(trigger) and answering(signal, trigger, event_id) do
+      run_id when is_binary(run_id) -> told(conn, run_id, trigger.site_id, Answer.usual())
+      _at_once -> started(conn, signal)
+    end
   end
 
   defp started(conn, %{outcome: outcome, run_id: run_id}) when outcome in [:started, :queued] do

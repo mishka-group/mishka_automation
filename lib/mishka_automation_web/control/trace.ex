@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Engine.Errors
+  alias MishkaAutomation.Engine.{Errors, Needs}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Spend.Words
@@ -73,9 +73,10 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp name(%{workflow: %{name: name}}) when is_binary(name), do: name
   defp name(_run), do: gettext("A workflow")
 
-  @doc "The state a trace's pill says: `:ok`, `:run`, `:wait`, `:held`, `:warned`, `:fail`, `:stopped` or `:skipped`."
+  @doc "The state a trace's pill says: `:ok`, `:run`, `:wait`, `:held`, `:needs`, `:warned`, `:fail`, `:stopped` or `:skipped`."
   @spec state(map()) :: atom()
   def state(%{shown_state: :held}), do: :held
+  def state(%{shown_state: :needs}), do: :needs
   def state(%{shown_state: shown}) when shown in [:run, :timer, :budget], do: :run
   def state(%{shown_state: :wait}), do: :wait
   def state(%{shown_state: :fail}), do: :fail
@@ -121,8 +122,15 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp held_name(%{state: :held, held_for: :per_minute}),
     do: gettext("Held: its workflow's starts a minute are used up")
 
+  defp held_name(%{state: :held, held_for: :needs} = run), do: held_need(run)
+
   defp held_name(%{state: :held}), do: gettext("Held: its workflow's runs at once are full")
   defp held_name(_run), do: gettext("Waited its turn")
+
+  defp held_need(%{needs_text: what}) when is_binary(what),
+    do: gettext("Held: {$what}", what: what)
+
+  defp held_need(_run), do: gettext("Held: something it needs is off")
 
   ## A step and what it did
 
@@ -269,12 +277,21 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp wait_name(%{kind: :decision}), do: gettext("A person decides")
   defp wait_name(%{kind: :subflow}), do: gettext("The other workflow's run")
   defp wait_name(%{purpose: :budget}), do: gettext("A budget's hold")
+
+  defp wait_name(%{purpose: :needs, state: :open} = wait),
+    do:
+      gettext("Waits: {$what}",
+        what: wait.needs |> Needs.missing(wait.site_id) |> back_or_short()
+      )
+
+  defp wait_name(%{purpose: :needs}), do: gettext("Waited for something that was off")
   defp wait_name(%{purpose: :retry}), do: gettext("The pause before the next try")
   defp wait_name(_timer), do: gettext("Waits for its time")
 
   defp wait_note(%{state: :open, kind: :decision}, _to), do: gettext("waiting for a person")
   defp wait_note(%{state: :open, kind: :subflow}, _to), do: gettext("waiting for it to end")
   defp wait_note(%{state: :open, purpose: :budget}, _to), do: gettext("waiting for room")
+  defp wait_note(%{state: :open, purpose: :needs}, _to), do: gettext("waiting until it is back")
   defp wait_note(%{state: :open}, _to), do: gettext("waiting")
 
   defp wait_note(
@@ -286,14 +303,21 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp wait_note(%{state: :expired, kind: :subflow}, _to),
     do: gettext("it did not end before the time limit")
 
-  defp wait_note(%{state: :answered, purpose: :budget} = wait, to),
-    do: gettext("went on after {$time}", time: RunPage.ms(gap(wait.inserted_at, to)))
+  defp wait_note(%{state: :expired, purpose: :needs}, _to),
+    do: gettext("it was not back in time")
+
+  defp wait_note(%{state: :answered, purpose: purpose} = wait, to)
+       when purpose in [:budget, :needs],
+       do: gettext("went on after {$time}", time: RunPage.ms(gap(wait.inserted_at, to)))
 
   defp wait_note(%{state: :answered} = wait, to),
     do: gettext("answered after {$time}", time: RunPage.ms(gap(wait.inserted_at, to)))
 
   defp wait_note(%{state: :expired}, _to), do: gettext("nobody answered in time")
   defp wait_note(_wait, _to), do: gettext("ended")
+
+  defp back_or_short(missing) when missing == %{}, do: gettext("it is back")
+  defp back_or_short(missing), do: Needs.short(missing)
 
   defp gap(from, %DateTime{} = to), do: max(DateTime.diff(to, from, :millisecond), 0)
   defp gap(_from, _to), do: 0

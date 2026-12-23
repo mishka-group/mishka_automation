@@ -19,7 +19,11 @@ defmodule MishkaAutomation.Triggers.Waiting do
       counted. Its run stays as long as any run's record, so a person can start it by hand.
 
   A run a person starts, and one another workflow's step starts, waits for no minute, is never
-  turned away and never too old.
+  turned away, and too old only while it waits for something its steps need.
+
+  A start whose steps surely need something that is missing, such as a tool that is off, waits in the
+  same queue (`held_for: :needs`, `MishkaAutomation.Engine.Needs`, #348), within the same two limits.
+  Once it is back the starts wait for their minute, and begin in order.
 
   ## Who lets them begin
 
@@ -49,7 +53,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
   require Ash.Query
 
   alias Ash.Error.Changes.StaleRecord
-  alias MishkaAutomation.Engine.{Journal, Lines}
+  alias MishkaAutomation.Engine.{Journal, Lines, Needs}
   alias MishkaAutomation.Helpers.OwnerNotice
   alias MishkaAutomation.{Run, Signal, StartCount, Trigger, Workflow}
   alias MishkaAutomation.Triggers.{Defaults, Gather}
@@ -129,10 +133,11 @@ defmodule MishkaAutomation.Triggers.Waiting do
       keys: [:primary_key]
     ]
 
-  @doc "Queues the workflow's `:start_waiting` job at `at`, unless one waits already."
+  @doc "Queues the workflow's `:start_waiting` job at `at`, at once when that is not ahead, unless one waits already."
   @spec queue(Workflow.t(), DateTime.t()) :: :ok
   def queue(workflow, at) do
-    AshOban.run_trigger(workflow, :start_waiting, tenant: workflow.site_id, scheduled_at: at)
+    ahead = if DateTime.after?(at, DateTime.utc_now()), do: [scheduled_at: at], else: []
+    AshOban.run_trigger(workflow, :start_waiting, [tenant: workflow.site_id] ++ ahead)
     :ok
   end
 
@@ -161,7 +166,10 @@ defmodule MishkaAutomation.Triggers.Waiting do
     Workflow
     |> Ash.Query.filter(
       not is_nil(turning_away_since) or
-        exists(runs, state == :held and started_by_kind not in ^@by_hand)
+        exists(
+          runs,
+          state == :held and (started_by_kind not in ^@by_hand or held_for == :needs)
+        )
     )
     |> read(site_id)
     |> Enum.each(&settle/1)
@@ -179,7 +187,12 @@ defmodule MishkaAutomation.Triggers.Waiting do
       :starts_wait_hours,
       :turning_away_since
     ])
-    |> Ash.Query.load([:oldest_waiting_at, :waiting_starts, :gathering_events])
+    |> Ash.Query.load([
+      :oldest_waiting_at,
+      :oldest_needing_at,
+      :waiting_starts,
+      :gathering_events
+    ])
     |> Ash.read!(tenant: site_id, authorize?: false)
   end
 
@@ -200,6 +213,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
     limits = limits(workflow)
     before = DateTime.add(DateTime.utc_now(), -limits.hours, :hour)
 
+    if older?(workflow.oldest_needing_at, before), do: needed_too_long(workflow, limits, before)
     if older?(workflow.oldest_waiting_at, before), do: too_old(workflow, limits, before)
     if workflow.turning_away_since, do: turned_away(workflow, limits)
     :ok
@@ -211,13 +225,53 @@ defmodule MishkaAutomation.Triggers.Waiting do
   ## Too old
 
   defp too_old(workflow, limits, before) do
-    reason = too_old_reason(limits.hours)
+    runs =
+      Ash.Query.filter(Run, started_by_kind not in ^@by_hand and held_for != :needs)
 
-    case end_too_old(workflow, reason, before, 0) do
+    case end_too_old(runs, workflow, too_old_reason(limits.hours), before, 0) do
       0 -> :ok
       count -> too_old_told(workflow, limits, count)
     end
   end
+
+  # Whoever started them: nothing they need came back in time. Each says what, as it stands now.
+  defp needed_too_long(workflow, limits, before) do
+    short = workflow |> needed(before) |> Needs.missing(workflow.site_id) |> Needs.short()
+    reason = needed_reason(limits.hours, short)
+    runs = Ash.Query.filter(Run, held_for == :needs)
+
+    case end_too_old(runs, workflow, reason, before, 0) do
+      0 -> :ok
+      count -> needed_told(workflow, limits, count, short)
+    end
+  end
+
+  defp needed(workflow, before) do
+    Run
+    |> Ash.Query.filter(
+      workflow_id == ^workflow.id and state == :held and held_for == :needs and
+        inserted_at < ^before
+    )
+    |> Ash.Query.select([:needs])
+    |> Ash.Query.distinct([:needs])
+    |> Ash.read!(tenant: workflow.site_id, authorize?: false)
+    |> Enum.flat_map(& &1.needs)
+  end
+
+  @doc "Why a start that waited its `hours` for something missing (`MishkaAutomation.Engine.Needs.short/1`) was not started, in one sentence."
+  @spec needed_reason(pos_integer(), String.t()) :: String.t()
+  def needed_reason(hours, ""), do: too_old_reason(hours)
+
+  def needed_reason(hours, short),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{It waited 1 hour and was not started: {$what}.}}\n* {{It waited {$count} hours and was not started: {$what}.}}"
+        ),
+        count: hours,
+        what: short
+      )
 
   @doc "Why a start that waited its `hours` was not started, in one sentence."
   @spec too_old_reason(pos_integer()) :: String.t()
@@ -246,12 +300,11 @@ defmodule MishkaAutomation.Triggers.Waiting do
   end
 
   # In batches, so a queue of thousands is never one statement or one list in memory.
-  defp end_too_old(workflow, reason, before, ended) do
+  defp end_too_old(query, workflow, reason, before, ended) do
     ids =
-      Run
+      query
       |> Ash.Query.filter(
-        workflow_id == ^workflow.id and state == :held and started_by_kind not in ^@by_hand and
-          inserted_at < ^before
+        workflow_id == ^workflow.id and state == :held and inserted_at < ^before
       )
       |> Ash.Query.select([:id])
       |> Ash.Query.sort(id: :asc)
@@ -264,7 +317,7 @@ defmodule MishkaAutomation.Triggers.Waiting do
     count_too_old(runs, workflow)
 
     case length(ids) do
-      @batch -> end_too_old(workflow, reason, before, ended + length(runs))
+      @batch -> end_too_old(query, workflow, reason, before, ended + length(runs))
       _fewer -> ended + length(runs)
     end
   end
@@ -333,6 +386,28 @@ defmodule MishkaAutomation.Triggers.Waiting do
     |> Ash.Query.select([:id, :start_key])
     |> Ash.read!(tenant: workflow.site_id, authorize?: false)
     |> Map.new(&{&1.start_key, &1.id})
+  end
+
+  defp needed_told(workflow, limits, count, short) do
+    case mark?(workflow, :too_old_told, %{on: Date.utc_today()}) do
+      true ->
+        body =
+          plain(
+            "default",
+            gettext_noop(
+              ~s(.input {$count :number}\n.match $count\none {{1 start of "{$workflow}" waited {$hours} h and was not started: {$what}. Open its run to start it by hand.}}\n* {{{$count} starts of "{$workflow}" waited {$hours} h and were not started: {$what}. Open a run to start it by hand.}})
+            ),
+            count: count,
+            workflow: workflow.name,
+            hours: limits.hours,
+            what: short
+          )
+
+        notice(workflow, "too_old", gettext_noop("Starts waited too long"), body, :warn)
+
+      false ->
+        :ok
+    end
   end
 
   defp too_old_told(workflow, limits, count) do

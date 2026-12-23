@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Resources.Fragments.WorkflowNeeds
 
   @states [:healthy, :failing, :waiting, :running, :paused, :draft]
 
@@ -34,33 +35,34 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
   @doc "What one row of the list loads (see the moduledoc)."
   @spec loads() :: list()
   def loads do
-    [
-      :waiting_starts,
-      :oldest_waiting_at,
-      :gathering_events,
-      :oldest_gathering_at,
-      :turned_away_now,
-      :turned_away_before,
-      :turned_away_today,
-      :too_old_today,
-      :shown_state,
-      :trigger,
-      :trigger_kind,
-      :start_count,
-      :step_count,
-      :well_share,
-      :run_count,
-      :runs_today,
-      :actor_role,
-      :run_costs,
-      :project,
-      :site,
-      owner: [:email, :name],
-      paused_by: [:email, :name],
-      archived_by: [:email, :name],
-      latest_run: [:current_step_name],
-      recent_runs: [:state, :asked, :warned]
-    ]
+    WorkflowNeeds.needs_shown() ++
+      [
+        :waiting_starts,
+        :oldest_waiting_at,
+        :gathering_events,
+        :oldest_gathering_at,
+        :turned_away_now,
+        :turned_away_before,
+        :turned_away_today,
+        :too_old_today,
+        :shown_state,
+        :trigger,
+        :trigger_kind,
+        :start_count,
+        :step_count,
+        :well_share,
+        :run_count,
+        :runs_today,
+        :actor_role,
+        :run_costs,
+        :project,
+        :site,
+        owner: [:email, :name],
+        paused_by: [:email, :name],
+        archived_by: [:email, :name],
+        latest_run: [:current_step_name],
+        recent_runs: [:state, :asked, :warned]
+      ]
   end
 
   @doc """

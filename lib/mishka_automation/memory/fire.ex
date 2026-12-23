@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Memory.Fire do
        the site's own webhook from one of its runs), else `{:skipped, sentence}`; and the
        workflow's own person holds the permission it asks of whoever starts it
        (`MishkaAutomation.Workflow.StarterPermission`), else `{:skipped, sentence}`, kept as a
-       `skipped` run among the first failures of the minute;
+       `skipped` run among the first failures of the minute; and nothing its steps surely need is
+       missing (`MishkaAutomation.Engine.Needs`), else `{:refused, :workflow_waits}`, kept the same way;
     2. the same event id was not heard by this node's trigger within ten minutes, while the
        trigger keeps `dedupe` (`MishkaAutomation.Memory.Triggers.first?/2`), else
        `{:repeated, sentence}`; and the workflow does not skip its runs while a connection is
@@ -47,17 +48,18 @@ defmodule MishkaAutomation.Memory.Fire do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Connection.Skips
-  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Engine.{Needs, Origin}
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.{Plan, Stats, Triggers}
   alias MishkaAutomation.Resources.Actions.Fire
+  alias MishkaAutomation.Workflow.Trigger
 
   @typedoc "What a memory fire did."
   @type fired ::
           {:started, String.t()}
           | {:answered, Memory.Run.outcome() | :answered | :crashed | :cancelled, map()}
           | {:skipped | :repeated, String.t()}
-          | {:refused, Memory.refusal()}
+          | {:refused, Memory.refusal() | :workflow_waits}
           | :spill
 
   @doc """
@@ -72,6 +74,7 @@ defmodule MishkaAutomation.Memory.Fire do
          :ok <- Origin.not_own(trigger, workflow.id, Origin.from(opts[:origin])),
          :ok <- Origin.not_too_deep(trigger, workflow.id, Origin.from(opts[:origin])),
          :ok <- may_start(workflow, trigger, payload, opts),
+         :ok <- not_missing(workflow, trigger, payload, opts),
          {:ok, seen} <- fresh(trigger, event_id),
          :ok <- not_skipping(workflow, trigger, payload, opts, seen) do
       workflow
@@ -93,6 +96,22 @@ defmodule MishkaAutomation.Memory.Fire do
     do: skipped(workflow, sentence, trigger, payload, opts)
 
   defp may_start(_workflow, _trigger, _payload, _opts), do: :ok
+
+  # A memory run is over within seconds and waits for nothing, so it does not start. Its caller
+  # hears that it can't run now, and the workflow's people why, in a sample.
+  defp not_missing(workflow, trigger, payload, opts) do
+    needs = Map.get(workflow.needs, trigger.start_key || Trigger.main_key(), [])
+
+    case Needs.missing(needs, workflow.site_id) do
+      missing when missing == %{} -> :ok
+      missing -> waits(workflow, Needs.refused_memory_note(missing), trigger, payload, opts)
+    end
+  end
+
+  defp waits(workflow, note, trigger, payload, opts) do
+    {:skipped, _note} = skipped(workflow, note, trigger, payload, opts)
+    {:refused, :workflow_waits}
+  end
 
   defp not_skipping(%{skipping_connection_id: id} = workflow, trigger, payload, opts, seen)
        when is_binary(id) do

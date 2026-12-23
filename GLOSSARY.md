@@ -498,6 +498,12 @@ _Avoid_: sub-run, nested workflow, child workflow (the workflow is not a child; 
 A run (fired by a trigger or started by hand) while its workflow already ran `max_parallel_runs` at once; it waits, oldest first, and starts by itself when a run ends.
 _Avoid_: skipped run, already running, queued run (queued is the state of a run waiting for the engine)
 
+**Need** (of a workflow):
+What every way from a start surely reaches and cannot run without, such as the tool of a "Use a CMS tool"
+step (`MishkaAutomation.Engine.Needs`). While one is missing the start waits; a step that alone needs it
+waits when the run reaches it. What may be missing is a **wait reason**, a plugin.
+_Avoid_: dependency, requirement, blocker
+
 **Engine queues**:
 The three Oban queues Automation runs on: `automation` (the engine's clock: ticks, expiries,
 alerts, exports, signal delivery, every scheduler job), `automation_runs` (a run's steps) and

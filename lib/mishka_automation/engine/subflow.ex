@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Engine.Subflow do
   so their roles hold for it; the workflow must be one they may run and live. It says the parent
   started it (`started_by_kind: :workflow`, `started_by_label` "Run #12"), keeps it
   (`parent_run_id`) and its place in the chain (`signal_depth`, the step's `depth`), and waits
-  its turn (`held`) when its workflow or the site has no free slot (`Fire.hold/1`), as a
+  its turn (`held`) when its workflow or the site has no free slot, or something it needs is missing (`Fire.hold/2`), as a
   trigger's run does. The child's own checks (`MishkaAutomation.Engine.BeforeStart`) and input
   shape still hold; their sentence fails the step.
 
@@ -166,7 +166,7 @@ defmodule MishkaAutomation.Engine.Subflow do
   defp acting(actor), do: {:ok, actor}
 
   defp workflow(id, actor, site_id) do
-    case MishkaAutomation.get_workflow(id, actor: actor, tenant: site_id) do
+    case MishkaAutomation.get_workflow(id, actor: actor, tenant: site_id, load: [:live_needs]) do
       {:ok, workflow} ->
         {:ok, workflow}
 

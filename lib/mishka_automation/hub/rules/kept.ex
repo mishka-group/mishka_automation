@@ -188,6 +188,13 @@ defmodule MishkaAutomation.Hub.Rules.Kept do
     )
   end
 
+  @doc """
+  Forgets the kept rules of `scope` on this node alone: for a job that acts on a change another node
+  may have made a moment ago, before its message came.
+  """
+  @spec stale(scope()) :: :ok
+  def stale(scope), do: bump(scope)
+
   defp rows(scope) do
     case :ets.whereis(@table) do
       :undefined -> read(scope)

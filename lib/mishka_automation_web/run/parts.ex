@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomation.Decisions.People, as: Answerers
   alias MishkaAutomation.Engine.{Errors, Lines}
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Schema.Field
   alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.Builder.Library
@@ -32,7 +33,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Design
-  alias MishkaAutomationWeb.Run.{Costs, Page, ReceiptLine, StepWords}
+  alias MishkaAutomationWeb.Needs
+  alias MishkaAutomationWeb.Run.{Costs, Page, ReceiptLine, StepWords, Words}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
@@ -50,6 +52,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   attr(:may, :map, required: true)
   attr(:answer, :map, default: %{may?: false, approval?: false, who: nil})
   attr(:held_by, :map, default: nil)
+  attr(:needs, :list, default: [], doc: "why it waits (`MishkaAutomationWeb.Needs.of_run/2`)")
 
   attr(:guarded, :string,
     default: nil,
@@ -185,6 +188,19 @@ defmodule MishkaAutomationWeb.Run.Parts do
           >
             {approve_label(@card)}
           </Components.action_button>
+        </:actions>
+      </.panel_box>
+
+      <.panel_box :if={@kind == :needs} tone={:warn} icon="pause">
+        <:title>
+          <span data-testid="run-needs-title">{needs_title(@run, @at_name)}</span>
+        </:title>
+        <Needs.story said={@needs} site_id={@run.site_id} />
+        <p class="m-0 mt-2 text-[12.5px] font-medium" data-testid="run-needs-then">
+          {needs_then(@run)}
+        </p>
+        <:actions>
+          <Needs.open said={@needs} />
         </:actions>
       </.panel_box>
 
@@ -491,6 +507,49 @@ defmodule MishkaAutomationWeb.Run.Parts do
         "The workflow runs as many as it may at once. This run starts by itself when one of them ends, oldest first."
       )
 
+  defp needs_title(%{state: :held, needs_text: what}, _step) when is_binary(what),
+    do: gettext("It waits to start: {$what}", what: what)
+
+  defp needs_title(%{state: :held}, _step),
+    do: gettext("What it waited for is back: it starts in a moment")
+
+  defp needs_title(%{needs_text: what}, step) when is_binary(what),
+    do: gettext("It waits at \"{$step}\": {$what}", step: step, what: what)
+
+  defp needs_title(_run, step),
+    do: gettext("What \"{$step}\" waited for is back: it goes on in a moment", step: step)
+
+  defp needs_then(run) do
+    case Needs.until(run, run.workflow) do
+      nil -> needs_kept(run)
+      until -> needs_kept(run) <> " " <> needs_ends(run, until)
+    end
+  end
+
+  defp needs_kept(%{state: :held}),
+    do:
+      gettext(
+        "Nothing of it has run. It starts by itself, in order, with the input it came with."
+      )
+
+  defp needs_kept(_run),
+    do:
+      gettext(
+        "What ran before is kept and does not run again. It goes on by itself from this step."
+      )
+
+  defp needs_ends(%{state: :held} = run, until),
+    do:
+      gettext("It waits until {$when} at most, then it ends.",
+        when: Words.day_at(until, DateTime.utc_now(), RunList.zone(run.site_id))
+      )
+
+  defp needs_ends(run, until),
+    do:
+      gettext("It waits until {$when} at most, then the step fails.",
+        when: Words.day_at(until, DateTime.utc_now(), RunList.zone(run.site_id))
+      )
+
   defp stopped_title(false, _step), do: gettext("Stopped before it began")
   defp stopped_title(true, step), do: gettext("Stopped at \"{$step}\"", step: step)
 
@@ -509,13 +568,19 @@ defmodule MishkaAutomationWeb.Run.Parts do
   and one that waits for a person, a budget or a time has no step that runs now.
   """
   @spec stop_text(map()) :: String.t()
+  def stop_text(%{shown_state: :needs, state: :held}),
+    do:
+      gettext(
+        "It waits to start, so nothing of it ran and nothing will. The run is marked as stopped by you."
+      )
+
   def stop_text(%{shown_state: :held}),
     do:
       gettext(
         "It waits its turn, so nothing of it ran and nothing will. The run is marked as stopped by you."
       )
 
-  def stop_text(%{shown_state: state}) when state in [:wait, :budget, :timer],
+  def stop_text(%{shown_state: state}) when state in [:wait, :needs, :budget, :timer],
     do:
       gettext(
         "It waits now, and does not go on. What is done stays done: a post that was published stays public. The run is marked as stopped by you."

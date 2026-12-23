@@ -18,6 +18,10 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
     * for a trigger's start, its workflow's triggers started fewer than `per_minute` runs in the
       last minute (`MishkaAutomation.Triggers.Waiting`).
 
+  A start that waits its turn while something its steps need is missing (its `needs`,
+  `MishkaAutomation.Engine.Needs`, asked in memory) is `held_for: :needs` from then on, and one held so
+  is passed over: `MishkaAutomation.Engine.Needs.Wake` lets it wait its turn again.
+
   Within a workflow the runs held for a slot come before those held for the minute, each oldest
   first, so a run started by hand never waits behind a flood. Held runs of an archived workflow
   are cancelled with a sentence.
@@ -25,7 +29,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   One release reads the workflows with held runs and what each may start (one read, and it ends
   there when none has any), the site's free slots (one), and the oldest held runs of the workflows
   that may start one (one or two each, of no more workflows than the site has free slots), then
-  writes each run it starts. It starts at most 100 under one lock and goes on under the next.
+  writes each run it starts. One read more when a start that waits its turn needs something. It starts at most 100 under one lock and goes on under the next.
 
   When what is left waits for its minute, the workflow's `:start_waiting` job is queued for the
   time the next may begin. With `net?: true` (that job, the sweep) it is queued also when this
@@ -44,6 +48,8 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   require Ash.Query
   require Ash.Sort
 
+  alias MishkaAutomation.Engine.Needs
+  alias MishkaAutomation.Engine.Needs.Notice
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.{Run, Workflow}
   alias MishkaAutomation.Settings.Defaults
@@ -81,16 +87,17 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       {:error, _error} = error ->
         error
 
-      %{count: count, room: room} ->
+      %{count: count, room: room, waits: waits} ->
         # Once committed, so a node that asks again finds the room.
         Enum.each(room, &TurnedAway.room_everywhere/1)
+        Enum.each(waits, fn {id, needs} -> Notice.tell(id, site_id, needs, :starts) end)
         if count >= @most, do: release(site_id, opts), else: :ok
     end
   end
 
   defp pass(site_id, opts) do
-    {live, gone} =
-      site_id |> workflows() |> Enum.split_with(&(&1.state in [:active, :paused]))
+    {workflows, waits} = able(site_id)
+    {live, gone} = Enum.split_with(workflows, &(&1.state in [:active, :paused]))
 
     ended = Enum.reduce(gone, 0, &(cancel(&1) + &2))
     started = live |> Enum.filter(&begins?/1) |> begin(site_id)
@@ -99,8 +106,62 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
     %{
       count: Enum.reduce(started, ended, fn {_id, runs}, count -> count + length(runs) end),
-      room: for(workflow <- live, room?(workflow, started[workflow.id]), do: workflow.id)
+      room: for(workflow <- live, room?(workflow, started[workflow.id]), do: workflow.id),
+      waits: waits
     }
+  end
+
+  # The workflows with held runs, once the starts that something is missing for are set aside, and
+  # those of them whose owner is to be told what is missing.
+  defp able(site_id) do
+    workflows = workflows(site_id)
+
+    case workflows |> Enum.filter(&(&1.held_with_needs > 0)) |> set_aside(site_id) do
+      [] -> {workflows, []}
+      aside -> {workflows(site_id), for({id, needs, true} <- aside, do: {id, needs})}
+    end
+  end
+
+  defp set_aside([], _site_id), do: []
+
+  defp set_aside(workflows, site_id) do
+    by_id = Map.new(workflows, &{&1.id, &1})
+    ids = Map.keys(by_id)
+
+    Run
+    |> Ash.Query.filter(
+      workflow_id in ^ids and state == :held and held_for != :needs and
+        fragment("? <> '{}'", needs)
+    )
+    |> Ash.Query.select([:workflow_id, :needs])
+    |> Ash.Query.distinct([:workflow_id, :needs])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.group_by(& &1.workflow_id, & &1.needs)
+    |> Enum.flat_map(fn {id, needs} ->
+      aside(by_id[id], needs |> List.flatten() |> Needs.missing(site_id))
+    end)
+  end
+
+  defp aside(_workflow, missing) when missing == %{}, do: []
+
+  defp aside(workflow, missing) do
+    needs = Map.keys(missing)
+
+    %Ash.BulkResult{status: :success} =
+      Run
+      |> Ash.Query.filter(
+        workflow_id == ^workflow.id and state == :held and held_for != :needs and
+          fragment("? && ?::text[]", needs, ^needs)
+      )
+      |> Ash.bulk_update(:needs_missing, %{},
+        tenant: workflow.site_id,
+        authorize?: false,
+        strategy: :atomic,
+        return_errors?: true,
+        notify?: true
+      )
+
+    [{workflow.id, needs, Needs.begin(workflow, missing)}]
   end
 
   defp workflows(site_id) do
@@ -114,11 +175,13 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       :max_run_seconds,
       :skipping_connection_id,
       :starts_wait_most,
-      :starts_wait_hours
+      :starts_wait_hours,
+      :waits_for
     ])
     |> Ash.Query.load([
       :oldest_held_at,
       :held_for_minute,
+      :held_with_needs,
       :waiting_starts,
       :going_count,
       :started_lately,
@@ -130,7 +193,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   defp begins?(workflow),
     do:
       workflow.state == :active and is_nil(workflow.skipping_connection_id) and
-        slots(workflow) > 0
+        not is_nil(workflow.oldest_held_at) and slots(workflow) > 0
 
   defp slots(workflow), do: max(workflow.max_parallel_runs - workflow.going_count, 0)
 
@@ -188,7 +251,11 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   end
 
   defp held(workflow),
-    do: Ash.Query.filter(Run, workflow_id == ^workflow.id and state == :held)
+    do:
+      Ash.Query.filter(
+        Run,
+        workflow_id == ^workflow.id and state == :held and held_for != :needs
+      )
 
   defp read(_query, 0, _workflow), do: []
 
@@ -226,8 +293,8 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   defp cancel(workflow) do
     reason = gettext("The workflow stopped being live before this run's turn came.")
 
-    workflow
-    |> held()
+    Run
+    |> Ash.Query.filter(workflow_id == ^workflow.id and state == :held)
     |> Ash.Query.sort(id: :asc)
     |> read(@most, workflow)
     |> Enum.map(fn run ->

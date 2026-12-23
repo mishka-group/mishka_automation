@@ -109,6 +109,7 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state(:paused), do: entry(:mute, gettext("Paused"))
   def workflow_state(:draft), do: entry(:mute, gettext("Draft"), dot: "bg-[#d6d3cb]")
   def workflow_state(:archived), do: entry(:mute, gettext("Archived"), dot: "bg-[#d6d3cb]")
+  def workflow_state(:needs), do: entry(:warn, gettext("Waits for a tool"))
 
   @doc "What each workflow state means, as the Patterns board says it."
   @spec workflow_state_meaning(atom()) :: String.t()
@@ -122,11 +123,12 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state_meaning(:archived),
     do: gettext("Starts nothing and is hidden from the list.")
 
-  @doc "The twelve states of one run; `:warned` is one that ended well with a warning."
+  @doc "The thirteen states of one run; `:warned` is one that ended well with a warning."
   @spec run_states() :: [atom()]
   def run_states,
     do: [
       :held,
+      :needs,
       :run,
       :wait,
       :budget,
@@ -142,6 +144,7 @@ defmodule MishkaAutomationWeb.Design do
 
   @spec run_state(atom()) :: entry()
   def run_state(:held), do: entry(:mute, gettext("Waits its turn"))
+  def run_state(:needs), do: entry(:warn, gettext("Waits: something is off"))
   def run_state(:run), do: entry(:info, gettext("Running"), pulse: :info)
   def run_state(:wait), do: entry(:warn, gettext("Waits for a person"), pulse: :warn)
   def run_state(:budget), do: entry(:warn, gettext("Held by a budget"))

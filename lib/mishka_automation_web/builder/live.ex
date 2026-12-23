@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   require Ash.Query
 
   alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomation.Engine.{Errors, Sandbox}
+  alias MishkaAutomation.Engine.{Errors, Needs, Sandbox}
   alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
@@ -298,6 +298,17 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def line(%{state: :waiting, waits_for: :budget, step_name: step} = run),
     do: gettext("{$run} · held by a budget at \"{$step}\"", run: run_name(run), step: step)
 
+  def line(%{state: :waiting, waits_for: {:needs, what}, step_name: step} = run),
+    do:
+      gettext("{$run} · waits at \"{$step}\": {$what}",
+        run: run_name(run),
+        step: step,
+        what: what
+      )
+
+  def line(%{state: :held, waits_for: {:needs, what}} = run),
+    do: gettext("{$run} · waits to start: {$what}", run: run_name(run), what: what)
+
   def line(%{state: :waiting, step_name: step} = run),
     do: gettext("{$run} · waits at \"{$step}\"", run: run_name(run), step: step)
 
@@ -325,11 +336,23 @@ defmodule MishkaAutomationWeb.Builder.Live do
       true -> :person
       %{kind: :decision} -> :person
       %{purpose: :budget} -> :budget
+      %{purpose: :needs, needs: needs} -> needs(needs, run.site_id)
       _no -> :time
     end
   end
 
+  defp waits_for(%{state: :held, held_for: :needs} = run, _step_runs),
+    do: needs(run.needs, run.site_id)
+
   defp waits_for(_run, _step_runs), do: nil
+
+  # In words, or its own time once what it waited for is back and it goes on in a moment.
+  defp needs(needs, site_id) do
+    case Needs.missing(needs, site_id) do
+      missing when missing == %{} -> :time
+      missing -> {:needs, Needs.short(missing)}
+    end
+  end
 
   defp human?(%{type: type}) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do
@@ -338,14 +361,14 @@ defmodule MishkaAutomationWeb.Builder.Live do
     end
   end
 
-  # The step's open card, else its open wait for room in a budget.
+  # The step's open card, else its open wait for room in a budget or for a tool that is off.
   defp open_wait(run, step_id) do
     MishkaAutomation.Wait
     |> Ash.Query.filter(
       run_id == ^run.id and step_id == ^step_id and state == :open and
-        (kind == :decision or purpose == :budget)
+        (kind == :decision or purpose in [:budget, :needs])
     )
-    |> Ash.Query.select([:id, :kind, :purpose])
+    |> Ash.Query.select([:id, :kind, :purpose, :needs])
     |> Ash.Query.sort(kind: :asc)
     |> Ash.Query.limit(1)
     |> Ash.read_one!(tenant: run.site_id, authorize?: false)

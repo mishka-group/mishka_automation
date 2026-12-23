@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `step_done` | a step answered | "{step}: done", or "{step}: ended: no tools" on an outcome that did not go well; a person's step says the answer ("{step}: approved", "rejected", "answered", "changes asked") or "{step}: the card ended with no answer. {what followed}" (`MishkaAutomation.Decisions.Card.expired_text/1`); in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
   | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Try {n} starts in {s} seconds." |
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
-  | `step_waiting` | a step waits for a timer, for the run it started, or for room in a budget | "{step}: waits until {time}", "{step}: started another workflow's run and waits for it to end", "{step}: {what holds it} The run keeps its place." |
+  | `step_waiting` | a step waits for a timer, for the run it started, for room in a budget, or for a tool that is off | "{step}: waits until {time}", "{step}: started another workflow's run and waits for it to end", "{step}: {what holds it} The run keeps its place." |
   | `step_started` | what held a step in a budget has room again | "{step}: goes on" |
   | `log_debug`, `log_info`, `log_warn`, `log_error` | a step answered lines to write (`log:`, `MishkaAutomation.StepType.Log`) | "{step}: {its line}", at the level it named |
   | `wait_opened` | a step asks a person | "{step}: a card was sent. The run is parked." |
@@ -307,7 +307,7 @@ defmodule MishkaAutomation.Engine.Lines do
     write(run, "step_late", message, step_run, at(step_run), once("step_late", step_run))
   end
 
-  @doc "What held a step's model call in a budget has room again, so its step goes on."
+  @doc "What held a step has room again, or is there again, so its step goes on."
   @spec went_on(map(), map(), map()) :: :ok
   def went_on(run, step, step_run) do
     message = plain("default", gettext_noop("{$step}: goes on"), step: step_name(step))
@@ -319,13 +319,14 @@ defmodule MishkaAutomation.Engine.Lines do
   (`:subflow`) for the run it started. A step may wait more than once in one step run (the level's
   gate, then each turn's card of an agent), so the line is one of its wait, not of its step run.
   For room in a budget (`:budget`) it is given the sentence that says what holds it, and a step
-  held again and again says it once.
+  held again and again says it once. For something its step cannot run without (`:needs`,
+  `MishkaAutomation.Engine.Needs`) it is given what is missing.
   """
   @spec waiting(
           map(),
           map(),
           map(),
-          :timer | :decision | :subflow | :budget,
+          :timer | :decision | :subflow | :budget | {:needs, String.t()},
           map() | String.t()
         ) :: :ok
   def waiting(run, step, step_run, :decision, wait) do
@@ -358,6 +359,21 @@ defmodule MishkaAutomation.Engine.Lines do
       )
 
     write(run, "step_waiting", message, step_run, at(step_run), once("step_waiting", step_run))
+  end
+
+  def waiting(run, step, step_run, {:needs, what}, wait) do
+    message =
+      plain(
+        "default",
+        gettext_noop(
+          "{$step} waits: {$what}. The run keeps its place, and no step before it runs again."
+        ),
+        step: step_name(step),
+        what: what
+      )
+
+    meta = Map.put(at(step_run), "until", wait.until)
+    write(run, "step_waiting", message, step_run, meta, "step_waiting:#{wait.id}")
   end
 
   def waiting(run, step, step_run, :timer, wait) do

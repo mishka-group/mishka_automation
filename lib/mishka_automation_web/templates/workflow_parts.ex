@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   import Phoenix.Component, only: [sigil_H: 2, link: 1]
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
-  alias MishkaAutomationWeb.{Design, Pickers}
+  alias MishkaAutomationWeb.{Design, Needs, Pickers}
   alias MishkaAutomationWeb.Run.{Costs, Words}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -107,7 +107,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def state(%{shown_state: state}) when state in [:archived, nil],
     do: Design.workflow_state(:paused)
 
-  def state(%{shown_state: state}), do: Design.workflow_state(state)
+  def state(%{shown_state: state} = workflow),
+    do: Needs.look(workflow) || Design.workflow_state(state)
 
   @doc "Whether the workflow moves now: a run is going, or one waits for a person."
   @spec moving?(map()) :: boolean()
@@ -160,6 +161,14 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     gettext("Paused by {$who} {$when}", who: who, when: ago(workflow.paused_at, now))
   end
 
+  def latest_line(
+        %{shown_state: :running, needs_text: what, latest_run: %{state: state} = run},
+        _viewer,
+        _now
+      )
+      when is_binary(what) and state in [:held, :waiting],
+      do: waits_for_need(run)
+
   def latest_line(%{shown_state: :running, latest_run: %{state: :held}}, _viewer, _now),
     do: gettext("Its newest run waits its turn")
 
@@ -205,11 +214,24 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   def latest_line(%{latest_run: run}, _viewer, _now), do: finished(run)
 
+  # What it waits for is said on the line under this one (`waiting_line/1`).
+  defp waits_for_need(%{state: :held, held_for: :needs}), do: gettext("Its newest start waits")
+  defp waits_for_need(%{state: :held}), do: gettext("Its newest run waits its turn")
+  defp waits_for_need(run), do: gettext("Waits at \"{$step}\"", step: step_name(run))
+
   defp finished(%{state: :cancelled} = run),
     do: gettext("Stopped {$when}", when: ago(run.finished_at || run.updated_at))
 
   defp finished(run),
     do: gettext("Finished {$when}", when: ago(run.finished_at || run.updated_at))
+
+  @doc """
+  The one line of a workflow where no second one is drawn (the Overview's lanes): what it waits for
+  that is off (`MishkaAutomationWeb.Needs.line/1`), else `latest_line/3`.
+  """
+  @spec now_line(map(), map() | nil) :: String.t()
+  def now_line(workflow, viewer),
+    do: Needs.line(workflow) || latest_line(workflow, viewer)
 
   @doc """
   The line a row adds while starts of its triggers wait or are turned away, or some waited too long

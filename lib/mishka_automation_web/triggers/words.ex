@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.Triggers.{Gather, Waiting}
-  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.{Design, Needs}
   alias MishkaAutomationWeb.Workflow.Tabs.Settings
   alias MishkaCmsCore.Localized
 
@@ -230,7 +230,8 @@ defmodule MishkaAutomationWeb.Triggers.Words do
       )
 
   @doc """
-  What a workflow says of the starts of its triggers that wait and of the events and calls turned
+  What a workflow says of its starts that wait, for a tool that is off first
+  (`MishkaAutomationWeb.Needs.line/1`), and of the events and calls turned
   away (`MishkaAutomation.Triggers.Waiting`), a sentence each, none on a quiet day. Takes a workflow
   with `MishkaAutomation.Resources.Fragments.WorkflowStarts.shown/0` loaded.
   """
@@ -242,7 +243,11 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
     Enum.reject(
       [
-        waiting(waiting, workflow.oldest_waiting_at, now),
+        Needs.line(workflow),
+        if(needing?(workflow),
+          do: oldest(workflow.oldest_needing_at, now),
+          else: waiting(waiting, workflow.oldest_waiting_at, now)
+        ),
         gathering(workflow.gathering_events || 0, workflow.oldest_gathering_at, now),
         turned_away(lately, workflow.turned_away_today || 0, workflow),
         too_old(workflow.too_old_today || 0)
@@ -252,6 +257,17 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   end
 
   def waiting(_not_loaded, _now), do: []
+
+  # The starts that wait for something are among those that wait: one sentence counts them.
+  defp needing?(%{needs_text: text, needing_starts: count}),
+    do: is_binary(text) and is_integer(count) and count > 0
+
+  defp needing?(_not_loaded), do: false
+
+  defp oldest(%DateTime{} = at, now),
+    do: gettext("The oldest has waited {$time}.", time: lasted(DateTime.diff(now, at)))
+
+  defp oldest(nil, _now), do: nil
 
   defp waiting(0, _oldest, _now), do: nil
 

@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   alias Jido.Flow.Ref
   alias MishkaAutomation.Engine
-  alias MishkaAutomation.Engine.{Data, EndedOn, Hooks, Lines, Piece, Walk}
+  alias MishkaAutomation.Engine.{Data, EndedOn, Hooks, Lines, Needs, Piece, Walk}
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 2]
 
@@ -114,6 +114,7 @@ defmodule MishkaAutomation.Engine.Chunks do
           step["type"] not in ["fan_out", "for_each"] and
           get_in(step, ["retry", "max_attempts"]) == 1 and
           Walk.level_gate(state, step) not in [:ask, :blocked] and
+          Needs.of_step(step) == [] and
           is_nil(Walk.review(step))
 
       :error ->

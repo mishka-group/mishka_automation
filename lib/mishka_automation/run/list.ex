@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Run.List do
   @states %{
     "running" => [:run, :timer, :budget],
     "waiting" => [:wait],
+    "needs" => [:needs],
     "budget" => [:budget],
     "failed" => [:fail],
     "finished" => [:ok, :asked],
@@ -209,6 +210,7 @@ defmodule MishkaAutomation.Run.List do
       [
         :shown_state,
         :ended_on,
+        :needs_text,
         :current_step_name,
         :cost,
         :unpriced_calls,

@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
     * `gathered`, how many events it holds when its trigger gathers them
       (`MishkaAutomation.Triggers.Gather`), else empty;
     * `shown_state`, the state word of the pages: `held` (it waits for a free slot of its
-      workflow's `max_parallel_runs`), `run` (queued or running, or waiting with no
+      workflow's `max_parallel_runs`), `needs` (it waits, before its start or at a step, for
+      something it cannot run without, such as a tool that is off, #348), `run` (queued or running, or waiting with no
       open wait of its own, as a group's join while its branches move), `wait` (an open decision
       card: it waits for a person), `budget` (its model call waits for room in a budget, #287),
       `timer` (an open timer: a delay or a retry's pause, it waits for its own time), `fail`, `stopped` (cancelled), `skipped` (a trigger's start kept while
@@ -21,8 +22,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       `warned`, which the engine writes as it ends: its last step wrote a line at `warn` or `error`,
       or it or a branch of one of its groups ended on an outcome nothing follows,
       `MishkaAutomation.Engine.EndedOn`), `sandbox` (a
-      sandbox run), `asked` (it asked a person) or `ok`. Which wait is open comes from three
-      `exists` aggregates, `waits_for_person`, `waits_for_budget` and `waits_for_time`, read in the same query as the
+      sandbox run), `asked` (it asked a person) or `ok`. Which wait is open comes from
+      `exists` aggregates, `waits_for_person`, `waits_for_need`, `waits_for_budget` and `waits_for_time`, read in the same query as the
       run and without the waits' own read policies: they tell a reader of the run only which kind
       it waits on, so the Runs page's run area alone reads the same state as the workflow area;
     * `ended_on`, the outcome it ended on when that did not go well or left steps after it not run
@@ -103,9 +104,11 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
               :atom,
               expr(
                 cond do
+                  state == :held and held_for == :needs -> :needs
                   state == :held -> :held
                   state in [:queued, :running] -> :run
                   state == :waiting and waits_for_person -> :wait
+                  state == :waiting and waits_for_need -> :needs
                   state == :waiting and waits_for_budget -> :budget
                   state == :waiting and waits_for_time -> :timer
                   state == :waiting -> :run
@@ -122,6 +125,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
 
       constraints one_of: [
                     :held,
+                    :needs,
                     :run,
                     :wait,
                     :budget,

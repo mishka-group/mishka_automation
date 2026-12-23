@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Skill, Skills, StepTypeSwitch, Tools, Topics}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Library.{Anatomy, Page, Parts, ToolChanges}
+  alias MishkaAutomationWeb.Library.{Anatomy, Page, Parts, ToolChanges, ToolNeeds}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
 
@@ -368,7 +368,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           name: tool.name,
           policy: Tools.default_label(policy)
         ),
-      body: Enum.join([lead, Page.policy_text(policy), use_line(use)], " "),
+      body:
+        Enum.join(
+          [lead, Page.policy_text(policy), use_line(use) | waits(policy, tool, socket)],
+          " "
+        ),
       tone: if(policy == :never, do: :danger, else: :info),
       confirm_label: gettext("Set it"),
       reason: [
@@ -383,6 +387,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       "policy" => Atom.to_string(policy)
     })
   end
+
+  # The workflows whose new starts will wait for it, asked only when it stops running here.
+  defp waits(:never, %{name: name}, %{assigns: %{site_id: site_id}}) do
+    case ToolNeeds.read(name, site_id) do
+      %{live: 0} -> []
+      needed -> [ToolNeeds.before(needed)]
+    end
+  end
+
+  defp waits(_policy, _tool, _socket), do: []
 
   defp use_line(use),
     do: gettext("Used by {$who} now.", who: Parts.used_text(use))

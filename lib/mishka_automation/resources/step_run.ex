@@ -711,7 +711,12 @@ defmodule MishkaAutomation.StepRun do
     calculate :asked?,
               :boolean,
               expr(
-                state == :waiting or level_gate == :asked or outcome == "rejected" or
+                (state == :waiting and
+                   not exists(
+                     run.waits,
+                     purpose == :needs and state == :open and step_id == parent(step_id) and
+                       visit == parent(visit)
+                   )) or level_gate == :asked or outcome == "rejected" or
                   exists(
                     run.waits,
                     kind == :decision and step_id == parent(step_id) and visit == parent(visit)

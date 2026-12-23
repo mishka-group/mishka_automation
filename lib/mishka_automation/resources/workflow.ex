@@ -114,7 +114,8 @@ defmodule MishkaAutomation.Workflow do
       MishkaAutomation.Resources.Fragments.WorkflowBot,
       MishkaAutomation.Resources.Fragments.WorkflowTrust,
       MishkaAutomation.Resources.Fragments.WorkflowSkips,
-      MishkaAutomation.Resources.Fragments.WorkflowStarts
+      MishkaAutomation.Resources.Fragments.WorkflowStarts,
+      MishkaAutomation.Resources.Fragments.WorkflowNeeds
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -773,7 +774,9 @@ defmodule MishkaAutomation.Workflow do
              :start_waiting,
              :turning_away,
              :turned_away_over,
-             :too_old_told
+             :too_old_told,
+             :wait_for,
+             :needs_back
            ]) do
       forbid_if always()
     end

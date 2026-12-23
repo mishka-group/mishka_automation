@@ -65,6 +65,8 @@ defmodule MishkaAutomationWeb.Run.Page do
 
     [
       :shown_state,
+      :needs_text,
+      :needs_at_step,
       :ended_on,
       :started_by_text,
       :current_step_name,
@@ -504,6 +506,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       over?: run.state in [:failed, :cancelled],
       asks?: asks?(step_run, run),
       held?: held?(step_run, run),
+      needs?: waits?(run, step_run, :needs),
       try: next_try(step_run, step["retry"], run)
     }
   end
@@ -684,12 +687,13 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   ## The panel under the lane
 
-  @doc "The panel the run's state draws: `:held` (it waits its turn), `:running`, `:waiting` (a person), `:budget` (room in a budget), `:timer` (its own time), `:failed`, `:finished`, `:sandbox`, `:stopped` or `:skipped` (ADR 0020)."
+  @doc "The panel the run's state draws: `:held` (it waits its turn), `:needs` (for a tool that is off), `:running`, `:waiting` (a person), `:budget` (room in a budget), `:timer` (its own time), `:failed`, `:finished`, `:sandbox`, `:stopped` or `:skipped` (ADR 0020)."
   @spec panel(Run.t()) :: atom()
   def panel(%{shown_state: :held}), do: :held
   def panel(%{shown_state: :run}), do: :running
 
   def panel(%{shown_state: :wait}), do: :waiting
+  def panel(%{shown_state: :needs}), do: :needs
   def panel(%{shown_state: :budget}), do: :budget
   def panel(%{shown_state: :timer}), do: :timer
 

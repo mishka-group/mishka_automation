@@ -1247,6 +1247,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:pipe_kinds), do: gettext("adds kinds of pipes")
   defp kind_text_of(:pipe_colours), do: gettext("adds colours of pipes")
   defp kind_text_of(:risk_classes), do: gettext("adds risk classes")
+  defp kind_text_of(:wait_reasons), do: gettext("adds reasons for a workflow's starts to wait")
 
   defp kind_text_of(:script_languages),
     do: gettext("adds languages a workflow's code is written in")

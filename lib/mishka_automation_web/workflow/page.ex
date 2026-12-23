@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.{Design, Routes}
+  alias MishkaAutomationWeb.{Design, Needs, Routes}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.{StepWords, Words}
@@ -37,9 +37,24 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def read(id, actor) do
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
          {:ok, loaded} <- Ash.load(workflow, loads(), actor: actor, tenant: workflow.site_id) do
-      {:ok, loaded |> failing_call(actor) |> skipping_connection(actor) |> budgeted()}
+      {:ok,
+       loaded |> failing_call(actor) |> skipping_connection(actor) |> budgeted() |> needed(actor)}
     end
   end
+
+  # Why its starts or a run of it wait, for its own banner (`needs/1`): no query while nothing it
+  # needs is missing.
+  defp needed(workflow, actor) do
+    case Needs.of_workflow(workflow, actor) do
+      [] -> workflow
+      said -> Ash.Resource.put_metadata(workflow, :needs_said, said)
+    end
+  end
+
+  @doc "What `workflow` waits for and why (`MishkaAutomationWeb.Needs`), `[]` for nothing."
+  @spec needs(Workflow.t()) :: [MishkaAutomation.WaitReason.Said.t()]
+  def needs(%{__metadata__: %{needs_said: said}}), do: said
+  def needs(_workflow), do: []
 
   # Whether a draft with an AI step has a month's budget of its own, for its list: one more query,
   # only for such a draft. A yes or no, so it is read for everyone who may open the draft.
@@ -122,6 +137,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :paused_by_text,
       :evidence,
       :open_request_id,
+      :needs_text,
+      :needing_starts,
+      :oldest_needing_at,
+      :needing_runs,
+      :live_needs,
       site: [:name],
       project: [:name],
       owner: [:email, :name],
@@ -736,10 +756,12 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   their turn (`going_count` is 0) says so, as nothing of it runs.
   """
   @spec look(Workflow.t()) :: Design.entry()
-  def look(%{shown_state: :running, going_count: 0, latest_run: %{state: :held}}),
+  def look(workflow), do: Needs.look(workflow) || state_look(workflow)
+
+  defp state_look(%{shown_state: :running, going_count: 0, latest_run: %{state: :held}}),
     do: Design.run_state(:held)
 
-  def look(%{shown_state: state}), do: Design.workflow_state(state || :paused)
+  defp state_look(%{shown_state: state}), do: Design.workflow_state(state || :paused)
 
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
   @spec banner(Workflow.t(), map()) :: map()
@@ -794,6 +816,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       run: run
     }
   end
+
+  # What its newest run waits for has a banner of its own (`needs/1`).
+  def banner(%{shown_state: :running, latest_run: %{shown_state: :needs}}, _viewer),
+    do: %{kind: :none}
 
   # Its newest run has not begun: it says what it waits for, not the step of a run that stands still.
   def banner(%{shown_state: :running, latest_run: %{shown_state: :held} = run}, _viewer) do

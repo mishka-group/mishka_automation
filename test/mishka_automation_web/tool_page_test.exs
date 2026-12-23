@@ -650,9 +650,14 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "a tool that may never be called counts each call refused", ctx do
-    workflow = workflow!(ctx, @destroy)
     never!(ctx, @destroy)
-    run!(ctx, workflow)
+
+    Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+      site_id: ctx.site.id,
+      group: "all",
+      tool: @destroy,
+      outcome: :refused
+    })
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy))
     render_async(view)
@@ -680,8 +685,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "a call of another day says its day, one of today only its time", ctx do
-    workflow = workflow!(ctx, @destroy)
-    never!(ctx, @destroy)
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
+    workflow = workflow!(ctx, @create)
     run!(ctx, workflow)
     run!(ctx, workflow)
     then = DateTime.add(DateTime.utc_now(), -3, :day)
@@ -692,10 +697,10 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       WHERE id = (SELECT id FROM mishka_automation_step_runs WHERE site_id = $2 AND tool = $3
                   ORDER BY inserted_at LIMIT 1)
       """,
-      [then, Ecto.UUID.dump!(ctx.site.id), @destroy]
+      [then, Ecto.UUID.dump!(ctx.site.id), @create]
     )
 
-    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy, "calls"))
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
     render_async(view)
 
     assert [today, older] =

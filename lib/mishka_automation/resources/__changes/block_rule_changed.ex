@@ -6,12 +6,14 @@ defmodule MishkaAutomation.Resources.Changes.BlockRuleChanged do
   @moduledoc """
   A rule of a site's "Never allowed" (`MishkaAutomation.BlockRule`) added or lifted: once it is
   committed, every node forgets the list it kept (`MishkaAutomation.Hub.Rules.Kept.forget/1`), so
-  the next tool call and the next step of a run read the rules as they are now.
+  the next tool call and the next step of a run read the rules as they are now, and a workflow whose
+  starts waited for a tool it named goes on (`MishkaAutomation.Engine.Needs.changed/0`).
   """
 
   use Ash.Resource.Change
 
   alias Ash.Changeset
+  alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Hub.Rules.Kept
 
   @impl true
@@ -19,6 +21,7 @@ defmodule MishkaAutomation.Resources.Changes.BlockRuleChanged do
     Changeset.after_transaction(changeset, fn
       _changeset, {:ok, %{site_id: site_id}} = done ->
         :ok = Kept.forget({:never, site_id})
+        :ok = Needs.changed()
         done
 
       _changeset, not_done ->

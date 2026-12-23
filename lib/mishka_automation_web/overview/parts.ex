@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.{Components, Design, Helpers, Routes}
+  alias MishkaAutomationWeb.{Components, Design, Helpers, Needs, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.Sample
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
@@ -991,7 +991,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
             <span class="flex min-w-0 items-center gap-[11px]">
               <span class={[
                 "h-2.5 w-2.5 flex-none rounded-[3px]",
-                lane_dot(workflow.shown_state),
+                lane_dot(shown(workflow)),
                 WorkflowParts.moving?(workflow) && "mk-pulse-i"
               ]}></span>
               <span class="min-w-0">
@@ -1008,9 +1008,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
               <Chrome.segments segments={WorkflowParts.segments(workflow)} />
               <span class={[
                 "mt-[5px] block truncate text-[11.5px] font-semibold",
-                lane_now(workflow.shown_state)
+                lane_now(shown(workflow))
               ]}>
-                {WorkflowParts.latest_line(workflow, @user)}
+                {WorkflowParts.now_line(workflow, @user)}
               </span>
             </span>
             <Chrome.history history={WorkflowParts.history(workflow)} bar="w-1.5" />
@@ -1063,7 +1063,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
       <span class="flex items-center gap-2">
         <span class={[
           "h-[9px] w-[9px] flex-none rounded-[3px]",
-          lane_dot(workflow.shown_state),
+          lane_dot(shown(workflow)),
           WorkflowParts.moving?(workflow) && "mk-pulse-i"
         ]}></span>
         <span class="min-w-0 flex-auto truncate text-[13.5px] font-bold text-[#17161a]">
@@ -1078,15 +1078,24 @@ defmodule MishkaAutomationWeb.Overview.Parts do
       </span>
       <span class={[
         "mt-1.5 block truncate text-[11.5px] font-semibold",
-        lane_now(workflow.shown_state)
+        lane_now(shown(workflow))
       ]}>
-        {WorkflowParts.latest_line(workflow, @user)}
+        {WorkflowParts.now_line(workflow, @user)}
       </span>
     </.link>
     """
   end
 
   defp lane_dot(state), do: Map.get(@lane_dot, state, "bg-[#d6d3cb]")
+
+  # Something waits in it for a tool that is off: the colour of what waits, as its pill has in the list.
+  defp shown(workflow) do
+    case Needs.look(workflow) do
+      nil -> workflow.shown_state
+      _waits -> :waiting
+    end
+  end
+
   defp lane_now(state), do: Map.get(@lane_now, state, "text-[#6f6d68]")
 
   defp lane_where(workflow, all_sites?) do

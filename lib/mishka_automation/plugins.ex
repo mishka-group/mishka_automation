@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Plugins do
   @moduledoc """
   Every kind of plugin another extension may add (step types, group rules, step families, pipe
-  kinds, connection kinds, trigger types, templates, card classes, risk classes, script
-  languages), each a contract found the same way: the core's modules first, then every module a
+  kinds, connection kinds, trigger types, templates, card classes, risk classes, reasons to wait,
+  script languages), each a contract found the same way: the core's modules first, then every module a
   plugin hands back on the kind's mishka_installer event. A module that does not use the kind's
   contract is dropped, and when two have one key the first one wins. Nothing is cached, so turning
   a plugin off removes its modules at once. While mishka_installer recompiles a plugin its event
@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Plugins do
   | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet` |
   | `:pipe_colours` | `"automation:pipe_colours"` | `MishkaAutomation.PipeColour` | `plain`, `ok`, `no`, `blue`, `purple`, `teal`, `pink`, `loop` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
+  | `:wait_reasons` | `"automation:wait_reasons"` | `MishkaAutomation.WaitReason` | `tool` |
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
   | `:knowledge_sources` | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | the capturing `text`, `link`, `file`, `chat_message`; an extension links its records or adds a capturing source (a plain map in `maps` for a package that must not depend on Automation) |
   | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
@@ -134,7 +135,7 @@ defmodule MishkaAutomation.Plugins do
 
   alias MishkaAutomation.Knowledge.Source
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
-  alias MishkaAutomation.{ScriptLanguage, TriggerType}
+  alias MishkaAutomation.{ScriptLanguage, TriggerType, WaitReason}
 
   @kinds %{
     step_types: %{
@@ -276,6 +277,11 @@ defmodule MishkaAutomation.Plugins do
         RiskClass.Production,
         RiskClass.Delete
       ]
+    },
+    wait_reasons: %{
+      event: Events.wait_reasons(),
+      behaviour: WaitReason,
+      core: [WaitReason.Tool]
     },
     script_languages: %{
       event: Events.script_languages(),

@@ -51,6 +51,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{LevelChange, Run, Scope, Wait, Workflow}
+  alias MishkaAutomation.Resources.Fragments.WorkflowNeeds
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Workflow.Page.Lanes
@@ -523,8 +524,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   @doc """
   What a lane loads, of what a row of the Workflows list loads (`Lanes.loads/0`): its state, how it
-  starts, its steps, its share that finished well, its newest run and its last 20, what one
-  costs, its project, and who paused it (by name in one site, as the list names them);
+  starts, its steps, its share that finished well, its newest run and its last 20, what it waits
+  for (`MishkaAutomation.Engine.Needs`), what one costs, its project, and who paused it (by name in one site, as the list names them);
   a master on All sites also its site.
   """
   @spec lane_loads(map()) :: list()
@@ -540,7 +541,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
       project: [:name],
       latest_run: [:current_step_name],
       recent_runs: [:state, :asked, :warned]
-    ] ++ lane_people(user)
+    ] ++ lane_people(user) ++ WorkflowNeeds.needs_shown()
   end
 
   defp lane_people(%{site_id: nil}), do: [:site, paused_by: [:email, :name]]

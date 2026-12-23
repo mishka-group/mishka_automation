@@ -83,7 +83,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{BlockRule, Events, HubServer, People, Tools, Topics, Wait}
+  alias MishkaAutomation.{BlockRule, Events, HubServer, People, Run, Tools, Topics, Wait}
+  alias MishkaAutomation.Engine.Needs.Waiters
   alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.{Agent, Facts, ToolArgs, ToolSiteForm}
   alias MishkaAutomation.Hub.Rules
@@ -94,11 +95,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried, Tryout}
-  alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges}
+  alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges, ToolNeeds}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
 
   import MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, only: [is_rules_message: 1]
+  alias MishkaAutomationWeb.Needs, as: Story
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.AdminSite
@@ -131,6 +133,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
       |> assign(confirming: nil)
+      |> assign(needed: Waiters.none(), said: [])
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
       |> Ask.attach()
       |> Windows.attach()
@@ -170,6 +173,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do:
       StandIns.topics(site_id) ++
         Topics.tool_calls(site_id) ++
+        Topics.runs(site_id) ++
         Topics.cards(site_id) ++
         Topics.hub_calls(site_id) ++
         Topics.hub_rules(site_id) ++ Topics.block_rules(site_id) ++ Topics.hub_servers(site_id)
@@ -226,6 +230,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       own_policy: StandIns.own_tool_policy(site_id, tool.name),
       confirmed_by: confirmed_by(tool, socket.assigns.current_user),
       off?: off?,
+      said: ToolNeeds.said(tool.name, site_id, socket.assigns.current_user),
+      needed: ToolNeeds.read(tool.name, site_id),
       blocked: blocked,
       rules: Rules.on(rules, tool),
       cap: Rules.cap(rules, tool),
@@ -265,6 +271,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp reread(socket), do: read(socket, socket.assigns.tool.name)
 
+  defp reread_needed(%{assigns: %{tool: tool, site_id: site_id}} = socket),
+    do: assign(socket, :needed, ToolNeeds.read(tool.name, site_id))
+
   ## How much it is used
 
   # A tab's patch keeps what was read for the same tool.
@@ -302,18 +311,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   # A tool's use is one site's: a master on All sites is asked to pick a site, as the Library
   # row says, never told that nobody uses it.
-  defp off_text(nil, _used),
+  defp off_text(nil, _used, _needed),
     do:
       gettext(
-        "No step, bot or agent can call it until it is turned on again: a run that reaches it stops there and tells its owner. What is live stays live, and a new version whose step uses it is not published. Nothing is deleted. Pick a site to see who uses it."
+        "No step, bot or agent can call it until it is turned on again. New starts of the workflows that can't run without it will wait, and a run under way waits at the step. What is live stays live, and a new version whose step uses it is not published. Nothing is deleted. Pick a site to see who uses it."
       )
 
-  defp off_text(_site_id, used),
-    do:
-      gettext(
-        "No step, bot or agent can call it until it is turned on again. Used by {$who}: a run that reaches it stops there and tells its owner, and an AI agent goes on without it. What is live stays live, and a new version whose step uses it is not published. Nothing is deleted.",
-        who: used |> used_words() |> Parts.used_text()
-      )
+  defp off_text(_site_id, used, needed) do
+    Enum.join(
+      [
+        gettext(
+          "No step, bot or agent can call it until it is turned on again. Used by {$who}.",
+          who: used |> used_words() |> Parts.used_text()
+        ),
+        ToolNeeds.before(needed),
+        gettext(
+          "What is live stays live, and a new version whose step uses it is not published. Nothing is deleted."
+        )
+      ],
+      " "
+    )
+  end
 
   defp used_now(nil, _used), do: pick_site_text()
 
@@ -415,11 +433,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do: {:noreply, switch(socket, true, params["reason"], false)}
 
   def handle_event("switch", _params, socket) do
-    %{tool: tool, used: used, site: site, site_id: site_id} = socket.assigns
+    %{tool: tool, used: used, needed: needed, site: site, site_id: site_id} = socket.assigns
 
     confirm = [
       title: gettext("Turn off \"{$name}\" on {$site}?", name: tool.name, site: site),
-      body: off_text(site_id, used),
+      body: off_text(site_id, used, needed),
       tone: :danger,
       confirm_label: gettext("Turn it off"),
       reason: [label: gettext("Why"), placeholder: gettext("It sent mail it should not have")]
@@ -473,7 +491,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp ask_policy(socket, policy), do: ask_open(socket, policy)
 
   defp ask_open(socket, policy) do
-    %{tool: tool, policy: before, used: used, site: site} = socket.assigns
+    %{tool: tool, policy: before, used: used, needed: needed, site: site} = socket.assigns
 
     lead =
       if Helpers.rank(policy) < Helpers.rank(before),
@@ -495,6 +513,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             lead,
             Page.policy_text(policy),
             used_now(socket.assigns.site_id, used)
+            | if(policy == :never and needed.live > 0, do: [ToolNeeds.before(needed)], else: [])
           ],
           " "
         ),
@@ -546,7 +565,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       :ok ->
         read = reread(socket)
 
-        text = set_text(policy, tool, Tools.default_label(read.assigns.policy), site)
+        text =
+          policy
+          |> set_text(tool, Tools.default_label(read.assigns.policy), site)
+          |> and_go_on(socket, read)
+
         opts = if undo?, do: [undo: {:tool_policy, before}], else: []
         Toast.push(read, :ok, text, opts)
 
@@ -588,7 +611,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         {tone, text} =
           if read.assigns.off?,
             do: {:warn, gettext("\"{$name}\" is off on {$site}.", name: tool.name, site: site)},
-            else: {:ok, gettext("\"{$name}\" is on again.", name: tool.name)}
+            else:
+              {:ok, and_go_on(gettext("\"{$name}\" is on again.", name: tool.name), socket, read)}
 
         opts = if undo?, do: [undo: {:tool_on, own_on(before)}], else: []
         Toast.push(read, tone, text, opts)
@@ -597,6 +621,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         refused(socket)
     end
   end
+
+  # What waited goes on once the tool runs again, whatever held it: a rule may hold it still.
+  defp and_go_on(text, %{assigns: %{said: [_why | _more], needed: needed}}, %{
+         assigns: %{said: []}
+       }),
+       do: [text, ToolNeeds.on_again(needed)] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+
+  defp and_go_on(text, _before, _read), do: text
 
   defp reads(socket, tool, only_reads?, reason) do
     %{current_user: user, site_id: site_id} = socket.assigns
@@ -640,6 +672,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   def handle_info(%Phoenix.Socket.Broadcast{payload: %{data: %Wait{id: id}}}, socket) do
     :ok = Tried.changed(ToolTry.component(), id)
     {:noreply, socket}
+  end
+
+  # A start began or stopped waiting for the tool, or a run at a step while it does not run.
+  def handle_info(%Phoenix.Socket.Broadcast{payload: %{data: %Run{} = run}}, socket) do
+    case ToolNeeds.waits?(run, socket.assigns.tool.name) or
+           (socket.assigns.said != [] and run.state == :waiting) do
+      true -> {:noreply, LivePage.soon(socket, &reread_needed/1)}
+      false -> {:noreply, socket}
+    end
   end
 
   def handle_info({:toast_undo, {:tool_policy, policy}}, socket),
@@ -809,7 +850,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         tool={@tool}
         site={@site}
         off?={@off?}
+        said={@said}
+        site_id={@site_id}
       />
+      <ToolNeeds.waits needed={@needed} said={@said} site_id={@site_id} story?={!@off?} />
 
       <Components.read_state
         read={@use_read}
@@ -1015,6 +1059,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp acts_as(kind), do: gettext("nobody: started by a {$kind}", kind: kind)
 
   defp took(%{ms: nil, result: :asked}), do: gettext("waiting for a person")
+  defp took(%{ms: nil, result: :waits}), do: gettext("not sent yet")
   defp took(%{ms: nil}), do: gettext("running")
   defp took(%{ms: ms}), do: "#{ms} ms"
 
@@ -1064,6 +1109,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:tool, :map, required: true)
   attr(:site, :string, required: true)
   attr(:off?, :boolean, required: true)
+  attr(:said, :list, default: [], doc: "since when, who and why (`ToolNeeds.said/3`)")
+  attr(:site_id, :string, default: nil)
 
   defp band(%{tool: %{missing?: true}} = assigns) do
     ~H"""
@@ -1136,8 +1183,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         </div>
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
           {gettext(
-            "No step, bot or agent can call it. A run that reaches it stops there and tells its owner."
+            "No step, bot or agent can call it. What can't run without it waits, and its owner is told."
           )}
+        </div>
+        <div :if={@said != []} class="text-[#5c5a54]">
+          <Story.story said={@said} site_id={@site_id} what?={false} />
         </div>
       </div>
       <Components.action_button phx-click="switch" class="h-9" data-testid="tool-band-on">
@@ -1473,6 +1523,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           %{value: "all", label: gettext("All"), count: length(assigns.calls)},
           %{value: "answered", label: gettext("Answered"), count: count.(:answered)},
           %{value: "asked", label: gettext("Asked a person"), count: count.(:asked)},
+          %{value: "waits", label: gettext("Waiting"), count: count.(:waits)},
           %{value: "refused", label: gettext("Refused"), count: count.(:refused)}
         ]
       )
@@ -1590,11 +1641,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   end
 
   defp call_tone(:answered), do: :ok
-  defp call_tone(:asked), do: :warn
+  defp call_tone(result) when result in [:asked, :waits], do: :warn
   defp call_tone(_refused), do: :bad
 
   defp result_text(:answered), do: gettext("Answered")
   defp result_text(:asked), do: gettext("Asked a person")
+  defp result_text(:waits), do: gettext("Waits until it runs again")
   defp result_text(_refused), do: gettext("Refused")
 
   ## Used by

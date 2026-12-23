@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Memory.Triggers do
 
   require Ash.Query
 
+  alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Workflow.StarterPermission
 
@@ -111,7 +112,8 @@ defmodule MishkaAutomation.Memory.Triggers do
         :skipping_count,
         :starter_permission,
         :owner_id,
-        :created_by_id
+        :created_by_id,
+        :live_needs
       ]
     )
     |> Ash.read_one(tenant: site_id, context: @engine, authorize?: false)
@@ -121,7 +123,10 @@ defmodule MishkaAutomation.Memory.Triggers do
   defp kept({:ok, %{workflow: %{} = workflow} = trigger}, site_id, now) do
     entry = %{
       trigger: %{trigger | workflow: nil},
-      workflow: workflow |> Map.take(fields()) |> Map.put(:start_refusal, start_refusal(workflow))
+      workflow:
+        workflow
+        |> Map.take(fields())
+        |> Map.merge(%{start_refusal: start_refusal(workflow), needs: Needs.starts_of(workflow)})
     }
 
     :ets.insert(@table, {trigger.id, site_id, workflow.id, entry, now + @ttl_ms})

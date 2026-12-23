@@ -15,8 +15,9 @@ Two places could hold the rule: the publish (refuse a workflow whose tool is off
    `StandIns.tool_policies/1` (both from the settings cache) when it runs
    (`ToolCall.policy/2`), so a tool turned off after a workflow was published stops at its next
    run. Publishing does not check it.
-2. **Off and Never fail the step, never tried again** ("This tool is off.", "This tool never runs
-   from a workflow on this site."). The run takes the step's failure path like any final error.
+2. **Off and Never hold it** (since ADR 0055; before that each run failed there): a new start waits, and
+   a run already under way waits at the step. A tool a "Never allowed" rule blocks still stops a run under
+   way, and what only the call's own input or person decides still fails the step, never tried again.
 3. **Ask first is a decision card**, the same `%{wait: %{decision: ...}}` an approval step opens
    (`StepType.Human.decision/3`), answered by the run's person unless the step names others
    (`answered_by`). Approved, the step calls the tool; anything else ends it `rejected`. A sandbox

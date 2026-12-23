@@ -332,6 +332,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         rows: [
           {gettext("Running now"), OverviewParts.number(runs.running)},
           {gettext("Held for a place"), OverviewParts.number(pulse.held)},
+          {gettext("Wait: something is off"), OverviewParts.number(pulse.needing)},
           {gettext("Runs today"), OverviewParts.number(runs.total)},
           {gettext("Failed today"), OverviewParts.number(runs.failed)},
           {gettext("Step types"), to_string(data.step_types)}

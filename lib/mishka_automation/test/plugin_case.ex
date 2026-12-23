@@ -86,6 +86,7 @@ defmodule MishkaAutomation.Test.PluginCase do
   alias MishkaAutomation.{Plugins, StepFamily}
 
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.WaitReason.Said
   alias MishkaAutomation.Workflow.GroupRules
 
   @doc false
@@ -250,6 +251,32 @@ defmodule MishkaAutomation.Test.PluginCase do
   end
 
   def check!(:coding_boxes, plugin), do: assert(plugin.needs() =~ ~r/\w\.$/)
+
+  # Its words may read who made it so: it is asked inside the suite's sandbox.
+  def check!(:wait_reasons, plugin) do
+    MishkaCmsCore.DataCase.setup_sandbox(%{async: true})
+
+    for step <- [
+          %{"type" => "flow.log", "settings" => %{}},
+          %{"type" => "cms.tool_call", "settings" => %{"tool" => "nobody:thing:do"}}
+        ],
+        do: assert(Enum.all?(plugin.needs(step), &is_binary/1))
+
+    asker = %{site_id: Ash.UUID.generate(), viewer: nil}
+    names = ["nobody:thing:do"]
+    missing = plugin.missing(names, asker.site_id)
+    assert plugin.missing([], asker.site_id) == %{}
+    assert Map.keys(missing) -- names == [], "missing/2 answers only names it was asked about"
+
+    for {name, state} <- missing do
+      assert <<_first, _rest::binary>> = short = plugin.short(name, state)
+      refute String.ends_with?(short, "."), "short/2 is a part of a sentence"
+    end
+
+    said = plugin.said(Map.to_list(missing), asker)
+    assert length(said) == map_size(missing), "said/2 answers one map for each"
+    for told <- said, do: assert({:ok, _said} = Said.builder(told))
+  end
 
   def check!(:templates, plugin) do
     {:ok, answers} = built_or_nil(plugin.info().settings)

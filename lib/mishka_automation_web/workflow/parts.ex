@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Needs
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
@@ -744,6 +745,84 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   end
 
   @doc """
+  Over a "Run now" form, that the run will wait, and for what
+  (`MishkaAutomationWeb.Workflow.Actions.needs_note/1`); nothing when nothing it needs is missing.
+  """
+  attr(:workflow, :map, required: true)
+
+  def needs_note(assigns) do
+    assigns = assign(assigns, :note, Actions.needs_note(assigns.workflow))
+
+    ~H"""
+    <p
+      :if={@note}
+      class="m-0 mb-3 rounded-[10px] border border-[#e8c674] bg-[#fdf8ec] px-3 py-2 text-[12px] font-semibold text-[#8a5a00] [overflow-wrap:anywhere]"
+      data-testid="run-needs-note"
+    >
+      {@note}
+    </p>
+    """
+  end
+
+  @doc """
+  The banner of a workflow whose starts, or a run of it, wait for a tool that is off or another thing
+  (`MishkaAutomationWeb.Needs`), over the banner of its state: how many wait and for what, who made it
+  so and why, what happens next, and the buttons to the tool and to the runs that wait.
+  """
+  attr(:workflow, :map, required: true)
+  attr(:said, :list, required: true)
+
+  def needs_banner(assigns) do
+    assigns =
+      assigns
+      |> styled()
+      |> assign(
+        line: Needs.line(assigns.workflow),
+        older: Needs.older(assigns.workflow),
+        waiting: (assigns.workflow.needing_starts || 0) + (assigns.workflow.needing_runs || 0)
+      )
+
+    ~H"""
+    <section
+      :if={@said != []}
+      class="mk-in flex flex-wrap items-start gap-3 rounded-2xl border border-[#f0e1b8] bg-[#fffdf6] px-[18px] py-3.5"
+      data-testid="workflow-needs"
+    >
+      <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#fbf0e3] text-[#8a5a00]">
+        <Components.glyph name="pause" size={17} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div
+          class={[@title_class, Components.space_font(), "[overflow-wrap:anywhere]"]}
+          data-testid="workflow-needs-title"
+        >
+          {@line}
+        </div>
+        <div class="text-[#5c5a54]">
+          <Needs.story said={@said} site_id={@workflow.site_id} what?={length(@said) > 1} />
+          <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="workflow-needs-then">
+            {@older || Needs.then(@workflow)}
+          </p>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <Needs.open said={@said} />
+        <Components.action_button
+          :if={@waiting > 0}
+          navigate={Needs.waiting_path(@workflow.id)}
+          data-testid="workflow-needs-runs"
+        >
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{Show the one that waits}}\n* {{Show the {$count} that wait}}",
+            count: @waiting
+          )}
+        </Components.action_button>
+      </div>
+    </section>
+    """
+  end
+
+  @doc """
   Over a "Run now" form, that the run's model calls cost money, and which steps make them
   (`MishkaAutomationWeb.Workflow.Actions.models_note/1`); nothing for a workflow that asks no model.
   """
@@ -795,6 +874,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           lines={Actions.ready(@workflow)}
         />
         <.start_refusal refusal={@refusal} />
+        <.needs_note workflow={@workflow} />
         <.models_note workflow={@workflow} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}

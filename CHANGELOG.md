@@ -3,6 +3,11 @@
 ## 0.0.1
 
 - Initial version
+- A tool a live workflow can't run without is turned off: its new starts wait instead of failing halfway,
+  and a run under way waits at the step. They go on in order when the tool is on again, or end after the
+  hours a start may wait. Every page says what waits, since when, who turned the tool off and why, and
+  what to do; the tool's page says which workflows wait. An extension may add a reason to wait
+  (`MishkaAutomation.WaitReason`).
 - A "Use a CMS tool" step asks a tool's rules with the values it hands over, as the hub does. A
   workflow whose step publishes a post, for example, may now ask a person first. The editor's Audit
   names such a step before a run.

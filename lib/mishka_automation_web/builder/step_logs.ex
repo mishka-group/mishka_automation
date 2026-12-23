@@ -66,6 +66,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
            |> Ash.Query.filter(run.workflow_id == ^workflow_id and step_id == ^step.id)
            |> Ash.Query.calculate(:asks, :boolean, asks())
            |> Ash.Query.calculate(:held, :boolean, open_wait(:budget))
+           |> Ash.Query.calculate(:needs, :boolean, open_wait(:needs))
            |> Ash.Query.calculate(:retried, :boolean, open_wait(:retry))
            |> Ash.Query.calculate(:over, :boolean, over())
            |> Ash.Query.sort(inserted_at: :desc)
@@ -91,7 +92,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     )
   end
 
-  # Whether an open wait holds the step for `purpose` (room in a budget, its next try), read with
+  # Whether an open wait holds the step for `purpose` (room in a budget, a tool that is off, its next try), read with
   # the rows.
   defp open_wait(purpose) do
     Ash.Expr.expr(
@@ -208,6 +209,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
       over?: facts.over,
       asks?: facts.asks or (row.state == :waiting and kind(row.type) == :human),
       held?: facts.held,
+      needs?: facts.needs,
       try: facts.retried && next_try(row, step)
     })
   end

@@ -9,11 +9,13 @@ defmodule MishkaAutomation.Tools.Stopped do
   person's only, under a rule of Never allowed, a reader of what belongs to one person alone
   (`MishkaAutomation.Hub.Rules.one_persons/0`, which no rule opens to a run), or nothing installed
   has it; and those a rule stops with the very values written in the step
-  (`MishkaAutomation.StepType.ToolCall.by_input/4`). Every run fails at such a step, so the builder's Audit says it on the step
+  (`MishkaAutomation.StepType.ToolCall.by_input/4`). No run gets past such a step, so the builder's
+  Audit says it on the step
   (`MishkaAutomationWeb.Builder.Audit`, `tool_stopped`, `never_allowed` and `tool_values`) and holds
   the publish, which is refused with the same words
   (`MishkaAutomation.Resources.Changes.Publish`). A try in the sandbox calls no tool that changes
-  something, and a version already live stays live: its runs say it at the step.
+  something, and a version already live stays live: its starts wait, and its page
+  says for what (`MishkaAutomation.Engine.Needs`).
 
   No query for a draft with no such step. Else the person the workflow runs as, whom a rule may be
   about, is read (`MishkaAutomation.Tools.Rights.runs_as/3`); the rules are kept in memory.

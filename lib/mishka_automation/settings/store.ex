@@ -27,6 +27,8 @@ defmodule MishkaAutomation.Settings.Store do
       (`:saved` or `:refused`).
   """
 
+  alias MishkaAutomation.Engine.Needs
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Settings
 
   @saved [:mishka_cms, :automation_setting, :saved]
@@ -111,13 +113,15 @@ defmodule MishkaAutomation.Settings.Store do
   def written(actor, site_id, key, outcome), do: told(actor, site_id, key, outcome)
 
   defp told(actor, site_id, key, outcome) do
-    if match?({:ok, _value}, outcome),
-      do:
-        Phoenix.PubSub.broadcast(
-          MishkaCmsCore.PubSub,
-          topic(site_id),
-          {:automation_settings, site_id, key}
-        )
+    if match?({:ok, _value}, outcome) do
+      Phoenix.PubSub.broadcast(
+        MishkaCmsCore.PubSub,
+        topic(site_id),
+        {:automation_settings, site_id, key}
+      )
+
+      if key in StandIns.tool_keys(), do: Needs.changed()
+    end
 
     :telemetry.execute(@saved, %{count: 1}, %{
       key: key,

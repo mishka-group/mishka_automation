@@ -11,6 +11,8 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       runs (`MishkaAutomation.Resources.Notifiers.TellOwner`);
     * `automation:starts:turned_away` and `automation:starts:too_old`, what a workflow's owner
       hears about the starts that wait (`MishkaAutomation.Triggers.Waiting`);
+    * `automation:starts:needs`, what a workflow's owner hears once when its starts or a run wait for a
+      tool that is off (`MishkaAutomation.Engine.Needs.Notice`);
     * `automation:card:new`, `automation:card:reminder` and `automation:card:given`, what the
       people who may answer a card hear (`MishkaAutomation.Decisions.Notices`);
     * `automation:level:answered`, what the person who asked a workflow to go up hears when the
@@ -81,6 +83,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
           "Once when so many starts wait that new events and calls are turned away, and once when that is over."
         ),
       own: gettext_noop("Starts of my workflows that are turned away")
+    },
+    %{
+      type: "automation:starts:needs",
+      permission: @runs,
+      label: gettext_noop("Tell a workflow's owner when it waits for a tool"),
+      description:
+        gettext_noop(
+          "Once each time a tool the workflow needs, or something else it can't run without, is off or gone, not for every start that waits. It says who turned it off and why."
+        ),
+      own: gettext_noop("My workflows that wait for a tool")
     },
     %{
       type: "automation:starts:too_old",

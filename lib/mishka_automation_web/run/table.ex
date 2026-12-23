@@ -136,6 +136,7 @@ defmodule MishkaAutomationWeb.Run.Table do
     do: [
       {gettext("Running"), "running"},
       {gettext("Waiting for a person"), "waiting"},
+      {gettext("Waits: something is off"), "needs"},
       {gettext("Held by a budget"), "budget"},
       {gettext("Failed"), "failed"},
       {gettext("Finished well"), "finished"},

@@ -128,6 +128,7 @@
             may={@may}
             answer={@answer}
             held_by={@held_by}
+            needs={@needs}
             guarded={@guarded}
           />
         </div>
@@ -233,6 +234,7 @@
         lines={sandbox_ready(@run)}
       />
       <MishkaAutomationWeb.Workflow.Parts.start_refusal refusal={@run_refusal} />
+      <MishkaAutomationWeb.Workflow.Parts.needs_note workflow={@run.workflow} />
       <MishkaAutomationWeb.Workflow.Parts.models_note workflow={@run.workflow} />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}

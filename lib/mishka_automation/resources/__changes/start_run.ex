@@ -37,12 +37,15 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   A run a person starts outside the sandbox takes the site's start lock
   (`MishkaAutomation.Resources.Actions.Fire.lock!/1`) for the rest of its transaction and waits its
-  turn (`held`, with `held_for` saying which limit, `Fire.hold/1`) when older runs of the workflow
+  turn (`held`, with `held_for` saying which limit, `Fire.hold/2`) when older runs of the workflow
   wait, or the workflow or the site has no free slot, as a trigger's fire does, emitting
   `Fire.held_event/0` with `trigger_id: nil`, and keeps its place in the workflow's held spell
   in the changeset's `held_spell` context (`:first` or `:behind`), for
   `MishkaAutomation.Resources.Notifiers.TellOwner`. A trigger's run was counted under the same lock by
   its fire.
+
+  Every run made `held` keeps what its start surely needs (`needs`, `MishkaAutomation.Engine.Needs`), and
+  one held since that is missing (`held_for: :needs`) marks its workflow as waiting for it.
 
   The events a trigger gathered and will never start (`MishkaAutomation.Triggers.Gather`) become a
   run that is cancelled in the same transaction (`given_up` in its `automation_trigger` context):
@@ -56,6 +59,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   require Logger
 
   alias Ash.Changeset
+  alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Settings.Defaults
@@ -98,22 +102,23 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         input: input,
         stand_ins: stand_ins
       })
-      |> held(workflow, sandbox)
+      |> held(workflow, sandbox, key)
+      |> needing(workflow, key)
     else
       {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
       {:error, errors} -> Changeset.add_error(changeset, errors)
     end
   end
 
-  defp held(%{context: %{automation_trigger: %{}}} = changeset, _workflow, _sandbox),
+  defp held(%{context: %{automation_trigger: %{}}} = changeset, _workflow, _sandbox, _key),
     do: changeset
 
-  defp held(changeset, _workflow, true), do: changeset
+  defp held(changeset, _workflow, true, _key), do: changeset
 
-  defp held(changeset, workflow, false) do
+  defp held(changeset, workflow, false, key) do
     :ok = Fire.lock!(workflow)
 
-    case Fire.hold(workflow) do
+    case Fire.hold(workflow, key) do
       nil ->
         changeset
 
@@ -121,6 +126,38 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         changeset
         |> Changeset.force_change_attributes(%{state: :held, held_for: why, started_at: nil})
         |> Changeset.set_context(%{held_spell: spell})
+    end
+  end
+
+  # A start that waits, whatever holds it, keeps what it needs; the first that waits for something
+  # missing opens the spell its owner is told of.
+  defp needing(changeset, workflow, key) do
+    case Changeset.get_attribute(changeset, :state) == :held and not given_up?(changeset) do
+      true ->
+        needs = Needs.of_workflow(workflow, key)
+
+        changeset
+        |> Changeset.force_change_attribute(:needs, needs)
+        |> spell(workflow, needs, Changeset.get_attribute(changeset, :held_for))
+
+      false ->
+        changeset
+    end
+  end
+
+  defp spell(changeset, workflow, needs, :needs) do
+    first? = Needs.begin(workflow, waited_for(needs, workflow.site_id))
+    Changeset.set_context(changeset, %{held_spell: if(first?, do: :first, else: :behind)})
+  end
+
+  defp spell(changeset, _workflow, _needs, _held_for), do: changeset
+
+  # What it needs may be back since the start was held for it, or for those before it. It is kept as
+  # waited for all the same: the pass that lets it go finds a workflow by that alone.
+  defp waited_for(needs, site_id) do
+    case Needs.missing(needs, site_id) do
+      missing when missing == %{} -> Map.new(needs, &{&1, :back})
+      missing -> missing
     end
   end
 

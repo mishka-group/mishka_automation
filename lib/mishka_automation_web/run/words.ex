@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Run.Words do
     |> String.reverse()
   end
 
-  @doc "The state word of a shown state (`:held`, `:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:warned`, `:stopped`, `:skipped`, `:sandbox`)."
+  @doc "The state word of a shown state (`:held`, `:needs`, `:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:warned`, `:stopped`, `:skipped`, `:sandbox`)."
   @spec state(atom()) :: String.t()
   def state(shown_state), do: Design.run_state(shown_state).label
 
@@ -41,7 +41,8 @@ defmodule MishkaAutomationWeb.Run.Words do
   The line under a run's progress (#29): "ran to the end", `ended at "Agent"` (it has an
   `ended_on`), `at "Fetch"`, `waits at "Ask"`,
   `held by a budget at "Draft"`, `stopped at "Fetch"`, `failed at "Fetch"`, "waits its turn", or, held by the site's runs at
-  once, "waits its turn: the site runs its most at once", or by the workflow's starts a minute.
+  once, "waits its turn: the site runs its most at once", or by the workflow's starts a minute, and
+  what is missing for one that waits for a tool that is off (`needs_text`).
   Takes `shown_state`, `held_for` and
   `current_step_name`.
   """
@@ -61,6 +62,16 @@ defmodule MishkaAutomationWeb.Run.Words do
 
   def progress(%{shown_state: :held, held_for: :per_minute}),
     do: gettext("waits its turn: its workflow starts only so many a minute")
+
+  def progress(%{shown_state: :needs, state: :held, needs_text: what}) when is_binary(what),
+    do: gettext("waits to start: {$what}", what: what)
+
+  def progress(%{shown_state: :needs, state: :held}),
+    do: gettext("waits to start: something it needs is off")
+
+  def progress(%{shown_state: :needs, needs_text: what, current_step_name: step})
+      when is_binary(what) and is_binary(step),
+      do: gettext("waits at \"{$step}\": {$what}", step: step, what: what)
 
   def progress(%{shown_state: state, current_step_name: step}) when is_binary(step),
     do: at(state, step)

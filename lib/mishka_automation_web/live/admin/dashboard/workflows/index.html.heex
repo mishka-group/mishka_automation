@@ -188,6 +188,7 @@ SPDX-License-Identifier: Apache-2.0
   >
     <div :if={@run_workflow}>
       <MishkaAutomationWeb.Workflow.Parts.start_refusal refusal={@run_refusal} />
+      <MishkaAutomationWeb.Workflow.Parts.needs_note workflow={@run_workflow} />
       <MishkaAutomationWeb.Workflow.Parts.models_note workflow={@run_workflow} />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}

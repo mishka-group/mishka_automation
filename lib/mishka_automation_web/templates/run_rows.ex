@@ -740,7 +740,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
     do: gettext("Showing the newest {$shown} of {$total} today.", shown: shown, total: total)
 
   defp line_class(:fail), do: "text-[#a23a52]"
-  defp line_class(state) when state in [:wait, :budget], do: "text-[#a5691a]"
+  defp line_class(state) when state in [:wait, :budget, :needs], do: "text-[#a5691a]"
   defp line_class(state) when state in [:run, :timer], do: "text-[#4f4bcc]"
   defp line_class(_ended), do: "text-[#6f6d68]"
 
@@ -772,7 +772,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   def time(%{shown_state: :run}), do: gettext("running")
 
   def time(%{shown_state: state, updated_at: %DateTime{} = since})
-      when state in [:wait, :budget, :timer],
+      when state in [:wait, :budget, :needs, :timer],
       do:
         gettext("waits {$time}",
           time:

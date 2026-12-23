@@ -484,7 +484,8 @@ defmodule MishkaAutomation.Tools.Use do
   The latest calls of the tool `name` on `site_id`, newest first, at most `per/0`: each a map of
   its step run's `id`, when it started (`at`), its workflow (`workflow_id`, `workflow_name`), its
   run (`run_id`, `run_number`), whom it acts as (`acts_as`, the person's address, a master as
-  `viewer` may read them (`MishkaAutomation.People.name/4`), or what started the run), its `result` (`:answered`, `:asked` while a person has not answered yet, `:refused`
+  `viewer` may read them (`MishkaAutomation.People.name/4`), or what started the run), its `result` (`:answered`, `:asked` while a person has not answered yet, `:waits` while
+  the tool does not run on the site, `:refused`
   when it failed), whether a person was asked (`asked?`), how long it took (`ms`, nil while it
   runs or waits), what it was sent (`sent`, its settings, secrets hidden) and what came back (`back`, its
   output or its error). One query, and one for the masters when a run acts as one.
@@ -624,7 +625,7 @@ defmodule MishkaAutomation.Tools.Use do
       run_id: step_run.run_id,
       run_number: step_run.run_number,
       acts_as: step_run.acts_as_email || unread(step_run.acts_as_id) || step_run.started_by_kind,
-      result: result(step_run.state),
+      result: result(step_run),
       asked?: step_run.asked? == true,
       ms: took(step_run),
       via: :workflow,
@@ -636,9 +637,10 @@ defmodule MishkaAutomation.Tools.Use do
   defp took(%{state: state}) when state in [:running, :waiting], do: nil
   defp took(step_run), do: step_run.run_ms
 
-  defp result(state) when state in [:failed, :cancelled, :skipped], do: :refused
-  defp result(:waiting), do: :asked
-  defp result(_state), do: :answered
+  defp result(%{state: state}) when state in [:failed, :cancelled, :skipped], do: :refused
+  defp result(%{state: :waiting, asked?: true}), do: :asked
+  defp result(%{state: :waiting}), do: :waits
+  defp result(_step_run), do: :answered
 
   defp pretty(nil), do: "—"
   defp pretty(text) when is_binary(text), do: text

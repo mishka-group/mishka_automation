@@ -7,11 +7,12 @@ defmodule MishkaAutomationWeb.Run.StepWords do
   Where a step of a run stands, and the words for it: the one place the lane, "What each step did",
   a step's log and the builder's Logs chip ask, so they never say two things of one step.
 
-  `at/2` reads it from the step's newest step run and four facts of its run:
+  `at/2` reads it from the step's newest step run and the facts of its run:
 
     * `:over?`: the run ended without it, so a step still said to run or wait is stopped;
     * `:asks?`: a person's answer is what it waits for;
     * `:held?`: it waits for room in a budget;
+    * `:needs?`: what it cannot run without is missing, such as a tool that is off (#348);
     * `:try`: a failed try is followed by another one, `{the next try, how many it may have}`.
 
   `state/1` is its state in the lane (`MishkaCmsCoreWeb.Live.Admin.Stepper`), `short/1` the line
@@ -31,14 +32,16 @@ defmodule MishkaAutomationWeb.Run.StepWords do
           | :branches
           | :person
           | :budget
+          | :needs
           | :time
           | {:try, pos_integer(), pos_integer()}
 
   @type facts :: %{
-          over?: boolean(),
-          asks?: boolean(),
-          held?: boolean(),
-          try: {pos_integer(), pos_integer()} | nil
+          optional(:needs?) => boolean(),
+          :over? => boolean(),
+          :asks? => boolean(),
+          :held? => boolean(),
+          :try => {pos_integer(), pos_integer()} | nil
         }
 
   @doc """
@@ -59,6 +62,7 @@ defmodule MishkaAutomationWeb.Run.StepWords do
   def at(%{state: :failed}, %{over?: false, asks?: true}), do: :person
   def at(%{state: :waiting, branches_total: total}, _facts) when total > 0, do: :branches
   def at(%{state: :waiting}, %{asks?: true}), do: :person
+  def at(%{state: :waiting}, %{needs?: true}), do: :needs
   def at(%{state: :waiting}, %{held?: true}), do: :budget
   def at(%{state: :waiting}, _facts), do: :time
   def at(%{state: state}, _facts), do: state
@@ -78,6 +82,7 @@ defmodule MishkaAutomationWeb.Run.StepWords do
   def short(:running), do: gettext("working")
   def short(:person), do: gettext("a person")
   def short(:budget), do: gettext("a budget")
+  def short(:needs), do: gettext("something is off")
   def short(:time), do: gettext("its time")
 
   def short({:try, next, most}),
@@ -93,6 +98,7 @@ defmodule MishkaAutomationWeb.Run.StepWords do
   def long(:running), do: gettext("Working…")
   def long(:person), do: gettext("Waits for a person")
   def long(:budget), do: gettext("Waits for room in a budget")
+  def long(:needs), do: gettext("Waits: its tool, or something else it needs, is off")
   def long(:time), do: gettext("Waits for its time")
 
   def long({:try, next, most}),

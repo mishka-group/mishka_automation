@@ -6,8 +6,8 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   @moduledoc """
   "Use a CMS tool" (`cms.tool_call`, #156): a step calls a Library tool's Ash action as the run's
   person on the run's site, carrying the run's origin; it obeys the site's choices in the Library:
-  a tool turned off or set to Never fails the step, "Ask first" opens a card and calls it only
-  once approved.
+  a start whose tool is turned off, set to Never or gone waits for it (#348, all of it in
+  `MishkaAutomation.Engine.NeedsTest`), "Ask first" opens a card and calls it only once approved.
   """
   # The test's tools are a plugin on a global event; the job queue is every test's.
   use MishkaAutomation.Test.Case, async: false
@@ -17,6 +17,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   import ExUnit.CaptureLog, only: [with_log: 1]
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
+  alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Hub.{Catalog, Error}
   alias MishkaAutomation.{Plugins, Project, Run}
   alias MishkaAutomation.Settings.StandIns
@@ -242,8 +243,14 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     end
   end
 
-  @tag :capture_log
-  test "a tool turned off fails the step and changes nothing", ctx do
+  # Nothing of it ran: the start waits for what `said` names.
+  defp waits!(ctx, run, said) do
+    assert %{state: :held, held_for: :needs, needs: [_one]} = run
+    assert run.needs |> Needs.missing(ctx.site.id) |> Needs.note() |> unmarked() =~ said
+    assert step_runs(run, opts(ctx)) == []
+  end
+
+  test "a start waits while its tool is turned off, and changes nothing", ctx do
     policy!(ctx, @create, :alone)
 
     run =
@@ -251,36 +258,44 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
         {:ok, _} = StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of(@create), false)
       end)
 
-    assert run.state == :failed
-    assert [step_run] = step_runs(run, opts(ctx))
-    assert step_run.error =~ "This tool is off."
+    waits!(ctx, run, ~s("Create a project" is off))
     assert projects(ctx, "Off") == []
   end
 
-  @tag :capture_log
-  test "a tool set to Never fails the step", ctx do
+  test "a start waits while its tool is set to Never", ctx do
     run =
       run_after!(ctx, @create, %{"name" => "Never"}, fn -> policy!(ctx, @create, :never) end)
 
-    assert run.state == :failed
+    waits!(ctx, run, ~s("Create a project" never runs from a workflow here))
     assert projects(ctx, "Never") == []
   end
 
-  @tag :capture_log
-  test "a tool the site never allows stops the run, naming the step, the tool and the reason",
-       ctx do
+  test "a start waits for a tool the site never allows", ctx do
     run =
       run_after!(ctx, @create, %{"name" => "x"}, fn ->
         {:ok, _rule} =
           MishkaAutomation.block_step("automation_test:*", "A person does it.", opts(ctx))
       end)
 
+    waits!(ctx, run, "Create a project")
+  end
+
+  @tag :capture_log
+  test "a tool never allowed since stops a run under way, naming the step, the tool and the reason",
+       ctx do
+    policy!(ctx, @create, :ask)
+    asked = run!(ctx, @create, %{"name" => "x"})
+    [card] = Ash.read!(MishkaAutomation.Wait, opts(ctx))
+
+    {:ok, _rule} =
+      MishkaAutomation.block_step("automation_test:*", "A person does it.", opts(ctx))
+
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+    drain()
+    run = Ash.get!(Run, asked.id, opts(ctx))
     assert run.state == :cancelled
 
-    [%{error: error}] =
-      MishkaAutomation.StepRun
-      |> Ash.Query.filter(run_id == ^run.id)
-      |> Ash.read!(opts(ctx))
+    assert %{error: error} = run |> step_runs(opts(ctx)) |> List.last()
 
     assert error ==
              ~s("Use" uses the tool #{@create}, which is blocked on this site: A person does it)
@@ -288,7 +303,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     assert projects(ctx, "x") == []
   end
 
-  test "a hub rule for a workflow's step caps it; one for agents outside does not", ctx do
+  test "a start waits while a hub rule caps its tool; one for agents outside does not", ctx do
     policy!(ctx, @create, :alone)
 
     run =
@@ -296,14 +311,11 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
         Installer.register!(MishkaAutomation.Test.Hooks.HubWorkflowRules, "hub:rules")
       end)
 
-    assert run.state == :failed
-    assert [step_run] = step_runs(run, opts(ctx))
-    assert step_run.error =~ "never runs from a workflow"
+    waits!(ctx, run, "never runs from a workflow")
     assert projects(ctx, "Capped") == []
   end
 
-  @tag :capture_log
-  test "a hub rule that keeps a tool for a person fails the step with its line", ctx do
+  test "a start waits while a hub rule keeps its tool for a person", ctx do
     policy!(ctx, @read, :alone)
 
     run =
@@ -311,16 +323,28 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
         Installer.register!(MishkaAutomation.Test.Hooks.HubWorkflowRules, "hub:rules")
       end)
 
-    assert run.state == :failed
-    assert [step_run] = step_runs(run, opts(ctx))
-    assert step_run.error =~ "Read the projects"
+    waits!(ctx, run, ~s(only a person may do "))
   end
 
-  test "a tool no extension declares fails the step, and holds a publish before that", ctx do
+  test "a tool turned off right before the call makes the step wait for it, with no card", ctx do
+    policy!(ctx, @create, :alone)
+    {:ok, _} = StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of(@create), false)
+    {:ok, settings} = ToolCall.Settings.builder(%{tool: @create, args: %{"name" => "Late"}})
+    context = %{site_id: ctx.site.id, actor: ctx.admin, data: %{}}
+    step = %{settings: settings, input: %{}}
+
+    assert ToolCall.run(step, context) == {:ok, %{wait: %{needs: ["tool:" <> @create]}}}
+    assert {:error, %{message: said}} = ToolCall.run(step, Map.put(context, :sandbox, true))
+    assert said =~ "This tool is off."
+    assert projects(ctx, "Late") == []
+  end
+
+  test "a tool no extension declares holds the step, and a publish before that", ctx do
     gone = "automation_test:project:nothing"
     {:ok, settings} = ToolCall.Settings.builder(%{tool: gone})
     context = %{site_id: ctx.site.id, actor: ctx.admin, data: %{}}
-    assert {:error, %{message: _why}} = ToolCall.run(%{settings: settings, input: %{}}, context)
+    step = %{settings: settings, input: %{}}
+    assert ToolCall.run(step, context) == {:ok, %{wait: %{needs: ["tool:" <> gone]}}}
 
     error = assert_raise Ash.Error.Invalid, fn -> live!(ctx, gone, %{}) end
     assert Exception.message(error) =~ "No installed extension has its tool"

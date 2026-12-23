@@ -83,7 +83,7 @@ defmodule MishkaAutomation.MixProject do
             ~r/^MishkaAutomation\.Evals\.(Subject|Source|Grader|Report|Gate|Verdict|Example|Example\.Expected|Comparison|Numbers|Sentences)$/
           ],
           SDK: [
-            ~r/^MishkaAutomation\.(StepType|GroupMode|JoinRule|FailureRule|Fallback|StepFamily|CardClass|ConnectionKind|TriggerType|Template|PipeKind)(\.[A-Za-z]+)?$/,
+            ~r/^MishkaAutomation\.(StepType|GroupMode|JoinRule|FailureRule|Fallback|StepFamily|CardClass|ConnectionKind|TriggerType|Template|PipeKind|WaitReason)(\.[A-Za-z]+)?$/,
             ~r/^MishkaAutomation\.Workflow\.(Definition|Draft|Edge|GroupRules|Parts|Step|ToDo|Trigger)$/,
             ~r/^MishkaAutomation\.(Schema|Test)(\..+)?$/,
             ~r/^MishkaAutomationWeb\.(Components|Design)(\..+)?$/,

@@ -477,7 +477,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :start_waiting,
              :turning_away,
              :turned_away_over,
-             :too_old_told
+             :too_old_told,
+             :wait_for,
+             :needs_back
            ], @engine},
           {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
           {Workflow, [:read_step_types], "the hand-written workflows.step_types"},

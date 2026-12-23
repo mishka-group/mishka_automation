@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Version do
   One published version of a workflow: its number, the built `MishkaAutomation.Workflow.Definition`
   as stored JSON (`Definition.dump/1`), with the Builder's groups and pipes beside the compiled
   steps and edges, the note written when it was published, who published it,
-  and the counts the Workflows page shows. A version never changes; a run is pinned to the version
-  it started on (ADR 0004).
+  the counts the Workflows page shows, and what each start needs (`needs`,
+  `MishkaAutomation.Engine.Needs`). A version never changes, but for that last, which is asked again
+  when an extension adds a reason to wait; a run is pinned to the version it started on (ADR 0004).
 
   It is made only by publishing or restoring a `MishkaAutomation.Workflow`: its own `:create` is
   refused to everyone, and the workflow's actions make it inside their own transaction.
@@ -80,6 +81,11 @@ defmodule MishkaAutomation.Version do
       accept [:workflow_id, :number, :definition, :note, :published_by_id]
       change Changes.VersionCounts
     end
+
+    update :keep_needs do
+      description "The engine: what its starts need, asked again since the installed reasons to wait changed."
+      accept [:needs]
+    end
   end
 
   policies do
@@ -87,7 +93,11 @@ defmodule MishkaAutomation.Version do
       authorize_if always()
     end
 
-    policy action_type(:create) do
+    bypass [action(:keep_needs), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action([:create, :keep_needs]) do
       forbid_if always()
     end
   end
@@ -130,6 +140,10 @@ defmodule MishkaAutomation.Version do
     attribute :step_count, :integer, allow_nil?: false, default: 0, public?: true
     attribute :ai_step_count, :integer, allow_nil?: false, default: 0, public?: true
     attribute :tool_count, :integer, allow_nil?: false, default: 0, public?: true
+
+    attribute :needs, :map do
+      description "What each of its starts surely needs, by the start's key, and the keys of the reasons that were asked (`MishkaAutomation.Engine.Needs.of_version/1`); nil until it was asked."
+    end
 
     create_timestamp :published_at, public?: true
   end

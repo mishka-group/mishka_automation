@@ -2071,6 +2071,15 @@ defmodule MishkaAutomationWeb.Control.Parts do
       pulse: "mk-pulse-a"
     }
 
+  defp trace_pill(:needs),
+    do: %{
+      label: gettext("Waits: something is off"),
+      bg: "#fdf3dc",
+      fg: "#8a5a00",
+      dot: "#e0a23a",
+      pulse: nil
+    }
+
   defp trace_pill(:held),
     do: %{
       label: gettext("Waits its turn"),
