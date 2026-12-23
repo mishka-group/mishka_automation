@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Spend.CapCard
   alias MishkaAutomation.Tools
@@ -343,6 +344,34 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       render_async(reloaded)
       refute phone_list?(reloaded)
       assert has_element?(reloaded, "[data-testid=phone-pos]", words("Card 1 of 2"))
+    end
+
+    test "a card beyond the ones the list shows says its place and what is next", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      [card] = MishkaAutomation.deck_waiting!(actor: ctx.admin, tenant: ctx.site.id)
+
+      copies =
+        for n <- 1..52 do
+          Generator.past_card(card, %{
+            id: Ash.UUIDv7.generate(),
+            key: "copy-#{n}",
+            title: "Copy #{n}",
+            inserted_at: DateTime.add(card.inserted_at, n, :second)
+          })
+        end
+
+      assert Generator.seed_all(copies) == 52
+      all = MishkaAutomation.deck_waiting!(actor: ctx.admin, tenant: ctx.site.id)
+      ids = Enum.map(all, & &1.id)
+
+      for {at, next} <- [{50, 51}, {52, 53}, {53, 1}] do
+        {:ok, view, _html} = live(ctx.conn, address("waiting", Enum.at(ids, at - 1)))
+        render_async(view)
+        assert has_element?(view, "[data-testid=phone-pos]", words("Card #{at} of 53"))
+
+        to = address("waiting", Enum.at(ids, next - 1))
+        assert has_element?(view, "[data-testid=phone-next][href='#{to}']")
+      end
     end
 
     test "Look at the next one first opens the next waiting card and leaves this one waiting",
