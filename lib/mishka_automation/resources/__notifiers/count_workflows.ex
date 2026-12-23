@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Resources.Notifiers.CountWorkflows do
     numbers =
       MishkaAutomation.Workflow
       |> Ash.Query.for_read(:engine_read, %{}, authorize?: false)
-      |> Ash.Query.filter(state != :archived and template_try == false)
+      |> Ash.Query.filter(state != :archived and listed)
       |> Ash.Query.select([:site_id])
       |> Ash.read!(authorize?: false)
       |> Enum.frequencies_by(& &1.site_id)
@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Resources.Notifiers.CountWorkflows do
     workflows =
       MishkaAutomation.Workflow
       |> Ash.Query.for_read(:engine_read, %{}, tenant: site_id, authorize?: false)
-      |> Ash.Query.filter(state != :archived and template_try == false)
+      |> Ash.Query.filter(state != :archived and listed)
       |> Ash.count!(tenant: site_id, authorize?: false)
 
     put(site_id, workflows)

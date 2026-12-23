@@ -4,8 +4,10 @@
 
 defmodule MishkaAutomation.Resources.Changes.BotIs do
   @moduledoc """
-  A change of who a `MishkaAutomation.Bot` is or what it may use, carried to its account in the same
-  transaction: its new name, and what its tools need and nothing else.
+  A change of who a `MishkaAutomation.Bot` is or what it may use, carried in the same transaction to its
+  account (its new name, and what its tools need and nothing else) and to the workflow it runs as
+  (`MishkaAutomation.Bots.Body.keep/2`), so its next wake uses it. One that lets it wake more often lets
+  what was put off begin (`MishkaAutomation.Bots.Wakes.again/1`).
   """
 
   use Ash.Resource.Change
@@ -14,13 +16,13 @@ defmodule MishkaAutomation.Resources.Changes.BotIs do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
-  alias MishkaAutomation.Bots.{Account, Tools}
+  alias MishkaAutomation.Bots.{Account, Body, Tools, Wakes}
 
   @impl true
   def change(changeset, _opts, context) do
     changeset
     |> checked(context.actor)
-    |> Changeset.after_action(&carried/2)
+    |> Changeset.after_action(&carried(&1, &2, context.actor))
   end
 
   @doc """
@@ -77,9 +79,11 @@ defmodule MishkaAutomation.Resources.Changes.BotIs do
     end
   end
 
-  defp carried(changeset, bot) do
+  defp carried(changeset, bot, person) do
     with :ok <- renamed(changeset, bot),
-         :ok <- allowed(changeset, bot) do
+         :ok <- allowed(changeset, bot),
+         {:ok, _workflow} <- Body.keep(bot, person) do
+      if Changeset.changing_attribute?(changeset, :wakes_a_day), do: Wakes.again(bot)
       {:ok, bot}
     end
   end

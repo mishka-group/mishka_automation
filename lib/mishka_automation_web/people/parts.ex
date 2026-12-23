@@ -112,11 +112,10 @@ defmodule MishkaAutomationWeb.People.Parts do
         %{
           key: "bots",
           label: gettext("Bots as accounts"),
-          value: Sample.bot_count(),
+          value: assigns.stats.bots,
           note: gettext("each with an owner"),
           icon: "bot",
-          tone: :n,
-          sample: Sample.why(:bots)
+          tone: :n
         }
         | Enum.map(
             Map.get(assigns.stats, :extra, []),
@@ -456,52 +455,73 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
-  @doc "Bots act as accounts: four sample bots with their owners."
-  attr(:bots, :list, required: true)
+  @doc "Bots act as accounts: the newest four with their owners, each a link to its page."
+  attr(:bots, :map,
+    required: true,
+    doc: "`count` and `list`, of `MishkaAutomationWeb.People.Page.tiles/3`"
+  )
 
   def bots(assigns) do
     ~H"""
     <section class={[card(), "p-5"]} data-testid="people-bots">
       <div class="flex items-center justify-between gap-2.5">
         <div>
-          <h2 class={[title_class(), Components.space_font(), "flex items-center gap-2"]}>
-            {gettext("Bots act as accounts")}
-            <Components.sample_chip title={Sample.why(:bots)} />
-          </h2>
+          <h2 class={[title_class(), Components.space_font()]}>{gettext("Bots act as accounts")}</h2>
           <div class={["mt-[3px]", muted()]}>
             {gettext("A bot has its own account and an owner who answers for it.")}
           </div>
         </div>
-        <span class={link_class()}>
-          {gettext("All {$count} bots", count: Sample.bot_count())}
-        </span>
+        <.link navigate={Routes.bots_path()} class={link_class()} data-testid="people-bots-all">
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{The one bot}}\n* {{All {$count} bots}}",
+            count: @bots.count
+          )}
+        </.link>
       </div>
       <div class="mt-3 flex flex-col gap-[7px]">
-        <div :for={bot <- @bots} class={[soft(), "flex items-center gap-2.5 px-3 py-[9px]"]}>
-          <span class={[
-            "flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[9px] text-[10px] font-extrabold",
-            tile_class(bot.tone)
-          ]}>
-            {bot.initials}
-          </span>
-          <span class="min-w-0 flex-auto">
-            <span class="block text-[12.5px] font-bold text-[#17161a]">{bot.name}</span>
-            <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">{bot.did}</span>
-          </span>
-          <span
-            :if={bot.owner}
-            title={gettext("Owner: {$name}", name: bot.owner.name)}
-            class={[
-              "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold",
-              DecisionParts.avatar_class(bot.owner.name)
-            ]}
-          >
-            {MishkaAutomation.People.initials(bot.owner.name)}
-          </span>
-          <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>{bot.spend}</span>
+        <.bot :for={bot <- @bots.list} bot={bot} text={bot.did} owner />
+        <div :if={@bots.list == []} class="py-1 text-xs font-medium text-[#6f6d68]">
+          {gettext("No bot yet. Make the first one on the Bots page.")}
         </div>
       </div>
     </section>
+    """
+  end
+
+  attr(:bot, :map, required: true)
+  attr(:text, :string, required: true)
+  attr(:owner, :boolean, default: false)
+
+  defp bot(assigns) do
+    ~H"""
+    <.link
+      navigate={Routes.bot_path(@bot.id)}
+      class={[soft(), "mk-card flex items-center gap-2.5 px-3 py-[9px] text-inherit no-underline"]}
+      data-testid="people-bot"
+      data-bot={@bot.id}
+    >
+      <span class={[
+        "flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[9px] text-[10px] font-extrabold",
+        tile_class(:l)
+      ]}>
+        {@bot.initials}
+      </span>
+      <span class="min-w-0 flex-auto">
+        <span class="block truncate text-[12.5px] font-bold text-[#17161a]">{@bot.name}</span>
+        <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">{@text}</span>
+      </span>
+      <span
+        :if={@owner}
+        title={gettext("Owner: {$name}", name: @bot.owner)}
+        class={[
+          "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold",
+          DecisionParts.avatar_class(@bot.owner)
+        ]}
+      >
+        {MishkaAutomation.People.initials(@bot.owner)}
+      </span>
+      <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>{@bot.spend}</span>
+    </.link>
     """
   end
 
@@ -1097,32 +1117,15 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
-  @doc "Bots they answer for (a sample until Automation has bots)."
+  @doc "Bots they answer for, each a link to its page."
   attr(:bots, :list, required: true)
 
   def bots_of(assigns) do
     ~H"""
     <section class={[card(), "p-5"]} data-testid="person-bots">
-      <div class="flex items-center justify-between gap-2.5">
-        <h2 class={[title_class(), Components.space_font(), "flex items-center gap-2"]}>
-          {gettext("Bots they answer for")}
-          <Components.sample_chip title={Sample.why(:bots)} />
-        </h2>
-      </div>
+      <h2 class={[title_class(), Components.space_font()]}>{gettext("Bots they answer for")}</h2>
       <div class="mt-2.5 flex flex-col gap-1.5">
-        <div :for={bot <- @bots} class={[soft(), "flex items-center gap-2.5 px-[11px] py-2"]}>
-          <span class={[
-            "flex h-7 w-7 flex-none items-center justify-center rounded-[9px] text-[9.5px] font-extrabold",
-            tile_class(bot.tone)
-          ]}>
-            {bot.initials}
-          </span>
-          <span class="min-w-0 flex-auto">
-            <span class="block text-[12.5px] font-bold text-[#17161a]">{bot.name}</span>
-            <span class="block text-[11.5px] font-medium text-[#6f6d68]">{bot.team}</span>
-          </span>
-          <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>{bot.spend}</span>
-        </div>
+        <.bot :for={bot <- @bots} bot={bot} text={gettext("On its own")} />
         <div :if={@bots == []} class="py-1 text-xs font-medium text-[#6f6d68]">
           {gettext("No bot. A bot gets an owner when it is made.")}
         </div>

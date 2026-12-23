@@ -111,6 +111,7 @@ defmodule MishkaAutomation.Workflow do
       # Track F
       MishkaAutomation.Resources.Fragments.WorkflowTemplate,
       MishkaAutomation.Resources.Fragments.WorkflowAsk,
+      MishkaAutomation.Resources.Fragments.WorkflowBot,
       MishkaAutomation.Resources.Fragments.WorkflowTrust,
       MishkaAutomation.Resources.Fragments.WorkflowSkips,
       MishkaAutomation.Resources.Fragments.WorkflowStarts
@@ -145,6 +146,7 @@ defmodule MishkaAutomation.Workflow do
       reference :archived_by, on_delete: :nilify
       reference :live_version, on_delete: :nilify
       reference :skipping_connection, on_delete: :nilify
+      reference :bot, on_delete: :delete
     end
 
     custom_indexes do
@@ -157,6 +159,7 @@ defmodule MishkaAutomation.Workflow do
         where: "skipping_connection_id IS NOT NULL",
         all_tenants?: true
 
+      index [:bot_id], unique: true, where: "bot_id IS NOT NULL", all_tenants?: true
       index [:site_id, :state]
       index [:project_id], all_tenants?: true
       index [:owner_id], all_tenants?: true
@@ -250,7 +253,7 @@ defmodule MishkaAutomation.Workflow do
         constraints min: 1, max: 20
       end
 
-      filter expr(template_try == false)
+      filter expr(listed)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
       prepare build(load: MishkaAutomation.Workflow.Page.Lanes.site_loads())
     end
@@ -266,7 +269,7 @@ defmodule MishkaAutomation.Workflow do
       end
 
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
-      filter expr(template_try == false)
+      filter expr(listed)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
       prepare build(load: MishkaAutomation.Workflow.Page.Lanes.loads())
     end

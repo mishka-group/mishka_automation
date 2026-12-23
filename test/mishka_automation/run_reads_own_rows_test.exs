@@ -42,6 +42,7 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
 
   # Rows a policy opens to a person by their id that others of the site or the project read too.
   @shared %{
+    MishkaAutomation.BotItem => "what reached a bot, which readers of Knowledge read too",
     MishkaAutomation.Budget => "a cap, which every reader of Trust sees",
     MishkaAutomation.KnowledgeItem => "its read policy is KnowledgeReach's",
     MishkaAutomation.KnowledgeShareRequest => "its read policy is KnowledgeReach's",

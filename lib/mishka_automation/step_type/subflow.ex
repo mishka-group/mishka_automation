@@ -148,7 +148,7 @@ defmodule MishkaAutomation.StepType.Subflow do
 
   defp workflows(site_id, actor) when is_binary(site_id) do
     MishkaAutomation.Workflow
-    |> Ash.Query.filter(state == :active and template_try == false)
+    |> Ash.Query.filter(state == :active and listed)
     |> Ash.Query.select([:id, :name])
     |> Ash.Query.sort(name: :asc, id: :asc)
     |> Ash.read(tenant: site_id, actor: actor)

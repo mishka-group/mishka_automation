@@ -47,7 +47,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   Spend this month, the person's month budget and the steps on their own agent come with the
   person's read (`MishkaAutomation.People.Roster`), their 14 days of "Usage this month" with their
   numbers (`MishkaAutomationWeb.People.Page.usage_days/3`), shown to a reader of usage and live on
-  the site's spend and budgets (`MishkaAutomation.Topics.spend/1`, `budgets/1`). The own agent and the bots come from
+  the site's spend and budgets (`MishkaAutomation.Topics.spend/1`, `budgets/1`). The bots they answer
+  for are read with them, for a reader of the bots area. The own agent comes from
   `MishkaAutomationWeb.People.Sample`.
 
   Another extension adds a tab after the page's own three as a `:tab` part of
@@ -1078,7 +1079,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         tiles: tiles(person, assigns.found, assigns.answer_time, assigns.current_user),
         usage: Page.usage(person, assigns.usage_days, assigns.current_user),
         agent: Sample.agent(person),
-        bots: Sample.bots_of(person, [person]),
+        bots: assigns.found.bots,
         extras: Page.extras(person),
         cards_path: page_path(assigns, %{"tab" => "overview"}) <> "#person-cards"
       )
@@ -1211,7 +1212,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         <div class="flex min-w-0 flex-col gap-4">
           <Parts.usage usage={@usage} person_id={if(@person.removed?, do: nil, else: @person.id)} />
           <Parts.agent agent={@agent} />
-          <Parts.bots_of bots={@bots} />
+          <Parts.bots_of :if={@bots} bots={@bots} />
         </div>
       </div>
 

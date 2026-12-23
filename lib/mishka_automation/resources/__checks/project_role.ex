@@ -24,6 +24,9 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
   checked against the new row inside the action's transaction. Reading the table costs no query
   (the core's settings are in memory).
 
+  The workflow a bot runs as (`bot_id`) is no project's to share: no role reaches it, its runs or their
+  records (`MishkaAutomation.Resources.Fragments.WorkflowBot`).
+
   A master and a person holding all of Automation (`admin:dashboard:automation:*` or its API twin,
   as a site's owner does) hold every role; policies say so beside this check.
   """
@@ -89,28 +92,34 @@ defmodule MishkaAutomation.Resources.Checks.ProjectRole do
   def describe(opts), do: "actor's role in the project may do what #{opts[:role]} does"
 
   @impl true
-  def filter(actor, _authorizer, opts),
-    do: member(opts[:through] || [], at_least(opts[:role], site(actor)))
+  def filter(actor, %{resource: resource}, opts),
+    do: member(opts[:through] || resource, at_least(opts[:role], site(actor)))
 
   defp site(%{site_id: site_id}), do: site_id
   defp site(_actor), do: nil
 
-  defp member([], roles),
-    do: expr(exists(project.members, user_id == ^actor(:id) and role in ^roles))
+  # No role in a project reaches the workflow a bot runs as, nor what belongs to it.
+  defp member(MishkaAutomation.Workflow, roles),
+    do: expr(is_nil(bot_id) and exists(project.members, ^held(roles)))
 
   defp member([:workflow], roles),
-    do: expr(exists(workflow.project.members, user_id == ^actor(:id) and role in ^roles))
+    do: expr(exists(workflow, is_nil(bot_id) and exists(project.members, ^held(roles))))
 
   defp member([:from_workflow], roles),
-    do: expr(exists(from_workflow.project.members, user_id == ^actor(:id) and role in ^roles))
+    do: expr(exists(from_workflow, is_nil(bot_id) and exists(project.members, ^held(roles))))
 
   defp member([:run, :workflow], roles),
-    do: expr(exists(run.workflow.project.members, user_id == ^actor(:id) and role in ^roles))
+    do: expr(exists(run.workflow, is_nil(bot_id) and exists(project.members, ^held(roles))))
 
   defp member([:suite, :workflow], roles),
-    do: expr(exists(suite.workflow.project.members, user_id == ^actor(:id) and role in ^roles))
+    do: expr(exists(suite.workflow, is_nil(bot_id) and exists(project.members, ^held(roles))))
 
   defp member([:run, :suite, :workflow], roles),
-    do:
-      expr(exists(run.suite.workflow.project.members, user_id == ^actor(:id) and role in ^roles))
+    do: expr(exists(run.suite.workflow, is_nil(bot_id) and exists(project.members, ^held(roles))))
+
+  # A row of the project itself: a member, a saved template.
+  defp member(resource, roles) when is_atom(resource),
+    do: expr(exists(project.members, ^held(roles)))
+
+  defp held(roles), do: expr(user_id == ^actor(:id) and role in ^roles)
 end

@@ -213,7 +213,7 @@ defmodule MishkaAutomation.MemoryWorkflow do
 
   defp query(query) do
     query
-    |> Ash.Query.filter(live_mode == :memory and template_try == false)
+    |> Ash.Query.filter(live_mode == :memory and listed)
     |> Ash.Query.select(@fields)
   end
 

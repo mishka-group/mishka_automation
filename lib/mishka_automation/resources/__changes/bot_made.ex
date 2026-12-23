@@ -5,17 +5,24 @@
 defmodule MishkaAutomation.Resources.Changes.BotMade do
   @moduledoc """
   What a new `MishkaAutomation.Bot` is made with, in its own transaction: its account
-  (`MishkaAutomation.Bots.Account.make/4`), holding what its tools need, and the person who answers for
-  it, its maker when none is given.
+  (`MishkaAutomation.Bots.Account.make/4`), holding what its tools need, the workflow it runs as
+  (`MishkaAutomation.Bots.Body.keep/2`), and the person who answers for it, its maker when none is
+  given.
 
   Refused when a tool is not one a bot may have or not one its maker may use
   (`MishkaAutomation.Resources.Changes.BotIs.checked/2`).
+
+  A workflow belongs to a project, so the first use of Automation on a site through a bot gives the site its
+  first project, `MishkaAutomation.Project.default_name/0`, as the first workflow does
+  (`MishkaAutomation.Resources.Changes.NewProject`). It starts with no member: making a bot gives nobody a
+  role in a project.
   """
 
   use Ash.Resource.Change
 
   alias Ash.Changeset
-  alias MishkaAutomation.Bots.{Account, Tools}
+  alias MishkaAutomation.Bots.{Account, Body, Tools}
+  alias MishkaAutomation.Project
   alias MishkaAutomation.Resources.Changes.BotIs
 
   @impl true
@@ -23,7 +30,11 @@ defmodule MishkaAutomation.Resources.Changes.BotMade do
     changeset
     |> owned(context.actor)
     |> BotIs.checked(context.actor)
+    |> Changeset.before_transaction(&housed/1)
     |> Changeset.before_action(&accounted/1, prepend?: true)
+    |> Changeset.after_action(fn _changeset, bot ->
+      with {:ok, _workflow} <- Body.keep(bot, context.actor), do: {:ok, bot}
+    end)
   end
 
   defp owned(changeset, actor) do
@@ -32,6 +43,21 @@ defmodule MishkaAutomation.Resources.Changes.BotMade do
       _given -> changeset
     end
   end
+
+  defp housed(%{valid?: true} = changeset) do
+    with false <- Project.any?(changeset.tenant),
+         {:error, error} <-
+           MishkaAutomation.create_project(%{name: Project.default_name()},
+             tenant: changeset.tenant,
+             authorize?: false
+           ) do
+      Changeset.add_error(changeset, error)
+    else
+      _has_one -> changeset
+    end
+  end
+
+  defp housed(changeset), do: changeset
 
   defp accounted(changeset) do
     id = Changeset.get_attribute(changeset, :id)

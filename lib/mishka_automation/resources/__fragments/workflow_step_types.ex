@@ -81,7 +81,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
 
       filter expr(
                fragment("? @> ARRAY[?]::text[]", step_types, ^arg(:key)) and state != :archived and
-                 template_try == false
+                 listed
              )
 
       prepare build(sort: [updated_at: :desc])
@@ -112,7 +112,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       end
 
       filter expr(
-               state != :archived and template_try == false and
+               state != :archived and listed and
                  (^arg(:every) or fragment("? && ?::text[]", step_types, ^arg(:step_types)) or
                     (fragment("cardinality(?::text[]) > 0", ^arg(:trigger_types)) and
                        plugin_trigger_count(types: ^arg(:trigger_types)) > 0))
@@ -139,7 +139,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     end
 
     read :holding_tool do
-      description "The workflows of the site whose steps call a tool of the Library, archived ones left out."
+      description "The workflows of the site whose steps call a tool of the Library, archived ones and bots' left out."
       pagination offset?: true, countable: true, default_limit: 20, required?: false
 
       argument :name, :string do
@@ -147,7 +147,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
         constraints max_length: 160
       end
 
-      filter expr(fragment("? @> ARRAY[?]::text[]", tools, ^arg(:name)) and state != :archived)
+      filter expr(
+               fragment("? @> ARRAY[?]::text[]", tools, ^arg(:name)) and state != :archived and
+                 is_nil(bot_id)
+             )
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -177,7 +180,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       end
 
       filter expr(
-               state != :archived and template_try == false and
+               state != :archived and listed and
                  (fragment(
                     "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('skills', jsonb_build_array(?::text)))))",
                     draft,

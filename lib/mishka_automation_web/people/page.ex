@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.People.Page do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Bots.Page, as: Bots
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
@@ -45,6 +46,7 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomation.StepType.Page.Numbers.Median
   alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomationWeb.Bots.Words, as: BotWords
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -131,8 +133,8 @@ defmodule MishkaAutomationWeb.People.Page do
   The numbers of `MishkaAutomation.People.Tiles` (one site's, or every site's), shaped for the
   reader `user` with no query: the numbers at the top (`stats`), the segment counts (`kinds`),
   what a role allows with how many hold it (`roles`), the cards waiting on people (`waits`, the
-  people of each named as the reader may see them) and the people the sample bots are given to
-  (`owners`). "on N people" counts the people the cards wait for, a full admin of Automation (who
+  people of each named as the reader may see them) and the newest `bots` with how many there are, for
+  a reader of the bots area (`bot/1`). "on N people" counts the people the cards wait for, a full admin of Automation (who
   answers every card) apart.
   """
   @spec tiles(map(), map(), DateTime.t()) :: map()
@@ -149,6 +151,7 @@ defmodule MishkaAutomationWeb.People.Page do
         waiting: numbers.waiting,
         on: numbers.on,
         full: numbers.full,
+        bots: numbers.bots.count,
         extra: numbers.extra
       },
       kinds: %{
@@ -158,9 +161,42 @@ defmodule MishkaAutomationWeb.People.Page do
       },
       roles: for(role <- roles(), do: Map.put(role, :count, Map.get(numbers.roles, role.key, 0))),
       waits: Enum.map(numbers.cards, &wait(&1, askers, user, now)),
-      owners:
-        Enum.map(numbers.owners, &%{id: &1.id, site_id: &1.site_id, name: People.display(&1)})
+      bots: %{
+        count: numbers.bots.count,
+        list: if(Bots.may_read?(user), do: Enum.map(numbers.bots.list, &bot/1))
+      }
     }
+  end
+
+  @doc "One bot as People draws it: its name, what it did today, its cost and its owner."
+  @spec bot(map()) :: map()
+  def bot(bot) do
+    %{
+      id: bot.id,
+      name: bot.name,
+      initials: People.initials(bot.name),
+      did: did(bot),
+      spend: BotWords.cost(bot.numbers.spent),
+      owner: BotWords.owner(bot)
+    }
+  end
+
+  defp did(%{state: :paused}), do: gettext("paused")
+  defp did(%{state: :archived}), do: gettext("archived")
+
+  defp did(%{numbers: %{woke_today: woke, asked_today: asked}}),
+    do:
+      gettext(
+        ".input {$woke :number}\n.input {$asked :number}\n.match $woke $asked\none one {{1 wake today · asked a person 1 time}}\none * {{1 wake today · asked a person {$asked} times}}\n* one {{{$woke} wakes today · asked a person 1 time}}\n* * {{{$woke} wakes today · asked a person {$asked} times}}",
+        woke: woke,
+        asked: asked
+      )
+
+  @doc "The bots `person` answers for, for a reader of the bots area; nil for anyone else. One read."
+  @spec bots_of(map(), map()) :: [map()] | nil
+  def bots_of(person, user) do
+    if Bots.may_read?(user),
+      do: person.id |> Bots.owned(user) |> Enum.map(&bot/1)
   end
 
   # The people the card names come first; the full admins and the masters, whom every card
@@ -533,7 +569,13 @@ defmodule MishkaAutomationWeb.People.Page do
         members = Roster.members(site)
         person = shape(found, user, members, now)
 
-        %{person: person, members: members, site_id: site, waiting: found.waiting}
+        %{
+          person: person,
+          members: members,
+          site_id: site,
+          waiting: found.waiting,
+          bots: bots_of(person, user)
+        }
     end
   end
 

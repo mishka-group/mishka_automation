@@ -100,7 +100,8 @@ defmodule MishkaAutomation.Run do
       MishkaAutomation.Resources.Fragments.RunNumber,
       MishkaAutomation.Resources.Fragments.RunSpend,
       MishkaAutomation.Resources.Fragments.RunsAdmin,
-      MishkaAutomation.Resources.Fragments.RunPage
+      MishkaAutomation.Resources.Fragments.RunPage,
+      MishkaAutomation.Resources.Fragments.RunWake
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext

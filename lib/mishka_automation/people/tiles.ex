@@ -16,8 +16,8 @@ defmodule MishkaAutomation.People.Tiles do
   (`MishkaAutomation.People.Roster.waited_expr/1`). Then the soonest cards to end (`@shown`, one
   query), who each of them waits for by the one rule of `MishkaAutomation.Decisions.Audience`
   (one query: the people found person first, each with the shown cards that wait for them), who
-  asked a level card among them (one, only when one is shown) and the first people of a site the
-  sample bots are given to (one).
+  asked a level card among them (one, only when one is shown) and the newest bots with their numbers
+  (`MishkaAutomation.Bot`).
   A plugin adds its own numbers on `MishkaAutomation.Events.people_tiles/0`.
 
   ## Shared
@@ -25,7 +25,7 @@ defmodule MishkaAutomation.People.Tiles do
   A page computes its first numbers itself when it opens (`compute/1`, off its own process),
   then calls `view/1` once it is connected and follows `MishkaAutomation.Topics.people_tiles/1`.
   This process watches the pages that show a site and follows what may move its numbers (its
-  cards, roles, removals, people, projects, workflows and settings, `MishkaAutomation.Topics`).
+  cards, roles, removals, people, projects, workflows, bots and settings, `MishkaAutomation.Topics`).
   On a change it asks one of the site's pages, at most once a second, to compute them again
   (`{:people_tiles_compute, site_id}`; the page runs `run/1` off its own process), and
   broadcasts what that page hands back as `{:people_tiles, site_id, numbers}`: a thousand pages
@@ -46,8 +46,8 @@ defmodule MishkaAutomation.People.Tiles do
   require Ash.Query
   import Ash.Expr
 
+  alias MishkaAutomation.{Bot, Events, ProjectMember, Topics, Wait}
   alias MishkaAutomation.Decisions.Audience
-  alias MishkaAutomation.{Events, ProjectMember, Topics, Wait}
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Settings.Store
   alias MishkaCmsCore.Accounts.User
@@ -57,7 +57,7 @@ defmodule MishkaAutomation.People.Tiles do
   @counting :mishka_automation_people_tiles_queries
   @window 1_000
   @shown 6
-  @bot_owners 4
+  @bots 4
   @fields [:id, :email, :name, :site_id]
 
   @typedoc "The numbers of a site, see the moduledoc."
@@ -74,7 +74,7 @@ defmodule MishkaAutomation.People.Tiles do
           roles: %{atom() => non_neg_integer()},
           cards: [map()],
           askers: %{String.t() => map()},
-          owners: [map()],
+          bots: %{count: non_neg_integer(), list: [Bot.t()]},
           extra: [map()]
         }
 
@@ -129,7 +129,7 @@ defmodule MishkaAutomation.People.Tiles do
       at: at,
       cards: Enum.map(cards, &Map.put(&1, :who, Map.get(who, &1.id, []))),
       askers: askers(cards),
-      owners: owners(people)
+      bots: bots(site_id)
     })
     |> then(&Map.put(&1, :extra, extra(site_id, &1)))
   end
@@ -303,16 +303,26 @@ defmodule MishkaAutomation.People.Tiles do
     end
   end
 
-  # The first people of a site, by address, the sample bots are given to.
-  defp owners(people) do
-    User
-    |> Ash.Query.filter(^people and not is_nil(site_id))
-    |> Ash.Query.select(@fields)
-    |> Ash.Query.sort(email: :asc, id: :asc)
-    |> Ash.Query.limit(@bot_owners)
-    |> Ash.read!(authorize?: false, tenant: nil)
-    |> Enum.map(&Map.take(&1, @fields))
+  # The newest bots, with who answers for each, and how many there are.
+  defp bots(site_id) do
+    of_site =
+      Bot
+      |> Ash.Query.for_read(:by_account)
+      |> Ash.Query.filter(^in_site(expr(is_nil(archived_at)), site_id))
+
+    list =
+      of_site
+      |> Ash.Query.sort(inserted_at: :desc, id: :desc)
+      |> Ash.Query.limit(@bots)
+      |> Ash.Query.load([:state, :numbers, :owner_name])
+      |> Ash.read!(authorize?: false)
+
+    %{count: bots_count(list, of_site), list: list}
   end
+
+  # A list that is not full holds every one, so only a longer one asks how many there are.
+  defp bots_count(list, _of_site) when length(list) < @bots, do: length(list)
+  defp bots_count(_full, of_site), do: Ash.count!(of_site, authorize?: false)
 
   defp extra(site_id, numbers) do
     case MishkaInstaller.Event.Hook.call(Events.people_tiles(), %{
@@ -461,7 +471,9 @@ defmodule MishkaAutomation.People.Tiles do
       Topics.cards(site_id) ++
         Topics.members(site_id) ++
         Topics.removals(site_id) ++
-        Topics.people(site_id) ++ Topics.projects(site_id) ++ Topics.workflows(site_id)
+        Topics.people(site_id) ++
+        Topics.projects(site_id) ++
+        Topics.workflows(site_id) ++ Topics.bots(site_id)
 
     state
     |> subscribe(topics, site_id)

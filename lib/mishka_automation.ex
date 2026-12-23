@@ -148,6 +148,10 @@ defmodule MishkaAutomation do
       define :restore_bot, action: :restore
     end
 
+    resource MishkaAutomation.BotItem do
+      define :say_to_bot, action: :say
+    end
+
     resource MishkaAutomation.EvalSuite do
       define :eval_suite, action: :of_subject, args: [:subject]
       define :configure_eval_suite, action: :configure
@@ -579,6 +583,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.SuiteForm
     resource MishkaAutomation.Evals.Page.WhenForm
     resource MishkaAutomation.Evals.Page.Search
+    resource MishkaAutomation.Bots.Search
     resource MishkaAutomation.Knowledge.Page.EmbeddingForm
     resource MishkaAutomation.Knowledge.Page.RerankerForm
     resource MishkaAutomation.Knowledge.Page.VoiceForm

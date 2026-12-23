@@ -34,6 +34,8 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   alias MishkaAutomation.{
     Alert,
+    Bot,
+    BotItem,
     Branch,
     Connection,
     ConnectionCall,
@@ -661,8 +663,19 @@ defmodule MishkaAutomation.CrossSiteTest do
       authorize?: false
     )
 
+    # A bot of the admin's and an item for it that wakes nothing, so no model is asked (#59).
+    owner = create_user_with_permissions!(["*"], site_id: site.id)
+    MishkaAutomation.Provision.install(site.id, owner)
+    bot = opts |> Generator.bot() |> Generator.generate()
+
+    [bot_id: bot.id, wake: false]
+    |> Keyword.merge(opts)
+    |> Generator.bot_item()
+    |> Generator.generate()
+
     %{
       site: site,
+      bot: bot,
       admin: admin,
       helper: helper,
       newcomer: newcomer,
@@ -1012,6 +1025,9 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   # The site's own read a master's read stands for: `:master_list` for `:list`, the primary read
   # when there is none.
+  # A list of workflows leaves out the one a bot runs as, which the plain read holds.
+  defp site_twin(Workflow, %{name: :master_read}), do: :lanes
+
   defp site_twin(resource, %{name: name}) do
     site = name |> Atom.to_string() |> String.replace_prefix("master_", "")
 
@@ -1026,6 +1042,29 @@ defmodule MishkaAutomation.CrossSiteTest do
   # so a refusal is known to be about the site and not about the input.
   defp references do
     [
+      {Bot, [:create, :master_create], "makes a bot a person of another site answers for",
+       fn actor, home, there ->
+         told = %{name: "Theirs", job: "Answers.", owner_id: there.admin.id}
+         Scope.create(Bot, :create, told, actor, home.site.id)
+       end},
+      {Bot, [:create, :master_create], "makes a bot on a model of another site",
+       fn actor, home, there ->
+         told = %{name: "Theirs", job: "Answers.", model_id: there.opus.id}
+         Scope.create(Bot, :create, told, actor, home.site.id)
+       end},
+      {Bot, [:edit, :master_edit], "gives a bot to a person of another site",
+       fn actor, home, there ->
+         Scope.update(fresh(home, Bot, home.bot.id), :edit, %{owner_id: there.admin.id}, actor)
+       end},
+      {Bot, [:edit, :master_edit], "gives a bot a model of another site",
+       fn actor, home, there ->
+         Scope.update(fresh(home, Bot, home.bot.id), :edit, %{model_id: there.opus.id}, actor)
+       end},
+      {BotItem, [:say, :master_say], "writes to a bot of another site",
+       fn actor, home, there ->
+         told = %{bot_id: there.bot.id, text: "Hello?", wake: false}
+         Scope.create(BotItem, :say, told, actor, home.site.id)
+       end},
       # A master's bulk action over the workflows of several sites is All sites' own.
       {MishkaAutomation.BulkWork, [:begin], "changes many workflows of another site",
        fn actor, _home, there ->
@@ -1797,6 +1836,12 @@ defmodule MishkaAutomation.CrossSiteTest do
   # The writes only the engine (or a job, a signal of ours) makes: a person is refused them, so
   # an id of another site never reaches them from a page, a tool or the hub.
   @engine_only [
+    # A wake names its run by itself (`MishkaAutomation.Bots.Wakes`).
+    {BotItem, :taken},
+    {Run, :wake_bot},
+    # The workflow a bot runs as is kept by the bot's own actions (`MishkaAutomation.Bots.Body`).
+    {Workflow, :create_for_bot},
+    {Workflow, :keep_for_bot},
     {ProjectMember, :first},
     {Workflow, :hand_over},
     {Workflow, :skip_runs},

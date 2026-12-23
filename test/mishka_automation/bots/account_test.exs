@@ -69,6 +69,8 @@ defmodule MishkaAutomation.Bots.AccountTest do
 
   defp account(bot), do: Ash.get!(User, bot.account_id, authorize?: false, tenant: bot.site_id)
 
+  defp kept(user), do: Ash.get!(User, user.id, authorize?: false, tenant: user.site_id)
+
   # An admin of the site writes a real address and a password on an account in Users.
   defp opened_in_users(user, admin, address) do
     user
@@ -79,6 +81,15 @@ defmodule MishkaAutomation.Bots.AccountTest do
       tenant: user.site_id
     )
     |> Ash.update!()
+  end
+
+  # The same on a bot's account, written past the core's actions, so it is there when a way in is
+  # tried: `MishkaAutomation.Hooks.BotPassword` takes one an admin writes.
+  defp dressed!(ctx, params, address) do
+    ctx
+    |> bot!(params)
+    |> account()
+    |> Ash.Seed.update!(%{email: address, hashed_password: Bcrypt.hash_pwd_salt(@password)})
   end
 
   # Made the way the account of a bot is.
@@ -203,14 +214,13 @@ defmodule MishkaAutomation.Bots.AccountTest do
 
   defp in?(result), do: match?({:ok, %User{}}, result)
 
-  test "every way in opens for a person and stays shut for a bot an admin gave an address and a password",
+  test "every way in opens for a person and stays shut for a bot with an address and a password",
        ctx do
     {:ok, _} = Settings.put("auth.social.register", true, site_id: ctx.site.id)
 
     for way <- @ways do
       person = person!(ctx, "person-#{way}@example.com")
-      bot = bot!(ctx, %{name: "Helper #{way}"})
-      dressed = bot |> account() |> opened_in_users(ctx.admin, "helper-#{way}@example.com")
+      dressed = dressed!(ctx, %{name: "Helper #{way}"}, "helper-#{way}@example.com")
 
       assert in?(try_way(way, person)), "#{way} does not open for a person, so it proves nothing"
       refute in?(try_way(way, dressed)), "#{way} let somebody in as a bot"
@@ -218,8 +228,7 @@ defmodule MishkaAutomation.Bots.AccountTest do
   end
 
   test "a site that always allows an address or a permission opens nothing for a bot", ctx do
-    bot = bot!(ctx)
-    dressed = bot |> account() |> opened_in_users(ctx.admin, "helper@example.com")
+    dressed = dressed!(ctx, %{}, "helper@example.com")
 
     {:ok, _} = Settings.put("auth.allowed_emails", ["helper@example.com"], site_id: ctx.site.id)
     {:ok, _} = Settings.put("auth.allowed_permissions", ["*"], site_id: ctx.site.id)
@@ -231,8 +240,28 @@ defmodule MishkaAutomation.Bots.AccountTest do
     end
   end
 
+  test "a password an admin or a master writes on it in Users is gone once saved", ctx do
+    account = ctx |> bot!() |> account()
+    opened_in_users(account, ctx.admin, "helper@example.com")
+
+    assert %{hashed_password: nil, email: email} = kept(account)
+    assert to_string(email) == "helper@example.com"
+
+    account
+    |> Ash.Resource.put_metadata(:tenant, nil)
+    |> Changeset.for_update(
+      :master_form_update,
+      %{password: @password, password_confirmation: @password},
+      actor: ctx.master
+    )
+    |> Ash.update!()
+
+    assert %{hashed_password: nil} = kept(account)
+    assert %{hashed_password: "$2" <> _hash} = kept(person!(ctx, "person@example.com"))
+  end
+
   test "while the plugins of the gate cannot run, every way in is shut", ctx do
-    dressed = ctx |> bot!() |> account() |> opened_in_users(ctx.admin, "helper@example.com")
+    dressed = dressed!(ctx, %{}, "helper@example.com")
     :ok = EventCannotRun.stub!("auth:gate:check")
 
     for way <- @ways, do: refute(in?(try_way(way, dressed)), "#{way}")
@@ -365,7 +394,7 @@ defmodule MishkaAutomation.Bots.AccountTest do
   end
 
   test "the hook is what shuts the door: without it a dressed account opens", ctx do
-    dressed = ctx |> bot!() |> account() |> opened_in_users(ctx.admin, "helper@example.com")
+    dressed = dressed!(ctx, %{}, "helper@example.com")
     MishkaInstaller.Event.ModuleStateCompiler.purge("auth:gate:check")
     on_exit(fn -> EventHandler.do_compile("auth:gate:check", :start, false) end)
 

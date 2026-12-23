@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   How much it is used is real, read from the step runs of the site's "Use a CMS tool" steps and
   the MCP hub's call log, where an AI agent step's calls are (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton
-  until then and **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in seven
+  until then and **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in eight
   queries: the four numbers and the 24 bars in two (one of each log, a step's own hub call
   counted once), the workflows that call it (Used by) with their calls today in
   one, how many they are and how many AI steps name it in one, the agents that called it through the hub in the last 30 days (Used by,
@@ -71,8 +71,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   A rule added or taken away anywhere reads it again in place (`MishkaAutomation.Topics.hub_rules/1`
   and the installer's broadcast for a plugin of `"hub:rules"`).
 
-  How many bots may call it needs bots, which Automation does not have
-  yet: it comes from `MishkaAutomationWeb.Library.Sample` under a "Sample" chip, with its `# TODO:`.
+  How many bots may call it is one count (`MishkaAutomation.Tools.Use.bots/2`).
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -95,7 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Hub.{ToolTry, Tried, Tryout}
-  alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
+  alias MishkaAutomationWeb.Library.{Page, Parts, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
 
@@ -110,7 +109,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   @filters ~w(all answered asked refused)
   @drawer "tool-call-drawer"
   @way_cols "grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_120px]"
-  @unused %{workflows: [], count: 0, tool_steps: 0, ai_steps: 0, agents: [], agents_count: 0}
+  @unused %{
+    workflows: [],
+    count: 0,
+    tool_steps: 0,
+    ai_steps: 0,
+    agents: [],
+    agents_count: 0,
+    bots: 0
+  }
 
   @impl true
   def mount(params, _session, socket) do
@@ -280,7 +287,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       %{
         name: name,
         use: numbers,
-        used: Map.merge(used, %{agents: agents.agents, agents_count: agents.count}),
+        used:
+          Map.merge(used, %{
+            agents: agents.agents,
+            agents_count: agents.count,
+            bots: Use.bots(name, site_id)
+          }),
         calls: Use.merged(calls, hub_calls)
       }
     end
@@ -1171,7 +1183,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     assigns =
       assign(assigns,
         hub_where: hub_where(assigns.hub_groups, assigns.origin, assigns.site_id),
-        bots: Sample.bots(assigns.tool.name),
+        bots: assigns.used.bots,
         peak: max(Enum.max(assigns.use.bars), 1),
         way_cols: @way_cols,
         tool_step: @tool_step
@@ -1241,11 +1253,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         sub={
           gettext(
             "The same declaration gives a step for the builder, a tool for an AI step or a bot, and an MCP tool for outside agents."
-          )
-        }
-        sample={
-          gettext(
-            "How many bots may call it is a sample until bots exist. Its workflows, its AI steps and its addresses on the MCP hub are real."
           )
         }
         flush

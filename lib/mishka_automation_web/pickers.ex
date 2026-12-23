@@ -42,6 +42,8 @@ defmodule MishkaAutomationWeb.Pickers do
     * `templates/1`: the templates of the Templates page, for a `:select` field in `:search` mode
       (it has no resource, so it takes the options of the form's state, not a query).
 
+  No picker of people offers the account of a bot (`MishkaAutomation.Bots.Account.person_expr/0`).
+
   A field that depends on the site names it with `depends_on :site_id`, so a new pick reads its
   options again.
   """
@@ -51,6 +53,7 @@ defmodule MishkaAutomationWeb.Pickers do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.ProjectMember
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -90,7 +93,8 @@ defmodule MishkaAutomationWeb.Pickers do
         site_id ->
           Ash.Query.filter(
             query,
-            site_id == ^site_id or id == ^me or (^masters? and is_nil(site_id))
+            (site_id == ^site_id and ^Account.person_expr()) or id == ^me or
+              (^masters? and is_nil(site_id))
           )
       end
 
@@ -108,7 +112,9 @@ defmodule MishkaAutomationWeb.Pickers do
         Ash.Query.filter(query, false)
 
       site_id ->
-        query |> Ash.Query.filter(site_id == ^site_id) |> Ash.Query.sort(email: :asc, id: :asc)
+        query
+        |> Ash.Query.filter(site_id == ^site_id and ^Account.person_expr())
+        |> Ash.Query.sort(email: :asc, id: :asc)
     end
   end
 
@@ -129,6 +135,7 @@ defmodule MishkaAutomationWeb.Pickers do
       %MishkaAutomation.Hub.Group{mcp_id: mcp_id} = group when is_binary(mcp_id) ->
         query
         |> MishkaAutomation.Hub.Auth.who_may_use(group, site_id, master?(state))
+        |> Ash.Query.filter(^Account.person_expr())
         |> Ash.Query.sort(email: :asc, id: :asc)
 
       _built_in_or_none ->
@@ -224,7 +231,7 @@ defmodule MishkaAutomationWeb.Pickers do
 
       site_id ->
         query
-        |> Ash.Query.filter(site_id == ^site_id and id not in ^taken)
+        |> Ash.Query.filter(site_id == ^site_id and id not in ^taken and ^Account.person_expr())
         |> Ash.Query.sort(email: :asc, id: :asc)
     end
   end
@@ -247,7 +254,7 @@ defmodule MishkaAutomationWeb.Pickers do
           |> Enum.uniq()
 
         query
-        |> Ash.Query.filter(site_id == ^site_id and id not in ^taken)
+        |> Ash.Query.filter(site_id == ^site_id and id not in ^taken and ^Account.person_expr())
         |> Ash.Query.sort(email: :asc, id: :asc)
     end
   end
@@ -381,7 +388,7 @@ defmodule MishkaAutomationWeb.Pickers do
   """
   @spec workflows(Ash.Query.t(), map()) :: Ash.Query.t()
   def workflows(query, state) do
-    query = Ash.Query.filter(query, template_try == false)
+    query = Ash.Query.filter(query, listed)
 
     filtered =
       case {master?(state), site_id(state), state |> Map.get(:current_user) |> own_site()} do

@@ -358,7 +358,7 @@ defmodule MishkaAutomation.Spend.Page do
 
   defp made_from(key, site_id) do
     Workflow
-    |> Ash.Query.filter(template_key == ^key and template_try == false)
+    |> Ash.Query.filter(template_key == ^key and listed)
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(50)
     |> Ash.Query.select([:id])

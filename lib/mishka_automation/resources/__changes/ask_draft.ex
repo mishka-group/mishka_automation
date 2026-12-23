@@ -9,6 +9,9 @@ defmodule MishkaAutomation.Resources.Changes.AskDraft do
   (`project_id`), else in the site's oldest, since a workflow belongs to one and a question names
   none. A site with no project is told to make one, on `project_id`. One query, none with a
   project given.
+
+  With `try: false` it only finds the project: the workflow a bot runs as is kept, at the bot's level
+  (`MishkaAutomation.Resources.Fragments.WorkflowBot`).
   """
 
   use Ash.Resource.Change
@@ -17,14 +20,14 @@ defmodule MishkaAutomation.Resources.Changes.AskDraft do
   alias Ash.Changeset
 
   @impl true
-  def change(changeset, _opts, _context) do
+  def change(changeset, opts, _context) do
     case Changeset.get_argument(changeset, :project_id) do
-      nil -> oldest(changeset)
-      id -> put(changeset, id)
+      nil -> oldest(changeset, opts)
+      id -> put(changeset, id, opts)
     end
   end
 
-  defp oldest(changeset) do
+  defp oldest(changeset, opts) do
     MishkaAutomation.Project
     |> Ash.Query.sort(inserted_at: :asc)
     |> Ash.Query.select([:id])
@@ -32,7 +35,7 @@ defmodule MishkaAutomation.Resources.Changes.AskDraft do
     |> Ash.read_one!(tenant: changeset.tenant, authorize?: false)
     |> case do
       %{id: id} ->
-        put(changeset, id)
+        put(changeset, id, opts)
 
       nil ->
         Changeset.add_error(changeset,
@@ -42,11 +45,17 @@ defmodule MishkaAutomation.Resources.Changes.AskDraft do
     end
   end
 
-  defp put(changeset, project_id),
-    do:
-      Changeset.force_change_attributes(changeset, %{
-        project_id: project_id,
-        level: 1,
-        template_try: true
-      })
+  defp put(changeset, project_id, opts) do
+    case Keyword.get(opts, :try, true) do
+      true ->
+        Changeset.force_change_attributes(changeset, %{
+          project_id: project_id,
+          level: 1,
+          template_try: true
+        })
+
+      false ->
+        Changeset.force_change_attribute(changeset, :project_id, project_id)
+    end
+  end
 end

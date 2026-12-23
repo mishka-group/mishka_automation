@@ -37,12 +37,14 @@ defmodule MishkaAutomation.Bot do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub]
+    extensions: [AshOban, GuardedStruct.AshResource],
+    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.CountBots],
+    fragments: [MishkaAutomation.Resources.Fragments.BotAdmin]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Changes.{BotBack, BotEnds, BotIs, BotMade}
+  alias MishkaAutomation.Resources.Changes.{BotBack, BotEnds, BotIs, BotMade, BotMoves}
+  alias MishkaAutomation.Resources.Notifiers.CountBots
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -66,6 +68,9 @@ defmodule MishkaAutomation.Bot do
 
   @archived dgettext_noop("errors", "This bot is archived. Restore it first.")
 
+  @paused dgettext_noop("errors", "This bot is paused already.")
+  @on dgettext_noop("errors", "This bot is on already.")
+
   postgres do
     table "mishka_automation_bots"
     repo Application.compile_env!(:mishka_cms_core, :repo)
@@ -80,11 +85,23 @@ defmodule MishkaAutomation.Bot do
     end
 
     custom_indexes do
+      index [:site_id], all_tenants?: true
       index [:account_id], unique: true, all_tenants?: true
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
       index [:model_id], where: "model_id IS NOT NULL", all_tenants?: true
       index [:paused_by_id], where: "paused_by_id IS NOT NULL", all_tenants?: true
       index [:archived_by_id], where: "archived_by_id IS NOT NULL", all_tenants?: true
+    end
+  end
+
+  oban do
+    scheduled_actions do
+      schedule :count_bots, "@reboot" do
+        action :count_bots
+        queue(:automation)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Bots.Workers.CountBots)
+      end
     end
   end
 
@@ -104,6 +121,15 @@ defmodule MishkaAutomation.Bot do
   end
 
   actions do
+    action :count_bots do
+      description "Puts every site's number of bots beside the menu entry, once a node starts."
+
+      run fn _input, _context ->
+        CountBots.count_all()
+        :ok
+      end
+    end
+
     read :read do
       description "The bots of the person's own site."
       primary? true
@@ -111,7 +137,7 @@ defmodule MishkaAutomation.Bot do
     end
 
     read :by_account do
-      description "Automation's own: the bot of an account, on any site (`MishkaAutomation.Bots.Account`)."
+      description "Automation's own: bots of any site, by their accounts and for the numbers of People."
       multitenancy :bypass
     end
 
@@ -166,8 +192,10 @@ defmodule MishkaAutomation.Bot do
       accept [:pause_note]
       validate {TenantContext, require_master: false}
       validate attribute_equals(:archived_at, nil), message: @archived
+      validate attribute_equals(:paused_at, nil), message: @paused
       change set_attribute(:paused_at, &DateTime.utc_now/0)
       change relate_actor(:paused_by, allow_nil?: true)
+      change {BotMoves, to: :pause}
     end
 
     update :master_pause do
@@ -178,8 +206,10 @@ defmodule MishkaAutomation.Bot do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate attribute_equals(:archived_at, nil), message: @archived
+      validate attribute_equals(:paused_at, nil), message: @paused
       change set_attribute(:paused_at, &DateTime.utc_now/0)
       change relate_actor(:paused_by, allow_nil?: true)
+      change {BotMoves, to: :pause}
     end
 
     update :resume do
@@ -187,9 +217,11 @@ defmodule MishkaAutomation.Bot do
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
+      validate present(:paused_at), message: @on
       change set_attribute(:paused_at, nil)
       change set_attribute(:paused_by_id, nil)
       change set_attribute(:pause_note, nil)
+      change {BotMoves, to: :resume}
     end
 
     update :master_resume do
@@ -199,9 +231,11 @@ defmodule MishkaAutomation.Bot do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate present(:paused_at), message: @on
       change set_attribute(:paused_at, nil)
       change set_attribute(:paused_by_id, nil)
       change set_attribute(:pause_note, nil)
+      change {BotMoves, to: :resume}
     end
 
     update :archive do
@@ -213,6 +247,7 @@ defmodule MishkaAutomation.Bot do
       validate attribute_equals(:archived_at, nil), message: @archived
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
+      change {BotMoves, to: :archive}
       change BotEnds
     end
 
@@ -227,6 +262,7 @@ defmodule MishkaAutomation.Bot do
       validate attribute_equals(:archived_at, nil), message: @archived
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
+      change {BotMoves, to: :archive}
       change BotEnds
     end
 
@@ -235,9 +271,14 @@ defmodule MishkaAutomation.Bot do
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
+      validate present(:archived_at), message: @on
       change set_attribute(:archived_at, nil)
       change set_attribute(:archived_by_id, nil)
       change set_attribute(:archive_note, nil)
+      change set_attribute(:paused_at, nil)
+      change set_attribute(:paused_by_id, nil)
+      change set_attribute(:pause_note, nil)
+      change {BotMoves, to: :restore}
       change BotBack
     end
 
@@ -248,9 +289,14 @@ defmodule MishkaAutomation.Bot do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate present(:archived_at), message: @on
       change set_attribute(:archived_at, nil)
       change set_attribute(:archived_by_id, nil)
       change set_attribute(:archive_note, nil)
+      change set_attribute(:paused_at, nil)
+      change set_attribute(:paused_by_id, nil)
+      change set_attribute(:pause_note, nil)
+      change {BotMoves, to: :restore}
       change BotBack
     end
   end
@@ -258,6 +304,10 @@ defmodule MishkaAutomation.Bot do
   policies do
     policy action(:by_account) do
       forbid_if always()
+    end
+
+    policy action(:count_bots) do
+      authorize_if AshOban.Checks.AshObanInteraction
     end
 
     policy action_type(:read) do
@@ -278,8 +328,8 @@ defmodule MishkaAutomation.Bot do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation"
 
-    publish_all :create, [:site_id, "bots"], event: "bot"
-    publish_all :update, [:site_id, "bots"], event: "bot"
+    publish_all :create, [[nil, :site_id], "bots"], event: "bot"
+    publish_all :update, [[nil, :site_id], "bots"], event: "bot"
   end
 
   validations do
@@ -352,9 +402,10 @@ defmodule MishkaAutomation.Bot do
     attribute :level, :integer do
       allow_nil? false
       public? true
-      default 1
+      default 2
       constraints min: 1, max: 2
-      description "How much it may do alone."
+
+      description "How much it may do alone: at level 1 a person lets each wake go, at level 2 it reads alone."
     end
 
     attribute :at_once, :integer do
@@ -390,6 +441,11 @@ defmodule MishkaAutomation.Bot do
   end
 
   relationships do
+    has_many :items, MishkaAutomation.BotItem do
+      public? true
+      description "Its mailbox."
+    end
+
     belongs_to :site, MishkaCmsCore.Runtime.Site do
       domain MishkaCmsCore.Runtime
       read_action :read_any
@@ -431,6 +487,34 @@ defmodule MishkaAutomation.Bot do
       public? true
       read_action :related
       sortable? false
+    end
+  end
+
+  calculations do
+    calculate :state,
+              :atom,
+              expr(
+                cond do
+                  not is_nil(archived_at) -> :archived
+                  not is_nil(paused_at) -> :paused
+                  exists(items, state == :taken) -> :awake
+                  true -> :asleep
+                end
+              ) do
+      public? true
+      constraints one_of: [:awake, :asleep, :paused, :archived]
+    end
+
+    calculate :owner_name,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonName, by: :owner_id} do
+      public? true
+      description "Who answers for it, as the reader may read them."
+    end
+
+    calculate :numbers, :map, MishkaAutomation.Resources.Calculations.BotNumbers do
+      public? true
+      description "Its wakes and items of today, what it holds, and what it spent this month."
     end
   end
 end

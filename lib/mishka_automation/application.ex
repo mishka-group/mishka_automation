@@ -177,8 +177,14 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.EmailNoProvider
   ]
 
-  # Nobody signs in as a bot and no email goes to one (`auth:gate:check`, `mail:deliver:before`).
-  @bots [MishkaAutomation.Hooks.BotSignIn, MishkaAutomation.Hooks.BotMail]
+  # Nobody signs in as a bot, its account keeps no password, and no email goes to it. The tabs
+  # and buttons of its page.
+  @bots [
+    MishkaAutomation.Hooks.BotSignIn,
+    MishkaAutomation.Hooks.BotPassword,
+    MishkaAutomation.Hooks.BotMail,
+    MishkaAutomation.Hooks.BotPage
+  ]
 
   # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`),
   # and their source in the Control room's log (`automation:event:write`).

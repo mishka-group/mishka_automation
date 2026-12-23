@@ -79,7 +79,7 @@ defmodule MishkaAutomation.Hooks.TopbarSearch do
 
   defp workflows(query, user) do
     Workflow
-    |> Ash.Query.filter(template_try == false and contains(string_downcase(name), ^lower(query)))
+    |> Ash.Query.filter(listed and contains(string_downcase(name), ^lower(query)))
     |> Ash.Query.sort(updated_at: :desc, id: :asc)
     |> Ash.Query.limit(@rows)
     |> read(Scope.master?(user), user)

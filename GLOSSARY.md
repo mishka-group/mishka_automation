@@ -347,6 +347,21 @@ _Avoid_: job (that is a queue's), run (that is a workflow's), decision
 **Claim** (a task):
 To take a ready task, so nobody else does.
 
+**Bot**:
+A worker of a site with one narrow job, its own account, tools, level and caps, and an owner who answers for
+it (`MishkaAutomation.Bot`). It runs as a workflow nobody opens.
+_Avoid_: agent (that is a step, or an outside client of the hub), assistant (the builder's)
+
+**Item** (of a bot's mailbox):
+One thing that reached a bot, a question or work, with its answer once there is one
+(`MishkaAutomation.BotItem`).
+_Avoid_: message (that is what a chat holds), task, card (that is a decision)
+
+**Wake**:
+One run of a bot for one item, under the bot's own account, with its reason. A bot is **awake** while it
+works on an item and **asleep** while it does not.
+_Avoid_: session, turn (that is one question to the model)
+
 **Channel** (a channel of your own, Custom):
 A chat channel a site admin makes without code (`MishkaAutomation.Channel`): a connection of the
 site, a path under its address and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}`. A

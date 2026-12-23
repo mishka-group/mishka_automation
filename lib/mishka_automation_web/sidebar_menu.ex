@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   page; it is declared before the entry so the sidebar marks it on that page) with the Control
   room under it (`automation.control_room`, gated by the run area), Workflows
   (`automation.workflows`, with the number of the site's workflows that are not archived,
-  `MishkaAutomation.Resources.Notifiers.CountWorkflows`) with Runs and Templates under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Bots (gated by the bots area or the channels area; One bot, One team, One chat platform and Connect keep it marked), Coding agents (gated by the agents area; One task and One machine keep it marked), Trust
+  `MishkaAutomation.Resources.Notifiers.CountWorkflows`) with Runs and Templates under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Bots (with the number of bots, `MishkaAutomation.Resources.Notifiers.CountBots`; gated by the bots area or the channels area; One bot, One team, One chat platform and Connect keep it marked), Coding agents (gated by the agents area; One task and One machine keep it marked), Trust
   and budgets, Evals (`MishkaAutomation.Settings.Features`, `:evals`, takes it out), People, Projects and Settings, last. The MCP hub (`automation.hub`, gated by the hub
   area) sits under the Library, and the list of its clients (`automation.hub.clients`) and One client of the hub (`automation.hub.client`) keep it marked. Each is gated by its own area and, but for Settings,
   the workflow area too; One workflow, One run, One step type and One person are `nav: false` pages that
@@ -182,6 +182,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              module: MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index,
              parent: "automation",
              order: 32,
+             count_label: gettext_noop("Bots that are not archived"),
              permissions: @bots_area ++ @channels_area
            },
            %{

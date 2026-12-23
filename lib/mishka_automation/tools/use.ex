@@ -48,8 +48,8 @@ defmodule MishkaAutomation.Tools.Use do
   require Ash.Query
   require Ash.Sort
 
+  alias MishkaAutomation.{Bot, HubCall, HubClient, People, StepRun, Workflow}
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{HubCall, HubClient, People, StepRun, Workflow}
   alias MishkaAutomation.StepType.Page.Numbers.Median
 
   @step "cms.tool_call"
@@ -400,6 +400,16 @@ defmodule MishkaAutomation.Tools.Use do
         (workflow.aggregates[:tool_calls_today] || 0) +
           (workflow.aggregates[:hub_calls_today] || 0)
     }
+  end
+
+  @doc "How many bots of `site_id` may call the tool `name`, archived ones left out. One query."
+  @spec bots(String.t(), String.t() | nil) :: non_neg_integer()
+  def bots(_name, nil), do: 0
+
+  def bots(name, site_id) do
+    Bot
+    |> Ash.Query.filter(is_nil(archived_at) and fragment("? = ANY(?)", ^name, tools))
+    |> Ash.count!(tenant: site_id, authorize?: false)
   end
 
   @doc """

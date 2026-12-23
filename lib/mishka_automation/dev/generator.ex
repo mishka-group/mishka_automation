@@ -59,6 +59,8 @@ defmodule MishkaAutomation.Dev.Generator do
 
   alias MishkaAutomation.{
     BlockRule,
+    Bot,
+    BotItem,
     Budget,
     Channel,
     Connection,
@@ -100,6 +102,49 @@ defmodule MishkaAutomation.Dev.Generator do
       options(opts,
         name: sequence(:automation_project_name, &"Project #{&1}"),
         description: nil,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  A bot (`MishkaAutomation.Bot`, `:create`) that searches the notes; its actor answers for it. The site has
+  Automation's permissions (`MishkaAutomation.Provision.install/2`), since its account is given what its
+  tools need.
+  """
+  @spec bot(keyword()) :: Ash.Generator.stream_data()
+  def bot(opts \\ []) do
+    changeset_generator(
+      Bot,
+      twin(Bot, :create, opts),
+      options(opts,
+        name: sequence(:automation_bot_name, &"Bot #{&1}"),
+        job: "Answers questions from the notes.",
+        words: nil,
+        persona: nil,
+        model_id: nil,
+        owner_id: nil,
+        tools: ["knowledge.search"],
+        level: 2,
+        at_once: 1,
+        wakes_a_day: 30,
+        run_minutes: 10,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc "An item its actor writes to the bot `bot_id` (`MishkaAutomation.BotItem`, `:say`)."
+  @spec bot_item(keyword()) :: Ash.Generator.stream_data()
+  def bot_item(opts \\ []) do
+    changeset_generator(
+      BotItem,
+      twin(BotItem, :say, opts),
+      options(opts,
+        bot_id: nil,
+        text: "How long does a refund take?",
+        kind: :question,
+        wake: true,
         site_id: nil
       )
     )

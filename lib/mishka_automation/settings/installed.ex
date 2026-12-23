@@ -134,7 +134,7 @@ defmodule MishkaAutomation.Settings.Installed do
       |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
       |> on_site(site_id)
       |> Ash.Query.filter(
-        state != :archived and template_try == false and
+        state != :archived and listed and
           fragment(
             "EXISTS (SELECT 1 FROM unnest(?) AS k(v) WHERE starts_with(k.v, ?))",
             step_types,

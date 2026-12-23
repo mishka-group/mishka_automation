@@ -36,8 +36,15 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
 
   @impl true
   def change(changeset, _opts, _context) do
+    save(changeset, Changeset.get_argument(changeset, :draft))
+  end
+
+  # The action itself refuses a save without its draft.
+  defp save(changeset, nil), do: changeset
+
+  defp save(changeset, draft) do
     changeset
-    |> put(Changeset.get_argument(changeset, :draft))
+    |> put(draft)
     |> keep_level(changeset.data.level)
     |> keep_memory(changeset.data.draft)
   end

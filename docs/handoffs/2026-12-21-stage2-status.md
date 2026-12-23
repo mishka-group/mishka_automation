@@ -42,6 +42,8 @@ Everything planned is built and on master. These things are left before #266, #2
 
 **After the fourth look in Chrome** (2026-12-23): the card of a tried call lives as long as the window that asked (`Hub.TriedCard` watches the page). When the tab closes, reloads or loses its connection, or the box goes on to something else, the card ends as "taken back" and nothing runs; a yes the page had not taken yet runs nothing either (`Hub.Call.unclaimed/1`, reason `window_closed`). An outside agent's card still waits, as the agent can look again. A trigger on the workflow's Triggers tab says why the last thing it heard started nothing (`Triggers.Unstarted`, #147). The Audit warns of a step, or an agent's tool, that is off or set to Never (`tool_stopped`, `ai_tool_stopped`, both from `StepType.ToolCall.stands/3`). A tool's Policy tab takes the site's own choice back.
 
+**One bot with "Talk to it" (#38, #59) is built** (2026-12-23), and the bots wait there until the rest of Automation is done: `2026-12-23-one-bot.md`.
+
 The suite's media files go to a folder under the system's temporary one (`config/test.exs`, `media_static_dir`), removed when the suite ends.
 
 ## Done (on master, issues closed)

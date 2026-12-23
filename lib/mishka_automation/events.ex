@@ -139,6 +139,7 @@ defmodule MishkaAutomation.Events do
   | `templates_page/0` | `"automation.templates"` | Templates |
   | `projects_page/0` | `"automation.projects"` | Projects |
   | `step_type_page/0` | `"automation.step_type"` | One step type |
+  | `bot_page/0` | `"automation.bot"` | One bot |
   | `hub_page/0` | `"automation.hub"` | The MCP hub |
   | `hub_server_page/0` | `"automation.hub.server"` | One server behind the hub |
   | `hub_clients_page/0` | `"automation.hub.clients"` | Every client of the hub |
@@ -618,6 +619,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The page key of the MCP hub: `"automation.hub"`.)
   @spec hub_page() :: String.t()
   def hub_page, do: "automation.hub"
+
+  @doc ~s(The page key of one bot: `"automation.bot"`.)
+  @spec bot_page() :: String.t()
+  def bot_page, do: "automation.bot"
 
   @doc ~s(The page key of one server behind the hub: `"automation.hub.server"`.)
   @spec hub_server_page() :: String.t()

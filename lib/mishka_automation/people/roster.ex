@@ -46,6 +46,7 @@ defmodule MishkaAutomation.People.Roster do
   require Ash.Sort
   import Ash.Expr
 
+  alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.Decisions.Audience
 
   alias MishkaAutomation.{
@@ -130,7 +131,7 @@ defmodule MishkaAutomation.People.Roster do
         query,
         :made,
         Workflow,
-        expr(owner_id == parent(id) and template_try == false),
+        expr(owner_id == parent(id) and listed),
         site_id
       )
 
@@ -525,7 +526,8 @@ defmodule MishkaAutomation.People.Roster do
     takes_part = in_records(nil)
 
     expr(
-      (not is_nil(site_id) and (^holder() or ^member(nil) or ^takes_part)) or
+      (not is_nil(site_id) and ^Account.person_expr() and
+         (^holder() or ^member(nil) or ^takes_part)) or
         (is_nil(site_id) and ^takes_part)
     )
   end
@@ -534,7 +536,8 @@ defmodule MishkaAutomation.People.Roster do
     takes_part = in_records(site_id)
 
     expr(
-      (site_id == ^site_id and (^holder() or ^member(site_id) or ^takes_part)) or
+      (site_id == ^site_id and ^Account.person_expr() and
+         (^holder() or ^member(site_id) or ^takes_part)) or
         (is_nil(site_id) and ^takes_part)
     )
   end
@@ -636,7 +639,7 @@ defmodule MishkaAutomation.People.Roster do
   def maker_expr(site_id),
     do:
       in_site(
-        expr(exists(Workflow, owner_id == parent(id) and template_try == false)),
+        expr(exists(Workflow, owner_id == parent(id) and listed)),
         site_id
       )
 

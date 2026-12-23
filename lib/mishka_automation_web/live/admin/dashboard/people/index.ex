@@ -26,8 +26,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   Each person's spend this month and their budget are numbers of the people's read
   (`MishkaAutomation.People.Roster`), shown to a reader of usage
-  (`MishkaAutomationWeb.People.Page.spend/2`). What nothing records yet (bots) comes from
-  `MishkaAutomationWeb.People.Sample`.
+  (`MishkaAutomationWeb.People.Page.spend/2`). The site's newest bots are shown with who answers for
+  each, to a reader of the bots area.
 
     * **Give access** is offered to whoever may give a role: a master, a full admin of Automation,
       or a publisher of a project (`MishkaAutomationWeb.People.Page.manager?/1`).
@@ -60,7 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
-  alias MishkaAutomationWeb.People.{Heard, Page, Parts, Sample}
+  alias MishkaAutomationWeb.People.{Heard, Page, Parts}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
   alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
@@ -423,7 +423,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
             all_sites={@all_sites}
             loading?={is_nil(@top) and !@failed?}
           />
-          <Parts.bots bots={Sample.bots((@top && @top.owners) || [])} />
+          <Parts.bots :if={@top && @top.bots.list} bots={@top.bots} />
           <Parts.roles
             roles={(@top && @top.roles) || Enum.map(Page.roles(), &Map.put(&1, :count, nil))}
             loading?={is_nil(@top) and !@failed?}

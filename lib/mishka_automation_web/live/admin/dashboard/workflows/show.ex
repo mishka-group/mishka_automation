@@ -123,8 +123,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   defp load(socket, id) do
     case Page.read(id, socket.assigns.current_user) do
-      {:ok, workflow} -> put_workflow(socket, workflow)
-      {:error, _not_here} -> assign(socket, workflow: nil, tabs: [], tab: nil)
+      # The workflow a bot runs as is changed on the bot's own page.
+      {:ok, %{bot_id: bot_id}} when is_binary(bot_id) ->
+        push_navigate(socket, to: MishkaAutomationWeb.Routes.bot_path(bot_id))
+
+      {:ok, workflow} ->
+        put_workflow(socket, workflow)
+
+      {:error, _not_here} ->
+        assign(socket, workflow: nil, tabs: [], tab: nil)
     end
   end
 

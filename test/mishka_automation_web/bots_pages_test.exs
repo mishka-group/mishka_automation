@@ -42,8 +42,8 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
   test "Bots says which parts are not built, and that no chat platform is installed", ctx do
     view = ctx |> as([@bots]) |> open(Routes.bots_path())
 
-    assert later(view) == ["bots-later-bots", "bots-later-teams"]
-    assert has_element?(view, "[data-testid=bots-new][disabled]")
+    assert later(view) == ["bots-later-teams"]
+    refute has_element?(view, "[data-testid=bots-new]")
     assert has_element?(view, "[data-testid=channels-platforms-none]")
   end
 
@@ -118,6 +118,11 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     :ok = plug_in(:platforms, ChatPlatform.Hook)
     master = create_user_with_permissions!(["*"])
     everywhere = log_in(build_conn_for_host(), master)
+
+    # Whoever only connects chats sees the platforms, and no bot.
+    chats = ctx |> as([@channels]) |> open(Routes.bots_path())
+    refute has_element?(chats, "[data-testid=bots-tiles]")
+    refute has_element?(chats, "[data-testid=bots-search]")
 
     for path <- [Routes.channel_path(@chat), Routes.channel_connect_path(@chat)],
         do: assert(everywhere |> open(path) |> has_element?("[data-testid=channel-pick-site]"))

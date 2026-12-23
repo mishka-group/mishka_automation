@@ -24,7 +24,10 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     * `automation:hub:open_made`, what every master hears when a site opens an MCP to anyone
       (`MishkaAutomation.Resources.Changes.HubMcpOpened`);
     * `automation:knowledge:share_answered`, what the person who asked to share a note wider
-      hears when it is approved or kept narrow (`MishkaAutomation.Resources.Changes.ShareAnswered`).
+      hears when it is approved or kept narrow (`MishkaAutomation.Resources.Changes.ShareAnswered`);
+    * `automation:bot:answered`, what whoever wrote to a bot hears when it answered or could not,
+      and `automation:bot:capped`, what a bot's owner hears once a day when it used its wakes
+      (`MishkaAutomation.Bots.Wakes`).
 
   Each is a boolean, on by default, under the **Automation** tab in a **Notifications** group,
   keyed `MishkaCmsCore.Notify.setting_key/1`, with `scope: :both`: a value for every site that a
@@ -45,6 +48,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
   @runs ["admin:dashboard:automation:settings"]
   @cards ["admin:dashboard:automation:decision", "admin:dashboard:automation:settings"]
   @hub ["admin:dashboard:automation:hub:manage", "admin:dashboard:automation:settings"]
+  @bots ["admin:dashboard:automation:bots:write", "admin:dashboard:automation:settings"]
   @share ["admin:dashboard:automation:knowledge:share", "admin:dashboard:automation:settings"]
 
   @notices [
@@ -173,6 +177,21 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
           "When a request to share a note wider is approved or kept narrow, with the reason."
         ),
       own: gettext_noop("Answers to my requests to share notes")
+    },
+    %{
+      type: "automation:bot:answered",
+      permission: @bots,
+      label: gettext_noop("Tell the person who wrote to a bot that it answered"),
+      description:
+        gettext_noop("Also when it could not answer. The notice never holds the answer."),
+      own: gettext_noop("Answers of the bots I write to")
+    },
+    %{
+      type: "automation:bot:capped",
+      permission: @bots,
+      label: gettext_noop("Tell a bot's owner when it used its wakes of the day"),
+      description: gettext_noop("Once a day for a bot, however many messages wait for it."),
+      own: gettext_noop("Bots of mine that used their wakes of the day")
     }
   ]
 

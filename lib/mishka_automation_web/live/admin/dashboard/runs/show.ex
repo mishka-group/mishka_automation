@@ -827,6 +827,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       },
       %{key: "started_by", label: gettext("Started by"), value: Words.started_by(run)},
       %{key: "trigger", label: gettext("Trigger"), value: trigger(run)},
+      why(run),
       gathered(run),
       site(run, user),
       %{
@@ -914,7 +915,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   defp version(%{version: %{number: number}}), do: gettext("v{$n}", n: number)
   defp version(_run), do: gettext("the draft, in the sandbox")
 
+  defp why(%{reason: reason}) when reason not in [nil, ""],
+    do: %{key: "why", label: gettext("Why"), value: reason}
+
+  defp why(_run), do: nil
+
   defp trigger(%{started_by_kind: :person}), do: gettext("By hand")
+  defp trigger(%{started_by_kind: :bot}), do: gettext("A wake of the bot")
 
   defp trigger(%{started_by_kind: kind}) do
     case Enum.find(Design.trigger_kinds(), &(&1 == kind)) do

@@ -90,8 +90,9 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Bots
 
-- [ ] **No bot can be made:** Bots draws the bots and the teams pale, "New bot" is disabled, and One bot and One team say that nothing is there. Real with the first bot. Issues: [#38](https://github.com/mishka-group/mishka_automation/issues/38), [#59](https://github.com/mishka-group/mishka_automation/issues/59), [#58](https://github.com/mishka-group/mishka_automation/issues/58). `live/admin/dashboard/bots/`
-- [ ] **The Bots entry of the menu has no count** of the site's bots, as the design draws it. Real with the first bot. Issue: [#75](https://github.com/mishka-group/mishka_automation/issues/75). `sidebar_menu.ex`
+- [ ] **Teams of bots** are pale on Bots, and "Move to another team" on a bot. Real with the teams. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `live/admin/dashboard/bots/`
+- [ ] **Only a person wakes a bot, and it only reads:** a chat, a schedule or a signal does not reach one, and no tool that writes can be given (`Bots.Tools.all/0`). Skills, single memories and rooms are pale on What it may use. Issues: [#59](https://github.com/mishka-group/mishka_automation/issues/59), [#48](https://github.com/mishka-group/mishka_automation/issues/48). `bots/tabs.ex`, `bots/tools.ex`
+- [ ] **A usage row names the account of a bot, not the bot:** `Usage.bot_id` stays empty, so a budget for one bot would count nothing. Real with that budget. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `spend.ex`
 
 ## Chats
 
@@ -108,7 +109,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 ## Library
 
 - [ ] **A skill card's bots count** is 0 until bots exist (#58). `library/parts.ex`
-- [ ] **How many bots may call a tool** (a tool's page, "One thing, used three ways"): a sample made from the tool's name. Real once bots exist. `library/sample.ex` `bots/1` (#35)
 - [ ] **The same call twice is not refused by the hub** (tool page, Policy tab, "Kept safe by the hub"): the panel lists what holds today (the permission a caller needs, a change of the default that asks why, whether the tool is locked, its receipt checks, a read-only key refused a change, Ask first, the call log). The hub refuses a second run of a call that carries a key (#273, `Hub.Claims`), and only the agent step sends one: an MCP client has no way to name its call yet, so the design's "The same call twice does nothing" does not hold for it. (A master's lock for all sites is a hub rule on All sites, #193, listed under "Rules on this tool".) `hub/call.ex`, `live/admin/dashboard/library/tool.ex` `policy/1` (#35)
 - [ ] **The builder guide's Library picture still shows Send an email and Notify people in Actions:** its text names the Messages list; `images/library-actions.webp` needs a new picture of the builder's Steps tab with the Messages section. `docs/artifacts/workflow-builder-guide/index.html` (#189, [issue](https://github.com/mishka-group/mishka_automation/issues/189))
 - [ ] **The MCP hub guide's agent card and activity line pictures predate the readable-cards polish:** re-shoot `images/140-agent-edit-card.webp` and the activity line pictures of section 15 at :4030 so they show the sentence card, the fold and the lock. `docs/artifacts/mcp-hub-guide/index.html` (#204)
@@ -120,7 +120,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 The people, their roles, what they made, the runs they started, the cards they answered and the cards waiting for them, their spend this month against their budget (the Spend column, the Spend tile and Usage this month with its days and the steps on their own agent, read from `UsageDay` and `Budget` with the people), their level changes and versions, what they may do, Give access, a role's Edit, a role's Take this role away, Remove from Automation and Give the roles back (each with Undo) read and write real data. The rest is drawn from samples, each block marked with the "Sample" chip:
 
-- [ ] **Bots as accounts** (the top number, "Bots act as accounts", "Bots they answer for"): sample bots whose owners are the table's people in turn. Real once Automation has bots with an owner. `people/sample.ex` `bot_count/0`, `bots/1`, `bots_of/2` (#32)
 - [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1` (#32)
 - [ ] **Every site's answering roles are read through a test helper of the core:** a read of every site's cards (a master on All sites) asks which roles answer on each site from the core's settings cache, and the core has no call that lists one key's per-site values, so `Roles.answer_sets/0` filters `MishkaCmsCore.Runtime.States.SettingsState.snapshot/0`. Real once the core lists a key's per-site values from memory (issue to file in mishka_cms_core). `settings/roles.ex` `answer_sets/0` (#32, #220)
 - [ ] **Permission covering lives here, not in the core:** who may answer a card matches a held permission against an asked one in the database with `Decisions.Audience.covers/2`, a regex fragment written to agree with the core's `AccessPermissions.covers?/2` (a property test holds them together). Real once the core ships the covering as its own expression, so every extension asks one copy (issue to file in mishka_cms_core). `decisions/audience.ex` `covers/2` (#32, #219)

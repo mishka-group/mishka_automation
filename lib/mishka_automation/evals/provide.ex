@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Evals.Provide do
     |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
     |> on_site(site_id)
     |> Ash.Query.filter(
-      state != :archived and template_try == false and
+      state != :archived and listed and
         fragment("? && ?::text[]", step_types, ^keys) and
         not exists(eval_suites, kind == :workflow)
     )
