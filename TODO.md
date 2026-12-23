@@ -196,7 +196,6 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **The tool `knowledge.save` declares no undo,** so it counts as permanent and levels 2 and 3 ask before it, while a Keep a note step and a script's `knowledge.save` run alone there. Declare its undo (archive the note it made), and its class follows by itself, so all of them agree. `hooks/hub_tools.ex`, `tools.ex` `undo/3`
 - [ ] **What needs a model** (a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247).
 - [ ] **A recording is checked by hand with a real provider**, with its minutes and cost in the handoff: it needs a provider that writes out speech (an OpenAI or Groq key, or an own Whisper server). Issue: [#316](https://github.com/mishka-group/mishka_automation/issues/316). `lib/mishka_automation/ai/parser/recording.ex`
-- [ ] **An mp3, m4a, wav or ogg is uploaded in Capture:** the core's media library takes mp4 and webm alone, so the form offers those two; add the rest to its `accept` and its sentence once [mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237) is released. Issue: [#316](https://github.com/mishka-group/mishka_automation/issues/316). `lib/mishka_automation/knowledge/__page/capture_form.ex`
 
 ## Later version
 

@@ -283,8 +283,10 @@ and ogg, from a file of the media library up to 20 MB (a video is read for its s
   one with `Capture.start("file", %{media_id: id}, person)`, or reads its text alone with
   `Capture.read/3` and `write_out:` in its context.
 
-The media library itself takes only mp4 and webm today, so an mp3, m4a, wav or ogg cannot be uploaded
-yet ([mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237)).
+Capture's upload takes the recordings that the media library of the running core takes: mp3, m4a, wav
+and ogg beside mp4 and webm since
+[mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237), mp4 and webm alone
+with an older core.
 
 ### Chunking
 
