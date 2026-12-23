@@ -90,6 +90,7 @@ defmodule MishkaAutomation.Plugins do
 
   alias MishkaAutomation.AI.Hooks.{
     Asks,
+    AssistantTab,
     Audit,
     BudgetGate,
     BudgetStart,
@@ -475,7 +476,7 @@ defmodule MishkaAutomation.Plugins do
   card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`), and the
   AI steps' findings in the workflow editor's Audit (`"builder:audit:checks"`), the model each of
   them needs before a publish (`"automation:workflow:to_do"`), the Tools and Skills tabs of its
-  Library (`"builder:components"`), the templates with
+  Library (`"builder:components"`), the assistant and its tab (`"builder:rails"`, #324), the templates with
   AI steps on `"automation:templates"`, the skills they use on `"automation:skills"` and who answers
   `MishkaAutomation.ask/1` on `"automation:ask"` (#269), the eval suite of a workflow's AI steps on
   `"automation:eval:subjects"` (#329), and the summary and tags of a captured
@@ -494,6 +495,7 @@ defmodule MishkaAutomation.Plugins do
       RunPage,
       Audit,
       Library,
+      AssistantTab,
       Templates,
       Skills,
       Asks,

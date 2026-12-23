@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   What is still to do is the workflow's own Audit on the draft as it is saved now
   (`MishkaAutomationWeb.Builder.Document.problems/2`, what `workflows.check` answers), read as the
-  person who asked, and only when something landed. The cost is what the run's model calls cost.
+  person who asked, and only when something landed: what holds a publish and what is worth a look,
+  not the notes that ask nothing of anyone. The cost is what the run's model calls cost.
 
   One read for every run that ends, by the partial index on `run_id`; for an answer, one read of
   the run, the Audit's own, and one update, and for a failed one a read of its step.
@@ -270,7 +271,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
          {:ok, %{document: document}} <- Document.load(ctx) do
       document
       |> Document.problems(ctx)
-      |> Enum.reject(&(&1.level == :ok))
+      |> Enum.reject(&(&1.level in [:ok, :note]))
       |> Enum.take(@to_do_most)
       |> Enum.map(&problem/1)
     else

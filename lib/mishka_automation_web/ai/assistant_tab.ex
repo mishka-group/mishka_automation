@@ -1,0 +1,574 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.AI.AssistantTab do
+  @moduledoc """
+  The Assistant tab of the workflow builder (#324), as the board Editor draws it: the talk about this
+  workflow, what each answer did to the draft, and the box to ask in. The engine is
+  `MishkaAutomation.AI.Assistant`; the pieces it draws are `MishkaAutomationWeb.AI.Assistant.Talk`.
+
+  ## The talk
+
+  It belongs to the workflow, so everyone who may edit it reads the same one, each message with who
+  wrote it, the newest 20 first read when the tab opens and older ones by "Show earlier". A person who
+  may not change the workflow is told so instead.
+
+  An answer says, in this order, what the model wrote, what changed in the draft (a press chooses the
+  part on the canvas), what it could not do and why, and what the person does next: what still stops a
+  publish, each line on the part it is about. A question back has its own answer box.
+
+  An answer that changed the draft has one Undo, which takes back all it made
+  (`MishkaCmsBuilder.DocumentSession.go_to/2`). When something was changed after it, that goes too, so
+  the tab says how much and asks first.
+
+  ## What it follows
+
+  The builder's page hears `automation:assistant:<workflow id>` and, while an answer works, this tab
+  has it hear the run's `automation:agent:<run id>` too. The tab names itself to the page once
+  (`{:automation_listens, {module, id}}`, `MishkaAutomationWeb.Builder.Live.overlay/3`), which hands
+  it each such message, so a second person's page shows the talk and the work live. A message heard
+  reads nothing, but a name the tab has not read yet.
+
+  ## Queries
+
+  Opening reads who answers (three queries, `MishkaAutomation.AI.Assistant.standing/1`) and a page of
+  the talk (the workflow, the messages, their writers), and the turns of an answer that works. All of
+  it off the page.
+
+  ## Test ids
+
+  `assistant-tab`, `assistant-head`, `assistant-loading`, `assistant-refused`, `assistant-missing`,
+  `assistant-empty`, `assistant-earlier`, `assistant-message` (`data-role`, `data-state`),
+  `assistant-changed`, `assistant-tried`, `assistant-next`, `assistant-to-do`, `assistant-try`, `assistant-undo`,
+  `assistant-undo-sure`, `assistant-undone`, `assistant-budget`, `assistant-cost`, `assistant-doing`,
+  `assistant-slow`, `assistant-stop`, `assistant-about`, `assistant-held`, `assistant-box`,
+  `assistant-send`, `assistant-clear`, `assistant-clear-sure`.
+  """
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{AgentTurn, AssistantMessage, People, Topics}
+  alias MishkaAutomation.AI.Assistant
+  alias MishkaAutomation.Resources.Actions.EndAnswer
+  alias MishkaAutomation.Spend.Gate
+  alias MishkaAutomationWeb.AI.Assistant.Talk
+  alias MishkaAutomationWeb.Builder.{Parts, WorkflowKind}
+  alias MishkaAutomationWeb.Run.Page
+  alias MishkaCmsBuilder.{DocumentSession, Graph}
+  alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaGervaz.Messages
+  alias Phoenix.Socket.Broadcast
+
+  # An answer that takes longer than most says so, and that it ends by itself.
+  @slow_after 30_000
+
+  @impl true
+  def mount(socket) do
+    {:ok,
+     assign(socket,
+       read: :loading,
+       standing: nil,
+       site_id: nil,
+       messages: [],
+       more?: false,
+       names: %{},
+       turns: %{},
+       writes: nil,
+       follows: nil,
+       slow: nil,
+       budgets: %{},
+       sure: nil,
+       whole: nil,
+       round: 0
+     )}
+  end
+
+  @impl true
+  def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
+
+  def update(%{saved: _asked}, socket), do: {:ok, update(socket, :round, &(&1 + 1))}
+
+  def update(%{slow: run_id}, %{assigns: %{follows: run_id}} = socket),
+    do: {:ok, assign(socket, :slow, run_id)}
+
+  def update(%{slow: _ended}, socket), do: {:ok, socket}
+
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(Map.take(assigns, [:id, :session, :current_user, :editable?]))
+      |> open()
+
+    {:ok, new_socket}
+  end
+
+  ## Reading
+
+  defp open(%{assigns: %{read: :loading}} = socket) do
+    case connected?(socket) do
+      true ->
+        send(self(), {:automation_listens, {__MODULE__, socket.assigns.id}})
+        %{session: session, current_user: person} = socket.assigns
+
+        socket
+        |> assign(:read, :reading)
+        |> Messages.start_async(:open, fn -> opened(document(session), person) end)
+
+      false ->
+        socket
+    end
+  end
+
+  defp open(socket), do: socket
+
+  defp document(session),
+    do: %{kind: WorkflowKind.key(), id: session.resource_id, token: session.token}
+
+  defp opened(document, person) do
+    with {:ok, talk} <- Assistant.talk(document, person) do
+      working = Enum.find(talk.messages, &(&1.state == :working))
+
+      {:ok,
+       Map.merge(talk, %{
+         standing: Assistant.standing(talk.site_id),
+         turns: turns(working, person),
+         budgets: budgets(talk.messages, document, person)
+       })}
+    end
+  end
+
+  defp turns(nil, _person), do: %{}
+
+  defp turns(%{run_id: run_id, site_id: site_id}, person) do
+    AgentTurn
+    |> Ash.Query.for_read(:of_step, %{run_id: run_id, step_id: EndAnswer.step_id()},
+      actor: person,
+      tenant: site_id
+    )
+    |> Ash.read()
+    |> case do
+      {:ok, turns} -> Map.new(turns, &{&1.turn, &1.calls})
+      {:error, _refused} -> %{}
+    end
+  end
+
+  # Where the budget is that held the newest answer, for who may read it.
+  defp budgets(messages, document, person) do
+    case Enum.find(messages, &(&1.role == :assistant)) do
+      nil -> %{}
+      newest -> held(newest, document, person)
+    end
+  end
+
+  defp held(%{state: :failed, note: note} = answer, document, person) do
+    with true <- Gate.refusal?(note),
+         %{path: path} <-
+           Page.refused_by(note, [document.id, answer.person_id],
+             actor: person,
+             tenant: answer.site_id
+           ) do
+      %{answer.id => path}
+    else
+      _no_budget -> %{}
+    end
+  end
+
+  defp held(_answer, _document, _person), do: %{}
+
+  @impl true
+  def handle_async(:open, {:ok, {:ok, opened}}, socket) do
+    new_socket =
+      socket
+      |> assign(
+        read: :ok,
+        standing: opened.standing,
+        site_id: opened.site_id,
+        more?: opened.more?,
+        turns: opened.turns,
+        budgets: opened.budgets
+      )
+      |> older(opened)
+      |> follow()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:open, {:ok, {:error, sentence}}, socket),
+    do: {:noreply, assign(socket, :read, {:refused, sentence})}
+
+  def handle_async(:open, {:exit, _why}, socket), do: {:noreply, assign(socket, :read, :failed)}
+
+  def handle_async(:earlier, {:ok, {:ok, talk}}, socket),
+    do: {:noreply, socket |> assign(:more?, talk.more?) |> older(talk)}
+
+  def handle_async(:earlier, _failed, socket) do
+    {:noreply, Parts.say(socket, :error, gettext("The earlier messages could not be read."))}
+  end
+
+  def handle_async({:budget, _id}, {:ok, budgets}, socket),
+    do: {:noreply, update(socket, :budgets, &Map.merge(&1, budgets))}
+
+  def handle_async({:budget, _id}, _failed, socket), do: {:noreply, socket}
+
+  # Messages read. One heard while they were read is newer and stays.
+  defp older(socket, %{messages: read, names: names}) do
+    socket
+    |> update(:names, &Map.merge(names, &1))
+    |> update(:messages, fn heard ->
+      known = MapSet.new(heard, & &1.id)
+      read |> Enum.reject(&(&1.id in known)) |> Kernel.++(heard) |> Enum.sort_by(& &1.id)
+    end)
+  end
+
+  ## Hearing
+
+  defp heard(socket, %Broadcast{payload: %{data: %AssistantMessage{} = message} = told}) do
+    case told.action.type do
+      :destroy -> update(socket, :messages, &without(&1, message))
+      _kept -> socket |> kept(message) |> named(message) |> follow() |> why_held(message)
+    end
+  end
+
+  defp heard(%{assigns: %{follows: run_id}} = socket, %Broadcast{
+         payload: %{data: %AgentTurn{run_id: run_id} = turn}
+       })
+       when is_binary(run_id) do
+    socket
+    |> update(:turns, &Map.put(&1, turn.turn, turn.calls))
+    |> assign(:writes, nil)
+  end
+
+  defp heard(%{assigns: %{follows: run_id}} = socket, {:agent_text, %{turn: turn, text: text}})
+       when is_binary(run_id) do
+    update(socket, :writes, fn
+      %{turn: ^turn} = writes -> %{writes | text: writes.text <> text}
+      _none_or_before -> %{turn: turn, text: text}
+    end)
+  end
+
+  defp heard(socket, _message), do: socket
+
+  defp kept(socket, message),
+    do:
+      update(
+        socket,
+        :messages,
+        &(&1 |> without(message) |> Kernel.++([message]) |> Enum.sort_by(fn one -> one.id end))
+      )
+
+  defp without(messages, %{id: id}), do: Enum.reject(messages, &(&1.id == id))
+
+  # A second person's first message: their name is read once.
+  defp named(%{assigns: %{names: names, current_user: me}} = socket, %{person_id: id})
+       when is_binary(id) and id != me.id and not is_map_key(names, id) do
+    assign(socket, :names, [id] |> People.by_id(me) |> Enum.into(names))
+  end
+
+  defp named(socket, _message), do: socket
+
+  defp why_held(%{assigns: assigns} = socket, %{id: id, state: :failed, note: note} = message) do
+    case Gate.refusal?(note) do
+      true ->
+        document = document(assigns.session)
+        person = assigns.current_user
+        Messages.start_async(socket, {:budget, id}, fn -> held(message, document, person) end)
+
+      false ->
+        socket
+    end
+  end
+
+  defp why_held(socket, _message), do: socket
+
+  # The page hears the turns of the answer that works, once however often the tab was opened.
+  defp follow(%{assigns: %{messages: messages, follows: follows}} = socket) do
+    case Enum.find(messages, &(&1.state == :working)) do
+      %{run_id: ^follows} ->
+        socket
+
+      nil ->
+        if follows, do: unfollow(follows)
+        assign(socket, follows: nil, writes: nil, turns: %{}, slow: nil)
+
+      %{run_id: run_id} ->
+        if follows, do: unfollow(follows)
+        unfollow(run_id)
+        :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Topics.agent(run_id))
+        send_update_after(__MODULE__, [id: socket.assigns.id, slow: run_id], @slow_after)
+        assign(socket, follows: run_id)
+    end
+  end
+
+  defp unfollow(run_id),
+    do: Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, Topics.agent(run_id))
+
+  ## Presses
+
+  @impl true
+  def handle_event("again", _params, socket),
+    do: {:noreply, socket |> assign(:read, :loading) |> open()}
+
+  def handle_event("earlier", _params, %{assigns: assigns} = socket) do
+    document = document(assigns.session)
+    [oldest | _newer] = assigns.messages
+    person = assigns.current_user
+
+    {:noreply,
+     Messages.start_async(socket, :earlier, fn -> Assistant.talk(document, person, oldest) end)}
+  end
+
+  def handle_event("show", %{"part" => part, "id" => id}, socket),
+    do: {:noreply, shown(socket, part, id)}
+
+  def handle_event("stop", _params, %{assigns: assigns} = socket) do
+    case Assistant.stop(document(assigns.session), assigns.current_user) do
+      :ok -> {:noreply, socket}
+      {:error, sentence} -> {:noreply, Parts.say(socket, :error, sentence)}
+    end
+  end
+
+  def handle_event("undo", %{"id" => id}, socket) do
+    case after_it(socket.assigns, id) do
+      0 -> {:noreply, undone(socket, id)}
+      more when is_integer(more) -> {:noreply, assign(socket, :sure, {:undo, id, more})}
+      nil -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("undo_all", %{"id" => id}, socket),
+    do: {:noreply, socket |> assign(:sure, nil) |> undone(id)}
+
+  def handle_event("ask_clear", _params, socket),
+    do: {:noreply, assign(socket, :sure, :clear)}
+
+  def handle_event("keep", _params, socket), do: {:noreply, assign(socket, :sure, nil)}
+
+  def handle_event("clear", _params, %{assigns: assigns} = socket) do
+    socket = assign(socket, :sure, nil)
+
+    case Assistant.clear(document(assigns.session), assigns.current_user) do
+      :ok -> {:noreply, assign(socket, :more?, false)}
+      {:error, sentence} -> {:noreply, Parts.say(socket, :error, sentence)}
+    end
+  end
+
+  def handle_event("whole", %{"step" => step}, socket),
+    do: {:noreply, socket |> assign(:whole, step) |> update(:round, &(&1 + 1))}
+
+  defp shown(%{assigns: %{session: session}} = socket, part, id) do
+    type = %{"step" => :node, "group" => :container, "pipe" => :edge}[part]
+
+    case type && Graph.get(session.document, id) do
+      nil ->
+        Parts.say(socket, :error, gettext("This part is not in the draft any more."))
+
+      _there ->
+        {:ok, _session} = DocumentSession.select(session.token, {type, id}, :canvas)
+        KindHost.reveal(id)
+        socket
+    end
+  end
+
+  # How many undo steps were made after the first one of the answer `id`, its own left out; nil when
+  # the history has it no more.
+  defp after_it(%{messages: messages, session: session}, id) do
+    with %{step_ids: [first | _rest] = own} <- Enum.find(messages, &(&1.id == id)),
+         {newer, [_first | _older]} <- Enum.split_while(session.past, &(&1.id != first)) do
+      Enum.count(newer, &(&1.id not in own))
+    else
+      _gone -> nil
+    end
+  end
+
+  defp undone(%{assigns: %{messages: messages, session: session}} = socket, id) do
+    %{step_ids: [first | _rest]} = Enum.find(messages, &(&1.id == id))
+    older = session.past |> Enum.drop_while(&(&1.id != first)) |> length()
+
+    case older > 0 and DocumentSession.go_to(session.token, older - 1) do
+      {:ok, _session} ->
+        Parts.say(socket, :info, gettext("What the assistant made is taken back."))
+
+      {:error, sentence} when is_binary(sentence) ->
+        Parts.say(socket, :error, sentence)
+
+      _gone ->
+        Parts.say(
+          socket,
+          :error,
+          gettext("The draft moved on, so this can't be taken back here.")
+        )
+    end
+  end
+
+  ## Drawing
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, drawn(assigns))
+
+    ~H"""
+    <div
+      id={@id}
+      data-testid="assistant-tab"
+      class="flex min-h-full flex-col gap-[11px] p-4 [&_p]:m-0"
+    >
+      <Talk.head model={model(@standing)} />
+
+      <div
+        :if={@read in [:loading, :reading]}
+        data-testid="assistant-loading"
+        class="flex flex-col gap-2"
+      >
+        <span class="sr-only">{gettext("Reading the talk about this workflow.")}</span>
+        <span class="h-14 w-4/5 animate-pulse self-end rounded-[12px] bg-(--pb-subtle)" />
+        <span class="h-20 w-11/12 animate-pulse rounded-[12px] bg-(--pb-subtle)" />
+      </div>
+
+      <Talk.notice :if={match?({:refused, _sentence}, @read)} testid="assistant-refused">
+        {elem(@read, 1)}
+      </Talk.notice>
+
+      <Talk.notice :if={@read == :failed} testid="assistant-refused">
+        {gettext("The talk could not be read.")}
+        <:way>
+          <Parts.small id="assistant-again" click="again" target={@myself}>
+            {gettext("Read it again")}
+          </Parts.small>
+        </:way>
+      </Talk.notice>
+
+      <%= if @read == :ok do %>
+        <button
+          :if={@more?}
+          type="button"
+          phx-click="earlier"
+          phx-target={@myself}
+          data-testid="assistant-earlier"
+          class="self-center rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-3 py-1.5 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-md:min-h-11"
+        >
+          {gettext("Show earlier")}
+        </button>
+
+        <Talk.empty :if={@messages == [] and match?({:ok, _model}, @standing)} />
+
+        <ol
+          id={"#{@id}-talk"}
+          class="m-0 flex list-none flex-col gap-[11px] p-0"
+          aria-live="polite"
+          aria-label={gettext("The talk about this workflow")}
+        >
+          <Talk.message
+            :for={message <- @messages}
+            :key={message.id}
+            message={message}
+            writer={writer(message, @names, @current_user)}
+            newest?={message.id == @newest}
+            undo={undo(message, @session)}
+            may_undo?={@editable? != false}
+            sure={@sure}
+            budget={@budgets[message.id]}
+            turns={@turns}
+            writes={@writes}
+            slow?={@slow != nil}
+            may_stop?={@locked == nil}
+            target={@myself}
+          >
+            <:answer :if={message.id == @question and @form?}>
+              <.box {assigns} />
+            </:answer>
+          </Talk.message>
+        </ol>
+
+        <Talk.missing
+          :if={match?({:error, _why, _sentence}, @standing)}
+          standing={@standing}
+          person={@current_user}
+          site_id={@site_id}
+        />
+
+        <Talk.notice :if={@locked && match?({:ok, _model}, @standing)} testid="assistant-held">
+          {gettext("You see the talk here, and can't ask from this page now.")}
+          {@locked}
+        </Talk.notice>
+
+        <.box :if={@form? and is_nil(@question)} {assigns} />
+
+        <Talk.clear
+          :if={@clearable? and is_nil(@locked)}
+          sure?={@sure == :clear}
+          target={@myself}
+        />
+      <% end %>
+    </div>
+    """
+  end
+
+  defp box(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-1.5">
+      <Talk.about :if={@about} about={@about} target={@myself} />
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={"#{@id}-ask-#{@round}"}
+        resource={MishkaAutomation.AI.Builder.AskAssistant}
+        current_user={@current_user}
+        submit={:external}
+        defaults={
+          %{
+            document: Map.put(document(@session), :site_id, @site_id),
+            about: @about,
+            answers?: @question != nil,
+            notify: {__MODULE__, @id}
+          }
+        }
+      />
+    </div>
+    """
+  end
+
+  defp drawn(%{messages: messages, session: session} = assigns) do
+    locked = DocumentSession.locked(session.token)
+    newest = Enum.find(Enum.reverse(messages), &(&1.role == :assistant))
+    working? = Enum.any?(messages, &(&1.state == :working))
+
+    %{
+      locked: locked,
+      newest: newest && newest.id,
+      question: if(match?(%{state: :asks}, newest), do: newest.id),
+      form?: is_nil(locked) and not working? and match?({:ok, _model}, assigns.standing),
+      about: about(session, assigns.whole),
+      clearable?: messages != [] and not working?
+    }
+  end
+
+  # The step chosen on the canvas, unless the person said that they mean the whole workflow.
+  defp about(%{selection: {:node, id}, document: document}, whole) when id != whole do
+    case Graph.get(document, id) do
+      %Graph.Node{type: "trigger"} -> nil
+      %Graph.Node{label: label} -> %{"step" => id, "name" => label || id}
+      _gone -> nil
+    end
+  end
+
+  defp about(_session, _whole), do: nil
+
+  defp model({:ok, model}), do: model
+  defp model(_none), do: nil
+
+  defp writer(%{role: :assistant}, _names, _me), do: gettext("AI Assistant")
+  defp writer(%{person_id: id}, _names, %{id: id}), do: gettext("You")
+  defp writer(%{person_id: id}, names, _me), do: get_in(names, [id, :name]) || gettext("Someone")
+
+  # Whether the answer's change can be taken back: it is in the history, was taken back already, or
+  # neither, since the history of the page that made it is gone.
+  defp undo(%{step_ids: [first | _rest]}, session) do
+    cond do
+      Enum.any?(session.past, &(&1.id == first)) -> :there
+      Enum.any?(session.future, &(&1.id == first)) -> :undone
+      true -> :gone
+    end
+  end
+
+  defp undo(_no_change, _session), do: nil
+end

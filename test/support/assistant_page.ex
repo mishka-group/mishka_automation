@@ -5,54 +5,22 @@
 defmodule MishkaAutomation.Test.AssistantPage do
   @moduledoc """
   The page of the workflow builder an assistant is asked on (`MishkaAutomation.AI.Assistant`, #323),
-  without the page: `install!/0` puts Automation's assistant among the builder's for the calling test,
-  and `open!/2` opens the draft of a workflow for a person as their page does, with the calling
-  process as that page, and answers the `t:MishkaAutomation.AI.Assistant.document/0` to ask about.
+  without the page: `open!/2` opens the draft of a workflow for a person as their page does, with the
+  calling process as that page, and answers the `t:MishkaAutomation.AI.Assistant.document/0` to ask
+  about. The sessions are closed when the test ends, which is `async: false`.
   """
-
-  use MishkaInstaller.Event.Hook, event: "builder:rails", initial: %{priority: 50}
 
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomationWeb.Builder.{Document, WorkflowKind}
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
-  alias MishkaCmsCore.Builder.{Descriptor, Kind}
+  alias MishkaCmsCore.Builder.Kind
   alias MishkaCmsCore.Builder.Kind.Info
-
-  defmodule Tab do
-    @moduledoc "What draws the assistant's tab: nothing, in a test without a page."
-    use Phoenix.LiveComponent
-
-    @impl true
-    def render(assigns), do: ~H"<div></div>"
-  end
-
-  @impl true
-  def call(%{tabs: tabs} = data), do: {:reply, %{data | tabs: tabs ++ [descriptor()]}}
-
-  defp descriptor do
-    {:ok, assistant} =
-      Descriptor.builder(%{
-        key: Assistant.key(),
-        kind: :ai_backend,
-        label: "Assistant",
-        editors: [WorkflowKind.key()],
-        render: Tab
-      })
-
-    assistant
-  end
-
-  @doc "Installs the assistant for the calling test, which is `async: false`."
-  @spec install!() :: :ok
-  def install! do
-    MishkaCmsCore.Test.Installer.register!(__MODULE__, "builder:rails")
-    ExUnit.Callbacks.on_exit(&close_all/0)
-  end
 
   @doc "Opens the draft of `workflow` for `person`, the calling process as their page."
   @spec open!(map(), map()) :: Assistant.document()
   def open!(workflow, person) do
+    ExUnit.Callbacks.on_exit(&close_all/0)
     {:ok, kind} = Kind.fetch(WorkflowKind.key())
     {:ok, canvas} = MishkaCmsBuilderWeb.Canvas.fetch(Info.editor_canvas!(kind))
     id = workflow.id

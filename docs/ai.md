@@ -1180,7 +1180,7 @@ MishkaAutomation.ask(%{
 ## The assistant of the workflow builder (#323)
 
 A person says what they want about a workflow, and one message changes its draft as that person
-(ADR 0053). There is no page of it yet (#324); a page asks and listens:
+(ADR 0053). The Assistant tab of the builder is its page (below); a page asks and listens so:
 
 ```elixir
 {:ok, answer} = MishkaAutomation.AI.Assistant.ask(
@@ -1200,11 +1200,12 @@ A person says what they want about a workflow, and one message changes its draft
 - **Its tools** are `workflows.read_graph`, `workflows.step_types`, `workflows.apply` and
   `workflows.check`. It never publishes, starts a real run, raises a level or a limit, reads a secret,
   makes a connection or touches another workflow.
-- **Its limits**: 8 model calls, 20 tool calls, 3 minutes, and what one message may cost (the site's
-  setting under Settings, Limits; 0.30 US dollars unless set), each answer of at most 16,384 tokens, since
-  a small model thinks long before it writes a whole workflow. The last six messages go with it, each
-  cut to 2,000 letters. At a limit it ends `stopped` and says which one; what landed stays, as one undo
-  step.
+- **Its limits**: 12 model calls and 0.30 US dollars unless the site sets them (Settings, Limits; never
+  more than 20 calls), 20 tool calls, 3 minutes, and each answer at most 16,384 tokens, since a small
+  model thinks long before it writes a whole workflow. The last six messages go with it, each cut to
+  2,000 letters, and the step chosen on the canvas (`about:`), which "this step" means. At a limit it
+  ends `stopped` and says which one; what landed stays, as one undo step, and when nothing in it has to
+  be fixed the person reads that it is ready to look at.
 - **One message at a time** for a workflow. `Assistant.stop/2` ends the answer that works,
   `Assistant.clear/2` the talk. What looks like a key in a message is hidden before it is kept or sent.
 - **How it builds** is the skill `building-a-workflow`; a site's own skill of that name takes its place.
@@ -1229,6 +1230,28 @@ Tests: `ai/assistant_test.exs` (each limit and each way it ends), `scenarios/ass
 (asked, published by a person, run) and `ai/assistant_recorded_test.exs`: 26 wishes answered by a real
 cheap model (`Test.AssistantWishes`), replayed, each draft published and run. What an answer lacks is
 noted beside its wish.
+
+### Its tab in the builder (#324)
+
+`AI.Hooks.AssistantTab` brings the assistant to the builder on `"builder:rails"`, and
+`MishkaAutomationWeb.AI.AssistantTab` draws the board's Assistant tab with it. It is there on a site
+without a model too, since the tab says itself what is missing and links to where it is set for who may
+set it.
+
+| The person | reads |
+|---|---|
+| waits | a line for each thing it did ("Read the draft"), the text as it is written, Stop; after 30 seconds that it ends by itself after 3 minutes |
+| has an answer | the model's words; what changed, each line a press that chooses the part on the canvas; what it could not do and why; what to do next, first what holds a publish, each line on its part |
+| is asked back | the question, marked so, with its own answer box |
+| changes their mind | one Undo a message; when something was changed after it, how much goes with it, asked first |
+| only watches | the talk and the work, live, and why there is no box |
+| may not change the workflow | that, instead of the talk |
+| is over a budget | which one, and a link to it when they may read it |
+
+The page hears the talk (`Topics.assistant/1`) and the turns of the answer that works (`Topics.agent/1`),
+and hands each message to the tab, which named itself with `{:automation_listens, {module, id}}`
+(`Builder.Live.overlay/3`). A message heard reads nothing, but the name of a person not read yet.
+Opening it reads who answers (three queries) and 20 messages; "Show earlier" reads 20 more.
 
 ## The summary and tags of a captured note (#312)
 
