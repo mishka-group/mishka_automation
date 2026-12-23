@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Test.AtWork do
   `{:at_work, step_id, pid}` and works until the test ends it with `finish/2`, with the answer it
   gives (`{:ok, …}`, `{:error, …}`) or `:crash`, which kills its process. `Kept` has an outside
   effect, so it runs as a Durable execution; `Plain` is harmless to repeat and runs in a task; `Ours`
-  may answer effects the engine writes and delivers (`{:delivered, payload}`). `listen/0` names the test's process.
+  may answer effects the engine writes and delivers (`{:delivered, payload}`); `Asking` is of the kind
+  that asks a model. `listen/0` names the test's process.
   """
 
   @test {__MODULE__, :test}
@@ -72,6 +73,20 @@ defmodule MishkaAutomation.Test.AtWork do
       label: "At work, in a chunk",
       summary: "Works until the test ends it, and never waits.",
       kind: :tool,
+      effect: :none,
+      outcomes: ["ok"]
+
+    @impl Jido.Action
+    def run(_params, context), do: MishkaAutomation.Test.AtWork.work(context)
+  end
+
+  defmodule Asking do
+    @moduledoc false
+    use MishkaAutomation.StepType,
+      key: "test.at_work_asking",
+      label: "At work, asking a model",
+      summary: "Works until the test ends it, as a step that asks a model does.",
+      kind: :ai,
       effect: :none,
       outcomes: ["ok"]
 

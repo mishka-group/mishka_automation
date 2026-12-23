@@ -92,7 +92,7 @@ defmodule MishkaAutomation.StepRun do
     defaults [:read]
 
     create :record do
-      description "The engine records a piece before it runs; running it again finds the same row. One whose run or branch ended a moment before is written `cancelled`, and never runs."
+      description "The engine records a piece before it runs; running it again finds the same row, and one that waited for its card works again. One whose run or branch ended a moment before is written `cancelled`, and never runs."
 
       accept [
         :run_id,

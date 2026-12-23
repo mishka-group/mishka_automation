@@ -9,6 +9,10 @@ defmodule MishkaAutomation.Resources.Changes.RunningWhileGoing do
   itself asks, so a step costs no query for it and none starts after a stop
   (`MishkaAutomation.Engine.Walk`). An insert has no filter, and Ash lets no `exists` over a
   relationship into its values, so the two tables are named here.
+
+  A step run that waited for the level's card is recorded again when the card let it run: the same
+  row works now, so it leaves `waiting` for what the insert would have written, in the same
+  statement, and drops the end its wait gave it. A row in any other state, or a gate's, keeps it.
   """
 
   use Ash.Resource.Change
@@ -19,7 +23,17 @@ defmodule MishkaAutomation.Resources.Changes.RunningWhileGoing do
   def change(changeset, _opts, _context) do
     run_id = Ash.Changeset.get_attribute(changeset, :run_id)
     branch_id = Ash.Changeset.get_attribute(changeset, :branch_id)
-    Ash.Changeset.atomic_set(changeset, :state, {:atomic, state(run_id, branch_id)})
+
+    changeset
+    |> Ash.Changeset.atomic_set(:state, {:atomic, state(run_id, branch_id)})
+    |> Ash.Changeset.atomic_update(
+      :state,
+      expr(if state == :waiting and branches_total == 0, do: upsert_conflict(:state), else: state)
+    )
+    |> Ash.Changeset.atomic_update(
+      :finished_at,
+      expr(if state == :waiting and branches_total == 0, do: nil, else: finished_at)
+    )
   end
 
   defp state(run_id, nil),

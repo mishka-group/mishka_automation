@@ -461,13 +461,20 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
     %{
       state:
-        RunPage.stopped_at(run, newest) || (ended && :warned) || step_state(newest.state, run),
+        RunPage.stopped_at(run, newest) || (ended && :warned) || tried_again(newest, run) ||
+          step_state(newest.state, run),
       ended: ended,
       round: if(round > 1, do: round),
       try: if(newest.attempt > 1, do: newest.attempt),
       branches: if(newest.branches_total > 0, do: RunPage.gate_counts(newest))
     }
   end
+
+  # A failed step the run still stands at has another try to come: it goes on.
+  defp tried_again(%{state: :failed, step_id: id}, %{shown_state: :running, current_step_id: id}),
+    do: :run
+
+  defp tried_again(_newest, _run), do: nil
 
   # A stopped run leaves the step it stood at as it was: it goes on no more.
   defp step_state(open, %{shown_state: :stopped}) when open in [:running, :waiting], do: :stopped

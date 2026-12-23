@@ -9,5 +9,9 @@ defmodule MishkaAutomation.Test.Hooks.AtWorkSteps do
   def call(%{modules: modules} = data),
     do:
       {:reply,
-       %{data | modules: modules ++ [AtWork.Kept, AtWork.Plain, AtWork.Ours, AtWork.Chunked]}}
+       %{
+         data
+         | modules:
+             modules ++ [AtWork.Kept, AtWork.Plain, AtWork.Ours, AtWork.Chunked, AtWork.Asking]
+       }}
 end

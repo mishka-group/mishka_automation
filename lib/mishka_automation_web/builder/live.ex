@@ -145,7 +145,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
     steps =
       step_runs
-      |> Map.new(&{&1.step_id, state(&1.state)})
+      |> Map.new(&{&1.step_id, stands(&1, run)})
       |> Map.put(run.start_key || MishkaAutomationWeb.Builder.TriggerPart.main_id(), :done)
 
     drawn_run = %{
@@ -350,6 +350,18 @@ defmodule MishkaAutomationWeb.Builder.Live do
     |> Ash.Query.limit(1)
     |> Ash.read_one!(tenant: run.site_id, authorize?: false)
   end
+
+  # A step still said to run or wait in a run that ended goes on no more, and a failed one the run
+  # still stands at waits for its next try.
+  defp stands(%{state: open}, %{state: ended})
+       when open in [:running, :waiting] and ended in [:failed, :cancelled],
+       do: :not_reached
+
+  defp stands(%{state: :failed, step_id: id}, %{state: going, current_step_id: id})
+       when going in [:running, :waiting],
+       do: :waiting
+
+  defp stands(%{state: state}, _run), do: state(state)
 
   defp state(:succeeded), do: :done
   defp state(:running), do: :running

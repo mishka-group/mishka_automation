@@ -112,8 +112,25 @@ defmodule MishkaAutomationWeb.Run.Costs do
     end
   end
 
+  @doc """
+  Whether a stop may have cut a call of the step's model (a step of the lane): it asks a model, and
+  it worked when its run or its branch was stopped. Such a call leaves no usage to count.
+  """
+  @spec cut_call?(map()) :: boolean()
+  def cut_call?(%{kind: :ai, step_run: %{state: :cancelled, finished_at: %DateTime{}}}), do: true
+  def cut_call?(_step), do: false
+
   # A step that has not ended and spent nothing yet may still call its model: nothing is said of it.
-  defp so_far(%{state: state}, %{cost: cost, unpriced_calls: unpriced} = spent, places) do
+  # One a stop cut in a call may have cost more than what is counted.
+  defp so_far(step, spent, places) do
+    case {cut_call?(step), Decimal.eq?(spent.cost, 0) and spent.unpriced_calls == 0} do
+      {true, true} -> gettext("cost not known")
+      {true, false} -> spent |> Map.update!(:unpriced_calls, &(&1 + 1)) |> text(places)
+      {false, _none?} -> counted(step, spent, places)
+    end
+  end
+
+  defp counted(%{state: state}, %{cost: cost, unpriced_calls: unpriced} = spent, places) do
     case state in [:todo, :run, :wait] and unpriced == 0 and Decimal.eq?(cost, 0) do
       true -> gettext("no cost yet")
       false -> text(spent, places)
@@ -122,12 +139,19 @@ defmodule MishkaAutomationWeb.Run.Costs do
 
   # What the step's cost is of the run's, or why there is none to say: it called no model, or a
   # model with no known price, its own or another step's.
-  defp cost_note(%{state: state}, %{model_calls: 0}, _run) when state in [:todo, :run, :wait],
+  defp cost_note(step, sums, run) do
+    case cut_call?(step) do
+      true -> gettext("a call was cut by the stop, its cost is not counted")
+      false -> counted_note(step, sums, run)
+    end
+  end
+
+  defp counted_note(%{state: state}, %{model_calls: 0}, _run) when state in [:todo, :run, :wait],
     do: gettext("no model was called yet")
 
-  defp cost_note(_step, %{model_calls: 0}, _run), do: gettext("no model was called")
+  defp counted_note(_step, %{model_calls: 0}, _run), do: gettext("no model was called")
 
-  defp cost_note(_step, sums, run) do
+  defp counted_note(_step, sums, run) do
     case {unknown?(sums), unknown?(run)} do
       {true, _run} -> gettext("its model has no known price")
       {false, true} -> gettext("another step's model has no known price")
@@ -161,7 +185,7 @@ defmodule MishkaAutomationWeb.Run.Costs do
         key: "model",
         label: gettext("Model calls"),
         value: to_string(sums.model_calls),
-        note: tokens(sums),
+        note: call_tokens(step, sums),
         title: nil
       },
       %{
@@ -187,6 +211,15 @@ defmodule MishkaAutomationWeb.Run.Costs do
       }
     ]
   end
+
+  defp call_tokens(step, %{model_calls: 0} = sums) do
+    case cut_call?(step) do
+      true -> gettext("a call was cut, its tokens are not known")
+      false -> tokens(sums)
+    end
+  end
+
+  defp call_tokens(_step, sums), do: tokens(sums)
 
   # A step that waited and went on (a person's answer, a pause of its provider) has a row for each
   # part of the same try; only a retry is another one.

@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Helpers
-  alias MishkaAutomationWeb.Run.{Costs, Page}
+  alias MishkaAutomationWeb.Run.{Costs, Page, StepWords}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
 
@@ -351,9 +351,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           class="m-0 mt-1 text-[12.5px] font-medium"
           data-testid="run-stopped-at-work"
         >
-          {gettext(
-            "A step was at work when it was stopped. If it was calling an outside service, that service may still have got the call."
-          )}
+          {at_work_text(@lane)}
         </p>
         <:actions :if={@may.run}>
           <Components.action_button icon="play" phx-click="run_again" data-testid="run-again-panel">
@@ -489,14 +487,19 @@ defmodule MishkaAutomationWeb.Run.Parts do
       )
 
   @doc "Why a stopped run stopped, as the panel says it."
-  @spec stopped_why(map(), map()) :: String.t()
-  def stopped_why(%{stopped_by_id: id}, %{id: id}) when is_binary(id),
+  @spec stopped_why(map(), map(), String.t() | nil) :: String.t()
+  def stopped_why(run, user, name \\ nil)
+
+  def stopped_why(%{stopped_by_id: id}, %{id: id}, _name) when is_binary(id),
     do: gettext("You stopped it")
 
-  def stopped_why(%{stopped_by: %{email: email} = person}, _user) when not is_nil(email),
+  def stopped_why(_run, _user, name) when is_binary(name),
+    do: gettext("Stopped by {$name}", name: name)
+
+  def stopped_why(%{stopped_by: %{email: email} = person}, _user, _name) when not is_nil(email),
     do: gettext("Stopped by {$name}", name: MishkaAutomation.People.display(person))
 
-  def stopped_why(_run, _user), do: gettext("It was stopped")
+  def stopped_why(_run, _user, _name), do: gettext("It was stopped")
 
   defp approve_label(%{card_class: "pub"}), do: gettext("Approve and publish")
   defp approve_label(_card), do: gettext("Approve")
@@ -514,6 +517,25 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp card_title(%{decision: %{"title" => title}}) when is_binary(title), do: title
   defp card_title(%{decision: %{"prompt" => prompt}}) when is_binary(prompt), do: prompt
   defp card_title(_card), do: gettext("A decision waits")
+
+  # What a stop that came while a step worked may have left behind: nothing takes a call back.
+  defp at_work_text(lane) do
+    case Enum.any?(lane, &Costs.cut_call?/1) do
+      true ->
+        gettext("A step was asking its model when it was stopped.") <> " " <> cut_call_text()
+
+      false ->
+        gettext(
+          "A step was at work when it was stopped. If it was calling an outside service, that service may still have got the call."
+        )
+    end
+  end
+
+  defp cut_call_text,
+    do:
+      gettext(
+        "The model may still have got the call. If it did, your provider may charge for it, and that is not in the cost here."
+      )
 
   ## The step record
 
@@ -644,6 +666,17 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <span class="size-3 animate-spin rounded-full border-2 border-[#dcdaf7] border-t-[#6d69e6]" />
         {gettext("working on \"{$step}\"", step: @record.step.name)}<span class="mk-caret">▍</span>
       </div>
+      <p
+        :if={@record.step.step_run && @record.step.state in [:wait, :stopped]}
+        class="m-0 mt-2 text-[12.5px] font-semibold text-[#6f6d68]"
+        data-testid="run-log-stands"
+        data-state={@record.step.state}
+      >
+        {StepWords.long(@record.step.at) || gettext("Stopped")}
+        <span :if={Costs.cut_call?(@record.step)} data-testid="run-log-cut-call">
+          {cut_call_text()}
+        </span>
+      </p>
     </div>
     """
   end
@@ -1057,12 +1090,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
             phx-click="pick_step"
             phx-value-step={row.step_id}
             data-testid="run-step-row"
-            class={row_bg(row, @selected)}
+            class={row_bg(row, stands(row, @newest, @names), @selected)}
           >
             <span class="flex min-w-0 items-center gap-2">
               <span class={[
                 "size-2 flex-none rounded-full",
-                row_dot(row, MapSet.member?(@newest, row.id))
+                row_dot(row, stands(row, @newest, @names))
               ]} />
               <span class="truncate text-[12.5px] font-bold text-[#17161a]">
                 {name(@names, row.step_id)}
@@ -1088,11 +1121,15 @@ defmodule MishkaAutomationWeb.Run.Parts do
               {row_cost(row)}
             </span>
             <span
-              class={["min-w-0 truncate text-[12px] font-semibold", result_tone(row)]}
+              class={[
+                "min-w-0 truncate text-[12px] font-semibold",
+                result_tone(row, stands(row, @newest, @names))
+              ]}
               data-testid="run-step-result"
               data-tone={answer_tone(row)}
+              title={result(row, stands(row, @newest, @names))}
             >
-              {result(row, MapSet.member?(@newest, row.id), @names[row.step_id])}
+              {result(row, stands(row, @newest, @names))}
             </span>
           </Components.list_row>
         </div>
@@ -1103,9 +1140,19 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   defp cols, do: "grid-cols-[minmax(0,2fr)_110px_70px_70px_minmax(0,1.5fr)]"
 
-  defp row_bg(%{step_id: id}, id), do: "bg-[#f6f5fd]"
-  defp row_bg(%{state: :failed}, _selected), do: "bg-[#fdf4f6]"
-  defp row_bg(_row, _selected), do: nil
+  defp row_bg(%{step_id: id}, _stands, id), do: "bg-[#f6f5fd]"
+  defp row_bg(%{state: :failed}, {:try, _next, _most}, _selected), do: nil
+  defp row_bg(%{state: :failed}, _stands, _selected), do: "bg-[#fdf4f6]"
+  defp row_bg(_row, _stands, _selected), do: nil
+
+  # Where the step stands (`StepWords.at/2`), for the row it stands at: its newest one. nil for a
+  # row the step went on from.
+  defp stands(row, newest, names) do
+    case MapSet.member?(newest, row.id) do
+      true -> names[row.step_id].at
+      false -> nil
+    end
+  end
 
   # What a try that ended cost; one that still works or waits, once it called a model.
   defp row_cost(%{state: state} = row) when state in [:succeeded, :failed], do: Costs.text(row)
@@ -1163,25 +1210,30 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  defp row_dot(%{state: state}, false) when state in [:waiting, :running], do: "bg-[#a8a5a0]"
+  defp row_dot(%{state: state}, nil) when state in [:waiting, :running], do: "bg-[#a8a5a0]"
 
-  defp row_dot(row, _newest?) do
+  defp row_dot(row, stands) do
     case answer_tone(row) do
-      nil -> state_dot(row.state)
+      nil -> state_dot(row, StepWords.state(stands || row.state))
       tone -> Design.tone(tone).dot
     end
   end
 
-  defp state_dot(:succeeded), do: "bg-[#1f9d6b]"
+  # A run stopped at a try that failed: the try still did.
+  defp state_dot(%{state: :failed}, :stopped), do: state_dot(:fail)
+  defp state_dot(_row, state), do: state_dot(state)
+
+  defp state_dot(:done), do: "bg-[#1f9d6b]"
   defp state_dot(:kept), do: "bg-[#9fd3b8]"
-  defp state_dot(:running), do: "bg-[#6d69e6] mk-pulse-i"
-  defp state_dot(:waiting), do: "bg-[#e0a23a] mk-pulse-a"
-  defp state_dot(:failed), do: "bg-[#c8546d]"
+  defp state_dot(:run), do: "bg-[#6d69e6] mk-pulse-i"
+  defp state_dot(:wait), do: "bg-[#e0a23a] mk-pulse-a"
+  defp state_dot(:fail), do: "bg-[#c8546d]"
   defp state_dot(_state), do: "bg-[#a8a5a0]"
 
-  defp result_tone(%{state: :failed}), do: "text-[#a23a52]"
+  defp result_tone(%{state: :failed}, {:try, _next, _most}), do: "text-[#8a5a00]"
+  defp result_tone(%{state: :failed}, _stands), do: "text-[#a23a52]"
 
-  defp result_tone(row) do
+  defp result_tone(row, _stands) do
     case answer_tone(row) do
       nil -> "text-[#3a382f]"
       tone -> Design.tone(tone).fg
@@ -1189,7 +1241,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   end
 
   # A person's answer comes first, so a sandbox approval reads "Approved (sandbox)".
-  defp result(%{state: :succeeded} = row, _newest?, _step) do
+  defp result(%{state: :succeeded} = row, _stands) do
     case {Page.answer(row), Map.get(row, :recorded) == true} do
       {%{label: label}, true} -> gettext("{$answer} (sandbox)", answer: label)
       {%{label: label}, false} -> label
@@ -1198,30 +1250,23 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  defp result(%{state: :kept}, _newest?, _step), do: gettext("Kept from the run before")
-  defp result(%{state: :running}, true, _step), do: gettext("Working…")
-
-  defp result(%{state: :waiting, branches_total: total} = gate, _newest?, _step) when total > 0,
-    do: Page.gate_counts(gate)
-
-  defp result(%{state: :waiting}, true, %{asks?: true}), do: gettext("Waits for a person")
-
-  defp result(%{state: :waiting}, true, %{held?: true}),
-    do: gettext("Waits for room in a budget")
-
-  defp result(%{state: :waiting}, true, _step), do: gettext("Waits for its time")
+  defp result(%{state: :kept}, _stands), do: gettext("Kept from the run before")
+  defp result(gate, :branches), do: Page.gate_counts(gate)
 
   # A step that wakes goes on in a step run of its own (ADR 0043), so the one that waited keeps
   # `waiting` as its last state and says where its result is.
-  defp result(%{state: state}, false, _step) when state in [:waiting, :running],
+  defp result(%{state: state}, nil) when state in [:waiting, :running],
     do: gettext("Waited, went on below")
 
-  defp result(%{state: :failed, error: error}, _newest?, _step) when is_binary(error),
-    do: Errors.readable(error)
+  defp result(%{state: :failed} = row, {:try, _next, _most} = stands),
+    do: "#{StepWords.long(stands)}: #{error(row)}"
 
-  defp result(%{state: :failed}, _newest?, _step), do: gettext("Failed")
-  defp result(%{state: :skipped}, _newest?, _step), do: gettext("Skipped")
-  defp result(_row, _newest?, _step), do: gettext("Stopped")
+  defp result(%{state: :failed} = row, _stands), do: error(row)
+  defp result(%{state: :skipped}, _stands), do: gettext("Skipped")
+  defp result(_row, stands), do: StepWords.long(stands || :cancelled)
+
+  defp error(%{error: error}) when is_binary(error), do: Errors.readable(error)
+  defp error(_row), do: gettext("Failed")
 
   ## The right column
 

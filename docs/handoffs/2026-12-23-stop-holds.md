@@ -37,3 +37,13 @@ reads one tool for a "Use a CMS tool" step, an AI step's call and the tool's pag
 permanent tool set to "Runs alone" waits at levels 1 to 3 in all of them; `trust/tool_level_test.exs`
 holds them to one table. `Gate.of/2` costs one query for a tool of an outside server and none for any
 other. `knowledge.save` is permanent since it declares no undo (`TODO.md`, Knowledge).
+
+## What the pages say of a step
+
+`MishkaAutomationWeb.Run.StepWords.at/2` says where a step stands, from its newest step run and four
+facts of its run, and has the words for it. The lane, "What each step did", the Log tab and the
+builder's Logs chip ask it, so add a new wait there and nowhere else. A step its level's card let run
+goes on in the row that waited: `StepRun :record` puts it back to `running`. A step that woke from its
+own wait has a row of its own (ADR 0043), so the older row keeps `waiting`: "Waited, went on below".
+A model call a stop cut leaves no usage row (#320), so its cost reads "cost not known".
+The Decisions page reads `Wait :deck_stopped` only for the address of a card no tab holds.
