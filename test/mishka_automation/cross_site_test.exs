@@ -957,6 +957,28 @@ defmodule MishkaAutomation.CrossSiteTest do
   # so a refusal is known to be about the site and not about the input.
   defp references do
     [
+      {MishkaAutomation.Skill, [:create, :master_create],
+       "keeps a skill for a project of another site",
+       fn actor, home, there ->
+         Scope.create(
+           MishkaAutomation.Skill,
+           :create,
+           %{
+             title: "Theirs",
+             category: :writing,
+             files: [
+               %{
+                 path: "SKILL.md",
+                 text: "---\nname: theirs\ndescription: How we write.\n---\nBe kind."
+               }
+             ],
+             who: :projects,
+             project_ids: [there.project.id]
+           },
+           actor,
+           home.site.id
+         )
+       end},
       {MishkaAutomation.Skill, [:new_version, :master_new_version],
        "writes a skill's draft from another site's version",
        fn actor, home, there ->

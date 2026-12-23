@@ -69,6 +69,11 @@ defmodule MishkaAutomation.Skill do
       reference :off_by, on_delete: :nilify
       reference :owner, on_delete: :nilify
     end
+
+    custom_indexes do
+      index [:off_by_id], where: "off_by_id IS NOT NULL", all_tenants?: true
+      index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
+    end
   end
 
   actions do
@@ -462,12 +467,13 @@ defmodule MishkaAutomation.Skill do
     end
   end
 
+  # A global skill's versions and files carry no site, so its numbers are read past the site's.
   aggregates do
     count :files_count, [:live, :files] do
       public? true
+      multitenancy :bypass
       description "The files of its live version."
     end
-  # A global skill's versions and files carry no site, so its numbers are read past the site's.
 
     sum :tokens, [:live, :files], :tokens do
       public? true
@@ -483,9 +489,9 @@ defmodule MishkaAutomation.Skill do
       description "What it adds to each call of a step that names it, in tokens: its live version's SKILL.md."
     end
 
-      multitenancy :bypass
     max :last_version, :versions, :number do
       public? true
+      multitenancy :bypass
       description "The number of its newest version, a draft or not."
     end
 
@@ -497,14 +503,13 @@ defmodule MishkaAutomation.Skill do
     end
 
     count :versions_count, :versions do
-      multitenancy :bypass
       public? true
+      multitenancy :bypass
     end
   end
 
   identities do
     identity :one_name, [:slug] do
-      multitenancy :bypass
       nils_distinct? false
       message "A skill with this folder name exists."
     end

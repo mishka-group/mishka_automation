@@ -710,7 +710,12 @@ defmodule MishkaAutomation.Skills do
 
   @doc "How many skills `library/2` lists for `site_id`: one query."
   @spec count(String.t() | nil) :: non_neg_integer()
-  def count(site_id), do: site_id |> counted(plugins(), nil, nil) |> Map.fetch!(:all)
+  def count(site_id) do
+    slugs = Enum.map(plugins(), & &1.slug)
+    own = [field: :slug, uniq?: true, query: [filter: [slug: [in: slugs]]]]
+    counts = asked(site_id, [{:all, :count, []}, {:taken, :count, own}])
+    counts.all + length(slugs) - counts.taken
+  end
 
   @doc """
   The Library's skill cards of `site_id` (nil: every site's, for a master on All sites): the
@@ -777,19 +782,13 @@ defmodule MishkaAutomation.Skills do
     every = Ash.Query.new(Skill)
 
     counts =
-      Skill
-      |> Ash.Query.for_read(:library, %{site_id: site_id})
-      |> Ash.Query.unset([:load, :aggregates, :sort])
-      |> Ash.aggregate!(
-        [
-          {:all, :count, []},
-          {:hits, :count, query: SkillLibrary.holding(every, q, nil)},
-          {:found, :count, query: SkillLibrary.holding(every, q, category)},
-          {:taken, :list, field: :slug, uniq?: true, query: [filter: [slug: [in: slugs]]]}
-          | for(cat <- @categories, do: {{:all, cat}, :count, query: [filter: [category: cat]]})
-        ],
-        authorize?: false
-      )
+      asked(site_id, [
+        {:all, :count, []},
+        {:hits, :count, query: SkillLibrary.holding(every, q, nil)},
+        {:found, :count, query: SkillLibrary.holding(every, q, category)},
+        taken(slugs)
+        | for(cat <- @categories, do: {{:all, cat}, :count, query: [filter: [category: cat]]})
+      ])
 
     left = Enum.reject(folders, &(&1.slug in (counts.taken || [])))
 
@@ -803,6 +802,17 @@ defmodule MishkaAutomation.Skills do
           {cat, counts[{:all, cat}] + Enum.count(left, &(&1.category == cat))}
         end)
     }
+  end
+
+  # The slugs of the plugins' skills a row of the site has taken.
+  defp taken(slugs),
+    do: {:taken, :list, field: :slug, uniq?: true, query: [filter: [slug: [in: slugs]]]}
+
+  defp asked(site_id, aggregates) do
+    Skill
+    |> Ash.Query.for_read(:library, %{site_id: site_id})
+    |> Ash.Query.unset([:load, :aggregates, :sort])
+    |> Ash.aggregate!(aggregates, authorize?: false)
   end
 
   defp folder_hit?(_folder, nil), do: true
