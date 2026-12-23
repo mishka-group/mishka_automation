@@ -217,10 +217,15 @@ defmodule MishkaAutomation.Template.Page.Entry do
       entry
       | steps: steps,
         trigger: trigger,
+        needs: entry.needs ++ mail(steps),
         mix: [:trigger | Enum.map(steps, &bar/1)],
         shape: shape(trigger, steps, group_modes)
     }
   end
+
+  # A step that sends an email goes through the site's own mail provider.
+  defp mail(steps),
+    do: if(Enum.any?(steps, &(&1.type == "cms.send_email")), do: [Template.Mail.need()], else: [])
 
   defp step(step) do
     type = get(step, "type")

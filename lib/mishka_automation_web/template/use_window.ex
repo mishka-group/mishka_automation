@@ -109,10 +109,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             class="m-0 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
             data-testid="template-use-need"
           >
-            {gettext(
-              "{$name} is not connected yet. The workflow is made anyway and asks for it before its first run.",
-              name: need.name
-            )}
+            {need_line(need)}
           </p>
         </div>
         <.live_component
@@ -161,4 +158,18 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
   # What is missing is known only on a site: before a master picks one, nothing is said.
   defp missing(needs, site_id) when is_binary(site_id), do: Enum.reject(needs, & &1.connected?)
   defp missing(_needs, _site_id), do: []
+
+  defp need_line(%{kind: :setup, name: name}),
+    do:
+      gettext(
+        "{$name} is not set up on this site yet. The workflow is made anyway, and needs it for its runs.",
+        name: name
+      )
+
+  defp need_line(%{name: name}),
+    do:
+      gettext(
+        "{$name} is not connected yet. The workflow is made anyway and asks for it before its first run.",
+        name: name
+      )
 end

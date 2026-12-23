@@ -491,6 +491,25 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute has_element?(view, "[data-testid=template-needs-warning]")
   end
 
+  test "a template that sends an email says when the site has no mail provider", ctx do
+    need = ~s([data-testid="template-need-A mail provider"])
+
+    {view, _html} = open(ctx, "?template=welcome_email&step=2")
+    assert has_element?(view, need, "Connected")
+
+    {:ok, _none} = MishkaCmsCore.Settings.put("mailer.provider", "none", site_id: ctx.site.id)
+
+    {view, _html} = open(ctx, "?template=welcome_email&step=2")
+    assert has_element?(view, need <> " a[href*='tab=email']", "Set it up")
+
+    {view, _html} = open(ctx, "?template=welcome_email&use=1")
+    window = view |> element("[data-testid=template-use-need]") |> render()
+    assert unmarked(window) =~ "A mail provider is not set up on this site yet."
+
+    {view, _html} = open(ctx, "?template=watch_site&use=1")
+    refute has_element?(view, "[data-testid=template-use-need]")
+  end
+
   test "a connection made in another tab ticks the need off without a reload", ctx do
     {view, _html} = open(ctx, "?template=call_after_approval&step=2")
     assert has_element?(view, "[data-testid=template-needs-warning]", "One connection is missing")

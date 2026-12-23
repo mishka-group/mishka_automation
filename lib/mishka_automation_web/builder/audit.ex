@@ -40,6 +40,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step changes something outside, as its own settings make it (a GET only reads), no step asks a person, and the workflow's level lets it run alone (`MishkaAutomation.Trust.Gate`) | warning | People | — |
+  | `no_mail`: a step sends an email and the site has no mail provider | warning | Steps | — |
   | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed`, it sends something out: its `effect` is not `:none`, and its receiver is not marked as honouring its key) is tried more than once; an `:unsafe` step is not one, since the engine tries it once whatever its retry says | warning | Steps | "Try it once" |
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
@@ -101,6 +102,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Workflow.{Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Mail
 
   @doc """
   Every finding of the workflow `document` (the builder's plain maps): the four "Before you
@@ -130,6 +132,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         empty ++
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
+        no_mail(draft, Document.site_of(ctx)) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
@@ -778,6 +781,27 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> Stream.iterate(&(groups[&1] || %{})["parent"])
     |> Stream.take(map_size(groups) + 1)
     |> Enum.reduce(level, &min(&2, (groups[&1] || %{})["level"] || &2))
+  end
+
+  defp no_mail(draft, site_id) do
+    sends = for %{"type" => "cms.send_email", "id" => id} <- List.wrap(draft["steps"]), do: id
+
+    if sends == [] or is_nil(site_id) or Mail.configured?(site_id) do
+      []
+    else
+      for id <- sends do
+        %{
+          rule: "no_mail",
+          level: :warning,
+          group: steps_group(),
+          node: id,
+          message: gettext("This site sends no email yet"),
+          detail: gettext("Its emails are not delivered until the site has a mail provider."),
+          suggestion: gettext("An admin sets one up in the CMS, under Settings, Email."),
+          fixes: []
+        }
+      end
+    end
   end
 
   # A step tried more than once (its retries; 3 when not set) whose repeat may reach its receiver

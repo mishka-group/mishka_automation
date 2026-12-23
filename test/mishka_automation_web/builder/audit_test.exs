@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
+  alias MishkaCmsCore.Settings
 
   @draft %{
     "meta" => %{"name" => "Publish a post"},
@@ -1019,6 +1020,17 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       for draft <- [held, looked, approved] do
         assert [] == ctx |> at_level(4, draft) |> ruled("outside_unasked")
       end
+    end
+
+    test "says when the site sends no email", ctx do
+      assert [] == ctx |> at_level(1, with_steps([@mail])) |> ruled("no_mail")
+
+      {:ok, _none} = Settings.put("mailer.provider", "none", site_id: ctx.site.id)
+
+      assert [%{node: "mail", level: :warning, message: "This site sends no email yet"}] =
+               ctx |> at_level(1, with_steps([@mail])) |> ruled("no_mail")
+
+      assert [] == ctx |> at_level(1, @draft) |> ruled("no_mail")
     end
   end
 
