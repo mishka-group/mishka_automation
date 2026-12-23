@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
       namespaces and tools right under it; or one topic: `filters`, `pagination`, `fields`,
       `include`, `errors`, `sites`;
     * **`search`** (`searched/2`): the best #{20} tools for the words, ranked as `find_tools`
-      ranks them (`MishkaAutomation.Hub.Catalog.find/4`).
+      ranks them (`MishkaAutomation.Hub.Catalog.search/4`).
 
   A list holds at most #{100} entries and says `"more": true` past them; `search` narrows it.
 
@@ -212,17 +212,20 @@ defmodule MishkaAutomation.Hub.Lua.Docs do
     end
   end
 
-  @doc "The best tools of `caller` for the words of `text`, see the moduledoc."
+  @doc "The best tools of `caller` for `text`, see the moduledoc."
   @spec searched(Caller.t(), String.t()) :: map()
   def searched(%Caller{} = caller, text) do
     surface = surface(caller)
 
-    found =
-      caller
-      |> Catalog.find(caller.group, text, Map.values(surface.tools))
-      |> Enum.map(&entry(&1, surface))
+    %{tools: tools, by: by} =
+      Catalog.search(caller, caller.group, text, Map.values(surface.tools))
 
-    %{"status" => "ok", "search" => text, "tools" => found}
+    %{
+      "status" => "ok",
+      "search" => text,
+      "tools" => Enum.map(tools, &entry(&1, surface)),
+      "found_by" => to_string(by)
+    }
   end
 
   defp space(spaces, @root), do: spaces

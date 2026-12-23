@@ -1470,6 +1470,7 @@ defmodule MishkaAutomationWeb.Components do
         @class
       ]}
       data-testid={@testid}
+      data-tone={@tone}
     >
       {render_slot(@inner_block)}
     </div>

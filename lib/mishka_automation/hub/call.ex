@@ -188,8 +188,13 @@ defmodule MishkaAutomation.Hub.Call do
       row's reason is `same_key`;
     * while the first one runs, or after it stopped with no end written: `{:refused, {:uncertain,
       sentence}}`; nothing runs, since the tool may have (row reason `uncertain`);
+    * while a person decides about the first one: that call's card again; once they said yes, it
+      runs now, as `status/2` would run it; once they said no, or nobody answered, that refusal;
     * with another person, tool or input: `{:refused, {:invalid, sentence, table}}` with the code
       `key_reused`, saying nothing of the first call.
+
+  An outside agent names its call with `call_tool`'s `key`, `hub.call`'s third argument in a
+  script, or `_meta` on a tool listed by its own name (`MishkaAutomation.Hub.Protocol.Full`).
 
   The tool so runs at most once under one key. The action reads the key in
   `context.shared.hub.key`, to hand on to a provider that takes one (a mail, a payment); an outside
@@ -282,6 +287,12 @@ defmodule MishkaAutomation.Hub.Call do
   @source_key {__MODULE__, :rule_source}
   @repeat_key {__MODULE__, :repeat}
   @pending_salt "mishka_automation hub pending call"
+  @not_let %{
+    "rejected" => :rejected,
+    "expired" => :expired,
+    "taken_back" => :taken_back,
+    "server_removed" => :server_removed
+  }
   @deciders ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
   @type refusal ::
@@ -475,7 +486,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, ask?} <- checked(caller, tool, args, site_id, verdict) do
       case {ask?, asked?} do
-        {{:ask, built}, false} -> ask(caller, tool, args, {verdict, site_id, built}, opts)
+        {{:ask, built}, false} -> ask_once(caller, tool, args, {verdict, site_id, built}, opts)
         _alone_or_asked -> ran(caller, tool, args, site_id, started, opts)
       end
     else
@@ -800,6 +811,38 @@ defmodule MishkaAutomation.Hub.Call do
         []
       )
 
+  # Asks a person once under the call's key: a second call under it is told how the first one
+  # stands, whatever became of its card.
+  defp ask_once(caller, tool, args, asks, opts) do
+    case keyed(tool, opts[:key]) do
+      nil ->
+        ask(caller, tool, args, asks, opts)
+
+      key ->
+        caller
+        |> Claims.start(tool, args, key, :asked)
+        |> asked_once(caller, tool, args, fn -> ask(caller, tool, args, asks, opts) end)
+    end
+  end
+
+  defp asked_once({:ok, claim}, _caller, _tool, _args, ask) do
+    case ask.() do
+      {:asked, %{call: call_id}} = asked ->
+        :ok = Claims.wait(claim, call_id)
+        asked
+
+      not_asked ->
+        :ok = Claims.finish(claim, {:refused, :not_asked})
+        not_asked
+    end
+  end
+
+  defp asked_once(repeat, caller, tool, args, _ask) do
+    {{outcome, answer, kept}, said} = again(repeat, caller)
+    log(caller, tool.name, outcome, Map.merge(%{args: args, answer: kept}, said))
+    answer
+  end
+
   defp ask(caller, tool, args, {verdict, _site_id, _built} = asks, opts) do
     if verdict.cap == :ask, do: capped(caller, tool.name, verdict)
 
@@ -1055,25 +1098,57 @@ defmodule MishkaAutomation.Hub.Call do
         :ok = Claims.finish(claim, answer)
         {ran, %{}}
 
-      {:done, {outcome, _answered} = answer} ->
+      repeat ->
+        again(repeat, caller)
+    end
+  end
+
+  # What a second call under a key is answered, its tool not run by it: `once/5`'s answer.
+  defp again({:done, {outcome, _answered} = answer}, _caller) do
+    repeat(:same_key)
+    {{outcome, answer, answered_before(answer)}, %{reason: "same_key"}}
+  end
+
+  defp again({:asked, call_id}, caller) do
+    case still(caller, call_id) do
+      {:done, _outcome} ->
+        again(:uncertain, caller)
+
+      {outcome, _said} = answer ->
         repeat(:same_key)
-        {{outcome, answer, answered_before(answer)}, %{reason: "same_key"}}
+        {{outcome, answer, answered_before(answer)}, %{reason: again_reason(answer)}}
+    end
+  end
 
-      :uncertain ->
-        repeat(:uncertain)
-        sentence = uncertain()
-        {{:refused, {:refused, {:uncertain, sentence}}, %{}}, not_run("uncertain", sentence)}
+  defp again(:uncertain, _caller) do
+    repeat(:uncertain)
+    sentence = uncertain()
+    {{:refused, {:refused, {:uncertain, sentence}}, %{}}, not_run("uncertain", sentence)}
+  end
 
-      :key_reused ->
-        repeat(:key_reused)
-        table = Error.invalid("key_reused", key_reused(), [])
-        sentence = Error.sentence_of(table)
+  defp again(:key_reused, _caller) do
+    repeat(:key_reused)
+    table = Error.invalid("key_reused", key_reused(), [])
+    sentence = Error.sentence_of(table)
+    {{:refused, {:refused, {:invalid, sentence, table}}, %{}}, not_run("key_reused", sentence)}
+  end
 
-        {{:refused, {:refused, {:invalid, sentence, table}}, %{}},
-         not_run("key_reused", sentence)}
+  defp again(:error, _caller),
+    do: {{:failed, {:failed, gettext("The tool could not run.")}, %{}}, %{}}
 
-      :error ->
-        {{:failed, {:failed, gettext("The tool could not run.")}, %{}}, %{}}
+  defp again_reason({:asked, _waits}), do: "waiting"
+  defp again_reason({:refused, reason}), do: reason(reason)
+  defp again_reason(_ran), do: "same_key"
+
+  # How the asked call a key stands for is now. One a person did not let through answers why each
+  # time, where `status/2` says it once.
+  defp still(caller, call_id) do
+    case own(caller, call_id) do
+      {:ok, %{outcome: :refused, reason: reason}} when is_map_key(@not_let, reason) ->
+        {:refused, Map.fetch!(@not_let, reason)}
+
+      _other ->
+        status(caller, call_id)
     end
   end
 
@@ -1980,22 +2055,31 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          :ok <- as_shown(caller, tool, args, site_id, seen),
          {:ok, _ask?} <- checked(caller, tool, args, site_id, verdict) do
-      how = %{approved: true, seen: seen, bytes: AnswerSize.limits()[:bytes]}
+      claims = Claims.approved(call)
+
+      how = %{
+        approved: true,
+        seen: seen,
+        key: claims |> List.first(%{}) |> Map.get(:key),
+        bytes: AnswerSize.limits()[:bytes]
+      }
+
       {outcome, answer, kept} = executed(caller, tool, args, site_id, how)
+      Enum.each(claims, &Claims.finish(&1, answer))
       {reason, failed} = failure(answer)
       settle(claimed, outcome, reason, (failed && HubCall.failed(failed)) || kept, started)
       answer
     else
       {:refused, {:invalid, _kind, table}} ->
-        settle(call, :refused, "invalid", %{}, started)
+        unrun(call, "invalid", started)
         {:refused, {:invalid, Error.sentence_of(table), table}}
 
       {:refused, reason, verdict} ->
-        settle(call, :refused, ruled(verdict, reason), %{}, started)
+        unrun(call, ruled(verdict, reason), started)
         {:refused, reason}
 
       {:refused, reason} = refused ->
-        settle(call, :refused, reason(reason), %{}, started)
+        unrun(call, reason(reason), started)
         refused
 
       _taken ->
@@ -2064,6 +2148,12 @@ defmodule MishkaAutomation.Hub.Call do
     else
       _as_shown_or_gone -> :ok
     end
+  end
+
+  # An approved call its checks refused: its tool did not run, so its key is free again.
+  defp unrun(call, reason, started) do
+    :ok = Claims.free(call)
+    settle(call, :refused, reason, %{}, started)
   end
 
   defp claim(call),
@@ -2288,6 +2378,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp reason({:person, _sentence}), do: "person"
   defp reason({:never, _sentence}), do: "never"
   defp reason({:blocked, _sentence}), do: "rule:blocked"
+  defp reason({:invalid, _sentence, _table}), do: "invalid"
   defp reason({:lapsed, _sentence}), do: "lapsed"
   defp reason({:changed, _sentence}), do: "changed"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)

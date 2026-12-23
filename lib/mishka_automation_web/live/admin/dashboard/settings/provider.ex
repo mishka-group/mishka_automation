@@ -871,7 +871,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   end
 
   # Focuses the line `id` of an open window, which brings it into view and has it read out.
-  defp focus(socket, id), do: Helpers.exec_js(socket, id, JS.focus(to: "##{id}"))
+  defp focus(socket, id), do: Helpers.after_submit(socket, id, JS.focus(to: "##{id}"))
 
   # What the window's form keeps of a model picked from the list, for another try by its id.
   defp add_kept(model),
@@ -1516,7 +1516,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       </section>
       <div
         :if={@tab == "overview" and !@jobs_read.loading}
-        class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]"
+        class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]"
         data-testid="provider-overview"
       >
         <Frame.part title={gettext("Facts")} testid="provider-facts">

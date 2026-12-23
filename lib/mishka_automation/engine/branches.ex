@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Engine.Branches do
   ## Opening, at the fan-out (`open/2`)
 
   The run's cursor reaches the fan-out. It checks the limits (`max_items` for a list,
-  `limits.max_steps` as a budget: the steps done so far plus every branch's steps, and
+  the workflow's own `limits.max_steps` as a budget: the steps done so far plus every branch's steps, and
   `max_branches` for every gate of the run together), with the defaults and ceilings of the
   run's site as they are now (`MishkaAutomation.Settings.Defaults.get/1`): a site's lowered "Items in one
   loop" holds a run already going, even one whose group took the old value at publish. It opens
@@ -75,7 +75,7 @@ defmodule MishkaAutomation.Engine.Branches do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Branch
-  alias MishkaAutomation.Engine.{Advance, Chunks, Data, EndedOn, Lines, Piece, Walk}
+  alias MishkaAutomation.Engine.{Advance, Chunks, Data, EndedOn, Limits, Lines, Piece, Walk}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.EnqueueBranch
   alias MishkaAutomation.Settings.Defaults
@@ -251,6 +251,8 @@ defmodule MishkaAutomation.Engine.Branches do
 
   defp within_items(_step, _starts, _limits), do: :ok
 
+  defp within_steps(%{limits: %{max_steps: nil}}, _step, _starts), do: :ok
+
   defp within_steps(state, step, starts) do
     chain = chain_length(state, step)
     budget = state.steps_done + 1 + count(starts) * chain
@@ -336,6 +338,18 @@ defmodule MishkaAutomation.Engine.Branches do
       max_items: most_items(join, limits, run.site_id),
       time_limit: settings["time_limit_seconds"]
     }
+  end
+
+  @doc """
+  How many items `max` step runs let through the for-each `groups` of a workflow's `steps` (as data):
+  each step of a group runs once for each item, and every other step once.
+  """
+  @spec within_step_runs([map()], [String.t()], pos_integer()) :: integer()
+  def within_step_runs(steps, groups, max) do
+    inside =
+      Enum.count(steps, &(&1["group"] in groups and &1["type"] not in ["for_each", "join"]))
+
+    div(max - (Enum.count(steps) - inside), max(inside, 1))
   end
 
   @doc """
@@ -548,7 +562,12 @@ defmodule MishkaAutomation.Engine.Branches do
     }
 
     answered = answered(gate, state)
-    data = Map.update(state.data, "steps", answered, &Map.merge(&1, answered))
+
+    data =
+      state.data
+      |> Map.update("steps", answered, &Map.merge(&1, answered))
+      |> Limits.in_groups(gate.branch_steps)
+
     state = %{state | steps_done: state.steps_done + gate.branch_steps, data: data}
     joined(gate.closed_as, gate, output, marked(state, gate))
   end

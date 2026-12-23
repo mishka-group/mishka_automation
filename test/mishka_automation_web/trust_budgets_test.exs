@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
   alias MishkaAutomation.AI.Hooks.BudgetGate
   alias MishkaAutomation.{Budget, ModelProvider, Spend}
   alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.Spend.Prices
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Trust.BudgetForm
   alias MishkaAutomationWeb.Trust.Budgets.{Form, Parts}
@@ -458,6 +459,68 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
     end
   end
 
+  describe "the price list" do
+    @note "[data-testid=trust-prices]"
+    @again "[data-testid=trust-prices-again]"
+
+    setup do
+      on_exit(fn -> MishkaCmsCore.Settings.put(Prices.key(), %{}) end)
+      ago = DateTime.utc_now() |> DateTime.add(-1, :hour) |> DateTime.to_iso8601()
+      {:ok, _kept} = MishkaCmsCore.Settings.put(Prices.key(), %{"failed_at" => ago})
+      :ok
+    end
+
+    defp list_answers(status) do
+      stub_net(fn conn ->
+        list = %{"openai" => %{"models" => %{"gpt-4o-mini" => %{"cost" => %{"input" => 1.5}}}}}
+        conn |> Plug.Conn.put_status(status) |> Req.Test.json(list)
+      end)
+    end
+
+    for who <- [:admin, :master] do
+      test "a failed refresh says so with its date in By model, and Try again refreshes it: #{who}",
+           ctx do
+        list_answers(200)
+        view = open(ctx[unquote(who)], @path <> "?view=model")
+        assert text(view, @note) =~ "The price list could not be refreshed ("
+        assert text(view, @note) =~ "the prices this version came with"
+
+        view |> element(@again) |> render_click()
+        settle(view)
+        refute has_element?(view, @note)
+        assert toast(view) =~ "The price list is up to date."
+      end
+    end
+
+    @tag :capture_log
+    test "a try that fails too keeps the note; a model's drawer has it as well", ctx do
+      usage!(ctx.site, provider: "openai", model: "gpt-4o-mini", cost: "2")
+      list_answers(500)
+      view = open(ctx.admin, @path <> "?view=model")
+
+      view
+      |> element("[data-testid=trust-model][data-key='model:openai:gpt-4o-mini']")
+      |> render_click()
+
+      settle(view)
+      assert has_element?(view, "[data-testid=trust-model-prices]")
+
+      view |> element(@again) |> render_click()
+      settle(view)
+      assert has_element?(view, @note)
+      assert toast(view) =~ "The price list could not be refreshed. Try again later."
+    end
+
+    test "an open page follows the refresh of the day", ctx do
+      list_answers(200)
+      view = open(ctx.admin, @path <> "?view=model")
+      assert has_element?(view, @note)
+      Prices.refresh()
+      render(view)
+      refute has_element?(view, @note)
+    end
+  end
+
   describe "Today and By model" do
     test "Today is today's spend of the daily limit with where it went; By model by model",
          ctx do
@@ -738,7 +801,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       view = open(ctx.admin)
       refute has_element?(view, off)
 
-      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false)
+      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false, "Not now")
       assert text(view, off) =~ "Budget is switched off for this site"
 
       assert attrs(view, off <> " a", "href") == [
@@ -746,7 +809,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
              ]
 
       refute has_element?(open(ctx.master), off)
-      {:ok, _off} = Installed.set(ctx.master, nil, Installed.budget(), false)
+      {:ok, _off} = Installed.set(ctx.master, nil, Installed.budget(), false, "Not now")
       assert text(open(ctx.master), off) =~ "Budget is switched off for every site"
 
       {:ok, _on} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), true)

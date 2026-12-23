@@ -1023,7 +1023,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp healthy_kind(%{shown_state: state}) when state in [:warned, :stopped], do: state
   defp healthy_kind(_run), do: :healthy
 
-  defp stopped_why(%{shown_state: :stopped, error: why}) when is_binary(why), do: [sentence(why)]
+  defp stopped_why(%{shown_state: :stopped, error: why}) when is_binary(why),
+    do: [gettext("Why: {$reason}", reason: sentence(why))]
+
   defp stopped_why(_run), do: []
 
   defp healthy_title(%{shown_state: :stopped} = run),

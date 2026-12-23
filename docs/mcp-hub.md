@@ -12,7 +12,10 @@ Codex, any MCP client) use the CMS as one person of that site. Every Ash action 
 extension is a tool or skipped with a written reason (`test/mishka_automation/hub/coverage_test.exs`
 prints the counts). An agent sees a few fixed tools (`find_tools`, `describe_tool`, `call_tool`,
 `decision_status`, `decision_add_line`, `decision_take_back`, `lua_docs`, `lua_eval`) and finds the
-rest by search (ADR 0021). Every call,
+rest by search (ADR 0021): by the words of a tool's name and summary, and by meaning too on a site
+with an embedding model (Settings, Knowledge). `found_by` in the answer, and the hub's own page, say
+which. A tool is embedded once for each model and server node, so the first search after a start is by
+words (`MishkaAutomation.Hub.ToolVectors`). Every call,
 from a tool or a Lua script, passes one door: `MishkaAutomation.Hub.Call.run/3`.
 
 What the admin presses, an agent calls, for the same person: the Settings page's switches too
@@ -148,6 +151,27 @@ from the answer."). `tools/list` carries the same input schema.
 - **`example`**: one call the schema takes, from the required inputs, their defaults and first
   choices: `{"input": {"title": "A title", "slug": "my-first-post", "content": "<p>Hello.</p>"}}`.
   An id is `"<id from a read>"`; an update shows the record's `id` and one field.
+
+## A call sent again
+
+An agent that did not get its answer cannot know whether the tool ran. A call with a **key** may be
+sent again: the hub runs a tool that changes something at most once under one key and answers the
+second call what the first one did (ADR 0044). The key is a new name of the agent's own for this one
+call, up to 200 letters, such as a UUID.
+
+| How the tool is called | Where the key goes |
+|---|---|
+| `call_tool` | `key`, beside `name` and `arguments` |
+| a tool listed by its own name | `"_meta": {"mishka.tools/key": "…"}`, beside the call's `arguments` |
+| in a script (`lua_eval`) | the third argument: `hub.call(name, arguments, key)` |
+
+- The key belongs to one agent (its access key or sign-in) and its person on one site, for 7 days.
+- A tool that asks a person first asks once. The same call answers `asked` while the card waits,
+  runs once it is approved, and stays refused after a no.
+- `uncertain`: the first call was started and its end is not known, as when the server stopped in
+  it. Look at what is there, then send a new call under a new key.
+- `key_reused`: the key was sent with another tool or other arguments.
+- A tool that only reads runs each time, key or not.
 
 ## What a tool answers: the same as JSON:API
 

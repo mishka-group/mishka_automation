@@ -237,7 +237,7 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
     test "its call goes past a held budget with nothing read, and its cost is kept", ctx do
       budget!(ctx.site, cap: 10)
       usage!(ctx.site, cost: "10.00")
-      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false)
+      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false, "Not now")
 
       AI.expect_call(ctx.stand_in, answer("Hi"))
       assert {:ok, %{text: "Hi"}} = Call.text(ask(ctx))
@@ -252,7 +252,10 @@ defmodule MishkaAutomation.AI.BudgetGateTest do
 
     test "another site's call is still held", ctx do
       other = automation_site(%{})
-      {:ok, _off} = Installed.set(other.admin, other.site.id, Installed.budget(), false)
+
+      {:ok, _off} =
+        Installed.set(other.admin, other.site.id, Installed.budget(), false, "Not now")
+
       budget!(ctx.site, cap: 10)
       usage!(ctx.site, cost: "10.00")
       assert {:error, "Held: " <> _budget} = Call.text(ask(ctx))

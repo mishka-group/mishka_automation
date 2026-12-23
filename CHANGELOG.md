@@ -22,3 +22,18 @@
 - A workflow is not published while a step's tool is off, set to Never or always stopped by a rule.
   The refusal says how to change it, and a version that is live already stays live.
 - A try of a template or of a step ends with the page that made it.
+- Turning off a plugin that workflows use asks for a reason, on Settings, on the plugin's page and
+  for an agent. The page says who turned it off, when and why.
+- The price list of the models is refreshed once a day, and a call's cost, its budget and the model
+  picker use the new prices. A price you typed is never changed. Trust and budgets says when a
+  refresh failed, with Try again.
+- An outside agent can name a call with a key. Sent again after a lost answer, the same call does
+  its work once, also when a person decides first.
+- A run goes on after the server stopped in the middle of a step. A step that must not repeat, such as
+  a CMS tool or a call whose receiver ignores its key, is not called a second time: the step fails and
+  says that its work may be done.
+- Overview and Workflows say that Automation is off on the site, who turned it off and why.
+- A list of up to 1,000 items goes through a For each with the settings nobody changed. The Audit says
+  when a workflow's own limit of step runs stops a shorter list.
+- On a site with an embedding model, an agent's `find_tools` finds a tool that says the same in other
+  words. Its answer and the MCP hub say how it finds.

@@ -145,7 +145,7 @@ defmodule MishkaAutomation.Engine.SitePipelineTest do
     :ok = plug_in(@before, First, %{extension: :quiet_hours_test})
     other = automation_site(%{})
 
-    assert {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, @package, false)
+    assert {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, @package, false, "Not now")
     refute Installed.on?(Installed.fetch(@package, ctx.site.id), ctx.site.id)
     assert Pipeline.chain(@before, ctx.site.id) == [AddNotesAndLessons]
 
@@ -165,7 +165,7 @@ defmodule MishkaAutomation.Engine.SitePipelineTest do
     assert {:error, error} = MishkaAutomation.start_run(%{workflow_id: workflow.id}, opts(ctx))
     assert Exception.message(error) =~ "Quiet hours"
 
-    {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, @package, false)
+    {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, @package, false, "Not now")
     assert {:ok, _run} = MishkaAutomation.start_run(%{workflow_id: workflow.id}, opts(ctx))
   end
 

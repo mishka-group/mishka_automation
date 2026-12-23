@@ -6,6 +6,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.Memory, only: [queries_anywhere: 1]
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
@@ -185,6 +186,21 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view |> element("[data-testid=page-live-band-resume]") |> render_click()
     render_async(view)
     assert "Made elsewhere" in names(view)
+  end
+
+  test "a full page that takes a row made elsewhere still counts a page of rows", ctx do
+    for n <- 1..20, do: workflow(ctx, "Workflow #{n}", false)
+    view = open(ctx.conn)
+    assert unmarked(render(view)) =~ "Showing 1 to 20 of 20"
+
+    view |> element("[data-testid=page-live]") |> render_click()
+    workflow(ctx, "Made elsewhere", false)
+    render_async(view)
+    view |> element("[data-testid=page-live-band-resume]") |> render_click()
+    render_async(view)
+
+    assert "Made elsewhere" in names(view)
+    assert unmarked(render(view)) =~ "Showing 1 to 20 of 21"
   end
 
   test "a project renamed elsewhere renames its rows and the Project choice in place", ctx do
@@ -619,6 +635,37 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view |> element("[data-testid=workflows-bulk-run_now]") |> render_click()
     assert unmarked(render(view)) =~ "All 2 are paused or drafts, so nothing can run."
     assert MishkaAutomation.Run |> Ash.read!(opts(ctx)) |> Enum.count() == 2
+  end
+
+  test "a bulk Turn on leaves the drafts and says why", ctx do
+    draft = workflow(ctx, "Only a draft", false)
+
+    paused =
+      ctx
+      |> workflow("Paused")
+      |> MishkaAutomation.pause_workflow!(%{reason: "Holiday"}, opts(ctx))
+
+    view = open(ctx.conn)
+    tick(view, :rows, [draft, paused])
+    view |> element("[data-testid=workflows-bulk-resume]") |> render_click()
+
+    assert unmarked(render(view)) =~
+             "1 drafts were skipped: a draft is published from its own page."
+
+    states = Workflow |> Ash.read!(opts(ctx)) |> Map.new(&{&1.name, &1.state})
+    assert %{"Only a draft" => :draft, "Paused" => :active} = states
+  end
+
+  test "a page of rows costs the queries one row does", ctx do
+    workflow(ctx, "Lane 0")
+    {view, few} = queries_anywhere(fn -> open(ctx.conn) end)
+    # An open list reads each new row as it hears of it.
+    GenServer.stop(view.pid)
+    for n <- 1..12, do: workflow(ctx, "Lane #{n}")
+    {view, many} = queries_anywhere(fn -> open(ctx.conn) end)
+
+    assert length(names(view)) == 13
+    assert Enum.frequencies(many) == Enum.frequencies(few)
   end
 
   test "three ticked rows pause together, and Undo turns them on again", ctx do

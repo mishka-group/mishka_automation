@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Spend do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, Events, Usage, UsageDay}
-  alias MishkaAutomation.Spend.{Projection, State}
+  alias MishkaAutomation.Spend.{Prices, Projection, State}
   alias MishkaCmsCore.Accounts.Helper
   alias MishkaInstaller.Event.Hook
 
@@ -150,7 +150,8 @@ defmodule MishkaAutomation.Spend do
 
   `:cost` is the provider's own number, in US dollars (`cost_from: :provider`); a cost that is
   not a number is refused like a negative one, `{:error, error}`. Without one the cost is the
-  tokens at the model's prices in `llm_db` (`:price_list`, by `{provider, model}` or a model id
+  tokens at the model's prices in `llm_db`, as refreshed since
+  (`MishkaAutomation.Spend.Prices`; `:price_list`, by `{provider, model}` or a model id
   that names its provider). When the list has no price for a kind of token the call used (a
   cache read or write), the kinds it prices are counted and the row says the rest were not
   (`:partial`), so a budget never counts such a call as free; a model the list does not know
@@ -262,7 +263,13 @@ defmodule MishkaAutomation.Spend do
   defp prices(%{model: model}) when is_binary(model), do: listed(LLMDB.model(model))
   defp prices(_attrs), do: :error
 
-  defp listed({:ok, %{cost: %{} = cost}}), do: {:ok, cost}
+  defp listed({:ok, model}) do
+    case Prices.listed(model) do
+      %{cost: %{} = cost} -> {:ok, cost}
+      _no_price -> :error
+    end
+  end
+
   defp listed(_unknown), do: :error
 
   defp priced(attrs, prices) do
@@ -293,7 +300,7 @@ defmodule MishkaAutomation.Spend do
   defp decimal(value), do: value
 
   @doc """
-  What `llm_db` lists for the ReqLLM model `spec` (a `"provider:id"` string or a map, as a
+  What `llm_db`, with the prices refreshed since (`MishkaAutomation.Spend.Prices`), lists for the ReqLLM model `spec` (a `"provider:id"` string or a map, as a
   provider plugin's `spec/2` gives it): `cost`, its prices in US dollars a million tokens (each a
   `Decimal`: `:input`, `:output`, `:cache_read`, `:cache_write`…), and `limits` (`:output`, the
   most tokens an answer may hold, `:context`); both empty for a model it does not know and for no spec (nil). A spec
@@ -305,13 +312,13 @@ defmodule MishkaAutomation.Spend do
 
   def listing(spec) do
     case ReqLLM.model(spec) do
-      {:ok, %{cost: %{} = cost} = model} -> listing(cost, model.limits)
+      {:ok, %{cost: %{}} = model} -> listing(Prices.listed(model).cost, model.limits)
       {:ok, %{provider: provider, id: id}} -> provider |> LLMDB.model(id) |> catalog()
       _unknown -> listing(%{}, nil)
     end
   end
 
-  defp catalog({:ok, %{cost: cost, limits: limits}}), do: listing(cost || %{}, limits)
+  defp catalog({:ok, model}), do: listing(Prices.listed(model).cost || %{}, model.limits)
   defp catalog(_unlisted), do: listing(%{}, nil)
 
   defp listing(cost, limits),

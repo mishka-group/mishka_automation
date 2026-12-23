@@ -1337,7 +1337,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
     ~H"""
     <div
-      class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]"
+      class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]"
       data-testid="connection-overview"
     >
       <Frame.part
@@ -1694,7 +1694,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
     ~H"""
     <div
-      class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
+      class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
       data-testid="connection-settings"
     >
       <Frame.part

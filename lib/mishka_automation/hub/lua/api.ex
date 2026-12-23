@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   `MishkaAutomation.Hub.Error` (`class`, and `errors` each with its `code`, `fields` and
   `message`), so `assert(...)` raises it and the script may read the code and go on.
 
+  A call that changes something may be named with a third argument, `hub.call(name, arguments,
+  key)`: a script sent again makes that call once, as `call_tool`'s `key` does.
+
   `cms` is the caller's surface (`MishkaAutomation.Hub.Lua.Docs.surface/1`) as plain Lua tables,
   set when the script starts (`install/3`): one table per namespace, and at each tool's path a
   function that is `hub.call` with that tool's name, so it passes the same door. A tool the
@@ -43,10 +46,11 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   use Lua.API, scope: "hub"
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{AnswerSize, Call, Error}
+  alias MishkaAutomation.Hub.{AnswerSize, Call, Claims, Error}
   alias MishkaAutomation.Script
 
   @stopped {__MODULE__, :stopped}
+  @key_letters 200
 
   deflua call(name), lua do
     called(name, nil, lua, Process.get(@stopped, false))
@@ -54,6 +58,10 @@ defmodule MishkaAutomation.Hub.Lua.Api do
 
   deflua call(name, args), lua do
     called(name, args, lua, Process.get(@stopped, false))
+  end
+
+  deflua call(name, args, key), lua do
+    called(name, args, key, lua, Process.get(@stopped, false))
   end
 
   @doc """
@@ -86,26 +94,47 @@ defmodule MishkaAutomation.Hub.Lua.Api do
         )
       )
 
-  defp called(_name, _args, _lua, true),
+  defp called(name, args, lua, stopped?), do: called(name, args, nil, lua, stopped?)
+
+  defp called(_name, _args, _key, _lua, true),
     do: runtime_exception!(gettext("The script stopped: a call before asks a person first."))
 
-  defp called(name, args, lua, false) when is_binary(name) do
+  defp called(name, args, key, lua, false) when is_binary(name) do
     %{hub: %{caller: caller, to: to, ref: ref}} = Script.given(lua)
-    answer = kept_call(caller, name, arguments(args, lua))
+    answer = kept_call(caller, name, arguments(args, lua), key: keyed(caller, key))
     send(to, {ref, :call, told(name, answer), handed(answer)})
     answered(answer, lua)
   end
 
-  defp called(_name, _args, _lua, false),
+  defp called(_name, _args, _key, _lua, false),
     do: runtime_exception!(gettext("hub.call needs a tool name."))
 
-  defp kept_call(caller, name, arguments) do
+  defp keyed(_caller, nil), do: nil
+
+  defp keyed(caller, key) when is_binary(key) and key != "" do
+    case String.length(key) <= @key_letters do
+      true -> Claims.of_client(caller, key)
+      false -> no_key()
+    end
+  end
+
+  defp keyed(_caller, _key), do: no_key()
+
+  defp no_key,
+    do:
+      runtime_exception!(
+        gettext("hub.call takes its key as a text of at most {$count} letters.",
+          count: @key_letters
+        )
+      )
+
+  defp kept_call(caller, name, arguments, opts) do
     task =
       Task.Supervisor.async_nolink(Script.tasks(), Call, :run, [
         caller,
         name,
         arguments,
-        [most: AnswerSize.limits()[:script]]
+        [most: AnswerSize.limits()[:script]] ++ opts
       ])
 
     case Task.yield(task, :infinity) do

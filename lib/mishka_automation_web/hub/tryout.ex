@@ -8,8 +8,10 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   (`MishkaAutomation.Hooks.HubPage`): the three tools an agent gets on `/mcp/all`, tried here as an
   agent would, as the person on the page, read only.
 
-    * `find_tools` searches the tools the person may use by words (`MishkaAutomation.Hub.Catalog.find/3`
-      in the group `all`), the best first, at most three shown;
+    * `find_tools` searches the tools the person may use (group `all`), the best first, at most
+      three shown: by words while they type (`MishkaAutomation.Hub.Catalog.find/3`), and on Enter as an
+      agent's search does (`MishkaAutomation.Hub.Catalog.search/4`), by meaning too on a site with an
+      embedding model, so no letter typed asks the model. The box says which;
     * pressing one describes it (`MishkaAutomation.Hub.Catalog.describe/3`): what it takes, its
       risk and what this site lets it do alone;
     * a tool that asks first opens a decision card, and the box shows the answer once it is
@@ -48,7 +50,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error}
   alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
-  alias MishkaAutomation.Hub.Rules
+  alias MishkaAutomation.Hub.{Rules, ToolVectors}
   alias MishkaAutomationWeb.{Components, Helpers, Routes}
   alias MishkaAutomationWeb.Hub.Tried
   alias Phoenix.LiveView.JS
@@ -80,6 +82,8 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
        picked: nil,
        result: nil,
        searched?: false,
+       by: :words,
+       asked?: false,
        tried: nil,
        why: nil,
        way: nil,
@@ -148,10 +152,24 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
         picked: nil,
         why: nil,
         way: nil,
-        searched?: q != ""
+        searched?: q != "",
+        by: :words,
+        asked?: false
       )
 
     {:noreply, new_socket}
+  end
+
+  def handle_event("search", params, socket) do
+    {:noreply, %{assigns: %{q: q}} = found} = handle_event("find", params, socket)
+
+    case {found_by(found), q != "" and caller(found)} do
+      {:meaning, {:ok, caller}} ->
+        {:noreply, start_async(found, :search, fn -> {q, Catalog.search(caller, @group, q)} end)}
+
+      _by_words ->
+        {:noreply, found}
+    end
   end
 
   def handle_event("pick", %{"name" => name}, socket),
@@ -195,7 +213,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   @spec to_result(Phoenix.LiveView.Socket.t(), String.t(), String.t()) ::
           Phoenix.LiveView.Socket.t()
   def to_result(socket, target, result),
-    do: Helpers.exec_js(socket, target, JS.focus(to: "#" <> result))
+    do: Helpers.after_submit(socket, target, JS.focus(to: "#" <> result))
 
   @doc """
   The page's answer to a refused form (`{:form_failed, id, failure}`): brings the person to its first
@@ -206,7 +224,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   def refused(socket, form_id) do
     target = form_id <> "-form-wrapper"
     first = "##{target} :not(:has(> [data-invalid]) ~ *) > [data-invalid]"
-    Helpers.exec_js(socket, target, JS.focus_first(to: first))
+    Helpers.after_submit(socket, target, JS.focus_first(to: first))
   end
 
   defp standing(socket, name) do
@@ -252,6 +270,19 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       _no_site -> []
     end
   end
+
+  defp found_by(socket), do: ToolVectors.found_by(socket.assigns.context[:site_id])
+
+  defp by_text(false, _asked?, _by),
+    do: gettext("It finds by words: this site has no embedding model.")
+
+  defp by_text(true, false, _by),
+    do: gettext("It finds by words as you type. Press Enter to find by meaning too.")
+
+  defp by_text(true, true, :meaning), do: gettext("Found by words and by meaning.")
+
+  defp by_text(true, true, :words),
+    do: gettext("Found by words. The model reads the tools now: press Enter again in a moment.")
 
   defp described(socket, name) do
     with {:ok, caller} <- caller(socket),
@@ -385,11 +416,19 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   def policy_text(:person), do: gettext("Only a person")
   def policy_text(:never), do: gettext("Never")
 
+  # The words the search ran for still stand in the field.
+  @impl true
+  def handle_async(:search, {:ok, {q, %{tools: tools, by: by}}}, %{assigns: %{q: q}} = socket),
+    do: {:noreply, assign(socket, found: Enum.take(tools, @shown), by: by, asked?: true)}
+
+  def handle_async(:search, _late_or_lost, socket), do: {:noreply, socket}
+
   @impl true
   def render(assigns) do
     assigns =
       assigns
       |> assign(:site?, is_binary(assigns.context[:site_id]))
+      |> assign(:meaning?, ToolVectors.found_by(assigns.context[:site_id]) == :meaning)
       |> assign(:tools, (assigns.record.ok? && assigns.record.result[:findable]) || nil)
       |> assign(
         :policy,
@@ -415,8 +454,9 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       </h2>
       <p class="m-0 text-xs font-medium text-[#6f6d68]">
         {gettext(
-          "An agent on /mcp/all does not get every tool. It gets a few and searches by words. Try it as an agent would, as you, read only."
+          "An agent on /mcp/all does not get every tool. It gets a few and searches the rest. Try it as an agent would, as you, read only."
         )}
+        <span data-testid="hub-tryout-by" data-by={@by}>{by_text(@meaning?, @asked?, @by)}</span>
         <span :if={@tools} data-testid="hub-tryout-count">{gettext(
           ".input {$count :number}\n.match $count\none {{You may find 1 tool here.}}\n* {{You may find {$count} tools here.}}",
           count: @tools
@@ -435,7 +475,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
         :if={@site?}
         id={@id <> "-find"}
         phx-change="find"
-        phx-submit="find"
+        phx-submit="search"
         phx-target={@myself}
         class="mt-3"
       >

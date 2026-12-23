@@ -321,27 +321,28 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     assert types -- Map.keys(@change) == []
   end
 
-  test "a change of one setting keeps the others, for every step type", ctx do
-    lost =
-      for {type, settings} <- Enum.sort(@settings) ++ @other_settings,
-          who <- [:admin, :master],
-          gone = changed(ctx, ctx.conns[who], step(type, settings)),
-          gone != [],
-          do: {type, who, gone}
-
-    assert lost == []
+  test "the table has every template" do
+    assert Enum.map(Plugins.all(:templates), &Plugins.key/1) -- Map.keys(@answers) == []
   end
 
-  test "a change of one setting keeps the others, for every step of every template", ctx do
-    lost =
-      for module <- Plugins.all(:templates),
-          key = Plugins.key(module),
-          step <- template_steps(ctx, key),
-          gone = changed(ctx, ctx.conns.admin, step),
-          gone != [],
-          do: {key, step["id"], gone}
+  # One test each, so a broken one is named and none waits for the others.
+  describe "a change of one setting keeps the others:" do
+    for {type, settings} <- Enum.group_by(Enum.sort(@settings) ++ @other_settings, &elem(&1, 0)) do
+      @tag kept: Enum.map(settings, &elem(&1, 1))
+      test "the step type #{type}", %{kept: settings} = ctx do
+        for filled <- settings, who <- [:admin, :master] do
+          assert {who, changed(ctx, ctx.conns[who], step(unquote(type), filled))} == {who, []}
+        end
+      end
+    end
 
-    assert lost == []
+    for key <- Map.keys(@answers) do
+      test "the template #{key}", ctx do
+        for step <- template_steps(ctx, unquote(key)) do
+          assert {step["id"], changed(ctx, ctx.conns.admin, step)} == {step["id"], []}
+        end
+      end
+    end
   end
 
   test "a switch that is on unless turned off opens on, and stays off once it is turned off" do

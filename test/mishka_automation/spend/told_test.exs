@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Spend.ToldTest do
   end
 
   test "Budget off for the site tells nobody", ctx do
-    {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false)
+    {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Installed.budget(), false, "Not now")
     budget!(ctx.site, cap: 5)
     usage!(ctx.site, cost: "5.00")
     refute_told(ctx)

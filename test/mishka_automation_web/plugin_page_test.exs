@@ -352,10 +352,87 @@ defmodule MishkaAutomationWeb.PluginPageTest do
       {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path(@package))
       assert has_element?(view, "[data-testid=plugin-off]")
 
-      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, @package, false)
+      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, @package, false, "Not now")
 
       assert has_element?(view, "[data-testid=plugin-on]")
       refute has_element?(view, "[data-testid=plugin-off]")
+    end
+  end
+
+  describe "turning it off" do
+    @off "[data-testid=plugin-off]"
+    @why "[data-testid=plugin-off-why]"
+    @field "[data-role=admin-question-reason]"
+
+    test "asks for a reason while workflows use it, and the others read it", ctx do
+      workflow!("Nightly sync", ["test.work"], ctx)
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path(@package))
+
+      view |> element(@off) |> render_click()
+      assert has_element?(view, "label", "Why (shown to the others)")
+      assert has_element?(view, @field)
+
+      render_submit(view, "question_confirm", %{"reason" => " "})
+      assert has_element?(view, @field)
+      assert Installed.on?(Installed.fetch(@package, ctx.site.id), ctx.site.id)
+
+      render_submit(view, "question_confirm", %{"reason" => " We moved to the new sync "})
+      refute Installed.on?(Installed.fetch(@package, ctx.site.id), ctx.site.id)
+      who = MishkaAutomation.People.display(ctx.admin)
+      said = words("Switched off by #{who}: We moved to the new sync")
+      assert has_element?(view, @why, said)
+
+      other =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      {:ok, theirs, _html} =
+        build_conn_for_host() |> log_in(other) |> open(Routes.plugin_path(@package))
+
+      assert has_element?(theirs, @why, said)
+
+      view |> element("[data-testid=plugin-on]") |> render_click()
+      refute has_element?(view, @why)
+      refute has_element?(theirs, @why)
+    end
+
+    test "a master on All sites is asked too, and a site reads it as a master's words", ctx do
+      on_exit(fn ->
+        for key <- [Installed.off_key(), Installed.off_key() <> ".why"],
+            do: MishkaCmsCore.Settings.put(key, %{})
+      end)
+
+      workflow!("Nightly sync", ["test.work"], ctx)
+      {:ok, view, _html} = open(ctx.conn, Routes.plugin_path(@package))
+      view |> element(@off) |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => "A bad release"})
+
+      {:ok, site, _html} = open(ctx.site_conn, Routes.plugin_path(@package))
+      assert has_element?(site, @why, words("Switched off by A master: A bad release"))
+    end
+
+    test "with no workflow using it no reason is needed", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path(@package))
+      view |> element(@off) |> render_click()
+      assert has_element?(view, @field)
+      render_submit(view, "question_confirm", %{"reason" => ""})
+      assert has_element?(view, "[data-testid=plugin-on]")
+    end
+
+    test "no caller switches it off without one, and it takes one query to read who did", ctx do
+      workflow!("Nightly sync", ["test.work"], ctx)
+      off = &Installed.set(ctx.admin, ctx.site.id, @package, false, &1)
+
+      assert {:error, :reason} = off.(nil)
+      assert {:error, :reason} = off.("  ")
+      assert {:ok, _switches} = off.("Too slow")
+
+      plugin = Installed.fetch(@package, ctx.site.id)
+      {why, tables} = queries(fn -> Installed.why(plugin, ctx.site.id, ctx.admin) end)
+      assert %{"reason" => "Too slow"} = why
+      assert [_] = tables
+
+      assert {:ok, _switches} = Installed.set(ctx.admin, ctx.site.id, @package, true)
+      assert {nil, []} = queries(fn -> Installed.why(plugin, ctx.site.id, ctx.admin) end)
     end
   end
 

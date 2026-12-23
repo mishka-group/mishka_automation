@@ -206,7 +206,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   defp showing(state, total, shown) do
     per = state.current_page_size || state.static.page_size || 20
     from = (state.page - 1) * per + 1
-    to = min(total, from + max(shown, 1) - 1)
+    # A row that came live stands above a full page until the page is read again.
+    to = min(total, from + (shown |> max(1) |> min(per)) - 1)
 
     gettext("Showing {$from} to {$to} of {$total}",
       from: number(from),

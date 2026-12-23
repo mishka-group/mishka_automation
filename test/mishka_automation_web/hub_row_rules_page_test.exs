@@ -83,6 +83,30 @@ defmodule MishkaAutomationWeb.HubRowRulesPageTest do
     assert rules_of(mcp, ctx.site.id) == []
   end
 
+  test "the count of what an agent gets follows each rule added and taken away", ctx do
+    mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "rules")
+    {:ok, other, _html} = open_hub(ctx.master_conn, :mcp, mcp, tab: "rules", site: ctx.site.id)
+
+    gets = fn count ->
+      for page <- [view, other] do
+        # The page counts again on a message of its own, after the one of the rule.
+        render(page)
+        render_async(page)
+        assert has_element?(page, "[data-testid=hub-row-rules-gets][data-count='#{count}']")
+      end
+    end
+
+    gets.(2)
+    add(view, %{"tools" => [@draft], "cap" => "never"})
+    [%{"id" => id}] = rules_of(mcp, ctx.site.id)
+    gets.(1)
+
+    view |> element(take_away(id)) |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "Drafts are fine here"})
+    gets.(2)
+  end
+
   test "a paused MCP keeps its own Never on its Tools tab, and nobody gets its tools", ctx do
     mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@read, @draft], reads_only: false)
     :ok = Rules.follow(ctx.site.id)

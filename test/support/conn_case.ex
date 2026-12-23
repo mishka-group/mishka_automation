@@ -7,7 +7,7 @@ defmodule MishkaAutomation.ConnCase do
   Test case for the extension's pages, standing in for the CMS's `MishkaCmsWeb.ConnCase`:
   `MishkaAutomation.Test.Case` (the sandbox, the rows and the helpers) and a `conn` pointed at
   `MishkaAutomation.TestEndpoint`, so the suite runs without the CMS around it, and
-  `attribute_words/3`, `press_escape/1` and `end_tries/1`.
+  `attribute_words/3`, `press_escape/1`, `after_submit/2` and `end_tries/1`.
 
   The request helpers are the core's, which ships them in its `lib` for an extension's suite
   (`MishkaCmsCore.ConnCase`).
@@ -26,7 +26,14 @@ defmodule MishkaAutomation.ConnCase do
       import Phoenix.ConnTest
       import Phoenix.LiveViewTest
       import MishkaCmsCore.ConnCase
-      import MishkaAutomation.ConnCase, only: [attribute_words: 3, press_escape: 1, end_tries: 1]
+
+      import MishkaAutomation.ConnCase,
+        only: [
+          attribute_words: 3,
+          press_escape: 1,
+          end_tries: 1,
+          after_submit: 2
+        ]
     end
   end
 
@@ -87,6 +94,23 @@ defmodule MishkaAutomation.ConnCase do
     |> Enum.each(&told(view, &1))
 
     html(view)
+  end
+
+  @doc """
+  What the page `view` has the browser run on `target` once a submit is answered
+  (`MishkaAutomationWeb.Helpers.after_submit/3`), as decoded `JS` commands: the browser says that
+  the answer is drawn, as it does by itself, and the page's move comes after that.
+  """
+  @spec after_submit(struct(), String.t()) :: [list()]
+  def after_submit(view, target) do
+    [["push", push]] = moved(view, target)
+    told(view, push)
+    moved(view, target)
+  end
+
+  defp moved(%{proxy: {ref, _topic, _pid}}, target) do
+    assert_receive {^ref, {:push_event, "gervaz:exec-js", %{target: ^target, js: js}}}
+    JSON.decode!(js)
   end
 
   defp pushes("[" <> _rest = commands, page) do

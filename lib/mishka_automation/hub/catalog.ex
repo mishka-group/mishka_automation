@@ -111,7 +111,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   alias Ash.Resource.Info, as: ResourceInfo
   alias MishkaAutomation.{Events, HubMcp, Tools}
   alias MishkaAutomation.Hooks.HubMadeGroups
-  alias MishkaAutomation.Hub.{Caller, Group, Reach, Rule, Rules, Servers, Tool}
+  alias MishkaAutomation.Hub.{Caller, Group, Reach, Rule, Rules, Servers, Tool, ToolVectors}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.AdminSite
@@ -709,7 +709,33 @@ defmodule MishkaAutomation.Hub.Catalog do
   """
   @spec find(Caller.t(), String.t(), String.t() | nil, [Tool.t()]) :: [Tool.t()]
   def find(%Caller{} = caller, key, text, tools) when is_list(tools),
-    do: tools |> scored(words(text || "")) |> Enum.take(@found) |> told(:find, caller, key)
+    do: tools |> scored(words(text || ""), %{}) |> best(caller, key)
+
+  @doc """
+  What an agent's search answers: as `find/4`, with how the tools were found: `by: :meaning` when the site's embedding model
+  ranked them beside their words, so a tool that says the same in other words is found too,
+  `:words` when only their words did (`MishkaAutomation.Hub.ToolVectors.strengths/3`).
+
+  A tool counts by both at once: `1 - (1 - words) * (1 - meaning)`, each a share of 1.
+  """
+  @spec search(Caller.t(), String.t(), String.t() | nil, [Tool.t()] | nil) ::
+          %{tools: [Tool.t()], by: :meaning | :words}
+  def search(caller, key, text, tools \\ nil)
+
+  def search(%Caller{} = caller, key, text, nil),
+    do: search(caller, key, text, offered(caller, key))
+
+  def search(%Caller{} = caller, key, text, tools) do
+    text = String.trim(text || "")
+
+    {by, close} =
+      case text != "" and ToolVectors.strengths(caller, text, tools) do
+        {:ok, close} -> {:meaning, close}
+        _by_words -> {:words, %{}}
+      end
+
+    %{tools: tools |> scored(words(text), close) |> best(caller, key), by: by}
+  end
 
   @doc "The tool `name` of the group `key`, when `caller` may find it."
   @spec describe(Caller.t(), String.t(), String.t()) :: {:ok, Tool.t()} | {:error, :not_found}
@@ -967,11 +993,18 @@ defmodule MishkaAutomation.Hub.Catalog do
   defp permitted?(%Tool{needs: needs}, caller),
     do: AccessPermissions.match?(caller.user, %{}, permissions: needs)
 
-  defp scored(tools, []), do: tools
+  defp best(ranked, caller, key), do: ranked |> Enum.take(@found) |> told(:find, caller, key)
 
-  defp scored(tools, words) do
+  defp scored(tools, [], close) when close == %{}, do: tools
+
+  defp scored(tools, words, close) do
+    most = max(3 * length(words), 1)
+
     tools
-    |> Enum.map(&{score(&1, words), &1})
+    |> Enum.map(fn tool ->
+      by_words = score(tool, words) / most
+      {1 - (1 - by_words) * (1 - Map.get(close, tool.name, 0.0)), tool}
+    end)
     |> Enum.filter(fn {score, _tool} -> score > 0 end)
     |> Enum.sort_by(fn {score, tool} -> {-score, tool.name} end)
     |> Enum.map(&elem(&1, 1))

@@ -11,8 +11,9 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
 
   The plugins are `MishkaAutomation.Settings.Installed.list/1`'s: Automation's own (the engine, its
   Autonomy levels and Budget), then every package the installer holds a hook of on Automation's events;
-  a plugin that is not installed is not listed. Turning one off asks first and then keeps it off for the site
-  (`MishkaAutomation.Settings.Installed.set/4`): its hooks are skipped on the site's runs from the
+  a plugin that is not installed is not listed. Turning one off asks first, with a reason when
+  workflows use it, and then keeps it off for the site
+  (`MishkaAutomation.Settings.Installed.set/5`): its hooks are skipped on the site's runs from the
   next step. Undo is in the toast; turning it on asks nothing. The engine and the levels are always on, and a
   plugin the installer stopped has no switch here. A band says which plugins are off while
   workflows use them. On All sites the switches set every site's.
@@ -46,6 +47,9 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   def update(%{heard: {:toast_undo, {:plugin_on, id}}}, socket),
     do: {:ok, switch(socket, id, true)}
 
+  def update(%{heard: {:plugin_off, id, reason}}, socket),
+    do: {:ok, switch(socket, id, false, reason)}
+
   def update(%{heard: _message}, socket), do: {:ok, socket}
 
   def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :plugins, &fresh/1)}
@@ -62,7 +66,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
         })
       end
 
-    assign(socket, :plugins, plugins)
+    assign(socket, plugins: plugins, workflows: workflows)
   end
 
   @doc "How many workflows `site_id` keeps (every site's on All sites), for the plugins every workflow uses (`MishkaAutomation.Settings.Installed.workflow_count/1`)."
@@ -116,38 +120,39 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   end
 
   defp ask_off(socket, plugin) do
-    %{context: context, id: part_id} = socket.assigns
+    %{context: context, workflows: workflows} = socket.assigns
 
     confirm = [
       title: off_title(context.site_id, plugin),
       body: off_text(context.site_id, plugin),
       tone: if(plugin.used == 0, do: :warn, else: :danger),
       confirm_label: gettext("Turn it off"),
-      cancel_label: gettext("Cancel")
+      cancel_label: gettext("Cancel"),
+      reason: off_reason(used_count(plugin, workflows) > 0)
     ]
 
-    off = fn page_socket ->
-      case Installed.set(context.actor, context.site_id, plugin.id, false) do
-        {:ok, _off} ->
-          send_update(__MODULE__,
-            id: part_id,
-            heard: {:settings_changed, "automation.plugins.off"}
-          )
-
-          Toast.push(
-            page_socket,
-            :warn,
-            off_toast(context.site_id, plugin),
-            undo: {:plugin_on, plugin.id}
-          )
-
-        {:error, _refused} ->
-          Toast.push(page_socket, :error, gettext("You may not change the plugins of this site."))
-      end
-    end
-
-    send(self(), {:settings_ask, confirm, off})
+    send(self(), {:settings_ask, confirm, "plugin_off", %{"id" => plugin.id}})
   end
+
+  @doc "How many of `workflows` use `plugin`."
+  @spec used_count(map(), non_neg_integer()) :: non_neg_integer()
+  def used_count(%{used: :all}, workflows), do: workflows
+  def used_count(%{used: count}, _workflows), do: count || 0
+
+  @doc "The reason field of the question that turns `plugin` off (`MishkaCmsCoreWeb.Live.Admin.Ask`): needed when workflows use it, as `MishkaAutomation.Settings.Installed.set/5` asks."
+  @spec off_reason(boolean()) :: keyword()
+  def off_reason(needed?) do
+    [
+      label: gettext("Why (shown to the others)"),
+      placeholder: gettext("We do not use this part"),
+      required: needed?
+    ]
+  end
+
+  @doc "What a page says when turning a plugin on or off was not taken."
+  @spec refused(term()) :: String.t()
+  def refused(:reason), do: gettext("Please say why, in a few words.")
+  def refused(_error), do: gettext("You may not change the plugins of this site.")
 
   defp off_title(nil, plugin),
     do: gettext("Turn off \"{$plugin}\" for every site?", plugin: plugin.title)
@@ -193,17 +198,21 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
         used: String.capitalize(plugin.used_text)
       )
 
-  defp switch(socket, id, on?) do
-    %{context: context} = socket.assigns
-    plugin = Enum.find(socket.assigns.plugins, &(&1.id == id))
+  defp switch(socket, id, on?, reason \\ nil) do
+    %{context: context, plugins: plugins} = socket.assigns
+    plugin = Enum.find(plugins, &(&1.id == id))
 
-    case Installed.set(context.actor, context.site_id, id, on?) do
-      {:ok, _off} ->
+    case Installed.set(context.actor, context.site_id, id, on?, reason) do
+      {:ok, _off} when on? ->
         Toast.send_toast(:ok, on_toast(context.site_id, plugin))
         fresh(socket)
 
-      {:error, _refused} ->
-        Toast.send_toast(:error, gettext("You may not change the plugins of this site."))
+      {:ok, _off} ->
+        Toast.send_toast(:warn, off_toast(context.site_id, plugin), undo: {:plugin_on, id})
+        fresh(socket)
+
+      {:error, error} ->
+        Toast.send_toast(:error, refused(error))
         socket
     end
   end
@@ -261,77 +270,79 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
           </span>
         </div>
 
-        <div class="mt-[13px] grid grid-cols-1 gap-2.5 lg:grid-cols-2">
-          <div
-            :for={plugin <- @shown}
-            class={[
-              "flex items-start gap-[11px] rounded-[13px] border border-[#ecebe6] px-[13px] py-3",
-              (plugin.on? && "bg-white") || "bg-[#faf9f6]"
-            ]}
-            data-testid={"settings-plugin-" <> plugin.id}
-          >
-            <Frame.tile
-              tone={(plugin.on? && plugin.tone) || :off}
-              icon={plugin.icon}
-              size={34}
-              radius="rounded-[10px]"
-              class={!plugin.on? && "text-[#a8a5a0]!"}
-            />
-            <div class="min-w-0 flex-auto">
-              <div class="flex items-baseline gap-[7px]">
-                <.link
-                  navigate={Routes.plugin_path(plugin.id)}
-                  class={[
-                    "text-[13px] font-bold no-underline",
-                    (plugin.on? && "text-[#17161a]") || "text-[#6f6d68]"
-                  ]}
-                  data-testid="settings-plugin-name"
-                >
-                  {plugin.title}
-                </.link>
-                <span
-                  :if={version(plugin) != ""}
-                  class={["text-[10px] text-[#5c5a54]", Components.mono_font()]}
-                >
-                  {version(plugin)}
-                </span>
+        <div class="@container">
+          <div class="mt-[13px] grid grid-cols-1 gap-2.5 @2xl:grid-cols-2">
+            <div
+              :for={plugin <- @shown}
+              class={[
+                "flex items-start gap-[11px] rounded-[13px] border border-[#ecebe6] px-[13px] py-3",
+                (plugin.on? && "bg-white") || "bg-[#faf9f6]"
+              ]}
+              data-testid={"settings-plugin-" <> plugin.id}
+            >
+              <Frame.tile
+                tone={(plugin.on? && plugin.tone) || :off}
+                icon={plugin.icon}
+                size={34}
+                radius="rounded-[10px]"
+                class={!plugin.on? && "text-[#a8a5a0]!"}
+              />
+              <div class="min-w-0 flex-auto">
+                <div class="flex items-baseline gap-[7px]">
+                  <.link
+                    navigate={Routes.plugin_path(plugin.id)}
+                    class={[
+                      "text-[13px] font-bold no-underline",
+                      (plugin.on? && "text-[#17161a]") || "text-[#6f6d68]"
+                    ]}
+                    data-testid="settings-plugin-name"
+                  >
+                    {plugin.title}
+                  </.link>
+                  <span
+                    :if={version(plugin) != ""}
+                    class={["text-[10px] text-[#5c5a54]", Components.mono_font()]}
+                  >
+                    {version(plugin)}
+                  </span>
+                </div>
+                <div class={[
+                  "truncate text-[10.5px] text-[#6f6d68]",
+                  Components.mono_font()
+                ]}>
+                  {plugin.id}
+                </div>
+                <div class="mt-[5px] text-[11.5px] font-medium text-[#6f6d68]">
+                  {(!plugin.on? && plugin[:off_text]) || plugin.adds}
+                </div>
+                <div class="mt-[7px] flex flex-wrap items-center gap-1">
+                  <span
+                    :for={event <- plugin.events}
+                    class={[
+                      "inline-flex items-center whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-semibold text-[#3a382f]",
+                      Components.mono_font()
+                    ]}
+                  >
+                    {event}
+                  </span>
+                  <span class="ml-auto whitespace-nowrap text-[10.5px] font-medium text-[#6f6d68]">
+                    {plugin.used_text}
+                  </span>
+                </div>
               </div>
-              <div class={[
-                "truncate text-[10.5px] text-[#6f6d68]",
-                Components.mono_font()
-              ]}>
-                {plugin.id}
-              </div>
-              <div class="mt-[5px] text-[11.5px] font-medium text-[#6f6d68]">
-                {(!plugin.on? && plugin[:off_text]) || plugin.adds}
-              </div>
-              <div class="mt-[7px] flex flex-wrap items-center gap-1">
-                <span
-                  :for={event <- plugin.events}
-                  class={[
-                    "inline-flex items-center whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-semibold text-[#3a382f]",
-                    Components.mono_font()
-                  ]}
-                >
-                  {event}
-                </span>
-                <span class="ml-auto whitespace-nowrap text-[10.5px] font-medium text-[#6f6d68]">
-                  {plugin.used_text}
-                </span>
-              </div>
+              <Frame.switch
+                :if={!plugin.core?}
+                on={plugin.on?}
+                label={flip_label(plugin)}
+                phx-click="flip"
+                phx-value-id={plugin.id}
+                phx-target={@myself}
+                data-testid={"settings-plugin-" <> plugin.id <> "-switch"}
+              />
+              <Components.chip :if={plugin.core?} class="flex-none">
+                {gettext("always on")}
+              </Components.chip>
             </div>
-            <Frame.switch
-              :if={!plugin.core?}
-              on={plugin.on?}
-              label={flip_label(plugin)}
-              phx-click="flip"
-              phx-value-id={plugin.id}
-              phx-target={@myself}
-              data-testid={"settings-plugin-" <> plugin.id <> "-switch"}
-            />
-            <Components.chip :if={plugin.core?} class="flex-none">
-              {gettext("always on")}
-            </Components.chip>
           </div>
         </div>
 

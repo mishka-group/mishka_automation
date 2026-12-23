@@ -128,6 +128,14 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
     assert states(ctx, run) == %{}
   end
 
+  test "a list of 1,000 items, the items limit, goes through whatever its step runs come to",
+       ctx do
+    run = run!(ctx, %{"max_parallel" => 3}, %{}, Enum.to_list(1..1_000))
+
+    assert %{state: :waiting, error: nil} = MishkaAutomation.get_run!(run.id, opts(ctx))
+    assert states(ctx, run) == %{ready: 3, pending: 997}
+  end
+
   for {name, rules, limits, items, sentence} <- [
         {"a list over max_items", %{"max_items" => 3}, %{}, [1, 2, 3, 4], "4 items"},
         {"a step budget over max_steps", %{}, %{"max_steps" => 5}, [1, 2, 3], "step runs"},

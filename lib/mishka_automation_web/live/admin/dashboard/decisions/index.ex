@@ -254,6 +254,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       counts: counts,
       cards: cards,
       chosen: chosen,
+      beyond: beyond(chosen, cards, counts, opts),
       ended: ended(chosen, card_id, opts),
       locked: locked(chosen, user),
       people: people(chosen, user),
@@ -422,6 +423,45 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         |> with_people(opts[:actor])
         |> List.first()
       end)
+  end
+
+  # Where a waiting card stands that the list does not show, or shows last while more wait: how
+  # many wait before it and the id of the one after it, the first again after the last, nil when
+  # it is the only one. Read only for such a card.
+  defp beyond(%{state: :open, id: id} = card, cards, %{waiting: waiting}, opts) do
+    at = Enum.find_index(cards, &(&1.id == id))
+
+    cond do
+      at && (at + 1 < length(cards) or waiting <= length(cards)) -> nil
+      at -> %{before: at, next: after_id(card, opts)}
+      true -> %{before: before(card, opts), next: after_id(card, opts)}
+    end
+  end
+
+  defp beyond(_chosen, _cards, _counts, _opts), do: nil
+
+  defp before(%{inserted_at: at, id: id}, opts) do
+    :deck_waiting
+    |> query(opts)
+    |> Ash.Query.filter(inserted_at < ^at or (inserted_at == ^at and id < ^id))
+    |> Ash.count!(Keyword.take(opts, [:actor, :tenant]))
+  end
+
+  defp after_id(%{inserted_at: at, id: id}, opts) do
+    waiting = query(:deck_waiting, opts)
+
+    later =
+      Ash.Query.filter(waiting, inserted_at > ^at or (inserted_at == ^at and id > ^id))
+
+    first_id(later, opts) || waiting |> Ash.Query.filter(id != ^id) |> first_id(opts)
+  end
+
+  defp first_id(query, opts) do
+    query
+    |> Ash.Query.select([:id])
+    |> Ash.Query.limit(1)
+    |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
+    |> Enum.find_value(& &1.id)
   end
 
   # A card opened by its address that no tab holds: its run closed it, or it is gone (or not the
@@ -1612,18 +1652,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     """
   end
 
-  # Where the chosen waiting card stands in the deck, as {n, total}; nil for any other card.
-  defp position(%{chosen: %{state: :open, id: id}, cards: cards}) do
-    case Enum.find_index(cards, &(&1.id == id)) do
-      nil -> nil
-      at -> {at + 1, length(cards)}
-    end
-  end
-
+  # Where the chosen waiting card stands among the waiting ones, as {n, total}; nil for any other
+  # card.
+  defp position(%{chosen: %{state: :open}} = deck), do: arrival(deck)
   defp position(_deck), do: nil
 
   # The waiting card after the chosen one in the deck, the first again after the last; nil when
   # the chosen card is the only one.
+  defp next_card(%{chosen: %{state: :open}, beyond: %{next: next}}), do: next
+
   defp next_card(%{chosen: %{state: :open, id: id}, cards: [_one, _more | _rest] = cards}) do
     case Enum.find_index(cards, &(&1.id == id)) do
       nil -> nil
@@ -1665,8 +1702,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   # Where the chosen waiting card stands among the waiting ones, as {n, total}: "1 of 672".
-  defp arrival(%{chosen: %{id: id}, cards: cards, counts: counts}) do
-    case cards |> Enum.filter(&(&1.state == :open)) |> Enum.find_index(&(&1.id == id)) do
+  defp arrival(%{chosen: %{id: id}, cards: cards, counts: counts, beyond: beyond}) do
+    listed = cards |> Enum.filter(&(&1.state == :open)) |> Enum.find_index(&(&1.id == id))
+
+    case listed || (beyond && beyond.before) do
       nil -> nil
       at -> {at + 1, max(counts.waiting, at + 1)}
     end

@@ -146,9 +146,17 @@ defmodule MishkaRunner.Session do
 
   defp begin(%{box: box} = session) do
     cond do
-      not box.ready?() -> over(session, "failed", missing("box"))
-      box.reach() == :nothing -> over(session, "failed", no_way_out())
-      true -> prepare(session)
+      not box.ready?() ->
+        over(session, "failed", missing("box"))
+
+      box.reach() == :nothing ->
+        over(session, "failed", no_way_out())
+
+      Try.left(session.try) && not session.agent.counts_money?() ->
+        over(session, "failed", no_money())
+
+      true ->
+        prepare(session)
     end
   end
 
@@ -166,6 +174,8 @@ defmodule MishkaRunner.Session do
 
   defp missing(what), do: "This machine does not have the #{what} the task asks for."
   defp no_way_out, do: "The box of this machine has no way out yet, and an agent needs its model."
+  defp no_money, do: "This agent does not say what it costs, so it can't keep a limit in dollars."
+  defp too_dear, do: "It reached the most it may cost."
   defp time_is_up, do: "Its minutes were used up."
 
   defp work(%{folder: folder}), do: Path.join(folder, "work")
@@ -219,6 +229,8 @@ defmodule MishkaRunner.Session do
   defp made(_made_too_late, session), do: exited(session)
 
   defp launch(%{try: try} = session) do
+    inside = session.box.inside(folders(session))
+
     task = %{
       prompt: if(try.turn > 0, do: @go_on, else: try.envelope.prompt),
       session: try.session,
@@ -226,7 +238,8 @@ defmodule MishkaRunner.Session do
       dollars: Try.left(try),
       hub: try.envelope.hub,
       token: session.token,
-      config: session.box.inside(folders(session)).config
+      work: inside.work,
+      config: inside.config
     }
 
     run(task, session)
@@ -234,7 +247,7 @@ defmodule MishkaRunner.Session do
 
   # Less than a cent buys no answer.
   defp run(%{dollars: dollars}, session) when is_number(dollars) and dollars < 0.01,
-    do: over(session, "limit", "It reached the most it may cost.")
+    do: over(session, "limit", too_dear())
 
   defp run(task, %{agent: agent} = session) do
     config = Home.folder!(config(session))
@@ -281,13 +294,20 @@ defmodule MishkaRunner.Session do
   defp event({:turn_started, id}, %{last_turn: id} = session), do: session
 
   defp event({:turn_started, id}, session),
-    do: put_try(%{session | last_turn: id}, %{session.try | turn: session.try.turn + 1})
+    do:
+      put_try(%{session | last_turn: id, result: nil}, %{session.try | turn: session.try.turn + 1})
 
   defp event({:output_text_final, text}, session), do: say(session, text)
   defp event({:tool_call, text}, session), do: say(session, String.slice(text, 0, 300))
 
   defp event({:usage, dollars}, session),
     do: put_try(session, %{session.try | cost: max(session.try.cost || 0, dollars)})
+
+  # Its own program has no limit, so this one ends it after the turn that went over.
+  defp event({:turn_cost, dollars}, session) do
+    session = put_try(session, %{session.try | cost: (session.try.cost || 0) + dollars})
+    if Try.left(session.try) == 0, do: halt(session, {"limit", too_dear()}), else: session
+  end
 
   defp event(ended, session), do: %{session | result: ended}
 
@@ -359,7 +379,7 @@ defmodule MishkaRunner.Session do
 
   # The files the agent was started with hold the task's token.
   defp forget_files(session) do
-    task = %{token: nil, hub: "", config: config(session)}
+    task = %{token: nil, hub: "", work: "", config: config(session)}
     for {name, _text} <- session.agent.files(task), do: File.rm(Path.join(task.config, name))
   end
 

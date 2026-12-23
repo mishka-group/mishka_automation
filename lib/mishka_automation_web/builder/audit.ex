@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
   | `gather_unread`: a start gathers its events (`MishkaAutomation.Triggers.Gather`), and no For each goes through `input.items`, so the steps run once for all of them | warning | Before you publish | — |
   | `gather_less`: a start gathers more than twice the events one run can go through: its For each has an items limit, and each of its steps counts towards the run's step runs once for each event (`MishkaAutomation.Triggers.Gather.most/3`) | warning | Before you publish | — |
+  | `list_less`: a For each takes a longer list than the workflow's own limit of step runs lets through | warning | Before you publish | — |
   | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`) at an address that does not keep the run's chain: not its webhooks, its hub or its API (`keeps_chain?/1`) | warning | Steps | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
@@ -568,6 +569,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           ),
         suggestion:
           gettext("Nothing is lost. Fewer steps in the For each let one run hold more events."),
+        fixes: []
+      })
+
+  defp described(found, "list_less", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "Every step of the For each makes a step run for each item. A longer list fails the run as the For each begins, before any item is touched."
+          ),
+        suggestion:
+          gettext(
+            "Take the limit of step runs out of the workflow, raise it, or give the For each a smaller items limit."
+          ),
         fixes: []
       })
 

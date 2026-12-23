@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Settings.Switches do
       providers and their models, and the hooks around a step in the site's order;
     * `:automation` switches the site's Automation on or off (`MishkaAutomation.Settings.Switch`),
       off with the words the others read;
-    * `:plugin` switches an installed plugin (`MishkaAutomation.Settings.Installed.set/4`);
+    * `:plugin` switches an installed plugin (`MishkaAutomation.Settings.Installed.set/5`), off
+      with the words the others read when workflows use it;
     * `:provider` and `:model` switch one of the site's model providers or one of its models
       (`MishkaAutomation.Settings.Providers.switch/4`, `switch_model/4`), by the slug and the
       model ids `:state` lists;
@@ -49,9 +50,14 @@ defmodule MishkaAutomation.Settings.Switches do
     end
 
     action :plugin, :map do
-      description "Switches an installed plugin on or off for the site, by its id from state. While it is off its hooks are skipped on the site's runs and its step types show as missing; Automation's own are always on."
+      description "Switches an installed plugin on or off for the site, by its id from state. While it is off its hooks are skipped on the site's runs and its step types show as missing; Automation's own are always on. Turning off one that workflows use needs a reason the others read."
       argument :plugin, :string, allow_nil?: false
       argument :on, :boolean, allow_nil?: false
+
+      argument :reason, :string,
+        description:
+          "Why it is switched off, in a few words; needed to switch off one that workflows use."
+
       run {Run, op: :plugin}
     end
 
@@ -135,9 +141,10 @@ defmodule MishkaAutomation.Settings.Switches.Run do
     end
   end
 
-  defp op(:plugin, actor, site_id, %{plugin: id, on: on?}) do
-    case Installed.set(actor, site_id, id, on?) do
+  defp op(:plugin, actor, site_id, %{plugin: id, on: on?} = args) do
+    case Installed.set(actor, site_id, id, on?, args[:reason]) do
       {:ok, _off} -> {:ok, %{plugin: id, on: on?}}
+      {:error, :reason} -> refused(:reason, "is needed: workflows use this plugin")
       {:error, :refused} -> refused(:plugin, "takes an installed plugin: %{ids}", ids(site_id))
       {:error, error} -> {:error, error}
     end
@@ -198,6 +205,7 @@ defmodule MishkaAutomation.Settings.Switches.Run do
             id: plugin.id,
             title: plugin.title,
             on: Installed.on?(plugin, site_id),
+            why: Installed.why(plugin, site_id, actor),
             own: plugin.core?
           }
         ),

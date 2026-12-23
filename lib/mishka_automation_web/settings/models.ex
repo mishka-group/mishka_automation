@@ -104,7 +104,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   # Heard after the form's own move to its field, whose first row is not always the refused one.
   defp heard(socket, {:form_failed, "site-jobs-" <> _round = form_id, _failure}) do
     target = form_id <> "-form-wrapper"
-    Helpers.exec_js(socket, target, JS.focus_first(to: "##{target} [data-refused]"))
+    Helpers.after_submit(socket, target, JS.focus_first(to: "##{target} [data-refused]"))
   end
 
   defp heard(socket, {:form_saved, _mode, %JobsForm{}}) do
@@ -469,7 +469,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   defp machines_text(%{connected: connected, idle: idle}) do
     count =
       gettext(
-        ".input {$count :number}\n.match $count\none {{1 machine is connected}}\n* {{{$count} machines are connected}}",
+        ".input {$count :number}\n.match $count\n0 {{No machine is connected}}\none {{1 machine is connected}}\n* {{{$count} machines are connected}}",
         count: connected
       )
 

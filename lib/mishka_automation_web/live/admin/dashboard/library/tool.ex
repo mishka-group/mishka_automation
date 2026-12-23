@@ -2054,6 +2054,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             testid="tool-safe-read-only"
           />
           <.safe
+            :if={@tool.risk != :read}
+            title={gettext("The same call twice does it once")}
+            note={
+              gettext(
+                "When the agent names its call with a key: sent again, it is told what the first one did. An AI agent step always sends one"
+              )
+            }
+            tone={:ok}
+            testid="tool-safe-key"
+          />
+          <.safe
             :if={@here.agent.cap == :ask}
             title={gettext("Ask first holds an agent's call for a person")}
             note={

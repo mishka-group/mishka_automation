@@ -1997,6 +1997,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {CodingMachine, :bind},
     {HubCall, :log},
     {MishkaAutomation.HubClaim, :start},
+    {MishkaAutomation.HubClaim, :wait},
     {HubOAuthCode, :create},
     {HubOAuthToken, :issue},
     {HubOAuthToken, :rotate},

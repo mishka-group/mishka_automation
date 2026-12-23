@@ -84,7 +84,6 @@ defmodule MishkaAutomation.Triggers.Gather do
   @weighed 10_240
   @run_bytes 10_485_760
   @runs_a_job 50
-  @max_steps 1_000
   @full_ms 1_000
   @again_seconds 120
 
@@ -373,8 +372,8 @@ defmodule MishkaAutomation.Triggers.Gather do
   @doc """
   How many events a run of the workflow whose `definition` is given (as data) takes from a trigger
   with these `settings`: its own "at most", never over what the run can go through. Each For each
-  over the events has its items limit, and its steps count towards the run's `max_steps`, once
-  for each event.
+  over the events has its items limit, and its steps count towards the workflow's own `max_steps`,
+  when it has one, once for each event.
   """
   @spec most(map(), map() | nil, String.t() | nil) :: pos_integer()
   def most(settings, definition, site_id) do
@@ -399,15 +398,12 @@ defmodule MishkaAutomation.Triggers.Gather do
     limits = definition["limits"] || %{}
     groups = Enum.map(loops, & &1["group"])
 
-    inside =
-      Enum.count(steps, &(&1["group"] in groups and &1["type"] not in ["for_each", "join"]))
+    items = Enum.map(loops, &Branches.most_items(&1, %{max_items: limits["max_items"]}, site_id))
 
-    room = (limits["max_steps"] || @max_steps) - (Enum.count(steps) - inside)
-
-    [
-      div(room, max(inside, 1))
-      | Enum.map(loops, &Branches.most_items(&1, %{max_items: limits["max_items"]}, site_id))
-    ]
+    case limits["max_steps"] do
+      nil -> items
+      max -> [Branches.within_step_runs(steps, groups, max) | items]
+    end
   end
 
   @doc """

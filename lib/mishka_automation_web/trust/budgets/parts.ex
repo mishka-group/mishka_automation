@@ -19,6 +19,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
       and everything else;
     * **By model**: one wide bar split by share, then a row for each model, for the tools that
       cost money and for the coding agents; a row opens its drawer (where it went by project).
+      Above them, while the last refresh of the price list failed, a rose note with its date and
+      Try again (`prices_note/1`).
 
   A master on All sites reads every site together, with a line that says budgets are set for each
   site. While a view reads for the first time it shows one wide block and five grey rows. With
@@ -36,7 +38,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   `trust-budgets` (the table); Today: `trust-today-spent`, `trust-today-cap`, `trust-today-note`,
   `trust-today-hours` (each `trust-today-hour`), `trust-today-spenders` (each
   `trust-today-spender`, the last `trust-today-rest`); By model: `trust-models-bar`,
-  `trust-models` (each `trust-model` with `data-key`), `trust-models-settings`.
+  `trust-models` (each `trust-model` with `data-key`), `trust-models-settings`,
+  `trust-prices` (in the drawer `trust-model-prices`), its button the same with `-again`.
   """
 
   use Phoenix.Component
@@ -48,6 +51,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Trust.Budgets.Cells
+  alias MishkaAutomationWeb.Trust.When
   alias Phoenix.LiveView.AsyncResult
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -83,6 +87,8 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   attr(:user, :map, required: true)
   attr(:site_name, :string, default: nil)
   attr(:every_site?, :boolean, default: false)
+  attr(:prices, :map, required: true, doc: "`MishkaAutomation.Spend.Prices.state/0`")
+  attr(:prices_trying?, :boolean, default: false)
 
   attr(:on?, :boolean,
     default: true,
@@ -174,6 +180,13 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
         every_site?={@every_site?}
       />
       <.today :if={@view == "today" and @block.ok?} today={@block.result} />
+      <.prices_note
+        :if={@view == "model"}
+        prices={@prices}
+        trying?={@prices_trying?}
+        site_id={@user.site_id}
+        class="mt-4"
+      />
       <.models :if={@view == "model" and @block.ok?} models={@block.result} />
     </section>
     """
@@ -709,6 +722,61 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Parts do
   end
 
   ## By model
+
+  @doc """
+  The note that the models' price list could not be refreshed, with when, whose prices hold until
+  then and **Try again**; nothing while its last refresh went well (`MishkaAutomation.Spend.Prices.state/0`).
+  """
+  attr(:prices, :map, required: true)
+  attr(:trying?, :boolean, required: true)
+  attr(:site_id, :string, required: true)
+  attr(:testid, :string, default: "trust-prices")
+  attr(:class, :string, default: "mb-3")
+
+  @spec prices_note(map()) :: Phoenix.LiveView.Rendered.t()
+  def prices_note(assigns) do
+    ~H"""
+    <div
+      :if={@prices.failed_at}
+      role="status"
+      title={When.title(@prices.failed_at, @site_id)}
+      class={[
+        "flex flex-wrap items-center gap-2.5 rounded-xl border border-[#f0d5dc] bg-[#fdf4f6] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#a23a52]",
+        @class
+      ]}
+      data-testid={@testid}
+    >
+      <span class="min-w-0 flex-1 basis-60">
+        {gettext("The price list could not be refreshed ({$when}).",
+          when: When.text(@prices.failed_at, @site_id)
+        )}
+        {prices_meanwhile(@prices.at, @site_id)}
+      </span>
+      <button
+        type="button"
+        phx-click="prices_refresh"
+        disabled={@trying?}
+        class="mk-b2 h-8 rounded-[10px] border border-[#f0d5dc] bg-white px-3 text-xs font-bold text-[#a23a52] disabled:cursor-default disabled:opacity-60"
+        data-testid={@testid <> "-again"}
+      >
+        {(@trying? && gettext("Trying…")) || gettext("Try again")}
+      </button>
+    </div>
+    """
+  end
+
+  defp prices_meanwhile(nil, _site_id),
+    do:
+      gettext(
+        "Until it works, spend uses the prices this version came with, so it can be a little off."
+      )
+
+  defp prices_meanwhile(at, site_id),
+    do:
+      gettext(
+        "Until it works, spend uses the prices of the last refresh ({$when}), so it can be a little off.",
+        when: When.text(at, site_id)
+      )
 
   attr(:models, :map, required: true)
 

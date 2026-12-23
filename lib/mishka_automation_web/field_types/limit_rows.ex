@@ -48,37 +48,49 @@ defmodule MishkaAutomationWeb.FieldTypes.LimitRows do
     assigns = assign(assigns, :rows, rows)
 
     ~H"""
-    <div
-      role="group"
-      aria-labelledby={assigns[:label_id]}
-      data-role="automation-limit-rows"
-      class="grid grid-cols-1 gap-x-[22px] gap-y-3 sm:grid-cols-2"
-    >
+    <div class="@container">
       <div
-        :for={entry <- @rows}
-        data-key={entry.row.name}
-        data-testid={"settings-limit-" <> entry.row.name}
+        role="group"
+        aria-labelledby={assigns[:label_id]}
+        data-role="automation-limit-rows"
+        class="grid grid-cols-1 gap-x-[22px] gap-y-3 @2xl:grid-cols-2"
       >
-        <div class="flex items-center gap-3">
-          <label for={entry.id} class="min-w-0 flex-auto">
-            <span class="block text-[12.5px] font-bold text-[#17161a]">
-              {SiteLimits.text(entry.row.label)}
-            </span>
-            <span :if={entry.row.note} class="block text-[11px] font-medium text-[#6f6d68]">
-              {SiteLimits.text(entry.row.note)}
-            </span>
-          </label>
-          <div class="flex w-[150px] flex-none items-center gap-[7px]">
-            <.number :if={entry.row.type == :integer} entry={entry} name={@name} disabled={@disabled} />
-            <.switch :if={entry.row.type == :boolean} entry={entry} name={@name} disabled={@disabled} />
-          </div>
-        </div>
         <div
-          :for={message <- entry.errors}
-          role="alert"
-          class="mt-1 text-right text-[11.5px] font-bold text-[#a23a52]"
+          :for={entry <- @rows}
+          data-key={entry.row.name}
+          data-testid={"settings-limit-" <> entry.row.name}
         >
-          {message}
+          <div class="flex items-center gap-3">
+            <label for={entry.id} class="min-w-0 flex-auto">
+              <span class="block text-[12.5px] font-bold text-[#17161a]">
+                {SiteLimits.text(entry.row.label)}
+              </span>
+              <span :if={entry.row.note} class="block text-[11px] font-medium text-[#6f6d68]">
+                {SiteLimits.text(entry.row.note)}
+              </span>
+            </label>
+            <div class="flex w-[150px] flex-none items-center gap-[7px]">
+              <.number
+                :if={entry.row.type == :integer}
+                entry={entry}
+                name={@name}
+                disabled={@disabled}
+              />
+              <.switch
+                :if={entry.row.type == :boolean}
+                entry={entry}
+                name={@name}
+                disabled={@disabled}
+              />
+            </div>
+          </div>
+          <div
+            :for={message <- entry.errors}
+            role="alert"
+            class="mt-1 text-right text-[11.5px] font-bold text-[#a23a52]"
+          >
+            {message}
+          </div>
         </div>
       </div>
     </div>

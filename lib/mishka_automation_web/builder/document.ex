@@ -1745,6 +1745,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # limit for a time, an empty cost is no limit, and any other empty limit is the site's or the
   # app's, which an agent neither clears to nor sets from.
   defp looser?(_field, same, same), do: false
+  # Empty is 1,000 on the run's own line, with what a for-each makes beside it.
+  defp looser?("max_steps", was, nil), do: is_number(was)
+  defp looser?("max_steps", nil, now), do: now > 1_000
   defp looser?(field, was, now), do: field |> rank(now) |> above?(rank(field, was))
 
   defp rank(field, 0) when field in ["max_run_seconds", "step_seconds"], do: :none

@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Application do
   engine's Jido instance runs under once it is first needed (`MishkaAutomation.Engine`), the
   registry a job lends the person a run's steps act as through (`MishkaAutomation.Engine.Actor`), the task
   supervisor every Lua script runs under (`MishkaAutomation.Script`), the owner of the table
-  that keeps each hub caller's code-mode surface (`MishkaAutomation.Hub.Lua.Docs`), the owner of the
+  that keeps each hub caller's code-mode surface (`MishkaAutomation.Hub.Lua.Docs`), the owner of the tools' vectors that a
+  search by meaning reads (`MishkaAutomation.Hub.ToolVectors`), the owner of the
   hub's kept rules in memory (`MishkaAutomation.Hub.Rules.Kept`), the one every step that is
   harmless to repeat runs under (`MishkaAutomation.Engine.Steps`, `MishkaAutomation.Engine.Piece`), the one
   the hub's tool input schemas are built under (`MishkaAutomation.Hub.Tool.ash_schemas/1`), the writer of agent receipts
@@ -270,6 +271,7 @@ defmodule MishkaAutomation.Application do
         MishkaAutomation.People.Tiles,
         MishkaAutomation.Receipts.Writer,
         MishkaAutomation.Hub.Lua.Docs,
+        MishkaAutomation.Hub.ToolVectors,
         MishkaAutomation.Hub.Rules.Kept,
         MishkaAutomation.Template.Page.Kept,
         MishkaAutomation.Memory.Supervisor,

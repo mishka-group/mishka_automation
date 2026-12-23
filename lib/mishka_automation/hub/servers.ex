@@ -814,7 +814,7 @@ defmodule MishkaAutomation.Hub.Servers do
     do:
       plain(
         "default",
-        gettext_noop("Sign in to {$name} first: open it on the MCP hub and press Sign in."),
+        gettext_noop("Sign in to {$name} first, with Sign in on its page of the MCP hub."),
         name: name(server)
       )
 

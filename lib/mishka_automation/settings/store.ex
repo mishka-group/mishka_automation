@@ -73,6 +73,17 @@ defmodule MishkaAutomation.Settings.Store do
   end
 
   @doc """
+  Keeps `value` under `key` for every site as the system, for a value Automation itself finds
+  (`MishkaAutomation.Spend.Prices`), announced as `put/4` does.
+  """
+  @spec keep(String.t(), term()) :: {:ok, term()} | {:error, term()}
+  def keep(key, value) do
+    outcome = Settings.put(key, value, category: "automation", editable?: false)
+    told(nil, nil, key, outcome)
+    outcome
+  end
+
+  @doc """
   Writes `value` under `key` for `site_id` as `actor`, as `put/4` does, but leaves the core's
   memory and the announcements to `written/4`: for a write inside a transaction, which calls
   `written/4` after its commit.

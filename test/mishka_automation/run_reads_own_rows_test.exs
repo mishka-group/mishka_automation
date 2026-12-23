@@ -21,7 +21,17 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
   import MishkaAutomation.Test.HubToolCase, only: [assert_allowed: 1, call_tool: 3]
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
-  alias MishkaAutomation.{BulkRow, BulkWork, HubCall, HubClient, HubServer, HubSignIn}
+  alias MishkaAutomation.{
+    BulkRow,
+    BulkWork,
+    CodingMachine,
+    HubCall,
+    HubClient,
+    HubServer,
+    HubSignIn
+  }
+
+  alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeRead, KnowledgeSearch}
   alias MishkaAutomation.{LedgerExport, LogExport, RunExport}
@@ -52,6 +62,9 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
     MishkaAutomation.Wait => "a card, which its project's people read",
     MishkaAutomation.Workflow => "its maker's place in a project others are in"
   }
+
+  # Read by a permission, and changed by their own person too: a run that acts for them changes none.
+  @changed [CodingMachine]
 
   # In `MishkaAutomation.Knowledge.RunReadsTest`.
   @knowledge [KnowledgeRead, KnowledgeSearch]
@@ -151,7 +164,7 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
     assert Enum.sort(by_id) == Enum.sort(Map.keys(@shared))
 
     own = for r <- resources, Enum.any?(policies(r), &(&1.check_module == OwnRow)), do: r
-    assert Enum.sort(own) == Enum.sort(@knowledge ++ Map.keys(own!(ctx, ctx.person)))
+    assert Enum.sort(own) == Enum.sort(@knowledge ++ @changed ++ Map.keys(own!(ctx, ctx.person)))
   end
 
   test "a person reads their own, and a run that acts for them none, whoever they are", ctx do
@@ -170,6 +183,18 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
         end
       end
     end
+  end
+
+  test "the owner of a machine unpairs it by hand, and a run that acts for them does not", ctx do
+    machine =
+      [owner_id: ctx.person.id, project_ids: [ctx.project.id], actor: ctx.admin]
+      |> Keyword.put(:tenant, ctx.site.id)
+      |> Generator.coding_machine()
+      |> Generator.generate()
+
+    unpair = &CodingMachine.change(machine, :unpair, %{why: "Sold"}, &1)
+    assert {:error, %Ash.Error.Forbidden{}} = unpair.(in_run(ctx.person))
+    assert {:ok, _unpaired} = unpair.(ctx.person)
   end
 
   test "an agent of the person lists their keys, and a run's script does not", ctx do

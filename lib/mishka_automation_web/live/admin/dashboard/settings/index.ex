@@ -76,6 +76,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
@@ -265,6 +266,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     {:noreply, new_socket}
   end
 
+  # The answer of a question a part asked for by name (`{:settings_ask, confirm, event, params}`).
+  def handle_event("plugin_off", %{"id" => id, "reason" => reason}, socket) do
+    tell_section(socket, {:plugin_off, id, reason})
+    {:noreply, socket}
+  end
+
   defp switch_on(socket) do
     %{actor: actor, site_id: site_id, site_name: name} = socket.assigns.context
 
@@ -326,6 +333,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   def handle_info({:settings_ask, confirm, fun}, socket) when is_function(fun, 1),
     do: {:noreply, Ask.ask(socket, confirm, nil, fun)}
+
+  def handle_info({:settings_ask, confirm, event, params}, socket) when is_binary(event),
+    do: {:noreply, Ask.ask(socket, confirm, nil, event, params)}
 
   def handle_info({:settings_window, :open, id}, socket) when is_binary(id),
     do: {:noreply, Windows.open(socket, id)}
@@ -474,11 +484,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
             )}
           </div>
           <div
-            :if={why_line(@why)}
+            :if={Frame.why_line(@why)}
             class="mt-1 text-xs font-semibold text-[#7d2a3d]"
             data-testid="settings-off-why"
           >
-            {why_line(@why)}
+            {Frame.why_line(@why)}
           </div>
         </div>
         <Components.action_button
@@ -656,13 +666,4 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     </div>
     """
   end
-
-  defp why_line(%{"reason" => reason} = why) do
-    case why["by"] do
-      by when by in [nil, ""] -> gettext("Why: {$reason}", reason: reason)
-      by -> gettext("Switched off by {$by}: {$reason}", by: by, reason: reason)
-    end
-  end
-
-  defp why_line(_why), do: nil
 end

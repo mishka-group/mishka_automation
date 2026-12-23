@@ -439,6 +439,11 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.Usage
     resource MishkaAutomation.UsageDay
+
+    resource MishkaAutomation.PriceList do
+      define :refresh_prices, action: :refresh
+    end
+
     resource MishkaAutomation.SpendHold
     resource MishkaAutomation.AgentTurn
     resource MishkaAutomation.AssistantMessage

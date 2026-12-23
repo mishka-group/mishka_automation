@@ -3,8 +3,8 @@
 Claude Code, Codex and OpenCode take work from a site and do it on a machine that is not the CMS
 (`MishkaAutomation.Coding`, [ADR 0059](adr/0059-the-site-decides-and-a-machine-only-works.md)).
 **Built today:** the three kinds of plugin, the plugin with its switch and settings, the two shapes, the
-machines with their pairing and pages, and the runner with Claude Code. **Not built yet:** tasks, a box, the
-checks and GitHub (#24).
+machines with their pairing and pages, and the runner with its three agents, its container and its checks.
+**Not built yet:** tasks, the way out of the container, the checks' page and GitHub (#24).
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -48,6 +48,12 @@ own terminal, which takes tasks over MCP, is that person's program and is not to
 folders it is given. The machine needs Docker and an image that holds the tools of the repositories, `git`
 and a shell, named in `MISHKA_RUNNER_IMAGE`. It has no way out yet: a check that fetches packages has no
 result, and an agent, which needs its model, is refused.
+
+**The agents** (`MishkaRunner.Agents.ClaudeCode`, `Codex`, `OpenCode`) take nothing from the repository:
+its settings, hooks, plugins, servers and rules are not read. Each module says how. The machine keeps the
+model's key: `ANTHROPIC_API_KEY`, `CODEX_API_KEY`, or for OpenCode the key of the provider of the model named
+in `MISHKA_RUNNER_OPENCODE_MODEL`. Give the runner a key of its own, with a limit at the provider. Codex does not say what it costs, so it takes no task with a limit in
+dollars.
 
 **A round of checks** (`MishkaRunner.Check`) clones the commit the work started from, applies the patch in
 the box, and runs each check on the files as they were committed. A check passes, fails, or has no result

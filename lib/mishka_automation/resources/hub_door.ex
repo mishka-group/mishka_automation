@@ -9,10 +9,12 @@ defmodule MishkaAutomation.HubDoor do
   (`MishkaAutomation.Hub.Protocol.AshAi`). Search mode: an agent finds a tool, reads its inputs and
   calls it by name, so a group of a hundred tools costs its context eight.
 
-    * `find_tools(text)`: the tools of the caller's group whose name and summary hold the words
-      (`MishkaAutomation.Hub.Catalog.find/3`); search by meaning waits for the AI line;
+    * `find_tools(text)`: the tools of the caller's group whose name and summary hold the words, or say
+      the same in others on a site with an embedding model (`MishkaAutomation.Hub.Catalog.search/4`);
+      `found_by` in the answer says which;
     * `describe_tool(name)`: one tool, with the JSON schema of its inputs;
-    * `call_tool(name, arguments)`: runs it through the door (`MishkaAutomation.Hub.Call.run/3`);
+    * `call_tool(name, arguments, key)`: runs it through the door (`MishkaAutomation.Hub.Call.run/4`),
+      once under its `key` when it sends one;
     * `decision_status(call)`: how a call that asked a person first stands; approved, it runs now
       (`MishkaAutomation.Hub.Call.status/2`);
     * `decision_add_line(call, line)` and `decision_take_back(call, why)`: what the agent does with
@@ -33,11 +35,12 @@ defmodule MishkaAutomation.HubDoor do
 
   actions do
     action :find_tools, :map do
-      description "Finds the tools you may use here by words of their name and summary. Answers each tool's name, summary and risk; read one with describe_tool and run it with call_tool."
+      description "Finds the tools you may use here by words of their name and summary, and by meaning where the site has a model for it (found_by says which). Answers each tool's name, summary and risk; read one with describe_tool and run it with call_tool."
 
       argument :text, :string,
         allow_nil?: true,
-        description: "Words to look for; empty lists the first tools by name."
+        description:
+          "Words to look for, or what you want to do; empty lists the first tools by name."
 
       run {Door, op: :find}
     end
@@ -52,6 +55,12 @@ defmodule MishkaAutomation.HubDoor do
       description "Calls one tool by its name with its arguments, as you, on this site. The arguments are the shape describe_tool shows: the tool's own arguments under input beside its options (id, filter, limit), or all of them at the top level. Answers status ok with the result, asked with a call id when a person decides first (ask decision_status later), or refused with the reason."
       argument :name, :string, allow_nil?: false
       argument :arguments, :map, default: %{}
+
+      argument :key, :string,
+        allow_nil?: true,
+        description:
+          "For a tool that changes something: a new name of your own for this very call, such as a UUID. If you do not get the answer, send the same call with the same key: it never runs twice, you are answered what the first one did. A new call needs a new key."
+
       run {Door, op: :call}
     end
 

@@ -20,6 +20,19 @@ times: `<run>:<step>:<visit>`, for example
 `01a264e8-154d-7fb7-9e08-77df37c34487:send_invoice:1`. A step inside a group's branch has the
 branch in it, so two items of a group never share a key.
 
+What a stop of the server does to a step, by the moment it comes (`engine/server_stop_test.exs`
+kills the server there, at every step of a run):
+
+| The server stops | Then the step |
+|---|---|
+| before it reached the other system | runs, once |
+| in the middle of its call | is called again with the same key; an **unsafe** step is not: it fails with "The server stopped in the middle of this step", so its `error` path is followed, or the run fails |
+| after its answer, before the engine wrote it down | is not run again when it is keyed or unsafe: its kept answer is read |
+
+The engine knows that an unsafe step was called because it writes so on the step's row just before the
+call. A for-each runs one branch for each item when its body has an unsafe step, so an item is held to
+its one call as any other step is.
+
 **A stopped run repeats nothing.** Once a run is stopped its running step is not tried again, also
 when its server went down and the job is picked up later. The request it had open is closed where it
 can be, but an outside service may have got the call already; the run's page says so (ADR 0047).
@@ -83,9 +96,10 @@ One order, and the same answer both times: it honours the key. Two orders: it ig
 
 For a step whose receiver may not honour its key:
 
-1. **Turn its retries off.** Set its tries to 1 (`retry.max_attempts`). A crash can still repeat it,
-   which is rare; a failure goes to its `error` path.
-2. **Mark the receiver.** When the receiver honours the key, say so in the step's Setup.
+1. **Mark the receiver as one that ignores the key.** The engine then calls it once for a visit, also
+   when the server stops in the middle of the call; a failure goes to its `error` path. Tries set to 1
+   (`retry.max_attempts`) stop only the retries: a stop of the server still repeats the call.
+2. **Mark one that honours it.** When the receiver honours the key, say so in the step's Setup.
 3. **Ask a person first.** A Question or Approval step before it lets a person check the run, and a
    step that went wrong is looked at by a person before anything runs twice.
 

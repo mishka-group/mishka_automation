@@ -14,6 +14,7 @@ defmodule MishkaRunner.Agents.ClaudeCodeTest do
     dollars: 2.5,
     hub: "https://site.test/mcp/dev",
     token: "token-of-one-task",
+    work: "/tasks/one/work",
     config: "/tasks/one/config"
   }
 

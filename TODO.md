@@ -18,10 +18,10 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ### Overview
 
-- [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. AI steps are real since #259 and say their own kind, so the AI stand-in goes once the dev samples use them; the other two when those step types exist. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#27)
-- [ ] **What it uses:** (#27)
+- [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. AI steps are real since #259 and say their own kind, so the AI stand-in goes once the dev samples use them; the other two when those step types exist. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#71, #336)
+- [ ] **What it uses:** (#71)
   - [ ] **The coding agent of a step** is a sample name until coding agent steps exist. `workflow/sample.ex` `models` (#71)
-- [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#27)
+- [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#253, #336)
 - [ ] **Leaving a changed Settings tab by a link does not ask:** another tab asks first (the core's `Windows.inline_dirty?`), a link off the page drops what was typed. The page editor's guard is a hook of the builder (`PbLeaveGuard`); a form page of the CMS has none, in any extension, so it belongs to the core. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
 - [ ] **A picker's search box empties at a pick while its list stays filtered** (mishka_gervaz 0.0.16): fixed in gervaz after 0.0.16, for a form's picker and a table's filter; here with its next release. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
 
@@ -48,7 +48,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A page opened on a draft already ahead of the live version misses the undo back to it:** such a page, while it only watches, has not heard which draft is live, so the pill keeps "v2 draft" after the other page undoes to exactly the live version, until a publish or a reload. Every page open at the publish follows it. Closing it takes a read of the live version for each such page. `builder/document.ex` `drafted/3` (#266)
 - [ ] **A top-bar registry:** the top bar of the builder gets its entries from a registry that an extension can add to. A feature for later, not a fix. Noted as m16 in #92 (#92)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
-- [ ] **A For each over 1,000 items** is allowed by its items limit and refused by the run's limit of 1,000 step runs, which no page shows. Issue: [#347](https://github.com/mishka-group/mishka_automation/issues/347). `workflow/definition.ex` `Limits`, `engine/branches.ex` `within_steps`
 
 ## Runs list and one run
 
@@ -72,7 +71,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, this month's raises and drops, the site's rule), Requests with where they stand (ready, needs checks, needs runs, closing soon), their moves and their panel beside the list (what was measured, the checklist, Raise, Raise anyway, Refuse, each with Undo), History with the last 30 days, each kind's count, Search, its kind filter and Export, How levels work with this month's calls per kind, Never allowed, and Budgets (#267: This month with the site's spend, cap, projection and daily limit, the budget rows by kind with On track, Near limit and Held, Today, By model with its drawer, New budget and Budget of <name>, opened from Workflows, One workflow and One person too) read real data. Hidden until their parts exist (#168):
 
-- [ ] **The price list's note in By model** ("The price list could not be refreshed at 13:10" with Try again): By model reads what each call cost from its usage rows; prices come from llm_db's catalog compiled into the build, with nothing that refreshes them, so there is no failed refresh to say. Issue: [#73](https://github.com/mishka-group/mishka_automation/issues/73) (prices kept and corrected on the Provider page). `trust/budgets/parts.ex` `models/1`
 - [ ] **Bots on each level** (the tiles' second count): not drawn. Real once Automation has bots (#168).
 - [ ] **The row after a failed check** (How levels work): not drawn. Real once checks record their verdicts and drop a level for them (#168).
 - [ ] **The ready ones first** (Requests' order) counts only the checks put on record, not what the runs measured or a past expiry; the row's status says the rest. Real if the order should read every card's runs (#168). `resources/__fragments/level_request_table.ex` `ready_rank`
@@ -105,7 +103,8 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`
 - [ ] **No task can be made:** the floor, the MCP command with its tools and "Working now" are pale, "New task" is disabled, and One task says that nothing is there. Issues: [#40](https://github.com/mishka-group/mishka_automation/issues/40), [#70](https://github.com/mishka-group/mishka_automation/issues/70). `live/admin/dashboard/agents/`
 - [ ] **The workspace rules** are pale until the server runs the checks. The three settings of the plugin are kept and nothing reads them yet. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding.ex`
-- [ ] **A runner starts Claude Code alone:** Codex and OpenCode say that a person starts them. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/agent/`
+- [ ] **Codex and OpenCode say that a person starts them,** and a runner starts them too since it has their adapters. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/agent/`
+- [ ] **The runner's Codex has only met its stand-in:** its flags and lines are from Codex's own pages and source. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/agents/codex.ex`
 - [ ] **The container has no way out:** a check that fetches packages has no result, and an agent is refused, until the runner has the proxy with the allowed hosts. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/boxes/container.ex`
 - [ ] **The site hands out no checks yet:** the runner does a round of them, and nothing makes one. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/check.ex`
 - [ ] **A box limits memory, processors, processes and the size of one file,** not the size of the whole folder it works in. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/boxes/container.ex`
@@ -113,7 +112,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 ## Library
 
 - [ ] **A skill card's bots count** is 0 until bots exist (#58). `library/parts.ex`
-- [ ] **The same call twice is not refused by the hub** (tool page, Policy tab, "Kept safe by the hub"): the panel lists what holds today (the permission a caller needs, a change of the default that asks why, whether the tool is locked, its receipt checks, a read-only key refused a change, Ask first, the call log). The hub refuses a second run of a call that carries a key (#273, `Hub.Claims`), and only the agent step sends one: an MCP client has no way to name its call yet, so the design's "The same call twice does nothing" does not hold for it. (A master's lock for all sites is a hub rule on All sites, #193, listed under "Rules on this tool".) `hub/call.ex`, `live/admin/dashboard/library/tool.ex` `policy/1` (#35)
 - [ ] **The builder guide's Library picture still shows Send an email and Notify people in Actions:** its text names the Messages list; `images/library-actions.webp` needs a new picture of the builder's Steps tab with the Messages section. `docs/artifacts/workflow-builder-guide/index.html` (#189, [issue](https://github.com/mishka-group/mishka_automation/issues/189))
 - [ ] **The MCP hub guide's agent card and activity line pictures predate the readable-cards polish:** re-shoot `images/140-agent-edit-card.webp` and the activity line pictures of section 15 at :4030 so they show the sentence card, the fold and the lock. `docs/artifacts/mcp-hub-guide/index.html` (#204)
 - [ ] **The MCP hub guide's Connect pictures predate the agent tabs:** `images/02-address-card.webp`, `03-connect-key.webp`, `04-connect-codex.webp` and `04-connect-any.webp` still show the agent chips as radios and the ways in as two cards; re-shoot them at :4030 with the tab list, "Show setup for" and the line saying any client may connect. `docs/artifacts/mcp-hub-guide/index.html` (#188)
@@ -133,8 +131,8 @@ The people, their roles, what they made, the runs they started, the cards they a
 
 The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes with what a run costs, the Trust ladder and its notes, the band's Spend this month and Fuel for the month (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts, from `UsageDay` and `Budget`) read real data, each a link to its page filtered. The rest is drawn from samples, each block marked with the "Sample" chip:
 
-- [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1` (#27)
-- [ ] **Dropped after failed checks** (the Trust ladder's note): says the drops of today made by nobody, the ones Trust records now: a raise that ended and runs failed in a row. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1` (#27)
+- [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1` (#38)
+- [ ] **Dropped after failed checks** (the Trust ladder's note): says the drops of today made by nobody, the ones Trust records now: a raise that ended and runs failed in a row. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1` (#336)
 
 ## Control room
 

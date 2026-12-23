@@ -37,6 +37,11 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   wire name: it is found in the caller's own list. A tool whose wire name passes 64 letters, or
   that two tools share, is left out of the list and stays reachable through `call_tool`.
 
+  ## A key
+
+  A call of a listed tool that must run once carries `"_meta": {"#{"mishka.tools/key"}": "…"}`
+  beside its `arguments`: it becomes `call_tool`'s `key` (`MishkaAutomation.Hub.Claims`).
+
   ## Queries
 
   A `tools/list` reads what a `find_tools` reads (the catalogue's outside servers, one query, two
@@ -50,6 +55,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   alias MishkaAutomation.Hub.Protocol.AshAi
 
   @fixed ~w(find_tools describe_tool call_tool decision_status decision_add_line decision_take_back lua_docs lua_eval)
+  @key "mishka.tools/key"
   @wire ~r/^[a-zA-Z0-9_-]{1,64}$/
   @budget 32_000
   @budget_key "automation.hub.full_budget"
@@ -153,13 +159,17 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
       |> Map.merge(%{
         "name" => "call_tool",
         "arguments" => %{
-          "input" => %{"name" => name, "arguments" => params["arguments"] || %{}}
+          "input" => keyed(%{"name" => name, "arguments" => params["arguments"] || %{}}, params)
         }
       })
 
     %{conn | body_params: Map.put(message, "params", call)}
     |> named(params["name"])
   end
+
+  # A tool's own arguments have no room for the call's key, so its client sends it in `_meta`.
+  defp keyed(input, %{"_meta" => %{@key => key}}), do: Map.put(input, "key", key)
+  defp keyed(input, _params), do: input
 
   # The 2026-07-28 revision asks for an `Mcp-Name` header equal to the body's name: it is moved
   # with the body when it named the tool the agent called, and left as it came otherwise.

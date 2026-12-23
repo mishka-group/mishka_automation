@@ -37,7 +37,9 @@ defmodule MishkaAutomation.Engine.ChunksTest do
           "mode" => "for_each",
           "rules" => Map.put(rules, "items", "input.items")
         }
+        | for(%{"group" => "after"} <- steps, do: %{"key" => "after", "name" => "After"})
       ],
+      "pipes" => for(%{"group" => "after"} <- steps, do: %{"from" => "each", "to" => "after"}),
       "steps" => steps
     }
 
@@ -100,6 +102,15 @@ defmodule MishkaAutomation.Engine.ChunksTest do
                      %{run_id: ^run_id}}
   end
 
+  test "a list of 1,000 items, the items limit, goes through, and the run goes on after it",
+       ctx do
+    after_it = %{work("tell", 1) | "group" => "after"}
+    run = run!(ctx, %{}, [work("get", 1), after_it], Enum.to_list(1..1_000))
+
+    assert %{state: :succeeded, error: nil, steps_done: 1_003} = run
+    assert Work.effects()["#{run.id}:tell:1"] == 1
+  end
+
   test "carry on hands a failed item on, in its place", ctx do
     items = [1, %{"fail" => true}, 3]
     run = run!(ctx, %{"on_failure" => "continue"}, [work("get", 1)], items)
@@ -160,5 +171,31 @@ defmodule MishkaAutomation.Engine.ChunksTest do
     run = run!(ctx, %{}, [work("get", 3)], [1, 2, 3])
     assert run.state == :succeeded
     assert ctx |> branches(run) |> Enum.map(& &1.chunk) == [false, false, false]
+  end
+
+  test "a body with a step that must not repeat runs one branch per item, each held to one call",
+       ctx do
+    MishkaCmsCore.Test.Installer.register!(
+      MishkaAutomation.Test.Hooks.Tools,
+      MishkaCmsCore.Agent.Operation.event()
+    )
+
+    read = %{
+      "type" => "cms.tool_call",
+      "settings" => %{"tool" => "automation_test:project:read", "args" => %{}}
+    }
+
+    run = run!(ctx, %{}, ["read" |> work(1) |> Map.merge(read)], [1, 2])
+    assert run.state == :succeeded, inspect(run.error)
+    assert ctx |> branches(run) |> Enum.map(& &1.chunk) == [false, false]
+
+    rows =
+      MishkaAutomation.StepRun
+      |> Ash.read!(opts(ctx))
+      |> Enum.filter(&(&1.run_id == run.id and &1.step_id == "read"))
+
+    assert [one, two] = rows
+    assert {one.called_piece, two.called_piece} == {one.execution_id, two.execution_id}
+    refute one.called_piece == two.called_piece
   end
 end

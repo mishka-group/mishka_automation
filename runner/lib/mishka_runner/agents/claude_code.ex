@@ -43,6 +43,9 @@ defmodule MishkaRunner.Agents.ClaudeCode do
   def program, do: "claude"
 
   @impl true
+  def counts_money?, do: true
+
+  @impl true
   def keeps, do: ["ANTHROPIC_API_KEY"]
 
   @impl true
