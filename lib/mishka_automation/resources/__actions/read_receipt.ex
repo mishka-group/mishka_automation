@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Actions.ReadReceipt do
   @moduledoc """
   The body of `MishkaAutomation.Receipts.Agent`'s two reads, as the call's actor on the call's site
-  and from the surface it came by (the API or the dashboard): `MishkaAutomation.Receipts.show/3`
+  and from the surface it came by (the API or the dashboard): `MishkaAutomation.Receipts.fetch/3`
   and `MishkaAutomation.Receipts.list/3`. A receipt that is not there and one the actor may not read
   are the same `Ash.Error.Query.NotFound`.
   """
@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Resources.Actions.ReadReceipt do
 
   @impl true
   def run(%{action: %{name: :read_receipt}, arguments: %{id: id}}, _opts, context) do
-    case Receipts.show(id, context.actor, reach(context)) do
+    case Receipts.fetch(id, context.actor, reach(context)) do
       {:ok, receipt} ->
         {:ok, receipt}
 

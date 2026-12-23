@@ -35,6 +35,7 @@ defmodule MishkaAutomation.MixProject do
           "docs/hub-plugins.md",
           "docs/knowledge-plugins.md",
           "docs/evals-plugins.md",
+          "docs/receipts.md",
           "documentation/dsls/DSL-MishkaAutomation.Hub.AgentRules.md",
           "docs/when-a-step-runs-twice.md",
           "CHANGELOG.md",

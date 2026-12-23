@@ -18,16 +18,20 @@ defmodule MishkaAutomation.Receipts do
   receipt, is never kept. A receipt with no site (a master's own operation, a global record) or of
   a site that has not installed Automation is not saved.
 
-  Out of Automation a receipt goes as `public/1` says it: `show/3` answers one, from this node's
+  Out of Automation a receipt goes as `public/1` says it: `fetch/3` answers one, from this node's
   memory while the core holds it and else the saved row, and `list/3` a short list. Both read as a
   person, on one site.
 
-  In IEx, `recent/1` lists the newest saved receipts:
+  In IEx, `recent/1` lists the newest receipts, `show/1` opens one and `tail/1` follows new ones, as
+  `mix mishka_automation.receipts` does in a terminal (`MishkaAutomation.Receipts.Terminal`):
 
-      MishkaAutomation.Receipts.recent(site_id: site.id, status: :failed)
+      MishkaAutomation.Receipts.recent(site: "shop.example.com", status: :failed)
+
+  A test asserts one with `MishkaAutomation.Test.ReceiptAssertions`.
   """
 
   alias MishkaAutomation.Receipt
+  alias MishkaAutomation.Receipts.Terminal
   alias MishkaCmsCore.Agent.Receipt, as: CoreReceipt
   alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
 
@@ -149,8 +153,8 @@ defmodule MishkaAutomation.Receipts do
   The core's memory answers with no query, so a receipt that has just ended is found before the
   writer has saved it; else the saved row does, one query, so one of another node is found too.
   """
-  @spec show(String.t(), map() | nil, keyword()) :: {:ok, map()} | {:error, :not_found}
-  def show(id, actor, opts \\ []) do
+  @spec fetch(String.t(), map() | nil, keyword()) :: {:ok, map()} | {:error, :not_found}
+  def fetch(id, actor, opts \\ []) do
     site_id = opts[:site_id]
 
     case CoreReceipts.get(id, actor, surface: opts[:surface]) do
@@ -185,10 +189,12 @@ defmodule MishkaAutomation.Receipts do
   The newest saved receipts `actor` may read that `args` keep (`:operation`, `:status`,
   `:subject_id`, `:since` and `:limit`, 20 by default and 100 at most), each only what one picks a
   receipt by: `"id"`, `"operation"`, `"status"`, `"finished_at"`, `"subject_id"` and
-  `"stopped_at"`. `opts` as `show/3`. One query.
+  `"stopped_at"`. `opts` as `fetch/3`. One query.
   """
   @spec list(map(), map() | nil, keyword()) :: [map()]
-  def list(args, actor, opts \\ []) do
+  def list(args, actor, opts \\ []), do: args |> read(actor, opts) |> Enum.map(&line/1)
+
+  defp read(args, actor, opts) do
     action = if is_nil(opts[:site_id]), do: :master_recent, else: :recent
 
     args =
@@ -198,7 +204,7 @@ defmodule MishkaAutomation.Receipts do
     |> Ash.Query.for_read(action, args, reads(actor, opts))
     |> Ash.read()
     |> case do
-      {:ok, receipts} -> Enum.map(receipts, &line/1)
+      {:ok, receipts} -> receipts
       {:error, _refused} -> []
     end
   end
@@ -326,22 +332,19 @@ defmodule MishkaAutomation.Receipts do
     end
   end
 
-  @doc """
-  The newest saved receipts, for a developer in IEx. `opts`: `:site_id` (one site; every site when
-  left out), `:actor` (read as that person, through the receipts' reading rule; without one the
-  read is the system's and sees every receipt, which is why this is for IEx only), and the filters
-  of `MishkaAutomation.Receipt`'s `:recent`: `:operation`, `:status`, `:source`, `:actor_kind`,
-  `:from`, `:to` and `:limit` (20 by default).
-  """
-  @spec recent(keyword()) :: [Receipt.t()]
-  def recent(opts \\ []) do
-    {site_id, opts} = Keyword.pop(opts, :site_id)
-    {actor, args} = Keyword.pop(opts, :actor)
-    action = if is_nil(site_id), do: :master_recent, else: :recent
-    read_opts = if actor, do: [actor: actor], else: [authorize?: false]
+  @doc "As `list/3`, each receipt whole (`public/1`)."
+  @spec newest(map(), map() | nil, keyword()) :: [map()]
+  def newest(args, actor, opts \\ []), do: args |> read(actor, opts) |> Enum.map(&public/1)
 
-    Receipt
-    |> Ash.Query.for_read(action, Map.new(args), [tenant: site_id] ++ read_opts)
-    |> Ash.read!([tenant: site_id] ++ read_opts)
-  end
+  @doc "Prints one receipt stage by stage in IEx, see `MishkaAutomation.Receipts.Terminal`."
+  @spec show(String.t()) :: :ok
+  defdelegate show(id), to: Terminal
+
+  @doc "Prints the newest receipts in IEx, with the options of `MishkaAutomation.Receipts.Terminal`."
+  @spec recent(keyword()) :: :ok
+  defdelegate recent(opts \\ []), to: Terminal
+
+  @doc "Prints new receipts as they arrive in IEx until Enter, see `MishkaAutomation.Receipts.Terminal`."
+  @spec tail(keyword()) :: :ok
+  defdelegate tail(opts \\ []), to: Terminal
 end

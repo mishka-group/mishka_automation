@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Receipts.WriterTest do
     :ok = Writer.hand_over(late, name)
     assert %{saved: 1} = Writer.flush(name)
 
-    assert [row] = MishkaAutomation.Receipts.recent(site_id: site.id)
+    assert [row] = Ash.read!(MishkaAutomation.Receipt, tenant: site.id, authorize?: false)
     assert row.receipt_id == core.id
 
     assert %{"status" => "verified", "kind" => "ui_observed"} =
