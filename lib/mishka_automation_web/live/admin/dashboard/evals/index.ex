@@ -284,8 +284,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       case Scope.update(full, :stop, user) do
         {:ok, _full} ->
           text =
-            gettext("The run was stopped after {$ran} of {$of} suites.",
-              ran: full.ran,
+            gettext("The run was stopped at suite {$at} of {$of}.",
+              at: Parts.turn(full),
               of: length(full.suite_ids)
             )
 
@@ -709,7 +709,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   defp run_all(%{full: %{state: :running} = full} = assigns) do
     of = length(full.suite_ids)
-    assigns = assign(assigns, at: min(full.ran + 1, of), of: of)
+    assigns = assign(assigns, at: Parts.turn(full), of: of)
 
     ~H"""
     <Components.action_button

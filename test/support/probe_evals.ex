@@ -30,10 +30,16 @@ defmodule MishkaAutomation.Test.ProbeEvals do
   @spec tell(pid()) :: :ok
   def tell(pid), do: :persistent_term.put({__MODULE__, :told}, pid)
 
+  @doc "The suite of `subject` cannot run from now on, with why."
+  @spec refuse(String.t(), String.t()) :: :ok
+  def refuse(subject, why), do: :persistent_term.put({__MODULE__, :refused}, {subject, why})
+
   @doc "Forgets all of it."
   @spec reset() :: :ok
   def reset do
-    for key <- [:play, :version, :check, :told], do: :persistent_term.erase({__MODULE__, key})
+    for key <- [:play, :version, :check, :told, :refused],
+        do: :persistent_term.erase({__MODULE__, key})
+
     :ok
   end
 
@@ -62,8 +68,12 @@ defmodule MishkaAutomation.Test.ProbeEvals do
     def suite, do: %{name: "Probe", proves: "It does what the test says."}
 
     @impl true
-    def prepare(_suite, asked),
-      do: {:ok, %{state: nil, version: asked["version"] || ProbeEvals.kept(:version)}}
+    def prepare(_suite, asked) do
+      case ProbeEvals.kept(:refused) do
+        {"probe.search", why} -> {:error, why}
+        _runs -> {:ok, %{state: nil, version: asked["version"] || ProbeEvals.kept(:version)}}
+      end
+    end
 
     @impl true
     def outcome(example, _state), do: ProbeEvals.asked(example)

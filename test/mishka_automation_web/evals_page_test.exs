@@ -349,7 +349,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       press(view, "evals-stop-all")
       render_click(view, "question_confirm", %{})
       view = settled(view)
-      assert text(view, "[data-testid=evals-strip-ended]") =~ "stopped after 0 of 2 suites"
+      assert text(view, "[data-testid=evals-strip-ended]") =~ "stopped at suite 1 of 2"
 
       full = full_run!(ctx.site, admin)
       view = open(admin)
@@ -361,6 +361,38 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
 
       press(view, "evals-close-note")
       refute has_element?(view, "[data-testid=evals-strip-ended]")
+    end
+
+    test "a suite that could not run is said, and the end is not green", ctx do
+      played!(suite!(ctx.site, "probe.search"), [true])
+      played!(suite!(ctx.site, "probe.once"), [true])
+      ProbeEvals.refuse("probe.search", "Its model does not answer.")
+      admin = admin(ctx)
+      full_run!(ctx.site, admin)
+      view = open(admin)
+
+      strip = "[data-testid=evals-strip-ended]"
+      assert text(view, strip) =~ "1 of 2 suites ran: 1 of 1 cases pass"
+      assert text(view, strip) =~ "1 suite could not run, so it is not checked."
+      assert has_element?(view, strip <> "[data-tone=warn]")
+      assert tile(view, "full") =~ "1 could not run"
+
+      press(view, "evals-show-each")
+      assert text(view, "[data-testid=evals-full-ran]") == "1 of 2"
+      assert text(view, "[data-testid=evals-full-could-not]") == "1"
+      assert text(view, "[data-testid=evals-drawer-full]") =~ "Could not run"
+    end
+
+    test "a sample is counted as one, not as written by hand", ctx do
+      suite = suite!(ctx.site, "probe.search")
+      played!(suite, [true, true])
+      [one | _more] = examples(suite)
+      Ash.Seed.update!(one, %{source: "samples"})
+      view = open(admin(ctx))
+      press(view, "evals-tile-cases")
+      drawer = text(view, "[data-testid=evals-drawer-cases]")
+      assert drawer =~ "written by hand1"
+      assert drawer =~ "samples1"
     end
 
     test "a person with the settings of Automation keeps the night, others read it", ctx do

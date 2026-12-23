@@ -104,7 +104,12 @@ defmodule MishkaAutomation.Evals.Overview do
     counts =
       for {key, query} <- [
             all: Ash.Query.new(EvalCase),
-            hand: Ash.Query.filter(EvalCase, origin == :hand),
+            hand:
+              Ash.Query.filter(
+                EvalCase,
+                origin == :hand and (is_nil(source) or source != "samples")
+              ),
+            sample: Ash.Query.filter(EvalCase, origin == :hand and source == "samples"),
             plugin: Ash.Query.filter(EvalCase, origin == :plugin),
             run: Ash.Query.filter(EvalCase, origin == :run),
             held: Ash.Query.filter(EvalCase, held)

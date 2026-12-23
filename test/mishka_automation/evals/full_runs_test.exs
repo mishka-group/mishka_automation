@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Evals.FullRunsTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalFullRun, EvalRun, EvalSuite, Scope}
+  alias MishkaAutomation.{EvalFullRun, EvalResult, EvalRun, EvalSuite, Scope}
   alias MishkaAutomation.Evals.{FullRuns, Night, Overview}
   alias MishkaAutomation.Test.ProbeEvals
 
@@ -55,6 +55,46 @@ defmodule MishkaAutomation.Evals.FullRunsTest do
   # One turn of the full run's own job.
   defp turn, do: Oban.drain_queue(queue: :automation, with_safety: false)
 
+  # A run of the suite `id` for `full` that began five seconds ago, with a result of each state.
+  defp begun!(site, id, full, states) do
+    run =
+      Ash.Seed.seed!(
+        EvalRun,
+        %{
+          suite_id: id,
+          site_id: site.id,
+          full_run_id: full.id,
+          why: "hand",
+          state: :running,
+          started_at: DateTime.add(DateTime.utc_now(), -5),
+          cases: 12,
+          done: length(states)
+        },
+        tenant: site.id
+      )
+
+    for {state, n} <- Enum.with_index(states),
+        do:
+          Ash.Seed.seed!(
+            EvalResult,
+            %{
+              run_id: run.id,
+              site_id: site.id,
+              name: "example #{n}",
+              state: state,
+              passed: state == :pass,
+              example_key: "e#{n}",
+              checks_key: "c",
+              cost: Decimal.new("0.01"),
+              asked_at: DateTime.utc_now(),
+              ms: 10
+            },
+            tenant: site.id
+          )
+
+    run
+  end
+
   defp fulls(ctx), do: Ash.read!(EvalFullRun, tenant: ctx.site.id, authorize?: false)
 
   test "its suites run one after the other, and its sums are the sums of their runs", ctx do
@@ -92,6 +132,43 @@ defmodule MishkaAutomation.Evals.FullRunsTest do
     refute EvalSuite
            |> Ash.Query.filter(not is_nil(asked_at))
            |> Ash.exists?(tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "stopped while a suite runs, it counts the examples that ran", ctx do
+    {:ok, full} = start(ctx)
+    turn()
+    [first, _second] = full.suite_ids
+    begun!(ctx.site, first, full, [:pass, :fail])
+
+    {:ok, _stopped} = Scope.update(full, :stop, ctx.admin)
+
+    assert %{state: :stopped, ran: 0, ended: 1, could_not: 0, cases: 2, passing: 1} =
+             now = Overview.full(ctx.admin)
+
+    assert now.ms >= 5_000
+    assert Decimal.equal?(now.cost, Decimal.new("0.02"))
+  end
+
+  test "a suite that began again counts once, and what its first try cost stays in the sum",
+       ctx do
+    {:ok, full} = start(ctx)
+    [first, _second] = full.suite_ids
+
+    began = begun!(ctx.site, first, full, [:pass, :pass])
+    Ash.Seed.update!(began, %{state: :stopped, passing: 2, cost: Decimal.new("0.02"), ms: 5_000})
+    again = begun!(ctx.site, first, full, [:pass])
+    Ash.Seed.update!(again, %{state: :done, cases: 1, passing: 1, cost: Decimal.new("0.01")})
+
+    assert %{ran: 1, ended: 1, cases: 1, passing: 1} = now = Overview.full(ctx.admin)
+    assert Decimal.equal?(now.cost, Decimal.new("0.03"))
+  end
+
+  test "a suite that could not run is counted apart from those that ran", ctx do
+    [search, _once] = ctx.suites
+    ProbeEvals.refuse("probe.search", "Its model does not answer.")
+    full = full_run!(ctx.site, ctx.admin)
+    assert %{state: :done, ran: 1, ended: 2, could_not: 1, cases: 1, passing: 1} = full
+    assert %{state: :failed} = last_run(search)
   end
 
   test "a suite that goes away while it waits does not hold the others", ctx do

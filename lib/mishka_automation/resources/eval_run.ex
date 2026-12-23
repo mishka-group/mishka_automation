@@ -166,8 +166,8 @@ defmodule MishkaAutomation.EvalRun do
     end
 
     update :halt do
-      description "Ends a running run early, with why: the suite's run's own."
-      accept [:failure, :gates]
+      description "Ends a running run early, with why and what ran until then: the suite's run's own."
+      accept [:failure, :gates, :passing, :unsteady, :no_result, :cost, :ms]
       change filter(expr(state == :running))
       change set_attribute(:state, :stopped)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
@@ -432,6 +432,28 @@ defmodule MishkaAutomation.EvalRun do
               expr(cases > no_result and passing * 100 < bar * (cases - no_result)) do
       public? true
       description "Whether the examples that gave a result are under its bar."
+    end
+
+    calculate :replaced,
+              :boolean,
+              expr(
+                exists(
+                  MishkaAutomation.EvalRun,
+                  suite_id == parent(suite_id) and full_run_id == parent(full_run_id) and
+                    id > parent(id)
+                )
+              ) do
+      public? true
+
+      description "Whether its suite began again in the same full run, since what it tests changed meanwhile."
+    end
+
+    calculate :ran,
+              :integer,
+              expr(if state == :stopped, do: done, else: cases) do
+      public? true
+
+      description "How many of its examples were tried: those that ran before it was stopped, else all it counts."
     end
 
     calculate :subject, :string, expr(suite.subject) do

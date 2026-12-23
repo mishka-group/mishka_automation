@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Evals.Stop do
   @moduledoc """
   The `:stop` change of a `MishkaAutomation.EvalRun`: a person ends a run that still runs. The
-  examples that ran keep their result, no gate opens (each says how far the run came), and the
+  examples that ran keep their result and are counted on it, no gate opens (each says how far the run came), and the
   suite keeps the verdict of its last finished run; a full run it is one of goes on with the next
   suite. Its job stops at its next write. A run that ended
   before the press is refused as stale.
@@ -16,8 +16,10 @@ defmodule MishkaAutomation.Evals.Stop do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Evals.{FullRuns, Gates}
-  alias MishkaAutomation.EvalSuite
+  require Ash.Query
+
+  alias MishkaAutomation.{EvalRun, EvalSuite}
+  alias MishkaAutomation.Evals.{FullRuns, Gates, Tally}
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -35,7 +37,14 @@ defmodule MishkaAutomation.Evals.Stop do
     end)
   end
 
-  defp stopped(%{data: run} = changeset) do
+  # The run is read again and held, so no example is kept between the count and the end.
+  defp stopped(%{data: %{id: id, site_id: site_id}} = changeset) do
+    run =
+      EvalRun
+      |> Ash.Query.filter(id == ^id)
+      |> Ash.Query.lock(:for_update)
+      |> Ash.read_one!(tenant: site_id, authorize?: false)
+
     suite = Ash.get!(EvalSuite, run.suite_id, tenant: run.site_id, authorize?: false)
 
     ended = %{
@@ -45,7 +54,7 @@ defmodule MishkaAutomation.Evals.Stop do
     }
 
     changeset
-    |> Ash.Changeset.force_change_attributes(ended)
+    |> Ash.Changeset.force_change_attributes(Map.merge(ended, Tally.so_far(run)))
     |> Ash.Changeset.force_change_attribute(
       :gates,
       run |> struct(ended) |> Gates.decide(suite.subject)

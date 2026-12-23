@@ -87,6 +87,7 @@ defmodule MishkaAutomation.Evals.Runner do
     Night,
     Shipped,
     Subject,
+    Tally,
     Verdict
   }
 
@@ -684,7 +685,7 @@ defmodule MishkaAutomation.Evals.Runner do
       verdicts: verdicts,
       outcome: kept,
       cut: cut?,
-      cost: Enum.reduce(verdicts, outcome.cost, &sum(&1.cost, &2)),
+      cost: Enum.reduce(verdicts, outcome.cost, &Tally.sum(&1.cost, &2)),
       kept: outcome.kept,
       once: outcome.once,
       ms: since(started)
@@ -905,7 +906,7 @@ defmodule MishkaAutomation.Evals.Runner do
         tries: Enum.map(tries, &kept_try/1),
         asked_at: DateTime.utc_now(),
         ms: Enum.sum_by(tries, & &1.ms),
-        cost: Enum.reduce(tries, nil, &sum(&1.cost, &2))
+        cost: Enum.reduce(tries, nil, &Tally.sum(&1.cost, &2))
       },
       job
     )
@@ -1002,7 +1003,7 @@ defmodule MishkaAutomation.Evals.Runner do
   # One example tried again: its result is kept, and nothing is said of the suite.
   defp finished(%{why: "case"} = run, suite, done, left) do
     results = light(run)
-    counts = counts(results)
+    counts = Tally.counts(results)
 
     kept =
       counts
@@ -1011,14 +1012,14 @@ defmodule MishkaAutomation.Evals.Runner do
         left_out: left,
         passed: counts.passing == counts.cases and counts.cases > 0
       })
-      |> Map.merge(took(results, run))
+      |> Map.merge(Tally.took(results, run))
 
     run |> moved(:finish_apart, kept) |> settled(suite)
   end
 
   defp finished(run, suite, done, left) do
     results = light(run)
-    counts = counts(results)
+    counts = Tally.counts(results)
     ran = struct(run, Map.merge(counts, %{state: :done, done: done, left_out: left}))
     ran = %{ran | passed: Gate.at_bar(ran) == :open}
     ran = %{ran | report: reports(results, ran, suite)}
@@ -1031,16 +1032,10 @@ defmodule MishkaAutomation.Evals.Runner do
         report: ran.report,
         gates: Gates.decide(ran, suite.subject)
       })
-      |> Map.merge(took(results, run))
+      |> Map.merge(Tally.took(results, run))
 
     run |> moved(:finish, kept) |> settled(suite)
   end
-
-  defp took(results, run),
-    do: %{
-      cost: Enum.reduce(results, nil, &sum(&1.cost, &2)),
-      ms: DateTime.diff(DateTime.utc_now(), run.started_at, :millisecond)
-    }
 
   defp light(run) do
     EvalResult
@@ -1048,23 +1043,6 @@ defmodule MishkaAutomation.Evals.Runner do
     |> Ash.Query.deselect([:tries])
     |> Ash.Query.sort(name: :asc)
     |> Ash.read!(tenant: run.site_id, authorize?: false)
-  end
-
-  defp counts(results) do
-    states = Enum.frequencies_by(results, & &1.state)
-    changes = Enum.frequencies_by(results, & &1.change)
-    reused = for %{reused_id: id, asked_at: at} when is_binary(id) <- results, do: at
-
-    %{
-      cases: length(results),
-      passing: Map.get(states, :pass, 0),
-      unsteady: Map.get(states, :unsteady, 0),
-      no_result: Map.get(states, :no_result, 0),
-      worse: Map.get(changes, :broke, 0),
-      better: Map.get(changes, :fixed, 0),
-      reused: length(reused),
-      reused_from: Enum.min(reused, DateTime, fn -> nil end)
-    }
   end
 
   defp reports(results, run, suite) do
@@ -1092,11 +1070,15 @@ defmodule MishkaAutomation.Evals.Runner do
   defp ended(run, suite, action, sentence) do
     failure = String.slice(sentence, 0, @failure)
     ended = struct(run, state: :stopped, failure: failure)
+    kept = %{failure: failure, gates: Gates.decide(ended, suite.subject)}
 
     run
-    |> moved(action, %{failure: failure, gates: Gates.decide(ended, suite.subject)})
+    |> moved(action, Map.merge(kept, ran(action, run)))
     |> settled(suite)
   end
+
+  defp ran(:halt, run), do: Tally.so_far(run)
+  defp ran(:fail, _run), do: %{}
 
   # A run that ended meanwhile (a person stopped it) stays as it is.
   defp moved(run, action, input) do
@@ -1122,10 +1104,6 @@ defmodule MishkaAutomation.Evals.Runner do
   ## Small things
 
   defp since(started), do: System.monotonic_time(:millisecond) - started
-
-  defp sum(nil, total), do: total
-  defp sum(cost, nil), do: cost
-  defp sum(cost, total), do: Decimal.add(cost, total)
 
   defp broke(module), do: said(gettext_noop("{$module} failed."), module: inspect(module))
 

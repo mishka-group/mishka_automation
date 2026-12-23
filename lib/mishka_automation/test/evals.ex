@@ -191,7 +191,7 @@ defmodule MishkaAutomation.Test.Evals do
     Ash.get!(EvalFullRun, full.id,
       tenant: full.site_id,
       authorize?: false,
-      load: [:ran, :cases, :passing, :no_result, :worse, :cost, :ms]
+      load: [:ran, :ended, :could_not, :cases, :passing, :no_result, :worse, :cost, :ms]
     )
   end
 
