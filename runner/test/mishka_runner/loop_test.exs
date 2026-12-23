@@ -334,7 +334,7 @@ defmodule MishkaRunner.LoopTest do
 
     assert asks == %{
              "version" => MishkaRunner.version(),
-             "agents" => ["claude_code"],
+             "agents" => ["claude_code", "codex", "opencode"],
              "boxes" => ["open"],
              "sessions" => [%{"task" => task, "attempt" => 1}]
            }

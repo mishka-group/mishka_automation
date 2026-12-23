@@ -45,7 +45,13 @@ defmodule MishkaRunner.CLITest do
     assert Pairing.read(home) == {:ok, site.pairing}
 
     assert_receive {"pair", asked, conn}
-    assert %{"code" => @code, "agents" => ["claude_code"], "boxes" => ["open"]} = asked
+
+    assert %{
+             "code" => @code,
+             "agents" => ["claude_code", "codex", "opencode"],
+             "boxes" => ["open"]
+           } = asked
+
     refute conn.query_string =~ @code
 
     assert {1, "This machine is paired already." <> _rest} = pair(site)

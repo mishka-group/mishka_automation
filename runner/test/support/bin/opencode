@@ -1,0 +1,57 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Stands in for OpenCode: it takes the same arguments, prints the lines of
+# `opencode run --format json`, and the first word of its prompt says what it does. What it was given
+# is written to `seen` in the task's folder, one line per start.
+
+seen="$OPENCODE_CONFIG_DIR/../seen"
+read -r word rest
+echo "start $* | $word $rest" >>"$seen"
+
+id=ses_d5aef1e99ffeieEqck5ijimpU8
+line() { echo "{\"type\":\"$1\",\"timestamp\":1798065677855,\"sessionID\":\"$id\",$2}"; }
+start() { line step_start "\"part\":{\"messageID\":\"$1-$$\",\"type\":\"step-start\"}"; }
+stop() { line step_finish "\"part\":{\"messageID\":\"$1-$$\",\"type\":\"step-finish\",\"reason\":\"$2\",\"cost\":$3}"; }
+say() { line text "\"part\":{\"messageID\":\"$1-$$\",\"type\":\"text\",\"text\":\"$2\"}"; }
+
+finish() {
+  start last
+  say last "All done."
+  stop last stop 0.25
+  exit 0
+}
+
+case "$*" in *" --session $id") finish ;; esac
+
+start one
+case $word in
+  work)
+    line tool_use '"part":{"type":"tool","tool":"shell","state":{"status":"completed","input":{"command":"ls"},"output":"a"}}'
+    stop one tool-calls 0.25
+    finish
+    ;;
+  wait)
+    say one "I wait."
+    trap 'echo ended >>"$seen"; exit 143' TERM
+    sleep 1000 &
+    wait
+    ;;
+  crash)
+    say one "I fall over."
+    stop one tool-calls 0.25
+    kill -s KILL $$
+    ;;
+  refused)
+    line error '"error":{"type":"unknown","message":"The key is not valid."}'
+    exit 1
+    ;;
+  dear)
+    stop one tool-calls 2.5
+    start two
+    sleep 1000 &
+    wait
+    ;;
+esac
