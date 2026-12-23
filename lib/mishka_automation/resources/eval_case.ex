@@ -4,25 +4,28 @@
 
 defmodule MishkaAutomation.EvalCase do
   @moduledoc """
-  One case of a `MishkaAutomation.EvalSuite` (#69): its name, its input, what is expected, who
-  grades it, where it comes from, and whether it is held back.
+  One example of a `MishkaAutomation.EvalSuite` (#69, #328): its name, the `input` its suite's
+  subject is handed, what a good answer has (`expect`), where it comes from, and whether it is held
+  back.
 
-  For the Knowledge suite (#242) the input is `%{"question" => ...}`, asked of `memory_id` (or of
-  every memory its reader reads when none is named, or of the memories of a linked `source`), and
-  `expect` lists the notes or records that must come back, each a map of one of `note_id`,
-  `record_id`, `item_id`, `title`, `address` or `slug` (the last part of a linked record's
-  address). The grader `:rule` passes a case when an expected one is among the first `within`
-  hits (3 unless named). Stage 9 (#25) adds `:judge` and `:verifier` and their own inputs.
+  `expect` is a list of `%{"check" => key, "options" => map, "must" => boolean}`: each names a
+  check (`MishkaAutomation.Evals.Grader`) with its own options, and `must` says a change that breaks
+  it is stopped. What fits is decided when it is saved (`MishkaAutomation.Evals.Expectations`): the
+  subject checks the input and each check its options, so a run meets no example it cannot read
+  but one whose check or subject went away since. For Knowledge the input is
+  `%{"question" => ...}`, asked of `"memory_id"` (or of every memory its reader reads when none is
+  named, or of the memories of a linked `"source"`), and its check `knowledge.found_within`.
 
-  `origin` says where a case comes from: written by a person (`:hand`), shipped by a plugin on
-  `"knowledge:eval:cases"` (`:plugin`, kept in step by `MishkaAutomation.Knowledge.Eval`, which
-  adds, changes and removes them as the plugins answer), or made from a run (`:run`, Stage 9). A
-  person adds, changes and removes the cases written by hand; a plugin's case can only be held
-  back (`held`), never changed or removed by hand. A held-back case still runs and counts; it is
-  never shown to a lesson or a prompt proposal (Stage 9).
+  `origin` says where it comes from: written by a person (`:hand`), offered by a source
+  (`:plugin`, its key in `source`, `MishkaAutomation.Evals.Source`), kept in step by
+  `MishkaAutomation.Evals.Shipped`, or made from a run (`:run`). A person adds, changes and removes
+  the ones written by hand; one a source offers can only be held back (`held`), never changed or
+  removed by hand. A held-back example still runs and counts; it is never shown to a lesson or a
+  prompt proposal.
 
-  The site first, then the suite's permissions (`MishkaAutomation.EvalSuite`); every write a
-  person makes has its `master_` twin. Changes are broadcast on
+  The site first, then `MishkaAutomation.Resources.Checks.EvalReach`: an example holds what the
+  part it belongs to holds, so only a person who reads that part reads it. Every write a person
+  makes has its `master_` twin. Changes are broadcast on
   `automation:eval_case:<site_id>:changed`.
   """
 
@@ -34,27 +37,12 @@ defmodule MishkaAutomation.EvalCase do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.EvalCaseAdmin]
 
-  alias MishkaAutomation.Resources.Checks.Master
-  alias MishkaAutomation.Resources.Validations.EvalCaseOnSite
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaAutomation.Resources.Changes.EvalCaseFits
+  alias MishkaAutomation.Resources.Checks.{EvalReach, Master}
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
-  @readers [
-    "admin:dashboard:automation:knowledge",
-    "admin:api:automation:knowledge",
-    "admin:dashboard:automation:knowledge:write",
-    "admin:api:automation:knowledge:write",
-    "admin:dashboard:automation:knowledge:memory",
-    "admin:api:automation:knowledge:memory",
-    "admin:dashboard:automation:knowledge:share",
-    "admin:api:automation:knowledge:share"
-  ]
-  @managers [
-    "admin:dashboard:automation:knowledge:memory",
-    "admin:api:automation:knowledge:memory"
-  ]
-  @fields [:name, :input, :expect, :within, :held, :memory_id]
+  @fields [:name, :input, :expect, :held]
   @people [
     :add,
     :master_add,
@@ -83,12 +71,10 @@ defmodule MishkaAutomation.EvalCase do
     references do
       reference :site, on_delete: :delete
       reference :suite, on_delete: :delete
-      reference :memory, on_delete: :delete
     end
 
     custom_indexes do
       index [:suite_id, :name], all_tenants?: true
-      index [:memory_id], where: "memory_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -113,7 +99,7 @@ defmodule MishkaAutomation.EvalCase do
       description "Adds a case written by hand to a suite of the person's own site."
       accept [:suite_id | @fields]
       validate {TenantContext, require_master: false}
-      validate EvalCaseOnSite
+      change EvalCaseFits
       change set_attribute(:origin, :hand)
     end
 
@@ -123,16 +109,16 @@ defmodule MishkaAutomation.EvalCase do
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate EvalCaseOnSite
+      change EvalCaseFits
       change set_attribute(:origin, :hand)
     end
 
     create :ship do
-      description "Adds or changes a case a plugin ships, by its name; its held-back choice stays the person's: the eval's own."
-      accept [:suite_id, :name, :input, :expect, :within, :memory_id, :source, :held]
+      description "Adds or changes a case a source offers, by its name; its held-back choice stays the person's: the suite's run's own."
+      accept [:suite_id, :name, :input, :expect, :source, :held]
       upsert? true
       upsert_identity :one_name
-      upsert_fields [:input, :expect, :within, :memory_id, :source]
+      upsert_fields [:input, :expect, :source]
       upsert_condition expr(origin == :plugin)
       change set_attribute(:origin, :plugin)
     end
@@ -146,7 +132,7 @@ defmodule MishkaAutomation.EvalCase do
       validate attribute_equals(:origin, :hand),
         message: "A case a plugin ships can only be held back."
 
-      validate EvalCaseOnSite
+      change EvalCaseFits
     end
 
     update :master_edit do
@@ -160,7 +146,7 @@ defmodule MishkaAutomation.EvalCase do
       validate attribute_equals(:origin, :hand),
         message: "A case a plugin ships can only be held back."
 
-      validate EvalCaseOnSite
+      change EvalCaseFits
     end
 
     update :hold do
@@ -199,7 +185,7 @@ defmodule MishkaAutomation.EvalCase do
     end
 
     destroy :unship do
-      description "Removes a plugin's case its plugin no longer ships: the eval's own."
+      description "Removes a case its source no longer offers: the suite's run's own."
       require_atomic? false
     end
   end
@@ -210,11 +196,11 @@ defmodule MishkaAutomation.EvalCase do
     end
 
     policy action_type(:read) do
-      authorize_if {AccessPermissions, permissions: @readers}
+      authorize_if {EvalReach, of: :case}
     end
 
     policy action(@people) do
-      authorize_if {AccessPermissions, permissions: @managers}
+      authorize_if {EvalReach, of: :case, write: true}
     end
 
     policy always() do
@@ -252,7 +238,7 @@ defmodule MishkaAutomation.EvalCase do
       allow_nil? false
       public? true
       default %{}
-      description "What the part is handed: for Knowledge, `%{\"question\" => ...}`."
+      description "What the subject is handed: for Knowledge, `%{\"question\" => ...}`."
     end
 
     attribute :expect, {:array, :map} do
@@ -260,24 +246,7 @@ defmodule MishkaAutomation.EvalCase do
       public? true
       default []
 
-      description "What must come back: for Knowledge, the notes or records, each by `note_id`, `record_id`, `item_id`, `title`, `address` or `slug`."
-    end
-
-    attribute :grader, :atom do
-      allow_nil? false
-      public? true
-      default :rule
-      constraints one_of: [:rule, :judge, :verifier]
-
-      description "Who decides whether it passed: plain code, a model reading rules, or something real run."
-    end
-
-    attribute :within, :integer do
-      allow_nil? false
-      public? true
-      default 3
-      constraints min: 1, max: 10
-      description "The rule of Knowledge: an expected one is among the first this many hits."
+      description "What a good answer has: each a map with the `check`'s key, its `options` and whether it `must` pass."
     end
 
     attribute :origin, :atom do
@@ -291,7 +260,7 @@ defmodule MishkaAutomation.EvalCase do
       public? true
       constraints max_length: 120
 
-      description "The linked source whose memories a plugin's case asks, when it names no memory."
+      description "The source that offers it, by its key; nil for one written by hand."
     end
 
     attribute :held, :boolean do
@@ -317,17 +286,19 @@ defmodule MishkaAutomation.EvalCase do
 
     belongs_to :suite, MishkaAutomation.EvalSuite, allow_nil?: false, public?: true
 
-    belongs_to :memory, MishkaAutomation.KnowledgeMemory do
-      public? true
-      description "The memory a Knowledge case asks; every memory its reader reads when nil."
-    end
-
     has_one :last_result, MishkaAutomation.EvalResult do
       public? true
       destination_attribute :case_id
       from_many? true
       sort inserted_at: :desc
-      description "Its result in the newest run that ran it."
+      description "Its newest result."
+    end
+  end
+
+  calculations do
+    calculate :subject, :string, expr(suite.subject) do
+      public? true
+      description "What its suite tests: the key of a `MishkaAutomation.Evals.Subject`."
     end
   end
 

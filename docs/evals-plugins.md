@@ -1,0 +1,161 @@
+# Extending the evals
+
+An eval suite is a set of examples with known answers that says, before a person finds out,
+whether a part of Automation still does its work. One runner (`MishkaAutomation.Evals.Runner`) runs
+every suite: it owns the tries, the time limits, what is kept, the comparison with the run before
+and the cost. What is tested and how it is read are plugins, and Automation's own sit on the same
+events as yours.
+
+The examples are the code of `OutsideShop`, a small extension in this repository written the way
+an outside developer writes one (`test/support/outside_shop/`, its tests in `test/outside_shop/`);
+`test/mishka_automation/knowledge/sdk_boundary_test.exs` fails when a snippet here is not its code.
+
+| You want to | Write a | Event | Prove it with | Built in |
+|---|---|---|---|---|
+| read an answer in a new way | check (`MishkaAutomation.Evals.Grader`) | `"automation:checks"` | `Test.CheckCase` | `knowledge.found_within` |
+| test a part of your own | subject (`MishkaAutomation.Evals.Subject`) | `"automation:eval:subjects"` | `Test.Evals` | `knowledge.search` |
+| ship examples | source (`MishkaAutomation.Evals.Source`) | `"automation:eval:sources"` | `Test.Evals.assert_part/2` | `knowledge.shipped` |
+| say more of a run | report (`MishkaAutomation.Evals.Report`) | `"automation:eval:reports"` | `Test.Evals.assert_part/2` | `range`, `comparison`, `knowledge.ranks` |
+| hold a change until a run passes | gate (`MishkaAutomation.Evals.Gate`) | `"automation:eval:gates"` | `Test.Evals.assert_part/2` | `knowledge.space` |
+
+Each is one module with a key that starts with your extension's name and a dot, a label, a summary
+and, when it has them, options as a guarded_struct (`settings:`). A hook adds it to its event:
+
+```elixir
+  defmodule Checks do
+    @moduledoc "Adds the shop's check."
+    use MishkaInstaller.Event.Hook, event: "automation:checks", initial: %{priority: 50}
+
+    @impl true
+    def call(%{modules: modules} = data),
+      do: {:reply, %{data | modules: modules ++ [OutsideShop.Evals.InStock]}}
+  end
+```
+
+## A check
+
+A check is handed an outcome and answers one verdict: `Verdict.pass/2`, `fail/2`, `no_result/2` or
+`skipped/2`, with one sentence a person reads, and what it found as `evidence:` and `measure:`.
+
+```elixir
+defmodule OutsideShop.Evals.InStock do
+  @moduledoc "The check: the first product found can be bought today."
+
+  use MishkaAutomation.Evals.Grader,
+    key: "outside_shop.in_stock",
+    label: "It is in stock",
+    summary: "The first product found can be bought today.",
+    settings: OutsideShop.Evals.InStock.Options
+
+  alias MishkaAutomation.Evals.Verdict
+
+  @impl true
+  def grade(%{data: %{"products" => []}}, _options, _context),
+    do: Verdict.fail("Nothing was found.", evidence: %{found: 0})
+```
+
+- `no_result/2` is for an answer that cannot be judged: a provider was away, the shape is unknown.
+  It is shown and never counted as a failure.
+- Give the check a new `version:` when the same outcome could now get another answer. Examples read
+  by two versions, with other options or with another `must`, are never compared, so a stricter
+  check does not read as worse work.
+- A check that raises, or answers something else, is named in the verdict and in the log, and the
+  run goes on.
+
+One `use` line holds its contract:
+
+```elixir
+defmodule OutsideShop.Evals.InStockTest do
+  use MishkaAutomation.Test.CheckCase,
+    check: OutsideShop.Evals.InStock,
+    options: %{least: 2},
+    pass: %{products: [%{name: "Hat", stock: 3}]},
+    fail: %{products: [%{name: "Hat", stock: 1}]},
+    no_result: %{answer: "Try again later."}
+end
+```
+
+## A subject
+
+A subject makes ready what a run needs (`prepare/2`) and answers one example at a time
+(`outcome/2`), each try in a process of its own.
+
+```elixir
+defmodule OutsideShop.Evals.Search do
+  use MishkaAutomation.Evals.Subject,
+    key: "outside_shop.search",
+    label: "Shop search",
+    summary: "What a customer finds for the words they type.",
+    part: :tools,
+    work: "searches",
+    repeatable: true
+
+  @impl true
+  def prepare(_suite, asked) do
+    ranking = asked["ranking"] || OutsideShop.ranking()
+    {:ok, %{state: ranking, version: ranking, about: %{ranking: ranking}}}
+  end
+
+  @impl true
+  def outcome(example, ranking),
+    do: {:ok, %{data: %{products: OutsideShop.search(example.input["words"], ranking)}}}
+```
+
+- `version` is anything that says what is tested. When it changes while a run goes on, the run ends
+  as stopped and a new one begins, so no run mixes two versions.
+- `repeatable: true` says the same version gives the same result: an example that did not change is
+  not asked again, and the page says how many kept their result and from when.
+- `tries:` runs each example more than once. It passes when every try passes, and is unsteady when
+  only some do.
+- `readers:` and `managers:` name the permissions of your part. What an example asks and what it got
+  is read only by a person who holds one of `readers`, whoever else reads the suite's counts.
+- An outcome is kept with its secrets hidden and at most 32 kB of it, for as long as the site keeps
+  eval results. Keep ids and titles in it rather than a person's text.
+
+## A gate
+
+A gate says what a run means for a change that waits for it, and acts on it.
+
+```elixir
+defmodule OutsideShop.Evals.Ranking do
+  @impl true
+  def decide(%{asked_for: %{"ranking" => ranking}} = run) do
+    case Gate.at_bar(run) do
+      :open -> {:open, "The ranking by #{ranking} reached the bar."}
+      :stop -> {:stop, "The ranking by #{ranking} is under the bar."}
+      :not_checked -> {:not_checked, "Too many searches gave no result."}
+    end
+  end
+
+  def decide(_run), do: :not_mine
+```
+
+Ask its run with what to try: `MishkaAutomation.Evals.ask("outside_shop.search", site_id, "ranking",
+%{"ranking" => "stock"})`. A run that a person stopped, that ended early or could not run never
+opens a gate: it is kept as not checked, with how far it came.
+
+## A suite in a test
+
+`MishkaAutomation.Test.Evals` makes a suite, writes its examples and runs them through the real job:
+
+```elixir
+    suite = suite!(ctx.site, "outside_shop.search")
+    expect = [{"outside_shop.in_stock", %{least: 1}}]
+    example!(suite, "raincoat", input: %{"words" => "raincoat"}, expect: expect)
+    example!(suite, "red shoes", input: %{"words" => "red shoes"}, expect: expect)
+
+    run = run!(suite)
+
+    assert %{state: :done, cases: 2, passing: 1, passed: false, tries: 1} = run
+```
+
+A source, a report and a gate have a contract too, held on a run made with them plugged in:
+
+```elixir
+    for part <- [OutsideShop.Evals.Shipped, OutsideShop.Evals.Stock, OutsideShop.Evals.Ranking] do
+      assert_part(run, part)
+    end
+```
+
+Each run is told on `[:mishka_cms, :automation_evals, :run]` (or the span your subject names) with
+its counts, never with an input or an outcome.

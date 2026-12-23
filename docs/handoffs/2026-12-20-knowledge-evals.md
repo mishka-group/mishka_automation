@@ -1,5 +1,7 @@
 # Handoff: Knowledge stage #242, Knowledge evals (2026-12-20)
 
+> Since #328 this suite runs on the generic runner: read [2026-12-23-evals-runner.md](2026-12-23-evals-runner.md).
+
 The plan is #228 (`docs/knowledge.md`, "As built (#242)" under Accuracy; ADR 0037 point 7). This
 stage is on `master`.
 

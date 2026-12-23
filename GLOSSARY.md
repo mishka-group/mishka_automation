@@ -1159,27 +1159,53 @@ Words of #228 (`docs/knowledge.md`, ADR 0037); each is checked against the code'
 stage lands. Checked so far: Memory, Note, Note version, Scope, Site memory, Notebook and Held note
 (stage 1, #230); Item, Piece, Heading path, Parser, Chunker, Enricher and Held back (stage 2,
 #231); Reader, Arm, Hit, Citation and Looked in (stage 3, #232); Knowledge step and Run reader (#241);
-Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242); Source
+Capturing source, Capture and Place (#237); Eval suite, Eval case and Eval run (#242, #328); Source
 that captures by itself, Source entry and Day's cap (#238); Reranker, Memory system and Store
 filter (#243); Knowledge SDK and Outside extension (#244); Meaning
 path (#245); Strength, Background and Score (#236, ranking).
 
 **Eval suite**:
-The questions that measure one AI part (`EvalSuite`, `part`); Knowledge's is "Knowledge search",
-one per site (#242). It passes when its bar (a share of cases) passes, and says what a failure
-stops (a new space, a model going live).
+The examples that measure one thing a site relies on (`EvalSuite`, its `subject`); Knowledge's is
+"Knowledge search", one per site (#242, #328). It passes when its bar (a share of examples)
+passes, and says what a failure stops (a new space, a model going live).
 _Avoid_: test suite, benchmark
 
-**Eval case**:
-One question of a suite and what must come back (`EvalCase`, `expect`), graded by its rule; added
-by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped.
+**Eval case**, in code **Example**:
+One example of a suite, its `input` and the checks its outcome must pass (`EvalCase`, `expect`);
+added by a person or shipped by a plugin (`origin`), and held back rather than edited when shipped.
 _Avoid_: test, sample question
 
 **Eval run**:
-One run of a suite as its reader (`EvalRun`): passing cases, recall at 3 and at 10, MRR and the
-cases that got worse, for the suite and per memory, and words alone beside hybrid; with a reranker,
-the same numbers without it (`unranked`).
+One run of a suite (`EvalRun`): how many examples pass, are unsteady or have no result, what
+changed since the run it is compared with (`against`), its reports and what its gates said.
 _Avoid_: eval job, benchmark run
+
+**Subject**, **Outcome** and **Try**:
+A subject is what a suite tests (`Evals.Subject`): an example in, an outcome out. A try is one
+time it was asked; a subject whose answers vary is tried several times for each example.
+_Avoid_: target, system under test
+
+**Check** (in code a **Grader**) and **Verdict**:
+A check reads one outcome (`Evals.Grader`) and answers one verdict (`Evals.Verdict`): pass, fail,
+no result or skipped, with a sentence and what it found. **No result** means it could not be
+judged (a provider was away), is shown apart, and is never a failure.
+_Avoid_: scorer, assertion, error (for no result)
+
+**Unsteady**:
+An example that passes on some of its tries and fails on others (`EvalResult.state`).
+_Avoid_: flaky
+
+**Got worse**, **Got better**:
+What changed for an example against the run compared with (`EvalResult.change`), beside how it did
+now. Only examples measured in the same way in both runs are compared: the same input, checks and
+number of tries. "Unlikely to be luck" is said when the exact McNemar test proves it
+(`Evals.Numbers.proven?/2`).
+_Avoid_: regression, significance
+
+**Gate** (of an eval run):
+What a run means for a change that waits for it (`Evals.Gate`): open, stop, or not checked. A run
+that was stopped or ended early is never open.
+_Avoid_: approval gate (a decision card's)
 
 **Knowledge SDK**:
 What an extension outside Automation may name to add to Knowledge: the modules of the ExDoc group
@@ -1191,6 +1217,7 @@ _Avoid_: public API (alone), Knowledge internals
 **Outside extension**:
 `OutsideNotes` in the test support: an extension written only against the Knowledge SDK, with one
 plugin of each kind but a store, whose tests use only the kit (`sdk_boundary_test.exs` keeps it so).
+`OutsideShop` is the same for the evals.
 _Avoid_: dummy extension, sample app
 
 **Reranker**:

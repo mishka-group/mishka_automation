@@ -34,6 +34,7 @@ defmodule MishkaAutomation.MixProject do
           "docs/testing-plugins.md",
           "docs/hub-plugins.md",
           "docs/knowledge-plugins.md",
+          "docs/evals-plugins.md",
           "documentation/dsls/DSL-MishkaAutomation.Hub.AgentRules.md",
           "docs/when-a-step-runs-twice.md",
           "CHANGELOG.md",
@@ -76,6 +77,10 @@ defmodule MishkaAutomation.MixProject do
             MishkaAutomation.Knowledge.System.Filter,
             MishkaAutomation.Knowledge.Eval.Case,
             ~r/^MishkaAutomation\.Test\.Knowledge[A-Za-z]*$/
+          ],
+          "Evals SDK": [
+            MishkaAutomation.Evals,
+            ~r/^MishkaAutomation\.Evals\.(Subject|Source|Grader|Report|Gate|Verdict|Example|Example\.Expected|Comparison|Numbers|Sentences)$/
           ],
           SDK: [
             ~r/^MishkaAutomation\.(StepType|GroupMode|JoinRule|FailureRule|Fallback|StepFamily|CardClass|ConnectionKind|TriggerType|Template|PipeKind)(\.[A-Za-z]+)?$/,

@@ -134,6 +134,11 @@ defmodule MishkaAutomation.PluginPointsTest do
   # The events whose probe lives in another test file, by the function of `MishkaAutomation.Events`
   # that names them: the file and the line that installs the probe there.
   @probed %{
+    eval_subjects: {"test/outside_shop/evals_test.exs", "plug_in(:eval_subjects, "},
+    eval_sources: {"test/outside_shop/evals_test.exs", "plug_in(:eval_sources, "},
+    checks: {"test/outside_shop/evals_test.exs", "plug_in(:checks, "},
+    eval_reports: {"test/outside_shop/evals_test.exs", "plug_in(:eval_reports, "},
+    eval_gates: {"test/outside_shop/evals_test.exs", "plug_in(:eval_gates, "},
     step_types:
       {"test/mishka_automation/step_types_plugin_test.exs",
        "plug_in(:step_types, MishkaAutomation.Test.Hooks.ExtraStepTypes)"},

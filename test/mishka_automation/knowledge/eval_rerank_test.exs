@@ -49,7 +49,9 @@ defmodule MishkaAutomation.Knowledge.EvalRerankTest do
     suite = suite!(ctx.site, ctx.admin)
     case!(suite, "window", question: "refunds take days", expect: [ctx.quiet])
 
-    assert %EvalRun{reranker: nil, unranked: nil} = run!(suite)
+    run = run!(suite)
+    assert %EvalRun{about: %{"reranker" => nil}} = run
+    assert %{"unranked" => nil} = ranks(run)
   end
 
   test "a run with a reranker shows its numbers beside the same search without it", ctx do
@@ -58,10 +60,12 @@ defmodule MishkaAutomation.Knowledge.EvalRerankTest do
     case!(suite, "window", question: "refunds take days", expect: [ctx.quiet])
 
     run = run!(suite)
-    assert %EvalRun{reranker: "test.stub prefer", passing: 1, cases: 1} = run
-    assert run.mrr == 1.0
-    assert %{"cases" => 1, "passing" => 0} = run.unranked
-    assert run.unranked["mrr"] < 1.0
+    assert %EvalRun{about: %{"reranker" => "test.stub prefer"}, passing: 1, cases: 1} = run
+
+    assert %{"mrr" => 1.0, "unranked" => %{"cases" => 1, "passing" => 0, "mrr" => mrr}} =
+             ranks(run)
+
+    assert mrr < 1.0
     assert_case(run, "window", state: :pass, rank: 1)
   end
 end

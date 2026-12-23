@@ -15,9 +15,11 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
   require Ash.Query
 
   import MishkaAutomation.Test.Knowledge, only: [index!: 1]
-  import MishkaAutomation.Test.KnowledgeEval, only: [drain!: 0, last_run: 1]
 
-  alias MishkaAutomation.{EvalCase, EvalSuite}
+  import MishkaAutomation.Test.KnowledgeEval,
+    only: [drain!: 0, last_run: 1, suite!: 2, case!: 3, run!: 1]
+
+  alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite}
   alias MishkaAutomationWeb.Routes
 
   defp open(conn, path \\ Routes.eval_suite_path("knowledge")) do
@@ -101,7 +103,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     render_async(knowledge)
 
     {view, _html} = open(ctx.site_admin_conn)
-    assert text(view, "[data-testid=eval-suite-pill]") == "100% pass"
+    assert text(view, "[data-testid=eval-suite-pill]") == "1 of 1 pass"
     assert has_element?(view, "[data-testid=eval-suite-banner-passed]")
 
     assert text(knowledge, "[data-testid=knowledge-evals]") == "Evals: 1 of 1 pass"
@@ -110,6 +112,100 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert has_element?(runs, "[data-testid=eval-run][data-passed=true]")
     runs |> element("[data-testid=eval-run]") |> render_click()
     assert text(runs, "[data-testid=eval-run-drawer-body]") =~ "Cases that pass1 / 1"
+  end
+
+  test "a run that runs says which case it is at, and Stop the run ends it, asking first", ctx do
+    for {conn, name} <- [{ctx.site_admin_conn, "site admin"}, {ctx.master_conn, "master"}] do
+      {_view, _html} = open(conn)
+
+      run =
+        Ash.Seed.seed!(EvalRun, %{
+          site_id: ctx.site.id,
+          suite_id: suite(ctx).id,
+          why: "changes",
+          state: :running,
+          cases: 40,
+          done: 12,
+          started_at: DateTime.add(DateTime.utc_now(), -12, :second)
+        })
+
+      {view, _html} = open(conn)
+
+      strip = text(view, "[data-testid=eval-suite-banner-running]")
+      assert strip =~ "Running case 13 of 40: Notes were added", name
+      assert strip =~ "s left"
+      assert has_element?(view, "[data-testid=eval-suite-progress][aria-valuenow=\"12\"]")
+
+      view |> element("[data-testid=eval-suite-stop]") |> render_click()
+      assert render(view) =~ "Cases that ran keep their result."
+      render_submit(view, "question_confirm", %{})
+
+      assert %{state: :stopped, failure: "A person stopped it."} =
+               Ash.get!(EvalRun, run.id, tenant: ctx.site.id, authorize?: false)
+
+      render_async(view)
+      refute has_element?(view, "[data-testid=eval-suite-banner-running]")
+
+      {runs, _html} = open(conn, Routes.eval_suite_path("knowledge", "runs"))
+      assert text(runs, "[data-testid=eval-run]") =~ "Stopped at 12 of 40"
+      MishkaAutomation.Repo.delete!(run)
+    end
+  end
+
+  test "the strip and the run's drawer say the counts, what to expect and what changed", ctx do
+    note = note!(ctx, title: "Refund policy", text: "Refunds take fourteen days to arrive.")
+    index!(ctx.site)
+    {view, _html} = open(ctx.site_admin_conn)
+    add_case!(view, note)
+    suite = suite!(ctx.site, ctx.site_admin)
+
+    for {name, title} <- [{"parcels", "Nothing here"}, {"desk", "Refund policy"}],
+        do: case!(suite, name, question: "refunds take days", expect: [%{title: title}])
+
+    run!(suite)
+
+    MishkaAutomation.archive_note!(note, actor: ctx.site_admin, tenant: ctx.site.id)
+
+    index!(ctx.site)
+    run!(suite)
+
+    {view, _html} = open(ctx.site_admin_conn)
+    assert text(view, "[data-testid=eval-suite-pill]") == "0 of 3 pass"
+    strip = text(view, "[data-testid=eval-suite-banner-below]")
+    assert strip =~ "0 of 3 passed."
+
+    assert strip =~
+             "2 got worse, 0 got better. Three examples are too few to tell a change from luck."
+
+    assert has_element?(view, "[data-testid=eval-case][data-state=fail][data-change=broke]")
+
+    {runs, _html} = open(ctx.site_admin_conn, Routes.eval_suite_path("knowledge", "runs"))
+    runs |> element("[data-testid=eval-run]:first-child") |> render_click()
+    assert text(runs, "[data-testid=eval-run-said]") =~ "2 got worse, 0 got better."
+  end
+
+  test "a case with no result says so, apart from one that does not pass", ctx do
+    {_view, _html} = open(ctx.site_admin_conn)
+    suite = suite!(ctx.site, ctx.site_admin)
+
+    desk =
+      MishkaAutomation.Test.Knowledge.memory!(ctx.site,
+        kind: :shared,
+        name: "Desk",
+        actor: ctx.site_admin
+      )
+
+    case!(suite, "desk", question: "refunds", expect: [%{title: "Refunds"}], memory: desk)
+    MishkaAutomation.Repo.delete!(desk)
+    run!(suite)
+
+    {view, _html} = open(ctx.site_admin_conn)
+    assert text(view, "[data-testid=eval-suite-pill]") == "No result"
+    assert text(view, "[data-testid=eval-case]") =~ "No result"
+    view |> element("[data-testid=eval-case]") |> render_click()
+
+    assert text(view, "[data-testid=eval-case-expected]") ==
+             "The memory it asks is not here any more."
   end
 
   test "a master who ran it is its reader: named to the master, a master's account to the site",
@@ -164,15 +260,18 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     {view, _html} = open(ctx.site_admin_conn)
     view |> element("[data-testid=eval-case]") |> render_click()
 
-    assert [%{rank: rank, top: top}] =
+    assert [result] =
              Ash.read!(MishkaAutomation.EvalResult, tenant: ctx.site.id, authorize?: false)
 
+    assert %{"rank" => rank, "above" => titles, "title" => "Money back"} =
+             MishkaAutomation.Test.Evals.verdict(result).evidence
+
     assert rank > 3
-    assert length(top) == rank and List.last(top) == "Money back"
+    assert length(titles) == rank - 1
 
     assert text(view, "[data-testid=eval-case-expected]") =~ "Money back came at #{rank}"
     above = text(view, "[data-testid=eval-case-above] li")
-    for title <- Enum.drop(top, -1), do: assert(above =~ title)
+    for title <- titles, do: assert(above =~ title)
     refute above =~ "Money back"
   end
 

@@ -4,29 +4,33 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   @moduledoc """
-  One eval suite (#69, #242, design board Suite) at `/admin/dashboard/automation/evals/:id?tab=`:
-  its name and what it proves, its pill (the share of cases its newest run passed, or that it is
-  running or has not run yet), how many cases, what a failure stops, a banner of the run that
-  runs now or of the newest one, and the tabs Cases, Runs and Settings.
+  One eval suite (#69, #242, #328, design board Suite) at
+  `/admin/dashboard/automation/evals/:id?tab=`: its name and what it proves, its pill (how many
+  cases its newest run passed, or that it is running or has not run yet), how many cases, what a
+  failure stops, a strip of the run that runs now or of the newest one that finished, and the tabs
+  Cases, Runs and Settings. Every share is said with its counts and a range in words
+  (`MishkaAutomation.Evals.Sentences`).
 
   Only `knowledge` is here now (`MishkaAutomation.Knowledge.Eval`); another id reads as "This
-  suite is not here" until Stage 9 (#25) adds the others and the Evals list (#43). The suite is
-  made the first time a site opens it.
+  suite is not here" until the Evals list (#329) adds the others. The suite is made the first time
+  a site opens it.
 
   Its tabs are parts of `automation.eval_suite` (`MishkaAutomation.Events.eval_suite_page/0`) on
-  `"dashboard:page_parts"`: its own from `MishkaAutomation.Hooks.EvalSuitePage`, and Stage 9 or an
-  extension adds its own the same way.
+  `"dashboard:page_parts"`: its own from `MishkaAutomation.Hooks.EvalSuitePage`, and an extension adds its
+  own the same way.
 
     * Add a case opens "Add a case" (`MishkaAutomation.Knowledge.Page.EvalCaseForm`); a case's
       drawer has Edit (a case written by hand), Hold it back or Use it for training again, and
       Remove (asks first).
     * Run it now asks a run as the person, who becomes its reader when it reads as nobody yet.
-    * A run's drawer shows its numbers, against words alone in a hybrid run and without the
-      reranker when the site picked one (#243), by memory, and its
-      cases that do not pass.
+    * While it runs, its strip says which case it is at and Stop the run ends it (asks first):
+      the cases that ran keep their result, and the suite the verdict of its last full run.
+    * A run's drawer shows what its reports say and its numbers, against words alone in a hybrid
+      run and without the reranker when the site picked one (#243), and its cases that do not pass
+      or have no result.
 
-  Writes are for a person who manages Knowledge's memories; whoever reads Knowledge reads the
-  suite. A site admin opens their site's suite, a master the site picked in the head.
+  Writes are for a person who may change the suite (`MishkaAutomation.Resources.Checks.EvalReach`):
+  for Knowledge's, one who manages its memories. Whoever reads Knowledge reads the suite. A site admin opens their site's suite, a master the site picked in the head.
 
   Live: it follows the site's suite, cases and runs (`MishkaAutomation.Topics.eval/1`); a run that
   starts shows its banner, and one that finishes its result.
@@ -35,6 +39,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   `automation-eval-suite-page`, `eval-suite-not-here`, `eval-suite-pick-site`, `eval-suite-pill`,
   `eval-suite-cases-count`, `eval-suite-stops`, `eval-suite-add`, `eval-suite-run`,
+  `eval-suite-stop`, `eval-suite-progress`,
   `eval-suite-banner-<kind>`, `eval-case-window`, `eval-case-save`, `eval-case-drawer`,
   `eval-case-edit`, `eval-case-hold`, `eval-case-remove`, `eval-run-drawer`; the tabs' own in
   `MishkaAutomationWeb.Evals.SuiteTabs` and the tables' templates.
@@ -51,9 +56,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalCase, EvalResult, EvalRun, Topics}
+  alias MishkaAutomation.{EvalCase, EvalResult, EvalRun, Evals, Topics}
   alias MishkaAutomation.Knowledge.Eval
   alias MishkaAutomation.Knowledge.Page.{EvalCaseForm, EvalSettingsForm}
+  alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomationWeb.{Components, Design, Routes, UIAdapter}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -61,16 +67,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.eval_suite_page()
-  @parts ["knowledge"]
+  @subjects %{"knowledge" => Eval.subject()}
   @params ~w(tab show q)
   @cases [prefix: "ec", filters: [:show, :q]]
   @case_window "eval-case-window"
   @case_drawer "eval-case-drawer"
   @run_drawer "eval-run-drawer"
-  @managers [
-    "admin:dashboard:automation:knowledge:memory",
-    "admin:api:automation:knowledge:memory"
-  ]
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -79,7 +81,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     new_socket =
       socket
       |> assign(page_title: gettext("Eval suite"), part: id, reader: user, filters: %{})
-      |> assign(may_manage?: AccessPermissions.match?(user, %{}, permissions: @managers))
+      |> assign(may_manage?: @subjects[id] in EvalReach.subjects(user, true))
       |> assign(window: nil, form_round: 0, opened: nil, drawer: nil, cases_state: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -90,14 +92,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {:ok, new_socket}
   end
 
-  defp load(%{assigns: %{part: part}} = socket) when part not in @parts,
+  defp load(%{assigns: %{part: part}} = socket) when not is_map_key(@subjects, part),
     do: assign(socket, suite: nil, missing: :not_here, tabs: [], context: %{})
 
   defp load(%{assigns: %{reader: %{site_id: nil}}} = socket),
     do: assign(socket, suite: nil, missing: :pick_site, tabs: [], context: %{})
 
   defp load(%{assigns: %{reader: user}} = socket) do
-    case Eval.read_suite(user, user.site_id) || made(user) do
+    subject = @subjects[socket.assigns.part]
+
+    case Evals.read_suite(user, subject, user.site_id) || made(user, subject) do
       nil ->
         assign(socket, suite: nil, missing: :not_here, tabs: [], context: %{})
 
@@ -111,8 +115,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   end
 
   # The suite is made the first time a site opens it, then read as the person.
-  defp made(user) do
-    with {:ok, _suite} <- Eval.suite(user.site_id), do: Eval.read_suite(user, user.site_id)
+  defp made(user, subject) do
+    case Evals.suite(subject, user.site_id) do
+      {:ok, _suite} -> Evals.read_suite(user, subject, user.site_id)
+      _none -> nil
+    end
   end
 
   @impl true
@@ -143,6 +150,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
         {:error, _error} ->
           Toast.push(socket, :error, gettext("It could not start. Try again."))
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("eval_stop", _params, %{assigns: %{suite: %{current_run: %{} = run}}} = socket) do
+    confirm = [
+      title: gettext("Stop this run?"),
+      body:
+        gettext(
+          "Cases that ran keep their result. The suite keeps the verdict of its last full run."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Stop it")
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, run, "eval_stopped")}
+  end
+
+  def handle_event(
+        "eval_stopped",
+        _params,
+        %{assigns: %{suite: %{current_run: %{id: _id} = run}}} = socket
+      ) do
+    new_socket =
+      case MishkaAutomation.stop_eval_run(run, opts(socket)) do
+        {:ok, run} ->
+          socket
+          |> load()
+          |> Toast.push(
+            :ok,
+            gettext("The run was stopped at case {$done} of {$cases}.",
+              done: run.done,
+              cases: run.cases
+            )
+          )
+
+        {:error, _error} ->
+          socket
+          |> load()
+          |> Toast.push(:error, gettext("It could not be stopped. It may be over."))
       end
 
     {:noreply, new_socket}
@@ -247,9 +295,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
          {:ok, kase} <-
            EvalCase
            |> Ash.Query.filter(id == ^id and suite_id == ^suite.id)
-           |> Ash.Query.load([:memory, last_result: [:run]])
-           |> Ash.read_one(opts(socket)) do
-      kase
+           |> Ash.Query.load([:last_result])
+           |> Ash.read_one(opts(socket)),
+         %EvalCase{} <- kase do
+      place =
+        Evals.place(suite.subject, kase.input, %{
+          actor: socket.assigns.reader,
+          site_id: suite.site_id
+        })
+
+      Map.put(kase, :subject, place)
     else
       _none -> nil
     end
@@ -263,7 +318,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
          {:ok, %EvalRun{} = run} <-
            EvalRun
            |> Ash.Query.filter(id == ^id and suite_id == ^suite.id)
-           |> Ash.Query.load(results: EvalResult |> Ash.Query.sort(passed: :asc, name: :asc))
+           |> Ash.Query.load(
+             results:
+               EvalResult
+               |> Ash.Query.deselect([:tries])
+               |> Ash.Query.sort(passed: :asc, name: :asc)
+           )
            |> Ash.read_one(opts(socket)) do
       run
     else
@@ -412,7 +472,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
             {gettext("Run it now")}
           </Components.action_button>
         </:actions>
-        <.banner suite={@suite} last={@last} running={@running} />
+        <.banner suite={@suite} last={@last} running={@running} may?={@may_manage?} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part
           :if={@tab}
@@ -437,16 +497,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         sub={gettext("A case")}
         icon="hero-check-badge"
       >
-        <.case_drawer :if={match?({:case, _}, @drawer)} kase={elem(@drawer, 1)} may?={@may_manage?} />
+        <.case_drawer
+          :if={match?({:case, _}, @drawer)}
+          suite={@suite}
+          kase={elem(@drawer, 1)}
+          may?={@may_manage?}
+        />
       </Windows.drawer>
 
       <Windows.drawer
         id="eval-run-drawer"
         title={(match?({:run, _}, @drawer) && Words.result(elem(@drawer, 1))) || ""}
-        sub={(match?({:run, _}, @drawer) && Words.why(elem(@drawer, 1).why)) || ""}
+        sub={(match?({:run, _}, @drawer) && Evals.why(@suite.subject, elem(@drawer, 1).why)) || ""}
         icon="hero-play"
       >
-        <.run_drawer :if={match?({:run, _}, @drawer)} run={elem(@drawer, 1)} />
+        <.run_drawer :if={match?({:run, _}, @drawer)} suite={@suite} run={elem(@drawer, 1)} />
       </Windows.drawer>
 
       <Ask.window question={@question} />
@@ -463,7 +528,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       cond do
         suite.current_run not in [nil, %Ash.NotLoaded{}] -> {:info, gettext("Running…")}
         is_nil(last) -> {:mute, gettext("Not run yet")}
-        true -> {Words.tone(last), gettext("{$percent}% pass", percent: Words.percent(last) || 0)}
+        true -> {Words.tone(last), Words.result(last)}
       end
 
     tone |> Design.tone() |> Map.merge(%{label: label, pulse: nil})
@@ -472,13 +537,44 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   attr(:suite, :map, required: true)
   attr(:last, :map, default: nil)
   attr(:running, :map, default: nil)
+  attr(:may?, :boolean, default: false)
 
   defp banner(%{running: %{}} = assigns) do
+    run = assigns.running
+    share = if(run.cases > 0, do: div(run.done * 100, run.cases), else: 0)
+    assigns = assign(assigns, share: share, left: Words.left(run))
+
     ~H"""
     <Components.banner tone={:info} icon="play" testid="eval-suite-banner-running">
-      {gettext("It is running as {$why}. Its result shows here when it finishes.",
-        why: Words.why(@running.why)
-      )}
+      <span>
+        {gettext("Running case {$at} of {$cases}: {$why}",
+          at: min(@running.done + 1, @running.cases),
+          cases: @running.cases,
+          why: Evals.why(@suite.subject, @running.why)
+        )}
+      </span>
+      <span :if={@left} class={["ms-2 text-[11.5px]", Components.mono_font()]}>{@left}</span>
+      <span
+        role="progressbar"
+        aria-label={gettext("Cases that ran")}
+        aria-valuemin="0"
+        aria-valuemax={@running.cases}
+        aria-valuenow={@running.done}
+        class="mt-2 block h-1.5 overflow-hidden rounded bg-[#e4e2f7]"
+        data-testid="eval-suite-progress"
+      >
+        <span class="block h-full rounded bg-[#6d69e6]" style={"width: #{@share}%"}></span>
+      </span>
+      <:actions :if={@may?}>
+        <Components.action_button
+          variant={:danger_outline}
+          icon="stop"
+          phx-click="eval_stop"
+          data-testid="eval-suite-stop"
+        >
+          {gettext("Stop the run")}
+        </Components.action_button>
+      </:actions>
     </Components.banner>
     """
   end
@@ -493,31 +589,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     """
   end
 
-  defp banner(%{last: %{passed: true}} = assigns) do
-    ~H"""
-    <Components.banner tone={:ok} icon="check" testid="eval-suite-banner-passed">
-      {gettext(
-        "Its last run passed {$passing} of {$cases} cases, at its bar of {$bar}%. Recall at three {$recall}, MRR {$mrr}.",
-        passing: @last.passing,
-        cases: @last.cases,
-        bar: @last.bar,
-        recall: Words.share(@last.recall_3),
-        mrr: Words.mrr(@last.mrr)
-      )}
-    </Components.banner>
-    """
-  end
-
   defp banner(assigns) do
+    assigns = assign(assigns, :said, Words.said(assigns.last, assigns.suite))
+
     ~H"""
-    <Components.banner tone={:warn} testid="eval-suite-banner-below">
-      {gettext(
-        "Its last run passed {$passing} of {$cases} cases, under its bar of {$bar}%. {$worse} got worse.",
-        passing: @last.passing,
-        cases: @last.cases,
-        bar: @last.bar,
-        worse: @last.worse
-      )}
+    <Components.banner
+      tone={if(@last.passed, do: :ok, else: :warn)}
+      icon={if(@last.passed, do: "check", else: "warn")}
+      testid={if(@last.passed, do: "eval-suite-banner-passed", else: "eval-suite-banner-below")}
+    >
+      {Enum.join(@said, " ")}
     </Components.banner>
     """
   end
@@ -530,6 +611,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   defp case_window(assigns) do
     kase = assigns.kase
     suite = assigns.suite
+    options = expected(kase)
 
     defaults =
       case kase do
@@ -543,9 +625,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
             case_id: kase.id,
             name: kase.name,
             question: kase.input["question"],
-            memory_id: kase.memory_id,
-            note_ids: for(%{"note_id" => id} <- kase.expect, do: id),
-            within: to_string(kase.within),
+            memory_id: kase.input["memory_id"],
+            note_ids: for(%{"note_id" => id} <- options["any_of"] || [], do: id),
+            within: to_string(options["within"] || 3),
             held: kase.held
           }
       end
@@ -594,27 +676,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     """
   end
 
+  # The options of the check a question's form edits, `MishkaAutomation.Knowledge.Eval.FoundWithin`.
+  defp expected(nil), do: %{}
+
+  defp expected(kase) do
+    Enum.find_value(kase.expect, %{}, fn expected ->
+      expected["check"] == "knowledge.found_within" && expected["options"]
+    end)
+  end
+
+  attr(:suite, :map, required: true)
   attr(:kase, :map, required: true)
   attr(:may?, :boolean, required: true)
 
   defp case_drawer(assigns) do
+    result = loaded(assigns.kase.last_result)
+
     assigns =
       assigns
-      |> assign(:result, loaded(assigns.kase.last_result))
-      |> assign(:memory, loaded(assigns.kase.memory))
+      |> assign(:result, result)
+      |> assign(:verdict, Words.verdict(result))
+      |> assign(:checks, Evals.checks(assigns.kase.expect))
 
     ~H"""
     <div class="flex flex-col gap-3 text-[12.5px]" data-testid="eval-case-drawer-body">
       <section>
         <h3 class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("Question")}</h3>
-        <p class="m-0 mt-1 font-semibold text-[#17161a]">{@kase.input["question"]}</p>
+        <p class="m-0 mt-1 font-semibold text-[#17161a]">{Evals.asks(@suite.subject, @kase.input)}</p>
       </section>
       <section>
         <h3 class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("It passes when")}</h3>
-        <p class="m-0 mt-1 font-semibold">{Words.rule(@kase)}</p>
+        <p :for={check <- @checks} class="m-0 mt-1 font-semibold" data-testid="eval-case-check">
+          {check.expects}
+        </p>
         <p class="m-0 mt-1 text-[#6f6d68]">
           {gettext("Asked in {$memory} · {$origin}",
-            memory: (@memory && @memory.name) || gettext("every memory it reads"),
+            memory: @kase.subject,
             origin: Words.origin(@kase)
           )}
         </p>
@@ -622,15 +719,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       <section>
         <h3 class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("Last result")}</h3>
         <p class="m-0 mt-1 font-bold">{Words.case_result(@result)}</p>
-        <p :if={@result} class="m-0 mt-1 text-[#3a382f]" data-testid="eval-case-expected">
-          {Words.expected(@result)}
+        <p :if={@verdict} class="m-0 mt-1 text-[#3a382f]" data-testid="eval-case-expected">
+          {@verdict.reason}
         </p>
-        <section :if={above(@result) != []} data-testid="eval-case-above">
+        <section :if={above(@verdict) != []} data-testid="eval-case-above">
           <h4 class="m-0 mt-2 text-[11px] font-bold text-[#6f6d68]">
-            {(@result.rank && gettext("Above it")) || gettext("What came instead")}
+            {(@verdict.measure && gettext("Above it")) || gettext("What came instead")}
           </h4>
           <ol class="m-0 mt-1 ps-5 text-[#3a382f]">
-            <li :for={title <- above(@result)}>{title}</li>
+            <li :for={title <- above(@verdict)}>{title}</li>
           </ol>
         </section>
       </section>
@@ -663,27 +760,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     """
   end
 
-  # The hits that came before the case's note, or the first ones when it did not come back.
-  defp above(%{rank: rank, top: top}) when is_integer(rank), do: Enum.take(top, rank - 1)
-  defp above(%{top: top}), do: top
+  # What a check says came before the expected one, or in its place.
+  defp above(%{evidence: %{"above" => [_first | _more] = titles}}), do: titles
   defp above(_none), do: []
 
+  attr(:suite, :map, required: true)
   attr(:run, :map, required: true)
 
   defp run_drawer(assigns) do
     results = loaded(assigns.run.results) || []
+    ranks = assigns.run.report["knowledge.ranks"] || %{}
 
     assigns =
       assigns
       |> assign(:failing, Enum.reject(results, & &1.passed))
-      |> assign(:words, assigns.run.words)
-      |> assign(:unranked, assigns.run.unranked)
+      |> assign(:said, Words.said(assigns.run, assigns.suite))
+      |> assign(:ranks, ranks)
+      |> assign(:words, ranks["words"])
+      |> assign(:unranked, ranks["unranked"])
 
     ~H"""
     <div class="flex flex-col gap-3 text-[12.5px]" data-testid="eval-run-drawer-body">
       <Components.drawer_note :if={@run.state == :failed} tone={:danger}>
         {@run.failure}
       </Components.drawer_note>
+      <Components.drawer_note :if={@run.state == :stopped} tone={:warn}>
+        {@run.failure} {gettext("The suite keeps the verdict of its last full run.")}
+      </Components.drawer_note>
+      <p :for={sentence <- @said} class="m-0 font-semibold" data-testid="eval-run-said">
+        {sentence}
+      </p>
+      <p
+        :for={gate <- not_open(@run)}
+        class="m-0 font-semibold text-[#8a5a00]"
+        data-testid="eval-run-gate"
+      >
+        {gate}
+      </p>
       <dl class={[
         "m-0 grid gap-x-4 gap-y-1.5",
         (@unranked && "grid-cols-[1fr_auto_auto_auto]") || "grid-cols-[1fr_auto_auto]"
@@ -699,19 +812,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           {gettext("Without the reranker")}
         </dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Cases that pass")}</dt>
-        <dd class="m-0 font-bold">{@run.passing} / {@run.cases}</dd>
+        <dd class="m-0 font-bold">{@run.passing} / {@run.cases - @run.no_result}</dd>
         <dd class="m-0">{@words && "#{@words["passing"]} / #{@words["cases"]}"}</dd>
         <dd :if={@unranked} class="m-0">{"#{@unranked["passing"]} / #{@unranked["cases"]}"}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Recall at three")}</dt>
-        <dd class="m-0 font-bold">{Words.share(@run.recall_3)}</dd>
+        <dd class="m-0 font-bold">{Words.share(@ranks["recall_3"])}</dd>
         <dd class="m-0">{@words && Words.share(@words["recall_3"])}</dd>
         <dd :if={@unranked} class="m-0">{Words.share(@unranked["recall_3"])}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Recall at ten")}</dt>
-        <dd class="m-0 font-bold">{Words.share(@run.recall_10)}</dd>
+        <dd class="m-0 font-bold">{Words.share(@ranks["recall_10"])}</dd>
         <dd class="m-0">{@words && Words.share(@words["recall_10"])}</dd>
         <dd :if={@unranked} class="m-0">{Words.share(@unranked["recall_10"])}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("MRR")}</dt>
-        <dd class="m-0 font-bold">{Words.mrr(@run.mrr)}</dd>
+        <dd class="m-0 font-bold">{Words.mrr(@ranks["mrr"])}</dd>
         <dd class="m-0">{@words && Words.mrr(@words["mrr"])}</dd>
         <dd :if={@unranked} class="m-0">{Words.mrr(@unranked["mrr"])}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Got worse")}</dt>
@@ -719,8 +832,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         <dd class="m-0"></dd>
         <dd :if={@unranked} class="m-0"></dd>
       </dl>
-      <p :if={@run.reranker} class="m-0 text-[#6f6d68]" data-testid="eval-run-reranker">
-        {gettext("Reranker: {$reranker}", reranker: @run.reranker)}
+      <p :if={@run.about["reranker"]} class="m-0 text-[#6f6d68]" data-testid="eval-run-reranker">
+        {gettext("Reranker: {$reranker}", reranker: @run.about["reranker"])}
       </p>
       <p class="m-0 text-[#6f6d68]">
         {gettext("Model: {$model} · {$time}",
@@ -741,4 +854,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     </div>
     """
   end
+
+  # What a gate that did not open says of the run.
+  defp not_open(run),
+    do: for({_gate, %{"said" => said, "why" => why}} <- run.gates, said != "open", do: why)
 end

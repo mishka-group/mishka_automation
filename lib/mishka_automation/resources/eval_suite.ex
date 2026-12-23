@@ -4,39 +4,42 @@
 
 defmodule MishkaAutomation.EvalSuite do
   @moduledoc """
-  A set of cases with known answers for one part that uses search or a model, on one site (the
-  Evals boards, #43 and #69): what it proves, its bar (the share of cases that must pass), what a
-  failure stops, when it runs, and who it reads as. Its cases are
-  `MishkaAutomation.EvalCase`, its runs `MishkaAutomation.EvalRun` with one
-  `MishkaAutomation.EvalResult` per case.
+  A set of examples with known answers for one thing that is tested, on one site (the Evals
+  boards, #43 and #69): what it proves, its bar (the share of examples that must pass), what a
+  failure stops, when it runs, and who it reads as. Its examples are `MishkaAutomation.EvalCase`,
+  its runs `MishkaAutomation.EvalRun` with one `MishkaAutomation.EvalResult` per example.
 
-  The part is one of the nine of #69 (`steps`, `tools`, `bots`, `knowledge`, `hub`, `coding`,
-  `checks`, `builder`, `safety`); a site has at most one suite of each (`kind: :part`). Stage 9
-  (#25) adds the suites of workflows and the ones made by hand, the judge and verifier graders,
-  and the Models tab; Knowledge's suite (#242) is the first, run by
-  `MishkaAutomation.Knowledge.Eval`.
+  What it tests is its `subject`, the key of a `MishkaAutomation.Evals.Subject`, and nothing here
+  belongs to one of them (#328): `MishkaAutomation.Evals` asks its runs and
+  `MishkaAutomation.Evals.Runner` runs them for every subject alike. It is listed under a `part`,
+  one of the nine of #69 (`steps`, `tools`, `bots`, `knowledge`, `hub`, `coding`, `checks`,
+  `builder`, `safety`); a site has at most one suite of kind `:part` for each subject. Knowledge's
+  (`knowledge.search`, #242) is the first.
 
   ## When it runs
 
-  A run is asked (`asked_at`, `asked_why`, and the embedding space to try in `asked_space_id`)
-  and its `:run` job (queue `knowledge_eval`) runs it; asking again while one waits changes
-  nothing, so a burst is one run (debounced, `MishkaAutomation.Knowledge.Eval.settings/0`). One
-  job a suite at a time: a run asked while one runs is run after it. It is asked:
+  A run is asked (`asked_at`, with `asked_why` and what it was asked to try in `asked_for`) and its
+  `:run` job (queue `knowledge_eval`) runs it; asking again while one waits changes nothing, so a
+  burst is one run (debounced, `MishkaAutomation.Evals.settings/0`). A run that begins takes the
+  ask, so one asked while another runs is run after it. One job a suite at a time: it works at
+  most one slice (`MishkaAutomation.Engine.Limits`) and comes back for the rest, and a job that
+  died goes on where it was. It is asked:
 
     * by a person (`:ask`, Run it now), who becomes its reader when it has none;
-    * after its part's memories gained `after_notes` notes (`:noted`, the index job's own);
-    * before a new embedding space goes live, on that space (the swap waits for it,
-      `MishkaAutomation.Knowledge.Embedding`), and after a new model went live without it;
-    * when the search settings changed since its last run (`:settings_changed`, as a node
+    * after `after_changes` changes of what it tests (`:changed`, for Knowledge the notes its
+      memories gained, counted by the index job);
+    * by its part, for a reason of its own (`:asked`): for Knowledge, before a new embedding space
+      goes live and after a new model went live;
+    * when the settings it reads with changed since its last run (`:settings_changed`, as a node
       starts), and each night (`:nightly`), unless it runs only by hand (`runs_on: :hand`).
 
   ## Who reads and writes
 
-  The site (tenant) first, then its permissions: whoever reads Knowledge reads its suite, its
-  cases and its runs; a person who manages Knowledge's memories
-  (`admin:dashboard:automation:knowledge:memory`) changes its settings and asks a run, each with
-  its `master_` twin (ADR 0027). The rest is the system's. A run reads as its `reader`, so it is
-  found what that person may find and nothing more (`MishkaAutomation.Knowledge.Reader`).
+  The site (tenant) first, then `MishkaAutomation.Resources.Checks.EvalReach`: whoever reads Evals
+  reads every suite, whoever reads the part a suite belongs to reads that one. The part's managers
+  change its settings and ask a run, and so does a person who may write Evals and read the part;
+  each write has its `master_` twin (ADR 0027). The rest is the system's. A run reads as its
+  `reader`, so it finds what that person may find and nothing more.
 
   Changes are broadcast on `automation:eval_suite:<site_id>:changed`.
   """
@@ -51,28 +54,25 @@ defmodule MishkaAutomation.EvalSuite do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Checks.Master
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaAutomation.Evals
+  alias MishkaAutomation.Resources.Changes.EvalAskedFor
+  alias MishkaAutomation.Resources.Checks.{EvalReach, Master}
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @parts [:steps, :tools, :bots, :knowledge, :hub, :coding, :checks, :builder, :safety]
-  @readers [
-    "admin:dashboard:automation:knowledge",
-    "admin:api:automation:knowledge",
-    "admin:dashboard:automation:knowledge:write",
-    "admin:api:automation:knowledge:write",
-    "admin:dashboard:automation:knowledge:memory",
-    "admin:api:automation:knowledge:memory",
-    "admin:dashboard:automation:knowledge:share",
-    "admin:api:automation:knowledge:share"
+  @settings [:name, :proves, :bar, :stops, :runs_on, :after_changes]
+  @system [
+    :engine_read,
+    :provide,
+    :asked,
+    :changed,
+    :begun,
+    :run,
+    :run_failed,
+    :nightly,
+    :settings_changed
   ]
-  @managers [
-    "admin:dashboard:automation:knowledge:memory",
-    "admin:api:automation:knowledge:memory"
-  ]
-  @settings [:name, :proves, :bar, :stops, :runs_on, :after_notes]
-  @system [:engine_read, :provide, :asked, :noted, :run, :run_failed, :nightly, :settings_changed]
 
   @doc "The parts a suite may belong to (#69)."
   @spec parts() :: [atom()]
@@ -94,7 +94,7 @@ defmodule MishkaAutomation.EvalSuite do
       index [:asked_by_id], where: "asked_by_id IS NOT NULL", all_tenants?: true
     end
 
-    identity_wheres_to_sql one_part: "kind = 'part'"
+    identity_wheres_to_sql one_subject: "kind = 'part'"
   end
 
   oban do
@@ -103,13 +103,14 @@ defmodule MishkaAutomation.EvalSuite do
         action :run
         read_action :engine_read
         use_tenant_from_record?(true)
-        where expr(not is_nil(asked_at))
+        where expr(not is_nil(asked_at) or exists(runs, state == :running))
         queue(:knowledge_eval)
         scheduler_queue(:automation)
         worker_priority(5)
         scheduler_cron("*/5 * * * *")
         lock_for_update?(false)
         max_attempts(3)
+        timeout &MishkaAutomation.Engine.Limits.job_timeout/1
         on_error :run_failed
 
         worker_opts(
@@ -120,8 +121,8 @@ defmodule MishkaAutomation.EvalSuite do
           ]
         )
 
-        worker_module_name(MishkaAutomation.Knowledge.Workers.Eval)
-        scheduler_module_name(MishkaAutomation.Knowledge.Schedulers.Eval)
+        worker_module_name(MishkaAutomation.Evals.Workers.Run)
+        scheduler_module_name(MishkaAutomation.Evals.Schedulers.Run)
       end
     end
 
@@ -130,14 +131,14 @@ defmodule MishkaAutomation.EvalSuite do
         action :nightly
         queue(:automation)
         max_attempts(3)
-        worker_module_name(MishkaAutomation.Knowledge.Workers.EvalNightly)
+        worker_module_name(MishkaAutomation.Evals.Workers.Nightly)
       end
 
       schedule :settings_changed, "@reboot" do
         action :settings_changed
         queue(:automation)
         max_attempts(3)
-        worker_module_name(MishkaAutomation.Knowledge.Workers.EvalSettings)
+        worker_module_name(MishkaAutomation.Evals.Workers.Settings)
       end
     end
   end
@@ -149,11 +150,11 @@ defmodule MishkaAutomation.EvalSuite do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
-    read :of_part do
-      description "The suite of one part of the person's own site, with its newest finished run."
+    read :of_subject do
+      description "The suite of one subject (`knowledge.search`) of the person's own site, with its newest finished run."
       get? true
-      argument :part, :atom, allow_nil?: false, constraints: [one_of: @parts]
-      filter expr(part == ^arg(:part) and kind == :part)
+      argument :subject, :string, allow_nil?: false
+      filter expr(subject == ^arg(:subject) and kind == :part)
       prepare build(load: [:reader, :cases_count, :current_run, last_run: [:by]])
     end
 
@@ -164,10 +165,10 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     create :provide do
-      description "Makes the suite of a part on a site once, with its first settings; a second call keeps the first: the system's own."
-      accept [:part, :name, :proves, :stops]
+      description "Makes the suite of a subject on a site once, with its first settings; a second call keeps the first: the system's own."
+      accept [:subject, :part, :name, :proves, :stops]
       upsert? true
-      upsert_identity :one_part
+      upsert_identity :one_subject
       upsert_fields []
       change set_attribute(:kind, :part)
     end
@@ -197,7 +198,7 @@ defmodule MishkaAutomation.EvalSuite do
       require_atomic? false
       accept []
       validate {TenantContext, require_master: false}
-      change MishkaAutomation.Knowledge.Eval.Ask
+      change Evals.Ask
     end
 
     update :master_ask do
@@ -207,37 +208,31 @@ defmodule MishkaAutomation.EvalSuite do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      change MishkaAutomation.Knowledge.Eval.Ask
+      change Evals.Ask
     end
 
     update :asked do
-      description "Asks a run for a reason the system names (by hand for a test, notes, a space, a model, the settings, the night): the system's own."
+      description "Asks a run for a reason the system names (`hand`, `changes`, `settings`, `night`, or one of its part's own), with what to try in `for`; on one site when a tenant is given, on every site at night and as a node starts: the system's own."
+      multitenancy :allow_global
       accept []
-
-      argument :why, :atom,
-        allow_nil?: false,
-        constraints: [one_of: [:hand, :notes, :space, :model, :settings, :night]]
-
-      argument :space_id, :uuid
+      argument :why, :string, allow_nil?: false, constraints: [max_length: 40]
+      argument :for, :map
 
       change atomic_update(:asked_at, expr(if is_nil(asked_at), do: now(), else: asked_at))
       change atomic_update(:asked_why, expr(if is_nil(asked_at), do: ^arg(:why), else: asked_why))
 
-      change atomic_update(
-               :asked_space_id,
-               expr(if is_nil(^arg(:space_id)), do: asked_space_id, else: ^arg(:space_id))
-             )
+      change {EvalAskedFor, do: :set}
     end
 
-    update :noted do
-      description "Counts one more note its part's memories gained, and asks a run once they reach `after_notes`: the index job's own."
+    update :changed do
+      description "Counts one more change of what it tests, and asks a run once they reach `after_changes`: its part's own."
       accept []
-      change atomic_update(:notes_since, expr(notes_since + 1))
+      change atomic_update(:changes_since, expr(changes_since + 1))
 
       change atomic_update(
                :asked_at,
                expr(
-                 if is_nil(asked_at) and runs_on != :hand and notes_since + 1 >= after_notes,
+                 if is_nil(asked_at) and runs_on != :hand and changes_since + 1 >= after_changes,
                    do: now(),
                    else: asked_at
                )
@@ -246,42 +241,62 @@ defmodule MishkaAutomation.EvalSuite do
       change atomic_update(
                :asked_why,
                expr(
-                 if is_nil(asked_at) and runs_on != :hand and notes_since + 1 >= after_notes,
-                   do: :notes,
+                 if is_nil(asked_at) and runs_on != :hand and changes_since + 1 >= after_changes,
+                   do: "changes",
                    else: asked_why
                )
              )
     end
 
+    update :begun do
+      description "Takes the ask a run began for, and the changes counted until then; an ask made since stays: the suite's run's own."
+      accept [:settings_key]
+      argument :at, :utc_datetime_usec
+      argument :changes, :integer, default: 0
+
+      change atomic_update(:asked_why, expr(if asked_at == ^arg(:at), do: nil, else: asked_why))
+      change {EvalAskedFor, do: :take}
+      change atomic_update(:asked_at, expr(if asked_at == ^arg(:at), do: nil, else: asked_at))
+
+      change atomic_update(
+               :changes_since,
+               expr(
+                 if changes_since > ^arg(:changes),
+                   do: changes_since - ^arg(:changes),
+                   else: 0
+               )
+             )
+    end
+
     update :run do
-      description "Runs the cases of the suite as its reader and keeps the run and each case's result: its job's own."
+      description "Runs the examples of the suite as its reader and keeps the run and each one's result, a slice at a time: its job's own."
       require_atomic? false
       transaction? false
       accept []
-      change MishkaAutomation.Knowledge.Eval
+      change Evals.Runner
     end
 
     update :run_failed do
-      description "Keeps why a run's job stopped after its tries, and stops asking: its job's own."
+      description "Keeps that a run could not go on once its job stopped after its tries: its job's own."
       require_atomic? false
       accept []
       argument :error, :term
-      change MishkaAutomation.Knowledge.Eval.Failed
+      change Evals.Failed
     end
 
     action :nightly do
       description "Asks the nightly run of every suite that does not run only by hand: its schedule's own."
 
       run fn _input, _context ->
-        MishkaAutomation.Knowledge.Eval.ask_all(:night)
+        Evals.ask_all(:night)
       end
     end
 
     action :settings_changed do
-      description "Asks a run of every suite whose last run read with other search settings, as a node starts: its schedule's own."
+      description "Asks a run of every suite whose last run read with other settings, as a node starts: its schedule's own."
 
       run fn _input, _context ->
-        MishkaAutomation.Knowledge.Eval.ask_all(:settings)
+        Evals.ask_all(:settings)
       end
     end
   end
@@ -296,11 +311,11 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     policy action_type(:read) do
-      authorize_if {AccessPermissions, permissions: @readers}
+      authorize_if {EvalReach, of: :suite}
     end
 
     policy action([:configure, :master_configure, :ask, :master_ask]) do
-      authorize_if {AccessPermissions, permissions: @managers}
+      authorize_if {EvalReach, of: :suite, write: true}
     end
 
     policy action_type([:read, :update]) do
@@ -326,11 +341,18 @@ defmodule MishkaAutomation.EvalSuite do
   attributes do
     uuid_v7_primary_key :id
 
+    attribute :subject, :string do
+      allow_nil? false
+      public? true
+      constraints min_length: 1, max_length: 120
+      description "What it tests: the key of a `MishkaAutomation.Evals.Subject`."
+    end
+
     attribute :part, :atom do
       allow_nil? false
       public? true
       constraints one_of: @parts
-      description "The part it proves (#69)."
+      description "The part of Automation it is listed under (#69)."
     end
 
     attribute :kind, :atom do
@@ -339,7 +361,7 @@ defmodule MishkaAutomation.EvalSuite do
       default :part
       constraints one_of: [:part, :workflow, :made]
 
-      description "A part's suite, a workflow's, or one made by hand on Evals (the last two with Stage 9)."
+      description "The suite a subject comes with, a workflow's, or one made by hand on Evals."
     end
 
     attribute :name, :string do
@@ -380,19 +402,20 @@ defmodule MishkaAutomation.EvalSuite do
       description "When it runs by itself: on every change and each night, on every change, or only by hand (and before a new space goes live)."
     end
 
-    attribute :after_notes, :integer do
+    attribute :after_changes, :integer do
       allow_nil? false
       public? true
       default 10
       constraints min: 1, max: 10_000
-      description "How many notes its part's memories gain before it runs again."
+
+      description "How many changes of what it tests it waits for before it runs again: for Knowledge, notes gained."
     end
 
-    attribute :notes_since, :integer do
+    attribute :changes_since, :integer do
       allow_nil? false
       public? true
       default 0
-      description "The notes gained since its last run."
+      description "The changes counted since its last run."
     end
 
     attribute :asked_at, :utc_datetime_usec do
@@ -400,21 +423,24 @@ defmodule MishkaAutomation.EvalSuite do
       description "When a run was asked that has not started yet."
     end
 
-    attribute :asked_why, :atom do
+    attribute :asked_why, :string do
       public? true
-      constraints one_of: [:hand, :notes, :space, :model, :settings, :night]
+      constraints max_length: 40
+
+      description "Why it was asked: `hand`, `changes`, `settings`, `night`, or a reason of its part (`MishkaAutomation.Evals.why/2` has the words)."
     end
 
-    attribute :asked_space_id, :uuid do
+    attribute :asked_for, :map do
       public? true
-      description "The embedding space the asked run tries, before it goes live."
+
+      description "What the asked run is to try in place of what is live: for Knowledge, `%{\"space_id\" => ...}`."
     end
 
     attribute :settings_key, :string do
       public? true
       constraints max_length: 64
 
-      description "The search settings its last run read with (`MishkaAutomation.Knowledge.Eval.settings_key/0`)."
+      description "The settings its last run read with (`MishkaAutomation.Evals.Subject`, `settings_key/0`)."
     end
 
     create_timestamp :inserted_at, public?: true
@@ -475,11 +501,11 @@ defmodule MishkaAutomation.EvalSuite do
   aggregates do
     count :cases_count, :cases do
       public? true
-      description "Its cases."
+      description "Its examples."
     end
   end
 
   identities do
-    identity :one_part, [:part], where: expr(kind == :part)
+    identity :one_subject, [:subject], where: expr(kind == :part)
   end
 end

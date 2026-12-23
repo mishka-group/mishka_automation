@@ -609,7 +609,7 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    malformed answer keeps the fused order (`:rerank` span, `outcome: :failed`, and the result's `said`). Built in:
    `Reranker.ReqLlm` through `ReqLLM.rerank/2` on a model provider of the site at Cohere's address
    (`https://api.cohere.ai/compatibility/v1`), called as an embed is (#271). An eval run
-   with a reranker keeps the same numbers without it (`EvalRun.unranked`) and the run drawer
+   with a reranker keeps the same numbers without it (the `knowledge.ranks` report) and the run drawer
    shows them side by side. `search(…, rerank: false)` skips it.
 8. **Hits.** Pieces of one item are folded into one hit with its best passages, and each hit
    carries a citation: the title, the source, the address or the note, the version, the piece's
@@ -775,33 +775,39 @@ Only the rule grader is built here. The judge and verifier graders, the model ta
 suites belong to Stage 9 (#25); this stage builds the suite, case, run and result rows in the
 shape those issues give, so Stage 9 adds to them.
 
-As built (#242): one suite per site, the row `MishkaAutomation.EvalSuite` with `part: :knowledge`,
-made the first time it is asked for (`Knowledge.Eval.suite/1`); its cases (`EvalCase`), runs
-(`EvalRun`) and each case's result in a run (`EvalResult`) are the Evals boards' rows, with `part`
-and `kind` so Stage 9's other suites are rows of the same tables. A case's `expect` names notes by
-`note_id`, a linked record by `record_id`, an item by `item_id`, or a page by `title`, `address` or
-`slug`; it passes when one of them is within its `within` (3 by default). A run reads as the
-suite's reader (whoever first pressed Run it now, or the person Settings names) through
-`Knowledge.Search.run/3` with `log: false`, so it obeys the reader's permissions and adds nothing
-to the search log, and keeps for the suite and per memory: passing cases, recall at 3 and at 10,
-MRR and the cases that got worse. With an embedder set it also searches with words alone and
-keeps that next to hybrid (`words`), so the page shows what meaning adds.
+As built (#242, on the generic runner since #328): one suite per site, the row
+`MishkaAutomation.EvalSuite` whose `subject` is `knowledge.search`, made the first time it is asked for
+(`Evals.suite/2`); its cases (`EvalCase`), runs (`EvalRun`) and each case's result in a run
+(`EvalResult`) belong to every suite, and no column of them is Knowledge's own. Knowledge comes in
+through the door an extension uses ([evals-plugins.md](evals-plugins.md)), one module a slot under
+`MishkaAutomation.Knowledge.Eval`:
 
-Runs go through AshOban on `knowledge_eval` (two at a time across sites, one at a time per suite:
-the trigger is unique on the suite, executing jobs included). An ask sets `asked_at` and the job
-starts after a debounce (`debounce_seconds`, 30 by default); asks while one waits fold into it.
-What asks: Run it now (`:hand`), `after_notes` new notes (`Index.told/2` counts them), a new
-space waiting to go live (`Embedding.swap/1` asks and waits, `:space`), a model that just went
-live (`:model`), a change of the chunker, sizes or arms (`settings_key`, checked at boot), and
-each night at 02:17. A run on a new space that falls under the bar holds it with
-`Embedding.hold/2` and the sentence of its numbers; one that passes swaps it. A plugin's cases come
-on `"knowledge:eval:cases"` (`Eval.Case` structs), are kept by name with `origin: :plugin`, may be
-held back but not edited, and go when the plugin stops shipping them; a person's case with the
-same name wins. The span is `[:mishka_cms, :automation_knowledge, :eval]`. The suite page is
+| Slot | Key | What it does |
+|---|---|---|
+| Subject | `knowledge.search` | searches a question as the suite's reader (whoever first pressed Run it now, or the person Settings names) through `Knowledge.Search.run/3` with `log: false`, so it obeys the reader's permissions and adds nothing to the search log; with an embedder it searches with words alone too |
+| Grader | `knowledge.found_within` | an expected note (`note_id`), linked record (`record_id`), item (`item_id`) or page (`title`, `address`, `slug`) is among the first 3 hits, or `within` |
+| Report | `knowledge.ranks` | recall at 3 and at 10 and MRR, for the suite and per memory, beside words alone and without the reranker |
+| Source | `knowledge.shipped` | the cases plugins ship on `"knowledge:eval:cases"`: kept by name with `origin: :plugin`, held back but not edited, gone when no longer shipped; a person's case with the same name wins |
+| Gate | `knowledge.space` | a new embedding space goes live when its run reaches the bar; under it the space is held (`Embedding.hold/2`) with the sentence of its numbers |
+
+The counts, the range to expect, what got worse or better and whether that is more than luck come
+from the runner's own reports (`Evals.Numbers`, `Evals.Comparison`), in one sentence each
+(`Evals.Sentences`). A question that cannot be asked (its memory is gone) has no result, which is
+shown apart from a question that found nothing.
+
+Runs go through AshOban on `knowledge_eval` (two at a time across sites, one at a time per suite).
+An ask sets `asked_at` and the job starts after a debounce (`config :mishka_automation,
+MishkaAutomation.Evals, debounce_seconds: 30`); asks while one waits fold into it. What asks: Run it
+now (`hand`), `after_changes` new notes (`changes`, `Index.told/2` counts them), a new space
+waiting to go live (`Embedding.swap/1` asks and waits, `space`), a model that just went live
+(`model`), a change of the chunker, sizes or arms (`settings`, checked at boot), and each night at
+02:17 (`night`). A run works in slices and goes on after a restart where it was; a person stops it
+on the page. The span is `[:mishka_cms, :automation_knowledge, :eval]`. The suite page is
 `/automation/evals/knowledge` (Cases, Runs and Settings, `Hooks.EvalSuitePage`); the Knowledge
-page's button is `Eval.last_run/2`, one read. `MishkaAutomation.Test.KnowledgeEval` gives an
-outside developer `suite!/3`, `case!/3`, `run!/2`, `drain!/0`, `results/1` and `assert_case/3`.
-The dev seed keeps 24 cases over its notes (`Dev.EvalSamples`).
+page's button is one read. `MishkaAutomation.Test.KnowledgeEval` gives an outside developer
+`suite!/3`, `case!/3`, `run!/2`, `drain!/0`, `results/1` and `assert_case/3`. The dev seed keeps
+its cases over its notes (`Dev.EvalSamples`), and `dev_samples_test.exs` holds the place each of
+them came at before the suite moved.
 
 ## MCP, Lua and workflows
 

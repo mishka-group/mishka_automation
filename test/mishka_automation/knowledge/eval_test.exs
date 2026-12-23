@@ -16,8 +16,9 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
 
   import MishkaAutomation.Test.Knowledge
   import MishkaAutomation.Test.KnowledgeEval
+  import MishkaAutomation.Test.Evals, only: [verdict: 1]
 
-  alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite, Knowledge, KnowledgeSearch}
+  alias MishkaAutomation.{EvalCase, EvalRun, Evals, EvalSuite, Knowledge, KnowledgeSearch}
   alias MishkaAutomation.Knowledge.Eval
 
   doctest Eval, only: [recall: 2, reciprocal_rank: 1, numbers: 1]
@@ -58,13 +59,11 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
 
       run = run!(suite)
 
-      assert %EvalRun{state: :done, mode: :words, cases: 2, passing: 2, worse: 0, passed: true} =
-               run
-
-      assert run.recall_3 == 1.0
-      assert run.mrr == 1.0
+      assert %EvalRun{state: :done, cases: 2, passing: 2, worse: 0, passed: true} = run
+      assert %{"mode" => "words"} = run.about
+      assert %{"recall_3" => 1.0, "mrr" => 1.0} = ranks(run)
       assert run.reader_id == ctx.admin.id
-      assert %{"all" => %{cases: 2, passing: 2}} = atomize(run.memories)
+      assert %{"all" => %{cases: 2, passing: 2}} = atomize(ranks(run)["memories"])
       assert_case(run, "refunds", state: :pass, rank: 1, passed: true)
 
       assert_received {[:mishka_cms, :automation_knowledge, :eval, :stop], ^ref,
@@ -73,7 +72,7 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
       assert [] = Ash.read!(KnowledgeSearch, tenant: ctx.site.id, authorize?: false)
 
       suite = Ash.get!(EvalSuite, suite.id, tenant: ctx.site.id, authorize?: false)
-      assert %{asked_at: nil, notes_since: 0} = suite
+      assert %{asked_at: nil, changes_since: 0} = suite
       assert suite.settings_key == Eval.settings_key()
     end
 
@@ -102,12 +101,11 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
       run = run!(suite)
 
       assert %{passing: 0, worse: 1, passed: false} = run
-      result = assert_case(run, "refunds", state: :worse, passed: false, rank: 5)
-      assert length(result.top) == 5
-      assert run.recall_10 == 1.0
-      assert run.mrr == 0.2
+      result = assert_case(run, "refunds", state: :fail, change: :broke, passed: false, rank: 5)
+      assert length(verdict(result).evidence["above"]) == 4
+      assert %{"recall_10" => 1.0, "mrr" => 0.2} = ranks(run)
 
-      assert %{worse: 1} = atomize(run.memories)[ctx.memory.id]
+      assert %{worse: 1} = atomize(ranks(run)["memories"])[ctx.memory.id]
     end
 
     test "a held-back case still runs and counts", ctx do
@@ -137,7 +135,7 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
       run = run!(suite)
 
       assert_case(run, "seen", state: :pass)
-      assert_case(run, "hidden", state: :fail, rank: nil, top: [])
+      assert_case(run, "hidden", state: :fail, change: nil, rank: nil, top: [])
     end
 
     test "a suite that reads as nobody, or as a person who may not read Knowledge, fails", ctx do
@@ -153,34 +151,65 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
 
   describe "when it runs" do
     test "notes gained ask a run once they reach the suite's number", ctx do
-      suite = suite!(ctx.site, ctx.admin, after_notes: 2)
+      suite = suite!(ctx.site, ctx.admin, after_changes: 2)
       note!(ctx.memory, title: "One", text: "The first note.", actor: ctx.admin)
       index!(ctx.site)
 
-      assert %{asked_at: nil, notes_since: 1} =
+      assert %{asked_at: nil, changes_since: 1} =
                Ash.get!(EvalSuite, suite.id, tenant: ctx.site.id, authorize?: false)
 
       note!(ctx.memory, title: "Two", text: "The second note.", actor: ctx.admin)
       index!(ctx.site)
 
-      assert %{asked_at: %DateTime{}, asked_why: :notes, notes_since: 2} =
+      assert %{asked_at: %DateTime{}, asked_why: "changes", changes_since: 2} =
                Ash.get!(EvalSuite, suite.id, tenant: ctx.site.id, authorize?: false)
 
       drain!()
-      assert %{why: :notes, state: :done} = last_run(suite)
+      assert %{why: "changes", state: :done} = last_run(suite)
 
-      assert %{asked_at: nil, notes_since: 0} =
+      assert %{asked_at: nil, changes_since: 0} =
                Ash.get!(EvalSuite, suite.id, tenant: ctx.site.id, authorize?: false)
     end
 
     test "a suite that runs only by hand is not asked by notes or the night", ctx do
-      suite = suite!(ctx.site, ctx.admin, after_notes: 1, runs_on: :hand)
+      suite = suite!(ctx.site, ctx.admin, after_changes: 1, runs_on: :hand)
       note!(ctx.memory, title: "One", text: "The first note.", actor: ctx.admin)
       index!(ctx.site)
-      Eval.ask_all(:night)
+      Evals.ask_all(:night)
 
       assert %{asked_at: nil} =
                Ash.get!(EvalSuite, suite.id, tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "the night asks the suites of every site that run each night, the settings those read with others",
+         ctx do
+      suite = suite!(ctx.site, ctx.admin)
+      other = create_site!()
+      {:ok, elsewhere} = Eval.suite(other.id)
+      by_hand = create_site!()
+      suite!(by_hand, ctx.admin, runs_on: :hand)
+      row = &Ash.get!(EvalSuite, &1.id, tenant: &1.site_id, authorize?: false)
+
+      Evals.ask_all(:night)
+      assert %{asked_why: "night"} = row.(suite)
+      assert %{asked_why: "night"} = row.(elsewhere)
+
+      suite |> row.() |> Evals.queue()
+      drain!()
+      assert %{asked_at: nil, settings_key: key} = row.(suite)
+      assert key == Eval.settings_key()
+
+      Evals.ask_all(:settings)
+      assert %{asked_at: nil} = row.(suite)
+
+      suite
+      |> row.()
+      |> Ash.Changeset.for_update(:begun, %{settings_key: "old"}, authorize?: false)
+      |> Ash.update!()
+
+      Evals.ask_all(:settings)
+      assert %{asked_why: "settings"} = row.(suite)
+      assert %{asked_why: "night"} = row.(elsewhere)
     end
 
     test "Run it now asks a run as the person, who becomes its reader", ctx do
@@ -191,7 +220,7 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
       MishkaAutomation.ask_eval_run!(suite, opts(ctx))
       drain!()
 
-      assert %{why: :hand, by_id: by, reader_id: by, passing: 1} = last_run(suite)
+      assert %{why: "hand", by_id: by, reader_id: by, passing: 1} = last_run(suite)
       assert by == ctx.admin.id
     end
 
@@ -205,7 +234,8 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
       assert {:error, %Ash.Error.Forbidden{}} =
                MishkaAutomation.configure_eval_suite(suite, %{bar: 50}, opts(ctx, reader))
 
-      assert {:ok, %EvalSuite{}} = MishkaAutomation.knowledge_suite(:knowledge, opts(ctx, reader))
+      assert {:ok, %EvalSuite{}} =
+               MishkaAutomation.eval_suite("knowledge.search", opts(ctx, reader))
     end
   end
 
@@ -229,8 +259,8 @@ defmodule MishkaAutomation.Knowledge.EvalTest do
 
       run = run!(suite)
 
-      assert %{mode: :hybrid, model: "concepts", passing: 1} = run
-      assert %{"passing" => 0, "cases" => 1} = run.words
+      assert %{about: %{"mode" => "hybrid"}, model: "concepts", passing: 1} = run
+      assert %{"words" => %{"passing" => 0, "cases" => 1}} = ranks(run)
       assert_case(run, "meaning", rank: 1, words_rank: nil)
     end
   end

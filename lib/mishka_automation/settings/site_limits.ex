@@ -25,8 +25,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
   | Keep agent receipts for | `automation.receipts.days` | days, 1 to 90 | the nightly purge of `MishkaAutomation.Receipt` |
   | Days an archived workflow with runs waits before it can be deleted | `automation.workflows.delete_after_days` | days, 0 to 730 | a site admin's Delete (`MishkaAutomation.Resources.Validations.MayDelete`); a master deletes at once |
-  | Keep eval results for | `automation.evals.keep_days` | days | the checks plugin, still to come |
-  | Keep a removed eval case for | `automation.evals.case_keep_days` | days | the checks plugin, still to come |
+  | Keep eval results for | `automation.evals.keep_days` | days | `MishkaAutomation.EvalResult`'s nightly purge |
+  | Keep a removed eval case for | `automation.evals.case_keep_days` | days | still to come |
   | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | a hub call as it passes the door (`MishkaAutomation.Hub.Call`); a key's own limit may be lower |
   | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
   | Count time waiting for a person | `automation.runs.count_waiting` | on or off | a run as it starts |
@@ -90,9 +90,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   # Not obeyed yet (TODO.md, Settings): the checks plugin hands a failed check to a person after
   # this many fix rounds
   @fix_rounds "automation.checks.fix_rounds"
-  # Not obeyed yet (TODO.md, Settings): the checks plugin trims its eval results and removed cases
-  # after these
   @eval_days "automation.evals.keep_days"
+  @eval_shipped 365
+  # Not obeyed yet (TODO.md, Settings): a removed case goes at once
   @case_days "automation.evals.case_keep_days"
   @hub_calls "automation.hub.calls_per_minute"
   @hub_calls_shipped 120
@@ -222,6 +222,19 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@candidates, nil, site_id) do
       set when is_integer(set) and set > 0 -> max(set, 50)
       _unset -> @candidates_shipped
+    end
+  end
+
+  @doc "The settings key of how many days eval results are kept."
+  @spec eval_key() :: String.t()
+  def eval_key, do: @eval_days
+
+  @doc "How many days `site_id` keeps the results of its eval runs (`MishkaAutomation.EvalResult`)."
+  @spec eval_days(String.t() | nil) :: pos_integer()
+  def eval_days(site_id) do
+    case Settings.get(@eval_days, nil, site_id) do
+      days when is_integer(days) and days > 0 -> days
+      _unset -> @eval_shipped
     end
   end
 
@@ -465,7 +478,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         unit: gettext_noop("days"),
         min: 30,
         max: 730,
-        default: 365,
+        default: @eval_shipped,
         order: 80
       },
       %Row{

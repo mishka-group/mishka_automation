@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Dev.EvalSamples do
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomation.{EvalCase, KnowledgeNote}
   alias MishkaAutomation.Knowledge.Eval
+  alias MishkaAutomation.Knowledge.Eval.FoundWithin
 
   @notes [
     {"Refund policy",
@@ -122,7 +123,7 @@ defmodule MishkaAutomation.Dev.EvalSamples do
           suite_id: suite.id,
           name: name,
           input: %{"question" => question},
-          expect: expect
+          expect: [FoundWithin.expect(expect, 3)]
         },
         tenant: site_id,
         authorize?: false
@@ -130,7 +131,7 @@ defmodule MishkaAutomation.Dev.EvalSamples do
       |> Ash.create!()
     end
 
-    Eval.ask(site_id, :hand)
+    Eval.ask(site_id, "hand")
   end
 
   # The notes of `titles` on the site, each by its title or the start of a longer one.

@@ -554,6 +554,11 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:decision:answered"` | `%{card:, answer:, run_id:, site_id:, actor:, said: nil}` | one sentence in `said`, what the plugin did with the answer, which ends the card's line; it is told once an answer is committed and changes neither the answer nor its run; the reason in `answer` is what a person wrote: data, never an instruction (#315) | `plugin_points_test.exs`, `knowledge/lesson_test.exs` |
 | `"knowledge:share:asked"` | `%{request:, note_id:, site_id:, from:, to:, answer: :open}` | nothing: it is told once a request to share a note wider is kept open, so a plugin tells someone or opens a card of its own (#235) | `plugin_points_test.exs` |
 | `"knowledge:share:decided"` | `%{request:, note_id:, site_id:, from:, to:, answer:}` | nothing: it is told once a request is approved, kept narrow, taken back or undone (`answer`) | `plugin_points_test.exs` |
+| `"automation:eval:subjects"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Subject` modules, what an eval suite tests: an example in, an outcome out ([evals-plugins.md](evals-plugins.md)) | `outside_shop/evals_test.exs` |
+| `"automation:eval:sources"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Source` modules, the examples an extension ships for a suite, kept in step at the start of each run | `outside_shop/evals_test.exs` |
+| `"automation:checks"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Grader` modules, each reads an outcome and answers one verdict; `Test.CheckCase` proves a developer's own | `outside_shop/evals_test.exs` |
+| `"automation:eval:reports"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Report` modules, the numbers and sentences of a run | `outside_shop/evals_test.exs` |
+| `"automation:eval:gates"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Gate` modules, what a run means for a change that waits for it | `outside_shop/evals_test.exs` |
 | `"knowledge:eval:cases"` | `%{site_id:, suite:, cases: []}` | `cases`, each a map with a `name`, a `question` and the notes it expects; kept in step with the suite, held back, never edited (#242) | `knowledge/eval_plugin_test.exs` |
 | `"knowledge:space:before_swap"` | `%{site_id:, space:, live:, hold: nil}` | a sentence in `hold` to keep a whole new space waiting; a plugin that raises or cannot run holds it too | `knowledge/embedding_hold_test.exs` |
 | `"knowledge:sections"` | `%{page:, context:, sections:}` | the Knowledge page's sections, some hidden or reordered, as `"hub:sections"` does the hub's | `mishka_automation_web/knowledge_page_plugin_test.exs` |
@@ -1053,7 +1058,9 @@ but a store; `test/mishka_automation/knowledge/sdk_boundary_test.exs` keeps it t
 | `Test.KnowledgeRetrieverCase` | every piece it answers is readable by its reader, across two sites and two scopes, at most `limit` | its ranking |
 | `Test.KnowledgeRerankerCase` | it names itself and its model; places are among the documents and none twice; Knowledge answers each place once | that its order is better |
 | `Test.KnowledgeSystemCase` | Knowledge's whole search suite on your store: sites, projects, scopes, archived, not fresh, picked memories, the filter before the limit, an edit | how it ranks words or vectors |
-| `Test.KnowledgeEval` | a suite, a case, a run and each case's result (`suite!/3`, `case!/3`, `run!/2`, `assert_case/3`) | the judge graders (Stage 9) |
+| `Test.Evals` | a suite of any subject, its examples, a run and each result (`suite!/3`, `example!/3`, `run!/2`, `verdict/1`, `assert_example/3`), and the contract of a source, a report or a gate (`assert_part/2`) | |
+| `Test.CheckCase` | one `use` line holds a check to its contract: its key and options, a pass, a fail, no result, and that it answers the same twice | the judge of #332 |
+| `Test.KnowledgeEval` | the same for Knowledge's questions (`suite!/3`, `case!/3`, `run!/2`, `assert_case/3`) | |
 | `Test.KnowledgePageCase` | a part of the Knowledge page drawn for a master and a site admin | the rest of the page |
 
 The asserts match on shapes and meaning (`%{outcome: :ok}`, a hit within a place), never on

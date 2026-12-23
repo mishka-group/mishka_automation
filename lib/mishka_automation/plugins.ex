@@ -35,6 +35,11 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_retrievers` | `"knowledge:retrievers"` | `MishkaAutomation.Knowledge.Retriever` | `words`, `meaning` |
   | `:knowledge_embedders` | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
+  | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
+  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped` |
+  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within` |
+  | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `knowledge.ranks` |
+  | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
   | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge` |
@@ -96,6 +101,8 @@ defmodule MishkaAutomation.Plugins do
     ToDo
   }
 
+  alias MishkaAutomation.Evals.{Gate, Grader, Report, Subject}
+
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
   alias MishkaAutomation.{
@@ -108,7 +115,16 @@ defmodule MishkaAutomation.Plugins do
     Template
   }
 
-  alias MishkaAutomation.Knowledge.{Chunker, Embedder, Enricher, Parser, Reranker, Retriever}
+  alias MishkaAutomation.Knowledge.{
+    Chunker,
+    Embedder,
+    Enricher,
+    Eval,
+    Parser,
+    Reranker,
+    Retriever
+  }
+
   alias MishkaAutomation.Knowledge.Source
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.{ScriptLanguage, TriggerType}
@@ -302,6 +318,31 @@ defmodule MishkaAutomation.Plugins do
       behaviour: Reranker,
       core: [Reranker.ReqLlm]
     },
+    eval_subjects: %{
+      event: Events.eval_subjects(),
+      behaviour: Subject,
+      core: [Eval.Subject]
+    },
+    eval_sources: %{
+      event: Events.eval_sources(),
+      behaviour: MishkaAutomation.Evals.Source,
+      core: [Eval.Source]
+    },
+    checks: %{
+      event: Events.checks(),
+      behaviour: Grader,
+      core: [Eval.FoundWithin]
+    },
+    eval_reports: %{
+      event: Events.eval_reports(),
+      behaviour: Report,
+      core: [Report.Range, Report.Comparison, Eval.Ranks]
+    },
+    eval_gates: %{
+      event: Events.eval_gates(),
+      behaviour: Gate,
+      core: [Eval.SpaceGate]
+    },
     memory_systems: %{
       event: Events.memory_systems(),
       behaviour: MemorySystem,
@@ -364,6 +405,11 @@ defmodule MishkaAutomation.Plugins do
           | :knowledge_retrievers
           | :knowledge_embedders
           | :knowledge_rerankers
+          | :eval_subjects
+          | :eval_sources
+          | :checks
+          | :eval_reports
+          | :eval_gates
           | :memory_systems
           | :model_providers
           | :model_jobs

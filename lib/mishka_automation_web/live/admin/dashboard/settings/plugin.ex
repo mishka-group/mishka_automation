@@ -1264,6 +1264,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:model_jobs),
     do: gettext("adds jobs a model does for the steps that name them")
 
+  defp kind_text_of(:eval_subjects), do: gettext("adds something an eval suite tests")
+  defp kind_text_of(:eval_sources), do: gettext("adds examples to an eval suite")
+  defp kind_text_of(:checks), do: gettext("adds checks of an answer")
+  defp kind_text_of(:eval_reports), do: gettext("adds numbers to an eval run")
+  defp kind_text_of(:eval_gates), do: gettext("adds what an eval run may stop")
   defp kind_text_of(_kind), do: gettext("adds parts of a kind")
 
   defp other_event_text(@run_before_start), do: gettext("runs before a run starts")

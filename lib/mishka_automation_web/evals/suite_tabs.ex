@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
       address (`show`, `q`);
     * `runs/1`: the runs' table (`MishkaAutomation.EvalRun`'s `:eval_runs`);
     * `settings/1`: the suite's settings form (`MishkaAutomation.Knowledge.Page.EvalSettingsForm`),
-      for a person who manages Knowledge's memories; others read them.
+      for a person who may change the suite; others read them.
 
   ## Test ids
 
@@ -138,7 +138,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
           bar: to_string(suite.bar),
           stops: to_string(suite.stops),
           runs_on: to_string(suite.runs_on),
-          after_notes: suite.after_notes,
+          after_changes: suite.after_changes,
           read_as_me: false
         }
       )
@@ -183,7 +183,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
         <dd class="m-0 font-semibold">{Words.runs_on(@record.runs_on)}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("Run again after")}</dt>
         <dd class="m-0 font-semibold">
-          {gettext("{$n} new notes", n: @record.after_notes)}
+          {gettext("{$n} new notes", n: @record.after_changes)}
         </dd>
       </dl>
       <p class="m-0 mt-3 text-[12px] font-medium text-[#6f6d68]">

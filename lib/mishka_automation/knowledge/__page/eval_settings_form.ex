@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
 
       groups do
         group :settings do
-          fields [:name, :proves, :bar, :stops, :runs_on, :after_notes, :read_as_me]
+          fields [:name, :proves, :bar, :stops, :runs_on, :after_changes, :read_as_me]
 
           ui do
             columns 2
@@ -86,7 +86,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
           end
         end
 
-        field :after_notes, :number do
+        field :after_changes, :number do
           ui do
             label fn -> dgettext("mishka_gervaz", "Run again after this many new notes") end
           end
@@ -127,7 +127,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
         :bar,
         :stops,
         :runs_on,
-        :after_notes,
+        :after_changes,
         :read_as_me
       ]
 
@@ -158,7 +158,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm do
       default: :always,
       constraints: [one_of: [:always, :change, :hand]]
 
-    attribute :after_notes, :integer,
+    attribute :after_changes, :integer,
       public?: true,
       default: 10,
       constraints: [min: 1, max: 10_000]
@@ -209,7 +209,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalSettingsForm.Save do
   alias Ash.Changeset
   alias MishkaAutomation.EvalSuite
 
-  @fields ~w(name proves bar stops runs_on after_notes read_as_me)a
+  @fields ~w(name proves bar stops runs_on after_changes read_as_me)a
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do

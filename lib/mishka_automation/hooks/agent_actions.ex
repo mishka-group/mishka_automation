@@ -101,11 +101,10 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       embedding space's change of state (`KnowledgeSpace :swap`, `:hold`, `:retire`) and its
       vectors (`KnowledgeVector :keep`, `:drop`), its jobs' own (#236); a capture (#237,
       `KnowledgeCapture`), a person's own on the Knowledge page, with its steps and its note's
-      place (`KnowledgeNote :place`), its job's and `Knowledge.Capture.place/4`'s own; Knowledge's
-      eval suite (#242): the suite made once and asked by the system (`EvalSuite :provide`,
-      `:asked`, `:noted`, its jobs), a plugin's cases (`EvalCase :ship`, `:unship`) and a run's
-      rows (`EvalRun`, `EvalResult`), its run's own; what a
-      source that captures by itself remembers of its pages (`KnowledgeSourceEntry`, #238) and
+      place (`KnowledgeNote :place`), its job's and `Knowledge.Capture.place/4`'s own; an eval suite
+      (#242, #328) made once and asked by the system (`EvalSuite :provide`, `:asked`, `:changed`,
+      `:begun`, its jobs), a source's cases (`EvalCase :ship`, `:unship`) and a run's rows
+      (`EvalRun`, `EvalResult`), its run's own; what a source that captures by itself remembers of its pages (`KnowledgeSourceEntry`, #238) and
       its run's captures (`KnowledgeCapture :from_source`); the triggers' read,
       `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
     * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
@@ -687,14 +686,16 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a vector, written only by its space's embed and purge jobs"},
           {EvalSuite, [:read], @primary},
           {EvalSuite, [:engine_read, :run, :run_failed, :nightly, :settings_changed], @engine},
-          {EvalSuite, [:provide, :asked, :noted],
-           "the Knowledge suite's own: made once when first read, asked by notes, a space, the settings or the night"},
+          {EvalSuite, [:provide, :asked, :changed, :begun],
+           "a suite's own: made once when first read, asked by what it tests, the settings or the night"},
           {EvalCase, [:read], @primary},
-          {EvalCase, [:ship, :unship], "a plugin's case, kept in step only by its suite's run"},
+          {EvalCase, [:ship, :unship], "a source's case, kept in step only by its suite's run"},
           {EvalRun, [:read], @primary},
-          {EvalRun, [:begin, :finish, :fail], "a run, written only by its suite's run"},
+          {EvalRun, [:begin, :progress, :finish, :fail, :halt],
+           "a run, written only by its suite's run"},
           {EvalResult, [:read], @primary},
           {EvalResult, [:keep], "a case's result, written only by its suite's run"},
+          {EvalResult, [:purge, :purged], @engine},
           {Skill, [:read],
            "a site's own skills, without the global ones; an agent reads for_site"},
           {Skill, [:library, :taken],

@@ -57,7 +57,6 @@
   {"lib/mishka_automation/tools/use.ex", :unused_fun},
   {"lib/mishka_automation/hub/__page/mcp_page.ex", :call_without_opaque},
   {"lib/mishka_automation/hub/servers.ex", :call_without_opaque},
-  {"lib/mishka_automation/knowledge/eval.ex", :call_without_opaque},
   {"lib/mishka_automation/knowledge/search.ex", :call_without_opaque},
   {"lib/mishka_automation/settings/providers.ex", :call_without_opaque},
   {"lib/mishka_automation_web/ai/step_audit.ex", :call_without_opaque},

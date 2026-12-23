@@ -5,14 +5,14 @@
 defmodule MishkaAutomation.Resources.Fragments.EvalCaseAdmin do
   @moduledoc """
   The Cases tab of an eval suite's page (#69, #242, design board Suite): the suite's cases, a
-  page at a time, each with its question, its grader, where it comes from, whether it is held
+  page at a time, each with what it asks, who checks it, where it comes from, whether it is held
   back, and its newest result. The page keeps it to its suite (`suite`) and drives which ones
   show (`show`: `failing`, `passing`, `held`) and a word (`q`) from its own address
   (`MishkaCmsCoreWeb.Live.Admin.UrlNames`, prefix `ec`).
 
   A row opens its drawer on the page (`MishkaAutomationWeb.Templates.EvalCases`); Hold it back
   and Use it again (`:hold`, `:master_hold`) and Remove (`:remove`, `:master_remove`, a case
-  written by hand only) are for a person who manages Knowledge's memories (the resource's
+  written by hand only) are for a person who may change the suite (the resource's
   policies). Every change of a case publishes `automation:eval_case:<site_id>:changed`, which
   the rows follow.
   """
@@ -49,15 +49,12 @@ defmodule MishkaAutomation.Resources.Fragments.EvalCaseAdmin do
             :name,
             :input,
             :expect,
-            :grader,
-            :within,
             :origin,
             :source,
             :held,
-            :memory_id,
+            :subject,
             :inserted_at,
-            :last_result,
-            :memory
+            :last_result
           ]
 
           label fn -> dgettext("mishka_gervaz", "Case") end

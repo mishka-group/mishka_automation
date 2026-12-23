@@ -114,7 +114,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.KnowledgeVector
 
     resource MishkaAutomation.EvalSuite do
-      define :knowledge_suite, action: :of_part, args: [:part]
+      define :eval_suite, action: :of_subject, args: [:subject]
       define :configure_eval_suite, action: :configure
       define :ask_eval_run, action: :ask
     end
@@ -129,6 +129,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.EvalRun do
       define :eval_runs, action: :of_suite, args: [:suite_id]
+      define :stop_eval_run, action: :stop
     end
 
     resource MishkaAutomation.EvalResult do

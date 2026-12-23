@@ -16,11 +16,11 @@ defmodule MishkaAutomation.Knowledge.EvalNumbersTest do
   defp hit(n, extra \\ %{}) do
     Map.merge(
       %{
-        note_id: "note-#{n}",
-        record_id: nil,
-        item_id: "item-#{n}",
-        title: "Title #{n}",
-        cite: %{address: "/docs/page-#{n}"}
+        "note_id" => "note-#{n}",
+        "record_id" => nil,
+        "item_id" => "item-#{n}",
+        "title" => "Title #{n}",
+        "address" => "/docs/page-#{n}"
       },
       extra
     )
@@ -52,9 +52,9 @@ defmodule MishkaAutomation.Knowledge.EvalNumbersTest do
   end
 
   test "a slug matches the last part of an address with a host, a query or a trailing slash" do
-    hits = [hit(1, %{cite: %{address: "https://docs.example.com/guides/refund-policy/?v=2"}})]
+    hits = [hit(1, %{"address" => "https://docs.example.com/guides/refund-policy/?v=2"})]
     assert Eval.ranks(hits, [%{"slug" => "refund-policy"}]) == [1]
-    assert Eval.ranks([hit(2, %{cite: %{address: nil}})], [%{"slug" => "page-2"}]) == [nil]
+    assert Eval.ranks([hit(2, %{"address" => nil})], [%{"slug" => "page-2"}]) == [nil]
   end
 
   test "a suite's numbers count passing and worse cases and average the rest" do

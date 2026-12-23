@@ -109,7 +109,12 @@ defmodule MishkaAutomation.Events do
   | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
   | `knowledge_share_asked/0` | `"knowledge:share:asked"` | `MishkaAutomation.Knowledge.Share`: a request to share a note wider was kept open; react, never change it (#235) |
   | `knowledge_share_decided/0` | `"knowledge:share:decided"` | `MishkaAutomation.Knowledge.Share`: a request was approved, kept narrow, taken back or undone; react, never change it (#235) |
-  | `knowledge_eval_cases/0` | `"knowledge:eval:cases"` | `MishkaAutomation.Knowledge.Eval`: the cases a plugin ships for the Knowledge suite; held back, never edited (#242) |
+  | `eval_subjects/0` | `"automation:eval:subjects"` | `MishkaAutomation.Plugins`: the `:eval_subjects` kind, what a suite tests |
+  | `eval_sources/0` | `"automation:eval:sources"` | `MishkaAutomation.Plugins`: the `:eval_sources` kind, where a suite's examples come from |
+  | `checks/0` | `"automation:checks"` | `MishkaAutomation.Plugins`: the `:checks` kind, what reads an outcome |
+  | `eval_reports/0` | `"automation:eval:reports"` | `MishkaAutomation.Plugins`: the `:eval_reports` kind, what is said of a run |
+  | `eval_gates/0` | `"automation:eval:gates"` | `MishkaAutomation.Plugins`: the `:eval_gates` kind, what a run means for the change that waits for it |
+  | `knowledge_eval_cases/0` | `"knowledge:eval:cases"` | `MishkaAutomation.Knowledge.Eval.Source`: the cases a plugin ships for the Knowledge suite; held back, never edited (#242) |
 
   ## Page keys
 
@@ -525,6 +530,26 @@ defmodule MishkaAutomation.Events do
   @doc ~s(What a plugin hears once a share request is answered, taken back or undone: `"knowledge:share:decided"`.)
   @spec knowledge_share_decided() :: String.t()
   def knowledge_share_decided, do: "knowledge:share:decided"
+
+  @doc ~s(The event of the `:eval_subjects` kind: `"automation:eval:subjects"`.)
+  @spec eval_subjects() :: String.t()
+  def eval_subjects, do: "automation:eval:subjects"
+
+  @doc ~s(The event of the `:eval_sources` kind: `"automation:eval:sources"`.)
+  @spec eval_sources() :: String.t()
+  def eval_sources, do: "automation:eval:sources"
+
+  @doc ~s(The event of the `:checks` kind: `"automation:checks"`.)
+  @spec checks() :: String.t()
+  def checks, do: "automation:checks"
+
+  @doc ~s(The event of the `:eval_reports` kind: `"automation:eval:reports"`.)
+  @spec eval_reports() :: String.t()
+  def eval_reports, do: "automation:eval:reports"
+
+  @doc ~s(The event of the `:eval_gates` kind: `"automation:eval:gates"`.)
+  @spec eval_gates() :: String.t()
+  def eval_gates, do: "automation:eval:gates"
 
   @doc ~s(Where a plugin ships cases for the Knowledge suite: `"knowledge:eval:cases"`.)
   @spec knowledge_eval_cases() :: String.t()

@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
     features [:paginate]
   end
 
+  alias MishkaAutomation.Evals
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Evals.Words
   alias MishkaCmsCoreWeb.TableTemplate
@@ -120,7 +121,7 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
         {Calendar.strftime(@record.inserted_at, "%-d %b %H:%M")}
       </span>
       <span class="truncate font-semibold text-[#3a382f]">
-        {Words.why(@record.why)}
+        {Evals.why(@record.subject, @record.why)}
         <span :if={@record.by} class="font-medium text-[#6f6d68]">· {name(@record.by)}</span>
       </span>
       <span class={["truncate text-[11.5px] text-[#5c5a54]", Components.mono_font()]}>

@@ -8,20 +8,30 @@ defmodule MishkaAutomation.Knowledge.SdkBoundaryTest do
   (`test/support/outside_notes/`, its tests in `test/outside_notes/`) names no module of
   Automation that is not published: every one is in an ExDoc group of `mix.exs` other than
   "Internal", with a moduledoc. And every snippet of `docs/knowledge-plugins.md` that shows it is
-  its code, line by line. That every event has a test that plugs into it is
+  its code, line by line. The same holds for the evals' (#328): `OutsideShop`
+  (`test/support/outside_shop/`, `test/outside_shop/`) and `docs/evals-plugins.md`. That every event has a test that plugs into it is
   `MishkaAutomation.PluginPointsTest`'s.
   """
 
   use ExUnit.Case, async: true
 
-  @files Path.wildcard("test/support/outside_notes/**/*.ex") ++
-           Path.wildcard("test/outside_notes/**/*.exs")
+  # Each outside extension: its name, its files, its guide and the fewest snippets of it there.
+  @outside [
+    {"OutsideNotes",
+     Path.wildcard("test/support/outside_notes/**/*.ex") ++
+       Path.wildcard("test/outside_notes/**/*.exs"), "docs/knowledge-plugins.md", 8},
+    {"OutsideShop",
+     Path.wildcard("test/support/outside_shop/**/*.ex") ++
+       Path.wildcard("test/outside_shop/**/*.exs"), "docs/evals-plugins.md", 5}
+  ]
 
-  test "the outside extension and its tests name only Automation's published modules" do
-    assert length(@files) >= 3
+  test "the outside extensions and their tests name only Automation's published modules" do
+    for {name, files, _guide, _least} <- @outside,
+        do: assert([_plugins, _setup, _tests | _more] = files, name)
 
     used =
-      for file <- @files,
+      for {_name, files, _guide, _least} <- @outside,
+          file <- files,
           module <- file |> File.read!() |> Code.string_to_quoted!() |> modules(),
           automation?(module),
           uniq: true,
@@ -41,20 +51,22 @@ defmodule MishkaAutomation.Knowledge.SdkBoundaryTest do
     end
   end
 
-  test "every snippet of the plugin guide that shows OutsideNotes is its code, line by line" do
-    code = Enum.flat_map(@files, &lines(File.read!(&1)))
+  test "every snippet of a plugin guide that shows an outside extension is its code, line by line" do
+    for {name, files, guide, least} <- @outside do
+      code = Enum.flat_map(files, &lines(File.read!(&1)))
 
-    snippets =
-      ~r/```elixir\n(.*?)```/s
-      |> Regex.scan(File.read!("docs/knowledge-plugins.md"), capture: :all_but_first)
-      |> Enum.map(&hd/1)
-      |> Enum.filter(&String.contains?(&1, "OutsideNotes"))
+      snippets =
+        ~r/```elixir\n(.*?)```/s
+        |> Regex.scan(File.read!(guide), capture: :all_but_first)
+        |> Enum.map(&hd/1)
+        |> Enum.filter(&String.contains?(&1, name))
 
-    assert length(snippets) >= 8
+      assert length(snippets) >= least
 
-    for snippet <- snippets do
-      assert [] == unmatched(lines(snippet), code),
-             "docs/knowledge-plugins.md shows lines OutsideNotes does not have:\n" <> snippet
+      for snippet <- snippets do
+        assert [] == unmatched(lines(snippet), code),
+               "#{guide} shows lines #{name} does not have:\n" <> snippet
+      end
     end
   end
 

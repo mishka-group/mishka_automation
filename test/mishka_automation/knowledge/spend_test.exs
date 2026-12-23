@@ -718,7 +718,7 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
       assert failure == "Searched by words alone. #{@spent}"
 
       raise!(ctx, budget)
-      assert %{state: :done, mode: :hybrid, passing: 1} = run!(suite)
+      assert %{state: :done, about: %{"mode" => "hybrid"}, passing: 1} = run!(suite)
       # An eval's question is no person's.
       assert %{job: "knowledge.query", person_id: nil} = List.last(usages(ctx))
     end

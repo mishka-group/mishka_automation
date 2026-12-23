@@ -87,7 +87,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **"Open the budget" stands on the limit the run passed** once gervaz with [mishka_gervaz#82](https://github.com/mishka-group/mishka_gervaz/pull/82) is released: the form ignores its `focus_field` before that and opens on Amount. Then `run_stopped_page_test.exs` reads the mark in the form. `trust/budgets/form.ex` ([#269](https://github.com/mishka-group/mishka_automation/issues/269))
 - [ ] **An empty focus mark in two forms** of the Provider page (Add a model, a model's prices) keeps their panel at its top, until gervaz with [mishka_gervaz#82](https://github.com/mishka-group/mishka_gervaz/pull/82) is released; then `focus_elsewhere/1` goes. `settings/provider.ex` ([#265](https://github.com/mishka-group/mishka_automation/issues/265))
 - [ ] **Revisit, owner's choice for now:** the Limits part keeps two rows the design does not show ("Starts in one workflow", "Count time waiting for a person"), because the engine obeys both.  Decide when the channels plugin and the design's limits are settled. `settings/site_limits.ex` (#31)
-- [ ] **Limit rows of the checks plugin** (fix rounds, eval results and removed cases): saved and checked, not yet obeyed. Real once checks and evals exist. Issue: [#25](https://github.com/mishka-group/mishka_automation/issues/25). `settings/site_limits.ex`
+- [ ] **Limit rows of the checks plugin** (fix rounds and removed cases): saved and checked, not yet obeyed. Real with checks on steps ([#336](https://github.com/mishka-group/mishka_automation/issues/336)) and the case history ([#334](https://github.com/mishka-group/mishka_automation/issues/334)). `settings/site_limits.ex`
 
 ## Library
 

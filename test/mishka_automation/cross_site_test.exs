@@ -722,7 +722,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     workflow_state: :paused,
     hash: "no such state",
     slugs: ["house-style"],
-    part: :knowledge
+    subject: "knowledge.search"
   }
 
   defp args(resource, action, world, which) do
@@ -1617,7 +1617,9 @@ defmodule MishkaAutomation.CrossSiteTest do
              suite_id: there.eval_suite.id,
              name: "Tried",
              input: %{"question" => "site notes"},
-             expect: [%{"note_id" => there.note.id}]
+             expect: [
+               MishkaAutomation.Knowledge.Eval.FoundWithin.expect([%{note_id: there.note.id}], 3)
+             ]
            },
            actor,
            home.site.id
@@ -1631,9 +1633,8 @@ defmodule MishkaAutomation.CrossSiteTest do
            %{
              suite_id: home.eval_suite.id,
              name: "Tried",
-             input: %{"question" => "site notes"},
-             expect: [%{"note_id" => home.note.id}],
-             memory_id: there.site_memory.id
+             input: %{"question" => "site notes", "memory_id" => there.site_memory.id},
+             expect: home.eval_case.expect
            },
            actor,
            home.site.id
@@ -1644,7 +1645,7 @@ defmodule MishkaAutomation.CrossSiteTest do
          Scope.update(
            fresh(home, EvalCase, home.eval_case.id),
            :edit,
-           %{memory_id: there.site_memory.id},
+           %{input: %{"question" => "site notes", "memory_id" => there.site_memory.id}},
            actor
          )
        end},
@@ -1789,8 +1790,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     # A lesson is an answered card's own (`MishkaAutomation.Knowledge.Lesson`).
     {KnowledgeNote, :learn},
     {MishkaAutomation.KnowledgeItem, :restamp},
-    # An eval suite asks its own runs, a run keeps itself and its results, and a plugin's cases
-    # are kept in step by the suite's run (`MishkaAutomation.Knowledge.Eval`).
+    # An eval suite asks its own runs, a run keeps itself and its results, and a source's cases
+    # are kept in step by the suite's run (`MishkaAutomation.Evals.Runner`).
     {EvalSuite, :asked},
     {EvalCase, :ship},
     {EvalRun, :begin},

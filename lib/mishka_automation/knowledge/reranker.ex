@@ -160,7 +160,7 @@ defmodule MishkaAutomation.Knowledge.Reranker do
              "model" => model,
              "settings" => settings
            }) do
-      Eval.ask(site_id, :settings)
+      Eval.ask(site_id, "settings")
     else
       :error -> {:error, gettext("The reranker does not offer this model.")}
       {:error, sentence} when is_binary(sentence) -> {:error, sentence}
@@ -197,7 +197,7 @@ defmodule MishkaAutomation.Knowledge.Reranker do
   @spec off(map(), String.t()) :: :ok | {:error, String.t()}
   def off(actor, site_id) do
     case Store.put(actor, site_id, @key, %{}) do
-      {:ok, _kept} -> Eval.ask(site_id, :settings)
+      {:ok, _kept} -> Eval.ask(site_id, "settings")
       {:error, _refused} -> {:error, gettext("You may not change the search settings.")}
     end
   end

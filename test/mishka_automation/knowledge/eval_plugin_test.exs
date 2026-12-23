@@ -167,7 +167,7 @@ defmodule MishkaAutomation.Knowledge.EvalPluginTest do
 
       drain!()
       run = last_run(ctx.suite)
-      assert %{why: :space, space_id: id, passed: false} = run
+      assert %{why: "space", asked_for: %{"space_id" => id}, passed: false} = run
       assert id == new.id
 
       assert %{state: :building, held: held} = space(new)
@@ -182,7 +182,7 @@ defmodule MishkaAutomation.Knowledge.EvalPluginTest do
 
       drain!()
 
-      assert %{why: :space, passed: true} = last_run(ctx.suite)
+      assert %{why: "space", passed: true} = last_run(ctx.suite)
       assert %{state: :live, held: nil} = space(new)
     end
   end

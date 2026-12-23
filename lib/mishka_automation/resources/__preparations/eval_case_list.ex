@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Preparations.EvalCaseList do
   @moduledoc """
   The read of a suite's Cases tab (`MishkaAutomation.EvalCase :of_suite`): its cases by name,
   kept to the ones that do not pass, pass or are held back (`filter`), and to a word in their name
-  or question (`search`), each with its newest result and the memory it asks.
+  or in what they ask (`search`), each with its newest result.
   """
 
   use Ash.Resource.Preparation
@@ -19,10 +19,10 @@ defmodule MishkaAutomation.Resources.Preparations.EvalCaseList do
     |> kept(Ash.Query.get_argument(query, :filter))
     |> searched(Ash.Query.get_argument(query, :search))
     |> Ash.Query.sort(name: :asc, id: :asc)
-    |> Ash.Query.load(last_result: [:state, :rank, :words_rank, :top], memory: [:name])
+    |> Ash.Query.load([:subject, last_result: [:state, :change, :verdicts]])
   end
 
-  defp kept(query, :failing), do: Ash.Query.filter(query, last_result.state in [:fail, :worse])
+  defp kept(query, :failing), do: Ash.Query.filter(query, last_result.state in [:fail, :unsteady])
   defp kept(query, :passing), do: Ash.Query.filter(query, last_result.state == :pass)
   defp kept(query, :held), do: Ash.Query.filter(query, held)
   defp kept(query, _all), do: query
@@ -32,7 +32,12 @@ defmodule MishkaAutomation.Resources.Preparations.EvalCaseList do
 
     Ash.Query.filter(
       query,
-      ilike(name, ^like) or ilike(fragment("(?->>'question')", input), ^like)
+      ilike(name, ^like) or
+        fragment(
+          "EXISTS (SELECT 1 FROM jsonb_each_text(?) AS asked(name, value) WHERE asked.value ILIKE ?)",
+          input,
+          ^like
+        )
     )
   end
 

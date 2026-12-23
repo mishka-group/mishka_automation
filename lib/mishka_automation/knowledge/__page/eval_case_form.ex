@@ -250,14 +250,17 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm.Save do
   @moduledoc """
   Saves `MishkaAutomation.Knowledge.Page.EvalCaseForm`: a new case through
   `MishkaAutomation.EvalCase :add` (`:master_add` for a master), or the case of `case_id` through
-  `:edit` (`:master_edit`), as the person on the page. A case's expected ones that are not notes
-  (a title, a slug) are kept as they are.
+  `:edit` (`:master_edit`), as the person on the page. What a case expects beside its notes is kept
+  as it is: a title or a slug its notes may also be found by, and its other checks.
   """
 
   use Ash.Resource.ManualCreate
 
   alias Ash.Changeset
   alias MishkaAutomation.EvalCase
+  alias MishkaAutomation.Knowledge.Eval.FoundWithin
+
+  @check "knowledge.found_within"
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -277,7 +280,7 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm.Save do
 
     input =
       values
-      |> input([])
+      |> input(%{input: %{}, expect: []})
       |> Map.put(:suite_id, values.suite_id)
       |> then(&if(master?, do: Map.put(&1, :site_id, values.site_id), else: &1))
 
@@ -294,11 +297,9 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm.Save do
     tenant = (master? && values.site_id) || actor.site_id
 
     with {:ok, kase} <- Ash.get(EvalCase, id, actor: actor, tenant: tenant) do
-      kept = Enum.reject(kase.expect, &Map.has_key?(&1, "note_id"))
-
       kase
       |> Ash.Resource.put_metadata(:tenant, if(master?, do: nil, else: tenant))
-      |> Changeset.for_update((master? && :master_edit) || :edit, input(values, kept),
+      |> Changeset.for_update((master? && :master_edit) || :edit, input(values, kase),
         actor: actor,
         tenant: if(master?, do: nil, else: tenant)
       )
@@ -306,13 +307,27 @@ defmodule MishkaAutomation.Knowledge.Page.EvalCaseForm.Save do
     end
   end
 
-  defp input(values, kept),
-    do: %{
+  defp input(values, kase) do
+    {found, others} = Enum.split_with(kase.expect, &(&1["check"] == @check))
+
+    kept =
+      for %{"options" => %{"any_of" => named}} <- found,
+          wanted <- named,
+          not is_map_key(wanted, "note_id"),
+          do: wanted
+
+    notes = Enum.map(values.note_ids || [], &%{"note_id" => &1})
+    must? = Enum.any?(found, & &1["must"])
+
+    %{
       name: values.name,
-      input: %{"question" => values.question},
-      expect: Enum.map(values.note_ids || [], &%{"note_id" => &1}) ++ kept,
-      memory_id: values.memory_id,
-      within: values.within || 3,
+      input:
+        Map.merge(kase.input, %{"question" => values.question, "memory_id" => values.memory_id}),
+      expect: [
+        (notes ++ kept) |> FoundWithin.expect(values.within || 3) |> Map.put("must", must?)
+        | others
+      ],
       held: values.held || false
     }
+  end
 end
