@@ -22,10 +22,9 @@ defmodule MishkaAutomation.Template.SharePost do
     alias MishkaAutomation.Template.Questions
 
     guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
-      # No channel has the default's name: the form asks for one, and the Audit of a draft made
-      # without one names it.
+      # An example, so the form asks for a channel; the Audit of a draft made without one names it.
       field :channel, String.t(),
-        default: "pick-a-channel",
+        default: "example-channel",
         derives: "sanitize(trim) validate(string, not_empty, max_len=80)"
 
       field :posts_at, String.t(),

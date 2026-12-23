@@ -410,8 +410,10 @@ defmodule MishkaAutomation.Template do
   end
 
   @doc """
-  `entry`'s answers as its questions start: each field's default, but one on `example.com`, the name
-  kept for examples. That one is no answer: the form shows it as the placeholder of an empty box.
+  `entry`'s answers as its questions start: each field's default, but one that calls itself an
+  example: `https://example.com/blog`, `editors@example.com`, `example/repository`,
+  `example-channel`. A template gives such a default to a question only the person can answer. It is
+  no answer: the form opens with an empty box and its placeholder, and refuses it left empty.
   """
   @spec default_answers(Entry.t()) :: map()
   def default_answers(%Entry{questions: nil}), do: %{}
@@ -426,7 +428,8 @@ defmodule MishkaAutomation.Template do
     end
   end
 
-  defp example?(value), do: is_binary(value) and value =~ ~r/[@\/]example\.com(\/|$)/
+  defp example?(value),
+    do: is_binary(value) and value =~ ~r/[@\/]example\.com(\/|$)|^example[\/-]/
 
   @doc """
   What `entry` does with the answers so far (`params`, as a form posts them), in one sentence:

@@ -429,7 +429,10 @@ defmodule MishkaAutomation.AI.ReadyRecordedTest do
       end)
 
       run =
-        run!(ctx, made!(ctx, "release_notes", %{}, 4), %{"ref" => "v2.0.0", "ref_type" => "tag"})
+        run!(ctx, made!(ctx, "release_notes", %{"repo" => "owner/name"}, 4), %{
+          "ref" => "v2.0.0",
+          "ref_type" => "tag"
+        })
 
       card = card!(ctx, run)
       assert card.title =~ "v2.0.0"

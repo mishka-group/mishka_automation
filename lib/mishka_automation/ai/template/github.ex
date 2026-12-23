@@ -27,7 +27,7 @@ defmodule MishkaAutomation.AI.Template.GitHub do
 
     guardedstruct authorized_fields: true do
       field :repo, String.t(),
-        default: "owner/name",
+        default: "example/repository",
         derives:
           "sanitize(trim) validate(string, max_len=140, regex=^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$)"
 
