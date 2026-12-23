@@ -806,6 +806,24 @@ defmodule MishkaAutomation.Knowledge.Capture do
     end
   end
 
+  @doc """
+  Takes the failed or cancelled capture `id` off `actor`'s own list on `site_id`: `:ok`, also when
+  it is gone already, or `{:error, sentence}` for one that is under way or kept. A note stays.
+  """
+  @spec dismiss(String.t(), map(), String.t()) :: :ok | {:error, String.t()}
+  def dismiss(id, actor, site_id) do
+    case Ash.get(KnowledgeCapture, id, actor: actor, tenant: site_id, not_found_error?: false) do
+      {:ok, %{state: state} = capture} when state in [:failed, :cancelled] ->
+        Ash.destroy(capture, action: :dismiss, actor: actor, tenant: site_id)
+
+      {:ok, nil} ->
+        :ok
+
+      _under_way_or_kept ->
+        {:error, gettext("Only a capture that failed or was cancelled can be removed.")}
+    end
+  end
+
   defp archived(%{note_id: nil}, _actor), do: :ok
 
   defp archived(capture, actor) do
