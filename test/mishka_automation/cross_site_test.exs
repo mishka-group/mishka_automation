@@ -40,6 +40,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     ConnectionChange,
     DurableRecord,
     EvalCase,
+    EvalFullRun,
     EvalResult,
     EvalRun,
     EvalSuite,
@@ -628,6 +629,18 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     eval_run = MishkaAutomation.Test.KnowledgeEval.run!(eval_suite)
 
+    # A suite the admin made with the examples of that one, and "Run every suite" to its end (#329).
+    {:ok, made_suite} =
+      Scope.create(
+        EvalSuite,
+        :make,
+        %{subject: "knowledge.search", name: "Mine", runs_on: :hand, copy_of: eval_suite.id},
+        admin,
+        site.id
+      )
+
+    full_run = MishkaAutomation.Test.Evals.full_run!(site, admin)
+
     # A source that captures by itself (#238): a feed into the Site memory, added by the admin and
     # never run here, with what its run would remember of one entry it found over the day's cap
     # (its run's own write), and a folder of the media library a folder source may name.
@@ -672,6 +685,8 @@ defmodule MishkaAutomation.CrossSiteTest do
       eval_suite: eval_suite,
       eval_case: eval_case,
       eval_run: eval_run,
+      made_suite: made_suite,
+      full_run: full_run,
       folder: folder,
       source: source,
       bearer: sent,
@@ -753,6 +768,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     hash: "no such state",
     slugs: ["house-style"],
     subject: "knowledge.search",
+    subjects: ["knowledge.search"],
     document_kind: "automation.workflow"
   }
 
@@ -1639,6 +1655,58 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {EvalSuite, [:make, :master_make],
+       "makes an eval suite with the examples of one of another site",
+       fn actor, home, there ->
+         Scope.create(
+           EvalSuite,
+           :make,
+           %{subject: "knowledge.search", name: "Tried", copy_of: there.eval_suite.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {EvalSuite, [:master_make], "makes an eval suite on another site",
+       fn actor, _home, there ->
+         EvalSuite
+         |> Ash.Changeset.for_create(
+           :master_make,
+           %{site_id: there.site.id, subject: "knowledge.search", name: "Tried"},
+           actor: actor
+         )
+         |> Ash.create()
+       end, only: :site, control: false},
+      # A master runs, changes and removes the suites of every site on purpose.
+      {EvalSuite, [:ask], "runs an eval suite of another site",
+       fn actor, _home, there ->
+         Scope.update(fresh(there, EvalSuite, there.eval_suite.id), :ask, actor)
+       end, only: :site},
+      {EvalSuite, [:configure], "changes an eval suite of another site",
+       fn actor, _home, there ->
+         Scope.update(
+           fresh(there, EvalSuite, there.eval_suite.id),
+           :configure,
+           %{name: "Tried"},
+           actor
+         )
+       end, only: :site},
+      {EvalSuite, [:remove], "removes an eval suite of another site",
+       fn actor, _home, there ->
+         case Scope.destroy(fresh(there, EvalSuite, there.made_suite.id), :remove, actor) do
+           :ok -> {:ok, :removed}
+           refused -> refused
+         end
+       end, only: :site},
+      {EvalFullRun, [:master_start], "runs every eval suite of another site",
+       fn actor, _home, there ->
+         EvalFullRun
+         |> Ash.Changeset.for_create(:master_start, %{site_id: there.site.id}, actor: actor)
+         |> Ash.create()
+       end, only: :site, control: false},
+      {EvalFullRun, [:stop], "stops the full run of another site",
+       fn actor, _home, there ->
+         Scope.update(running(there), :stop, actor)
+       end, only: :site},
       {EvalCase, [:add, :master_add], "adds a case to an eval suite of another site",
        fn actor, home, there ->
          Scope.create(
@@ -1834,7 +1902,11 @@ defmodule MishkaAutomation.CrossSiteTest do
     # An eval suite asks its own runs, a run keeps itself and its results, and a source's cases
     # are kept in step by the suite's run (`MishkaAutomation.Evals.Runner`).
     {EvalSuite, :asked},
+    {EvalSuite, :begun},
+    {EvalSuite, :provide_workflow},
     {EvalCase, :ship},
+    # A new suite brings the examples of another its maker may read (`MishkaAutomation.Evals.Made`).
+    {EvalCase, :copy},
     {EvalRun, :begin},
     {EvalResult, :keep},
     # A source's run keeps what it found of each page and captures it as the person who added
@@ -1847,6 +1919,9 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   defp fresh(world, resource, id),
     do: Ash.get!(resource, id, tenant: world.site.id, authorize?: false)
+
+  # The full run of `world` as one that still runs; what is written is taken back.
+  defp running(world), do: Ash.Seed.update!(world.full_run, %{state: :running})
 
   defp project_memory(world) do
     KnowledgeMemory
