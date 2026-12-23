@@ -32,7 +32,6 @@ defmodule MishkaAutomationWeb.Run.Parts do
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Design
-  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.Run.{Costs, Page, StepWords}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel, Stepper}
@@ -123,7 +122,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
       <.panel_box :if={@kind == :waiting} tone={:warn} icon="user">
         <:title>
-          {gettext("Waiting for a person: {$step}", step: Helpers.lower_first(@at_name))}
+          {gettext("Waiting for a person: {$step}", step: @at_name)}
         </:title>
         <div :if={@card} class="mt-1" data-testid="run-card">
           <div class="text-[13px] font-bold text-[#17161a]">{card_title(@card)}</div>
@@ -190,7 +189,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
       <.panel_box :if={@kind == :budget} tone={:warn} icon="pause">
         <:title>
-          {gettext("Held by a budget: {$step}", step: Helpers.lower_first(@at_name))}
+          {gettext("Held by a budget: {$step}", step: @at_name)}
         </:title>
         <div
           :if={@held_by}
@@ -218,7 +217,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
       <.panel_box :if={@kind == :timer} tone={:info} icon="clock">
         <:title>
-          {gettext("Waits until its time: {$step}", step: Helpers.lower_first(@at_name))}
+          {gettext("Waits until its time: {$step}", step: @at_name)}
         </:title>
         <div :if={@timer} class="mt-1 text-[12px] font-semibold" data-testid="run-timer">
           {gettext("It goes on by itself in")}

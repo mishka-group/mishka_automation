@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.RunHeldPageTest do
       run = held!(ctx, budget.id)
 
       {:ok, view, _html} = live(conn, "#{@root}/#{run.id}")
-      assert has_element?(view, "[data-panel=budget]", words("Held by a budget: draft"))
+      assert has_element?(view, "[data-panel=budget]", words("Held by a budget: Draft"))
 
       assert has_element?(
                view,
