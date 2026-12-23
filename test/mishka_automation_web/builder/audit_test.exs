@@ -1589,7 +1589,10 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert never.(draft) == []
 
     {:ok, _rule} = MishkaAutomation.block_step("knowledge.*", "A person does it.", opts(ctx))
-    assert [%{level: :warning, node: "save", message: message, detail: detail}] = never.(draft)
+
+    assert [%{level: :warning, holds: true, node: "save", message: message, detail: detail}] =
+             never.(draft)
+
     assert message =~ "never allows the tool knowledge.save"
     assert detail =~ "knowledge.*"
     assert detail =~ "A person does it."
@@ -1632,7 +1635,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, save, :never)
 
     for seen <- [ours, %{ours | actor: master}] do
-      assert [%{level: :warning, node: "save"} = found] = stopped.(seen, save.name)
+      assert [%{level: :warning, holds: true, node: "save"} = found] = stopped.(seen, save.name)
       assert found.message == "Its tool knowledge.save is set to Never"
       assert found.suggestion =~ "the tool's Policy tab in Library, Tools"
     end
@@ -1844,7 +1847,9 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     test "says a value a rule never lets through stops every run", ctx do
       :ok = plug_in("hub:rules", MishkaAutomation.Test.AuditNeverScheduled)
 
-      assert [%{level: :warning, message: "A rule stops its tool with these values"}] =
+      assert [
+               %{level: :warning, holds: true, message: "A rule stops its tool with these values"}
+             ] =
                value_findings(ctx, "scheduled", ctx.admin)
 
       assert [%{level: :warning, message: "A rule may stop its tool"}] =

@@ -22,9 +22,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `no_path`: a step may end with an outcome no pipe follows (an agent's `capped`), and the steps after it then do not run, one row per step (`MishkaAutomation.StepType.unfollowed/3`) | warning | Steps | — |
-  | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`). An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
-  | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time. One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
-  | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
+  | `never_allowed`: a rule under Never allowed, at any level, stops the step: its kind, or the tool a "Use a CMS tool" step calls (`MishkaAutomation.BlockRule.blocks_step?/2`); such a tool holds the publish. An agent's tools are `ai_never_allowed`'s | warning | Steps | — |
+  | `tool_stopped`: a "Use a CMS tool" step's tool no run may use as the site stands (`MishkaAutomation.StepType.ToolCall.stands/3`): turned off in the Library, set to Never, a person's only, or nothing installed has it, so the run fails there every time: a publish is held and refused (`MishkaAutomation.Tools.Stopped`). One a rule under Never allowed stops is `never_allowed`'s | warning | Steps | — |
+  | `tool_values`: a rule about what a "Use a CMS tool" step hands its tool asks a person first, or stops it (`MishkaAutomation.StepType.ToolCall.by_input/4`): named when the value is written in the step, "may" when the run gives it. One that stops the written value holds the publish (`MishkaAutomation.Tools.Stopped`). One the tool meets whatever it is handed is `tool_stopped`'s | note when it asks, warning when it stops | Steps | — |
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
-  alias MishkaAutomation.Tools.{Rights, Use}
+  alias MishkaAutomation.Tools.{Rights, Stopped, Use}
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Draft, StarterPermission}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
@@ -1071,6 +1071,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     %{
       rule: "never_allowed",
       level: :warning,
+      holds: named?,
       group: steps_group(),
       node: step["id"],
       message:
@@ -1119,19 +1120,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp tool_rights(_draft, _document, nil, _ctx), do: []
 
   defp tool_rights(draft, document, site_id, ctx) do
-    steps = for step <- List.wrap(draft["steps"]), tool = Use.tool_of(step), do: {step, tool}
-
-    case for {step, tool} <- steps, do: {step["id"], tool} do
+    case Stopped.calls(draft) do
       [] ->
         []
 
-      calls ->
+      steps ->
+        calls = for {step, tool} <- steps, do: {step["id"], tool}
+
         owner =
           ctx[:id]
           |> Rights.runs_as(site_id, ctx[:actor])
           |> AccessPermissions.with_permissions()
 
-        tool_stopped(calls, site_id, owner) ++
+        tool_stopped(steps, site_id, owner) ++
           tool_values(steps, places(document), site_id, owner) ++ no_right(calls, site_id, owner)
     end
   end
@@ -1178,6 +1179,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp value_finding({:now, rule}, tool),
     do: %{
       level: :warning,
+      holds: true,
       message: gettext("A rule stops its tool with these values"),
       detail:
         gettext("Every run fails at this step. The rule on {$tool}: {$values}.",
@@ -1213,58 +1215,25 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         gettext("{$input} is {$values}", input: name, values: Enum.join(values, ", "))
       end)
 
+  # What a rule of Never allowed stops is `never_allowed`'s, and one about its values `tool_values`'.
   defp tool_stopped(calls, site_id, owner) do
-    stands =
-      calls
-      |> Enum.uniq_by(&elem(&1, 1))
-      |> Map.new(fn {_step, tool} ->
-        {tool, tool |> Tools.of(site_id) |> ToolCall.stands(site_id, owner)}
-      end)
-
-    for {id, tool} <- calls, {message, suggestion} <- List.wrap(stopped(stands[tool], tool)) do
+    for %{by: :tool} = found <- Stopped.steps(calls, site_id, owner) do
       %{
         rule: "tool_stopped",
         level: :warning,
+        holds: true,
         group: steps_group(),
-        node: id,
-        message: message,
-        detail: gettext("Every run fails at this step as the site stands now."),
-        suggestion: suggestion,
+        node: found.id,
+        message: found.message,
+        detail:
+          gettext(
+            "Every run fails at this step as the site stands now, so the workflow is not published."
+          ),
+        suggestion: found.suggestion,
         fixes: []
       }
     end
   end
-
-  defp stopped(:missing, tool),
-    do:
-      {gettext("No installed extension has its tool {$tool}", tool: tool),
-       gettext("Pick another tool in the step's Setup, or bring back what has this one.")}
-
-  defp stopped(:off, tool),
-    do:
-      {gettext("Its tool {$tool} is turned off", tool: tool),
-       gettext("Turn it on, on its own page in Library, Tools, or take the step out.")}
-
-  defp stopped(%{cap: :never, source: :blocked}, _tool), do: nil
-
-  defp stopped(%{cap: :never, source: :policy}, tool),
-    do:
-      {gettext("Its tool {$tool} is set to Never", tool: tool),
-       gettext("Change it on the tool's Policy tab in Library, Tools, or take the step out.")}
-
-  defp stopped(%{cap: :never}, tool),
-    do:
-      {gettext("A rule sets its tool {$tool} to Never", tool: tool),
-       gettext(
-         "The tool's Policy tab in Library, Tools names the rule. Change the rule there, or take the step out."
-       )}
-
-  defp stopped(%{cap: :person}, tool),
-    do:
-      {gettext("Only a person may use its tool {$tool}", tool: tool),
-       gettext("Take the step out: a person does this in the admin, not a workflow.")}
-
-  defp stopped(_runs_or_asks, _tool), do: nil
 
   defp no_right(calls, site_id, owner) do
     lacking = calls |> Enum.map(&elem(&1, 1)) |> Rights.lacking(owner, site_id)
@@ -1799,8 +1768,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       {"ready_steps", gettext("Every step has what it needs"),
        gettext("Some steps still need something"),
        gettext("Settings, connections and inputs are set."),
-       &((&1.level == :error or &1.rule == "no_connection") and
-           &1.group in [steps_group(), people_group()])},
+       &(Publishing.holds?(&1) and &1.group in [steps_group(), people_group()])},
       {"ready_groups", gettext("Every group has a way in and a way out"),
        gettext("Some groups have no way in or out yet"),
        gettext("Every group has steps and a pipe that leads into it."),

@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   workflow active; a paused one stays paused.
 
   A step that names a connection the site does not have is refused too, by the step's name
-  (`MishkaAutomation.Connection.Missing`), for a draft and for a version published again.
+  (`MishkaAutomation.Connection.Missing`), and so is one whose tool no run may use here, such as one
+  turned off or set to Never, with the way to change it (`MishkaAutomation.Tools.Stopped`): both for
+  a draft and for a version published again. A version that is live already stays live.
 
   The workflow's `run_mode` is written into the version's `limits.run_mode` (a restored version
   keeps its own and the workflow takes it), and `live_mode` follows, so a version keeps the mode
@@ -49,6 +51,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Tools.Stopped
   alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.Definition
@@ -73,6 +76,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     with {:ok, stored, note} <- source(source, changeset),
          {:ok, definition} <- build(source, stored, changeset),
          :ok <- connections(stored, changeset),
+         :ok <- tools(stored, changeset, context),
          :ok <- memory(definition, stored, changeset) do
       publish(changeset, definition, note, context)
     else
@@ -152,6 +156,23 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     case Missing.steps(stored, changeset.tenant || changeset.data.site_id) do
       [] -> :ok
       found -> {:error, refused(changeset, Enum.map(found, &finding/1))}
+    end
+  end
+
+  # A step whose tool is off, Never or a person's only would fail in every run too.
+  defp tools(stored, changeset, context) do
+    site_id = changeset.tenant || changeset.data.site_id
+
+    case Stopped.of_workflow(stored, site_id, changeset.data.id, context.actor) do
+      [] ->
+        :ok
+
+      found ->
+        said =
+          for step <- found,
+              do: finding(%{step | message: step.message <> ". " <> step.suggestion})
+
+        {:error, refused(changeset, said)}
     end
   end
 
