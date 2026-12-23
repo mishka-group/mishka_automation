@@ -12,7 +12,7 @@ defmodule MishkaAutomation.API do
   | To | Call |
   |---|---|
   | know whether Automation may be used on a site | `available?/1` |
-  | start a workflow | `start_run/4` |
+  | start a workflow | `start_run/5` |
   | hear what a run answers | `run_answer/4` |
   | send a named signal its triggers may listen on | `signal/4` |
   | ask a person, and hear the answer | `ask_person/1`, `answer/2`, `withdraw/3` |
@@ -29,13 +29,14 @@ defmodule MishkaAutomation.API do
 
   ## Who acts
 
-  `actor` is the person the extension acts for, of the site or a master. `start_run/4`,
+  `actor` is the person the extension acts for, of the site or a master. `start_run/5`,
   `run_answer/4`, `save_note/3`, `search_notes/4` and `usage/3` ask Automation's own permissions of them. `signal/4`,
   `ask_person/1` and `ask_model/1` ask none, because the people who press an extension's button
   often have none: the extension checks that the person may do it before it calls.
   """
 
   alias MishkaAutomation.API.Card
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.{Knowledge, KnowledgeNote, Run, Scope, Spend}
   alias MishkaAutomation.Resources.Actions.SignalTriggers
   alias MishkaAutomation.Run.Answer
@@ -60,13 +61,23 @@ defmodule MishkaAutomation.API do
 
   @doc """
   Starts the live version of the workflow `workflow_id` as `actor`, with `input`; answers the run,
-  which goes on by itself.
+  which goes on by itself. `opts`: `:origin`, a step's `context.origin`, when a step type of yours
+  starts it: the run then counts as the next in that step's chain, so a workflow never starts itself
+  again and a chain stops at the site's depth (`MishkaAutomation.Engine.Origin`); the refusal is an
+  error on `workflow_id`.
   """
-  @spec start_run(String.t(), map(), String.t(), map()) ::
+  @spec start_run(String.t(), map(), String.t(), map(), keyword()) ::
           {:ok, Run.t()} | not_available() | {:error, term()}
-  def start_run(site_id, actor, workflow_id, input \\ %{}) do
+  def start_run(site_id, actor, workflow_id, input \\ %{}, opts \\ []) do
     on(site_id, fn ->
-      Scope.create(Run, :start, %{workflow_id: workflow_id, input: input}, actor, site_id)
+      Scope.create(
+        Run,
+        :start,
+        %{workflow_id: workflow_id, input: input},
+        actor,
+        site_id,
+        Origin.opts(%{origin: opts[:origin]})
+      )
     end)
   end
 
@@ -101,7 +112,8 @@ defmodule MishkaAutomation.API do
   @doc """
   Sends the signal `name` with `payload`: every trigger of the site that listens on it starts its
   workflow. `opts`: `:event_id`, what names this one event, so the same one twice starts one run.
-  Answers how many triggers heard it.
+  `:origin`, a step's `context.origin`, when a step type of yours sends it: its own workflow does not
+  hear it, and a chain stops at the site's depth. Answers how many triggers heard it.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) ::
           {:ok, non_neg_integer()} | not_available()

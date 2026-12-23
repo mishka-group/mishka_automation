@@ -73,15 +73,15 @@ defmodule MishkaAutomation.Scope do
 
   @doc """
   Runs the twin of the create `action` of `resource` as `actor` on the site `site_id`: a master's
-  names the site in its `site_id`.
+  names the site in its `site_id`. `opts` are more options of the changeset, such as its `context`.
   """
-  @spec create(Ash.Resource.t(), atom(), map(), map() | nil, String.t() | nil) ::
+  @spec create(Ash.Resource.t(), atom(), map(), map() | nil, String.t() | nil, keyword()) ::
           {:ok, Ash.Resource.Record.t()} | {:error, term()}
-  def create(resource, action, params, actor, site_id) do
+  def create(resource, action, params, actor, site_id, opts \\ []) do
     params = if master?(actor), do: Map.put(params, :site_id, site_id), else: params
 
     resource
-    |> Ash.Changeset.for_create(action(actor, action), params, opts(actor, site_id))
+    |> Ash.Changeset.for_create(action(actor, action), params, opts(actor, site_id) ++ opts)
     |> Ash.create()
   end
 

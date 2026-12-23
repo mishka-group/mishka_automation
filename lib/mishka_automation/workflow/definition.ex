@@ -862,9 +862,9 @@ defmodule MishkaAutomation.Workflow.Definition do
       step is an "Answer the caller" (`MishkaAutomation.StepType.Answer`); shown on the start.
     * `rule: "own_address"`: a "Call a web address" step whose address is the site's own host
       (`MishkaAutomation.Engine.Origin.own_address?/2`, only when `site_id` is given); shown on the
-      step. A workflow it starts through the site's webhook counts as the next in its chain, but
-      a change it makes through the site's API or pages starts a new chain the loop guard cannot
-      see, which only the per-minute limit slows.
+      step. Not one that calls the site's webhook, hub or API, which keep the run's chain
+      (`MishkaAutomation.Engine.Origin.keeps_chain?/1`): what another address changes starts a new
+      chain the loop guard cannot see, which only the per-minute limit slows.
     * `rule: "no_path"`: a step something follows may end with an outcome no edge takes, so the
       run ends there and the steps after it do not run (`MishkaAutomation.StepType.unfollowed/3`);
       one warning per step, naming its outcomes; shown on the step.
@@ -987,10 +987,10 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp own_calls(steps, site_id) do
     for %{type: "http", settings: %{url: url}} = step <- steps,
-        Origin.own_address?(url, site_id) do
+        Origin.own_address?(url, site_id) and not Origin.keeps_chain?(url) do
       message =
         gettext(
-          "{$step} calls this site's own address. A workflow it starts through the site's webhook counts as the next in its chain, but a change it makes through the site's API or pages starts a new chain that only the per-minute limit slows.",
+          "{$step} calls an address of this site itself, outside its API. What that address changes starts a new chain of workflows, which only the per-minute limit slows.",
           step: step.name || step.id
         )
 

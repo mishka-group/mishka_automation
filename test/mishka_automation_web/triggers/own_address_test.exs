@@ -183,11 +183,16 @@ defmodule MishkaAutomationWeb.Triggers.OwnAddressTest do
       for %{rule: "own_address"} = found <- Definition.warnings(definition, site_id), do: found
     end
 
-    test "warns about a step that calls the site's own host, on the step", ctx do
+    test "warns about a step that calls the site itself where its chain is lost, on the step",
+         ctx do
       assert [%{step: "call", message: message}] =
-               warned(ctx.site.id, "http://localhost/webhooks/automation/x/y")
+               warned(ctx.site.id, "http://localhost/shop/import")
 
-      assert unmarked(message) =~ "Call it calls this site's own address"
+      assert unmarked(message) =~ "Call it calls an address of this site itself, outside its API"
+
+      for kept <- ~w(/webhooks/automation/x/y /mcp/dev /api/json/v1/pages /gql),
+          do: assert(warned(ctx.site.id, "http://localhost" <> kept) == [])
+
       assert warned(ctx.site.id, "https://93.184.215.14/x") == []
       assert warned(nil, "http://localhost/x") == []
     end

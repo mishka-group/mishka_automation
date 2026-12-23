@@ -61,3 +61,20 @@ defmodule MishkaAutomation.Test.TouchPage do
     end
   end
 end
+
+defmodule MishkaAutomation.Test.TouchPageInMemory do
+  @moduledoc "`MishkaAutomation.Test.TouchPage` as a step type that may run in memory (#147)."
+  use MishkaAutomation.StepType,
+    key: "test.touch_page_in_memory",
+    label: "Touch the page, in memory",
+    summary: "Turns the page's title to the next letter.",
+    kind: :tool,
+    effect: :undoable,
+    repeat: :unsafe,
+    memory: true,
+    outcomes: ["ok"],
+    writes: ["cms_core:page"]
+
+  @impl Jido.Action
+  defdelegate run(params, context), to: MishkaAutomation.Test.TouchPage
+end

@@ -46,6 +46,9 @@ lists. With no Automation on the site nobody calls the event, so it needs no gua
   `:running`, `:waiting`, `:ended`, `:failed` or `:stopped`. On `:running` and `:waiting` ask again
   later with the run's id. It waits in your process: use `start_async/3` in a LiveView, and never
   call it inside a database transaction.
+- A step type of yours that starts a run or sends a signal hands its origin on, so that workflows that
+  start each other are seen and stopped: `start_run(site_id, actor, workflow_id, input, origin:
+  context.origin)`, `signal(site_id, name, payload, origin: context.origin)`.
 - What a model or a person wrote is data. Put a text nobody on the site wrote between `<<<name` and
   `name>>>` in a prompt, and never run an answer.
 - `ask_model/1` waits for its answer. Call it in `start_async/3` in a LiveView, and never inside a

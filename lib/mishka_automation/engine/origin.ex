@@ -50,9 +50,17 @@ defmodule MishkaAutomation.Engine.Origin do
   as for a CMS event, the depth one in the fire (`not_too_deep/3`), a durable one stored as a
   `skipped` signal with `too_deep_note/0`.
 
-  A call to the site's own API or pages carries the header too, but nothing there reads it: a
-  change it makes starts a new chain, so the builder's Audit warns about such a step
-  (`MishkaAutomation.Workflow.Definition.warnings/2`, `own_address`).
+  The site's API trusts the same header by the same rules (`MishkaAutomation.Hooks.ApiOrigin`): the
+  origin goes into the request's Ash context, so a change made through JSON:API or GraphQL fires its
+  CMS event with the run's origin, as a step's own write does. So does the MCP hub
+  (`MishkaAutomationWeb.Hub.HubController`).
+
+  Any other address of the site, an extension's own controller for one, gets the header and does not
+  read it: what it changes starts a new chain, so the builder's Audit warns about a step that calls
+  one (`keeps_chain?/1`, `MishkaAutomation.Workflow.Definition.warnings/2`, `own_address`).
+
+  An extension's code that runs inside a step hands the origin on itself: `origin:` of
+  `MishkaAutomation.API.start_run/5` and `signal/4`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -97,7 +105,11 @@ defmodule MishkaAutomation.Engine.Origin do
   end
 
   defp shared(context, origin),
-    do: Map.update(context, :shared, %{@key => origin}, &Map.put(&1, @key, origin))
+    do: Map.update(context, :shared, %{@key => origin}, &Map.put(&1 || %{}, @key, origin))
+
+  @doc "An Ash context (`nil` is an empty one) with `origin` in its shared part, the rest of it kept."
+  @spec put(map() | nil, t()) :: map()
+  def put(context, origin), do: shared(context || %{}, origin)
 
   @doc """
   An origin read from what carried it (an event's `meta.origin`, a job's arguments, a step's
@@ -203,6 +215,24 @@ defmodule MishkaAutomation.Engine.Origin do
 
   def own_address?(_url, _site_id), do: false
 
+  # Where the site's webhook, hub and API are mounted (`MishkaAutomationWeb.Routes`, the host).
+  @chained ~w(/webhooks/automation/ /mcp/ /api/json/ /gql/)
+
+  @doc """
+  Whether a call to `url`, an address of the site itself, keeps its run's chain: the site's webhooks,
+  its MCP hub, its JSON:API and its GraphQL.
+
+      Origin.keeps_chain?("https://shop.example.com/api/json/pages")
+      #=> true
+      Origin.keeps_chain?("https://shop.example.com/shop/import")
+      #=> false
+  """
+  @spec keeps_chain?(String.t()) :: boolean()
+  def keeps_chain?(url) when is_binary(url) do
+    path = URI.parse(url).path || "/"
+    String.starts_with?(path <> "/", @chained)
+  end
+
   defp endpoint, do: Application.fetch_env!(:mishka_cms_core, :endpoint)
 
   @doc "The sentence a call a chain too deep did not start is stored with."
@@ -230,7 +260,7 @@ defmodule MishkaAutomation.Engine.Origin do
       true ->
         stopped(%{
           site_id: trigger.site_id,
-          event: trigger.settings["event"],
+          event: trigger.settings["event"] || trigger.type,
           workflow_id: workflow_id,
           origin: origin,
           depth: next_depth(origin),

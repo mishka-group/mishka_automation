@@ -100,8 +100,8 @@ _Avoid_: result, output (a step's), response, reply
 Where a write came from: the workflow and run that made it and its depth in a chain
 (`MishkaAutomation.Engine.Origin`), carried in the write's Ash context and handed on in an event's
 `meta.origin`. A person's own edit has none. A call to the site's own address carries it in a
-signed **origin header** (`x-mishka-origin`), which only the site's webhook trusts, and only when
-its signature checks out.
+signed **origin header** (`x-mishka-origin`), which the site's webhook, hub and API trust, and only
+when its signature checks out.
 _Avoid_: source (a signal's `source` is the trigger kind), cause, parent
 
 **Chain depth**:

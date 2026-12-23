@@ -45,5 +45,5 @@ facts of its run, and has the words for it. The lane, "What each step did", the 
 builder's Logs chip ask it, so add a new wait there and nowhere else. A step its level's card let run
 goes on in the row that waited: `StepRun :record` puts it back to `running`. A step that woke from its
 own wait has a row of its own (ADR 0043), so the older row keeps `waiting`: "Waited, went on below".
-A model call a stop cut leaves no usage row (#320), so its cost reads "cost not known".
+A model call a stop cut keeps a row of what was known (`Spend.Cut`, #320), else its cost reads "cost not known".
 The Decisions page reads `Wait :deck_stopped` only for the address of a card no tab holds.

@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
   | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
   | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
-  | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`): a workflow it starts through the site's webhook counts as the next in its chain, a change through the API or pages starts a new one | warning | Steps | — |
+  | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`) at an address that does not keep the run's chain: not its webhooks, its hub or its API (`keeps_chain?/1`) | warning | Steps | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
@@ -463,11 +463,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         group: steps_group(),
         detail:
           gettext(
-            "A call to this site's own webhook carries the run's place in a chain of workflows, so the site's limit stops a loop. A change made through its API or pages does not, so a workflow that change starts may start this one again."
+            "A call to this site's webhook, its hub or its API carries the run's place in a chain of workflows, so the site's limit stops a loop. Another address of the site does not, so a workflow its change starts may start this one again."
           ),
         suggestion:
           gettext(
-            "Call another workflow with a \"Run another workflow\" step or send a signal, or call the site's webhook."
+            "Call another workflow with a \"Run another workflow\" step or send a signal, or call the site's webhook or its API."
           ),
         fixes: []
       })

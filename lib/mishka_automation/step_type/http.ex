@@ -45,7 +45,8 @@ defmodule MishkaAutomation.StepType.Http do
 
   A call to the site's own address (`MishkaAutomation.Engine.Origin.own_address?/2`) carries the
   run's origin in a signed `x-mishka-origin` header, so a workflow it starts through the site's
-  webhook counts as the next one in its chain, and the loop guard sees it
+  webhook, its hub or a change made over its API counts as the next one in its chain, and the loop
+  guard sees it
   (`MishkaAutomation.Engine.Origin`).
 
   In a memory run (`MishkaAutomation.Memory`) the connection comes from the node's memory
