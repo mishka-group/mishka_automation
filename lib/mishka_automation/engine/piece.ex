@@ -130,6 +130,7 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:sandbox) => boolean(),
           optional(:stand_in) => map() | nil,
           optional(:let) => String.t() | nil,
+          optional(:set) => map(),
           optional(:input) => map(),
           optional(:origin) => MishkaAutomation.Engine.Origin.t() | nil,
           optional(:log) => list(),
