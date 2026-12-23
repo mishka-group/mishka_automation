@@ -69,6 +69,57 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     assert has_element?(view, "[data-testid=tool-rules]", "calls it alone")
   end
 
+  defp levels(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=tool-level] > span:last-child")
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+  end
+
+  test "the head, the levels and the result all say what the tightest rule makes of the tool",
+       ctx do
+    alone = ["Asks first", "Runs alone", "Runs alone", "Runs alone, reports after"]
+
+    for conn <- [ctx.site_admin_conn, ctx.master_conn],
+        {tool, label, said, levels} <- [
+          {@read, "Runs alone", "calls it alone", alone},
+          {@update, "Asks first", "asks first", List.duplicate("Asks first", 4)}
+        ] do
+      view = policy_tab(conn, tool)
+      assert has_element?(view, "[data-testid=tool-state]", label)
+      assert has_element?(view, "[data-testid=tool-rules]", said)
+      assert levels(view) == levels
+    end
+
+    for {cap, label, said} <- [
+          {:ask, "Asks first", "asks first"},
+          {:person, "Only a person", "leaves it to a person"},
+          {:never, "Never", "may never call it"}
+        ] do
+      {:ok, _rule} = Rules.add(ctx.master, nil, %{tool: @read, cap: cap})
+      view = policy_tab(ctx.site_admin_conn, @read)
+
+      assert has_element?(view, "[data-testid=tool-state]", label)
+      assert has_element?(view, "[data-testid=tool-rules]", said)
+      assert levels(view) == List.duplicate(label, 4)
+      assert has_element?(view, "[data-testid=tool-policy-alone][aria-pressed=true]")
+    end
+  end
+
+  test "a rule for workflows only holds at the levels, and leaves the head to agents", ctx do
+    {:ok, _rule} =
+      Rules.add(ctx.site_admin, ctx.site.id, %{
+        tool: @read,
+        cap: :never,
+        scope: %{via: :workflow}
+      })
+
+    view = policy_tab(ctx.site_admin_conn, @read)
+    assert has_element?(view, "[data-testid=tool-state]", "Runs alone")
+    assert levels(view) == List.duplicate("Never", 4)
+  end
+
   test "a tool with more names says its choice holds for them, and shows a rule on another name",
        ctx do
     {:ok, _rule} = Rules.add(ctx.master, ctx.site.id, %{tool: "runs.start", cap: :never})

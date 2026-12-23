@@ -106,6 +106,7 @@ defmodule MishkaAutomation.Hub.Rules do
   alias MishkaAutomation.Hub.{AgentRules, Caller, Group, Rule}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @read [:mishka_cms, :automation_hub, :rules, :read]
@@ -323,6 +324,36 @@ defmodule MishkaAutomation.Hub.Rules do
     |> Enum.reduce(base(tool, set.policies), &stricter/2)
     |> for_nobody(who)
   end
+
+  @doc """
+  What really happens with `tool` on the site under the tightest rule, as the Library's tool page
+  says it in three places (its head, "What that means at each level" and "Rules on this tool"):
+
+    * `agent`: the verdict for an agent outside a run;
+    * `step`: the verdict for a workflow's "Use a CMS tool" step whose run acts as `actor`, with
+      the rules for workflows only and the site's "Never allowed, at any level";
+    * `levels`: what such a step does at levels 1 to 4, each `:alone`, `:reports` (alone, reported
+      after), `:ask`, `:person` or `:never`. A cap holds at every level; only a tool that runs
+      alone is left to the level (`MishkaAutomation.Trust.Gate.cells/1`, the row of a change it
+      can undo, which is the effect of that step type).
+
+  No query once the rules are kept.
+  """
+  @spec here(t(), map(), map() | nil) :: %{agent: Rule.t(), step: Rule.t(), levels: [atom()]}
+  def here(%__MODULE__{} = set, tool, actor) do
+    step = verdict(set, tool, {:workflow, actor})
+    %{agent: verdict(set, tool, nil), step: step, levels: levels(step.cap)}
+  end
+
+  defp levels(:alone) do
+    Enum.map(Gate.cells("undo"), fn
+      :wait -> :ask
+      :after -> :reports
+      _runs -> :alone
+    end)
+  end
+
+  defp levels(cap), do: List.duplicate(cap, 4)
 
   @doc """
   `verdict` (of `verdict/4`) made stricter by every rule of `set` and of `tool` that is about

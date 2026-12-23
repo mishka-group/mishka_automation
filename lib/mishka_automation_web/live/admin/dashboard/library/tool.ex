@@ -52,7 +52,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   the hub's own "On the MCP hub" (`MishkaAutomationWeb.Hub.ToolHub`) and any extension's, each
   given the tool as `record` and `%{actor:, site_id:, origin:}`.
 
-  What an agent may do with it on the site is the hub's verdict (#193): the Policy tab's "Rules on
+  What really happens with it on the site under the tightest rule is one answer
+  (`MishkaAutomation.Hub.Rules.here/3`): the state in the head, the Used by rows, "What that means
+  at each level" and the result over "Rules on this tool" all read it, so a rule that asks first
+  shows in each of them while the three cards keep the site's own choice. The Policy tab's "Rules on
   this tool" lists every rule of the site's set that covers it (`MishkaAutomation.Hub.Rules.on/2`:
   All sites', the site's, the extensions' and its action's), strictest first, each with where it
   comes from and its line, under the result in one sentence; a choice of the three cards looser
@@ -176,7 +179,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       blocked: blocked,
       rules: Rules.on(rules, tool),
       cap: Rules.cap(rules, tool),
-      verdict: Rules.verdict(rules, tool, nil),
+      here: Rules.here(rules, tool, socket.assigns.current_user),
       context: context,
       parts: PageParts.all(Events.tool_page(), :panel, context),
       hub_groups: Facts.groups_of(tool.name, site_id)
@@ -656,7 +659,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             testid="tool-stat-calls"
             label={gettext("Calls today")}
             value={(@scope && Frame.number(@use.calls)) || "—"}
-            note={(@scope && calls_note(@off?, @policy, @use)) || "—"}
+            note={(@scope && calls_note(@off?, @here.agent.cap, @use)) || "—"}
           />
           <Frame.stat
             compact
@@ -664,7 +667,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             label={gettext("Asked a person")}
             value={(@scope && @use.asked) || "—"}
             note={
-              if @policy == :ask,
+              if @here.agent.cap == :ask,
                 do: gettext("before the call went out"),
                 else: gettext("today, by its level")
             }
@@ -675,8 +678,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             label={gettext("Refused")}
             value={(@scope && @use.refused) || "—"}
             note={
-              if @policy == :never,
-                do: gettext("every call, by its default"),
+              if @here.agent.cap == :never,
+                do: gettext("every call, by its rule here"),
                 else: gettext("today: blocked, turned down or failed")
             }
           />
@@ -718,7 +721,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           site_id={@site_id}
           used={@used}
           off?={@off?}
-          policy={@policy}
+          cap={@here.step.cap}
           blocked={@blocked}
         />
       </Components.read_state>
@@ -731,7 +734,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         site_name={@site_name}
         cap={@cap}
         rules={@rules}
-        verdict={@verdict}
+        here={@here}
+        off?={@off?}
       />
 
       <.live_component
@@ -842,9 +846,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp state(%{tool: %{missing?: true}}), do: {:mute, gettext("Not installed")}
   defp state(%{off?: true}), do: {:mute, gettext("Turned off")}
-  defp state(%{policy: :alone}), do: {:ok, Tools.default_label(:alone)}
-  defp state(%{policy: :ask}), do: {:warn, Tools.default_label(:ask)}
-  defp state(%{policy: :never}), do: {:bad, Tools.default_label(:never)}
+  defp state(%{tool: %{down: %{}}}), do: {:bad, gettext("Server unreachable")}
+  defp state(%{here: %{agent: %{cap: cap}}}), do: mode(cap)
+
+  # What happens with the tool, in the same words wherever the page says it.
+  defp mode(:off), do: {:mute, gettext("Off")}
+  defp mode(:alone), do: {:ok, Tools.default_label(:alone)}
+  defp mode(:reports), do: {:ok, gettext("Runs alone, reports after")}
+  defp mode(:ask), do: {:warn, Tools.default_label(:ask)}
+  defp mode(:person), do: {:bad, Agent.cap_text(:person)}
+  defp mode(:never), do: {:bad, Tools.default_label(:never)}
 
   defp tabs(assigns) do
     path = Routes.tool_path(assigns.tool.name)
@@ -1361,7 +1372,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:site_id, :string, default: nil, doc: "the site, nil for a master on All sites")
   attr(:used, :map, required: true)
   attr(:off?, :boolean, required: true)
-  attr(:policy, :atom, required: true)
+  attr(:cap, :atom, required: true, doc: "what a workflow's step does with it here")
   attr(:blocked, :string, default: nil, doc: "the block rule that refuses every call, if any")
 
   defp used(%{site_id: nil} = assigns) do
@@ -1455,8 +1466,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               </.link>
               <Frame.pill
                 :if={!@blocked}
-                tone={(@off? && :mute) || policy_tone(@policy)}
-                label={(@off? && gettext("Off")) || Tools.default_label(@policy)}
+                tone={elem(mode((@off? && :off) || @cap), 0)}
+                label={elem(mode((@off? && :off) || @cap), 1)}
               />
             </span>
           </div>
@@ -1534,10 +1545,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp agent_kind(:agent), do: gettext("Agent sign-in")
   defp agent_kind(_key), do: gettext("Access key")
 
-  defp policy_tone(:alone), do: :ok
-  defp policy_tone(:ask), do: :warn
-  defp policy_tone(:never), do: :bad
-
   ## Policy
 
   attr(:tool, :map, required: true)
@@ -1557,10 +1564,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     doc: "every rule of the site's set on the tool, strictest first"
   )
 
-  attr(:verdict, :any, required: true, doc: "what an agent does with it here, `Rules.verdict/4`")
+  attr(:here, :map, required: true, doc: "what really happens with it here, `Rules.here/3`")
+  attr(:off?, :boolean, required: true)
 
   defp policy(assigns) do
-    assigns = assign(assigns, :levels, levels(assigns.tool, assigns.policy))
+    assigns = assign(assigns, :levels, levels(assigns.here, assigns.off?))
 
     ~H"""
     <div class="grid grid-cols-12 items-start gap-4 max-[980px]:grid-cols-1" data-testid="tool-policy">
@@ -1624,7 +1632,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
       <Frame.part
         title={gettext("Rules on this tool")}
-        sub={result_text(@verdict, @site, @site_name)}
+        sub={result_text(@here.agent, @site, @site_name)}
         flush
         flush_top={16}
         class="col-span-12 max-[980px]:col-span-1"
@@ -1659,7 +1667,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
       <Frame.part
         title={gettext("What that means at each level")}
-        sub={gettext("The level belongs to the workflow or the bot that calls it.")}
+        sub={levels_text(@tool, @here.step)}
         flush
         flush_top={16}
         class="col-span-7 max-[980px]:col-span-1"
@@ -1671,7 +1679,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           <span>{gettext("This tool")}</span>
         </Components.list_head>
         <div
-          :for={{level, rule, here, tone} <- @levels}
+          :for={{level, rule, {tone, here}} <- @levels}
           class="grid grid-cols-[110px_minmax(0,1fr)_190px] items-center gap-3 border-b border-[#f0efea] px-5 py-2.5 last:border-b-0"
           data-testid="tool-level"
         >
@@ -1728,7 +1736,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             testid="tool-safe-read-only"
           />
           <.safe
-            :if={@policy == :ask}
+            :if={@here.agent.cap == :ask}
             title={gettext("Ask first holds an agent's call for a person")}
             note={
               gettext(
@@ -1828,8 +1836,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     """
   end
 
-  # What the tool does at each level: a read runs alone everywhere; otherwise its default decides,
-  # as the Trust ladder's rules say.
   defp held?(tool, policy, cap, choice),
     do: (tool.locked? and policy != choice) or Rules.looser?(choice, cap)
 
@@ -1863,16 +1869,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp does(:person), do: gettext("leaves it to a person")
   defp does(_never), do: gettext("may never call it")
 
-  defp levels(tool, policy) do
-    here =
-      cond do
-        tool.risk == :read and policy != :never -> List.duplicate(:alone, 4)
-        policy == :never -> List.duplicate(:never, 4)
-        policy == :ask and tool.locked? -> List.duplicate(:ask_every, 4)
-        policy == :ask -> [:ask_every, :ask_every, :ask_unsure, :reports]
-        true -> [:ask_every, :alone, :alone, :alone]
-      end
+  # A step that asks a model calls its tools by their own effect, so a level may hold there what a
+  # "Use a CMS tool" step does alone.
+  defp levels_text(tool, %{cap: :alone}) do
+    how = gettext("What a workflow's step does with it. The level belongs to the workflow.")
 
+    case Tools.effect(tool) do
+      effect when effect in [:outside, :permanent] ->
+        how <>
+          " " <>
+          gettext("An AI step also asks before it at level 2, and at level 3 when unsure.")
+
+      _undoable ->
+        how
+    end
+  end
+
+  defp levels_text(_tool, _step),
+    do: gettext("What a workflow's step does with it. This rule holds at every level.")
+
+  defp levels(here, off?) do
     rules = [
       gettext("Asks every time"),
       gettext("Asks before outside actions"),
@@ -1880,15 +1896,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       gettext("Runs alone, reports after")
     ]
 
-    for {{rule, mode}, n} <- Enum.with_index(Enum.zip(rules, here), 1) do
-      {label, tone} = mode(mode)
-      {gettext("Level {$n}", n: n), rule, label, tone}
-    end
+    for {{rule, does}, n} <- Enum.with_index(Enum.zip(rules, here.levels), 1),
+        do: {gettext("Level {$n}", n: n), rule, mode((off? && :off) || does)}
   end
-
-  defp mode(:alone), do: {gettext("Runs alone"), :ok}
-  defp mode(:reports), do: {gettext("Runs alone, reports after"), :ok}
-  defp mode(:ask_every), do: {gettext("Asks every time"), :warn}
-  defp mode(:ask_unsure), do: {gettext("Asks only when unsure"), :info}
-  defp mode(:never), do: {gettext("Never"), :bad}
 end

@@ -1314,6 +1314,25 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, try: "hub_test:project:read")
       assert has_element?(view, "[data-testid=hub-tryout-picked]", "hub_test:project:read")
 
+      assert has_element?(
+               view,
+               "#hub-part-automation-hub-tryout-q[value='hub_test:project:read']"
+             )
+
+      # The page opens at the box: its field takes the focus once, when the facts are drawn.
+      [focus] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=hub-tryout-arrived]")
+        |> LazyHTML.attribute("phx-mounted")
+
+      assert focus =~ "focus"
+      assert focus =~ "#hub-part-automation-hub-tryout-q"
+
+      {:ok, plain, _html} = open_hub(ctx.site_admin_conn)
+      refute has_element?(plain, "[data-testid=hub-tryout-arrived]")
+
       view |> element("[data-testid=hub-tryout-call]") |> render_click()
       assert has_element?(view, "[data-testid=hub-tryout-result]", "answered")
 

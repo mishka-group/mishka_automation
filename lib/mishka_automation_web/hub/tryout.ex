@@ -21,7 +21,9 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   person may find read only, as this caller does (`MishkaAutomation.Hub.Page.Facts`).
 
   A tool's own page opens the hub with `?try=<name>` (its Try it): the tool comes described, ready
-  to call. A tool the person may not call read only is not found, as in a search.
+  to call, and once the page's facts are drawn the search field, which holds its name, takes the
+  focus, so the page opens at this box. A tool the person may not call read only is not found, as
+  in a search.
 
   A master on All sites picks a site first: a call is always one site's. Under it, the ways in,
   each counted from the page's facts: Access keys (the Clients page), OAuth clients (#175),
@@ -31,7 +33,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   ## Test ids
 
   `hub-tryout`, `hub-tryout-query`, `hub-tryout-found` (each `hub-tryout-tool`),
-  `hub-tryout-none`, `hub-tryout-picked`, `hub-tryout-call`, `hub-tryout-result`,
+  `hub-tryout-none`, `hub-tryout-arrived`, `hub-tryout-picked`, `hub-tryout-call`, `hub-tryout-result`,
   `hub-tryout-site`, `hub-tryout-count`, `hub-more-<keys|oauth|sign_ins|long>`.
   """
 
@@ -41,6 +43,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   alias MishkaAutomation.Hub.{Call, Caller, Catalog}
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomationWeb.{Components, Routes}
+  alias Phoenix.LiveView.JS
 
   @shown 3
   @group "all"
@@ -253,6 +256,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
             find_tools
           </span>
           <input
+            id={@id <> "-q"}
             type="text"
             name="q"
             value={@q}
@@ -264,6 +268,13 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
             data-testid="hub-tryout-query"
           />
         </label>
+        <span
+          :if={@tried && @record.ok?}
+          id={@id <> "-arrived"}
+          class="hidden"
+          phx-mounted={JS.focus(to: "#" <> @id <> "-q")}
+          data-testid="hub-tryout-arrived"
+        ></span>
       </form>
 
       <div :if={@site?} class="mt-2 flex flex-col gap-1.5" data-testid="hub-tryout-found">
