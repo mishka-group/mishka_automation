@@ -934,16 +934,30 @@ defmodule MishkaAutomation.Hub.Tool do
 
       # Read with no tenant, both find every site's rows.
       match?(%{type: :read, multitenancy: how} when how in [:bypass, :allow_global], action) ->
-        Map.put(args, "filter", filtered(args["filter"], to_string(attribute), site_id))
+        own = site_filter(tool.resource, attribute, %{"eq" => site_id})
+        Map.put(args, "filter", filtered(args["filter"], own))
 
       true ->
         args
     end
   end
 
-  defp filtered(given, attribute, site_id) do
-    own = %{attribute => %{"eq" => site_id}}
+  # A filter names public fields only, so a site field that is not one is named through the public
+  # relationship it joins (`site`).
+  defp site_filter(resource, attribute, is) do
+    with %{public?: false} <- Ash.Resource.Info.attribute(resource, attribute),
+         %{name: name} <-
+           Enum.find(
+             Ash.Resource.Info.public_relationships(resource),
+             &(&1.source_attribute == attribute and &1.type == :belongs_to)
+           ) do
+      %{to_string(name) => %{"id" => is}}
+    else
+      _public -> %{to_string(attribute) => is}
+    end
+  end
 
+  defp filtered(given, own) do
     case given do
       nil -> own
       empty when empty == %{} or empty == [] -> own
