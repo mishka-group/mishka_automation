@@ -16,6 +16,17 @@
   (`StepRun` `:called`) just before the call, so the run that goes on does not call it again. A
   for-each with such a step in its body takes a branch per item. See
   `docs/when-a-step-runs-twice.md`.
+- **Six faults from the round in Chrome.** A refused field keeps the focus (`Helpers.after_submit/3`:
+  the browser gives the focus back after a submit, so the move comes on a message of its own, #182).
+  Settings' cards follow their section's width (#31). A card opened by its link says its place (#148).
+  The Rules tab counts again after each rule (#193). Overview and Workflows show a band while
+  Automation is off (`MishkaAutomationWeb.Live.off/1`, #9). Five small words.
+- **#347, a list of 1,000 items.** `limits.max_steps` is empty by default: the run's own line may make
+  1,000 step runs and a list is held by its items limit (`Engine.Limits.step_runs/1`). A limit a
+  workflow has still counts everything; the Audit's `list_less` says when it stops a shorter list.
+- **#36, tools by meaning.** `Hub.ToolVectors` keeps each tool's vector on the node, by the site's
+  space and the tool's text. `Catalog.search/4` is what an agent's search answers; `find/3` stays by
+  words, with no call. The first search after a start is by words and starts the reading.
 
 ## Tests
 
@@ -33,4 +44,7 @@ restart. The price list has no table; its job starts with the restart.
 
 ## Open
 
+- #9: the pages stay open while Automation is off, as #31 designs it (runs finish, cards wait). The
+  issue's own test steps never asked for more.
+- #345 waits for #336 (checks on a live step).
 - #37: what a bot spends (#58), and the level that drops after failed checks (#336, #41).
