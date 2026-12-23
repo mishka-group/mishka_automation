@@ -21,7 +21,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   What it may do on the site is real: the Policy tab's three cards and the head's Turn it off or
   on ask first, then are kept for the site (`MishkaAutomation.Settings.StandIns`, under the
-  settings area), with Undo. A change that loosens the tool asks why, and each change is a line of
+  settings area), with Undo. A choice made there can be taken back, so the tool follows All sites'
+  choice or its default again. A change that loosens the tool asks why, and each change is a line of
   the activity log (`MishkaAutomationWeb.Library.ToolChanges`); a tool that deletes is locked to Never and says so. A master on All
   sites sets the default of every site. A tool of an outside server that says it only reads is a
   change until a person confirms it here (`:claim` on the Policy tab, ADR 0046), with a why; the row
@@ -215,6 +216,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       page_title: tool.name,
       tool: tool,
       policy: policy,
+      own_policy: StandIns.own_tool_policy(site_id, tool.name),
       confirmed_by: confirmed_by(tool, socket.assigns.current_user),
       off?: off?,
       blocked: blocked,
@@ -365,6 +367,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       when policy in ~w(alone ask never),
       do: {:noreply, set_policy(socket, String.to_existing_atom(policy), params["reason"], true)}
 
+  def handle_event("follow_policy", _params, socket), do: {:noreply, ask_follow(socket)}
+
+  def handle_event("do_follow_policy", params, socket),
+    do: {:noreply, set_policy(socket, nil, params["reason"], true)}
+
   # What the person confirms is the tool as it stood when they were asked.
   def handle_event("confirm_reads", _params, %{assigns: %{tool: tool}} = socket),
     do: {:noreply, socket |> assign(:confirming, tool) |> ToolChanges.ask_reads(tool)}
@@ -491,6 +498,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     Ask.ask(socket, confirm, tool, "set_policy", %{"policy" => Atom.to_string(policy)})
   end
 
+  # Takes the site's own choice back.
+  defp ask_follow(socket) do
+    %{tool: tool, policy: before, site_id: site_id, used: used} = socket.assigns
+    follows = StandIns.followed_policy(site_id, tool)
+
+    confirm = [
+      title: gettext(~s(Take the choice for "{$name}" back?), name: tool.name),
+      body:
+        Enum.join(
+          [
+            follows_text(site_id, follows),
+            Page.policy_text(follows),
+            used_now(site_id, used)
+          ],
+          " "
+        ),
+      tone: :info,
+      confirm_label: gettext("Take it back"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The rules already ask where it matters"),
+        required: ToolChanges.looser?(follows, before)
+      ]
+    ]
+
+    Ask.ask(socket, confirm, tool, "do_follow_policy")
+  end
+
   defp set_policy(socket, policy, reason, undo?) do
     %{current_user: user, site_id: site_id, tool: tool, site: site, policy: from} = socket.assigns
     before = StandIns.own_tool_policy(site_id, tool.name)
@@ -499,15 +534,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       :ok ->
         read = reread(socket)
 
-        text =
-          gettext(~s("{$name}" is set to "{$policy}" on {$site}.),
-            name: tool.name,
-            policy: Tools.default_label(read.assigns.policy),
-            site: site
-          )
-
+        text = set_text(policy, tool, Tools.default_label(read.assigns.policy), site)
         opts = if undo?, do: [undo: {:tool_policy, before}], else: []
         Toast.push(read, :ok, text, opts)
+
+      {:error, :why} when is_nil(policy) ->
+        ask_follow(socket)
 
       {:error, reason} when reason in [:locked, :why] ->
         ask_policy(socket, policy)
@@ -516,6 +548,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         refused(socket)
     end
   end
+
+  defp set_text(nil, tool, label, site),
+    do:
+      gettext(~s("{$name}" has no choice of its own on {$site} now: "{$policy}".),
+        name: tool.name,
+        policy: label,
+        site: site
+      )
+
+  defp set_text(_policy, tool, label, site),
+    do:
+      gettext(~s("{$name}" is set to "{$policy}" on {$site}.),
+        name: tool.name,
+        policy: label,
+        site: site
+      )
 
   defp switch(socket, on?, reason, undo?) do
     %{current_user: user, site_id: site_id, tool: tool, site: site} = socket.assigns
@@ -839,6 +887,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         :if={@tab == "policy"}
         tool={@tool}
         policy={@policy}
+        follows={@own_policy && StandIns.followed_policy(@site_id, @tool)}
+        site_id={@site_id}
         confirmed_by={@confirmed_by}
         site={@site}
         site_name={@site_name}
@@ -1726,6 +1776,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     doc: "the picked site's name for a master, so its rules read under it; nil for a site admin"
   )
 
+  attr(:follows, :atom,
+    default: nil,
+    doc: "what it may do once the choice made here is taken back; nil when none was made here"
+  )
+
+  attr(:site_id, :string, default: nil)
   attr(:confirmed_by, :any, default: nil, doc: "who confirmed that an outside tool only reads")
   attr(:cap, :any, default: nil, doc: "the rule that caps the tool for every caller, or nil")
 
@@ -1796,6 +1852,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               </span>
             </span>
           </button>
+        </div>
+        <div
+          :if={@follows && !@tool.locked?}
+          class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#f0efea] px-5 py-3"
+          data-testid="tool-policy-own"
+        >
+          <span class="min-w-0 flex-[1_1_320px]">
+            <span class="block text-[12.5px] font-bold text-[#17161a]">
+              {gettext("Chosen on {$site}", site: @site)}
+            </span>
+            <span class="mt-0.5 block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]">
+              {follows_text(@site_id, @follows)}
+            </span>
+          </span>
+          <Components.action_button
+            phx-click="follow_policy"
+            class="h-9"
+            data-testid="tool-policy-follow"
+          >
+            {gettext("Take the choice back")}
+          </Components.action_button>
         </div>
         <.claim :if={@tool.claim} claim={@tool.claim} by={@confirmed_by} />
       </Frame.part>
@@ -2022,6 +2099,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp cap_tone(:ask), do: :warn
   defp cap_tone(_cap), do: :bad
+
+  defp follows_text(nil, policy),
+    do:
+      gettext(~s(Without this choice it follows its own default, "{$policy}", and the rules.),
+        policy: Tools.default_label(policy)
+      )
+
+  defp follows_text(_site_id, policy),
+    do:
+      gettext(
+        ~s(Without this choice it follows every site's default, "{$policy}", and the rules.),
+        policy: Tools.default_label(policy)
+      )
 
   # The choice is the act's, so it says the other names it is kept for.
   defp choice_text(tool) do

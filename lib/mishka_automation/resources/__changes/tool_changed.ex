@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.ToolChanged do
   @moduledoc """
   The change of `MishkaAutomation.ToolChange`'s `:record`: asks for a reason when the change
-  loosens the tool, keeps the policy it had (`from`), and writes the change in the site's settings
+  loosens the tool (a choice taken back is judged by what the tool follows without it), keeps the policy it had (`from`), and writes the change in the site's settings
   in the line's own transaction (`MishkaAutomation.Settings.Store.write/4`), so the setting and
   its line are kept together or not at all; a change the settings refuse adds the error and writes
   neither. A confirmation that an outside tool only reads (`:reads_confirmed`) is kept with the
@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
           message: gettext("You may change a tool only on your own site.")
         )
 
-      looser?(kind, from, to) and is_nil(reason) ->
+      looser?(kind, from, to || followed(changeset.to_tenant, tool)) and is_nil(reason) ->
         Changeset.add_error(changeset,
           field: :reason,
           message: gettext("Say why: this gives the tool more freedom.")
@@ -67,6 +67,11 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
     do: Atom.to_string(policy)
 
   defp from(_kind, _tool), do: nil
+
+  defp followed(site_id, %{default: default} = tool) when is_atom(default),
+    do: site_id |> StandIns.followed_policy(tool) |> Atom.to_string()
+
+  defp followed(_site_id, _tool), do: nil
 
   defp looser?(kind, _from, _to) when kind in [:on, :reads_confirmed], do: true
 
