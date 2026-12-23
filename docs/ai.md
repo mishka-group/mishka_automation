@@ -1213,9 +1213,15 @@ A person says what they want about a workflow, and one message changes its draft
 - **Queries of a message**: two inserts, one read of the last six messages, one read and one update as
   it ends, one read a tool call and one update a change that lands or is refused, beside the run's own.
 
+**Which model for the job `assistant`:** a cheap one. On 2026-12-23 `deepseek-v4.1-flash` answered five
+wishes nobody had tuned the tools for, three of them right, for $0.0057 a message; Claude Haiku 5.5
+answered two of the same five right for $0.073 a message. Neither showed a wrong draft as a good one. All
+wishes with their results are in the handoff `docs/handoffs/2026-12-23-workflow-assistant.md`.
+
 Tests: `ai/assistant_test.exs` (each limit and each way it ends), `scenarios/assistant_workflow_test.exs`
-(asked, published by a person, run) and `ai/assistant_recorded_test.exs` (six wishes with a real cheap
-model, replayed). They need mishka_cms_builder 0.0.6 and are skipped without it.
+(asked, published by a person, run) and `ai/assistant_recorded_test.exs`: 26 wishes answered by a real
+cheap model (`Test.AssistantWishes`), replayed, each draft published and run. What an answer lacks is
+noted beside its wish. They need mishka_cms_builder 0.0.6 and are skipped without it.
 
 ## The summary and tags of a captured note (#312)
 
