@@ -73,7 +73,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   all of them (one query, none when no card names anyone), and for the chosen card the people who
   may answer it (`MishkaAutomation.Decisions.People.may_answer/2`, one query however many people the
   site has) and, for an open MCP hub card, what locks it for
-  the reader (one). The Answered tab with no card
+  the reader (one). An address that names a card no tab holds reads whether its run closed it (one, then its run and who stopped it, one each):
+  the page then says the run was stopped, by whom, with a link to it. The Answered tab with no card
   chosen also reads how every answer went (`answer_kind` and `waited_seconds` only), for its
   summary.
 
@@ -107,6 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCore.Accounts.AdminSite
@@ -252,6 +254,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       counts: counts,
       cards: cards,
       chosen: chosen,
+      ended: ended(chosen, card_id, opts),
       locked: locked(chosen, user),
       people: people(chosen, user),
       streak: streak(chosen, opts),
@@ -416,6 +419,37 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         |> with_people(opts[:actor])
         |> List.first()
       end)
+  end
+
+  # A card opened by its address that no tab holds: its run closed it, or it is gone (or not the
+  # reader's to answer), nil then. Read only for such an address, with the run it was of, as the
+  # reader may see it, in the card's own site.
+  defp ended(nil, card_id, opts) when is_binary(card_id) do
+    Wait
+    |> Ash.Query.for_read(:deck_stopped, %{}, Keyword.take(opts, [:actor, :tenant]))
+    |> Ash.Query.filter(id == ^card_id)
+    |> Ash.Query.load(:run_state)
+    |> Ash.read_one!()
+    |> case do
+      nil -> nil
+      card -> Map.merge(%{card: card}, run_of(card, opts[:actor]))
+    end
+  end
+
+  defp ended(_chosen, _card_id, _opts), do: nil
+
+  defp run_of(%{run_id: id, site_id: site_id}, actor) do
+    MishkaAutomation.Run
+    |> Ash.Query.for_read(:read_any, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one()
+    |> case do
+      {:ok, %{stopped_by_id: by} = run} ->
+        %{run: run, stopped_by: by && MishkaAutomation.People.by_id([by], actor)[by][:name]}
+
+      _not_theirs ->
+        %{run: nil, stopped_by: nil}
+    end
   end
 
   # The people a card names on the page (who it asks, who it was given to, who answered), by name,
@@ -1162,19 +1196,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp none_narrowed?(deck, picks), do: deck.cards == [] and narrowed?(picks)
 
-  defp none_title(tab, deck, picks) do
-    case none_narrowed?(deck, picks) do
-      true -> narrowed_title(picks)
-      false -> none_title(tab, deck)
+  # `card_id` is the card the address names: with none chosen it is one no tab holds.
+  defp none_title(tab, deck, picks, card_id) do
+    cond do
+      deck.ended -> ended_title(deck.ended.card)
+      is_binary(card_id) -> gettext("This card is not here")
+      none_narrowed?(deck, picks) -> narrowed_title(picks)
+      true -> none_title(tab, deck)
     end
   end
 
-  defp none_text(tab, deck, picks) do
-    case none_narrowed?(deck, picks) do
-      true -> narrowed_text()
-      false -> none_text(tab, deck)
+  defp none_text(tab, deck, picks, card_id, user) do
+    cond do
+      deck.ended -> ended_text(deck.ended, user)
+      is_binary(card_id) -> gettext("It is gone, or it is not yours to answer.")
+      none_narrowed?(deck, picks) -> narrowed_text()
+      true -> none_text(tab, deck)
     end
   end
+
+  defp ended_title(%{run_state: :cancelled}), do: gettext("This card's run was stopped")
+
+  defp ended_title(%{run_state: state}) when state in [:failed, :succeeded, :warned],
+    do: gettext("This card's run ended without an answer")
+
+  defp ended_title(_going_on), do: gettext("This card is not asked any more")
+
+  defp ended_text(%{card: %{run_state: :cancelled}, run: run, stopped_by: name}, user),
+    do:
+      gettext("{$who}. Nobody has to answer it any more.",
+        who: RunParts.stopped_why(run, user, name)
+      )
+
+  defp ended_text(%{card: %{run_state: state}}, _user)
+       when state in [:failed, :succeeded, :warned],
+       do: gettext("Nobody has to answer it any more.")
+
+  defp ended_text(_going_on, _user), do: gettext("Its run went on without an answer.")
 
   defp lately_empty_title(picks) do
     case narrowed?(picks) do

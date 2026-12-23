@@ -211,6 +211,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
       pagination keyset?: true, offset?: true, required?: false, default_limit: 20
     end
 
+    read :deck_stopped do
+      description "The cards a run closed with no answer (it was stopped, or it ended another way), that the actor could have answered: the Decisions page says so when one is opened by its address."
+      multitenancy :allow_global
+      filter expr(kind == :decision and state == :cancelled and not is_nil(run_id))
+      prepare MishkaAutomation.Resources.Preparations.MayAnswer
+    end
+
     update :give do
       description "Gives the card to someone else who may answer it; the giver may still answer it."
       require_atomic? false

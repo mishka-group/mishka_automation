@@ -401,6 +401,7 @@ defmodule MishkaAutomation.Wait do
              :deck_waiting,
              :deck_answered,
              :deck_expired,
+             :deck_stopped,
              :answer,
              :master_answer,
              :give,
