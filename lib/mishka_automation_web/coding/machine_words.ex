@@ -86,12 +86,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   @doc "The label of its agent, or its key once the agent's extension is gone."
   @spec agent(CodingMachine.t()) :: String.t()
-  def agent(%{agent: key}) do
-    case Plugins.fetch(:coding_agents, key) do
-      {:ok, module} -> module.info().label
-      _gone -> key
-    end
-  end
+  def agent(%{agent: key}), do: label(:coding_agents, key)
 
   @doc "The rows of its Facts."
   @spec facts(CodingMachine.t()) :: [{String.t(), String.t()}]
@@ -138,17 +133,17 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   defp version(%{version: version}), do: gettext("runner {$version}", version: version)
 
   defp found(%{agents: []}), do: gettext("Nothing was found on it yet")
-  defp found(%{agents: keys}), do: Enum.map_join(keys, ", ", &agent(%{agent: &1}))
+  defp found(%{agents: keys}), do: Enum.map_join(keys, ", ", &label(:coding_agents, &1))
 
   defp boxes(%{boxes: []}), do: gettext("Its runner has none yet")
 
-  defp boxes(%{boxes: keys}) do
-    Enum.map_join(keys, ", ", fn key ->
-      case Plugins.fetch(:coding_boxes, key) do
-        {:ok, module} -> module.info().label
-        _unknown -> key
-      end
-    end)
+  defp boxes(%{boxes: keys}), do: Enum.map_join(keys, ", ", &label(:coding_boxes, &1))
+
+  defp label(kind, key) do
+    case Plugins.fetch(kind, key) do
+      {:ok, module} -> module.info().label
+      _gone -> key
+    end
   end
 
   @doc "What it may do, each with its answer and the tone of the answer."
