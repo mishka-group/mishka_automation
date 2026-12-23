@@ -27,3 +27,5 @@
 - The price list of the models is refreshed once a day, and a call's cost, its budget and the model
   picker use the new prices. A price you typed is never changed. Trust and budgets says when a
   refresh failed, with Try again.
+- An outside agent can name a call with a key. Sent again after a lost answer, the same call does
+  its work once, also when a person decides first.

@@ -31,6 +31,14 @@ A failed answer is kept as well: an action may have acted before it failed, so r
 under the same key could do the first part twice. Only a call refused before its tool ran frees
 its key.
 
+## Added on 2026-12-23: an outside agent's key (#64)
+
+An outside agent may send a key too: `call_tool`'s `key`, `_meta` on a tool listed by its own name,
+or `hub.call`'s third argument. It is claimed under the agent's sign-in and person, so two agents
+never meet. A tool that asks a person first claims the key as `asked`, naming the call that waits;
+the yes makes it `started` before the tool runs. A no is the answer from then on, and a call its
+checks refuse after the yes frees the key, as in 3.
+
 ## What it costs
 
 - Two writes more for each keyed change, and one more save for a turn that calls tools.

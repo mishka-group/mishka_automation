@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Hub.DoorInput do
   |---|---|
   | `find_tools` | `text`: up to #{200} letters |
   | `describe_tool` | `name` (required): up to #{200} letters |
-  | `call_tool` | `name` (required): up to #{200} letters; `arguments`: an object, at most #{1024} KiB and #{32} levels deep |
+  | `call_tool` | `name` (required): up to #{200} letters; `arguments`: an object, at most #{1024} KiB and #{32} levels deep; `key`: up to #{200} letters |
   | `decision_status` | `call` (required): the call's id |
   | `decision_add_line` | `call` (required): the call's id; `line` (required): up to #{500} letters |
   | `decision_take_back` | `call` (required): the call's id; `why` (required): up to #{500} letters |
@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Hub.DoorInput do
     guardedstruct authorized_fields: true do
       field :name, String.t(), enforce: true, derives: "validate(string, not_empty, max_len=200)"
       dynamic_field :arguments, derives: "validate(map, tool_input)"
+      field :key, String.t(), derives: "validate(optional=[string, not_empty, max_len=200])"
     end
   end
 

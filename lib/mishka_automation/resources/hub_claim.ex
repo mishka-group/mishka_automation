@@ -9,11 +9,13 @@ defmodule MishkaAutomation.HubClaim do
   so a second call with the same `key` on the same site never runs it again.
 
     * `key`: the caller's own name for the call, unique in its site. An agent step's is
-      `run:step:visit:turn:call`.
+      `run:step:visit:turn:call`; an outside agent's is the one it sent, under its own sign-in
+      and person (`MishkaAutomation.Hub.Claims.of_client/2`).
     * `tool`, `user_id` and `input_hash` (SHA-256 of the tool and its arguments): what the key
       stands for. The same key for another person, tool or input is refused.
-    * `state`: `:started` before the tool runs, `:done` once its end is known. A claim found
-      `:started` by a second call may have run: its end is not known.
+    * `state`: `:asked` while a person decides first (`call_id` the call that waits), `:started`
+      before the tool runs, `:done` once its end is known. A claim found `:started` by a second
+      call may have run: its end is not known.
     * `outcome` (`:ok` or `:failed`) and `result`, the door's answer, sealed
       (`MishkaCmsCore.Settings.seal/2`), so a copy of the database holds none of it.
     * `run_id`: the run whose step made the call, nil for another caller.
@@ -44,6 +46,7 @@ defmodule MishkaAutomation.HubClaim do
 
     custom_indexes do
       index [:inserted_at], all_tenants?: true
+      index [:call_id], where: "call_id IS NOT NULL"
     end
   end
 
@@ -75,12 +78,22 @@ defmodule MishkaAutomation.HubClaim do
 
     create :start do
       description "Claims a key before its call runs; a key claimed before answers the row that holds it, unchanged."
-      accept [:key, :tool, :user_id, :run_id, :input_hash]
+      accept [:key, :tool, :user_id, :run_id, :input_hash, :state]
 
       upsert? true
       upsert_identity :one_key
       upsert_condition expr(false)
       return_skipped_upsert? true
+    end
+
+    update :wait do
+      description "Names the asked call whose card decides whether the claimed call runs."
+      accept [:call_id]
+    end
+
+    update :run do
+      description "A person approved the asked call: from here its tool may have run."
+      change set_attribute(:state, :started)
     end
 
     update :finish do
@@ -138,7 +151,11 @@ defmodule MishkaAutomation.HubClaim do
     attribute :state, :atom do
       allow_nil? false
       default :started
-      constraints one_of: [:started, :done]
+      constraints one_of: [:asked, :started, :done]
+    end
+
+    attribute :call_id, :uuid do
+      description "The asked call (`MishkaAutomation.HubCall`) this one waits for; nil when it asked nobody."
     end
 
     attribute :outcome, :atom, constraints: [one_of: [:ok, :failed]]

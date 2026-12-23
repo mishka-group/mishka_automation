@@ -12,7 +12,8 @@ defmodule MishkaAutomation.HubDoor do
     * `find_tools(text)`: the tools of the caller's group whose name and summary hold the words
       (`MishkaAutomation.Hub.Catalog.find/3`); search by meaning waits for the AI line;
     * `describe_tool(name)`: one tool, with the JSON schema of its inputs;
-    * `call_tool(name, arguments)`: runs it through the door (`MishkaAutomation.Hub.Call.run/3`);
+    * `call_tool(name, arguments, key)`: runs it through the door (`MishkaAutomation.Hub.Call.run/4`),
+      once under its `key` when it sends one;
     * `decision_status(call)`: how a call that asked a person first stands; approved, it runs now
       (`MishkaAutomation.Hub.Call.status/2`);
     * `decision_add_line(call, line)` and `decision_take_back(call, why)`: what the agent does with
@@ -52,6 +53,12 @@ defmodule MishkaAutomation.HubDoor do
       description "Calls one tool by its name with its arguments, as you, on this site. The arguments are the shape describe_tool shows: the tool's own arguments under input beside its options (id, filter, limit), or all of them at the top level. Answers status ok with the result, asked with a call id when a person decides first (ask decision_status later), or refused with the reason."
       argument :name, :string, allow_nil?: false
       argument :arguments, :map, default: %{}
+
+      argument :key, :string,
+        allow_nil?: true,
+        description:
+          "For a tool that changes something: a new name of your own for this very call, such as a UUID. If you do not get the answer, send the same call with the same key: it never runs twice, you are answered what the first one did. A new call needs a new key."
+
       run {Door, op: :call}
     end
 

@@ -12,21 +12,27 @@ defmodule MishkaAutomation.Hub.Claims do
       case Claims.start(caller, tool, args, key) do
         {:ok, claim} -> …run the tool, then Claims.finish(claim, answer)
         {:done, answer} -> answer
+        {:asked, call_id} -> …a person decides first, on that call's card
         :uncertain -> …it was started and its end is not known: it may have run
         :key_reused -> …the key stands for another person, tool or input
         :error -> …the claim could not be written: run nothing
       end
 
-  A first call costs two writes (`start/4`, `finish/2`), a repeat the skipped insert and one read.
+  A first call costs two writes (`start/5`, `finish/2`), a repeat the skipped insert and one read.
+
+  A call that asks a person first claims its key as `:asked` and names the call that waits
+  (`wait/2`). Its approval takes the claims that wait for it (`approved/1`, one update) before the
+  tool runs, and finishes them as any other; one refused before its tool ran frees them (`free/1`).
   """
 
   import MishkaCmsCore.Localized, only: [plain: 3]
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
   require Logger
 
   alias MishkaAutomation.Hub.{Caller, Tool}
-  alias MishkaAutomation.HubClaim
+  alias MishkaAutomation.{HubCall, HubClaim}
   alias MishkaCmsCore.Settings
 
   @salt "mishka_automation hub claim result"
@@ -36,16 +42,37 @@ defmodule MishkaAutomation.Hub.Claims do
   @typedoc "The door's answer of a tool that ran: what a claim keeps."
   @type answer :: {:ok, map()} | {:failed, String.t()}
 
-  @doc "Claims `key` on the caller's site for a call of `tool` with `args`, see the moduledoc."
-  @spec start(Caller.t(), Tool.t(), map(), String.t()) ::
-          {:ok, HubClaim.t()} | {:done, answer()} | :uncertain | :key_reused | :error
-  def start(caller, tool, args, key) do
+  @doc """
+  The key an outside agent's own `key` is claimed under: its sign-in and its person come first,
+  so two agents that both number their calls from one never meet, nor an agent and a run. Nil
+  when it sent none, and for a caller of an open MCP, which only reads.
+  """
+  @spec of_client(Caller.t(), String.t() | nil) :: String.t() | nil
+  def of_client(%Caller{open: true}, _key), do: nil
+  def of_client(_caller, nil), do: nil
+
+  def of_client(caller, key) when is_binary(key),
+    do: "agent:#{caller.client_id}:#{Caller.user_id(caller)}:#{key}"
+
+  @doc """
+  Claims `key` on the caller's site for a call of `tool` with `args`, see the moduledoc: about to
+  run (`:started`), or about to ask a person (`:asked`).
+  """
+  @spec start(Caller.t(), Tool.t(), map(), String.t(), :started | :asked) ::
+          {:ok, HubClaim.t()}
+          | {:done, answer()}
+          | {:asked, String.t()}
+          | :uncertain
+          | :key_reused
+          | :error
+  def start(caller, tool, args, key, state \\ :started) do
     asked = %{
       key: key,
       tool: tool.name,
       user_id: Caller.user_id(caller),
       run_id: run_of(caller.origin),
-      input_hash: hash(tool.name, args)
+      input_hash: hash(tool.name, args),
+      state: state
     }
 
     HubClaim
@@ -59,7 +86,8 @@ defmodule MishkaAutomation.Hub.Claims do
 
     case {Ash.Resource.get_metadata(claim, :upsert_skipped), same?, claim.state} do
       {true, false, _state} -> :key_reused
-      {true, true, :started} -> :uncertain
+      {true, true, :asked} when is_binary(claim.call_id) -> {:asked, claim.call_id}
+      {true, true, state} when state in [:asked, :started] -> :uncertain
       {true, true, :done} -> {:done, kept(claim, tool)}
       {_new, _same?, _state} -> {:ok, claim}
     end
@@ -72,6 +100,48 @@ defmodule MishkaAutomation.Hub.Claims do
 
     :error
   end
+
+  @doc "Names the asked call `call_id` the `claim` waits for."
+  @spec wait(HubClaim.t(), String.t()) :: :ok
+  def wait(claim, call_id) do
+    claim
+    |> Ash.Changeset.for_update(:wait, %{call_id: call_id}, opts(claim))
+    |> Ash.update()
+    |> settled(claim)
+  end
+
+  @doc """
+  The claims that waited for the asked `call`, a person's yes given: each is `:started` from here,
+  so a second call under its key runs nothing. One update, no row for a call that sent no key.
+  """
+  @spec approved(HubCall.t()) :: [HubClaim.t()]
+  def approved(%HubCall{} = call) do
+    call
+    |> waiting()
+    |> Ash.bulk_update!(:run, %{},
+      strategy: [:atomic],
+      return_records?: true,
+      tenant: call.site_id,
+      authorize?: false
+    )
+    |> Map.fetch!(:records)
+  end
+
+  @doc "Frees the keys that waited for the asked `call`, refused before its tool ran."
+  @spec free(HubCall.t()) :: :ok
+  def free(%HubCall{} = call) do
+    call
+    |> waiting()
+    |> Ash.bulk_destroy!(:forget, %{},
+      strategy: [:atomic],
+      tenant: call.site_id,
+      authorize?: false
+    )
+
+    :ok
+  end
+
+  defp waiting(%{id: id}), do: Ash.Query.filter(HubClaim, call_id == ^id and state == :asked)
 
   @doc """
   Keeps how the claimed call ended: `answer`, the door's own. A refusal ran no tool, so its claim
