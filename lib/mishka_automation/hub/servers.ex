@@ -321,24 +321,30 @@ defmodule MishkaAutomation.Hub.Servers do
 
   @doc """
   The Library tool `name` of `site_id`'s outside servers, or nil, with its `mark`, what a person
-  who reads it here confirms (`MishkaAutomation.Hub.Servers.ReadClaim.mark/2`). One query.
+  who reads it here confirms (`MishkaAutomation.Hub.Servers.ReadClaim.mark/2`), and `down` while
+  its server does not answer. One query.
   """
   @spec library_tool(String.t() | nil, String.t()) :: Tools.t() | nil
   def library_tool(site_id, name),
     do: site_id |> live() |> Enum.find_value(&listed_tool(&1, name))
 
-  @doc "The Library tool `name` of the server row `server` with its `mark`, or nil. No query."
+  @doc "The Library tool `name` of the server row `server` with its `mark` and `down`, or nil. No query."
   @spec listed_tool(struct(), String.t()) :: Tools.t() | nil
   def listed_tool(server, name) do
     case Enum.find(hub_tools(server), &(&1.name == name)) do
       %Tool{remote: remote} = tool ->
         definition = Enum.find(server.tools, &(&1["name"] == remote))
-        %{library_tool(tool) | mark: ReadClaim.mark(server, definition)}
+        %{library_tool(tool) | mark: ReadClaim.mark(server, definition), down: down(server)}
 
       nil ->
         nil
     end
   end
+
+  defp down(%{health: :unreachable} = server),
+    do: %{server: server.name, since: server.down_since}
+
+  defp down(_answers), do: nil
 
   defp library_tool(%Tool{} = tool),
     do: %Tools{

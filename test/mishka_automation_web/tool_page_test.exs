@@ -591,6 +591,14 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     assert [_one] = lines(view)
     assert tile(view, "calls") =~ "1"
+    fresh = "[data-testid=tool-call-line][data-fresh=true].mk-new"
+    assert has_element?(view, fresh)
+
+    # What was there when the page was opened is no new call.
+    {:ok, again, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+    render_async(again)
+    assert [_one] = lines(again)
+    refute has_element?(again, fresh)
   end
 
   test "a tool that may never be called counts each call refused", ctx do

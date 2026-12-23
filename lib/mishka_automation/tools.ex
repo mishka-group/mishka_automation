@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Tools do
       server a tool of one comes from (`MishkaAutomation.Hub.Servers.library/1`), nil otherwise,
       with its `claim`, what the server says about it and whether a person confirmed that it only
       reads (`MishkaAutomation.Hub.Servers.ReadClaim`), and, for one tool read by its name
-      (`of/2`), the `mark` a confirmation is kept with;
+      (`of/2`), the `mark` a confirmation is kept with and, while its server does not answer,
+      `down` (`%{server:, since:}`);
     * `risk`, its class (#201): `:read` for a read action (or a generic action named `read_…`
       or `list_…`); for a removal, `:change` when its resource archives (`AshArchival`) and has
       an `unarchive` action, which is its `undo`, `:person` ("Always a person") for
@@ -82,6 +83,7 @@ defmodule MishkaAutomation.Tools do
     :server_id,
     :claim,
     :mark,
+    :down,
     :rule,
     :rule_when,
     missing?: false,

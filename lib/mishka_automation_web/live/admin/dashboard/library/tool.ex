@@ -21,7 +21,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   sites sets the default of every site. A tool of an outside server that says it only reads is a
   change until a person confirms it here (`:claim` on the Policy tab, ADR 0046), with a why; the row
   says who confirmed it and when, and, once the server changed the tool, that the confirmation no
-  longer holds and why. A tool a rule of the site's blocklist refuses
+  longer holds and why. While its server does not answer the head and a band say so, with Open the
+  server; the page follows the server's row. A tool a rule of the site's blocklist refuses
   (`MishkaAutomation.BlockRule.blocks_step?/2`, read once with the page) says "Blocked by a rule"
   at its head and on its Used by rows instead of its policy, each a link to Trust's Never allowed;
   a rule added or lifted on the site reads it again in place (`MishkaAutomation.Topics.block_rules/1`).
@@ -36,10 +37,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   last call in one and its count, its latest calls (Calls, each opening what was sent and what came back) in two, its
   workflow steps' and the agents' through the MCP hub, newest first together
   (`MishkaAutomation.Tools.Use.merged/2`). A new or changed call of this tool, from a step or the
-  hub, reads them again in place, once for a burst (`MishkaAutomation.Topics.tool_calls/1`,
-  `MishkaAutomation.Topics.hub_calls/1`). A master on All sites reads the numbers and the bars of
-  every site at once (`MishkaAutomation.Hub.Numbers.scope/2`), as the hub page counts them; Used
-  by and Calls are one site's, so there they ask for a site, never "nobody uses it".
+  hub, reads them again in place, once for a burst, and a new one is marked for a moment in Calls
+  (`MishkaAutomation.Topics.tool_calls/1`, `MishkaAutomation.Topics.hub_calls/1`). A master on All
+  sites reads the numbers and the bars of every site at once
+  (`MishkaAutomation.Hub.Numbers.scope/2`), as the hub page counts them; Used by and Calls are one
+  site's, so there they ask for a site, never "nobody uses it".
 
   Its place on the MCP hub is real: the third way names the addresses of the hub's groups that
   hold it (`MishkaAutomation.Hub.Page.Facts.groups_of/1`, no query) and opens the hub. Try it of a
@@ -113,7 +115,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
       |> assign(confirming: nil)
-      |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil)
+      |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
       |> Ask.attach()
       |> Windows.attach()
       |> Toast.attach()
@@ -148,7 +150,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     new_socket =
       socket
       |> assign(origin: Facts.origin(socket.assigns.site_id))
-      |> assign(params: Map.take(params, ["tab"]))
+      |> assign(params: Map.take(params, ["tab"]), fresh: [])
       |> assign(tab: if(params["tab"] in @tabs, do: params["tab"], else: "overview"))
       |> read(String.slice(name, 0, 200))
       |> start_use()
@@ -280,7 +282,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   def handle_async(:use_read, {:ok, %{name: name} = read}, %{assigns: %{use_of: name}} = socket) do
     new_socket =
       socket
-      |> assign(use: read.use, used: read.used, calls: read.calls)
+      |> assign(use: read.use, used: read.used, fresh: fresh(socket.assigns, read.calls))
+      |> assign(:calls, read.calls)
       |> PageRead.ok(:use_read)
 
     {:noreply, new_socket}
@@ -293,6 +296,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   def handle_async(:use_read, {:exit, reason}, socket),
     do: {:noreply, PageRead.failed(socket, :use_read, __MODULE__, reason)}
+
+  # The calls that came while the page is open, each marked for a moment as its row is drawn. The
+  # first read of a tool marks none; one call can bring more than one read, so a mark stays.
+  defp fresh(%{use_read: %{ok?: true}, calls: before, fresh: fresh}, calls),
+    do: for(%{id: id} <- calls, id in fresh or not Enum.any?(before, &(&1.id == id)), do: id)
+
+  defp fresh(_first_read, _calls), do: []
 
   ## What the person presses
 
@@ -637,7 +647,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       </RecordPage.head>
       <LivePage.live_band held={@live_held} testid="page-live-band" />
 
-      <.band :if={@off? or @tool.missing?} tool={@tool} site={@site} />
+      <.band
+        :if={@off? or @tool.missing? or @tool.down != nil}
+        tool={@tool}
+        site={@site}
+        off?={@off?}
+      />
 
       <Components.read_state
         read={@use_read}
@@ -712,6 +727,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         <.calls
           :if={@tab == "calls"}
           calls={@calls}
+          fresh={@fresh}
           filter={@filter}
           use={@use}
           site_id={@site_id}
@@ -879,6 +895,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   attr(:tool, :map, required: true)
   attr(:site, :string, required: true)
+  attr(:off?, :boolean, required: true)
 
   defp band(%{tool: %{missing?: true}} = assigns) do
     ~H"""
@@ -901,6 +918,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       </div>
       <Components.action_button navigate={Routes.library_path()} class="h-9">
         {gettext("Open the Library")}
+      </Components.action_button>
+    </section>
+    """
+  end
+
+  # Its outside server does not answer; what a person turned off is said first.
+  defp band(%{tool: %{down: %{}}, off?: false} = assigns) do
+    ~H"""
+    <section
+      role="alert"
+      class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#f0d5dc] bg-[#fdf4f6] px-[18px] py-3.5"
+      data-testid="tool-down"
+    >
+      <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#fbe3e8] text-[#a23a52]">
+        <Components.glyph name="warn" size={16} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {gettext("Its server does not answer")}
+        </div>
+        <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+          {down_text(@tool.down)}
+        </div>
+      </div>
+      <Components.action_button
+        navigate={Routes.hub_server_path(@tool.server_id)}
+        class="h-9"
+        data-testid="tool-down-open"
+      >
+        {gettext("Open the server")}
       </Components.action_button>
     </section>
     """
@@ -931,6 +978,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     </section>
     """
   end
+
+  defp down_text(%{server: name, since: %DateTime{} = since}),
+    do:
+      gettext(
+        "\"{$name}\" is unreachable since {$time}, so every call fails. The hub tries again by itself.",
+        name: name,
+        time: clock(since)
+      )
+
+  defp down_text(%{server: name}),
+    do:
+      gettext(
+        "\"{$name}\" is unreachable, so every call fails. The hub tries again by itself.",
+        name: name
+      )
 
   ## Overview
 
@@ -1208,6 +1270,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   @agent_cols "grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_110px_150px]"
 
   attr(:calls, :list, required: true)
+  attr(:fresh, :list, default: [], doc: "the ids of the calls that came while the page is open")
   attr(:filter, :string, required: true)
   attr(:use, :map, required: true)
   attr(:site_id, :string, default: nil, doc: "the site, nil for a master on All sites")
@@ -1280,6 +1343,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           </Components.list_head>
           <button
             :for={call <- @shown}
+            :key={call.id}
+            id={"tool-call-line-" <> call.id}
             type="button"
             phx-click="call"
             phx-value-id={call.id}
@@ -1287,8 +1352,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               "mk-row grid w-full cursor-pointer items-center gap-3 border-0 border-b border-[#f0efea] bg-transparent px-5 py-2.5 text-left",
               @cols,
               Components.card_mode(:row),
-              "max-[980px]:bg-white"
+              "max-[980px]:bg-white",
+              call.id in @fresh && "mk-new"
             ]}
+            data-fresh={to_string(call.id in @fresh)}
             data-testid="tool-call-line"
           >
             <span class={[

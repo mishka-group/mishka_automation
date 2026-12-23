@@ -426,6 +426,47 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
       assert has_element?(view, "[data-testid=tool-claim-confirm]")
     end
 
+    test "says that its server does not answer while the page is open, and that it answers again",
+         ctx do
+      for conn <- [ctx.owner_conn, ctx.master_conn] do
+        {:ok, view, _html} = live(conn, Routes.tool_path(@list))
+        refute has_element?(view, "[data-testid=tool-down]")
+
+        server =
+          Enum.reduce(1..ctx.server.stop_after, ctx.server, fn _call, server ->
+            server
+            |> Ash.Changeset.for_update(:note_failure, %{error: "No answer"}, authorize?: false)
+            |> Ash.update!(tenant: ctx.site.id)
+          end)
+
+        assert server.health == :unreachable
+        # The page heard every change once it answers, and has read them once it answers again.
+        render(view)
+        assert has_element?(view, "[data-testid=tool-state]", "Server unreachable")
+        since = Calendar.strftime(server.down_since, "%H:%M:%S")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=tool-down]",
+                 words("\"Issues\" is unreachable since #{since}, so every call fails.")
+               )
+
+        assert has_element?(
+                 view,
+                 "[data-testid=tool-down-open][href='#{Routes.hub_server_path(server.id)}']"
+               )
+
+        server
+        |> Ash.Changeset.for_update(:note_answer, %{ms: 20}, authorize?: false)
+        |> Ash.update!(tenant: ctx.site.id)
+
+        # The page heard every change once it answers, and has read them once it answers again.
+        render(view)
+        refute has_element?(view, "[data-testid=tool-down]")
+        refute has_element?(view, "[data-testid=tool-state]", "Server unreachable")
+      end
+    end
+
     test "confirms what the person was asked about, not what the server listed since", ctx do
       {:ok, view, _html} = policy_tab(ctx.owner_conn)
       view |> element("[data-testid=tool-claim-confirm]") |> render_click()
