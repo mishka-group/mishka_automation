@@ -254,6 +254,51 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
     end
   end
 
+  describe "what the card says was done before it asks where it belongs" do
+    defp told(summary, tags, embed, progress) do
+      steps =
+        for {key, {state, said, values}} <- [
+              {"summarize", summary},
+              {"tag", tags},
+              {"embed", embed}
+            ],
+            do: %{"key" => key, "state" => state, "said" => said, "values" => values}
+
+      %KnowledgeCapture{source: "text", steps: steps} |> Capture.told(progress) |> unmarked()
+    end
+
+    test "is each step's own sentence, and the short one only when a model and an embedder did it" do
+      model = {"done", "model_summary", %{}}
+      model_tags = {"done", "model_tags", %{"tags" => "a, b", "model_tags" => "b"}}
+      lines = {"done", "first_lines", %{}}
+      no_tags = {"done", "no_tags", %{}}
+      late = %{"why" => "late"}
+      cut = {"running", "embedding", %{}}
+      embedded = %{state: :embedded, embedded: 2, pieces: 2}
+      words = %{state: :words, embedded: 0, pieces: 2}
+
+      for {summary, tags, embed, progress, expected} <- [
+            {model, model_tags, cut, embedded, "It was summarized, tagged and embedded."},
+            {model, model_tags, cut, words,
+             "Summary by the model. Tagged by the model: b. Found by its words, no embedder is set."},
+            {model, {"done", "model_no_tags", %{}}, cut, embedded,
+             "Summary by the model. No tags found by the model. 2 pieces embedded."},
+            {lines, no_tags, cut, words,
+             "First lines kept, no model is set. Found by its words, no embedder is set."},
+            {lines, {"done", "tagged", %{"tags" => "a"}}, cut, embedded,
+             "First lines kept, no model is set. Tagged a. 2 pieces embedded."},
+            {{"done", "first_lines", late}, {"done", "no_tags", late}, cut, nil,
+             "First lines kept: the model took too long. Cutting it into pieces."},
+            {lines, no_tags, cut, %{state: :embedding, embedded: 1, pieces: 2},
+             "First lines kept, no model is set. Embedding 1 of 2."},
+            {lines, no_tags, {"waiting", "held", %{"why" => "It looks private."}}, nil,
+             "First lines kept, no model is set. It looks private."}
+          ] do
+        assert told(summary, tags, embed, progress) == expected
+      end
+    end
+  end
+
   describe "where it belongs" do
     test "the project: the note leaves the notebook for the project's memory and is found there, never on another site",
          ctx do

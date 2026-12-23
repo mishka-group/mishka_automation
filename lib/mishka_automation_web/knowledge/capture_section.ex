@@ -32,7 +32,8 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   `knowledge-capture` with `knowledge-capture-save` (`data-busy`), `knowledge-capture-error`,
   `knowledge-capture-kept` with `knowledge-capture-kept-open` and `knowledge-capture-again`,
   `knowledge-capture-steps` with each `knowledge-capture-step` (`data-key`, `data-state`),
-  `knowledge-capture-ask` with each `knowledge-capture-place` (`data-place`) and
+  `knowledge-capture-ask` with `knowledge-capture-told` (what was done to it,
+  `MishkaAutomation.Knowledge.Capture.told/2`), each `knowledge-capture-place` (`data-place`) and
   `knowledge-capture-cancel`,
   `knowledge-add-source`, and the rows' (`MishkaAutomationWeb.Templates.KnowledgeCapturedToday`,
   `MishkaAutomationWeb.Templates.KnowledgeSourceRows`).
@@ -186,9 +187,10 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
           {gettext("Where does \"{$title}\" belong?", title: @under_way.title)}
         </div>
         <div class={[sub(), "mt-0.5 text-[11.5px]"]}>
-          {gettext(
-            "It was summarized, tagged and embedded. Pick how far it reaches. Wider than the project asks a person."
-          )}
+          <span data-testid="knowledge-capture-told">
+            {Capture.told(@under_way, progress(@under_way))}
+          </span>
+          {gettext("Pick how far it reaches. Wider than the project asks a person.")}
         </div>
         <div class="mt-[9px] flex flex-wrap gap-[7px]">
           <button

@@ -917,6 +917,34 @@ defmodule MishkaAutomation.Knowledge.Capture do
     end)
   end
 
+  @doc """
+  What happened to `capture` before it asked where it belongs, in the words of its steps, with its
+  `progress/1`: "It was summarized, tagged and embedded." when a model did both and its pieces
+  hold vectors, else each step's own sentence, so the card never says more than was done. Where
+  one reason holds for the summary and for the tags, it is said once.
+  """
+  @spec told(KnowledgeCapture.t(), map() | nil) :: String.t()
+  def told(capture, progress) do
+    kept = Map.new(capture.steps || [], &{&1["key"], &1})
+    [summary, tags, embed] = for key <- ~w(summarize tag embed), do: embedded(kept[key], progress)
+
+    case {summary["said"], tags["said"], embed["said"]} do
+      {"model_summary", "model_tags", "embedded"} ->
+        gettext("It was summarized, tagged and embedded.")
+
+      _less ->
+        [summary, if(same_reason?(summary, tags), do: nil, else: tags), embed]
+        |> Enum.map(&(&1 |> said() |> String.trim_trailing(".")))
+        |> Enum.reject(&(&1 == ""))
+        |> Enum.map_join(" ", &(&1 <> "."))
+    end
+  end
+
+  defp same_reason?(%{"said" => summary, "values" => why}, %{"said" => "no_tags", "values" => why}),
+       do: summary in ["first_lines", "no_summary"]
+
+  defp same_reason?(_summary, _tags), do: false
+
   defp embedded(%{"key" => "embed", "state" => "running"} = step, %{state: state} = progress) do
     case state do
       :embedded ->

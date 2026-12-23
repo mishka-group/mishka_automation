@@ -94,6 +94,24 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     end
   end
 
+  test "with no model and no embedder the question says so, for a plain text and a private one",
+       ctx do
+    for {conn, text} <- [
+          {ctx.master_conn, "Refunds take 14 days."},
+          {ctx.site_admin_conn, "Write to ada@example.com about the refund."}
+        ] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      save(view, %{"source" => "text", "text" => text})
+      run_captures!()
+      render_async(view)
+
+      told = view |> element("[data-testid=knowledge-capture-told]") |> render() |> unmarked()
+      assert told =~ "First lines kept, no model is set. Found by its words, no embedder is set."
+      refute unmarked(render(view)) =~ "It was summarized, tagged and embedded."
+    end
+  end
+
   test "Enter while a capture asks starts nothing; the waiting one is still placed", ctx do
     for {conn, actor} <- [{ctx.master_conn, ctx.master}, {ctx.site_admin_conn, ctx.site_admin}] do
       {:ok, view, _html} = open_knowledge(conn)
