@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.RunEvent
+  alias MishkaAutomation.Test.AI
   alias MishkaAutomationWeb.Control.Map, as: ControlMap
   alias MishkaAutomationWeb.Control.{Page, Parts, Trace}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index
@@ -152,6 +153,94 @@ defmodule MishkaAutomationWeb.ControlPageTest do
                view,
                "[data-testid=control-vital-models] [data-testid=control-vital-sample]"
              )
+    end
+
+    test "Models are the site's providers with their calls today, and Skills the Library's",
+         ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      nodes = fn read -> Map.new(ControlMap.graph(read).nodes, &{&1.id, &1}) end
+
+      none = nodes.(Page.read(ctx.admin))
+      assert %{sample?: false, state: :idle, n: "—"} = none["prov"]
+      assert %{sample?: false} = none["skills"]
+      skills = MishkaAutomation.Skills.library(ctx.site.id) |> length()
+      assert none["skills"].n == to_string(skills)
+
+      view = open(ctx.admin)
+      %{provider: provider} = AI.provider!(AI.stand_in!(), opts)
+
+      MishkaAutomation.create_skill!(
+        %{
+          title: "House style",
+          category: :writing,
+          files: [
+            %{
+              path: "SKILL.md",
+              text: "---\nname: house-style\ndescription: When we write.\n---\nBe plain."
+            }
+          ]
+        },
+        opts
+      )
+
+      for _ <- 1..3,
+          do: usage!(ctx.site, provider: provider.kind, model: "stand-in-small", kind: :model)
+
+      usage!(ctx.site, provider: "another", model: "other", kind: :model)
+      usage!(create_site!(), provider: provider.kind, model: "stand-in-small", kind: :model)
+
+      box = "prov:" <> provider.slug
+      read = Page.read(ctx.admin)
+      boxes = nodes.(read)
+      assert %{n: "3", sample?: false, name: name} = boxes[box]
+      assert name == provider.name
+      refute boxes["prov"]
+      assert boxes["skills"].n == to_string(skills + 1)
+
+      links = ControlMap.graph(read).links
+      assert Enum.any?(links, &(&1.a == "engine" and &1.b == box))
+      assert Enum.any?(links, &(&1.a == box and &1.b == "budget"))
+
+      render(view)
+      render_async(view)
+      assert view |> render() |> unmarked() =~ provider.name, "a provider made elsewhere is drawn"
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:project"],
+          site_id: ctx.site.id
+        )
+
+      assert %{n: nil, rows: []} = nodes.(Page.read(reader))[box], "no numbers without usage"
+
+      every = Page.read(create_admin("models-map@example.com"))
+      assert every.models == nil
+      assert %{n: "—"} = nodes.(every)["prov"]
+    end
+
+    test "two providers of one kind keep their own calls, and the fourth waits behind a box",
+         ctx do
+      opts = [actor: ctx.admin, tenant: ctx.site.id, fallback: false]
+
+      made =
+        for index <- 1..5 do
+          model = "model-#{index}"
+          made = AI.provider!(AI.stand_in!(), [models: [model]] ++ opts)
+
+          for _ <- 1..index//1,
+              do: usage!(ctx.site, provider: made.provider.kind, model: model, kind: :model)
+
+          made.provider
+        end
+
+      {models, asked} = queries(fn -> Page.models(ctx.admin) end)
+      assert Enum.map(models, & &1.calls) == [5, 4, 3, 2, 1]
+      assert Enum.map(models, & &1.id) == made |> Enum.reverse() |> Enum.map(& &1.slug)
+      assert length(asked) == 3
+
+      nodes = ControlMap.graph(Page.read(ctx.admin)).nodes
+      assert Enum.count(nodes, &String.starts_with?(&1.id, "prov:")) == 3
+      assert %{name: more} = Enum.find(nodes, &(&1.id == "more:providers"))
+      assert unmarked(more) == "+2 more"
     end
 
     test "the tool calls a minute and the hub's servers are the call log's and the site's",
@@ -917,7 +1006,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       {read, many} = queries(fn -> Page.read(ctx.admin) end)
 
       assert length(few) == length(many)
-      assert length(many) <= 20
+      assert length(many) <= 22
 
       work = read.work
       assert work.total == 1_006

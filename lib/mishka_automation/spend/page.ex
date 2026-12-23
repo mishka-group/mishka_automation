@@ -718,6 +718,43 @@ defmodule MishkaAutomation.Spend.Page do
     Map.new(ids, fn {id, index} -> {id, sums[Reads.key(:model, index)] || 0} end)
   end
 
+  @doc """
+  The model calls of today (the site's day) of each of `providers` (`%{id:, kind:, models:}`, all of
+  `site_id`'s, their models by the provider's own id), by `id`: every call of the kind for the only
+  provider of it, else the calls to its models, as `counted_models/3` tells them apart. One query on
+  the day lines, none for no provider.
+  """
+  @spec provider_calls(String.t() | nil, [map()], map() | nil, DateTime.t()) :: %{
+          String.t() => non_neg_integer()
+        }
+  def provider_calls(site_id, providers, actor, now \\ DateTime.utc_now())
+  def provider_calls(_site_id, [], _actor, _now), do: %{}
+
+  def provider_calls(site_id, providers, actor, now) do
+    today = Spend.today(site_id, now)
+    of_kind = Enum.frequencies_by(providers, & &1.kind)
+    indexed = Enum.with_index(providers)
+
+    sums =
+      UsageDay
+      |> reader(site_id, actor)
+      |> Ash.Query.filter(kind == :model and day == ^today)
+      |> Ash.aggregate(
+        Enum.map(indexed, fn {%{kind: kind, models: models}, index} ->
+          every = Ash.Query.filter(UsageDay, provider == ^kind)
+
+          own =
+            if of_kind[kind] == 1, do: every, else: Ash.Query.filter(every, model in ^models)
+
+          {Reads.key(:provider, index), :sum, field: :calls, query: own}
+        end),
+        Spend.as_system(site_id, actor)
+      )
+      |> Reads.counted()
+
+    Map.new(indexed, fn {%{id: id}, index} -> {id, sums[Reads.key(:provider, index)] || 0} end)
+  end
+
   @typedoc """
   The numbers of Settings' Models and providers part: each job's calls today (by job key), the
   model calls of the last 7 days, the input tokens read from the cache and every input token of

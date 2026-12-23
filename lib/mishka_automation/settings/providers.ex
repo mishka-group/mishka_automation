@@ -86,6 +86,23 @@ defmodule MishkaAutomation.Settings.Providers do
   end
 
   @doc """
+  The providers of `site_id` that are connected and on, oldest first, each with its models and
+  with no key (`keys: []`): two queries. None on All sites.
+  """
+  @spec connected(String.t() | nil) :: [provider()]
+  def connected(nil), do: []
+
+  def connected(site_id) do
+    ModelProvider
+    |> Ash.Query.filter(is_nil(turned_off_at))
+    |> Ash.Query.sort(inserted_at: :asc)
+    |> Ash.Query.load([:key_count, models: []])
+    |> Ash.read!(authorize?: false, tenant: site_id, page: false)
+    |> Enum.map(&shaped(%{&1 | keys: []}))
+    |> Enum.filter(& &1.on?)
+  end
+
+  @doc """
   The provider `id` of `site_id`: its row by slug, else the installed kind `id` with no row yet
   (`row: nil`), else nil.
   """
@@ -303,10 +320,10 @@ defmodule MishkaAutomation.Settings.Providers do
       )
 
   @doc """
-  How many providers of `site_id` are connected and on, in one count; none on All sites.
+  How many providers of `site_id` are connected and on (`connected/1`); none on All sites.
   """
   @spec connected_count(String.t() | nil) :: non_neg_integer()
-  def connected_count(site_id), do: site_id |> list() |> Enum.count(&(&1.on? and not &1.off?))
+  def connected_count(site_id), do: site_id |> connected() |> length()
 
   @doc """
   The provider of `site_id` the connection `connection_id` is a key of, or nil: one query.

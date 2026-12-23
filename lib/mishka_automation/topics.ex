@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Topics do
   | `connections` | `connections/1` | `automation:connection:<site>:created`, `…:updated`, `…:destroyed` |
   | `{site}:connections` | `provider_tests/1` | `automation:<site>:connections` (a model provider's conformance test: its three steps, each check, its end, `{:automation_conformance, provider_id, event}`, #263) |
   | `channels` | `channels/1` | `automation:channel:<site>:created`, `…:updated`, `…:destroyed` |
+  | `skills` | `skills/1` | `automation:skill:<site>:created`, `…:updated` |
   | step runs | `step_runs/1` | `automation:step_run:<site>:created`, `…:updated` (every step of a site's runs) |
   | step type switches | `step_type_switches/1` | `automation:step_type_switch:<site>:changed` (a step type turned off or on, `MishkaAutomation.StepTypeSwitch`) |
   | block rules | `block_rules/1` | `automation:block_rule:<site>:changed` (a rule of the blocklist added or lifted) |
@@ -260,6 +261,10 @@ defmodule MishkaAutomation.Topics do
     |> Enum.flat_map(&site(site_id, &1, ~w(created updated destroyed)))
     |> Kernel.++(site(site_id, "automation:model_job", ~w(created destroyed)))
   end
+
+  @doc "The skills of a site, made, changed or published. `nil` is every site's."
+  @spec skills(String.t() | nil) :: [String.t()]
+  def skills(site_id), do: site(site_id, "automation:skill", ~w(created updated))
 
   @doc "The chat channels a site made: made, updated and destroyed. `nil` is every site's."
   @spec channels(String.t() | nil) :: [String.t()]

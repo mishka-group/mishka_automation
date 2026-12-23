@@ -633,6 +633,22 @@ defmodule MishkaAutomation.Skills do
   end
 
   @doc """
+  How many skills `library/1` lists for `site_id`, without their files and use counts: one query.
+  """
+  @spec count(String.t() | nil) :: non_neg_integer()
+  def count(site_id) do
+    kept =
+      Skill
+      |> Ash.Query.for_read(:library, %{site_id: site_id})
+      |> Ash.Query.unset([:load, :aggregates, :sort])
+      |> Ash.Query.select([:slug])
+      |> Ash.read!(authorize?: false)
+      |> Enum.map(& &1.slug)
+
+    length(Enum.uniq(kept ++ Enum.map(plugins(), & &1.slug)))
+  end
+
+  @doc """
   The Library's skill cards of `site_id` (nil: a master on every site, who reads the global
   skills and the plugins'): the site's and the global rows, then the plugins' skills, each
   `%{id:, title:, cat:, files:, tokens:, call_tokens:, when:, pct:, where:, steps:, bots:, tone:,
