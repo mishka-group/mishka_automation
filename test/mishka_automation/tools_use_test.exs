@@ -229,8 +229,8 @@ defmodule MishkaAutomation.ToolsUseTest do
   end
 
   test "a tool that may never run, or that the blocklist names, is refused, and counts so", ctx do
-    policy!(ctx, @create, :never)
     workflow = workflow!(ctx, "Makes projects", @create)
+    policy!(ctx, @create, :never)
     assert run!(ctx, workflow).state == :failed
 
     {:ok, _rule} =

@@ -106,6 +106,9 @@ defmodule MishkaAutomation.StepTypes.ToolCallInputRulesTest do
       |> published_workflow!(opts(ctx))
       |> at_level!(more[:level] || 4)
 
+    # What stops a tool also holds a publish, so it comes once the workflow is live.
+    if then = more[:once_live], do: then.()
+
     run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()
     read!(ctx, run)
@@ -228,16 +231,17 @@ defmodule MishkaAutomation.StepTypes.ToolCallInputRulesTest do
 
       assert run!(ctx, @entry_update, %{"id" => entry.id, "status" => "final"}).state == :waiting
 
-      run = run!(ctx, "hub_ledger:entry:destroy", %{"id" => entry.id})
-      assert run.state == :failed
-      assert why(ctx, run) =~ "Only a person may do this"
-      assert entry(entry.id).status == "draft"
+      destroy = "hub_ledger:entry:destroy"
+      assert %Rule{cap: :person} = ToolCall.stands(Tools.of(destroy), ctx.site.id, ctx.admin)
+      refused = assert_raise Ash.Error.Invalid, fn -> run!(ctx, destroy, %{"id" => entry.id}) end
+      assert Exception.message(refused) =~ "Only a person may use its tool"
     end
 
     @tag :capture_log
     test "Never and a person's refuse the value they name, at every level, with no card", ctx do
       entry = ledger!(ctx)
-      kept!([{:never, "void", :any}, {:person, "closed", :any}])
+      rules = [{:never, "void", :any}, {:person, "closed", :any}]
+      kept!([])
 
       for {status, why} <- [
             {"void", "never runs from a workflow"},
@@ -245,7 +249,10 @@ defmodule MishkaAutomation.StepTypes.ToolCallInputRulesTest do
           ],
           level <- [4, 1] do
         args = %{"id" => entry.id, "status" => status}
-        run = run!(ctx, @entry_update, args, %{}, level: level)
+        Kept.set([])
+
+        run =
+          run!(ctx, @entry_update, args, %{}, level: level, once_live: fn -> Kept.set(rules) end)
 
         assert run.state == :failed
         assert why(ctx, run) =~ why

@@ -38,7 +38,17 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     :ok
   end
 
-  defp run!(ctx, tool, args, more \\ %{}, level \\ 4, input \\ %{"name" => "From a run"}) do
+  defp run!(ctx, tool, args, more \\ %{}, level \\ 4, input \\ %{"name" => "From a run"}),
+    do: ctx |> live!(tool, args, more) |> at_level!(level) |> go!(ctx, input)
+
+  # What stops a tool also holds a publish, so `change` comes once the workflow is live.
+  defp run_after!(ctx, tool, args, change) do
+    workflow = ctx |> live!(tool, args) |> at_level!(4)
+    change.()
+    go!(workflow, ctx, %{"name" => "From a run"})
+  end
+
+  defp live!(ctx, tool, args, more \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Use a tool"},
       "triggers" => [%{"type" => "manual"}],
@@ -55,8 +65,10 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
       ]
     }
 
-    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
-    workflow = at_level!(workflow, level)
+    published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+  end
+
+  defp go!(workflow, ctx, input) do
     run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()
     Ash.get!(Run, run.id, opts(ctx))
@@ -233,8 +245,11 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   @tag :capture_log
   test "a tool turned off fails the step and changes nothing", ctx do
     policy!(ctx, @create, :alone)
-    {:ok, _} = StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of(@create), false)
-    run = run!(ctx, @create, %{"name" => "Off"})
+
+    run =
+      run_after!(ctx, @create, %{"name" => "Off"}, fn ->
+        {:ok, _} = StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of(@create), false)
+      end)
 
     assert run.state == :failed
     assert [step_run] = step_runs(run, opts(ctx))
@@ -244,8 +259,8 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
   @tag :capture_log
   test "a tool set to Never fails the step", ctx do
-    policy!(ctx, @create, :never)
-    run = run!(ctx, @create, %{"name" => "Never"})
+    run =
+      run_after!(ctx, @create, %{"name" => "Never"}, fn -> policy!(ctx, @create, :never) end)
 
     assert run.state == :failed
     assert projects(ctx, "Never") == []
@@ -254,10 +269,12 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   @tag :capture_log
   test "a tool the site never allows stops the run, naming the step, the tool and the reason",
        ctx do
-    {:ok, _rule} =
-      MishkaAutomation.block_step("automation_test:*", "A person does it.", opts(ctx))
+    run =
+      run_after!(ctx, @create, %{"name" => "x"}, fn ->
+        {:ok, _rule} =
+          MishkaAutomation.block_step("automation_test:*", "A person does it.", opts(ctx))
+      end)
 
-    run = run!(ctx, @create, %{"name" => "x"})
     assert run.state == :cancelled
 
     [%{error: error}] =
@@ -273,8 +290,11 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
   test "a hub rule for a workflow's step caps it; one for agents outside does not", ctx do
     policy!(ctx, @create, :alone)
-    Installer.register!(MishkaAutomation.Test.Hooks.HubWorkflowRules, "hub:rules")
-    run = run!(ctx, @create, %{"name" => "Capped"})
+
+    run =
+      run_after!(ctx, @create, %{"name" => "Capped"}, fn ->
+        Installer.register!(MishkaAutomation.Test.Hooks.HubWorkflowRules, "hub:rules")
+      end)
 
     assert run.state == :failed
     assert [step_run] = step_runs(run, opts(ctx))
@@ -285,18 +305,25 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   @tag :capture_log
   test "a hub rule that keeps a tool for a person fails the step with its line", ctx do
     policy!(ctx, @read, :alone)
-    Installer.register!(MishkaAutomation.Test.Hooks.HubWorkflowRules, "hub:rules")
-    run = run!(ctx, @read, %{})
+
+    run =
+      run_after!(ctx, @read, %{}, fn ->
+        Installer.register!(MishkaAutomation.Test.Hooks.HubWorkflowRules, "hub:rules")
+      end)
 
     assert run.state == :failed
     assert [step_run] = step_runs(run, opts(ctx))
     assert step_run.error =~ "Read the projects"
   end
 
-  @tag :capture_log
-  test "a tool no extension declares fails the step", ctx do
-    run = run!(ctx, "automation_test:project:nothing", %{})
-    assert run.state == :failed
+  test "a tool no extension declares fails the step, and holds a publish before that", ctx do
+    gone = "automation_test:project:nothing"
+    {:ok, settings} = ToolCall.Settings.builder(%{tool: gone})
+    context = %{site_id: ctx.site.id, actor: ctx.admin, data: %{}}
+    assert {:error, %{message: _why}} = ToolCall.run(%{settings: settings, input: %{}}, context)
+
+    error = assert_raise Ash.Error.Invalid, fn -> live!(ctx, gone, %{}) end
+    assert Exception.message(error) =~ "No installed extension has its tool"
   end
 
   describe "a tool only the MCP hub declares" do
