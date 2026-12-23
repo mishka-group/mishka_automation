@@ -220,6 +220,7 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.CodingLine
+    resource MishkaAutomation.CodingFile
     resource MishkaAutomation.CodingMessage
     resource MishkaAutomation.Coding.Tasks.Agent
     resource MishkaAutomation.Coding.Machines.PairForm

@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Coding.Tasks.Agent do
     end
 
     action :read_context, :map do
-      description "What you need for a task you claimed: what is wrong, the repository, the branch the site named, the checks it must pass and how to work."
+      description "What you need for a task you claimed: what is wanted, the input to work with, the shape your output must have, how to work and, when it has a repository, its branch and the checks it must pass."
       argument :task_id, :uuid, allow_nil?: false, description: "The task you claimed."
       run Tool
     end
@@ -93,7 +93,24 @@ defmodule MishkaAutomation.Coding.Tasks.Agent do
       argument :summary, :string,
         allow_nil?: false,
         constraints: [min_length: 3, max_length: 1000],
-        description: "What you changed, in a few words."
+        description: "What you did, in a few words."
+
+      argument :answer, :string,
+        constraints: [max_length: 100_000, trim?: false],
+        description:
+          "Your final answer, whole, when the task asks for one. The next step of a workflow reads it. The summary when you give none."
+
+      argument :output, :map,
+        allow_nil?: false,
+        default: %{},
+        description: "The values output_shape of tasks.context names, by name."
+
+      argument :files, {:array, :map},
+        allow_nil?: false,
+        default: [],
+        constraints: [max_length: 20],
+        description:
+          "Only for a task with no repository: each file as an object with name (such as out/report.md) and text."
 
       run Tool
     end

@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Coding.TasksTest do
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.{Machines, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
-  alias MishkaAutomation.{CodingLine, CodingMachine, CodingMessage, CodingTask}
+  alias MishkaAutomation.{CodingFile, CodingLine, CodingMachine, CodingMessage, CodingTask}
   alias MishkaAutomation.{Topics, Wait}
 
   require Ash.Query
@@ -97,6 +97,12 @@ defmodule MishkaAutomation.Coding.TasksTest do
     |> Ash.read!(tenant: task.site_id, authorize?: false)
   end
 
+  defp files(task) do
+    CodingFile
+    |> Ash.Query.filter(task_id == ^task.id)
+    |> Ash.read!(tenant: task.site_id, authorize?: false)
+  end
+
   defp cards(ctx) do
     Wait
     |> Ash.Query.filter(purpose == :extension and state == :open)
@@ -146,6 +152,11 @@ defmodule MishkaAutomation.Coding.TasksTest do
   end
 
   describe "tasks.list and tasks.claim" do
+    test "a key that only reads is told so, since it finds no other tool", ctx do
+      reads = %{ctx.agent | read_only: true}
+      assert refused(reads, "tasks.list", %{}) =~ "a key that may change things"
+    end
+
     test "offer what fits the machine, the oldest first, and what it has", ctx do
       first = task!(ctx, title: "First")
       second = task!(ctx, title: "Second", repository: "mishka-group/blog")
@@ -216,7 +227,7 @@ defmodule MishkaAutomation.Coding.TasksTest do
       context = call!(ctx.agent, "tasks.context", %{"task_id" => task.id})
 
       assert context |> Map.keys() |> Enum.sort() ==
-               ~w(attempt base body branch checks fix_rounds_left how level number repository source state task_id title)a
+               ~w(attempt base body branch checks fix_rounds_left how input level number output_shape repository source state task_id title)a
 
       assert %{body: "GET /blog lists drafts.", checks: ["tests"], attempt: 1} = context
       assert context.branch == task.branch
@@ -279,7 +290,102 @@ defmodule MishkaAutomation.Coding.TasksTest do
 
       assert why =~ "no place to run the checks"
       assert List.last(lines(task)).text =~ "Filters"
-      assert read(task).state in CodingTask.held()
+      assert %{state: :planning, answer: "Filters"} = read(task)
+    end
+  end
+
+  describe "a task with no repository" do
+    @shape %{
+      "fields" => [
+        %{"name" => "count", "type" => "integer", "label" => "Count", "required" => true}
+      ]
+    }
+
+    setup ctx do
+      opts = [repository: nil, input: %{"rows" => [1, 2]}, output_shape: @shape]
+      %{task: claimed!(ctx, opts)}
+    end
+
+    defp submit!(ctx, given) do
+      given = Map.merge(%{"task_id" => ctx.task.id, "summary" => "Counted them"}, given)
+      call!(ctx.agent, "tasks.submit", given)
+    end
+
+    test "gives its agent the input and the shape, and no branch", ctx do
+      assert %{branch: nil, repository: nil, input: %{rows: [1, 2]}, output_shape: shape} =
+               context = call!(ctx.agent, "tasks.context", %{"task_id" => ctx.task.id})
+
+      assert [%{name: "count"}] = shape.fields
+      assert context.how =~ "no repository"
+    end
+
+    test "is done with its answer, its checked values and its files", ctx do
+      ask!(ctx, ctx.task)
+      sample = "ghp_" <> String.duplicate("abc123", 6)
+
+      assert %{result: "done"} =
+               submit!(ctx, %{
+                 "answer" => "Two rows. " <> sample,
+                 "output" => %{"count" => "2", "other" => "x"},
+                 "files" => [%{"name" => "out/report.md", "text" => "# Two\n" <> sample}]
+               })
+
+      assert %{state: :done, output: %{"count" => 2}, answer: "Two rows. [hidden]"} =
+               task = read(ctx.task)
+
+      assert %DateTime{} = task.ended_at
+      refute Map.has_key?(task.output, "other")
+      assert [%{name: "out/report.md", text: "# Two\n[hidden]"}] = files(task)
+      assert cards(ctx) == []
+      assert refused(ctx.agent, "tasks.context", %{"task_id" => task.id}) =~ "over"
+    end
+
+    test "stays with its agent while what it hands in is wrong, and says each reason", ctx do
+      assert %{result: "wrong", wrong: ["count: " <> _why]} = submit!(ctx, %{})
+
+      for name <- ["../out.md", "/etc/x", ".env", "a/.b/c"] do
+        assert %{result: "wrong", wrong: [why]} =
+                 submit!(ctx, %{
+                   "output" => %{"count" => 1},
+                   "files" => [%{"name" => name, "text" => "x"}]
+                 })
+
+        assert why =~ "plain path"
+      end
+
+      twice = List.duplicate(%{"name" => "a.md", "text" => "x"}, 2)
+
+      assert %{result: "wrong", wrong: ["Two of your files" <> _more]} =
+               submit!(ctx, %{"output" => %{"count" => 1}, "files" => twice})
+
+      assert read(ctx.task).state == :claimed
+      assert files(ctx.task) == []
+    end
+
+    test "started again, replaces the files of the first try", ctx do
+      file = &%{"output" => %{"count" => 1}, "files" => [%{"name" => "a.md", "text" => &1}]}
+      submit!(ctx, file.("first"))
+      {:ok, _ready} = ctx.task |> read() |> CodingTask.change(:again, %{}, ctx.admin)
+      call!(ctx.agent, "tasks.claim", %{"task_id" => ctx.task.id})
+      submit!(ctx, file.("second"))
+      assert [%{text: "second"}] = files(ctx.task)
+    end
+  end
+
+  test "files belong on the branch of a task with a repository", ctx do
+    task = claimed!(ctx)
+
+    assert %{result: "wrong", wrong: ["Commit your files" <> _more]} =
+             call!(ctx.agent, "tasks.submit", %{
+               "task_id" => task.id,
+               "summary" => "Done",
+               "files" => [%{"name" => "a.md", "text" => "x"}]
+             })
+  end
+
+  test "a shape nothing can be checked by is refused when the task is made", ctx do
+    assert_raise Ash.Error.Invalid, ~r/output_shape/, fn ->
+      task!(ctx, output_shape: %{"fields" => [%{"name" => "Bad name", "type" => "code"}]})
     end
   end
 
