@@ -334,26 +334,30 @@ defmodule MishkaAutomation.Hub.Rules do
       the rules for workflows only and the site's "Never allowed, at any level";
     * `levels`: what such a step does at levels 1 to 4, each `:alone`, `:reports` (alone, reported
       after), `:ask`, `:person` or `:never`. A cap holds at every level; only a tool that runs
-      alone is left to the level (`MishkaAutomation.Trust.Gate.cells/1`, the row of a change it
-      can undo, which is the effect of that step type).
+      alone is left to the level, by what it does (`MishkaAutomation.Trust.Gate.of_tool/1`), and
+      one that waits when unsure asks, since nothing is sure without a confidence source.
 
   No query once the rules are kept.
   """
   @spec here(t(), map(), map() | nil) :: %{agent: Rule.t(), step: Rule.t(), levels: [atom()]}
   def here(%__MODULE__{} = set, tool, actor) do
     step = verdict(set, tool, {:workflow, actor})
-    %{agent: verdict(set, tool, nil), step: step, levels: levels(step.cap)}
+    %{agent: verdict(set, tool, nil), step: step, levels: levels(step.cap, tool)}
   end
 
-  defp levels(:alone) do
-    Enum.map(Gate.cells("undo"), fn
-      :wait -> :ask
+  defp levels(:alone, tool) do
+    tool
+    |> Gate.of_tool()
+    |> Gate.kind()
+    |> Gate.cells()
+    |> Enum.map(fn
+      waits when waits in [:wait, :unsure] -> :ask
       :after -> :reports
       _runs -> :alone
     end)
   end
 
-  defp levels(cap), do: List.duplicate(cap, 4)
+  defp levels(cap, _tool), do: List.duplicate(cap, 4)
 
   @doc """
   `verdict` (of `verdict/4`) made stricter by every rule of `set` and of `tool` that is about

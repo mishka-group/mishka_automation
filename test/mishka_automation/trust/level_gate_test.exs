@@ -104,9 +104,9 @@ defmodule MishkaAutomation.Trust.LevelGateTest do
       assert Gate.cells("permanent") == [:wait, :wait, :unsure, :after]
       assert Gate.cells("risk") == [:wait, :wait, :wait, :wait]
 
-      outside = Gate.of(%{"type" => "http", "settings" => %{"method" => "POST"}})
-      payment = Gate.of(%{"type" => "http", "risk_class" => "payments"})
-      steering = Gate.of(%{"type" => "condition"})
+      outside = Gate.of(%{"type" => "http", "settings" => %{"method" => "POST"}}, nil)
+      payment = Gate.of(%{"type" => "http", "risk_class" => "payments"}, nil)
+      steering = Gate.of(%{"type" => "condition"}, nil)
 
       assert Enum.map(1..4, &Gate.decide(&1, outside, false)) == [:ask, :ask, :ask, :alone]
       assert Gate.decide(3, outside, false, fn -> true end) == :alone

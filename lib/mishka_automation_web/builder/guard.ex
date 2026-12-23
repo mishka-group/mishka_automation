@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Builder.Guard do
   @moduledoc """
   What the workflow's level (`MishkaAutomationWeb.Design.level/1`) means for one step (#33, the
   Guard chip): it runs alone, asks first, or is always a person, and why. It reads the engine's own
-  rule (`MishkaAutomation.Trust.Gate.cell/2`) from the step type's kind, effect and risk class, so
+  rule (`MishkaAutomation.Trust.Gate`) from what the step does and its risk class, so
   the chip says what the engine does: a decision card is never answered by an agent, a risk class
   asks at every level, an outside action or one that cannot be taken back asks at levels 1 and 2,
   and at level 1 every step that acts asks first. A step that only steers the run never asks.
@@ -19,20 +19,34 @@ defmodule MishkaAutomationWeb.Builder.Guard do
   @doc """
   How a step of the type `info` runs at `level`: `{:alone | :asks | :person, reason}`. With the
   step's own map (`step`, its `"settings"` and its own `"effect"`), it reads what that step does,
-  as the engine does: an HTTP GET only reads, and a step set stricter asks sooner.
+  as the engine does: an HTTP GET only reads, a "Use a CMS tool" step does what its tool does on
+  `site_id`, and a step set stricter asks sooner.
   """
-  @spec at(pos_integer(), map() | nil, map() | nil) :: {:alone | :asks | :person, String.t()}
-  def at(level, info, step \\ nil)
+  @spec at(pos_integer(), map() | nil, map() | nil, String.t() | nil) ::
+          {:alone | :asks | :person, String.t()}
+  def at(level, info, step \\ nil, site_id \\ nil),
+    do: held(level, info, facts(info, step, site_id))
 
-  def at(_level, %{kind: :human}, _step),
+  @doc """
+  What a step of the type `info` does on `site_id` (`MishkaAutomation.Trust.Gate`), as `held/3`
+  takes it: with the step's own map a step that calls a tool is read by that tool, which is one query
+  for a tool of an outside server. nil for a step with no type.
+  """
+  @spec facts(map() | nil, map() | nil, String.t() | nil) :: map() | nil
+  def facts(nil, _step, _site_id), do: nil
+
+  def facts(%{key: type}, %{} = step, site_id) when is_binary(type),
+    do: step |> Map.put("type", type) |> Gate.of(site_id)
+
+  def facts(info, step, _site_id), do: Gate.facts(step, info)
+
+  @doc "How a step of the type `info` that does `facts` runs at `level`, and why."
+  @spec held(pos_integer(), map() | nil, map() | nil) :: {:alone | :asks | :person, String.t()}
+  def held(_level, %{kind: :human}, _facts),
     do: {:person, gettext("A decision card is never answered by an agent.")}
 
-  def at(level, %{} = info, step) do
-    facts = Gate.facts(step, info)
-    way(level, Gate.cell(level, facts), facts)
-  end
-
-  def at(_level, nil, _step), do: alone()
+  def held(_level, nil, _facts), do: alone()
+  def held(level, _info, facts), do: way(level, Gate.cell(level, facts), facts)
 
   defp way(_level, :wait, %{risk_class: class}) when is_binary(class),
     do: {:asks, gettext("It falls in a risk class, so it asks at every level.")}
@@ -54,11 +68,11 @@ defmodule MishkaAutomationWeb.Builder.Guard do
 
   attr(:level, :integer, required: true)
   attr(:info, :map, default: nil)
-  attr(:step, :map, default: nil, doc: "The step's own map: its settings and its own effect.")
+  attr(:facts, :map, default: nil, doc: "What the step does (`facts/3`).")
 
   @doc "The box at the top of the Guard chip."
   def level_box(assigns) do
-    {way, reason} = at(assigns.level, assigns.info, assigns.step)
+    {way, reason} = held(assigns.level, assigns.info, assigns.facts)
     assigns = assign(assigns, way: way, reason: reason)
 
     ~H"""

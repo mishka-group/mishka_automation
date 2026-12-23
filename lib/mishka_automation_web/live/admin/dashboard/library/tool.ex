@@ -1734,7 +1734,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
       <Frame.part
         title={gettext("What that means at each level")}
-        sub={levels_text(@tool, @here.step)}
+        sub={levels_text(@here.step, @tool)}
         flush
         flush_top={16}
         class="col-span-7 max-[980px]:col-span-1"
@@ -1936,24 +1936,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp does(:person), do: gettext("leaves it to a person")
   defp does(_never), do: gettext("may never call it")
 
-  # A step that asks a model calls its tools by their own effect, so a level may hold there what a
-  # "Use a CMS tool" step does alone.
-  defp levels_text(tool, %{cap: :alone}) do
-    how = gettext("What a workflow's step does with it. The level belongs to the workflow.")
+  # A level holds a tool by what it does (`MishkaAutomation.Trust.Gate.of_tool/1`), so one that
+  # levels 2 and 3 ask before says why.
+  defp levels_text(%{cap: :alone}, tool),
+    do:
+      [
+        gettext(
+          "What a workflow's step does with it, an AI step's call too. The level belongs to the workflow."
+        ),
+        asks_why(Tools.effect(tool))
+      ]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" ")
 
-    case Tools.effect(tool) do
-      effect when effect in [:outside, :permanent] ->
-        how <>
-          " " <>
-          gettext("An AI step also asks before it at level 2, and at level 3 when unsure.")
-
-      _undoable ->
-        how
-    end
-  end
-
-  defp levels_text(_tool, _step),
+  defp levels_text(_step, _tool),
     do: gettext("What a workflow's step does with it. This rule holds at every level.")
+
+  defp asks_why(:permanent),
+    do: gettext("Levels 2 and 3 ask before it, since no undo is declared for this tool.")
+
+  defp asks_why(:outside),
+    do: gettext("Levels 2 and 3 ask before it, since it reaches outside this site.")
+
+  defp asks_why(_reads_or_undoable), do: nil
 
   defp levels(here, off?) do
     rules = [

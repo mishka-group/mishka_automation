@@ -107,6 +107,24 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     end
   end
 
+  test "a tool nothing takes back is asked for up to level 3 where it runs alone, and says why",
+       ctx do
+    {:ok, _set} =
+      MishkaAutomation.Settings.StandIns.set_tool_policy(
+        ctx.master,
+        ctx.site.id,
+        MishkaAutomation.Tools.of(@update, ctx.site.id),
+        :alone
+      )
+
+    why = "Levels 2 and 3 ask before it, since no undo is declared for this tool."
+    view = policy_tab(ctx.site_admin_conn, @update)
+
+    assert levels(view) == ["Asks first", "Asks first", "Asks first", "Runs alone, reports after"]
+    assert has_element?(view, "[data-testid=tool-levels]", why)
+    refute has_element?(policy_tab(ctx.site_admin_conn, @read), "[data-testid=tool-levels]", why)
+  end
+
   test "a rule for workflows only holds at the levels, and leaves the head to agents", ctx do
     {:ok, _rule} =
       Rules.add(ctx.site_admin, ctx.site.id, %{

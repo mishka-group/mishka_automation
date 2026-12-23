@@ -188,8 +188,9 @@ mail service) helps its users try it there with these, each optional (the "In th
 
 ### On the card before it
 
-At level 1 a person lets each step run, and at level 2 one that sends something out or cannot be
-undone (`MishkaAutomation.Trust.Gate`). A step type that gives `card/2` says on that card what its
+At level 1 a person lets each step run, and at levels 2 and 3 one that sends something out or cannot
+be undone (`MishkaAutomation.Trust.Gate`). The gate reads the type's `effect`; a type whose steps
+differ, by what each one calls, answers it for one step with `effect_of/2`. A step type that gives `card/2` says on that card what its
 step will do, with its values, so the person's yes is for what they saw:
 
 ```elixir

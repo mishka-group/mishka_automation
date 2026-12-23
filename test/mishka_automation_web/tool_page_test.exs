@@ -284,6 +284,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       actor: ctx.admin,
       tenant: ctx.site.id
     )
+    |> at_level!(4)
   end
 
   defp run!(ctx, workflow) do

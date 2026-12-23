@@ -1008,7 +1008,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
     * "At level N this workflow": the Trust tab's "What it may do alone" at its level, as four
       lists (runs alone, asks first, asks when unsure, never), each with its icon;
     * "Steps here that will ask": the steps of the draft whose type asks at this level, with why
-      (`MishkaAutomationWeb.Builder.Guard.at/2`);
+      (`MishkaAutomationWeb.Builder.Guard.held/3`);
     * the newest three entries of its level history (one read, async);
     * "Lower it", for a publisher of its project (`meta.may_lower?`): the Trust tab's form
       (`MishkaAutomation.Workflow.Page.LowerForm`) right in the drawer. Once it lowers the
@@ -1037,7 +1037,9 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   @ways [:alone, :asks, :unsure, :never]
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, lowering?: false, round: 0, read_for: nil)}
+  def mount(socket),
+    do:
+      {:ok, assign(socket, lowering?: false, round: 0, read_for: nil, facts: %{}, facts_for: nil)}
 
   @impl true
   def update(%{saved: %{level: level}}, socket) do
@@ -1057,10 +1059,30 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
     new_socket =
       socket
       |> assign(assigns)
+      |> facts()
       |> history(Live.level(assigns))
 
     {:ok, new_socket}
   end
+
+  # What each step does is read again only when a step changed: a step that calls a tool of an
+  # outside server costs a query (`Guard.facts/3`).
+  defp facts(%{assigns: %{session: %{document: %{nodes: nodes}}, facts_for: nodes}} = socket),
+    do: socket
+
+  defp facts(%{assigns: %{session: %{document: %{nodes: nodes}} = session}} = socket) do
+    site_id = (session.meta || %{})[:site_id] || session.site_id
+
+    facts =
+      for node <- nodes,
+          not TriggerPart.trigger?(node),
+          into: %{},
+          do: {node.id, Guard.facts(info(node.type), node.data, site_id)}
+
+    assign(socket, facts: facts, facts_for: nodes)
+  end
+
+  defp facts(socket), do: socket
 
   # The history is read once per level the drawer shows: when it opens and after a lowering.
   defp history(%{assigns: %{read_for: level}} = socket, level), do: socket
@@ -1109,7 +1131,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
       assign(assigns,
         level: level,
         column: column(level),
-        asking: asking(assigns.session.document, level),
+        asking: asking(assigns.session.document, assigns.facts, level),
         may_lower?: (assigns.session.meta || %{})[:may_lower?] == true,
         form_id: "#{assigns.id}-lower-#{assigns.round}"
       )
@@ -1299,16 +1321,16 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
     for way <- @ways, actions = Map.get(grouped, way, []), actions != [], do: {way, actions}
   end
 
-  # The steps of the draft whose type asks at `level`, or is always a person's, with why.
-  defp asking(%{nodes: nodes}, level) do
+  # The steps of the draft that ask at `level`, or are always a person's, with why.
+  defp asking(%{nodes: nodes}, facts, level) do
     for node <- nodes,
         not TriggerPart.trigger?(node),
-        {way, reason} = Guard.at(level, info(node.type), node.data),
+        {way, reason} = Guard.held(level, info(node.type), facts[node.id]),
         way in [:asks, :person],
         do: {node, way, reason}
   end
 
-  defp asking(_document, _level), do: []
+  defp asking(_document, _facts, _level), do: []
 
   defp info(type) when is_binary(type) do
     case Plugins.fetch(:step_types, type) do

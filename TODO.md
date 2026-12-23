@@ -72,6 +72,8 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Decisions
 
+- [ ] **A tool the site never lets a workflow use is still asked about** when the level holds it: the card opens, and the step is refused after the yes. A blocked tool ("Never allowed") is refused before any card, and this one should be too. `engine/walk.ex` `way/5`, `step_type/tool_call.ex` `run/2`
+
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
 
@@ -200,6 +202,11 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **An eval run's Cost is "Free"** (rule grader, words or the site's embedder); the judge and verifier graders, the Models tab and the Evals list come with Stage 9. Issue: [#25](https://github.com/mishka-group/mishka_automation/issues/25). `lib/mishka_automation_web/evals/words.ex`
 - [ ] **A store a plugin adds keeps its own vectors:** Knowledge hands it the question's vector, but does not embed a store's pieces, and the built-in drawer's numbers count Postgres only. Issue: [#243](https://github.com/mishka-group/mishka_automation/issues/243). `lib/mishka_automation/knowledge/system.ex`
 - [ ] **What needs a model** (voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247).
+||||||| base
+- [ ] **What needs a model** (the AI step's hooks, voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247), blocked by #18.
+- [ ] **The tool `knowledge.save` declares no undo,** so it counts as permanent and levels 2 and 3 ask before it, while a Keep a note step and a script's `knowledge.save` run alone there. Declare its undo (archive the note it made), and its class follows by itself, so all of them agree. `hooks/hub_tools.ex`, `tools.ex` `undo/3`
+
+- [ ] **What needs a model** (the AI step's hooks, voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247), blocked by #18.
 
 ## Later version
 

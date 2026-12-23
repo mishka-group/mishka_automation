@@ -149,6 +149,43 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     refute Enum.find(session.document.nodes, &(&1.id == "wait")).data["review"]
   end
 
+  test "a tool step's Guard and the level's drawer say what the level does with its tool",
+       %{conn: conn, site: site, admin: admin, workflow: workflow} do
+    tools = [{"keep", "knowledge.save", "asks"}, {"look", "runtime:redirect:read", "alone"}]
+
+    steps =
+      for {id, tool, _way} <- tools do
+        %{
+          "id" => id,
+          "group" => "main",
+          "type" => "cms.tool_call",
+          "name" => id,
+          "settings" => %{"tool" => tool, "args" => %{}}
+        }
+      end
+
+    workflow
+    |> Ash.Changeset.for_update(:save_draft, %{draft: %{@draft | "steps" => steps}},
+      actor: admin,
+      tenant: site.id
+    )
+    |> Ash.update!()
+    |> at_level!(2)
+
+    for {id, _tool, way} <- tools do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: id))
+      view |> element("#step-chip-guard") |> render_click()
+      assert has_element?(view, "[data-testid=step-guard-box][data-way=#{way}]")
+    end
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    render_click(view, "kind_action", %{"key" => "level"})
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=builder-level-asking-step][data-step=keep]")
+    refute has_element?(view, "[data-testid=builder-level-asking-step][data-step=look]")
+  end
+
   describe "a step's tries set by the Audit" do
     setup %{site: site, admin: admin, workflow: workflow} do
       post = %{

@@ -137,13 +137,22 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
        when key != nil do
     case {kept_key(step, session), Typed.edited(session, kept.mark, step.data)} do
       {^key, :same} -> socket
-      {^key, :typed} -> assign(socket, :kept, %{kept | mark: Typed.mark(step.data), typed?: true})
+      {^key, :typed} -> assign(socket, :kept, typed(kept, socket.assigns))
       {^key, :moved} -> socket |> assign(:kept, nil) |> keep_defaults(kept.round + 1)
       _other -> keep_defaults(assign(socket, :kept, nil))
     end
   end
 
   defp keep_defaults(socket), do: socket |> keep_defaults(0) |> opened_on()
+
+  # What was typed changes what the step does only for the Guard chip, which says it: read there
+  # alone, since a tool of an outside server costs a query.
+  defp typed(kept, %{chip: "guard", step: step}) do
+    facts = Guard.facts(info(step.type), step.data, kept.setup.site_id)
+    %{kept | mark: Typed.mark(step.data), typed?: true, facts: facts}
+  end
+
+  defp typed(kept, %{step: step}), do: %{kept | mark: Typed.mark(step.data), typed?: true}
 
   # Another step chosen that is not set up yet (as an Audit row's press chooses it) opens on its
   # Setup, where the settings it misses and who answers it are.
@@ -183,6 +192,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       typed?: false,
       round: round,
       id: step.id,
+      facts: Guard.facts(info(step.type), data, base.site_id),
       run_limit:
         Map.merge(base, %{
           max_run_seconds: TriggerPart.run_limit(step),
@@ -963,7 +973,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       </div>
 
       <div :if={@chip == "guard"} class="px-4 py-3" data-testid="step-guard">
-        <Guard.level_box level={@level} info={@info} step={@step.data} />
+        <Guard.level_box level={@level} info={@info} facts={@kept.facts} />
         <Parts.base
           form={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}
           defaults={@kept.guard}

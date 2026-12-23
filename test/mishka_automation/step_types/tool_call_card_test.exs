@@ -78,7 +78,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
     workflow =
       %{project_id: ctx.project.id, draft: draft}
       |> published_workflow!(opts(ctx))
-      |> at_level!(2)
+      |> at_level!(4)
 
     run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()

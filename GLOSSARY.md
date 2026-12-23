@@ -600,7 +600,9 @@ _Avoid_: thresholds, promotion rule
 **Permanent change** (a tool's risk class):
 A tool that changes something no declared operation takes back (`MishkaAutomation.Tools`, risk
 `:permanent`): its page says "Can be undone: No", it asks first by default and Trust counts it
-with the permanent steps. A change one operation undoes stays "Change it can undo".
+with the permanent steps. A change one operation undoes stays "Change it can undo". A workflow's
+level holds a tool by this class, so levels 2 and 3 ask before a permanent tool even when the site
+lets it run alone (`MishkaAutomation.Trust.Gate.of_tool/1`).
 _Avoid_: irreversible tool, one-way change
 
 **Usage row**:

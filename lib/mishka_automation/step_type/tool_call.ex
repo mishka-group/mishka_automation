@@ -31,8 +31,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
   when they are no longer the ones the card showed (a plugin before the step set it otherwise, say) it
   runs nothing: it opens a new card that says so, with the values as they are now.
 
-  When the workflow's level asks a person before the step, or its Guard does, that card is this one
-  (`card/2`, #310): one yes is for both, and "Ask first" opens no second card.
+  The workflow's level holds the step by what its tool does (`effect_of/2`,
+  `MishkaAutomation.Trust.Gate.of/2`), as it holds an AI step's call of the same tool: "Without
+  asking" is the site's choice, and a level still asks before an outside or a permanent tool. When
+  the level or the step's Guard asks, that card is this one (`card/2`, #310): one yes is for both,
+  and "Ask first" opens no second card.
 
   A tool of an outside server (`outside:<prefix>:<tool>`, #183), or one only the MCP hub's plugins
   declare (`"hub:tools"`, such as `knowledge.save`), runs through the hub's door
@@ -145,12 +148,13 @@ defmodule MishkaAutomation.StepType.ToolCall do
   @impl MishkaAutomation.StepType
   @doc "What its tool does (`MishkaAutomation.Tools.effect/1`), or nil when no extension or server has it."
   def effect_of(%{tool: name}, site_id) when is_binary(name) do
-    case Tools.of(name, site_id) do
+    case name |> String.trim() |> String.downcase() |> Tools.of(site_id) do
       %{missing?: true} -> nil
       tool -> Tools.effect(tool)
     end
   end
 
+  def effect_of(%{"tool" => name}, site_id), do: effect_of(%{tool: name}, site_id)
   def effect_of(_settings, _site_id), do: nil
 
   @impl MishkaAutomation.StepType

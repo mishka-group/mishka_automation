@@ -342,7 +342,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   # one step run per step of a chunk: its Durable execution, for the page and the cleanup
   defp record!(state, id, durable_id) do
-    facts = MishkaAutomation.Trust.Gate.of(state.steps[id])
+    facts = MishkaAutomation.Trust.Gate.of(state.steps[id], state.run.site_id)
 
     MishkaAutomation.StepRun
     |> Ash.Changeset.for_create(

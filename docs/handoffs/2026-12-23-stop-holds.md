@@ -29,3 +29,11 @@ Read ADR 0047 first; it says why and what was left out.
 - A test that writes a run's progress after its end must put it back first: `Test.Engine.going!/1`.
 - `Oban.cancel_all_jobs/2` ends a process only when Oban's notifier reaches its node, as PubSub or
   Postgres does. Without it the step works on to its end, and its answer is refused all the same.
+
+## The level reads the tool
+
+`Trust.Gate.of/2` asks a step's type what the step does (`effect_of/2`), and `Trust.Gate.of_tool/1`
+reads one tool for a "Use a CMS tool" step, an AI step's call and the tool's page. An outside or
+permanent tool set to "Runs alone" waits at levels 1 to 3 in all of them; `trust/tool_level_test.exs`
+holds them to one table. `Gate.of/2` costs one query for a tool of an outside server and none for any
+other. `knowledge.save` is permanent since it declares no undo (`TODO.md`, Knowledge).

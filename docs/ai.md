@@ -682,9 +682,10 @@ the design; the parts:
   the workflow's owner), through `Hub.Call`: a tool the person may not
   use is refused and the model is told. A tool waits on a **Tool review** card when it is in
   `ask_before`, when the Library's policy asks first, or when the workflow's level says so
-  (`Trust.Gate.cell/2`: at level 1 every tool asks, reads and changes that undo run alone from
-  level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure). Approved, the calls run; rejected or expired, the model is told the person's reason
-  (the card's `on_reject: "told"`) and goes on; a denied call ends the step `stopped`.
+  (`Trust.Gate.of_tool/1`: at level 1 every tool asks, reads and changes that undo run alone from
+  level 2, outside and permanent tools ask at levels 1 and 2 and at 3 when unsure; a "Use a CMS
+  tool" step of the same tool is held the same). Approved, the calls run; rejected or expired, the
+  model is told the person's reason (the card's `on_reject: "told"`) and goes on; a denied call ends the step `stopped`.
 - **What the card says** (`Agent.Review.decision/5`): each call in words, the tool's name
   (`Tools.readable/2`) and its main arguments, at most eight calls and eight arguments a call. What
   is left out, or cut, says so and names "The calls", where each call's exact JSON stands (a secret

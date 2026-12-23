@@ -462,8 +462,9 @@ defmodule MishkaAutomation.StepType do
              doc: """
              The `:effect` of one step of this type, from its settings (built, or stored with
              string keys), when what it calls says so: a CMS tool that only reads changes nothing,
-             though the type may change a record. A card says it of the step (`effect/3`); what the
-             step may do alone still comes from `:effect`. Without it, or with nil (not known),
+             though the type may change a record. The level gate reads it
+             (`MishkaAutomation.Trust.Gate.of/2`), and so does a card (`effect/3`). It is asked
+             before every step, so it reads what is at hand. Without it, or with nil (not known),
              the type's `:effect`.
              """
 
@@ -673,17 +674,21 @@ defmodule MishkaAutomation.StepType do
   defp marked(card), do: Map.put(card, :handed, Handed.seal(card))
 
   @doc """
-  The effect of `step` (built, with its `type` and `settings`) on `site_id` as what it calls says it:
+  The effect of `step` (built or stored, with its `settings`) on `site_id` as what it calls says it:
   `c:effect_of/2` of its type `module`, else the type's `:effect`.
   """
   @spec effect(module(), map(), String.t() | nil) :: atom()
   def effect(module, step, site_id) do
     known =
       if function_exported?(module, :effect_of, 2),
-        do: module.effect_of(Map.get(step, :settings), site_id)
+        do: step |> settings_of() |> module.effect_of(site_id)
 
     known || Plugins.values(module).effect
   end
+
+  defp settings_of(%{settings: settings}), do: settings
+  defp settings_of(%{"settings" => settings}), do: settings
+  defp settings_of(_no_settings), do: nil
 
   @doc """
   The widest effect `step` (built, with its `type` and `settings`) can have on `site_id` through

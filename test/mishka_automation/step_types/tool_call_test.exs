@@ -38,7 +38,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     :ok
   end
 
-  defp run!(ctx, tool, args, more \\ %{}, level \\ 2, input \\ %{"name" => "From a run"}) do
+  defp run!(ctx, tool, args, more \\ %{}, level \\ 4, input \\ %{"name" => "From a run"}) do
     draft = %{
       "meta" => %{"name" => "Use a tool"},
       "triggers" => [%{"type" => "manual"}],
@@ -324,7 +324,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
       said = "They wrote {{input.name}} to us."
 
       run =
-        run!(ctx, "knowledge.save", args, %{}, 2, %{"name" => "From a run", "said" => said})
+        run!(ctx, "knowledge.save", args, %{}, 4, %{"name" => "From a run", "said" => said})
 
       assert run.state == :succeeded, inspect(run.error)
       id = run.data["steps"]["use"]["output"]["result"]["id"]

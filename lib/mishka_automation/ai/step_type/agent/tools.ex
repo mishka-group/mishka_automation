@@ -40,9 +40,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
     2. the hub's own door (`MishkaAutomation.Hub.Call.verdict/3`): its rules, the Library's
        choice, the input rules and the checks, as for an agent through the hub; a refusal is told
        to the model;
-    3. the run's level (`MishkaAutomation.Trust.Gate.cell/2`, with the tool's effect as the
-       step's): a read or an undoable change waits at level 1, a call that reaches outside or
-       cannot be undone waits at levels 1 and 2 and when unsure at 3;
+    3. the run's level (`MishkaAutomation.Trust.Gate.of_tool/1`, the reading a "Use a CMS tool"
+       step has of the same tool): a read or an undoable change waits at level 1, a call that
+       reaches outside or cannot be undone waits at levels 1 and 2 and when unsure at 3;
     4. the step's own `ask_before`;
     5. the plugins of `"automation:ai:tool:before_call"` (`MishkaAutomation.Events.ai_tool_before_call/0`),
        in the site's pipeline (`MishkaAutomation.Engine.Hooks.call/3`: a package the site
@@ -94,7 +94,6 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   @reads {__MODULE__, :reads}
   @answer "give_answer"
   @result_most 20_000
-  @effects %{read: :none, change: :undoable, outside: :outside, permanent: :permanent}
 
   @typedoc "What one piece of an agent step knows of its tools."
   @type plan :: %{
@@ -227,7 +226,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
 
     {Map.new(tools, fn {wire, name} ->
        tool = found[name]
-       {wire, %{tool: tool, name: name, effect: Map.get(@effects, tool.risk, :permanent)}}
+       {wire, %{tool: tool, name: name, effect: MishkaAutomation.Tools.effect(tool)}}
      end), missing, Catalog.kept_from(answers, names, caller.site_id)}
   end
 
@@ -481,12 +480,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Tools do
   defp gated(_call, %{sandbox: true}, _entry), do: :go
 
   defp gated(_call, plan, entry) do
-    facts = %{type: nil, kind: :ai, effect: entry.effect, publishes: false, risk_class: nil}
-
     cond do
       entry.name in plan.ask_before -> :ask
       is_nil(plan.level) -> :go
-      Gate.cell(plan.level, facts) in [:wait, :unsure] -> :ask
+      Gate.cell(plan.level, Gate.of_tool(entry.tool)) in [:wait, :unsure] -> :ask
       true -> :go
     end
   end

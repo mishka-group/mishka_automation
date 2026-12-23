@@ -343,9 +343,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp info(%{type: type} = step, site_id) do
     case MishkaAutomation.Plugins.fetch(:step_types, type) do
       {:ok, module} ->
-        values = MishkaAutomation.Plugins.values(module)
-        known = %{values | effect: StepType.effect(module, step, site_id)}
-        module.info() |> Map.from_struct() |> Map.merge(Gate.facts(step, known))
+        module.info() |> Map.from_struct() |> Map.merge(Gate.of(step, site_id))
 
       :error ->
         nil

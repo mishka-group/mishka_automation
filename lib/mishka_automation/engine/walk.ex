@@ -288,7 +288,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp run_step(%{current: id, owner: owner} = state, visit, attempt, {answer, resume}) do
     step = Map.fetch!(state.steps, id)
     place = owner.place(state)
-    facts = Gate.of(step)
+    facts = Gate.of(step, state.run.site_id)
     state = state |> with_blocks() |> with_actor()
     way = way(state, step, facts, answer, visit)
 
@@ -373,15 +373,19 @@ defmodule MishkaAutomation.Engine.Walk do
 
   @doc """
   What the level gate does before `step` of the cursor (`MishkaAutomation.Trust.Gate.decide/4`)
-  at the run's level, with no query: nil when it has nothing to say (a sandbox run, a step that
-  only steers), `:alone`, `:covered`, `:asked` (a person already let it run at this visit) or
-  `:ask`, or `:blocked` when the site's blocklist refuses it (`with_blocks/1`). The chunk lane of
-  a for-each asks it too, so a body with a step that would ask, or is blocked, runs one branch per
-  item.
+  at the run's level: nil when it has nothing to say (a sandbox run, a step that only steers),
+  `:alone`, `:covered`, `:asked` (a person already let it run at this visit) or `:ask`, or
+  `:blocked` when the site's blocklist refuses it (`with_blocks/1`). It reads nothing but what
+  `MishkaAutomation.Trust.Gate.of/2` does. The chunk lane of a for-each asks it
+  too, so a body with a step that would ask, or is blocked, runs one branch per item.
   """
   @spec level_gate(state(), map()) :: nil | :alone | :covered | :asked | :ask | :blocked
   def level_gate(state, step),
-    do: state |> with_blocks() |> way(step, Gate.of(step), nil, nil) |> gate_way()
+    do:
+      state
+      |> with_blocks()
+      |> way(step, Gate.of(step, state.run.site_id), nil, nil)
+      |> gate_way()
 
   @doc """
   The cursor's state with its site's blocklist (`MishkaAutomation.BlockRule`) under `:blocks`, as
@@ -668,7 +672,7 @@ defmodule MishkaAutomation.Engine.Walk do
   """
   @spec blocked_now(state(), map()) :: %{reason: String.t(), pattern: String.t()} | nil
   def blocked_now(state, step) do
-    case state |> with_blocks() |> way(step, Gate.of(step), %{"answer" => "approved"}, nil) do
+    case state |> with_blocks() |> way(step, nil, %{"answer" => "approved"}, nil) do
       {:blocked, rule} -> %{reason: blocked_reason(step, rule), pattern: rule.pattern}
       _not_blocked -> nil
     end
@@ -1494,7 +1498,7 @@ defmodule MishkaAutomation.Engine.Walk do
       attempt: 1
     }
 
-    recorded(state, piece, place, {Gate.of(piece.step), nil}, fn step_run ->
+    recorded(state, piece, place, {Gate.of(piece.step, state.run.site_id), nil}, fn step_run ->
       settled(Map.put(state, :place, place), piece, step_run, attributes, then)
     end)
   end
