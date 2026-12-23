@@ -90,11 +90,13 @@ defmodule MishkaAutomation.Application do
   # Track E: the triggers' parts of One workflow and of Settings (`dashboard:page_parts`), and the
   # names of the events the Ash resources fire, for the installer's Discovery
   # (`mishka_installer:event:discovery`); a run's call to its own site's API keeps the run's chain
-  # (`api:request:after_tenant_resolve`).
+  # (`api:request:after_tenant_resolve`); and what a form of a page hands a run
+  # (`automation:trigger_events`).
   @triggers [
     MishkaAutomationWeb.Triggers.Parts,
     MishkaAutomation.Hooks.ResourceEvents,
-    MishkaAutomation.Hooks.ApiOrigin
+    MishkaAutomation.Hooks.ApiOrigin,
+    MishkaAutomation.Hooks.FormEvents
   ]
 
   # Track F: the Templates page's own buttons and One workflow's "Save as a template"

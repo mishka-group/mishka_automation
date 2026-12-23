@@ -27,6 +27,10 @@ defmodule MishkaAutomation.TriggerType.Webhook do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
+  def gives,
+    do: [%{name: "<name>", doc: gettext("Each name of the JSON the caller sent.")}]
+
+  @impl true
   def title(%{"verify" => "none"}), do: gettext("A webhook, not signed")
   def title(%{"verify" => "address"}), do: gettext("A webhook with a secret address")
   def title(_settings), do: gettext("A signed webhook")

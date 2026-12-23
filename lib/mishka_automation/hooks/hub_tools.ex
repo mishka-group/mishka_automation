@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Hooks.HubTools do
       workflow builder's draft read, changed step by step (with a dry run), one change taken back
       and its problems listed, through the builder's own session, while a person has turned
       agents on for the workflow (`MishkaAutomation.Builder.Agent`, #204);
+    * `workflows.step_types`: what a workflow may be built from, found by words
+      (`MishkaAutomation.Builder.StepSearch`, #323);
     * `workflows.draft`: keeps a whole new draft of a workflow over the stamp the agent read, in
       the same session (`MishkaAutomation.Builder.Agent :draft`), never what runs: the live
       version changes only when a person publishes it;
@@ -141,6 +143,14 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @workflows,
         summary:
           "A workflow's draft as the builder holds it: its groups, steps and pipes by id, its problems, its stamp and the ops workflows.apply takes."
+      },
+      %{
+        name: "workflows.step_types",
+        resource: Workflow,
+        action: :read_step_types,
+        needs: @workflows,
+        summary:
+          "The step types and the ways to start a workflow may be built from, found by words, ten a page, each with its settings' fields and what it gives a later step: read it before workflows.apply."
       },
       %{
         name: "workflows.apply",

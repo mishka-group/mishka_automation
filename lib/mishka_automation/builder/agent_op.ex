@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
   | `set_up_group` | `group`, `setup` | | `MishkaAutomation.Builder.GroupSetup` (`mode`, `items`, `times`, `join`, `count`, `max_parallel`, `level`, `note`, `parent`…) |
   | `rename_group` | `group`, `name` | | `MishkaAutomation.Builder.Rename` |
   | `remove_group` | `group` | | the canvas's delete (a group holding steps stays) |
-  | `add_pipe` | `from`, `to` | `name`, `setup` | `MishkaAutomation.Builder.AddPipe` (`value`, `path`, `is`, `compared_with`; a loop's `rounds`, `while`, `script`) |
+  | `add_pipe` | `from`, `to` | `kind`, `name`, `setup` | `MishkaAutomation.Builder.AddPipe` (`value`, `path`, `is`, `compared_with`; a loop's `rounds`, `while`, `script`); with a `kind` the pipe of that kind, as `set_up_pipe` makes it (`always` follows with no condition, `success` and `failure` an outcome, `on`) |
   | `set_up_pipe` | `pipe`, `kind` | `name`, `setup` | the Pipe tab (`MishkaAutomationWeb.Builder.Document.convert/5`, the kind's own `apply/3`) |
   | `remove_pipe` | `pipe` | | the canvas's delete |
   | `set_trigger` | `type` | `settings` | the library's Triggers (`MishkaAutomationWeb.Builder.TriggerPart.set/3`), `settings` built with the trigger's settings |
@@ -42,11 +42,13 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Builder.{AddPipe, GroupSetup, MoveStep, Rename, StepGuard, Typed}
+  alias MishkaAutomation.Builder.{AddPipe, Edits, GroupSetup, MoveStep, Rename, StepGuard, Typed}
   alias MishkaAutomation.Builder.WorkflowInputs
-  alias MishkaAutomation.Shapes
+  alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomation.StepType.Condition
   alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
+  alias MishkaCmsBuilder.Graph.Op, as: GraphOp
 
   @takes %{
     "add_step" => {~w(type group), ~w(id name settings)},
@@ -58,11 +60,21 @@ defmodule MishkaAutomation.Builder.AgentOp do
     "set_up_group" => {~w(group setup), []},
     "rename_group" => {~w(group name), []},
     "remove_group" => {~w(group), []},
-    "add_pipe" => {~w(from to), ~w(name setup)},
+    "add_pipe" => {~w(from to), ~w(kind name setup)},
     "set_up_pipe" => {~w(pipe kind), ~w(name setup)},
     "remove_pipe" => {~w(pipe), []},
     "set_trigger" => {~w(type), ~w(settings)},
     "set_inputs" => {~w(fields), []}
+  }
+
+  # The most letters the canvas's own forms take (`Rename`, `AddPipe`).
+  @name_most %{
+    "add_step" => 40,
+    "rename_step" => 40,
+    "add_group" => 24,
+    "rename_group" => 24,
+    "add_pipe" => 28,
+    "set_up_pipe" => 28
   }
 
   guardedstruct authorized_fields: true, main_validator: {__MODULE__, :fits} do
@@ -85,13 +97,73 @@ defmodule MishkaAutomation.Builder.AgentOp do
     field :fields, list(), derives: "validate(list, max_len=100)"
   end
 
-  @doc "The ops an agent may send, each with the keys it needs and the keys it may add."
-  @spec ops() :: [%{op: String.t(), needs: [String.t()], takes: [String.t()]}]
-  def ops,
-    do:
-      @takes
-      |> Enum.map(fn {op, {needs, takes}} -> %{op: op, needs: needs, takes: takes} end)
-      |> Enum.sort_by(& &1.op)
+  @doc """
+  The ops an agent may send, each with the keys it needs, the keys it may add, for one that takes a
+  `setup` what that may hold, and for one that names a part the most letters its form takes.
+  """
+  @spec ops() :: [
+          %{
+            required(:op) => String.t(),
+            required(:needs) => [String.t()],
+            required(:takes) => [String.t()],
+            optional(:setup) => %{String.t() => String.t()},
+            optional(:name_most) => pos_integer()
+          }
+        ]
+  def ops do
+    group = group_keys()
+    rule = rule_keys()
+
+    setups = %{
+      "add_group" => group,
+      "set_up_group" => group,
+      "add_pipe" => rule,
+      "set_up_pipe" => %{"on" => "the outcome a success or failure pipe follows"},
+      "set_up_step" => %{
+        "timeout_seconds" => "seconds one try may take",
+        "attempts" => "tries in all",
+        "fallback" => "when every try failed: " <> offered(:fallbacks),
+        "review" =>
+          "when a person looks at it: level (as the workflow's), before, result or error"
+      }
+    }
+
+    @takes
+    |> Enum.map(fn {op, {needs, takes}} ->
+      %{op: op, needs: needs, takes: takes, setup: setups[op], name_most: @name_most[op]}
+      |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    end)
+    |> Enum.sort_by(& &1.op)
+  end
+
+  # The group's rules an agent sets most, their choices the plugins' own.
+  defp group_keys,
+    do: %{
+      "mode" => offered(:group_modes),
+      "items" => "for_each: the list it goes through, a path like steps.fetch.output.items",
+      "times" => "for_each: how many times it runs, in place of a list",
+      "join" => "together and for_each, when it is done: " <> offered(:join_rules),
+      "count" => "how many must succeed, for a join that counts",
+      "parent" => "the group it sits inside",
+      "on_failure" => "when a step fails: " <> offered(:failure_rules),
+      "retry_times" => "tries of the whole group",
+      "max_parallel" => "how many run at once",
+      "note" => "a note on the canvas"
+    }
+
+  defp rule_keys,
+    do: %{
+      "kind" =>
+        "beside setup, not in it: " <> offered(:pipe_kinds) <> "; left out for a condition",
+      "value" => "a condition: the path it reads, like steps.check.output.label",
+      "is" => Enum.map_join(Condition.operators(), ", ", &elem(&1, 1)),
+      "compared_with" => "the value it is compared with",
+      "on" =>
+        "the outcome a success pipe follows, or a failure pipe for one of the step's failures; an always or a condition pipe follows only ok",
+      "rounds" => "2 to 5: a loop, back to an earlier group, while the condition holds"
+    }
+
+  defp offered(plugins), do: plugins |> Plugins.infos() |> Enum.map_join(", ", & &1.key)
 
   @doc false
   def fits(%{} = attrs) do
@@ -197,6 +269,22 @@ defmodule MishkaAutomation.Builder.AgentOp do
          do: {:ok, [%{"kind" => "remove_container", "id" => id}]}
   end
 
+  # A condition and a loop have a form of their own, below.
+  def graph_ops(%{op: "add_pipe", kind: kind} = op, document, _ctx)
+      when is_binary(kind) and kind not in ~w(condition loop script_loop) do
+    with {:ok, from} <- container(document, op.from, :from),
+         {:ok, to} <- container(document, op.to, :to) do
+      # The plain pipe the canvas draws, then the one it is made into, as one op.
+      %{op: %{"item" => item} = added} = Edits.made(:add_pipe, %{from: from, to: to})
+      item = Map.put(item, "id", Ash.UUID.generate())
+      added = %{added | "item" => item}
+
+      with {:ok, next} <- with_pipe(document, added),
+           {:ok, made} <- made_pipe(next, item["id"], op),
+           do: {:ok, [added | made]}
+    end
+  end
+
   def graph_ops(%{op: "add_pipe"} = op, document, _ctx) do
     with {:ok, from} <- container(document, op.from, :from),
          {:ok, to} <- container(document, op.to, :to) do
@@ -207,17 +295,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
     end
   end
 
-  def graph_ops(%{op: "set_up_pipe"} = op, document, _ctx) do
-    params =
-      (op.setup || %{})
-      |> Shapes.to_data()
-      |> then(&if(is_binary(op.name), do: Map.put(&1, "name", op.name), else: &1))
-
-    case Document.convert(document, op.pipe, op.kind, params) do
-      {:ops, ops, _words} -> {:ok, ops}
-      {:error, sentence} -> {:error, {:pipe, sentence}}
-    end
-  end
+  def graph_ops(%{op: "set_up_pipe"} = op, document, _ctx), do: made_pipe(document, op.pipe, op)
 
   def graph_ops(%{op: "remove_pipe"} = op, document, _ctx) do
     case Document.pipe_of(document, op.pipe) do
@@ -334,6 +412,30 @@ defmodule MishkaAutomation.Builder.AgentOp do
   defp add_container(item, document) do
     container = %{id: item["id"], label: item["label"], parent: nil, data: item["data"]}
     %{document | containers: document.containers ++ [container]}
+  end
+
+  defp with_pipe(document, added) do
+    with {:ok, op} <- GraphOp.build(added),
+         {:ok, next, _pipe} <- GraphOp.apply_to(op, document) do
+      {:ok, next}
+    else
+      _refused ->
+        {:error,
+         {:to, plain("default", gettext_noop("No pipe can go between these groups."), [])}}
+    end
+  end
+
+  # A PIPE OF ITS KIND is the Pipe tab's, the kind's own `apply/3`.
+  defp made_pipe(document, id, op) do
+    params =
+      (op.setup || %{})
+      |> Shapes.to_data()
+      |> then(&if(is_binary(op.name), do: Map.put(&1, "name", op.name), else: &1))
+
+    case Document.convert(document, id, op.kind, params) do
+      {:ops, ops, _words} -> {:ok, ops}
+      {:error, sentence} -> {:error, {:pipe, sentence}}
+    end
   end
 
   # A GROUP'S SETUP is the Group tab's, through its own form and `Typed.ops/4`, with what the group

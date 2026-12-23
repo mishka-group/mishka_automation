@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Test.BlogDesk do
   named `mishka_blog` for the test and declares the blog's tool `blog:blog_post:create` on a
   resource that takes what the blog's `:create` takes (title, slug, content, language and status,
   the same limits, one slug a site) and asks the same permission, beside `blog:blog_post:destroy`,
-  its undo, so it is a change that runs without asking, as the blog's is. Its posts are kept in
+  its undo, so it is a change that runs without asking, as the blog's is, and its read
+  `blog:blog_post:read`. Its posts are kept in
   ETS, so the suite needs no table.
 
   Its other actions are declared as the blog declares them, on `agent:actions`
@@ -273,9 +274,14 @@ defmodule MishkaAutomation.Test.BlogDesk.Operations do
 
   @impl MishkaCmsCore.Agent.Operation
   def operations do
-    for action <- [:create, :destroy] do
+    for {action, about} <- [
+          create: "Creates a blog post, a draft unless status says otherwise.",
+          destroy: "Archives a blog post.",
+          read: "Reads the site's blog posts."
+        ] do
       Operation.new!(%{
         name: "blog:blog_post:#{action}",
+        description: about,
         resource: MishkaAutomation.Test.BlogDesk.BlogPost,
         action: action,
         visibility: ["admin:dashboard:blog:post", "admin:api:blog:post"],

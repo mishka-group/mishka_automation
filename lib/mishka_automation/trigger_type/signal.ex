@@ -21,6 +21,10 @@ defmodule MishkaAutomation.TriggerType.Signal do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   @impl true
+  def gives,
+    do: [%{name: "<name>", doc: gettext("Each name of the data the signal was sent with.")}]
+
+  @impl true
   def title(%{"name" => name}) when is_binary(name),
     do: gettext("On the signal {$name}", name: name)
 

@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
 
   The maps stand beside `MishkaAutomation.Hooks.HubTools`, the hand-written tools
   (`workflows.list`, `workflows.read`, `runs.read`, `workflows.draft`, `workflows.dry_run`,
-  `runs.start`, and the builder's `workflows.read_graph`, `.apply`, `.undo` and `.check`), which
+  `runs.start`, `workflows.step_types`, and the builder's `workflows.read_graph`, `.apply`, `.undo` and `.check`), which
   keep their names, defaults and facts.
 
   ## Left out, and why
@@ -446,6 +446,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :too_old_told
            ], @engine},
           {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
+          {Workflow, [:read_step_types], "the hand-written workflows.step_types"},
           {Workflow, [:create_ask],
            "the hidden draft of a question asked in code (`MishkaAutomation.ask/1`), made by the system"},
           {Workflow, [:sweep_template_try], "the sweep of template tries nobody kept"},

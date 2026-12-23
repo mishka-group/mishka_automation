@@ -112,6 +112,11 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert read.stamp == saved(ctx.workflow).draft_revision
       assert Enum.any?(read.document.nodes, &(&1.id == "wait"))
       assert %{needs: ["type", "group"]} = Enum.find(read.ops, &(&1.op == "add_step"))
+
+      assert %{setup: %{"mode" => modes}} = Enum.find(read.ops, &(&1.op == "add_group"))
+      assert modes =~ "for_each"
+      assert %{setup: %{"is" => compares}} = Enum.find(read.ops, &(&1.op == "add_pipe"))
+      assert compares =~ "not_empty"
     end
 
     test "read_graph tells a step and the trigger as the canvas draws them now, not as they were made",
@@ -147,6 +152,95 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert starts =~ "Monday"
       assert lines.(tried) == lines.(after_it)
       assert Enum.find(after_it.nodes, &(&1.id == "trigger")).icon == "clock"
+    end
+
+    test "the longest names read_graph tells are the ones apply takes", ctx do
+      assert {:ok, %{ops: ops}} =
+               agent(:read_graph, %{id: ctx.workflow.id}, ctx.admin, ctx.site.id)
+
+      for %{op: op, name_most: most} <- ops,
+          op in ~w(rename_step rename_group add_group add_step) do
+        about = %{
+          "rename_step" => %{"step" => "wait"},
+          "rename_group" => %{"group" => "main"},
+          "add_step" => %{"group" => "main", "type" => "delay", "settings" => %{"seconds" => 5}},
+          "add_group" => %{}
+        }
+
+        sent = fn letters ->
+          [Map.merge(%{"op" => op, "name" => String.duplicate("n", letters)}, about[op])]
+        end
+
+        assert {:ok, _fits} = apply!(ctx, sent.(most), %{dry_run: true})
+        assert {:error, _too_long} = apply!(ctx, sent.(most + 1), %{dry_run: true})
+      end
+    end
+
+    test "a step that ends by its labels is followed by a pipe of each label", ctx do
+      ops = [
+        %{
+          "op" => "add_step",
+          "group" => "main",
+          "type" => "ai.classify",
+          "id" => "sort",
+          "name" => "Sort it",
+          "settings" => %{
+            "prompt" => "{{input.message}}",
+            "labels" => [
+              %{"key" => "order", "means" => "They buy."},
+              %{"key" => "complaint", "means" => "They complain."}
+            ]
+          }
+        },
+        %{"op" => "add_group", "name" => "Tell", "id" => "tell"},
+        %{
+          "op" => "add_pipe",
+          "from" => "main",
+          "to" => "tell",
+          "kind" => "success",
+          "setup" => %{"on" => "complaint"}
+        }
+      ]
+
+      assert {:ok, _landed} = apply!(ctx, ops)
+
+      assert [%{"kind" => "success", "on" => "complaint"}] =
+               saved(ctx.workflow).draft["pipes"]
+    end
+
+    test "add_pipe makes a pipe of the kind it names, and one the kind refuses lands nothing",
+         ctx do
+      group = %{"op" => "add_group", "name" => "After", "id" => "after"}
+      pipe = %{"op" => "add_pipe", "from" => "main", "to" => "after"}
+
+      assert {:error, refused} =
+               apply!(ctx, [
+                 group,
+                 Map.merge(pipe, %{"kind" => "failure", "setup" => %{"on" => "no"}})
+               ])
+
+      assert Exception.message(refused) =~ "ops.1.pipe"
+      assert saved(ctx.workflow).draft["pipes"] in [nil, []]
+
+      assert {:ok, _landed} =
+               apply!(ctx, [
+                 group,
+                 %{group | "name" => "Else", "id" => "else"},
+                 Map.merge(pipe, %{"kind" => "always", "name" => "Go on"}),
+                 Map.merge(pipe, %{
+                   "to" => "else",
+                   "kind" => "condition",
+                   "setup" => %{
+                     "value" => "steps.wait.output.at",
+                     "is" => "not_empty"
+                   }
+                 })
+               ])
+
+      assert [%{"kind" => "always", "label" => "Go on"}, %{"kind" => "condition"} = rule] =
+               saved(ctx.workflow).draft["pipes"]
+
+      assert %{"is" => "not_empty"} = rule["condition"]
     end
 
     test "add_step then set_up_step in one call: one step, saved, the History names the agent",

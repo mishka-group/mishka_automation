@@ -598,6 +598,28 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [%{node: "agent"}] = no_path(ctx, [agent, say], [each], [])
     end
 
+    test "is one for each label of a Classify whose way on is a pipe that follows no label",
+         ctx do
+      labels = [%{"key" => "order", "means" => "Buys"}, %{"key" => "bad", "means" => "Complains"}]
+      sort = typed("sort", "ai.classify", %{"prompt" => "Sort", "labels" => labels})
+      say = %{typed("say", "flow.log", %{"message" => "Bad"}) | "group" => "decide"}
+      pipe = %{"from" => "collect", "to" => "decide"}
+
+      is_bad = %{"value" => "steps.sort.output.label", "is" => "eq", "compared_with" => "bad"}
+      drawn = &no_path(ctx, [sort, say], @draft["groups"], [Map.merge(pipe, &1)])
+
+      for dead <- [
+            %{"kind" => "always"},
+            %{"kind" => "condition", "condition" => is_bad}
+          ] do
+        assert [%{node: "sort", level: :warning, message: message}] = drawn.(dead)
+        assert message =~ ~s(it ends with "order", it ends with "bad" or it is refused)
+      end
+
+      assert [%{message: message}] = drawn.(%{"kind" => "success", "on" => "bad"})
+      refute message =~ ~s("bad")
+    end
+
     test "is said of a person's draft and stops no publish", ctx do
       steps = [
         typed("agent", "ai.agent", %{"prompt" => "Look"}),

@@ -81,7 +81,9 @@ defmodule MishkaAutomation.StepType.Human do
     field :answered_by, list(),
       enforce: true,
       derives:
-        "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])"
+        "sanitize(uniq) validate(list, not_empty, max_len=20, each=[string, regex=^(user|role|permission):[A-Za-z0-9_:*.-]{1,120}$])",
+      doc:
+        "Who may answer: a list of `user:<id>`, `role:<name>` or `permission:<name>`; one of them is enough."
 
     field :timeout_hours, integer(),
       derives: "validate(optional=[integer, min_len=1, max_len=720])",
