@@ -234,8 +234,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
       ) do
     new_socket =
       case NoteActions.life(socket, action, %{}) do
-        {:ok, _note} ->
-          socket |> reload() |> Toast.push(:ok, undone(action))
+        {:ok, note} ->
+          socket |> reload() |> Toast.push(:ok, undone(action, note))
 
         {:error, _error} ->
           Toast.push(socket, :error, gettext("It could not be undone. Try again."))
@@ -315,8 +315,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
     end
   end
 
-  defp undone(:make_fresh), do: gettext("It is fresh again. Search returns it.")
-  defp undone(:bring_back), do: gettext("The note is back.")
+  defp undone(:make_fresh, note), do: NoteActions.fresh_text(note)
+  defp undone(:bring_back, _note), do: gettext("The note is back.")
 
   ## Drawing
 

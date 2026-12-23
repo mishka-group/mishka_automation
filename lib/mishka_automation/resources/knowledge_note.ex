@@ -167,9 +167,9 @@ defmodule MishkaAutomation.KnowledgeNote do
       transition :mark_old, from: :fresh, to: :old
       transition :make_old, from: [:fresh, :needs_approval], to: :old
       transition :master_make_old, from: [:fresh, :needs_approval], to: :old
-      transition :make_fresh, from: :old, to: :fresh
+      transition :make_fresh, from: :old, to: [:fresh, :needs_approval]
       transition :reach, from: [:fresh, :old, :needs_approval], to: [:fresh, :needs_approval]
-      transition :master_make_fresh, from: :old, to: :fresh
+      transition :master_make_fresh, from: :old, to: [:fresh, :needs_approval]
     end
   end
 

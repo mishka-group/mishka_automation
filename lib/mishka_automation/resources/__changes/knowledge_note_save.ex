@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       a run of that project (one more read when the writer is neither of the first two);
     * asks `MishkaAutomation.Knowledge.BeforeSave`: a refused note is not kept and answers the
       sentence; a held one is kept waiting for a person (`:needs_approval`) with the sentence in
-      `held_reason`; a kept edit of an old note makes it fresh again.
+      `held_reason`; a kept edit of an old note makes it fresh again, or waiting again when nobody
+      approved it before.
 
   A write through the MCP hub (the shared context's `hub`) is an agent's, one from a run (its
   `automation_origin`, `MishkaAutomation.Engine.Origin`, as Keep a note, a script step's
@@ -453,6 +454,10 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
       {:refuse, sentence} -> Changeset.add_error(changeset, field: :text, message: sentence)
     end
   end
+
+  defp kept(%{action_type: :update, data: %{state: :old, held_reason: reason}} = changeset)
+       when is_binary(reason),
+       do: AshStateMachine.transition_state(changeset, :needs_approval)
 
   defp kept(%{action_type: :update, data: %{state: :old}} = changeset),
     do: AshStateMachine.transition_state(changeset, :fresh)

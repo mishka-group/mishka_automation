@@ -119,13 +119,14 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
 
   @doc "Marks the page's old note fresh again."
   @spec fresh(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def fresh(socket, _params),
-    do:
-      done(
-        socket,
-        life(socket, :make_fresh, %{}),
-        gettext("It is fresh again. Search returns it.")
-      )
+  def fresh(socket, _params), do: done(socket, life(socket, :make_fresh, %{}), &fresh_text/1)
+
+  @doc "What \"Mark it fresh\" did to `note`: one nobody approved before it was old waits again."
+  @spec fresh_text(map()) :: String.t()
+  def fresh_text(%{state: :needs_approval}),
+    do: gettext("It is no longer old. It waits for a person again.")
+
+  def fresh_text(_note), do: gettext("It is fresh again. Search returns it.")
 
   @doc "Brings the page's archived note back, in the state it had."
   @spec bring_back(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
@@ -182,9 +183,9 @@ defmodule MishkaAutomationWeb.Knowledge.NoteActions do
     {tone, opts} = Keyword.pop(opts, :tone, :ok)
 
     case result do
-      {:ok, %KnowledgeNote{}} ->
+      {:ok, %KnowledgeNote{} = note} ->
         send(self(), :knowledge_note_changed)
-        Toast.push(socket, tone, text, opts)
+        Toast.push(socket, tone, (is_function(text) && text.(note)) || text, opts)
 
       {:error, error} ->
         not_done(socket, Ash.Error.to_error_class(error))
