@@ -333,7 +333,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     call = fn settings ->
       settings = Map.put(settings, "url", "https://example.com")
       step = %{unset("call", "collect") | "settings" => settings}
-      [step] |> with_steps() |> document() |> Audit.findings(ctx(ctx))
+      at_level(ctx, 4, with_steps([step]))
     end
 
     for reads <- [%{}, %{"method" => "GET"}, %{"method" => "HEAD"}] do
@@ -974,6 +974,52 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              |> Audit.pinned(doc)
 
     assert saved == message
+  end
+
+  describe "a step that reaches outside" do
+    @mail %{
+      "id" => "mail",
+      "group" => "collect",
+      "type" => "cms.send_email",
+      "name" => "Mail",
+      "settings" => %{"to" => "ana@example.org", "subject" => "Hello", "body" => "Hi"}
+    }
+
+    defp at_level(ctx, level, draft) do
+      ctx.workflow |> Ash.Seed.update!(%{level: level})
+
+      draft
+      |> document()
+      |> Audit.findings(Map.merge(ctx(ctx), %{id: ctx.workflow.id, site_id: ctx.site.id}))
+    end
+
+    test "runs with nobody asked only at the level that lets it", ctx do
+      draft = with_steps([@mail])
+
+      for level <- 1..3 do
+        found = at_level(ctx, level, draft)
+        assert {level, []} == {level, ruled(found, "outside_unasked")}
+
+        assert [%{level: :ok, message: "No outside action without a person"}] =
+                 ruled(found, "ready_people")
+      end
+
+      found = at_level(ctx, 4, draft)
+      assert [%{node: "mail", level: :warning}] = ruled(found, "outside_unasked")
+      assert [%{level: level}] = ruled(found, "ready_people")
+      refute level == :ok
+    end
+
+    test "is asked about at level 4 by its group's level, its own look or an approval", ctx do
+      [collect, decide] = @draft["groups"]
+      held = with_steps([@mail], [Map.put(collect, "level", 2), decide])
+      looked = with_steps([Map.put(@mail, "review", "before")])
+      approved = with_steps([@mail | Enum.drop(@draft["steps"], 1)])
+
+      for draft <- [held, looked, approved] do
+        assert [] == ctx |> at_level(4, draft) |> ruled("outside_unasked")
+      end
+    end
   end
 
   test "a workflow never tried in the sandbox has a warning whose fix opens the Preview, so it never reads ready",
