@@ -32,7 +32,9 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
 
   @impl true
   def change(changeset, _opts, context) do
-    Changeset.before_action(changeset, fn changeset -> check(changeset, context.actor) end)
+    changeset
+    |> Helpers.foreseen(&check(&1, context.actor))
+    |> Changeset.before_action(&check(&1, context.actor))
   end
 
   defp check(changeset, actor) do

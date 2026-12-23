@@ -22,10 +22,14 @@ defmodule MishkaAutomation.Resources.Changes.ForkDraft do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Resources.Changes.Helpers
 
   @impl true
   def change(changeset, _opts, context),
-    do: Changeset.before_action(changeset, &fork(&1, context))
+    do:
+      changeset
+      |> Helpers.foreseen(&fork(&1, context))
+      |> Changeset.before_action(&fork(&1, context))
 
   defp fork(changeset, context) do
     id = Changeset.get_argument(changeset, :draft_id)

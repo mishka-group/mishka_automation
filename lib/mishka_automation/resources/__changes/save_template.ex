@@ -22,12 +22,15 @@ defmodule MishkaAutomation.Resources.Changes.SaveTemplate do
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Resources.Changes.Helpers
 
   @hidden "[hidden]"
 
   @impl true
   def change(changeset, _opts, context) do
-    Changeset.before_action(changeset, &keep(&1, context.actor))
+    changeset
+    |> Helpers.foreseen(&keep(&1, context.actor))
+    |> Changeset.before_action(&keep(&1, context.actor))
   end
 
   defp keep(changeset, actor) do

@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.Helpers do
   @moduledoc """
   What the changes of the resources share: a card's end and reminder times, the refusal of a
   level answer, whether a person asks inside their own site, a value taken only when none is
-  given, a field's refusal, the refusal of a write that came too late, and the job of an
-  export's file.
+  given, a field's refusal, what an action refuses before it writes, the refusal of a write that
+  came too late, and the job of an export's file.
   """
 
   alias Ash.Changeset
@@ -60,6 +60,31 @@ defmodule MishkaAutomation.Resources.Changes.Helpers do
   @spec refuse(Changeset.t(), atom(), String.t()) :: Changeset.t()
   def refuse(changeset, field, message),
     do: Changeset.add_error(changeset, InvalidAttribute.exception(field: field, message: message))
+
+  @doc """
+  Says what `changeset`'s action refuses once it runs, so it can be known before a person is asked
+  to approve the call (`refusals/1`). `check` is what the change's own `before_action` decides by:
+  it is given the changeset and answers it, with its errors when it refuses. It only reads.
+  """
+  @spec foreseen(Changeset.t(), (Changeset.t() -> Changeset.t())) :: Changeset.t()
+  def foreseen(changeset, check) when is_function(check, 1),
+    do: Changeset.put_context(changeset, :foreseen, [check | changeset.context[:foreseen] || []])
+
+  @doc """
+  `changeset` as the checks its changes named with `foreseen/2` answer it, in the order they were
+  named: the first that refuses ends them. Nothing is written.
+  """
+  @spec refusals(Changeset.t()) :: Changeset.t()
+  def refusals(changeset) do
+    (changeset.context[:foreseen] || [])
+    |> Enum.reverse()
+    |> Enum.reduce_while(changeset, fn check, changeset ->
+      case check.(changeset) do
+        %{valid?: false} = refused -> {:halt, refused}
+        passed -> {:cont, passed}
+      end
+    end)
+  end
 
   @doc """
   `changeset`, whose filter lets it write only while the record is as it was read, refused with the

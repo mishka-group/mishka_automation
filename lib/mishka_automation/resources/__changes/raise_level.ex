@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
-  alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
   alias MishkaAutomation.Workflow.Trust
 
   @impl true
@@ -104,9 +104,11 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
   # A raise that lacks its evidence is refused once the policies let the person raise at all, so
   # a person who may not raise hears that first.
   defp refuse_after_policies(changeset, message) do
-    Changeset.before_action(changeset, fn changeset ->
-      Changeset.add_error(changeset, field: :level, message: message)
-    end)
+    refuse = &Changeset.add_error(&1, field: :level, message: message)
+
+    changeset
+    |> Helpers.foreseen(refuse)
+    |> Changeset.before_action(refuse)
   end
 
   defp recorded(_workflow, nil), do: {:ok, %{}}

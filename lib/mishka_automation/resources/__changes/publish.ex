@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
-  alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
   alias MishkaAutomation.Tools.Stopped
   alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow
@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   def change(changeset, opts, context) do
     changeset
     |> AshStateMachine.transition_state(running(changeset.data.state))
+    |> Helpers.foreseen(&foreseen(&1, opts[:source], context))
     |> Changeset.before_action(&span(&1, opts[:source], context))
   end
 
@@ -73,15 +74,34 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   end
 
   defp run(changeset, source, context) do
+    case checked(changeset, source, context) do
+      {:ok, definition, note} -> publish(changeset, definition, note, context)
+      {:error, refused} -> refused
+    end
+  end
+
+  # The draft it would run on, with a version nobody keeps, so that the step types that are off
+  # (`MishkaAutomation.Resources.Changes.StepTypesOn`) are read from it too.
+  defp foreseen(changeset, source, context) do
+    case checked(changeset, source, context) do
+      {:ok, definition, _note} ->
+        changeset
+        |> Draft.put(Workflow.Draft.of(definition))
+        |> Changeset.force_change_attribute(:live_version_id, Ash.UUID.generate())
+
+      {:error, refused} ->
+        refused
+    end
+  end
+
+  # Everything that refuses a publish; it only reads.
+  defp checked(changeset, source, context) do
     with {:ok, stored, note} <- source(source, changeset),
          {:ok, definition} <- build(source, stored, changeset),
          :ok <- connections(stored, changeset),
          :ok <- tools(stored, changeset, context),
-         :ok <- memory(definition, stored, changeset) do
-      publish(changeset, definition, note, context)
-    else
-      {:error, changeset} -> changeset
-    end
+         :ok <- memory(definition, stored, changeset),
+         do: {:ok, definition, note}
   end
 
   defp outcome(%Changeset{valid?: true}), do: :published

@@ -16,13 +16,20 @@ defmodule MishkaAutomation.Resources.Changes.PutOwner do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Resources.Changes.Helpers
 
   @impl true
   def change(changeset, _opts, context) do
     case Changeset.get_argument(changeset, :owner_id) do
       nil -> changeset
-      owner_id -> Changeset.before_action(changeset, &owner(&1, owner_id, context))
+      owner_id -> owned(changeset, &owner(&1, owner_id, context))
     end
+  end
+
+  defp owned(changeset, put) do
+    changeset
+    |> Helpers.foreseen(put)
+    |> Changeset.before_action(put)
   end
 
   defp owner(changeset, owner_id, context) do

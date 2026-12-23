@@ -20,11 +20,15 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
-  alias MishkaAutomation.Resources.Changes.Draft
+  alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
   alias MishkaAutomation.StepType
 
   @impl true
-  def change(changeset, _opts, _context), do: Changeset.before_action(changeset, &refuse/1)
+  def change(changeset, _opts, _context) do
+    changeset
+    |> Helpers.foreseen(&refuse/1)
+    |> Changeset.before_action(&refuse/1)
+  end
 
   defp refuse(changeset) do
     case Changeset.changing_attribute?(changeset, :live_version_id) do

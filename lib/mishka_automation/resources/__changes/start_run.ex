@@ -62,6 +62,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Resources.Actions.Fire
+  alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{Definition, Draft, Trigger, Unreadable}
@@ -69,11 +70,25 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   @impl true
   def change(changeset, _opts, context) do
     changeset
+    |> Helpers.foreseen(&(&1 |> arranged(context) |> elem(1)))
     |> Changeset.before_action(&start(&1, context))
     |> Changeset.after_action(&told/2)
   end
 
   defp start(changeset, context) do
+    case arranged(changeset, context) do
+      {:ok, arranged, workflow, key} ->
+        arranged
+        |> held(workflow, Changeset.get_attribute(changeset, :sandbox) == true, key)
+        |> needing(workflow, key)
+
+      {:error, refused} ->
+        refused
+    end
+  end
+
+  # What the run copies, or why it does not start; it only reads.
+  defp arranged(changeset, context) do
     workflow_id = Changeset.get_attribute(changeset, :workflow_id)
     sandbox = Changeset.get_attribute(changeset, :sandbox) == true
     draft? = Changeset.get_argument(changeset, :draft) == true
@@ -91,24 +106,30 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
            (Changeset.get_attribute(changeset, :stand_ins) || %{})
            |> stand_ins(sandbox, definition)
            |> asked(sandbox and asks?(changeset), definition) do
-      Changeset.force_change_attributes(changeset, %{
-        version_id: version_id,
-        definition: snapshot(version_id, definition),
-        level_at_start: workflow.level,
-        start_key: key,
-        current_step_id: entry.id,
-        steps_total: definition |> Draft.own_steps(key) |> length(),
-        deadline_at: deadline(workflow.max_run_seconds, defaults),
-        waiting_counts: defaults.runs.count_waiting,
-        input: input,
-        stand_ins: stand_ins
-      })
-      |> held(workflow, sandbox, key)
-      |> needing(workflow, key)
+      arranged =
+        Changeset.force_change_attributes(changeset, %{
+          version_id: version_id,
+          definition: snapshot(version_id, definition),
+          level_at_start: workflow.level,
+          start_key: key,
+          current_step_id: entry.id,
+          steps_total: definition |> Draft.own_steps(key) |> length(),
+          deadline_at: deadline(workflow.max_run_seconds, defaults),
+          waiting_counts: defaults.runs.count_waiting,
+          input: input,
+          stand_ins: stand_ins
+        })
+
+      {:ok, arranged, workflow, key}
     else
-      {:error, field, message} -> Changeset.add_error(changeset, field: field, message: message)
-      {:unreadable, message} -> Changeset.add_error(changeset, Unreadable.error(message))
-      {:error, errors} -> Changeset.add_error(changeset, errors)
+      {:error, field, message} ->
+        {:error, Changeset.add_error(changeset, field: field, message: message)}
+
+      {:unreadable, message} ->
+        {:error, Changeset.add_error(changeset, Unreadable.error(message))}
+
+      {:error, errors} ->
+        {:error, Changeset.add_error(changeset, errors)}
     end
   end
 

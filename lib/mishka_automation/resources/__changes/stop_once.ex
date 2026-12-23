@@ -25,13 +25,19 @@ defmodule MishkaAutomation.Resources.Changes.StopOnce do
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Resources.Changes.Helpers
 
+  @going [:held, :queued, :running, :waiting]
+
   @impl true
   def change(changeset, _opts, _context) do
     changeset
-    |> Changeset.filter(expr(state in [:held, :queued, :running, :waiting]))
+    |> Changeset.filter(expr(state in ^@going))
+    |> Helpers.foreseen(&ended/1)
     |> Changeset.before_action(&lock_waits/1)
     |> Helpers.told_late(&late/0)
   end
+
+  defp ended(%{data: %{state: state}} = changeset) when state in @going, do: changeset
+  defp ended(changeset), do: Changeset.add_error(changeset, late())
 
   defp lock_waits(%{data: run} = changeset) do
     MishkaAutomation.Wait

@@ -33,7 +33,9 @@ defmodule MishkaAutomation.Hub.DryRun do
 
   `check/3` is the same without the preview, for a call a person is about to be asked about
   (`MishkaAutomation.Hub.Call`): it refuses only what the action certainly refuses, so a policy
-  that cannot be known yet passes.
+  that cannot be known yet passes. It also asks the action's changes what they refuse once they run
+  (`MishkaAutomation.Resources.Changes.Helpers.foreseen/2`: a workflow with no published version, a
+  draft that cannot be published, a run that has ended), so nobody approves a call that then fails.
 
   `writes/4` says every value such a call writes, for the card that asks.
 
@@ -49,6 +51,7 @@ defmodule MishkaAutomation.Hub.DryRun do
 
   alias Ash.Resource.Info
   alias MishkaAutomation.Hub.{Error, Limits, Tool}
+  alias MishkaAutomation.Resources.Changes.Helpers, as: Changes
   alias MishkaAutomation.Tools.Handed
 
   @hidden "•••"
@@ -88,16 +91,24 @@ defmodule MishkaAutomation.Hub.DryRun do
   @doc """
   Whether the action of `tool` would take `args`: `{:ok, built}`, what the action built of them
   (`writes/4` reads it), or `preview/3`'s refusal when it certainly would not. An update or a removal
-  costs the read of its record, a policy with a filter its own query.
-  A tool of an outside server has no action to put it to.
+  costs the read of its record, a policy with a filter its own query, and what the action's changes
+  foresee their own reads. A tool of an outside server has no action to put it to.
   """
   @spec check(Tool.t(), map(), keyword()) ::
           {:ok, built()} | {:invalid, String.t()} | {:refused, :forbidden}
   def check(%Tool{} = tool, args, opts) do
     with {:ok, action, subject, record} <- built(tool, args, opts),
          :ok <- may(subject, opts, true),
+         :ok <- foreseen(subject, tool.resource),
          do: {:ok, {action, subject, record}}
   end
+
+  # What the action's changes say they refuse only once it runs
+  # (`MishkaAutomation.Resources.Changes.Helpers.foreseen/2`): they are asked now.
+  defp foreseen(%Ash.Changeset{} = changeset, resource),
+    do: changeset |> Changes.refusals() |> valid(resource)
+
+  defp foreseen(_no_changeset, _resource), do: :ok
 
   @doc """
   Every value the call of `tool` with `args` writes, as the pairs a decision card says them by
