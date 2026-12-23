@@ -228,14 +228,13 @@ defmodule MishkaAutomation.AI.AssistantTest do
         Map.merge(log, %{"group" => "main", "id" => "one", "name" => "One"}),
         %{"op" => "add_group", "id" => "after", "name" => "After"},
         Map.merge(log, %{"group" => "after", "id" => "two", "name" => "Two"}),
-        %{"op" => "add_pipe", "from" => "main", "to" => "after"},
+        %{"op" => "add_pipe", "from" => "main", "to" => "two"},
         %{"op" => "set_up_step", "step" => "one", "settings" => %{"message" => "Hello"}},
         %{"op" => "rename_step", "step" => "one", "name" => "First"},
         %{"op" => "move_step", "step" => "two", "group" => "main"},
         Map.merge(log, %{"group" => "main", "id" => "zero", "name" => "Zero", "after" => "one"}),
         %{"op" => "set_up_group", "group" => "main", "setup" => %{"mode" => "together"}},
-        %{"op" => "set_inputs", "fields" => [%{"name" => "topic", "label" => "Topic"}]},
-        %{"op" => "remove_step", "step" => "two"}
+        %{"op" => "set_inputs", "fields" => [%{"name" => "topic", "label" => "Topic"}]}
       ])
 
       says(ctx, "Done.")
@@ -250,8 +249,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
                ~s(Moved "Two" to "Main".),
                ~s(Added the step "Zero" to "Main".),
                ~s(Set up the group "Main".),
-               ~s(It asks for these when it starts: topic.),
-               ~s(Removed the step "Two".)
+               ~s(It asks for these when it starts: topic.)
              ]
 
       {:ok, %{document: %{edges: [%{id: pipe}]}}} = DocumentSession.fetch(ctx.page.token)
@@ -264,6 +262,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
           "setup" => %{"value" => "input.topic", "is" => "not_empty"}
         },
         %{"op" => "remove_pipe", "pipe" => pipe},
+        %{"op" => "remove_step", "step" => "two"},
         %{"op" => "remove_group", "group" => "after"},
         %{"op" => "set_inputs", "fields" => []}
       ])
@@ -273,8 +272,29 @@ defmodule MishkaAutomation.AI.AssistantTest do
       assert changed(asked!(ctx, "Take it away.")) == [
                ~s(Set up the pipe from "Main" to "After".),
                ~s(Removed the pipe from "Main" to "After".),
+               ~s(Removed the step "Two".),
                ~s(Removed the group "After".),
                "It asks for nothing when it starts."
+             ]
+
+      now = fn settings ->
+        [%{"op" => "set_up_step", "step" => "zero", "settings" => settings}]
+      end
+
+      applies(ctx, now.(%{"message" => "Hi", "level" => "warn"}))
+      says(ctx, "Done.")
+      assert [said] = changed(asked!(ctx, "Make it a warning."))
+      refute said =~ "Text it writes"
+
+      log = Map.merge(log, %{"group" => "main", "name" => "Try"})
+      applies(ctx, [Map.put(log, "id", "try"), %{"op" => "remove_step", "step" => "zero"}])
+      again = %{"op" => "rename_step", "step" => "try", "name" => "Tried"}
+      applies(ctx, [again, %{"op" => "remove_step", "step" => "try"}, Map.put(log, "id", "kept")])
+      says(ctx, "Done.")
+
+      assert changed(asked!(ctx, "Try another one.")) == [
+               ~s(Removed the step "Zero".),
+               ~s(Added the step "Try" to "Main".)
              ]
     end
 
@@ -312,6 +332,15 @@ defmodule MishkaAutomation.AI.AssistantTest do
       answer = asked!(ctx, "Can you take care of the comments?")
       assert %{state: :asks, changed: [], next: next} = answer
       assert next =~ "?"
+
+      applies(ctx, Enum.take(@monday, 2))
+      says(ctx, "Done.")
+      asked!(ctx, "Collect the posts.")
+      tool(ctx, "workflows-step_types", %{"input" => %{"words" => "cost"}})
+      says(ctx, "None of them: only a step of a model costs money.")
+      answer = asked!(ctx, "Which steps cost money?")
+      assert %{state: :done, changed: [], next: next} = answer
+      assert next =~ "The draft is as it was"
     end
 
     test "that changes nothing and ends with a question asks back", ctx do

@@ -30,10 +30,10 @@ defmodule MishkaAutomation.Builder.Changed do
     )
   end
 
-  def words(%{op: "set_up_step"} = op, before, _after_it) do
+  def words(%{op: "set_up_step"} = op, before, after_it) do
     said(gettext_noop(~s(Set up "{$step}": {$fields}.)),
       step: step(before, op.step),
-      fields: fields(op, node(before, op.step))
+      fields: fields(op, node(before, op.step), node(after_it, op.step))
     )
   end
 
@@ -65,12 +65,15 @@ defmodule MishkaAutomation.Builder.Changed do
   def words(%{op: "remove_group"} = op, before, _after_it),
     do: said(gettext_noop(~s(Removed the group "{$group}".)), group: group(before, op.group))
 
-  def words(%{op: "add_pipe"} = op, _before, after_it),
-    do:
-      said(gettext_noop(~s(Added a pipe from "{$from}" to "{$to}".)),
-        from: group(after_it, op.from),
-        to: group(after_it, op.to)
-      )
+  # An agent may name the ends by a step of the group: the pipe itself has the groups.
+  def words(%{op: "add_pipe"}, before, after_it) do
+    pipe = added(before.edges, after_it.edges)
+
+    said(
+      gettext_noop(~s(Added a pipe from "{$from}" to "{$to}".)),
+      ends(after_it, pipe && Helpers.field(pipe, :id))
+    )
+  end
 
   def words(%{op: "set_up_pipe"} = op, before, _after_it),
     do: said(gettext_noop(~s(Set up the pipe from "{$from}" to "{$to}".)), ends(before, op.pipe))
@@ -98,27 +101,53 @@ defmodule MishkaAutomation.Builder.Changed do
 
   @doc """
   The part of the graph `after_it` that `op` made or changed, as the canvas chooses it: its `step`,
-  `group` or `pipe`, or an empty map for one that took a part away or is about the whole workflow.
+  `group` or `pipe`, with `"new"` when it added it. One that took a part away has its id as `"gone"`,
+  one about the whole workflow nothing.
   """
-  @spec part(map(), map(), map()) :: %{optional(String.t()) => String.t()}
+  @spec part(map(), map(), map()) :: %{optional(String.t()) => String.t() | true}
   def part(%{op: "add_step"}, before, after_it),
-    do: named("step", added(before.nodes, after_it.nodes))
+    do: new("step", added(before.nodes, after_it.nodes))
 
   def part(%{op: "add_group"}, before, after_it),
-    do: named("group", added(before.containers, after_it.containers))
+    do: new("group", added(before.containers, after_it.containers))
 
   def part(%{op: "add_pipe"}, before, after_it),
-    do: named("pipe", added(before.edges, after_it.edges))
+    do: new("pipe", added(before.edges, after_it.edges))
 
   def part(%{op: "set_trigger"}, _before, _after_it), do: %{"step" => TriggerPart.main_id()}
-  def part(%{op: "remove_" <> _part}, _before, _after_it), do: %{}
+  def part(%{op: "remove_step", step: id}, _before, _after_it), do: %{"gone" => id}
+  def part(%{op: "remove_group", group: id}, _before, _after_it), do: %{"gone" => id}
+  def part(%{op: "remove_pipe", pipe: id}, _before, _after_it), do: %{"gone" => id}
   def part(%{step: step}, _before, _after_it) when is_binary(step), do: %{"step" => step}
   def part(%{pipe: pipe}, _before, _after_it) when is_binary(pipe), do: %{"pipe" => pipe}
   def part(%{group: group}, _before, _after_it) when is_binary(group), do: %{"group" => group}
   def part(_op, _before, _after_it), do: %{}
 
-  defp named(_kind, nil), do: %{}
-  defp named(kind, part), do: %{kind => Helpers.field(part, :id)}
+  defp new(_kind, nil), do: %{}
+  defp new(kind, part), do: %{kind => Helpers.field(part, :id), "new" => true}
+
+  @doc """
+  The `lines` of one message, `{sentence, part}` each, with none on a part it added and took away
+  again: of a second thought only what is left is told.
+  """
+  @spec net([{String.t(), map()}]) :: [{String.t(), map()}]
+  def net(lines), do: lines |> Enum.reduce([], &heard/2) |> Enum.reverse()
+
+  defp heard({_said, %{"gone" => id}} = line, told) do
+    {since, before} = Enum.split_while(told, fn {_said, part} -> not added?(part, id) end)
+
+    case before do
+      [_added | earlier] ->
+        Enum.reject(since, fn {_said, part} -> id in Map.values(part) end) ++ earlier
+
+      [] ->
+        [line | told]
+    end
+  end
+
+  defp heard(line, told), do: [line | told]
+
+  defp added?(part, id), do: part["new"] == true and id in Map.values(part)
 
   defp renamed(from, to),
     do: said(gettext_noop(~s(Renamed "{$from}" to "{$to}".)), from: from, to: to)
@@ -134,18 +163,27 @@ defmodule MishkaAutomation.Builder.Changed do
     end
   end
 
-  # The fields it set, by the labels its Setup and its Guard draw.
-  defp fields(op, node) do
+  # The fields it set, by the labels its Setup and its Guard draw. An agent often sends a step's
+  # settings whole: the ones that were so already are not told, unless all were.
+  defp fields(op, node, now) do
     labels = labels(node)
+    {was, is} = {settings(node), settings(now)}
+    sent = op.settings |> Kernel.||(%{}) |> Map.keys() |> Enum.map(&to_string/1)
+    rules = op.setup |> Kernel.||(%{}) |> Map.keys() |> Enum.map(&to_string/1)
 
-    names =
-      Map.keys(op.settings || %{}) ++ Map.keys(op.setup || %{})
-
-    names
-    |> Enum.map(&to_string/1)
-    |> Enum.uniq()
+    case Enum.reject(sent, &(was[&1] == is[&1])) ++ rules do
+      [] -> sent
+      changed -> Enum.uniq(changed)
+    end
     |> Enum.map_join(", ", &Map.get(labels, &1, Draft.label(&1)))
   end
+
+  defp settings(nil), do: %{}
+
+  defp settings(node),
+    do:
+      node |> Helpers.field(:data) |> Kernel.||(%{}) |> Shapes.to_data() |> Map.get("settings") ||
+        %{}
 
   defp labels(nil), do: %{}
 

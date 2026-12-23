@@ -452,13 +452,18 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
 
   # The lines are the Audit's when the answer ended, so only the newest answer shows them; the Audit
   # tab always has today's.
+  # What holds nothing up is told in three lines at most: "See all in Audit" has the rest.
   defp next(assigns) do
     to_do = if assigns.undo == :undone, do: [], else: assigns.message.to_do
     {tries, rest} = Enum.split_with(to_do, & &1["try"])
     {first, later} = Enum.split_with(rest, &EndAnswer.missing?/1)
 
     assigns =
-      assign(assigns, first: held(first), later: held(later), try?: tries != [] and first == [])
+      assign(assigns,
+        first: held(first),
+        later: later |> held() |> Enum.take(3),
+        try?: tries != [] and first == []
+      )
 
     ~H"""
     <section

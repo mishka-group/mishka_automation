@@ -151,7 +151,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   defp how(%{"outcome" => "ok", "output" => %{"text" => text}}, run, message)
        when is_binary(text),
-       do: %{state: answered(run, message, text), text: text}
+       do: run |> answered(message, text) |> Map.put(:text, text)
 
   defp how(%{"outcome" => "capped", "output" => %{"capped" => cap} = output}, _run, message),
     do: %{state: :stopped, text: output["text"], note: capped(cap), tried: tried(true, message)}
@@ -173,11 +173,18 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   # A wish that changed nothing waits for the person, whatever the model wrote. A question of theirs
   # is answered, unless it was a wish said as one ("Can you take care of the comments?"): the answer
-  # ends with a question back, or the model looked for steps to build it from.
-  defp answered(%{input: %{"text" => asked}} = run, %{changed: []}, text),
-    do: if(asks?(asked) and not ends_asking?(text) and not built?(run), do: :done, else: :asks)
+  # ends with a question back, or the model looked for steps to build it from and the draft had none
+  # the question could be about.
+  defp answered(%{input: %{"text" => asked}} = run, %{changed: []} = message, text) do
+    cond do
+      not asks?(asked) or ends_asking?(text) -> %{state: :asks}
+      not built?(run) -> %{state: :done}
+      steps?(message) -> %{state: :done, next: said(next(:answered))}
+      true -> %{state: :asks}
+    end
+  end
 
-  defp answered(_run, _changed, _text), do: :done
+  defp answered(_run, _changed, _text), do: %{state: :done}
 
   # Read for a question that changed nothing only.
   defp built?(run) do
@@ -190,6 +197,13 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
     |> Ash.read!()
     |> Enum.flat_map(& &1.calls)
     |> Enum.any?(&(&1["tool"] in @building))
+  end
+
+  defp steps?(%{document_id: id, site_id: site_id}) do
+    case MishkaAutomation.get_workflow(id, tenant: site_id, authorize?: false) do
+      {:ok, %{draft: %{"steps" => [_one | _more]}}} -> true
+      _empty -> false
+    end
   end
 
   defp ends_asking?(text), do: String.match?(text, ~r/[?؟？][\s"')*_]*$/u)
@@ -223,6 +237,9 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
       gettext_noop(
         "Nothing was changed. What should the workflow do first, and when should it start?"
       )
+
+  defp next(:answered),
+    do: gettext_noop("The draft is as it was. If you want something changed in it, say what.")
 
   defp next(_state, %{changed: [_landed | _more]}, to_do) do
     case Enum.any?(to_do, &missing?/1) do

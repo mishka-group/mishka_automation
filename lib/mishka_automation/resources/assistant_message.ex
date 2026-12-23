@@ -54,6 +54,7 @@ defmodule MishkaAutomation.AssistantMessage do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
+  alias MishkaAutomation.Builder.Changed
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -147,9 +148,15 @@ defmodule MishkaAutomation.AssistantMessage do
         %{changed: changed, parts: parts, step_ids: step_ids} = changeset.data
         step_id = Ash.Changeset.get_argument(changeset, :step_id)
 
+        {changed, parts} =
+          (changed ++ Ash.Changeset.get_argument(changeset, :changed))
+          |> Enum.zip(parts ++ Ash.Changeset.get_argument(changeset, :parts))
+          |> Changed.net()
+          |> Enum.unzip()
+
         Ash.Changeset.force_change_attributes(changeset, %{
-          changed: changed ++ Ash.Changeset.get_argument(changeset, :changed),
-          parts: parts ++ Ash.Changeset.get_argument(changeset, :parts),
+          changed: changed,
+          parts: parts,
           tried: [],
           step_ids: Enum.uniq(step_ids ++ List.wrap(step_id))
         })
