@@ -111,7 +111,7 @@ defmodule MishkaAutomationWeb.TemplateUsualCostTest do
     run!(made!(ctx, "watch_site"), "9.00")
 
     assert {%{"runs" => 2, "unpriced" => 0}, asked} = queries(fn -> usual.(ctx.admin) end)
-    assert length(asked) == 3
+    assert [_first, _second, _third] = asked
 
     said = "Usual costAbout $0.20 a run, from its last 2 runs here"
     assert shown(ctx.admin, @templates <> "?template=#{ctx.key}") == [said]

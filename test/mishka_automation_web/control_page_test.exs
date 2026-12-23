@@ -235,7 +235,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       {models, asked} = queries(fn -> Page.models(ctx.admin) end)
       assert Enum.map(models, & &1.calls) == [5, 4, 3, 2, 1]
       assert Enum.map(models, & &1.id) == made |> Enum.reverse() |> Enum.map(& &1.slug)
-      assert length(asked) == 3
+      assert [_first, _second, _third] = asked
 
       nodes = ControlMap.graph(Page.read(ctx.admin)).nodes
       assert Enum.count(nodes, &String.starts_with?(&1.id, "prov:")) == 3
