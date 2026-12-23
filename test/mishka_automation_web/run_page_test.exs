@@ -415,6 +415,65 @@ defmodule MishkaAutomationWeb.RunPageTest do
     refute has_element?(view, "[data-testid=run-config] input")
   end
 
+  test "Config names who answers a question and lists its form's fields, with no id and no JSON",
+       ctx do
+    form = %{
+      "fields" => [
+        %{"name" => "amount", "label" => "How much", "type" => "integer", "required" => true},
+        %{"name" => "why", "label" => "Why", "type" => "text"}
+      ]
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Ask"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "ask",
+          "group" => "main",
+          "type" => "question",
+          "name" => "Ask",
+          "settings" => %{
+            "prompt" => "How much?",
+            "answered_by" => ["user:" <> ctx.admin.id, "role:editor"],
+            "form" => form
+          }
+        }
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=ask&tab=config")
+    config = view |> element("[data-testid=run-config]") |> render() |> unmarked()
+
+    assert config =~ MishkaAutomation.People.display(ctx.admin)
+    assert config =~ "Anyone in the project who is at least editor"
+    assert config =~ "How much · Whole number · needed"
+    assert config =~ "Why · Long text"
+    refute config =~ ctx.admin.id
+    refute config =~ "fields"
+  end
+
+  test "Run again starts the run and opens it", ctx do
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    view |> element("[data-testid=run-again]") |> render_click()
+    view |> form("#run-again-form-1-form") |> render_submit()
+
+    {path, _flash} = assert_redirect(view)
+
+    assert [again] =
+             MishkaAutomation.Run
+             |> Ash.Query.filter(workflow_id == ^run.workflow_id and id != ^run.id)
+             |> Ash.read!(ctx.opts)
+
+    assert path == @root <> again.id
+  end
+
   test "the Cost tab shows a step's model calls, tool calls, attempts and cost", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=a&tab=cost")

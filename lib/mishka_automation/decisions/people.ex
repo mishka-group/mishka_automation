@@ -104,9 +104,14 @@ defmodule MishkaAutomation.Decisions.People do
   their name when the page read it (`put_named/2`), else "One named person".
   """
   @spec who(map()) :: String.t()
-  def who(%{asked: asked} = card) do
-    named = Ash.Resource.get_metadata(card, :named) || %{}
+  def who(%{asked: asked} = card), do: who(asked, Ash.Resource.get_metadata(card, :named) || %{})
 
+  @doc """
+  The same sentence from `asked` alone, a card's or a step's `answered_by`, with the people `named`
+  by id (`MishkaAutomation.People.by_id/2`).
+  """
+  @spec who([String.t()], %{String.t() => %{name: String.t()}}) :: String.t()
+  def who(asked, named) do
     asked
     |> Enum.map(&name(&1, named))
     |> Enum.reject(&is_nil/1)

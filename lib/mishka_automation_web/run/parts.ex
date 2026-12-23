@@ -22,8 +22,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Decisions.People, as: Answerers
   alias MishkaAutomation.Engine.{Errors, Lines}
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Schema.Field
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Trace
@@ -590,7 +592,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   @doc """
   The Log tab: the step's lines, oldest first, as they arrive (`record.log`, a stream), each at
-  its time in `record.zone`; a step that works shows its spinner row; a step not reached says so.
+  its time in `record.zone`; a step that works shows its spinner row; a step nothing ran says why
+  (`not_run` of `MishkaAutomationWeb.Run.Page.lane/1`), or that the run has not come to it yet.
   """
   attr(:part, :any, default: nil)
   attr(:record, :map, required: true)
@@ -604,7 +607,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
         data-testid="run-log-none"
       >
-        {gettext("Not reached yet. Its log starts when the run gets here.")}
+        {@record.step.not_run || gettext("Not reached yet. Its log starts when the run gets here.")}
       </p>
       <ol
         :if={@record.step.step_run}
@@ -828,15 +831,17 @@ defmodule MishkaAutomationWeb.Run.Parts do
   the draft a sandbox run kept), never from a later edit, as a read-only list of names and values.
   A step whose type is installed names each setting with its Setup form's words
   (`MishkaAutomation.Builder.Typed.setup_keys/1`, a choice by its option's words) and leaves out
-  the ones left empty; a step whose type is missing shows its settings by their own names. Its
-  tries and time limit follow.
+  the ones left empty; a step whose type is missing shows its settings by their own names. Who
+  answers a card is said by name (`record.named`, `MishkaAutomation.People.by_id/2`), and a form as
+  one line per field. Its tries and time limit follow.
   """
   attr(:part, :any, default: nil)
   attr(:record, :map, required: true)
   attr(:context, :map, default: %{})
 
   def config(assigns) do
-    assigns = assign(assigns, :rows, config_rows(assigns.record.definition, assigns.context))
+    context = Map.put(assigns.context, :named, assigns.record.named)
+    assigns = assign(assigns, :rows, config_rows(assigns.record.definition, context))
 
     ~H"""
     <div data-testid="run-config">
@@ -856,7 +861,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         >
           <dt class="text-[11px] font-bold text-[#6f6d68]">{name}</dt>
           <dd class={["m-0 break-words text-[12.5px] text-[#17161a]", Components.mono_font()]}>
-            {value}
+            <div :for={line <- List.wrap(value)}>{line}</div>
           </dd>
         </div>
       </dl>
@@ -898,7 +903,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         for key <- keys,
             value = settings[to_string(key[:name])],
             value not in [nil, "", [], %{}] do
-          {key[:label] || to_string(key[:name]), chosen(value, key[:options])}
+          {key[:label] || to_string(key[:name]), shown(value, key, context)}
         end
 
       _missing_or_none ->
@@ -913,6 +918,29 @@ defmodule MishkaAutomationWeb.Run.Parts do
       {name, plain(value)}
     end
   end
+
+  defp shown([_one | _more] = asked, [{_key, _value} | _rest] = key, context) do
+    case key[:name] in [:answered_by, "answered_by"] and Answerers.who(asked, context.named) do
+      who when who in [false, ""] -> chosen(asked, key[:options])
+      who -> who
+    end
+  end
+
+  defp shown(%{"fields" => [_one | _more] = fields}, _key, _context) do
+    for field <- fields do
+      [field["label"] || field["name"], Field.type_words(field["type"]), needed(field)]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" · ")
+    end
+  end
+
+  defp shown([%{"label" => _label} | _more] = rows, _key, _context),
+    do: for(row <- rows, do: Enum.join([row["label"], row["value"] || ""], ": "))
+
+  defp shown(value, key, _context), do: chosen(value, key[:options])
+
+  defp needed(%{"required" => true}), do: gettext("needed")
+  defp needed(_field), do: nil
 
   defp chosen(value, options) when is_list(options) do
     Enum.find_value(options, plain(value), fn

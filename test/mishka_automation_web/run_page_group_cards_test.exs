@@ -390,6 +390,47 @@ defmodule MishkaAutomationWeb.RunPageGroupCardsTest do
              "not on this run&#39;s path"
 
     assert has_element?(view, "[data-testid=run-state]", "Finished well")
+
+    # The record of each says it whole, and that it cost nothing.
+    for {step, why} <- [
+          {"send", ~s(Skipped. The condition input.topic == "x" was false.)},
+          {"tell", "Skipped. The run went another way."}
+        ] do
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=" <> step)
+      said = words_of(view, "[data-testid=run-log-none]")
+      assert said =~ why
+      assert said =~ "The step did not run and cost nothing."
+    end
+  end
+
+  test "the way not taken names the condition that held", ctx do
+    line = fn id ->
+      settings = %{"level" => "info", "message" => id}
+      %{"id" => id, "group" => id, "type" => "flow.log", "name" => id, "settings" => settings}
+    end
+
+    condition = %{"value" => "input.topic", "is" => "not_empty"}
+
+    draft = %{
+      "meta" => %{"name" => "Two ways"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => for(key <- ~w(write send other), do: %{"key" => key, "name" => key}),
+      "steps" => Enum.map(~w(write send other), line),
+      "pipes" => [
+        %{"from" => "write", "to" => "send", "condition" => condition},
+        %{"from" => "write", "to" => "other"}
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id, input: %{"topic" => "x"}}, ctx.opts)
+    drain()
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=other")
+    assert words_of(view, "[data-testid=run-lane-step-other]") =~ "condition was true"
+
+    assert words_of(view, "[data-testid=run-log-none]") =~
+             "The condition input.topic is not empty was true, so the run went another way."
   end
 
   test "one step sent back twice counts its rounds, not two steps", ctx do

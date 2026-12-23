@@ -66,6 +66,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   alias MishkaAutomation.{CardClass, People, Run, RunEvent, Scope, Topics, Usage, Workflow}
   alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Decisions.People, as: Answerers
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
@@ -115,6 +116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         budget_of: nil,
         cost: AsyncResult.loading(),
         cost_of: nil,
+        named: {[], %{}},
         calls_shown: @calls,
         all: false,
         form_round: 0,
@@ -188,7 +190,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     |> read_journal(run)
     |> read_budget(run)
     |> read_cost(run, step)
+    |> read_named(run, step)
   end
+
+  # The names of the people the step's settings ask, read while its Config tab is open, once for
+  # the same people.
+  defp read_named(
+         %{assigns: %{tab: %{key: "config"}, named: {before, _names}}} = socket,
+         run,
+         %{id: _id} = step
+       ) do
+    settings = definition(run, step)["settings"] || %{}
+
+    case Answerers.named_ids(%{asked: settings["answered_by"]}) do
+      ^before -> socket
+      ids -> assign(socket, :named, {ids, People.by_id(ids, socket.assigns.current_user)})
+    end
+  end
+
+  defp read_named(socket, _run, _step), do: socket
+
+  defp definition(run, step), do: Enum.find(Page.steps(run), &(&1["id"] == step.id))
 
   defp may(%{workflow: workflow}, user) do
     %{
@@ -363,10 +385,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       socket
       |> Windows.close(@run_window)
       |> assign(:run_open, false)
-      |> Toast.push(:ok, text,
-        navigate: MishkaAutomationWeb.Routes.run_path(run.id),
-        link_label: gettext("Follow it")
-      )
+      |> Toast.push(:ok, text)
+      |> push_navigate(to: MishkaAutomationWeb.Routes.run_path(run.id))
 
     {:noreply, new_socket}
   end
@@ -946,7 +966,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       all: assigns.all,
       cost: assigns.cost,
       cost_panels: assigns.cost_panels,
-      definition: Enum.find(Page.steps(assigns.run), &(&1["id"] == assigns.step.id)),
+      definition: definition(assigns.run, assigns.step),
+      named: elem(assigns.named, 1),
       config_note:
         gettext(
           "The config this run used: {$version} of the workflow. A later edit does not change what a finished run shows.",

@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   require Ash.Query
 
   alias MishkaAutomation.{Budget, ModelProvider, PipeKind, Plugins, Run, StepRun, StepType, Wait}
+  alias MishkaAutomation.Builder.PipeRule
   alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Spend.{Gate, ProviderCap}
@@ -134,7 +135,8 @@ defmodule MishkaAutomationWeb.Run.Page do
   The lane, in the order the run went (`in_order/2`): each step of `steps/1` with its number, its
   kind and the kind's icon (the core `Stepper` draws it in the stop), its state in the run, the
   step run it shows (its newest attempt), its attempts and whether it waits for a person
-  (`asks?`) or for room in a budget (`held?`).
+  (`asks?`) or for room in a budget (`held?`). `not_run` says why a step nothing ran has no log: the
+  condition that sent the run another way, the outcome nothing follows, or the run's end before it.
   """
   @spec lane(Run.t()) :: [map()]
   def lane(run) do
@@ -167,6 +169,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         pill: answer,
         asks?: state == :wait and asks?(last, run),
         held?: state == :wait and held?(last, run),
+        not_run: not_run(state, last, step["id"], unreached, run),
         meta:
           waited(kind, answer, last, tries) ||
             skipped(state, last, step["id"], unreached) ||
@@ -259,13 +262,13 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   # Why a finished run did not take a step: the outcome it ended on had no path to it, a condition
   # it passed was false, or it went another way (a failure path of a step that went well).
-  defp skipped(:skipped, nil, id, %{after_end: after_end, after_condition: after_condition} = why) do
+  defp skipped(:skipped, nil, id, %{after_end: after_end} = why) do
     cond do
       id in after_end ->
         gettext("\"{$outcome}\" led nowhere", outcome: PipeKind.name(why.outcome))
 
-      id in after_condition ->
-        nil
+      turn = turn(id, why) ->
+        if turn.outcome == "true", do: gettext("condition was true")
 
       true ->
         gettext("not on this run's path")
@@ -274,19 +277,88 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp skipped(_state, _step_run, _id, _why), do: nil
 
+  # The record's sentence for a step nothing ran, nil for one that ran or is still to come.
+  defp not_run(:skipped, nil, id, %{after_end: after_end} = why, run) do
+    cond do
+      id in after_end ->
+        gettext(
+          ~s(Skipped. "{$step}" ended with "{$outcome}", and no path follows that. The step did not run and cost nothing.),
+          step: step_name(run, run.current_step_id),
+          outcome: PipeKind.name(why.outcome)
+        )
+
+      turn = turn(id, why) ->
+        turned(turn)
+
+      true ->
+        gettext("Skipped. The run went another way. The step did not run and cost nothing.")
+    end
+  end
+
+  defp not_run(:stopped, nil, _id, _why, _run),
+    do: gettext("The run was stopped before this step ran. It cost nothing.")
+
+  defp not_run(:todo, nil, _id, _why, %{state: state}) when state in [:failed, :cancelled],
+    do: gettext("The run ended before this step. The step did not run and cost nothing.")
+
+  defp not_run(_state, _step_run, _id, _why, _run), do: nil
+
+  defp turned(%{outcome: "true", rule: rule}) do
+    gettext(
+      "Skipped. The condition {$rule} was true, so the run went another way. The step did not run and cost nothing.",
+      rule: rule
+    )
+  end
+
+  defp turned(%{rule: rule}) do
+    gettext(
+      "Skipped. The condition {$rule} was false. The step did not run and cost nothing.",
+      rule: rule
+    )
+  end
+
+  # The last condition the run answered on its way to the step: the one that sent it elsewhere.
+  defp turn(id, %{turns: turns}), do: Enum.find(turns, &(id in &1.after))
+
+  defp step_name(run, id),
+    do: Enum.find_value(steps(run), id, &(&1["id"] == id && &1["name"]))
+
   # What lies after the step the run ended on (`ended_on`), and after each condition that ran.
   defp unreached(%{state: :succeeded} = run) do
     next = Enum.group_by(edges(run), & &1["from"], & &1["to"])
-    conditions = for %{type: "condition", step_id: id} <- step_runs(run), do: id
+    rules = for %{"type" => "condition"} = step <- steps(run), into: %{}, do: {step["id"], step}
+
+    turns =
+      for %{step_id: id, outcome: outcome} <- run |> step_runs() |> Enum.reverse(),
+          step = rules[id],
+          do: %{outcome: outcome, rule: rule(step), after: after_steps([id], next)}
 
     %{
       outcome: run.ended_on,
       after_end: after_steps(run.ended_on && [run.current_step_id], next),
-      after_condition: after_steps(conditions, next)
+      turns: turns
     }
   end
 
   defp unreached(_run), do: nil
+
+  # A condition in the builder's words, `input.topic == "x"`; one written as a script by its name.
+  defp rule(%{"settings" => %{"rules" => [_one | _more] = rules} = settings}) do
+    between = if settings["match"] == "any", do: gettext("or"), else: gettext("and")
+
+    Enum.map_join(rules, " #{between} ", fn rule ->
+      PipeRule.text(%{
+        "value" => rule["path"],
+        "is" => rule["op"],
+        "compared_with" => compared(rule["value"])
+      })
+    end)
+  end
+
+  defp rule(step), do: ~s("#{step["name"] || step["id"]}")
+
+  defp compared(value) when is_binary(value) or is_nil(value), do: value
+  defp compared(value), do: JSON.encode!(value)
 
   @doc """
   The ids of the steps some path of `edges` leads to from the step `from`, each once: what did not
