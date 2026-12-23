@@ -23,6 +23,10 @@ SPDX-License-Identifier: Apache-2.0
 - `Hub.RuleRows` leaves out the rules of a removed server's tools. The rules are kept, so a server
   added again under the same prefix finds them.
 - `Tools.needs_words/1`: a tool's permissions in words.
+- An outside tool's page (`library/tool.ex` `on_its_site/2`): a master on All sites reads it as the
+  admin of its site (`Hub.Servers.tool_site/2`, `AdminSite.acting/2`), picked by
+  `Hub.Page.ToolSiteForm` when several sites have it. A link from a site's own record says whose:
+  `Routes.tool_path/3`. `all_sites_walk_test.exs` follows every record link of the lists.
 
 ## Open
 

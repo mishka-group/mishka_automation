@@ -133,10 +133,10 @@ defmodule MishkaAutomation.Hub.RuleRows do
   defp listed(scope, actor) do
     rows = live(scope, actor)
 
-    case {Enum.any?(rows, &prefix(&1.tool)), home(scope)} do
+    case {Enum.any?(rows, &Servers.prefix(&1.tool)), home(scope)} do
       {true, site_id} when is_binary(site_id) ->
         there = Servers.prefixes(site_id)
-        Enum.filter(rows, &(is_nil(prefix(&1.tool)) or prefix(&1.tool) in there))
+        Enum.filter(rows, &(is_nil(Servers.prefix(&1.tool)) or Servers.prefix(&1.tool) in there))
 
       _none_to_ask_of ->
         rows
@@ -146,16 +146,6 @@ defmodule MishkaAutomation.Hub.RuleRows do
   defp home({:key, %HubClient{site_id: site_id}}), do: site_id
   defp home({:key, nil}), do: nil
   defp home(scope), do: site_of(scope)
-
-  # The prefix of the server a rule names, not of one for every server (`outside:*`).
-  defp prefix("outside:" <> rest) do
-    case String.split(rest, ":", parts: 2) do
-      [prefix, _tool] -> prefix
-      _every_server -> nil
-    end
-  end
-
-  defp prefix(_tool), do: nil
 
   # The scope with the row it names, read once: an MCP's group, a key's record.
   defp held({:mcp, site_id, key}, _actor), do: {:mcp, site_id, Catalog.group(site_id, key)}

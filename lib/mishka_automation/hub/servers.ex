@@ -75,6 +75,8 @@ defmodule MishkaAutomation.Hub.Servers do
   alias MishkaCmsCore.Runtime.States.RateLimitState
   alias MishkaInstaller.Event.Hook
 
+  require Ash.Query
+
   @call [:mishka_cms, :automation_hub_server, :call]
   @read [:mishka_cms, :automation_hub_server, :read]
   @check [:mishka_cms, :automation_hub_server, :check]
@@ -310,6 +312,57 @@ defmodule MishkaAutomation.Hub.Servers do
   """
   @spec library(String.t() | nil) :: [Tools.t()]
   def library(site_id), do: site_id |> site_tools() |> Enum.map(&library_tool/1)
+
+  @doc """
+  The site a master on All sites means with the outside tool `name`: the one `asked` names when it
+  has a server of the tool's prefix, else the only site with one. `:several` when more have, nil
+  when none has. The site comes loaded. One query, two when `asked` has none.
+  """
+  @spec tool_site(String.t(), String.t() | nil) :: struct() | :several | nil
+  def tool_site(name, asked) do
+    prefix = prefix(name)
+
+    case asked && on_sites(prefix, asked) do
+      [%{site: site} | _rest] -> site
+      _not_there -> only(on_sites(prefix, nil))
+    end
+  end
+
+  defp only([%{site: site}]), do: site
+  defp only([]), do: nil
+  defp only(_several), do: :several
+
+  # Two rows tell one site from several: a site has one live server of a prefix.
+  defp on_sites(prefix, site_id) do
+    HubServer
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(prefix == ^prefix and is_nil(removed_at) and site.active == true)
+    |> Ash.Query.select([:id, :site_id])
+    |> Ash.Query.load(:site)
+    |> Ash.Query.limit(2)
+    |> Ash.read!(authorize?: false, tenant: site_id)
+  end
+
+  @doc """
+  The server prefix in an outside tool's name, or nil for any other name and for a pattern over
+  every server.
+
+      iex> MishkaAutomation.Hub.Servers.prefix("outside:github:list_issues")
+      "github"
+      iex> MishkaAutomation.Hub.Servers.prefix("outside:*")
+      nil
+      iex> MishkaAutomation.Hub.Servers.prefix("blog:blog_post:publish")
+      nil
+  """
+  @spec prefix(String.t()) :: String.t() | nil
+  def prefix("outside:" <> rest) do
+    case String.split(rest, ":", parts: 2) do
+      [prefix, _tool] -> prefix
+      _every_server -> nil
+    end
+  end
+
+  def prefix(_name), do: nil
 
   @doc "The prefixes of the servers of `site_id` that are not removed. One query."
   @spec prefixes(String.t()) :: MapSet.t()

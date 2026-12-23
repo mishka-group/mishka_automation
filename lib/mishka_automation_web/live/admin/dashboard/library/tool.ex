@@ -11,8 +11,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   What the tool is comes from its declaration (`MishkaAutomation.Tools.of/1`, the core's
   operations registry, no query): its risk class, the permissions it needs, what it takes and
   gives, the tool that takes it back, where it comes from and the checks its receipt must pass.
-  A name no installed extension declares is still drawn, with a band that says so and no
-  buttons, never an error.
+  A name no installed extension declares is still drawn, with a band that says so, no buttons and
+  no Policy tab, never an error.
+
+  An outside server's tool is one site's. A master on All sites opens it as that site's admin, its
+  name at the head: the site `?site=` names, which every link from a site's own record carries,
+  else the only site that has it; when several have it the page asks which
+  (`MishkaAutomation.Hub.Page.ToolSiteForm`).
 
   What it may do on the site is real: the Policy tab's three cards and the head's Turn it off or
   on ask first, then are kept for the site (`MishkaAutomation.Settings.StandIns`, under the
@@ -80,15 +85,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   alias MishkaAutomation.{BlockRule, Events, HubServer, People, Tools, Topics}
   alias MishkaAutomation.Hub.Numbers
-  alias MishkaAutomation.Hub.Page.{Agent, Facts, ToolArgs}
+  alias MishkaAutomation.Hub.Page.{Agent, Facts, ToolArgs, ToolSiteForm}
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Hub.Rules.Names
+  alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
   alias MishkaAutomationWeb.Hub.ToolTry
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
 
   import MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, only: [is_rules_message: 1]
@@ -105,7 +112,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   @unused %{workflows: [], count: 0, tool_steps: 0, ai_steps: 0, agents: [], agents_count: 0}
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
+    socket = on_its_site(socket, params)
     user = socket.assigns.current_user
 
     new_socket =
@@ -125,6 +133,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
     {:ok, new_socket}
   end
+
+  # An outside server's tool is one site's, so a master on All sites reads and changes it as that
+  # site's admin (`AdminSite.acting/2`, no query); `which_site?` when several sites have it.
+  defp on_its_site(%{assigns: %{current_user: %{site_id: nil} = master}} = socket, params) do
+    case Servers.prefix(params["name"]) && Servers.tool_site(params["name"], asked(params)) do
+      nil ->
+        assign(socket, which_site?: false, whose: nil)
+
+      :several ->
+        assign(socket, which_site?: true, whose: nil)
+
+      site ->
+        assign(socket,
+          current_user: %{AdminSite.acting(master, site.id) | site: site},
+          all_sites: false,
+          which_site?: false,
+          whose: site.name
+        )
+    end
+  end
+
+  defp on_its_site(socket, _params), do: assign(socket, which_site?: false, whose: nil)
+
+  defp asked(params), do: Params.uuid(params["site"])
 
   defp tool_topics(site_id),
     do:
@@ -150,12 +182,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     new_socket =
       socket
       |> assign(origin: Facts.origin(socket.assigns.site_id))
-      |> assign(params: Map.take(params, ["tab"]), fresh: [])
-      |> assign(tab: if(params["tab"] in @tabs, do: params["tab"], else: "overview"))
+      |> assign(params: Map.take(params, ["tab", "site"]), fresh: [])
       |> read(String.slice(name, 0, 200))
       |> start_use()
+      |> pick_tab(params["tab"])
 
     {:noreply, new_socket}
+  end
+
+  # A tool nobody has holds no policy, so its page has no Policy tab.
+  defp pick_tab(%{assigns: %{tool: tool}} = socket, tab) do
+    shown? = tab in @tabs and not (tab == "policy" and tool.missing?)
+    assign(socket, :tab, if(shown?, do: tab, else: "overview"))
   end
 
   defp read(socket, name) do
@@ -525,6 +563,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       )
 
   @impl true
+  def handle_info({:site_picked, ToolSiteForm, site_id}, socket) do
+    path = Routes.tool_path(socket.assigns.tool.name, socket.assigns.params["tab"], site_id)
+    {:noreply, push_navigate(socket, to: path)}
+  end
+
   def handle_info({:form_saved, :create, %ToolArgs{} = form}, socket) do
     :ok = ToolTry.called(form)
     {:noreply, socket}
@@ -576,6 +619,49 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   ## The page
 
   @impl true
+  def render(%{which_site?: true} = assigns) do
+    ~H"""
+    <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="tool-page">
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+        counts={assigns[:sidebar_counts]}
+      />
+
+      <RecordPage.head
+        title={@tool.name}
+        title_class={[Components.serif_font(), "[overflow-wrap:anywhere]"]}
+        trail={trail()}
+      >
+        <:sub>{gettext("Several sites have an outside server with this tool.")}</:sub>
+      </RecordPage.head>
+
+      <section
+        class="rounded-2xl border border-[#ecebe6] bg-white px-[18px] py-4"
+        data-testid="tool-which-site"
+      >
+        <h2 class={["m-0 text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {gettext("Which site's tool?")}
+        </h2>
+        <p class="m-0 mt-[3px] mb-3 text-[12.5px] font-medium text-[#5c5a54]">
+          {gettext("Each site's server has its own rule, calls and tools. Pick one to open it.")}
+        </p>
+        <div class="max-w-[420px]">
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id="tool-site-form"
+            resource={ToolSiteForm}
+            current_user={@current_user}
+            submit={:external}
+            defaults={%{prefix: Servers.prefix(@tool.name)}}
+          />
+        </div>
+      </section>
+    </div>
+    """
+  end
+
   def render(assigns) do
     assigns = assign(assigns, tabs: tabs(assigns), state: state(assigns))
 
@@ -591,11 +677,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       <RecordPage.head
         title={@tool.name}
         title_class={[Components.serif_font(), "[overflow-wrap:anywhere]"]}
-        trail={[
-          %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
-          %{label: gettext("Library"), navigate: Routes.library_path()},
-          %{label: gettext("Tool")}
-        ]}
+        trail={trail()}
       >
         <:pill>
           <.link
@@ -624,6 +706,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         <:sub>
           {@tool.summary}
           <span :if={@tool.source}>· {gettext("from {$source}", source: @tool.source)}</span>
+          <Components.site_label :if={@whose} name={@whose} testid="tool-site" />
         </:sub>
         <:actions>
           <MishkaAutomationWeb.Live.switch held={@live_held} />
@@ -870,6 +953,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp state(%{tool: %{down: %{}}}), do: {:bad, gettext("Server unreachable")}
   defp state(%{here: %{agent: %{cap: cap}}}), do: mode(cap)
 
+  defp trail,
+    do: [
+      %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+      %{label: gettext("Library"), navigate: Routes.library_path()},
+      %{label: gettext("Tool")}
+    ]
+
   # What happens with the tool, in the same words wherever the page says it.
   defp mode(:off), do: {:mute, gettext("Off")}
   defp mode(:alone), do: {:ok, Tools.default_label(:alone)}
@@ -888,6 +978,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
        assigns.site_id && assigns.used.count + assigns.used.agents_count},
       {"policy", gettext("Policy"), nil}
     ]
+    |> Enum.reject(fn {key, _label, _count} -> key == "policy" and assigns.tool.missing? end)
     |> Enum.map(fn {key, label, count} ->
       %{
         key: key,

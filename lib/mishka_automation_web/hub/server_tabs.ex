@@ -387,7 +387,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         data-policy={row.policy}
       >
         <.link
-          navigate={Routes.tool_path(row.tool.name, "policy")}
+          navigate={Routes.tool_path(row.tool.name, "policy", @record.site_id)}
           class={[
             Components.mono_font(),
             "min-w-0 truncate text-[12px] font-bold text-[#17161a] no-underline after:absolute after:inset-0"

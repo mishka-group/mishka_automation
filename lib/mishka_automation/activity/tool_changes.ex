@@ -139,7 +139,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
        when action in [:tool_closed_sites, :tool_open_limits],
        do: MishkaAutomationWeb.Routes.settings_path("hub_open")
 
-  defp link(_action, tool, _payload, _site_id), do: MishkaAutomationWeb.Routes.tool_path(tool)
+  defp link(_action, tool, _payload, site_id),
+    do: MishkaAutomationWeb.Routes.tool_path(tool, nil, site_id)
 
   defp looser?(:tool_on, _from, _to), do: true
   defp looser?(:tool_reads_confirmed, _from, _to), do: true

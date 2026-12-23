@@ -26,6 +26,8 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
   @hub ["admin:dashboard:automation:hub", "admin:dashboard:automation:hub:manage"]
 
+  doctest MishkaAutomation.Hub.Servers
+
   setup do
     site = create_site!()
     :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")

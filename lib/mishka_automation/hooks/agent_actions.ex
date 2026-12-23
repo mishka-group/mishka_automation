@@ -60,7 +60,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
         (`MishkaAutomation.Builder.Agent`, #204), which runs each form's own action;
       * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`,
         `Trust.LedgerSearch`, `Library.*`, `People.Search`, `People.ProjectPick`,
-        `Template.Page.SiteForm`, `Workflow.Page.LowerManyForm`, `Workflow.Page.MoveForm`);
+        `Template.Page.SiteForm`, `Hub.Page.ToolSiteForm`, `Workflow.Page.LowerManyForm`,
+        `Workflow.Page.MoveForm`);
       * a check that keeps nothing (`Template.Page.AnswersForm`, `StepType.Page.TryForm`,
         `Hub.Page.ToolArgs`);
       * a form over a stored action, which is the agent's tool: the answers of a card
@@ -314,6 +315,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.People.Search,
     MishkaAutomation.People.ProjectPick,
     MishkaAutomation.Template.Page.SiteForm,
+    MishkaAutomation.Hub.Page.ToolSiteForm,
     MishkaAutomation.Workflow.Page.LowerManyForm,
     MishkaAutomation.Workflow.Page.MoveForm
   ]
