@@ -155,6 +155,120 @@ defmodule MishkaAutomationWeb.Builder.WorkflowInputsTest do
            ]
   end
 
+  # The rows of what one item of the field at `at` holds.
+  defp add_inner(view, at) do
+    view
+    |> element("#{@form} [phx-click=add_key_row][phx-value-index='#{at}'][phx-value-sub=fields]")
+    |> render_click()
+  end
+
+  defp remove_inner(view, at, row) do
+    view
+    |> element(
+      "#{@form} [phx-click=remove_key_row][phx-value-index='#{at}'][phx-value-sub=fields][phx-value-row='#{row}']"
+    )
+    |> render_click()
+  end
+
+  defp inner(workflow) do
+    workflow
+    |> session()
+    |> Map.fetch!(:document)
+    |> WorkflowInputs.of()
+    |> WorkflowInputs.fields()
+    |> Enum.find(&(&1["type"] == "list"))
+    |> WorkflowInputs.item_rows()
+  end
+
+  test "a list of addresses is asked for with the form alone, and a loop goes over each", ctx do
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.workflow.id))
+    render_hook(view, "set_left_tab", %{"tab" => "inspector"})
+
+    list = %{
+      "name" => "addresses",
+      "label" => "Addresses",
+      "type" => "list",
+      "required" => "true"
+    }
+
+    add(view)
+    type(view, %{"0" => %{list | "type" => "string"}})
+    refute has_element?(view, "#{@form} [phx-click=add_key_row]"), "a text holds no fields"
+
+    type(view, %{"0" => list})
+    add_inner(view, 0)
+
+    address = %{
+      "name" => "address",
+      "label" => "Address",
+      "type" => "string",
+      "required" => "true"
+    }
+
+    type(view, %{"0" => Map.put(list, "fields", %{"0" => address})})
+    add_inner(view, 0)
+    note = %{"name" => "note", "label" => "", "type" => "text"}
+    type(view, %{"0" => Map.put(list, "fields", %{"0" => address, "1" => note})})
+
+    assert [
+             %{"name" => "address", "label" => "Address", "required" => true},
+             %{"name" => "note", "label" => "note", "type" => "text", "required" => false}
+           ] = inner(ctx.workflow)
+
+    remove_inner(view, 0, 1)
+    assert [%{"name" => "address"}] = inner(ctx.workflow)
+
+    render_hook(view, "undo", %{})
+    assert [%{"name" => "address"}, %{"name" => "note"}] = inner(ctx.workflow)
+    assert has_element?(view, "#{@form} [name='form[fields][0][fields][1][name]'][value=note]")
+    remove_inner(view, 0, 1)
+
+    assert [%{name: "addresses", kind: :lines, placeholder: ~s([{"address":"…"}])}] =
+             Preview.defaults(session(ctx.workflow)).input_rows
+
+    inputs = WorkflowInputs.of(session(ctx.workflow).document)
+
+    loop = %{
+      "meta" => %{"name" => "Each address"},
+      "triggers" => [%{"type" => "manual"}],
+      "inputs" => inputs,
+      "groups" => [
+        %{
+          "key" => "each",
+          "name" => "Each",
+          "mode" => "for_each",
+          "rules" => %{"items" => "input.addresses", "lane" => "item"}
+        }
+      ],
+      "steps" => [
+        %{
+          "id" => "say",
+          "group" => "each",
+          "type" => "flow.log",
+          "name" => "Say",
+          "settings" => %{"message" => "To {{item.address}}"}
+        }
+      ]
+    }
+
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    workflow = published_workflow!(%{project_id: ctx.workflow.project_id, draft: loop}, opts)
+    typed = %{"addresses" => ~s([{"address": "ada@shop.test"}, {"address": "sam@shop.test"}])}
+    run = start_run!(%{workflow_id: workflow.id, input: typed}, opts)
+    drain()
+
+    assert %{state: :succeeded} =
+             Ash.get!(MishkaAutomation.Run, run.id, tenant: ctx.site.id, authorize?: false)
+
+    lines =
+      MishkaAutomation.RunEvent
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Enum.map(& &1.message)
+
+    assert "Say: To ada@shop.test" in lines
+    assert "Say: To sam@shop.test" in lines
+  end
+
   test "a workflow made from a template is tried with the template's own sample",
        %{conn: conn, admin: admin, site: site} = ctx do
     workflow =

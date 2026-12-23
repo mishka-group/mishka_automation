@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Builder.AskSetup do
   The Setup of a step that asks a person (`MishkaAutomation.StepType.Approval`,
   `MishkaAutomation.StepType.Question`): "Who answers its cards", a gervaz search combobox of
   people, then the rest of its settings as `MishkaAutomation.Builder.StepSetup` draws them, the
-  evidence its card shows (a name and a value each, row by row), and for a question the form a person fills in, built field by field (a name, a label, a type and
-  whether it is required; added and removed row by row, as a Choose a path step's rules are),
+  evidence its card shows (a name and a value each, row by row), and for a question the form a person
+  fills in, built field by field (a name, a label, a type and whether it is required, and for a list or
+  a group what one item holds; added and removed row by row, as a Choose a path step's rules are),
   saved as you type (`MishkaAutomation.Builder.Typed`).
 
   The picker searches a page of people at a time by email (`people/2`): the people of the
@@ -22,8 +23,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
 
   require Ash.Query
 
-  alias MishkaAutomation.Builder.AskSetup
-  alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Builder.{AskSetup, ItemFields, Typed}
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
   mishka_gervaz do
@@ -123,7 +123,7 @@ defmodule MishkaAutomation.Builder.AskSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "The answer is the run's output under each field's name: small letters, digits and _. Choices and the fields of a group or a list are set in the Code view."
+                "The answer is the run's output under each field's name: small letters, digits and _. A list or a group opens the fields of its item. Choices are set in the Code view."
               )
             end
           end
@@ -166,8 +166,21 @@ defmodule MishkaAutomation.Builder.AskSetup do
               label fn -> dgettext("mishka_gervaz", "Required") end
             end
           end
+
+          nested_field :fields, :key_list do
+            visible &ItemFields.holds?/1
+            options ItemFields.keys()
+
+            ui do
+              label fn -> dgettext("mishka_gervaz", "What one item holds") end
+              add_label fn -> dgettext("mishka_gervaz", "+ Add a field of the item") end
+              remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+            end
+          end
         end
       end
+
+      events ItemFields
 
       hooks do
         on_validate &Typed.changed/2

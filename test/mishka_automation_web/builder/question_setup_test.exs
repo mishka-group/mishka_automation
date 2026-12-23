@@ -124,6 +124,43 @@ defmodule MishkaAutomationWeb.Builder.QuestionSetupTest do
     assert [%{"name" => "answer"}] = fields(question)
   end
 
+  test "a question asks for a list, whose item's fields are made under it", ctx do
+    {:ok, view, _html} = live(ctx.conn, Routes.builder_path(ctx.workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:question", "container" => "main"})
+
+    view |> element("#pb-graph-node-question") |> render_click()
+    form = "#step-setup-question-form"
+    inner = "[phx-value-field=form_fields][phx-value-index='0'][phx-value-sub=fields]"
+    list = %{"name" => "guests", "label" => "Guests", "type" => "list", "required" => "true"}
+
+    typed = fn row ->
+      view |> form(form, %{"form" => %{"form_fields" => %{"0" => row}}}) |> render_change()
+    end
+
+    typed.(list)
+    view |> element("#{form} [phx-click=add_key_row]#{inner}") |> render_click()
+    guest = %{"name" => "guest", "label" => "Guest", "type" => "string", "required" => "true"}
+    typed.(Map.put(list, "fields", %{"0" => guest}))
+
+    assert [%{"name" => "guests", "type" => "list", "required" => true} = guests] =
+             asked(ctx.workflow)
+
+    assert [%{"name" => "guest", "label" => "Guest", "type" => "string", "required" => true}] =
+             guests["fields"]
+
+    view |> element("#{form} [phx-click=remove_key_row]#{inner}") |> render_click()
+    assert [%{"name" => "guests"} = guests] = asked(ctx.workflow)
+    assert guests["fields"] in [nil, []]
+  end
+
+  defp asked(workflow) do
+    {:ok, %{document: document}} = find_session(workflow.id)
+    document.nodes |> Enum.find(&(&1.id == "question")) |> fields()
+  end
+
   # The open document keeps a step's data with the keys its op cast; the draft writes them as text.
   defp fields(node),
     do: node.data |> Jason.encode!() |> Jason.decode!() |> get_in(["settings", "form", "fields"])

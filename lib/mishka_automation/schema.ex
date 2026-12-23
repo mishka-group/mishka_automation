@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Schema do
   `default` shows it (text as it is, anything else as JSON), the value an empty box runs with. A
   list or a group without one is typed as JSON, so its placeholder shows the shape, such as
   `[{"address": "…"}]`; `cast/2` reads that text back. Any other field shows its `help`. A long
-  text has `kind: :lines`, a box of more than one line, and a field of the format `file` has
+  text, a list and a group have `kind: :lines`, a box of more than one line, and a field of the format `file` has
   `kind: :file`, picked from the media library. With no shape, one row named `input`.
   """
   @spec input_rows(map() | nil) :: [input_row()]
@@ -183,7 +183,7 @@ defmodule MishkaAutomation.Schema do
   defp placeholder(%{"help" => help}) when is_binary(help) and help != "", do: help
   defp placeholder(_field), do: "value"
 
-  defp kind(%{"type" => "text"}), do: %{kind: :lines}
+  defp kind(%{"type" => type}) when type in ~w(text list group), do: %{kind: :lines}
   defp kind(%{"format" => "file"}), do: %{kind: :file}
   defp kind(_field), do: %{}
 
