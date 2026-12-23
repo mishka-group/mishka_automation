@@ -167,6 +167,66 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
              )
     end
 
+    test "Replace the secret says when the new one ends, so an ended connection works again",
+         ctx do
+      ended =
+        Ash.Seed.update!(ctx.connection, %{ends_at: DateTime.add(DateTime.utc_now(), -1, :day)})
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ended))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+      ends = "#connection-secret-form-1-form select[name='form[ends_in]']"
+
+      assert has_element?(view, ends <> " option[value='never'][selected]")
+      refute has_element?(view, ends <> " option[value='keep']")
+
+      view
+      |> form("#connection-secret-form-1-form")
+      |> render_submit(%{
+        "form" => %{
+          "secret" => "wh-new-secret-for-the-page",
+          "ends_in" => "90",
+          "check" => "false"
+        }
+      })
+
+      assert unmarked(settled(view)) =~ "is sealed."
+
+      sealed = MishkaAutomation.get_connection!(ended.id, [load: [:health]] ++ ctx.opts)
+      assert sealed.health == :ok
+      assert DateTime.diff(sealed.ends_at, DateTime.utc_now(), :day) in 89..90
+    end
+
+    test "Replace the secret keeps an end that is still far away, unless another is picked",
+         ctx do
+      ends_at = DateTime.add(DateTime.utc_now(), 60, :day)
+      far = Ash.Seed.update!(ctx.connection, %{ends_at: ends_at})
+      {:ok, view, _html} = live(ctx.site_conn, path(far))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+
+      view
+      |> form("#connection-secret-form-1-form")
+      |> render_submit(%{
+        "form" => %{
+          "secret" => "wh-new-secret-for-the-page",
+          "reason" => "Rotated",
+          "check" => "false"
+        }
+      })
+
+      assert unmarked(settled(view)) =~ "is sealed."
+      assert MishkaAutomation.get_connection!(far.id, ctx.opts).ends_at == far.ends_at
+    end
+
+    test "a new connection says it was saved just now, until it is used or no longer new", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      assert has_element?(view, "[data-testid=connection-band]", "Saved just now")
+
+      old = %{inserted_at: DateTime.add(DateTime.utc_now(), -1, :hour)}
+      Ash.Seed.update!(ctx.connection, old)
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      refute has_element?(view, "[data-testid=connection-band]")
+    end
+
     test "Pause asks first, and Undo turns it on again", ctx do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
 
