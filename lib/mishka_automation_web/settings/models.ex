@@ -469,7 +469,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   defp machines_text(%{connected: connected, idle: idle}) do
     count =
       gettext(
-        ".input {$count :number}\n.match $count\none {{1 machine is connected}}\n* {{{$count} machines are connected}}",
+        ".input {$count :number}\n.match $count\n0 {{No machine is connected}}\none {{1 machine is connected}}\n* {{{$count} machines are connected}}",
         count: connected
       )
 

@@ -14,7 +14,11 @@ defmodule MishkaAutomation.Coding.MachinesTest do
 
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
-  import MishkaAutomation.Test.HubToolCase, only: [people!: 1]
+
+  import MishkaAutomation.Test.HubToolCase,
+    only: [assert_allowed: 1, assert_denied: 1, call_tool: 3, people!: 1]
+
+  import MishkaAutomation.Test.HubLua, only: [caller: 3]
   import MishkaAutomation.Dev.Generator, only: [generate: 1, coding_machine: 1]
 
   import MishkaCmsCore.Test.Factory, only: [create_user_with_permissions!: 2]
@@ -22,6 +26,7 @@ defmodule MishkaAutomation.Coding.MachinesTest do
   alias MishkaAutomation.{Coding, CodingMachine, HubClient, Topics}
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.Coding.Machines.{Code, Hello}
+  alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Settings.Installed
 
   @hello %{"version" => "0.1.0", "agents" => ["claude_code"], "boxes" => ["container"]}
@@ -42,11 +47,11 @@ defmodule MishkaAutomation.Coding.MachinesTest do
 
   defp paired!(ctx, opts \\ []) do
     machine = machine!(ctx, opts)
-    {:ok, machine} = Machines.pair_agent(caller(ctx), machine.__metadata__.code)
+    {:ok, machine} = Machines.pair_agent(sender(ctx), machine.__metadata__.code)
     machine
   end
 
-  defp caller(ctx, user \\ nil),
+  defp sender(ctx, user \\ nil),
     do: %{site_id: ctx.site.id, client_id: ctx.key.id, user_id: (user || ctx.admin).id}
 
   defp hello, do: @hello |> Hello.builder() |> elem(1)
@@ -71,13 +76,13 @@ defmodule MishkaAutomation.Coding.MachinesTest do
       assert state(machine) == :waiting
 
       ref = :telemetry_test.attach_event_handlers(self(), [Machines.paired_event()])
-      assert {:ok, paired} = Machines.pair_agent(caller(ctx), String.downcase(code))
+      assert {:ok, paired} = Machines.pair_agent(sender(ctx), String.downcase(code))
       assert paired.id == machine.id
       assert_receive {_event, ^ref, _count, %{machine_id: id, kind: :mcp}} when id == machine.id
       assert state(machine) == :connected
 
       other = %{
-        caller(ctx)
+        sender(ctx)
         | client_id: hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id).id
       }
 
@@ -90,11 +95,11 @@ defmodule MishkaAutomation.Coding.MachinesTest do
       old = machine.__metadata__.code
       late = aged!(machine, %{code_ends_at: DateTime.add(DateTime.utc_now(), -1, :second)})
       assert state(late) == :not_paired
-      assert {:error, _not_valid} = Machines.pair_agent(caller(ctx), old)
+      assert {:error, _not_valid} = Machines.pair_agent(sender(ctx), old)
 
       assert {:ok, renewed} = CodingMachine.change(late, :new_code, %{}, ctx.admin)
       assert renewed.__metadata__.code != old
-      assert {:ok, _paired} = Machines.pair_agent(caller(ctx), renewed.__metadata__.code)
+      assert {:ok, _paired} = Machines.pair_agent(sender(ctx), renewed.__metadata__.code)
     end
 
     test "is kept only as a hash of its site, and is on no message", ctx do
@@ -128,7 +133,7 @@ defmodule MishkaAutomation.Coding.MachinesTest do
             )
 
       assert_receive {_event, ^ref, _count, %{burned: true}}
-      assert {:error, _} = Machines.pair_agent(caller(ctx), machine.__metadata__.code)
+      assert {:error, _} = Machines.pair_agent(sender(ctx), machine.__metadata__.code)
       assert state(machine) == :not_paired
       assert state(theirs) == :waiting
     end
@@ -144,8 +149,8 @@ defmodule MishkaAutomation.Coding.MachinesTest do
     test "of a person's machine works only for that person's own agent", ctx do
       owner = create_user_with_permissions!([], site_id: ctx.site.id)
       code = machine!(ctx, owner_id: owner.id).__metadata__.code
-      assert {:error, _} = Machines.pair_agent(caller(ctx), code)
-      assert {:ok, _paired} = Machines.pair_agent(caller(ctx, owner), code)
+      assert {:error, _} = Machines.pair_agent(sender(ctx), code)
+      assert {:ok, _paired} = Machines.pair_agent(sender(ctx, owner), code)
     end
 
     test "pairs one machine with one agent, a runner's code no agent, and nothing while off",
@@ -153,12 +158,12 @@ defmodule MishkaAutomation.Coding.MachinesTest do
       paired!(ctx)
 
       assert {:error, sentence} =
-               Machines.pair_agent(caller(ctx), machine!(ctx).__metadata__.code)
+               Machines.pair_agent(sender(ctx), machine!(ctx).__metadata__.code)
 
       assert sentence =~ "already"
 
       other = %{
-        caller(ctx)
+        sender(ctx)
         | client_id: hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id).id
       }
 
@@ -167,6 +172,46 @@ defmodule MishkaAutomation.Coding.MachinesTest do
 
       {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Coding.plugin(), false)
       assert {:error, _} = Machines.pair_runner(ctx.site.id, "203.0.113.20", runner, hello())
+    end
+  end
+
+  describe "an agent on the hub" do
+    setup ctx do
+      caller = &caller(ctx.admin, ctx.site.id, client_id: &1, group: "dev", read_only: false)
+      %{agent: caller.(ctx.key.id), as: caller}
+    end
+
+    test "has no tool that makes a code: only a person does, on the page" do
+      reach =
+        for tool <- Catalog.tools(), tool.resource == CodingMachine, do: {tool.name, tool.action}
+
+      assert {"machines.pair", :pair_agent} in reach
+      making = [:pair, :master_pair, :new_code, :new_key]
+      assert Enum.filter(reach, fn {_name, action} -> action in making end) == []
+    end
+
+    test "hears the same words for a used, an ended, another site's and a wrong code, five times",
+         ctx do
+      used = machine!(ctx).__metadata__.code
+      other = hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id)
+      tried = &call_tool(&1, "machines.pair", %{"pairing_token" => &2})
+      assert_allowed(tried.(ctx.as.(other.id), used))
+
+      ended = machine!(ctx)
+      aged!(ended, %{code_ends_at: DateTime.add(DateTime.utc_now(), -1, :second)})
+      project = create_project!([name: "Theirs"], actor: ctx.stranger, tenant: ctx.other.id)
+
+      theirs =
+        machine!(ctx, project_ids: [project.id], actor: ctx.stranger, tenant: ctx.other.id)
+
+      codes = [used, ended.__metadata__.code, theirs.__metadata__.code, "ZZZ-ZZZ", "ZZZ-ZZ2"]
+      refused = for code <- codes, do: ctx.agent |> tried.(code) |> assert_denied() |> inspect()
+      assert [words] = Enum.uniq(refused)
+      assert words =~ "not valid"
+
+      right = machine!(ctx).__metadata__.code
+      assert ctx.agent |> tried.(right) |> assert_denied() |> inspect() == words
+      assert state(theirs) == :waiting
     end
   end
 
