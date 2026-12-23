@@ -31,6 +31,12 @@ defmodule MishkaAutomationWeb.Live do
       socket
       |> Live.tables(&Topics.templates/1, &refresh/1)
 
+  ## Automation is off
+
+  `off/1` keeps in `@off` why the site's Automation is off (`MishkaAutomation.Settings.Switch`), nil
+  while it is on, and follows the switch; `off_band/1` says it under a page's head. The pages stay
+  open while it is off: runs that were going finish, and their cards still wait for a person.
+
   ## Newer rows
 
   Rows never move under a reader who has gone past the first page (#76): a table's `on_realtime`
@@ -56,9 +62,14 @@ defmodule MishkaAutomationWeb.Live do
 
   import Phoenix.LiveView, only: [attach_hook: 4]
 
+  alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
+  @pubsub MishkaCmsCore.PubSub
   @newer_event [:mishka_cms, :automation_live, :newer_row]
   @newer_tables {__MODULE__, :newer_tables}
 
@@ -100,6 +111,66 @@ defmodule MishkaAutomationWeb.Live do
   end
 
   defp hold_row(_message, socket, _refresh), do: {:cont, socket}
+
+  ## Automation is off
+
+  @doc """
+  Keeps in `@off` why Automation is off for the site of `@current_user`, nil while it is on, and
+  follows the switch. A master on All sites has no site to say it of.
+  """
+  @spec off(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def off(%{assigns: %{current_user: %{site_id: nil}}} = socket), do: assign(socket, :off, nil)
+
+  def off(%{assigns: %{current_user: %{site_id: site_id} = user}} = socket) do
+    topic = "setting:#{site_id}:updated"
+    if Phoenix.LiveView.connected?(socket), do: Phoenix.PubSub.subscribe(@pubsub, topic)
+
+    socket
+    |> assign(:off, Switch.why(site_id, user))
+    |> attach_hook(:automation_off, :handle_info, &off_heard(&1, &2, topic))
+  end
+
+  defp off_heard(%Phoenix.Socket.Broadcast{topic: topic, payload: payload}, socket, topic) do
+    %{site_id: site_id} = user = socket.assigns.current_user
+
+    case payload do
+      %{data: %{key: "automation.on"}} ->
+        {:halt, assign(socket, :off, Switch.why(site_id, user))}
+
+      _another ->
+        {:cont, socket}
+    end
+  end
+
+  defp off_heard(_message, socket, _topic), do: {:cont, socket}
+
+  attr(:off, :any, required: true, doc: "the page's `@off` (`off/1`)")
+  attr(:site_id, :string, required: true)
+
+  @doc "The band under a page's head while Automation is off for the site: who, when and why, and the way to the switch."
+  def off_band(assigns) do
+    ~H"""
+    <Components.banner :if={@off} tone={:bad} icon="pause" testid="page-off-band">
+      <strong>{gettext("Automation is off on {$site}", site: site_name(@site_id))}</strong>
+      <span class="block font-medium">
+        {gettext("Nothing starts here. Runs that were going finish, and nothing was deleted.")}
+      </span>
+      <span :if={line = Frame.why_line(@off)} class="block font-medium">{line}</span>
+      <:actions>
+        <Components.action_button navigate={Routes.settings_path()} data-testid="page-off-settings">
+          {gettext("Open Settings")}
+        </Components.action_button>
+      </:actions>
+    </Components.banner>
+    """
+  end
+
+  defp site_name(site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name}} -> name
+      _unknown -> gettext("this site")
+    end
+  end
 
   ## Newer rows
 

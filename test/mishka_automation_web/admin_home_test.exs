@@ -8,6 +8,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
 
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.Settings.Switch
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   setup :serve_localhost!
@@ -31,6 +32,32 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
       |> follow_redirect(conn, "/admin/dashboard/automation/templates")
 
     assert has_element?(gallery, "[data-testid=templates-page]")
+  end
+
+  test "a site's Overview and Workflows stay open while its Automation is off, and say so at once",
+       %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    conn = log_in(build_conn_for_host(), admin)
+    band = "[data-testid=page-off-band]"
+
+    views =
+      for path <- ["", "/workflows"] do
+        {:ok, view, _html} = live(conn, "/admin/dashboard/automation" <> path)
+        render_async(view)
+        refute has_element?(view, band)
+        view
+      end
+
+    {:ok, _why} = Switch.off(admin, site.id, "Moving the shop")
+
+    for view <- views do
+      assert has_element?(view, band, words("Automation is off on #{site.name}"))
+      assert has_element?(view, band, words("Moving the shop"))
+      assert has_element?(view, band <> " a[href='/admin/dashboard/automation/settings']")
+    end
+
+    :ok = Switch.on(admin, site.id)
+    for view <- views, do: refute(has_element?(view, band))
   end
 
   test "the page carries the design's motion styles once", %{conn: conn} do

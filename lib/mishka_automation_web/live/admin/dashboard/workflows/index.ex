@@ -120,6 +120,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> BulkBand.attach()
       |> MishkaAutomationWeb.Live.tables(&Topics.templates/1, &templates_seen/1, halt: false)
       |> MishkaAutomationWeb.Live.newer([@table])
+      |> MishkaAutomationWeb.Live.off()
       |> load_choices()
 
     {:ok, new_socket}

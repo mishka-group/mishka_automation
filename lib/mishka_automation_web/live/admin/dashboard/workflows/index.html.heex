@@ -59,6 +59,8 @@ SPDX-License-Identifier: Apache-2.0
     </:actions>
   </Components.page_head>
 
+  <MishkaAutomationWeb.Live.off_band off={@off} site_id={@current_user.site_id} />
+
   <Components.banner
     :if={first_workflow?(assigns)}
     tone={:info}

@@ -78,6 +78,8 @@ SPDX-License-Identifier: Apache-2.0
     </Components.page_head>
   </div>
 
+  <MishkaAutomationWeb.Live.off_band off={@off} site_id={@current_user.site_id} />
+
   <div
     :if={
       @may_provision? and
