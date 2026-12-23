@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       publisher (`ProjectMember :first`), a level card (`Wait :open_level`, through
       `Workflow :ask_level`), a usage row's day line (`UsageDay :add`, #257).
     * **A skill's versions, files and uses** (#262): written only by the skill's own `create`,
-      `new_version` and `go_live`, and by the AI step that loads it (`SkillUse :record`); an agent
+      `new_version`, `go_live`, `go_back` and `discard_draft`, and by the AI step that loads it (`SkillUse :record`); an agent
       reads `Skill :for_site`.
     * **What a call spent** (`Usage :record`, #257): written only by `MishkaAutomation.Spend.record/1`
       for the engine; its policy refuses every person. An agent step's turns (`AgentTurn :save`,
@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
         change by themselves: an agent changes the open draft through `workflows.apply`
         (`MishkaAutomation.Builder.Agent`, #204), which runs each form's own action;
       * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`,
-        `Trust.LedgerSearch`, `Library.*`, `People.Search`, `People.ProjectPick`,
+        `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `People.Search`, `People.ProjectPick`,
         `Template.Page.SiteForm`, `Hub.Page.ToolSiteForm`, `Workflow.Page.LowerManyForm`,
         `Workflow.Page.MoveForm`);
       * a check that keeps nothing (`Template.Page.AnswersForm`, `StepType.Page.TryForm`,
@@ -321,6 +321,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   ]
 
   @over_actions [
+    {MishkaAutomation.Library.SkillForm, "Skill :create"},
+    {MishkaAutomation.Library.SkillVersionForm, "Skill :new_version"},
     {MishkaAutomation.Decisions.AnswerForm, "Wait :answer"},
     {MishkaAutomation.Decisions.RejectForm, "Wait :answer"},
     {MishkaAutomation.Decisions.ChangesForm, "Wait :answer"},
@@ -677,8 +679,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a site's own skills, without the global ones; an agent reads for_site"},
           {Skill, [:library, :taken],
            "the system's reads of the Library's cards and of a name a new skill takes"},
-          {SkillVersion, :all,
-           "a skill's version, written only by the skill's create, new_version and go_live"},
+          {SkillVersion, :all, "a skill's version, written only by the skill's own actions"},
           {SkillFile, [:read], @primary},
           {SkillFile, [:live], "the live files an AI step sends, read by the step itself"},
           {SkillFile, [:write], "a version's file, written only by its version's write"},
@@ -709,7 +710,17 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {Removal, [:remove, :give_back]},
     {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
     {Workflow, [:publish, :restore, :go_live, :raise_level, :undo_raise, :destroy]},
-    {Skill, [:go_live, :master_go_live]},
+    {Skill,
+     [
+       :go_live,
+       :master_go_live,
+       :go_back,
+       :master_go_back,
+       :turn_on,
+       :master_turn_on,
+       :destroy,
+       :master_destroy
+     ]},
     {Budget, [:set, :change, :remove]},
     {MishkaAutomation.Settings.LimitsForm, [:save]},
     {MishkaAutomation.Settings.StandInForm, [:save]},
@@ -752,7 +763,17 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {EvalSuite, [:configure, :master_configure]},
     {EvalCase, [:remove, :master_remove]},
-    {Skill, [:create, :master_create, :new_version, :master_new_version]},
+    {Skill,
+     [
+       :create,
+       :master_create,
+       :new_version,
+       :master_new_version,
+       :discard_draft,
+       :master_discard_draft,
+       :turn_off,
+       :master_turn_off
+     ]},
     {KnowledgeSource, [:edit, :turn, :run_now, :remove, :bring_back]},
     {Channel, [:create, :update]},
     {Alert, [:set]},

@@ -25,7 +25,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. AI steps are real since #259 and say their own kind, so the AI stand-in goes once the dev samples use them; the other two when those step types exist. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#27)
 - [ ] **What it uses:** (#27)
-  - [ ] **Skills:** linked to the Library's shelf until a Skill page exists. `workflow/sample.ex` `skills` (#65)
   - [ ] **The coding agent of a step** is a sample name until coding agent steps exist. `workflow/sample.ex` `models` (#71)
 - [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#27)
 - [ ] **Five small words that do not fit:** the pill "Healthy" beside a "stopped" banner, "of the last 20", "No reason was given." after a restore, a provider's page that reads an older test, and a note's link to a run its reader may not open. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
@@ -95,7 +94,9 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Library
 
-- [ ] **Skills** (a card and New skill): the cards, their categories, files, tokens and counts are real (`MishkaAutomation.Skills.library/1`, #262); pressing a card or New skill says so in a toast until the skill's page (its files, versions, Used by, Upload a new version and Test on a draft) exists, and a card's bots count is 0 until bots exist. Issue: [#65](https://github.com/mishka-group/mishka_automation/issues/65). `live/admin/dashboard/library/index.ex`, `library/parts.ex`
+- [ ] **Test it on a draft** (a skill's page): one text answered with the skill and without it. Not built; the page has no button for it. Issue: [#65](https://github.com/mishka-group/mishka_automation/issues/65). `live/admin/dashboard/library/skill.ex`
+- [ ] **Who may use a skill** (New skill, Upload a new version): a skill belongs to its whole site, or to every site; no part keeps it to one project or person, so the forms do not ask. Issue: [#65](https://github.com/mishka-group/mishka_automation/issues/65). `library/skill_form.ex`
+- [ ] **A skill card's bots count** is 0 until bots exist (#58). `library/parts.ex`
 - [ ] **Evals button** ("Evals: x of y pass"): a sample count; pressing it says so. Real once eval suites exist. `library/sample.ex` `evals/0`, `live/admin/dashboard/library/index.ex` (#35)
 - [ ] **How many bots may call a tool** (a tool's page, "One thing, used three ways"): a sample made from the tool's name. Real once bots exist. `library/sample.ex` `bots/1` (#35)
 - [ ] **The same call twice is not refused by the hub** (tool page, Policy tab, "Kept safe by the hub"): the panel lists what holds today (the permission a caller needs, a change of the default that asks why, whether the tool is locked, its receipt checks, a read-only key refused a change, Ask first, the call log). The hub refuses a second run of a call that carries a key (#273, `Hub.Claims`), and only the agent step sends one: an MCP client has no way to name its call yet, so the design's "The same call twice does nothing" does not hold for it. (A master's lock for all sites is a hub rule on All sites, #193, listed under "Rules on this tool".) `hub/call.ex`, `live/admin/dashboard/library/tool.ex` `policy/1` (#35)

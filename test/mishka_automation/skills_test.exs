@@ -33,6 +33,8 @@ defmodule MishkaAutomation.SkillsTest do
   # A test plugs a skill into the node's "automation:skills" event.
   use MishkaAutomation.Test.Case, async: false
 
+  require Ash.Query
+
   alias MishkaAutomation.AI.Skills, as: AISkills
   alias MishkaAutomation.{Skill, Skills, SkillVersion}
 
@@ -546,6 +548,137 @@ defmodule MishkaAutomation.SkillsTest do
       assert {:error, _refused} =
                MishkaAutomation.new_skill_version(global, %{files: files()}, opts(ctx))
     end
+  end
+
+  describe "a draft" do
+    test "is written over while it waits, and refused from an older reading", ctx do
+      skill = skill!(ctx) |> then(&live!(ctx, &1))
+      [first] = versions(ctx, skill)
+
+      skill =
+        MishkaAutomation.new_skill_version!(
+          skill,
+          %{files: files(), note: "One", opened: first.id},
+          opts(ctx)
+        )
+
+      assert {:error, error} =
+               MishkaAutomation.new_skill_version(
+                 skill,
+                 %{files: files(), opened: first.id},
+                 opts(ctx)
+               )
+
+      assert [said] = messages(error)
+      assert said =~ "Version 2 was saved since you opened this."
+
+      MishkaAutomation.new_skill_version!(skill, %{files: files(), note: "Two"}, opts(ctx))
+
+      assert [%{number: 2, state: :draft, note: "Two"}, %{number: 1, state: :live}] =
+               versions(ctx, skill)
+    end
+
+    test "is discarded without touching the live version; an only draft is removed instead",
+         ctx do
+      skill = skill!(ctx)
+      assert {:error, _only_a_draft} = MishkaAutomation.discard_skill_draft(skill, opts(ctx))
+
+      skill = live!(ctx, skill)
+      MishkaAutomation.new_skill_version!(skill, %{files: files()}, opts(ctx))
+      MishkaAutomation.discard_skill_draft!(skill, opts(ctx))
+
+      assert [%{number: 1, state: :live}] = versions(ctx, skill)
+      assert {:error, _none_waits} = MishkaAutomation.discard_skill_draft(skill, opts(ctx))
+    end
+  end
+
+  test "going back makes a copy of an older version live, and a run keeps the one it started with",
+       ctx do
+    skill = skill!(ctx) |> then(&live!(ctx, &1))
+    started = DateTime.utc_now()
+    other = String.replace(@skill_md, "short", "long")
+    skill = MishkaAutomation.new_skill_version!(skill, %{files: files(other)}, opts(ctx))
+    skill = live!(ctx, skill, 2)
+
+    assert {:error, error} =
+             MishkaAutomation.skill_go_live(skill, 1, %{confirm: true}, opts(ctx))
+
+    assert [said] = messages(error)
+    assert said =~ "Version 1 was replaced."
+
+    skill = MishkaAutomation.skill_go_back!(skill, 1, "Too long", opts(ctx))
+    assert skill.live_version == 3
+
+    assert [
+             %{number: 3, state: :live, copy_of: 1, note: "Too long"},
+             %{number: 2, state: :replaced},
+             %{number: 1, state: :replaced}
+           ] = versions(ctx, skill)
+
+    assert {:ok, [%{version: 3, instructions: now}]} = Skills.live(ctx.site.id, ["house-style"])
+    assert now =~ "short"
+
+    assert {:ok, [%{version: 1}]} = Skills.live(ctx.site.id, ["house-style"], started)
+  end
+
+  test "a skill that is off is listed with no text until it is on again", ctx do
+    skill = skill!(ctx) |> then(&live!(ctx, &1))
+    assert {:error, _no_reason} = MishkaAutomation.turn_skill_off(skill, nil, opts(ctx))
+
+    skill = MishkaAutomation.turn_skill_off!(skill, "Out of date", opts(ctx))
+    assert skill.off_by_id == ctx.admin.id
+
+    assert {:ok, [%{off?: true, instructions: "", files: []}]} =
+             Skills.live(ctx.site.id, ["house-style"])
+
+    skill = MishkaAutomation.turn_skill_on!(skill, opts(ctx))
+    assert %{off_at: nil, off_reason: nil, off_by_id: nil} = skill
+    assert {:ok, [%{off?: false}]} = Skills.live(ctx.site.id, ["house-style"])
+  end
+
+  test "a skill a workflow names is not removed and says where", ctx do
+    skill = skill!(ctx) |> then(&live!(ctx, &1))
+    workflow = naming!(ctx, "Blog desk")
+
+    assert {:error, error} = MishkaAutomation.remove_skill(skill, opts(ctx))
+    assert [said] = messages(error)
+    assert said =~ "1 workflow uses this skill: Blog desk"
+
+    MishkaAutomation.archive_workflow!(workflow, opts(ctx))
+    assert :ok = MishkaAutomation.remove_skill(skill, opts(ctx))
+    assert [] = Ash.read!(SkillVersion, opts(ctx))
+  end
+
+  defp versions(ctx, skill),
+    do:
+      SkillVersion
+      |> Ash.Query.filter(skill_id == ^skill.id)
+      |> Ash.Query.sort(number: :desc)
+      |> Ash.read!(opts(ctx))
+
+  defp naming!(ctx, name) do
+    step = %{
+      "id" => "write",
+      "type" => "ai.generate",
+      "name" => "Write",
+      "group" => "write",
+      "settings" => %{"prompt" => "Write.", "skills" => ["house-style"]}
+    }
+
+    MishkaAutomation.create_workflow!(
+      %{
+        name: name,
+        project_id: ctx.project.id,
+        draft: %{
+          "meta" => %{"name" => name},
+          "triggers" => [%{"type" => "manual"}],
+          "groups" => [%{"key" => "write", "name" => "Write"}],
+          "steps" => [step],
+          "pipes" => []
+        }
+      },
+      opts(ctx)
+    )
   end
 
   test "an AI step reads its skills in one query", ctx do

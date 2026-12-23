@@ -1568,11 +1568,13 @@ _Avoid_: prompt template, macro, recipe, plugin (a plugin may ship skills)
 
 **Skill version**:
 One upload of a skill's folder: a draft, live (the one steps send) or replaced. Going live is one
-action, and the live version before it is replaced.
+action, and the live version before it is replaced. A run keeps the one live when it started; an
+older one comes back as a copy, a new version.
 _Avoid_: revision, release, draft (alone)
 
 **Skill use**:
-One step's visit in a run that loaded a skill: the version sent, the files it read and the tokens.
+One step's visit in a run that names a skill: whether it was loaded or off, the version sent, the
+files it read and the tokens.
 The Library's counts (the steps that used it, the share of their runs that loaded it) are read
 from them.
 _Avoid_: load count, hit, call

@@ -1054,9 +1054,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
   The skills of the site and the global ones, then the plugins' (`MishkaAutomation.Skills.library/1`),
   by category, seven at first with New skill, all of them on Show all: each card's files and
   tokens (what it adds to each call, all of its files on hover) are its live version's, its steps those that used it and its share the runs of theirs
-  that loaded it. A skill with only a draft says so.
+  that loaded it. A skill with only a draft, or one that is off, says so. A card opens the skill's
+  page; New skill is only for who may write one (`writer?`).
   """
   attr(:skills, :list, required: true)
+  attr(:writer?, :boolean, default: true)
   attr(:cat, :string, default: "all")
   attr(:all?, :boolean, default: false)
   attr(:q, :string, default: nil)
@@ -1112,13 +1114,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
         />
       </div>
       <div class="mt-3.5 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
-        <button
+        <.link
           :for={skill <- @shown}
-          type="button"
-          phx-click="skill"
-          phx-value-id={skill.id}
+          navigate={Routes.skill_path(skill.id)}
           class={[
-            "mk-card block cursor-pointer rounded-[14px] border bg-white p-3.5 text-left text-inherit",
+            "mk-card block rounded-[14px] border bg-white p-3.5 text-left text-inherit no-underline",
             if(skill.draft?, do: "border-[#c3c1f0]", else: "border-[#ecebe6]")
           ]}
           data-testid="library-skill"
@@ -1167,6 +1167,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
             </span>
           </div>
           <div class="mt-2.5 flex flex-wrap gap-[5px] border-t border-[#f0efea] pt-2.5">
+            <span :if={skill.off?} class={chip()} data-testid="library-skill-off">
+              {gettext("turned off")}
+            </span>
             <span :if={skill.draft?} class={chip()} data-testid="library-skill-draft">
               {gettext("a draft, not used yet")}
             </span>
@@ -1184,9 +1187,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
                   )}
             </span>
           </div>
-        </button>
+        </.link>
         <button
-          :if={is_nil(@q)}
+          :if={is_nil(@q) and @writer?}
           type="button"
           phx-click="new_skill"
           class="mk-card flex min-h-[190px] cursor-pointer flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-[#c3c1f0] bg-[#faf9ff] p-3.5 text-center text-[#1b1a18]"
@@ -1197,9 +1200,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           </span>
           <span class="text-[13px] font-bold text-[#17161a]">{gettext("New skill")}</span>
           <span class="max-w-[200px] text-[11.5px] font-medium text-[#6f6d68]">
-            {gettext(
-              "Write its rules here, or drop a folder with a SKILL.md. Its description says when it applies."
-            )}
+            {gettext("Write its rules here. Its description says when it applies.")}
           </span>
         </button>
       </div>
@@ -1242,7 +1243,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   defp no_skills(_every, nil),
     do: %{
       title: gettext("No skill in this category"),
-      text: gettext("A skill's category is picked on its own page."),
+      text: gettext("A skill's category is picked when it is written."),
       back?: true
     }
 

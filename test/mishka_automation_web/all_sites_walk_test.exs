@@ -116,10 +116,12 @@ defmodule MishkaAutomationWeb.AllSitesWalkTest do
       "/people/#{ctx.owner.id}",
       "/workflows/#{ctx.workflow.id}",
       "/settings/connections/#{ctx.connection.slug}",
-      "/library/tools/outside"
+      "/library/tools/outside",
+      "/library/skills/writing-a-blog-post"
     ]
 
     lists = [
+      Routes.library_path(),
       Routes.hub_path(),
       Routes.hub_clients_path(),
       Routes.people_path(),

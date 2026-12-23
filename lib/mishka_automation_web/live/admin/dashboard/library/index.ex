@@ -36,8 +36,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   do not see it.
 
   The skills are the site's and the global ones with the plugins' (`MishkaAutomation.Skills.library/1`,
-  #262), read with the shelves; a skill's own page and New skill come with #65 and say so when
-  pressed. "How one step is put together" is a real AI step of the site
+  #262; on All sites the global ones alone), read with the shelves and again once for a burst of their changes; a card opens the
+  skill's page, and New skill, for who may write one, is a form over a window
+  (`MishkaAutomation.Library.SkillForm`, #65) that opens the new skill's page. "How one step is put together" is a real AI step of the site
   (`MishkaAutomationWeb.Library.Anatomy`, #266), read with the shelves. The evals are drawn from
   `MishkaAutomationWeb.Library.Sample` and say so when pressed.
   """
@@ -53,20 +54,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.Hub.Page.Agent
+  alias MishkaAutomation.Library.SkillForm
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.{StepTypeSwitch, Tools, Topics}
+  alias MishkaAutomation.{Skill, Skills, StepTypeSwitch, Tools, Topics}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Anatomy, Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
 
   import MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, only: [is_rules_message: 1]
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
 
   @risks ~w(all flow read change outside person missing)
   @pols ~w(all ask never person)
-  @cats ["all" | MishkaAutomation.Skills.categories()]
+  @cats ["all" | Skills.categories()]
+  @skill_window "library-skill-window"
   @keys ~w(q risk pol source tq page cat all)
   @no_library %{types: [], shelves: [], top: [], missing: [], workflows: 0}
 
@@ -81,9 +84,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(params: %{}, q: nil, tq: nil, risk: "all", pol: "all", source: "all", page: 1)
       |> assign(cat: "all", all?: false, add_server?: add_server?(user))
       |> assign(skills: [], anatomy: nil)
+      |> assign(writer?: Skills.Page.writer?(user), round: 0)
       |> assign(library: @no_library, tools: [], uncallable: 0, dropped: [], source_param: nil)
       |> start_read()
       |> Ask.attach()
+      |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> LivePage.follow(&library_topics/1)
 
@@ -98,7 +103,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     do:
       Topics.workflows(site_id) ++
         Topics.step_type_switches(site_id) ++
-        StandIns.topics(site_id) ++ Topics.tool_calls(site_id) ++ Topics.hub_rules(site_id)
+        StandIns.topics(site_id) ++
+        Topics.tool_calls(site_id) ++ Topics.hub_rules(site_id) ++ skill_topics(site_id)
+
+  # A global skill's changes are told on every site's topic.
+  defp skill_topics(site_id), do: Enum.uniq(Topics.skills(site_id) ++ Topics.skills(nil))
 
   # Whether the person sees the hub's Add a server, by the hub's own header part and its rule.
   defp add_server?(user) do
@@ -173,7 +182,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       %{
         library: library,
         tools: Page.tools(site_id, user),
-        skills: MishkaAutomation.Skills.library(site_id),
+        skills: Skills.library(site_id),
         anatomy: Anatomy.read(site_id),
         uncallable: Catalog.uncallable(),
         dropped: Catalog.dropped()
@@ -196,6 +205,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     do: {:noreply, PageRead.failed(socket, :shelves, __MODULE__, reason)}
 
   defp read_library(socket), do: assign(socket, :library, Page.step_types(socket.assigns.site_id))
+
+  defp read_skills(socket), do: assign(socket, :skills, Skills.library(socket.assigns.site_id))
 
   defp read_tools(socket) do
     assign(socket, :tools, Page.tools(socket.assigns.site_id, socket.assigns.current_user))
@@ -275,18 +286,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
          ms: 5000
        )}
 
-  # TODO: open the skill's page and the New skill form once they are built (#65)
-  def handle_event(event, _params, socket) when event in ~w(new_skill skill),
-    do:
-      {:noreply,
-       Toast.push(
-         socket,
-         :info,
-         gettext(
-           "A skill's own page and the New skill form come next. Until then a folder with a SKILL.md is added with mix mishka_automation.skill.import."
-         ),
-         ms: 5000
-       )}
+  def handle_event("new_skill", _params, %{assigns: %{writer?: true}} = socket),
+    do: {:noreply, Windows.open(socket, @skill_window)}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -401,6 +402,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       ),
       do: {:noreply, LivePage.soon(socket, &read_library/1)}
 
+  def handle_info(%Phoenix.Socket.Broadcast{payload: %{data: %Skill{site_id: whose}}}, socket) do
+    case whose in [nil, socket.assigns.site_id] do
+      true -> {:noreply, LivePage.soon(socket, &read_skills/1)}
+      false -> {:noreply, socket}
+    end
+  end
+
+  def handle_info({:form_saved, :create, %SkillForm{skill: skill}}, socket) do
+    whose = if is_nil(socket.assigns.site_id), do: skill.site_id
+    {:noreply, push_navigate(socket, to: Routes.skill_path(skill.slug, "versions", whose))}
+  end
+
+  def handle_info({:form_cancelled, SkillForm}, socket),
+    do: {:noreply, Windows.close(socket, @skill_window)}
+
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     new_socket =
       socket
@@ -504,6 +520,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
             {Sample.evals()}
           </Components.action_button>
           <Components.action_button
+            :if={@writer?}
             icon="plus"
             icon_stroke="2.2"
             phx-click="new_skill"
@@ -557,8 +574,56 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           dropped={@dropped}
         />
 
-        <Parts.skills skills={@skills} cat={@cat} all?={@all?} q={@q} />
+        <Parts.skills
+          skills={@skills}
+          cat={@cat}
+          all?={@all?}
+          q={@q}
+          writer?={@writer?}
+        />
       </Components.read_state>
+
+      <UIAdapter.window
+        :if={@writer?}
+        id="library-skill-window"
+        icon="book"
+        title={gettext("New skill")}
+        sub={
+          gettext(
+            "A folder with a SKILL.md. It goes with every call of the steps that name it, after it is live."
+          )
+        }
+        request_close={Windows.ask_close("library-skill-window")}
+        class="sm:w-[min(720px,calc(100vw-48px))]"
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={"library-skill-#{@round}"}
+          resource={SkillForm}
+          current_user={@current_user}
+          submit={:external}
+          notify_dirty
+        />
+        <:footer>
+          <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+            {gettext("It starts as a draft. You make it live on its page.")}
+          </span>
+          <Components.action_button
+            phx-click={Windows.ask_close("library-skill-window")}
+            data-testid="library-skill-cancel"
+          >
+            {gettext("Cancel")}
+          </Components.action_button>
+          <Components.action_button
+            variant={:primary}
+            type="submit"
+            form={"library-skill-#{@round}-form"}
+            data-testid="library-skill-save"
+          >
+            {gettext("Create the skill")}
+          </Components.action_button>
+        </:footer>
+      </UIAdapter.window>
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

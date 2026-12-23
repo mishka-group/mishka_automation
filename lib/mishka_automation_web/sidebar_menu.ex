@@ -311,6 +311,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            },
            %{
              extension: :mishka_automation,
+             key: "automation.library.skill",
+             label: gettext_noop("Skill"),
+             icon: "hero-book-open",
+             path: "/admin/dashboard/automation/library/skills",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill,
+             nav: false,
+             mark: "automation.library",
+             permissions: @library_area
+           },
+           %{
+             extension: :mishka_automation,
              key: "automation.projects",
              label: gettext_noop("Projects"),
              icon: "hero-folder",

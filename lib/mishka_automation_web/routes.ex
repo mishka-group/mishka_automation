@@ -47,6 +47,8 @@ defmodule MishkaAutomationWeb.Routes do
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType, :show},
       {:live, "/automation/library/tools/:name",
        MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool, :show},
+      {:live, "/automation/library/skills/:slug",
+       MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill, :show},
       {:live, "/automation/settings", MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index,
        :index},
       {:live, "/automation/settings/connections",
@@ -422,6 +424,18 @@ defmodule MishkaAutomationWeb.Routes do
         "/admin/dashboard/automation/library/tools/#{URI.encode(name, &URI.char_unreserved?/1)}",
         tab: tab,
         site: if(String.starts_with?(name, "outside:"), do: site_id)
+      )
+
+  @doc """
+  The address of one skill's page, by its folder's name, on `tab` when given. A site's skill is
+  one site's: `site_id` says whose, for a master on All sites.
+  """
+  @spec skill_path(String.t(), String.t() | nil, String.t() | nil) :: String.t()
+  def skill_path(slug, tab \\ nil, site_id \\ nil),
+    do:
+      with_query("/admin/dashboard/automation/library/skills/#{URI.encode(slug)}",
+        tab: tab,
+        site: site_id
       )
 
   @doc "The address of one step type's page, by its key (`http`, `my_extension.seo`)."

@@ -8,7 +8,7 @@ defmodule MishkaAutomation.AI.Skills do
   (`MishkaAutomation.AI.Step`), and the use rows it keeps.
 
     * `put/2` reads the live version of each named skill of the step's site
-      (`MishkaAutomation.Skills.live/2`, one query) and adds them to the call's stable prefix
+      (`MishkaAutomation.Skills.live/3`, one query) and adds them to the call's stable prefix
       (`MishkaAutomation.AI.Prompt.with_skills/2`): each `SKILL.md`'s name, description and
       instructions, sorted by name, so two runs of the step send the same bytes and the
       provider's prompt cache reads them. A skill whose `SKILL.md` names one of its other files
@@ -128,15 +128,21 @@ defmodule MishkaAutomation.AI.Skills do
   The `request` of a step with the skills `slugs`, as `ask/2` sends it: its system prompt ends
   with the skills, it holds the read tool when a skill names another file, and `:skills` holds
   them (or `{:error, sentence}` when one is missing). With no skill, the request as it was.
+
+  Each is the version that was live when the request's run started
+  (`MishkaAutomation.Skills.live/3`). A skill that is turned off stays in `:skills` for its use row
+  and is left out of the prompt, so the step goes on without its rules.
   """
   @spec put(map(), [String.t()]) :: map()
   def put(request, []), do: request
 
   def put(request, slugs) do
-    case Skills.live(request.site_id, slugs) do
+    case Skills.live(request.site_id, slugs, Skills.started_at(request[:run_id])) do
       {:ok, skills} ->
+        on = Enum.reject(skills, & &1.off?)
+
         request
-        |> Map.put(:system, Prompt.with_skills(Map.get(request, :system, ""), skills))
+        |> Map.put(:system, Prompt.with_skills(Map.get(request, :system, ""), on))
         |> Map.update(:tools, tools(skills), &(&1 ++ tools(skills)))
         |> Map.put(:skills, skills)
 
@@ -284,7 +290,7 @@ defmodule MishkaAutomation.AI.Skills do
 
   @doc """
   Reads the file `path` of the skill named `skill` for a step whose `skills` are live
-  (`MishkaAutomation.Skills.live/2`), after the files it was `sent`: only a file the skill's
+  (`MishkaAutomation.Skills.live/3`), after the files it was `sent`: only a file the skill's
   `SKILL.md` names (`named/1`), each once, at most `most_reads/0` in all. `about` holds the
   `:site_id`, `:run_id` and `:step_id` the telemetry of a file sent names. `told/1` says it to the
   model.
@@ -397,7 +403,7 @@ defmodule MishkaAutomation.AI.Skills do
   Keeps the use of each of `skills` by the step's visit `request` names (its `:site_id`,
   `:run_id`, `:step_id`, `:visit`, `:step_run_id` and `:workflow_id`), with the files it was sent
   (`reads`): one `MishkaAutomation.SkillUse` row a skill, written again by the same key when the
-  step read more. Nothing is kept for a call outside a run.
+  step read more, and `:off` for one that was turned off. Nothing is kept for a call outside a run.
   """
   @spec record([Skills.live()], map(), [sent()]) :: :ok
   def record(skills, %{run_id: run_id} = request, reads) when is_binary(run_id),
@@ -430,7 +436,7 @@ defmodule MishkaAutomation.AI.Skills do
         visit: request[:visit] || 1,
         workflow_id: request[:workflow_id],
         step_key: Enum.join([request[:workflow_id], request.step_id], ":"),
-        state: :loaded,
+        state: if(skill.off?, do: :off, else: :loaded),
         files_read: paths,
         tokens: tokens
       },
@@ -439,6 +445,9 @@ defmodule MishkaAutomation.AI.Skills do
     )
     |> Ash.create(return_skipped_upsert?: true)
     |> case do
+      {:ok, %{state: :off}} ->
+        :ok
+
       {:ok, _use} ->
         :telemetry.execute(@loaded, %{tokens: tokens}, %{
           site_id: request.site_id,

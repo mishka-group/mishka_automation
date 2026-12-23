@@ -84,7 +84,7 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
         actor: viewer,
         tenant: site_id,
         query: [
-          select: [:slug, :title, :summary, :site_id, :live_version],
+          select: [:slug, :title, :summary, :site_id, :live_version, :off_at],
           load: [:tokens, :call_tokens]
         ]
       )
@@ -118,12 +118,12 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
   defp listed(%{results: rows}), do: rows
   defp listed(rows), do: rows
 
-  defp skill(%{slug: slug, title: title, summary: summary}, group, tokens, all),
+  defp skill(%{slug: slug, title: title, summary: summary} = skill, group, tokens, all),
     do: %{
       name: slug,
       title: title,
       sub: summary,
-      source: skill_source(group),
+      source: skill_source(group, Map.get(skill, :off_at)),
       group: group,
       risk: nil,
       held: nil,
@@ -131,6 +131,11 @@ defmodule MishkaAutomation.AI.Builder.Shelf do
       tokens: tokens,
       more: max(all - tokens, 0)
     }
+
+  defp skill_source(group, %DateTime{}),
+    do: gettext("{$source}, turned off", source: skill_source(group))
+
+  defp skill_source(group, nil), do: skill_source(group)
 
   defp skill_source(:site), do: gettext("This site")
   defp skill_source(:every), do: gettext("Every site")

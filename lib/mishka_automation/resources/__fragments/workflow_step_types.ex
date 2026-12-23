@@ -27,7 +27,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     * `channels` and `live_channels`, the keys of the channels its Send a message steps send
       through (`cms.send_message`, the step's `channel`), kept the same way, with
       `:holding_channel`, the workflows that name one: a channel in use is not removed
-      (`MishkaAutomation.Resources.Validations.ChannelUnused`).
+      (`MishkaAutomation.Resources.Validations.ChannelUnused`);
+    * `:holding_skill`, the workflows whose AI steps name a skill in their `skills` setting, in
+      their draft or their live version, read from the definitions themselves: a skill's "Used by"
+      and why one is not removed (`MishkaAutomation.Resources.Validations.SkillUnused`), of one
+      site, or of every site for a global skill.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshPostgres.DataLayer]
@@ -134,6 +138,33 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       end
 
       filter expr(fragment("? @> ARRAY[?]::text[]", channels, ^arg(:key)) and state != :archived)
+
+      prepare build(sort: [updated_at: :desc])
+    end
+
+    read :holding_skill do
+      description "The workflows whose AI steps name a skill (in their draft or their live version), archived ones and tries left out, newest change first. Without a tenant it reads every site."
+      multitenancy :allow_global
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :slug, :string do
+        allow_nil? false
+        constraints max_length: 40
+      end
+
+      filter expr(
+               state != :archived and template_try == false and
+                 (fragment(
+                    "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('skills', jsonb_build_array(?::text)))))",
+                    draft,
+                    ^arg(:slug)
+                  ) or
+                    fragment(
+                      "? @> jsonb_build_object('steps', jsonb_build_array(jsonb_build_object('settings', jsonb_build_object('skills', jsonb_build_array(?::text)))))",
+                      live_version.definition,
+                      ^arg(:slug)
+                    ))
+             )
 
       prepare build(sort: [updated_at: :desc])
     end

@@ -51,7 +51,7 @@ defmodule MishkaAutomation.AI.Prompt do
   end
 
   @doc ~S"""
-  The system prompt `system` with the `skills` after it (`MishkaAutomation.Skills.live/2`, sorted
+  The system prompt `system` with the `skills` after it (`MishkaAutomation.Skills.live/3`, sorted
   by name): for each, its name, then when it applies and its instructions fenced
   (`MishkaAutomation.Skills.fenced/1`, so a skill's text cannot end its section and write
   another skill's heading), then the other files its instructions name

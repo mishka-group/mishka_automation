@@ -344,6 +344,11 @@ defmodule MishkaAutomation do
       define :create_skill, action: :create
       define :new_skill_version, action: :new_version
       define :skill_go_live, action: :go_live, args: [:number]
+      define :skill_go_back, action: :go_back, args: [:number, :reason]
+      define :discard_skill_draft, action: :discard_draft
+      define :turn_skill_off, action: :turn_off, args: [:off_reason]
+      define :turn_skill_on, action: :turn_on
+      define :remove_skill, action: :destroy
       define :list_site_skills, action: :for_site
     end
 
@@ -440,6 +445,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Trust.LedgerSearch
     resource MishkaAutomation.Library.Search
     resource MishkaAutomation.Library.SourcePick
+    resource MishkaAutomation.Library.SkillForm
+    resource MishkaAutomation.Library.SkillVersionForm
     resource MishkaAutomation.Workflow.Page.LowerManyForm
     resource MishkaAutomation.Workflow.Page.MoveForm
 

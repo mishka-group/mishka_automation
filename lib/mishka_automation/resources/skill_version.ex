@@ -9,9 +9,13 @@ defmodule MishkaAutomation.SkillVersion do
   and its files (`MishkaAutomation.SkillFile`). A skill has one live version at most (a partial
   identity): the one a step sends.
 
-  Written only by its skill's `:create`, `:new_version` and `:go_live`, through the skill's
-  `:versions` (`MishkaAutomation.Resources.Changes.SkillFolder`, `SkillGoLive`); read by whoever
-  reads its skill.
+  It is live from `live_at` to `replaced_at`, once: going back makes a copy (`copy_of`, the number
+  it copies), so a run reads the version that was live when it started
+  (`MishkaAutomation.Skills.live/3`).
+
+  Written only by its skill's own actions, through the skill's `:versions`
+  (`MishkaAutomation.Resources.Changes.SkillFolder`, `SkillGoLive`, `SkillGoBack`,
+  `SkillDraftDiscarded`); read by whoever reads its skill.
   """
 
   use Ash.Resource,
@@ -54,23 +58,35 @@ defmodule MishkaAutomation.SkillVersion do
 
     create :write do
       description "A skill's new version with its files, written only by the skill's own create and new version."
-      accept [:number, :description, :note, :by_id]
+      accept [:number, :description, :note, :by_id, :copy_of, :state]
       argument :files, {:array, :map}, allow_nil?: false
       change manage_relationship(:files, type: :create, on_no_match: {:create, :write})
+
+      change set_attribute(:live_at, &DateTime.utc_now/0),
+        where: [attribute_equals(:state, :live)]
+    end
+
+    destroy :discard do
+      description "Drops a draft with its files, written only by its skill's discard and by the draft that takes its place."
+      require_atomic? false
+      validate attribute_equals(:state, :draft)
     end
 
     update :set_state do
-      description "Makes a version live or replaced, written only by its skill's go live."
+      description "Makes a version live or replaced, written only by its skill's go live and go back."
       require_atomic? false
       accept [:state]
 
       change set_attribute(:live_at, &DateTime.utc_now/0),
         where: [attribute_equals(:state, :live)]
+
+      change set_attribute(:replaced_at, &DateTime.utc_now/0),
+        where: [attribute_equals(:state, :replaced)]
     end
   end
 
   policies do
-    policy action([:write, :set_state]) do
+    policy action([:write, :set_state, :discard]) do
       authorize_if accessing_from(MishkaAutomation.Skill, :versions)
     end
 
@@ -123,7 +139,18 @@ defmodule MishkaAutomation.SkillVersion do
 
     attribute :live_at, :utc_datetime_usec do
       public? true
-      description "When it last went live."
+      description "When it went live."
+    end
+
+    attribute :replaced_at, :utc_datetime_usec do
+      public? true
+      description "When a newer version took its place."
+    end
+
+    attribute :copy_of, :integer do
+      public? true
+      constraints min: 1
+      description "The number of the older version it is a copy of, when someone went back to it."
     end
 
     create_timestamp :inserted_at, public?: true

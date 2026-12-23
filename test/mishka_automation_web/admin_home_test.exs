@@ -149,6 +149,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              %{key: "automation.people.person", nav: false, mark: "automation.people"},
              %{key: "automation.library.step", nav: false, mark: "automation.library"},
              %{key: "automation.library.tool", nav: false, mark: "automation.library"},
+             %{key: "automation.library.skill", nav: false, mark: "automation.library"},
              %{key: "automation.projects", parent: "automation"},
              %{key: "automation.settings", parent: "automation"},
              %{key: "automation.settings.connection", nav: false, mark: "automation.settings"},

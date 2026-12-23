@@ -36,7 +36,8 @@ defmodule MishkaAutomation.Topics do
   | `connections` | `connections/1` | `automation:connection:<site>:created`, `…:updated`, `…:destroyed` |
   | `{site}:connections` | `provider_tests/1` | `automation:<site>:connections` (a model provider's conformance test: its three steps, each check, its end, `{:automation_conformance, provider_id, event}`, #263) |
   | `channels` | `channels/1` | `automation:channel:<site>:created`, `…:updated`, `…:destroyed` |
-  | `skills` | `skills/1` | `automation:skill:<site>:created`, `…:updated` |
+  | `skills` | `skills/1` | `automation:skill:<site>:created`, `…:updated`, `…:destroyed` |
+  | `skill_uses` | `skill_uses/1` | `automation:skill_use:<site>:recorded` |
   | step runs | `step_runs/1` | `automation:step_run:<site>:created`, `…:updated` (every step of a site's runs) |
   | step type switches | `step_type_switches/1` | `automation:step_type_switch:<site>:changed` (a step type turned off or on, `MishkaAutomation.StepTypeSwitch`) |
   | block rules | `block_rules/1` | `automation:block_rule:<site>:changed` (a rule of the blocklist added or lifted) |
@@ -267,9 +268,13 @@ defmodule MishkaAutomation.Topics do
     |> Kernel.++(site(site_id, "automation:model_job", ~w(created destroyed)))
   end
 
-  @doc "The skills of a site, made, changed or published. `nil` is every site's."
+  @doc "The skills of a site, made, changed, published or removed. `nil` is every site's."
   @spec skills(String.t() | nil) :: [String.t()]
-  def skills(site_id), do: site(site_id, "automation:skill", ~w(created updated))
+  def skills(site_id), do: site(site_id, "automation:skill", ~w(created updated destroyed))
+
+  @doc "Each use of a skill by a step of a site's runs (`MishkaAutomation.SkillUse`). `nil` is every site's."
+  @spec skill_uses(String.t() | nil) :: [String.t()]
+  def skill_uses(site_id), do: site(site_id, "automation:skill_use", ["recorded"])
 
   @doc "The chat channels a site made: made, updated and destroyed. `nil` is every site's."
   @spec channels(String.t() | nil) :: [String.t()]

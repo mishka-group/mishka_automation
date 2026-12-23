@@ -168,12 +168,12 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   defp tool_href(_type), do: Routes.step_type_path("http")
 
-  # The skills its AI steps may load, by name, each opening the Library's shelf.
+  # The skills its AI steps may load, by name, each opening its page.
   defp skills(lane) do
     for %{ai: %{"skills" => skills}} <- lane,
         slug <- List.wrap(skills),
         uniq: true,
-        do: %{label: slug, href: Routes.library_path() <> "#skills"}
+        do: %{label: slug, href: Routes.skill_path(slug)}
   end
 
   # The models its AI steps ask, read by the tab, with what a coding agent runs on.

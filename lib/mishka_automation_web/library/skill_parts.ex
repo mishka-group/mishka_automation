@@ -1,0 +1,819 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Library.SkillParts do
+  @moduledoc """
+  The drawn parts of the page of one skill (#65, board `Skill`): its band, its four numbers and
+  what each tab holds, from what `MishkaAutomation.Skills.Page` reads. The page
+  (`MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill`) answers every press.
+
+  The words say what holds today: a skill's `SKILL.md` goes with every call of a step that names it,
+  after the step's own words, its other files only when the model asks for one `SKILL.md` names, and
+  no eval suite checks a skill (#43).
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Skills
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Decisions.Parts, as: Ago
+  alias MishkaAutomationWeb.Settings.Frame
+
+  @lately_cols "grid-cols-[72px_minmax(0,1fr)_100px]"
+  @file_cols "grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_100px_100px_170px]"
+  @used_cols "grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_140px_130px]"
+
+  @doc "The state of `skill` at its head: `{tone, words}`."
+  @spec state(map()) :: {atom(), String.t()}
+  def state(%{off: %{}}), do: {:mute, gettext("Turned off")}
+  def state(%{live: nil}), do: {:info, gettext("A draft, not live yet")}
+  def state(%{draft: draft}) when is_integer(draft), do: {:ok, gettext("In use · a draft waits")}
+  def state(_skill), do: {:ok, gettext("In use")}
+
+  @doc "The name of a skill's category."
+  @spec category(String.t()) :: String.t()
+  def category("writing"), do: gettext("Writing")
+  def category("engineering"), do: gettext("Engineering")
+  def category("support"), do: gettext("Support")
+  def category(category), do: category
+
+  @doc "The workflows of `count` as words."
+  @spec workflows(non_neg_integer()) :: String.t()
+  def workflows(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+        count: count
+      )
+
+  @doc "How many workflows name it, as the start of a sentence."
+  @spec named(non_neg_integer()) :: String.t()
+  def named(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\n0 {{No workflow names it yet}}\none {{1 workflow names it}}\n* {{{$count} workflows name it}}",
+        count: count
+      )
+
+  ## Over the tabs
+
+  @doc "What to know before anything else: that it is off, who may change it, or that it is only a draft."
+  attr(:skill, :map, required: true)
+  attr(:writer?, :boolean, required: true)
+
+  def band(%{skill: %{off: %{}}} = assigns) do
+    ~H"""
+    <Components.banner tone={:mute} icon="stop" testid="skill-off">
+      <span class="block font-bold">
+        {if @skill.off.by,
+          do:
+            gettext("Turned off by {$name}, {$ago}", name: @skill.off.by, ago: Ago.ago(@skill.off.at)),
+          else: gettext("Turned off {$ago}", ago: Ago.ago(@skill.off.at))}
+      </span>
+      <span :if={@skill.off.why} class="block" data-testid="skill-off-why">{@skill.off.why}</span>
+      {gettext("No step loads it. The steps that name it run without its rules.")}
+      <:actions :if={@skill.editable?}>
+        <Components.action_button phx-click="turn_on" data-testid="skill-band-on">
+          {gettext("Turn it on")}
+        </Components.action_button>
+      </:actions>
+    </Components.banner>
+    """
+  end
+
+  def band(%{skill: %{source: :plugin}} = assigns) do
+    ~H"""
+    <Components.banner tone={:info} icon="plug" testid="skill-plugin">
+      {if @skill.plugin,
+        do:
+          gettext("The package {$package} brings this skill. It is changed there, not here.",
+            package: @skill.plugin
+          ),
+        else: gettext("A package brings this skill. It is changed there, not here.")}
+      <:actions :if={@skill.plugin}>
+        <Components.action_button
+          navigate={Routes.plugin_path(@skill.plugin)}
+          data-testid="skill-plugin-open"
+        >
+          {gettext("Open the plugin")}
+        </Components.action_button>
+      </:actions>
+    </Components.banner>
+    """
+  end
+
+  def band(%{skill: %{source: :global, editable?: false}, writer?: true} = assigns) do
+    ~H"""
+    <Components.banner tone={:info} icon="info" testid="skill-global">
+      {gettext("Every site shares this skill. Only a master changes it, on All sites.")}
+    </Components.banner>
+    """
+  end
+
+  def band(%{skill: %{live: nil}} = assigns) do
+    ~H"""
+    <Components.banner tone={:info} icon="info" testid="skill-draft-only">
+      {gettext("No step can use it until its first version is live.")}
+      <:actions :if={@skill.editable?}>
+        <Components.action_button
+          phx-click="go_live"
+          phx-value-number={@skill.draft}
+          data-testid="skill-band-live"
+        >
+          {gettext("Make it live")}
+        </Components.action_button>
+      </:actions>
+    </Components.banner>
+    """
+  end
+
+  def band(assigns), do: ~H""
+
+  @doc "The four numbers over the tabs."
+  attr(:skill, :map, required: true)
+  attr(:counts, :map, required: true)
+
+  def stats(assigns) do
+    ~H"""
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="skill-stats">
+      <Frame.stat
+        compact
+        testid="skill-stat-files"
+        label={gettext("Files")}
+        value={@skill.files}
+        note={files_note(@skill)}
+      />
+      <Frame.stat
+        compact
+        testid="skill-stat-size"
+        label={gettext("Size when loaded")}
+        value={Frame.number(@skill.call_tokens)}
+        note={gettext("tokens a call, {$n} with all its files", n: Frame.number(@skill.tokens))}
+      />
+      <Frame.stat
+        compact
+        testid="skill-stat-used"
+        label={gettext("Used by")}
+        value={workflows(@counts.workflows)}
+        note={gettext("name it in an AI step")}
+      />
+      <Frame.stat
+        compact
+        testid="skill-stat-loaded"
+        label={gettext("Loaded in")}
+        value={loaded(@counts)}
+        note={
+          gettext(
+            ".input {$count :number}\n.match $count\n0 {{no run reached it yet}}\none {{of the 1 run that reached it}}\n* {{of the {$count} runs that reached it}}",
+            count: @counts.runs
+          )
+        }
+      />
+    </div>
+    """
+  end
+
+  defp files_note(%{live: nil}), do: gettext("live: none, it is only a draft")
+  defp files_note(%{files: 1}), do: gettext("one SKILL.md")
+
+  defp files_note(%{files: files}),
+    do: gettext("one SKILL.md, {$count :number} more", count: files - 1)
+
+  defp loaded(%{runs: 0}), do: "—"
+  defp loaded(%{runs: runs, loaded: loaded}), do: "#{round(loaded * 100 / runs)}%"
+
+  ## Overview
+
+  @doc "The Overview: when it applies, where it loaded lately, what of it is sent and how it stands beside a step's own words."
+  attr(:skill, :map, required: true)
+  attr(:uses, :list, required: true)
+  attr(:fresh, :list, required: true)
+
+  def overview(assigns) do
+    assigns = assign(assigns, facts: about(assigns.skill), sent: sent(assigns.skill))
+
+    ~H"""
+    <div class="grid grid-cols-12 items-start gap-4">
+      <Components.block
+        title={gettext("When it applies")}
+        sub={
+          gettext(
+            "Its description is one sentence at the top of SKILL.md. The model reads it above the rules."
+          )
+        }
+        span={7}
+        testid="skill-about"
+      >
+        <Components.facts rows={@facts} mono={[gettext("Folder name")]} />
+      </Components.block>
+      <.lately uses={@uses} fresh={@fresh} off?={@skill.off != nil} />
+      <Components.block
+        title={gettext("What is sent of it")}
+        sub={gettext("A skill is a folder with a SKILL.md, not a longer prompt.")}
+        testid="skill-sent"
+      >
+        <Components.drawer_list items={@sent} roomy />
+      </Components.block>
+      <Components.block
+        title={gettext("Beside the step's own words")}
+        sub={gettext("How a skill stands in what the model gets.")}
+        testid="skill-standing"
+      >
+        <Components.drawer_list items={standing()} roomy />
+      </Components.block>
+    </div>
+    """
+  end
+
+  defp about(skill) do
+    [
+      {gettext("Its description"), skill.summary, "skill-summary"},
+      {gettext("Folder name"), skill.slug},
+      {gettext("Category"), category(skill.category)},
+      {gettext("Came from"), came_from(skill), "skill-source"},
+      {gettext("Evals of the parts that use it"),
+       gettext("none yet: no eval suite checks a skill")}
+    ]
+  end
+
+  defp came_from(%{source: :plugin, plugin: nil}), do: gettext("A package")
+
+  defp came_from(%{source: :plugin, plugin: plugin}),
+    do: gettext("The package {$name}", name: plugin)
+
+  defp came_from(%{source: :global}), do: gettext("A master, for every site")
+  defp came_from(%{source: :site}), do: gettext("This site")
+
+  defp sent(skill) do
+    [
+      %{
+        title: gettext("With every call of a step that names it: SKILL.md"),
+        note:
+          gettext("{$n} tokens of rules, with its name and description",
+            n: Frame.number(skill.call_tokens)
+          ),
+        tone: :ok
+      },
+      %{
+        title: gettext("Only when the model asks for one SKILL.md names: the other files"),
+        note: others(skill),
+        tone: :info
+      },
+      %{
+        title: gettext("While it is off: nothing"),
+        note: gettext("Its steps go on without its rules, and the run's record says it was off."),
+        tone: :mute
+      }
+    ]
+  end
+
+  defp others(%{files: files}) when files < 2, do: gettext("This skill has no other file")
+
+  defp others(skill),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 more file, {$tokens} tokens. A call reads at most 3}}\n* {{{$count} more files, {$tokens} tokens. A call reads at most 3}}",
+        count: skill.files - 1,
+        tokens: Frame.number(skill.tokens - skill.call_tokens)
+      )
+
+  defp standing do
+    [
+      %{
+        title: gettext("First the step's own instructions, then its skills"),
+        note:
+          gettext(
+            "Each skill stands between its own marks, with its name, so the two are never mixed."
+          ),
+        tone: :info
+      },
+      %{
+        title: gettext("Both are instructions a person with the right to write them gave"),
+        note:
+          gettext(
+            "If they disagree nothing decides for the model. Keep a rule in one of the two places."
+          ),
+        tone: :warn
+      },
+      %{
+        title: gettext("What a run reads belongs to neither"),
+        note:
+          gettext(
+            "A post, a comment or a page goes in the step's question, between its own marks, as data."
+          ),
+        tone: :mute
+      }
+    ]
+  end
+
+  attr(:uses, :list, required: true)
+  attr(:fresh, :list, required: true)
+  attr(:off?, :boolean, required: true)
+
+  defp lately(assigns) do
+    assigns = assign(assigns, :cols, @lately_cols)
+
+    ~H"""
+    <Components.block
+      title={gettext("Where it loaded lately")}
+      sub={gettext("Each time a step that names it asked its model.")}
+      span={5}
+      testid="skill-lately"
+    >
+      <Components.list_head :if={@uses != []} cols={@cols}>
+        <span>{gettext("Time")}</span>
+        <span>{gettext("Step")}</span>
+        <span>{gettext("It")}</span>
+      </Components.list_head>
+      <.link
+        :for={use <- @uses}
+        navigate={Routes.run_path(use.run_id, step: use.step_id)}
+        class={[
+          "mk-row grid items-center gap-3 border-b border-[#f0efea] px-5 py-[11px] text-inherit no-underline",
+          @cols,
+          use.id in @fresh && "mk-in"
+        ]}
+        data-testid="skill-use"
+      >
+        <span class={["text-[11px] text-[#5c5a54]", Components.mono_font()]}>
+          {Ago.ago(use.inserted_at)}
+        </span>
+        <span class="min-w-0">
+          <span class="block truncate text-[12.5px] font-bold text-[#17161a]">
+            {use.step_name || use.step_id}
+          </span>
+          <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+            {gettext("{$workflow} · version {$n :number}",
+              workflow: use.workflow_name || "—",
+              n: use.version
+            )}
+          </span>
+        </span>
+        <span><Frame.pill tone={use_tone(use.state)} label={use_text(use.state)} /></span>
+      </.link>
+      <Components.list_state
+        :if={@uses == []}
+        status={:empty}
+        title={if @off?, do: gettext("It is off"), else: gettext("No run has used it yet")}
+        text={
+          if @off?,
+            do: gettext("Nothing loads a skill that is turned off."),
+            else: gettext("Its first run shows here at once.")
+        }
+        testid="skill-lately-empty"
+      />
+    </Components.block>
+    """
+  end
+
+  defp use_tone(:loaded), do: :ok
+  defp use_tone(_not_loaded), do: :mute
+  defp use_text(:loaded), do: gettext("loaded")
+  defp use_text(:not_needed), do: gettext("not needed")
+  defp use_text(:off), do: gettext("off")
+
+  ## Files
+
+  @doc "The files a step's model gets; a press opens one."
+  attr(:skill, :map, required: true)
+  attr(:files, :list, required: true)
+
+  def files(assigns) do
+    assigns = assign(assigns, cols: @file_cols, limits: Skills.limits())
+
+    ~H"""
+    <Components.block
+      title={gettext("Its files")}
+      sub={
+        gettext(
+          "SKILL.md is always sent. The model may ask for another only when SKILL.md names it. Press a file to read it."
+        )
+      }
+      testid="skill-files"
+    >
+      <:actions :if={@skill.editable?}>
+        <.upload_button skill={@skill} testid="skill-files-upload" />
+      </:actions>
+      <div class={["max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
+        <Components.list_head cols={@cols} class={Components.card_mode(:head)}>
+          <span>{gettext("File")}</span>
+          <span>{gettext("What it holds")}</span>
+          <span>{gettext("Kind")}</span>
+          <span class="text-right">{gettext("Size")}</span>
+          <span>{gettext("Loads")}</span>
+        </Components.list_head>
+        <button
+          :for={file <- @files}
+          type="button"
+          phx-click="file"
+          phx-value-path={file.path}
+          class={[
+            "mk-row grid w-full cursor-pointer items-center gap-3 border-0 border-b border-solid border-[#f0efea] bg-white px-5 py-[11px] text-left text-inherit",
+            @cols,
+            Components.card_mode(:row)
+          ]}
+          data-testid="skill-file"
+          data-path={file.path}
+        >
+          <span class={["min-w-0", Components.card_mode(:cell)]}>
+            <Components.card_label>{gettext("File")}</Components.card_label>
+            <span class={[
+              "block max-w-full truncate text-[12.5px] font-bold text-[#17161a]",
+              Components.mono_font()
+            ]}>
+              {file.path}
+            </span>
+          </span>
+          <span class={["min-w-0", Components.card_mode(:cell)]}>
+            <Components.card_label>{gettext("What it holds")}</Components.card_label>
+            <span class="block max-w-full truncate text-xs font-medium text-[#3a382f]">
+              {file.about}
+            </span>
+          </span>
+          <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
+            <Components.card_label>{gettext("Kind")}</Components.card_label>
+            {kind(file.kind)}
+          </span>
+          <span class={[
+            "text-right text-xs text-[#17161a]",
+            Components.mono_font(),
+            Components.card_mode(:cell)
+          ]}>
+            <Components.card_label>{gettext("Size")}</Components.card_label>
+            {gettext("{$n} tokens", n: Frame.number(file.tokens))}
+          </span>
+          <span class={Components.card_mode(:cell)}>
+            <Components.card_label>{gettext("Loads")}</Components.card_label>
+            <Frame.pill tone={loads_tone(file.loads)} label={loads(file.loads)} />
+          </span>
+        </button>
+      </div>
+      <p class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]" data-testid="skill-files-foot">
+        {gettext(
+          "A folder holds at most {$files :number} files and {$kb :number} KB. Scripts are text here: nothing runs them.",
+          files: @limits.files,
+          kb: div(@limits.bytes, 1000)
+        )}
+      </p>
+    </Components.block>
+    """
+  end
+
+  @doc "The name of a file's kind."
+  @spec kind(atom()) :: String.t()
+  def kind(:instructions), do: gettext("Instructions")
+  def kind(:reference), do: gettext("Reference")
+  def kind(:example), do: gettext("Example")
+  def kind(:script), do: gettext("Script")
+  def kind(kind), do: to_string(kind)
+
+  @doc "When a file is sent, in words."
+  @spec loads(atom()) :: String.t()
+  def loads(:always), do: gettext("with every call")
+  def loads(:asked), do: gettext("when the model asks")
+  def loads(:never), do: gettext("never: not in SKILL.md")
+
+  @doc "The tone of `loads/1`."
+  @spec loads_tone(atom()) :: atom()
+  def loads_tone(:always), do: :ok
+  def loads_tone(:asked), do: :info
+  def loads_tone(:never), do: :warn
+
+  attr(:skill, :map, required: true)
+  attr(:testid, :string, required: true)
+
+  @doc "The button that opens the form of a new version, or of the draft that waits."
+  def upload_button(assigns) do
+    ~H"""
+    <Components.action_button variant={:primary} icon="upload" phx-click="write" data-testid={@testid}>
+      {write_label(@skill)}
+    </Components.action_button>
+    """
+  end
+
+  @doc "What the button of a new version says: a draft that waits is written over."
+  @spec write_label(map()) :: String.t()
+  def write_label(%{draft: nil}), do: gettext("Upload a new version")
+  def write_label(_skill), do: gettext("Edit the draft")
+
+  ## Versions
+
+  @doc "Its versions, newest first, with what may be done with each."
+  attr(:skill, :map, required: true)
+  attr(:versions, :list, required: true)
+
+  def versions(assigns) do
+    ~H"""
+    <Components.block
+      title={gettext("Versions")}
+      sub={
+        gettext(
+          "A run keeps the version it started with. The next run gets the live one. No eval suite checks a version yet, so read it before it goes live."
+        )
+      }
+      testid="skill-versions"
+    >
+      <:actions :if={@skill.editable?}>
+        <.upload_button skill={@skill} testid="skill-versions-upload" />
+      </:actions>
+      <div class="flex flex-col gap-2 px-5 pb-4">
+        <.version :for={version <- @versions} version={version} skill={@skill} />
+        <.version :if={@skill.source == :plugin} version={plugin_version(@skill)} skill={@skill} />
+      </div>
+      <.more shown={length(@versions)} count={@skill.versions} testid="skill-versions-more" />
+    </Components.block>
+    """
+  end
+
+  defp plugin_version(skill),
+    do: %{number: 1, state: :live, note: skill.plugin, by_name: nil, copy_of: nil, live_at: nil}
+
+  attr(:version, :map, required: true)
+  attr(:skill, :map, required: true)
+
+  defp version(assigns) do
+    ~H"""
+    <div
+      class="flex flex-wrap items-start gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5"
+      data-testid="skill-version"
+      data-number={@version.number}
+      data-state={@version.state}
+    >
+      <span class={[
+        "mt-[5px] size-2 flex-none rounded-full",
+        MishkaAutomationWeb.Design.tone(version_tone(@version.state)).dot
+      ]}></span>
+      <span class="min-w-0 flex-[1_1_200px]">
+        <span class="block text-[12.5px] font-bold text-[#17161a]">
+          {version_title(@version)}
+        </span>
+        <span class="block text-[11.5px] font-medium text-[#6f6d68] [overflow-wrap:anywhere]">
+          {version_note(@version)}
+        </span>
+      </span>
+      <span class="flex flex-wrap gap-2">
+        <.press event="show" version={@version}>{gettext("What is in it")}</.press>
+        <.press :if={compared(@version, @skill)} event="compare" version={@version}>
+          {gettext("Compare")}
+        </.press>
+        <.press
+          :if={@skill.editable? and @version.state == :draft}
+          event="go_live"
+          version={@version}
+          tone="border-[#cfe9dc]! text-[#177a53]!"
+        >
+          {gettext("Make it live")}
+        </.press>
+        <.press
+          :if={@skill.editable? and @version.state == :draft and @skill.live != nil}
+          event="discard"
+          version={@version}
+          tone="border-[#f0d5dc]! text-[#a23a52]!"
+        >
+          {gettext("Discard")}
+        </.press>
+        <.press
+          :if={@skill.editable? and @version.state == :replaced}
+          event="go_back"
+          version={@version}
+        >
+          {gettext("Go back to it")}
+        </.press>
+      </span>
+    </div>
+    """
+  end
+
+  attr(:event, :string, required: true)
+  attr(:version, :map, required: true)
+  attr(:tone, :string, default: nil)
+  slot(:inner_block, required: true)
+
+  defp press(assigns) do
+    ~H"""
+    <Components.action_button
+      phx-click={@event}
+      phx-value-number={@version.number}
+      class={["h-7! px-2.5! text-[11.5px]!", @tone]}
+      data-testid={"skill-version-" <> String.replace(@event, "_", "-")}
+    >
+      {render_slot(@inner_block)}
+    </Components.action_button>
+    """
+  end
+
+  @doc "The versions a Compare of `version` sets side by side: `{older, newer}` with the live one, nil for the live one itself."
+  @spec compared(map(), map()) :: {pos_integer(), pos_integer()} | nil
+  def compared(%{number: number}, %{live: live}) when is_nil(live) or number == live, do: nil
+  def compared(%{number: number}, %{live: live}), do: {min(number, live), max(number, live)}
+
+  defp version_tone(:live), do: :ok
+  defp version_tone(:draft), do: :info
+  defp version_tone(:replaced), do: :mute
+
+  defp version_title(%{state: :draft, number: number}),
+    do: gettext("Version {$n :number}, draft", n: number)
+
+  defp version_title(%{state: :live, number: number}),
+    do: gettext("Version {$n :number}, live", n: number)
+
+  defp version_title(%{number: number}), do: gettext("Version {$n :number}", n: number)
+
+  defp version_note(version) do
+    [
+      version.note,
+      version.copy_of && gettext("a copy of version {$n :number}", n: version.copy_of),
+      when_live(version),
+      version.by_name && gettext("by {$name}", name: version.by_name)
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(" · ")
+  end
+
+  defp when_live(%{state: :live, live_at: %DateTime{} = at}),
+    do: gettext("live since {$ago}", ago: Ago.ago(at))
+
+  defp when_live(%{state: :replaced}), do: gettext("replaced, kept so you can go back")
+  defp when_live(%{state: :draft, updated_at: at}), do: gettext("saved {$ago}", ago: Ago.ago(at))
+  defp when_live(_version), do: nil
+
+  attr(:shown, :integer, required: true)
+  attr(:count, :integer, required: true)
+  attr(:testid, :string, required: true)
+
+  defp more(assigns) do
+    ~H"""
+    <div :if={@shown < @count} class="px-5 pb-4 text-center">
+      <Components.action_button phx-click="more" data-testid={@testid}>
+        {gettext("Show more")}
+      </Components.action_button>
+    </div>
+    """
+  end
+
+  ## Used by
+
+  @doc "The AI steps that name it, by workflow, each with the runs it loaded in."
+  attr(:used, :map, required: true)
+  attr(:workflows, :integer, required: true, doc: "how many workflows' steps are shown")
+  attr(:sites?, :boolean, required: true)
+
+  def used(assigns) do
+    assigns = assign(assigns, :cols, @used_cols)
+
+    ~H"""
+    <Components.block
+      title={gettext("Used by")}
+      sub={gettext("The AI steps that name this skill, in the workflows changed last.")}
+      testid="skill-used"
+    >
+      <div
+        :if={@used.steps != []}
+        class={["max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}
+      >
+        <Components.list_head cols={@cols} class={Components.card_mode(:head)}>
+          <span>{gettext("Step")}</span>
+          <span>{gettext("In")}</span>
+          <span>{gettext("Kind")}</span>
+          <span class="text-right">{gettext("Loaded in")}</span>
+        </Components.list_head>
+        <.link
+          :for={step <- @used.steps}
+          navigate={Routes.workflow_path(step.workflow_id)}
+          class={[
+            "mk-row grid items-center gap-3 border-b border-[#f0efea] bg-white px-5 py-[11px] text-inherit no-underline",
+            @cols,
+            Components.card_mode(:row)
+          ]}
+          data-testid="skill-used-row"
+        >
+          <span class={["min-w-0", Components.card_mode(:cell)]}>
+            <Components.card_label>{gettext("Step")}</Components.card_label>
+            <span class="block max-w-full truncate text-[12.5px] font-bold text-[#17161a]">
+              {step.step}
+            </span>
+          </span>
+          <span class={["min-w-0", Components.card_mode(:cell)]}>
+            <Components.card_label>{gettext("In")}</Components.card_label>
+            <span class="block max-w-full truncate text-xs font-medium text-[#3a382f]">
+              {step.workflow}
+            </span>
+            <span
+              :if={@sites? and step.site}
+              class="block max-w-full truncate text-[11.5px] font-medium text-[#6f6d68]"
+            >
+              {step.site}
+            </span>
+          </span>
+          <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
+            <Components.card_label>{gettext("Kind")}</Components.card_label>
+            {step.type}{step.draft_only? && gettext(", in a draft")}
+          </span>
+          <span class={[
+            "text-right text-xs text-[#17161a]",
+            Components.mono_font(),
+            Components.card_mode(:cell)
+          ]}>
+            <Components.card_label>{gettext("Loaded in")}</Components.card_label>
+            {if step.share,
+              do: gettext("{$n :number}% of its runs", n: step.share),
+              else: gettext("no run yet")}
+          </span>
+        </.link>
+      </div>
+      <Components.list_state
+        :if={@used.steps == []}
+        status={:empty}
+        title={gettext("Nothing uses it yet")}
+        text={gettext("Add it to an AI step in the builder. It costs nothing until then.")}
+        testid="skill-used-empty"
+      />
+      <p :if={@used.steps != []} class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">
+        {gettext("The steps of {$n :number} of {$count :number} workflows.",
+          n: min(@workflows, @used.count),
+          count: @used.count
+        )}
+      </p>
+      <.more shown={@workflows} count={@used.count} testid="skill-used-more" />
+    </Components.block>
+    """
+  end
+
+  ## The drawers
+
+  @doc "One file as the drawer shows it."
+  attr(:file, :map, required: true)
+
+  def file(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-[18px]" data-testid="skill-file-open">
+      <Components.drawer_rows rows={[
+        {gettext("Kind"), kind(@file.kind)},
+        {gettext("Size"), gettext("{$n} tokens", n: Frame.number(@file.tokens))},
+        {gettext("Loads"), loads(@file.loads)}
+      ]} />
+      <Components.drawer_section title={gettext("The file")}>
+        <Components.drawer_code id="skill-file-copy" title={@file.path} code={@file.text} />
+      </Components.drawer_section>
+    </div>
+    """
+  end
+
+  @doc "Every file of one version as the drawer shows it."
+  attr(:files, :list, required: true)
+
+  def version_files(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-[18px]" data-testid="skill-version-open">
+      <Components.drawer_section :for={{file, at} <- Enum.with_index(@files)} title={file.path}>
+        <Components.drawer_code
+          id={"skill-version-copy-#{at}"}
+          title={loads(file.loads)}
+          code={file.text}
+        />
+      </Components.drawer_section>
+    </div>
+    """
+  end
+
+  @doc "What changed between two versions, a file at a time (`MishkaAutomation.Skills.Page.compare/3`)."
+  attr(:changes, :list, required: true)
+
+  def changes(assigns) do
+    ~H"""
+    <div class="flex flex-col gap-[18px]" data-testid="skill-compare">
+      <Components.drawer_section :for={change <- @changes} title={change.path}>
+        <div
+          :if={change.lines != []}
+          class={[
+            Components.dark_block_class(),
+            Components.mono_font(),
+            "rounded-xl px-[13px] py-[11px] text-[11.5px] leading-[1.6] [overflow-wrap:anywhere]"
+          ]}
+        >
+          <div
+            :for={{mark, line} <- change.lines}
+            class={[
+              "whitespace-pre-wrap",
+              (mark == :ins && "text-[#8fd8b4]") || "text-[#f0a9b8]"
+            ]}
+            data-mark={mark}
+            phx-no-format
+          >{(mark == :ins && "+ ") || "- "}{line}</div>
+        </div>
+        <Components.drawer_note :if={change.lines == []}>
+          {change_text(change.state)}
+        </Components.drawer_note>
+      </Components.drawer_section>
+    </div>
+    """
+  end
+
+  defp change_text(:same), do: gettext("Unchanged.")
+  defp change_text(:changed), do: gettext("Unchanged.")
+  defp change_text(:added), do: gettext("New in the later version.")
+  defp change_text(:removed), do: gettext("Not in the later version.")
+  defp change_text(:long), do: gettext("Changed. It is too long to compare line by line.")
+end

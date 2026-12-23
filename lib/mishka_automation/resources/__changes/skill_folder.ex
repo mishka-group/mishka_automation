@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Resources.Changes.SkillFolder do
   and its name must be free on its site, with the global skills and the plugins'
   (`MishkaAutomation.Skills.free?/2`; the identity holds a name once a scope). A new version keeps
   its skill's name, takes the next number, and leaves the live version and the skill's summary
-  as they are until it goes live (`MishkaAutomation.Resources.Changes.SkillGoLive`). The version
+  as they are until it goes live (`MishkaAutomation.Resources.Changes.SkillGoLive`). A draft that
+  waits is written over: the new one takes its number. With `opened`, the version the writer
+  started from, a newer one saved meanwhile refuses it, so nobody's text is lost. The version
   and its files are written through the skill's `:versions`, in the action's transaction, with
   the actor as its writer.
   """
@@ -22,6 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.SkillFolder do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias MishkaAutomation.Resources.Changes.SkillDraftDiscarded
   alias MishkaAutomation.Skills
 
   @impl true
@@ -66,7 +69,7 @@ defmodule MishkaAutomation.Resources.Changes.SkillFolder do
 
         false ->
           Changeset.add_error(named,
-            field: :files,
+            field: :slug,
             message: gettext("A skill with this folder name exists.")
           )
       end
@@ -75,14 +78,22 @@ defmodule MishkaAutomation.Resources.Changes.SkillFolder do
 
   defp written(%{data: skill} = changeset, %{slug: slug} = folder, actor)
        when slug == skill.slug do
-    number =
+    versions =
       skill
-      |> Ash.load!(:last_version, authorize?: false)
-      |> Map.get(:last_version)
-      |> Kernel.||(0)
-      |> Kernel.+(1)
+      |> Ash.load!(:versions, authorize?: false)
+      |> Map.get(:versions)
 
-    versioned(changeset, folder, number, Changeset.get_argument(changeset, :note), actor)
+    drafts = Enum.filter(versions, &(&1.state == :draft))
+
+    changeset
+    |> still_newest(versions)
+    |> SkillDraftDiscarded.discard(drafts)
+    |> versioned(
+      folder,
+      next(versions -- drafts),
+      Changeset.get_argument(changeset, :note),
+      actor
+    )
   end
 
   defp written(%{data: skill} = changeset, folder, _actor),
@@ -95,6 +106,29 @@ defmodule MishkaAutomation.Resources.Changes.SkillFolder do
             slug: skill.slug
           )
       )
+
+  defp next(versions),
+    do: versions |> Enum.map(& &1.number) |> Enum.max(fn -> 0 end) |> Kernel.+(1)
+
+  # The versions come newest first.
+  defp still_newest(changeset, versions) do
+    opened = Changeset.get_argument(changeset, :opened)
+
+    case versions do
+      [%{id: newest, number: number} | _older] when is_binary(opened) and newest != opened ->
+        Changeset.add_error(changeset,
+          field: :files,
+          message:
+            gettext(
+              "Version {$number} was saved since you opened this. Copy what you wrote, then open the form again.",
+              number: number
+            )
+        )
+
+      _same ->
+        changeset
+    end
+  end
 
   defp versioned(changeset, folder, number, note, actor) do
     version = %{

@@ -7,7 +7,7 @@ defmodule MishkaAutomation.AI.Skill.BlogPost do
   The skill `writing-a-blog-post`, shipped on `"automation:skills"`
   (`MishkaAutomation.AI.Hooks.Skills`): how a draft of the template "A URL to a draft blog post,
   with approval" is written. A site that keeps a skill of the same name uses its own instead
-  (`MishkaAutomation.Skills.live/2`).
+  (`MishkaAutomation.Skills.live/3`).
   """
 
   @slug "writing-a-blog-post"

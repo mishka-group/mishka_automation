@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Resources.Changes.SkillGoLive do
   `:master_go_live`: the live one before it becomes replaced and this one live, through the
   skill's `:versions` in one transaction (the replaced one first, so the one-live identity
   holds), and the skill keeps the number as `live_version` and the version's description as its
-  summary.
+  summary. A version is live once: a replaced one comes back as a copy
+  (`MishkaAutomation.Resources.Changes.SkillGoBack`).
 
   Going live would run the eval suites of the steps and bots that use the skill first (#43).
   Until they exist it says so and goes on only with `confirm` true. Its one read is the skill's
@@ -52,6 +53,15 @@ defmodule MishkaAutomation.Resources.Changes.SkillGoLive do
 
       %{state: :live} ->
         changeset
+
+      %{state: :replaced} ->
+        Changeset.add_error(changeset,
+          field: :number,
+          message:
+            gettext("Version {$number} was replaced. Go back to it to make a copy of it live.",
+              number: number
+            )
+        )
 
       target ->
         input =

@@ -59,8 +59,10 @@ defmodule MishkaAutomation.Skills do
   `Skill :library` and `:taken`, `SkillUse :counts`) refuse every person, and each filters by the
   site it is given.
 
-    * `live/2`: the live version of each named skill of a site, for an AI step, in one query (and
-      the plugins' event for a name no row has);
+    * `live/3`: the version of each named skill an AI step reads, in one query (and the plugins'
+      event for a name no row has): the one that was live when its run started, so a version made
+      live meanwhile is the next run's, and nothing of a skill that is turned off, whichever run
+      asks;
     * `library/1`: the Library's cards, with the steps that used each and the share of their
       runs that loaded it, in one query for the rows (one more a plugin skill).
   """
@@ -91,6 +93,7 @@ defmodule MishkaAutomation.Skills do
           instructions: String.t(),
           skill_id: String.t() | nil,
           version: pos_integer(),
+          off?: boolean(),
           files: [%{path: String.t(), kind: atom(), text: String.t(), tokens: non_neg_integer()}]
         }
 
@@ -555,21 +558,37 @@ defmodule MishkaAutomation.Skills do
   defp plugin_attrs(_entry),
     do: {:error, [gettext("A plugin skill is a folder, a module or a map.")]}
 
-  @doc """
-  The live version of each skill of `slugs` a step of `site_id` reads, sorted by name so two runs
-  send them in one order: the site's and the global rows in one query, then a plugin's skill for
-  a name no row has. `{:error, sentence}` names the first one that is missing or not live.
-  """
-  @spec live(String.t(), [String.t()]) :: {:ok, [live()]} | {:error, String.t()}
-  def live(_site_id, []), do: {:ok, []}
+  @doc "The name of the skill a plugin of `\"automation:skills\"` adds as `entry`, nil for one that does not fit."
+  @spec name_of(term()) :: String.t() | nil
+  def name_of(entry) do
+    with {:ok, attrs} <- plugin_attrs(entry),
+         {:ok, folder} <- folder(attrs) do
+      folder.slug
+    else
+      {:error, _sentences} -> nil
+    end
+  end
 
-  def live(site_id, slugs) do
+  @doc """
+  The version of each skill of `slugs` a step of `site_id` reads, sorted by name so two runs
+  send them in one order: the site's and the global rows in one query, then a plugin's skill for
+  a name no row has. `at` is when the step's run started (`started_at/1`): the version live then is
+  read, and the live one when there was none, or without `at`. A skill that is turned off is
+  listed with `off?: true` and no text. `{:error, sentence}` names the first one that is missing
+  or not live.
+  """
+  @spec live(String.t(), [String.t()], DateTime.t() | nil) ::
+          {:ok, [live()]} | {:error, String.t()}
+  def live(site_id, slugs, at \\ nil)
+  def live(_site_id, [], _at), do: {:ok, []}
+
+  def live(site_id, slugs, at) do
     rows =
       SkillFile
-      |> Ash.Query.for_read(:live, %{site_id: site_id, slugs: slugs})
+      |> Ash.Query.for_read(:live, %{site_id: site_id, slugs: slugs, at: at})
       |> Ash.read!(authorize?: false)
       |> Enum.group_by(& &1.slug)
-      |> Map.new(fn {slug, files} -> {slug, from_rows(files)} end)
+      |> Map.new(fn {slug, files} -> {slug, files |> of_run() |> from_rows()} end)
 
     found = rows |> Map.merge(from_plugins(slugs -- Map.keys(rows))) |> Map.take(slugs)
 
@@ -583,6 +602,48 @@ defmodule MishkaAutomation.Skills do
     end
   end
 
+  @doc """
+  When the run `run_id` started, for `live/3`: its id is a UUIDv7, which holds the moment, so no
+  query is made. Nil for another id, or none.
+
+      iex> MishkaAutomation.Skills.started_at("018ecb40-c457-73e6-a400-000398daddd9")
+      ~U[2024-04-11 03:43:23.223999Z]
+      iex> MishkaAutomation.Skills.started_at(nil)
+      nil
+  """
+  @spec started_at(String.t() | nil) :: DateTime.t() | nil
+  def started_at(run_id) when is_binary(run_id) do
+    case Ash.UUIDv7.decode(run_id) do
+      <<ms::big-unsigned-48, 7::4, _random::76>> ->
+        DateTime.from_unix!(ms * 1000 + 999, :microsecond)
+
+      _another_id ->
+        nil
+    end
+  end
+
+  def started_at(_no_run), do: nil
+
+  # A version replaced since the run started comes with the live one: it is the run's.
+  defp of_run(files) do
+    case Enum.reject(files, &(&1.version_state == :live)) do
+      [] -> files
+      earlier -> earlier
+    end
+  end
+
+  defp from_rows([%{off?: true} = file | _rest]),
+    do: %{
+      slug: file.slug,
+      title: file.title,
+      description: "",
+      instructions: "",
+      skill_id: file.skill_id,
+      version: file.version_number,
+      off?: true,
+      files: []
+    }
+
   defp from_rows([file | _rest] = files) do
     {:ok, parsed} = files |> Enum.find(&(&1.path == "SKILL.md")) |> Map.fetch!(:text) |> parse()
 
@@ -593,6 +654,7 @@ defmodule MishkaAutomation.Skills do
       instructions: parsed.instructions,
       skill_id: file.skill_id,
       version: file.version_number,
+      off?: false,
       files:
         files
         |> Enum.map(&Map.take(&1, [:path, :kind, :text, :tokens]))
@@ -612,6 +674,7 @@ defmodule MishkaAutomation.Skills do
          instructions: folder.instructions,
          skill_id: nil,
          version: 1,
+         off?: false,
          files:
            folder.files
            |> Enum.map(&Map.take(&1, [:path, :kind, :text, :tokens]))
@@ -689,14 +752,14 @@ defmodule MishkaAutomation.Skills do
       steps: skill.aggregates.used_steps,
       bots: 0,
       tone: tone(skill.slug),
-      off?: false,
+      off?: not is_nil(skill.off_at),
       draft?: is_nil(skill.live_version),
       source: if(is_nil(skill.site_id), do: :global, else: :site)
     }
   end
 
   defp plugin_card(folder, site_id) do
-    counts = plugin_counts(folder.slug, site_id)
+    counts = counts(folder.slug, site_id)
 
     %{
       id: folder.slug,
@@ -717,7 +780,17 @@ defmodule MishkaAutomation.Skills do
     }
   end
 
-  defp plugin_counts(slug, site_id) do
+  @doc """
+  How often the skill `slug` was used on `site_id` (nil: every site): the `steps` that named it, the
+  `runs` that reached it and those that `loaded` it. One query; zeros with a warning in the log
+  when it fails.
+  """
+  @spec counts(String.t(), String.t() | nil) :: %{
+          steps: non_neg_integer(),
+          runs: non_neg_integer(),
+          loaded: non_neg_integer()
+        }
+  def counts(slug, site_id) do
     SkillUse
     |> Ash.Query.for_read(:counts, %{site_id: site_id, slug: slug})
     |> Ash.aggregate(
@@ -734,7 +807,7 @@ defmodule MishkaAutomation.Skills do
 
       {:error, error} ->
         Logger.warning(
-          "The use counts of the plugin skill #{slug} were not read: #{Exception.message(error)}"
+          "The use counts of the skill #{slug} were not read: #{Exception.message(error)}"
         )
 
         %{steps: 0, runs: 0, loaded: 0}

@@ -498,12 +498,23 @@ holds at most 4 KB, nested at most 16 deep, checked before the YAML parser reads
 section and write another skill's heading.
 
 - **Rows**: `Skill` (a site's, or global with no `site_id`: every site reads it, a master
-  writes it), `SkillVersion` (draft, live, replaced; `:go_live` makes one live and asks
-  `confirm` until eval suites exist, #43), `SkillFile` (path, kind, text, tokens, `always` for
+  writes it), `SkillVersion` (draft, live, replaced; see Versions below), `SkillFile` (path, kind, text, tokens, `always` for
   `SKILL.md`, `when_asked` for the rest) and `SkillUse` (one a run, step, visit and skill:
-  loaded, the files read, the tokens). A plugin on `"automation:skills"` adds global, read-only
+  loaded or off, the files read, the tokens). A plugin on `"automation:skills"` adds global, read-only
   skills that have no rows.
-- **Sent**: an AI step's `skills` setting names skills; `AI.Skills.put/2` reads their live
+- **Versions**: `:new_version` keeps one draft at most, a waiting one is written over; with
+  `opened`, the version the writer started from, it is refused when a newer one was saved since.
+  `:go_live` makes the draft live and asks `confirm` until eval suites exist (#43); a version is
+  live once. `:go_back` makes a copy of a replaced one live at once as a new version, with the
+  reason as its note. `:discard_draft` drops the draft of a skill that has a live version.
+- **A run keeps its version**: a step reads the version that was live when its run started
+  (`Skills.live/3` with `Skills.started_at/1`, the moment in the run's id, no query), so a new
+  version changes the next run and never the one that has started.
+- **Off**: `:turn_off` (with a reason) and `:turn_on`. A skill that is off is sent to no call, in
+  runs that have started too: the step goes on without its rules and its use row says `off`.
+- **Removed**: `:destroy` is refused while a workflow that is not archived names it, in its live
+  version or its draft, with up to three of them named and how many there are.
+- **Sent**: an AI step's `skills` setting names skills; `AI.Skills.put/2` reads their
   versions in one query and `AI.Prompt.with_skills/2` adds each `SKILL.md` to the system prompt,
   sorted by name, after the task and instructions, each fenced (`Skills.fenced/1`: the same bytes
   every run, so the prompt cache reads them). A skill whose `SKILL.md` names another file's whole
@@ -524,9 +535,14 @@ section and write another skill's heading.
   its judge sees none.
 - **Shown**: the Library's cards (`Skills.library/1`, one query for the rows): files, tokens,
   the steps that used it and the share of their runs that loaded it, a draft marked.
-- **Added**: `mix mishka_automation.skill.import <folder> --site <host or id> [--live]` (or
-  `--global`), which prints each file with its kind and tokens. The skill's page and its forms
-  are #65.
+- **One skill's page** (#65, `/automation/library/skills/:slug`, `Skills.Page` its reads,
+  `Library.SkillForm` and `SkillVersionForm` its forms): what it is and how it stands beside a
+  step's own words, its files, its versions with what may be done with each, the steps that name it
+  with the share of their runs that loaded it, and its latest uses. A plugin's skill is read only
+  and names its package. A site admin writes their site's; a global one is written by a master on
+  All sites, who opens a site's skill as that site's admin (`?site=`).
+- **Added**: New skill in the Library, or `mix mishka_automation.skill.import <folder> --site
+  <host or id> [--live]` (or `--global`), which prints each file with its kind and tokens.
 
 ### Not through `Jido.Joi`
 
@@ -1090,7 +1106,8 @@ Each has its line in `TODO.md` too.
 
 - **Packages to release:** the Builder library's Tools and Skills tabs wait for
   mishka_cms_builder 0.0.6 (#284), and rows that move for mishka_gervaz 0.0.17 (#289).
-- **Skills:** the page and the forms of one skill (#65), and its eval suites before it goes live (#43).
+- **Skills:** a test of one skill on a text, with it and without it (#65), and its eval suites
+  before it goes live (#43).
 - **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).
 - **My own agent and Server agent** as the one who does the work (#40).
 - **Prices** are `llm_db`'s, compiled into the build, and what a site types on a model; nothing

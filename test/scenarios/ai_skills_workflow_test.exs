@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
       own usage row; a file `SKILL.md` does not name is never sent;
     * a typed step asked once more after a skill's read keeps a usage row for each call;
     * a step naming a skill its site does not have fails at once, asking no model;
+    * a run keeps the version live when it started, and the next one gets the new one (#65); a
+      skill turned off is sent to no run, one that has started too, and the step goes on;
     * the Library lists the site's skills with the steps that used them and the share of their
       runs that loaded them.
 
@@ -255,6 +257,51 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
     assert run.state == :failed
     assert [%{attempt: 1, state: :failed}] = step_runs(run, opts(ctx))
     refute_received {:ai_stand_in, _port, _seen}
+  end
+
+  test "a new version changes the next run and not the one that has started; off reaches both",
+       ctx do
+    workflow = draft!(ctx)
+
+    start = fn ->
+      start_run!(%{workflow_id: workflow.id, input: %{"topic" => "tea"}}, opts(ctx))
+    end
+
+    ended = fn run ->
+      AI.expect_call(ctx.stand_in, {:text, "A post."})
+      drain()
+      assert %{state: :succeeded} = Ash.get!(Run, run.id, tenant: ctx.site.id, authorize?: false)
+      [use] = uses(ctx, run)
+      {system(AI.assert_asked(ctx.stand_in).body), {use.version, use.state, use.tokens}}
+    end
+
+    running = start.()
+    files = [%{path: "SKILL.md", text: String.replace(@skill_md, "short", "long")}]
+
+    skill =
+      ctx.skill
+      |> MishkaAutomation.new_skill_version!(%{files: files}, opts(ctx))
+      |> MishkaAutomation.skill_go_live!(2, %{confirm: true}, opts(ctx))
+
+    assert {sent, {1, :loaded, _tokens}} = ended.(running)
+    assert sent =~ "Write short sentences"
+    assert {sent, {2, :loaded, _tokens}} = ended.(start.())
+    assert sent =~ "Write long sentences"
+
+    running = start.()
+    MishkaAutomation.turn_skill_off!(skill, "Out of date", opts(ctx))
+    assert {sent, {2, :off, 0}} = ended.(running)
+    assert sent =~ "You write posts."
+    refute sent =~ "house-style"
+
+    page = MishkaAutomation.Skills.Page
+    {:ok, read} = page.read("house-style", ctx.admin)
+    assert %{runs: 3, loaded: 2, workflows: 1} = page.counts(read, ctx.admin)
+
+    assert [%{state: :off, step_name: "draft", workflow_name: "Blog desk"} | _older] =
+             page.lately(read, ctx.admin)
+
+    assert %{steps: [%{share: 67, draft_only?: false}]} = page.used_by(read, ctx.admin)
   end
 
   test "the Library lists the site's skills with the steps that used them and their runs' share",
