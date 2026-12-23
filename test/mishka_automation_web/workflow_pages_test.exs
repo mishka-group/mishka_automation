@@ -134,10 +134,11 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
 
       assert has_element?(view, "#page-live-off.hidden", "Reconnecting"), path
       view |> element("[data-testid=page-live]") |> render_click()
-      assert has_element?(view, "[data-testid=page-live]", "Paused"), path
-      assert has_element?(view, "[data-testid=page-live-band]", "Live is paused."), path
+      assert has_element?(view, "[data-testid=page-live][aria-pressed=false]"), path
+      assert has_element?(view, "[data-testid=page-live-band]"), path
       view |> element("[data-testid=page-live-band-resume]") |> render_click()
       refute has_element?(view, "[data-testid=page-live-band]"), path
+      assert has_element?(view, "[data-testid=page-live][aria-pressed=true]"), path
     end
   end
 

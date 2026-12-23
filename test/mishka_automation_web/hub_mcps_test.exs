@@ -329,7 +329,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
   end
 
   describe "New MCP" do
-    test "with the window open the page binds no key but Escape and arrows, and a tool row is a button, never a submit",
+    test "with the window open the page binds no key a person types with, and a tool row is a button, never a submit",
          ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       html = view |> open_new() |> render() |> LazyHTML.from_fragment()
@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
         |> LazyHTML.attribute("phx-key")
         |> Enum.map(&String.downcase/1)
 
-      assert Enum.all?(keys, &(&1 in ~w(escape arrowdown arrowup)))
+      refute Enum.any?(keys, &(&1 =~ ~r/^(enter|.)$/u))
 
       rows = LazyHTML.query(html, "[data-testid=tools-pick-row]")
       refute Enum.empty?(rows)

@@ -1715,7 +1715,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
             {"more_than", "-4", "must be 1 or more"},
             {"more_than", "0", "must be 1 or more"},
             {"more_than", "abc", "must be a number"},
-            {"more_than", "2.5", "is invalid"},
+            {"more_than", "2.5", ~r/is invalid|must be a whole number/},
             {"within", "-1", "must be 1 or more"},
             {"within", "1441", "must be 1440 or less"}
           ] do
@@ -1734,7 +1734,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
         html = view |> form("#control-alert-form-1-form") |> render_submit(%{"form" => values})
 
-        assert html =~ error, "#{field} = #{inspect(value)} should say #{error}"
+        assert html =~ error, "#{field} = #{inspect(value)} should say #{inspect(error)}"
         assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
       end
     end

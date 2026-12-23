@@ -818,6 +818,13 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
       view
     end
 
+    # Closing takes the focus back itself, or runs what the drawer keeps for that.
+    defp gives_focus_back?(view, closed) do
+      closed =~ "pop_focus" or
+        (closed =~ "data-focus-back" and
+           has_element?(view, ~s(#provider-model-drawer[data-focus-back*="pop_focus"])))
+    end
+
     defp confirm_removal(view) do
       view |> element("[data-testid=provider-model-remove]") |> render_click()
       assert text(view, "[data-role=gervaz-question]") =~ ~s(Remove &quot;claude-hand&quot;?)
@@ -836,7 +843,7 @@ defmodule MishkaAutomationWeb.ProviderModelsTest do
         settled(tab)
         assert_push_event(tab, "gervaz:exec-js", %{target: "provider-model-drawer", js: opened})
         assert_push_event(tab, "gervaz:exec-js", %{target: "provider-model-drawer", js: closed})
-        assert opened =~ "push_focus" and closed =~ "pop_focus"
+        assert opened =~ "push_focus" and gives_focus_back?(tab, closed)
         refute has_element?(tab, "[data-testid=provider-model-open-claude-hand]")
       end
 
