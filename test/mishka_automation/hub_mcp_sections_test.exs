@@ -177,12 +177,13 @@ defmodule MishkaAutomation.HubMcpSectionsTest do
       _mail = server!(ctx.site, "mail", ["list_mail"])
 
       assert {:ok, %HubMcp{servers: [id]} = mcp} =
-               add(%{servers: [crm.id]}, ctx.admin, ctx.site)
+               add(%{servers: [crm.id], reads_only: false}, ctx.admin, ctx.site)
 
       assert id == crm.id
       assert %Group{holds: :sections, servers: [^id]} = Catalog.made_group(mcp)
 
-      caller = caller(ctx.admin, ctx.site.id, group: "sect")
+      # nobody confirmed that its tools only read, so they are changes (ADR 0046)
+      caller = caller(ctx.admin, ctx.site.id, group: "sect", read_only: false)
       assert names(caller, "sect") == MapSet.new(["outside:crm:find_contact"])
 
       Ash.Seed.update!(crm, %{
