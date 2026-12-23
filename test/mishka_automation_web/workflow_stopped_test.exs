@@ -74,7 +74,7 @@ defmodule MishkaAutomationWeb.WorkflowStoppedTest do
 
       assert banner =~ ~s(data-kind="stopped")
       assert banner =~ "Healthy. Run ##{run.number} was stopped just now."
-      assert banner =~ "was not let run: Not this week."
+      assert banner =~ ~r/Why: [^.]*was not let run: Not this week\./
       assert banner =~ "1 run today · none finished yet"
 
       page = render(view)

@@ -119,7 +119,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       <Components.drawer_note :if={@record.removed_at} tone={:danger}>
         {gettext("Removed {$when}: {$why}", when: day(@record.removed_at), why: @record.removed_why)}
       </Components.drawer_note>
-      <Components.drawer_note :if={@record.health == :paused} tone={:warn}>
+      <Components.drawer_note :if={@record.health == :paused} testid="server-paused-note">
         {gettext("Paused: {$why}", why: @record.paused_why || "—")}
       </Components.drawer_note>
       <div class="grid grid-cols-12 items-start gap-4">

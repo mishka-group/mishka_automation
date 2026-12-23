@@ -250,7 +250,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
             class="mk-in inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
             data-testid="settings-pipeline-dirty"
           >
-            {gettext("Changes not saved")}
+            {gettext("Order not saved")}
           </span>
           <Components.chip testid="settings-pipeline-count">
             {gettext("{$hooks} hooks from {$plugins} plugins", hooks: @total, plugins: @plugins)}

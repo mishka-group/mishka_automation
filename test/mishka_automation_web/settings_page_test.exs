@@ -803,7 +803,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       at = view |> render() |> hook_at(name)
       view |> element(flip <> "[phx-value-at='#{at}']") |> render_click()
-      assert has_element?(view, dirty)
+      assert has_element?(view, dirty, "Order not saved")
       refute has_element?(view, on, name)
 
       :ok = plug_in(@before, OtherLiveHook, %{extension: :other_live_hook_test, priority: 100})

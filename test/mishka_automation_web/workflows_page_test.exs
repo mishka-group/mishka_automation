@@ -188,6 +188,21 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert "Made elsewhere" in names(view)
   end
 
+  test "a full page that takes a row made elsewhere still counts a page of rows", ctx do
+    for n <- 1..20, do: workflow(ctx, "Workflow #{n}", false)
+    view = open(ctx.conn)
+    assert unmarked(render(view)) =~ "Showing 1 to 20 of 20"
+
+    view |> element("[data-testid=page-live]") |> render_click()
+    workflow(ctx, "Made elsewhere", false)
+    render_async(view)
+    view |> element("[data-testid=page-live-band-resume]") |> render_click()
+    render_async(view)
+
+    assert "Made elsewhere" in names(view)
+    assert unmarked(render(view)) =~ "Showing 1 to 20 of 21"
+  end
+
   test "a project renamed elsewhere renames its rows and the Project choice in place", ctx do
     workflow(ctx, "Restock shelves")
     other = create_project!(%{name: "Support"}, opts(ctx))
