@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
   require Ash.Query
 
   alias MishkaAutomation.Engine.Needs
-  alias MishkaAutomation.{Run, Wait, Workflow}
+  alias MishkaAutomation.{Run, Workflow}
 
   @shown 5
 
@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
 
   defp with_waiting(found, need, opts) do
     starts = Ash.Query.filter(Run, ^held(need))
-    runs = Ash.Query.filter(Wait, ^open(need))
+    runs = Ash.Query.filter(Run, ^stopped(need))
 
     %{
       found
@@ -79,7 +79,7 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
     |> Ash.Query.sort(name: :asc, id: :asc)
     |> Ash.Query.limit(@shown)
     |> Ash.Query.aggregate(:starts, :count, [:runs], query: [filter: held(need)])
-    |> Ash.Query.aggregate(:waits, :count, [:runs, :waits], query: [filter: open(need)])
+    |> Ash.Query.aggregate(:waits, :count, :runs, query: [filter: stopped(need)])
     |> Ash.read!(opts)
     |> Enum.map(
       &%{id: &1.id, name: &1.name, starts: &1.aggregates.starts, runs: &1.aggregates.waits}
@@ -107,9 +107,13 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
     )
   end
 
-  defp open(need) do
+  # A run whose branches wait for the same thing is one run.
+  defp stopped(need) do
     Ash.Expr.expr(
-      state == :open and purpose == :needs and fragment("? @> ARRAY[?::text]", needs, ^need)
+      exists(
+        waits,
+        state == :open and purpose == :needs and fragment("? @> ARRAY[?::text]", needs, ^need)
+      )
     )
   end
 end

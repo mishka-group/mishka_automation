@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Engine.NeedsTest do
   require Ash.Query
 
   alias MishkaAutomation.Engine.Needs
+  alias MishkaAutomation.Engine.Needs.Waiters
   alias MishkaAutomation.{Project, Repo, Run, Signal, Version, Wait, Workflow}
   alias MishkaAutomation.Resources.Actions.ReleaseHeld
   alias MishkaCmsCore.Notify.Notification
@@ -328,6 +329,44 @@ defmodule MishkaAutomation.Engine.NeedsTest do
            ]
 
     assert projects(ctx) == ["Order 1"]
+  end
+
+  test "the tool's page counts the starts and the runs of each workflow, a run of two waits once",
+       ctx do
+    make = step("make", "cms.tool_call", %{"tool" => tool_name(), "args" => %{"name" => "One"}})
+
+    both = %{
+      on_one_way()
+      | "groups" => [
+          %{"key" => "first", "name" => "First"},
+          %{"key" => "make", "name" => "Make", "mode" => "together"},
+          %{"key" => "log", "name" => "Log"}
+        ],
+        "steps" => [
+          step("first", "flow.log", %{"message" => "In"}),
+          make,
+          %{make | "id" => "again"},
+          step("log", "flow.log", %{"message" => "Out"})
+        ]
+    }
+
+    ways = workflow!(ctx, both, %{}, "Both at once")
+    starts = workflow!(ctx, in_a_row(), %{}, "Every way")
+    off!(ctx)
+
+    for number <- 1..3, do: order(ways, number, %{"spam" => "yes"})
+    for number <- 1..2, do: order(starts, number)
+    drain()
+
+    assert Wait |> Ash.count!(authorize?: false, tenant: ctx.site.id) == 6
+
+    assert %{live: 1, waiting: 2, starts: 2, runs: 3, workflows: rows} =
+             Waiters.of(@need, ctx.site.id)
+
+    assert [
+             %{name: "Both at once", starts: 0, runs: 3},
+             %{name: "Every way", starts: 2, runs: 0}
+           ] = rows
   end
 
   test "a workflow another one runs waits as any start, and its parent goes on with it", ctx do
