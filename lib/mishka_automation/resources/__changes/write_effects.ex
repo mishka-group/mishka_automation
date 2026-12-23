@@ -6,7 +6,9 @@ defmodule MishkaAutomation.Resources.Changes.WriteEffects do
   @moduledoc """
   The outbox half of `MishkaAutomation.StepRun`'s `:settle_with_effects` (#140): after the step
   run is settled, in the same transaction, writes each effect its step answered
-  (`MishkaAutomation.Effect`) under the step's key (`:<n>` added from the second), in one insert,
+  (`MishkaAutomation.Effect`), and each a plugin after the step asked for
+  (`MishkaAutomation.Engine.Hooks`), under the step's key (`:<n>` added from the second), in one insert,
+  of the kind it names, else its step's own type,
   and queues the `:deliver` job of each row that is new. A row whose key is already there (the
   step ran again after a crash) is not written again and gets no second job.
   """
@@ -38,7 +40,7 @@ defmodule MishkaAutomation.Resources.Changes.WriteEffects do
       %{
         run_id: step_run.run_id,
         step_run_id: step_run.id,
-        kind: step_run.type,
+        kind: Map.get(effect, :kind) || step_run.type,
         key: key(step_run.key, index),
         payload: payload(effect)
       }

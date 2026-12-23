@@ -411,7 +411,9 @@ call through `AI.Call` and is `kind: :ai`, `effect: :none`, `repeat: :keyed`, `w
 
 The shared settings: `job` (`default`) or `model_id`, `effort`, `instructions`, `max_tokens` (1024,
 also the budget gate's worst case for the call) and `skills` (`AI.StepType.CallFields`), and
-`prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Every output also holds `model`,
+`prompt` (`{{path}}` placeholders, `AI.StepType.PromptFields`) where the author writes it. Beside a
+`prompt` stand `notes` and `keep`, both off unless set ("Notes and lessons before, a note after"
+below). Every output also holds `model`,
 `fell_back` (nil or `%{"from", "why", "said"}`), `usage` (tokens and the cost in dollars, every call of
 the step added up) and `card`.
 
@@ -953,6 +955,40 @@ the answer. In the Builder a person types the question and picks the search from
   approval before that step; its card shows the answer.
 - Its call is a one-call step's: the job and its fallback, the budget's hold, the usage row, the
   held run. An answer of another shape is asked for once more, then fails the step.
+
+### Notes and lessons before, a note after (#314)
+
+Generate, Extract, Classify and the agent take two switches beside their `prompt`. Answer from notes
+has its own `sources`, and Compare neither. In the Builder they are under "Knowledge it reads" and
+"Knowledge it writes" of the step's Skills chip (`AI.Builder.NotesSetup`):
+
+```elixir
+%{"prompt" => "Answer {{input.message}}",
+  "notes" => %{"on" => true, "about" => "{{input.message}}", "memory_ids" => [], "limit" => 5},
+  "keep" => %{"on" => true, "scope" => "run"}}
+```
+
+- **`notes`** (Settings, Step pipeline: "Add notes and lessons"): before each try, Knowledge reads the
+  approved lessons of the workflow (the newest five) and searches for `about` (its placeholders
+  filled; empty: the first 500 letters of the filled prompt), as the run's person, and puts both in
+  `notes.given` of the step's settings for that call. The step sends them after its prompt, lessons
+  first, each in a fence of its own (`Prompt.given/1`, `Fence.blocks/1`), under a sentence that says they
+  are data.
+- **What a run shows.** The step's log says "Read before it asks. Notes: 2. Lessons: 1." or "No note was
+  found."; the run's page links what it read, and a note's "Used by runs" lists the run.
+- **What it costs.** About 300 tokens a note in each call, counted by the budget gate before the call
+  (it reads the whole request). No model is asked for it, but for a question's vector on a site that
+  searches by meaning.
+- **A refused search stops the step** with the search's sentence, before its model is asked, and the
+  step's retries apply. A search that finds nothing does not.
+- **An agent reads once.** Each of its turns sends the same words, so the provider's cache still
+  reads them, and a run a person's answer woke is not searched for again.
+- **`keep`** ("Write memory"): an answer that went well is kept as a note of the `run`, or of the
+  `workflow`, the way Keep a note keeps one: where the memory asks for a person it waits, and no step
+  reads it until then. A refused or invalid answer is not kept. What is kept is the output's `text`,
+  or what the type's `note_text/1` says. When it cannot be kept the log says why and the run goes on.
+
+What each reads and why is in [knowledge.md](knowledge.md), "In an AI step".
 
 ### A text from outside in a prompt (`AI.Fence`)
 

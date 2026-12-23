@@ -128,13 +128,16 @@ defmodule MishkaAutomation.Application do
   # (`dashboard:page_parts`, #233, #234, #242),
   # and its shelf of two step types, added as an extension adds its own
   # (`automation:step_families`, `automation:step_types`, #241), with its findings in the
-  # workflow editor's Audit (`builder:audit:checks`).
+  # workflow editor's Audit (`builder:audit:checks`), and its two hooks of the step pipeline
+  # (`automation:step:before_run`, `automation:step:after_run`, #314).
   @knowledge_page [
     MishkaAutomation.Hooks.KnowledgePage,
     MishkaAutomation.Hooks.EvalSuitePage,
     MishkaAutomation.Hooks.KnowledgeStepFamilies,
     MishkaAutomation.Hooks.KnowledgeStepTypes,
-    MishkaAutomation.Hooks.KnowledgeAuditChecks
+    MishkaAutomation.Hooks.KnowledgeAuditChecks,
+    MishkaAutomation.Hooks.AddNotesAndLessons,
+    MishkaAutomation.Hooks.WriteMemory
   ]
 
   # People hear an account of their site written, its CMS permissions included

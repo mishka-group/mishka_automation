@@ -779,6 +779,77 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
     end
   end
 
+  describe "Add notes and lessons, and Write memory" do
+    test "are off until a person turns them on, and say what the step reads and writes", ctx do
+      {:ok, _made} = MishkaAutomation.Knowledge.ensure_memories(ctx.site.id)
+      {:ok, memory} = MishkaAutomation.Knowledge.site_memory(ctx.site.id)
+
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.generate")
+        view = conn |> open(workflow) |> chip("skills")
+        form = "#" <> form_id(view, "step-notes")
+        assert text(view, "[data-testid=step-knowledge-reads]") == "Nothing"
+        assert text(view, "[data-testid=step-knowledge-writes]") == "Nothing"
+        refute has_element?(view, "#{form} [name='form[about]']")
+        refute has_element?(view, "#{form} [name='form[keep_scope]']")
+
+        type(view, %{"notes_on" => "true"}, "step-notes")
+        assert text(view, "[data-testid=step-knowledge-reads]") =~ "Every memory"
+        assert text(view, "[data-testid=step-knowledge-writes]") == "Nothing"
+
+        type(view, %{"about" => " {{input.topic}} ", "limit" => "3"}, "step-notes")
+
+        view
+        |> element("#{form} [id^=multi-select-][id$=-memory_ids]")
+        |> render_hook("relation_toggle", %{
+          "filter" => "memory_ids",
+          "id" => memory.id,
+          "label" => "Site"
+        })
+
+        assert text(view, "[data-testid=step-knowledge-reads]") =~ to_string(memory.name)
+
+        type(view, %{"keep_on" => "true"}, "step-notes")
+        type(view, %{"keep_scope" => "workflow"}, "step-notes")
+        assert text(view, "[data-testid=step-knowledge-writes]") == "Its project's memory"
+
+        assert %{
+                 "prompt" => "Write about it",
+                 "notes" => %{
+                   "on" => true,
+                   "about" => "{{input.topic}}",
+                   "limit" => 3,
+                   "memory_ids" => [id]
+                 },
+                 "keep" => %{"on" => true, "scope" => "workflow"}
+               } = settings(view, workflow)
+
+        assert id == memory.id
+        assert wrong(ctx, workflow) == []
+
+        # A number out of its bounds is said under its box and what was saved stands.
+        type(view, %{"limit" => "11"}, "step-notes")
+        assert settings(view, workflow)["notes"]["limit"] == 3
+
+        type(view, %{"notes_on" => "false"}, "step-notes")
+        assert %{"on" => false, "limit" => 3} = settings(view, workflow)["notes"]
+        assert text(view, "[data-testid=step-knowledge-reads]") == "Nothing"
+      end)
+    end
+
+    test "an agent's lines say its tools for the side that is off; a comparison has no switch",
+         ctx do
+      settings = %{"prompt" => "Tidy", "keep" => %{"on" => true}}
+      view = ctx.conns.admin |> open(workflow!(ctx, "ai.agent", settings)) |> chip("skills")
+      assert text(view, "[data-testid=step-knowledge-reads]") == "Only through its tools"
+      assert text(view, "[data-testid=step-knowledge-writes]") == "Its project's memory"
+
+      view = ctx.conns.admin |> open(workflow!(ctx, "ai.compare")) |> chip("skills")
+      refute has_element?(view, "[data-testid=ai-step-notes]")
+      assert text(view, "[data-testid=step-knowledge-reads]") == "Nothing"
+    end
+  end
+
   test "a skill says what its SKILL.md adds to each call, apart from its other files", ctx do
     instructions = "---\nname: long-posts\ndescription: A long post.\n---\nRead examples/good.md."
     example = String.duplicate("A good sentence. ", 40)

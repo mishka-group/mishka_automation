@@ -418,6 +418,14 @@ defmodule MishkaAutomation.StepType do
              nobody is warned.
              """
 
+    callback :note_text, [output :: map()], String.t() | nil,
+      optional: true,
+      doc: """
+      What a note keeps of an answer of this type, from its `output` (string keys), when a step of it
+      keeps its answer (`keep` of its settings, `MishkaAutomation.Knowledge.StepNotes`): the fields an
+      Extract step read, a line each. Without it, the output's `text`; nil when there is none.
+      """
+
     callback :timeout_outcome, [settings :: struct() | nil], String.t() | :error,
       optional: true,
       doc: """
@@ -724,6 +732,18 @@ defmodule MishkaAutomation.StepType do
       false -> Plugins.values(module).outcomes
     end
   end
+
+  @doc "What a note keeps of `output`, an answer of the type `module` (`c:note_text/1`), nil when it says nothing."
+  @spec note_text(module(), map() | nil) :: String.t() | nil
+  def note_text(module, output) do
+    case function_exported?(module, :note_text, 1) do
+      true -> output |> module.note_text() |> said()
+      false -> said(is_map(output) && output["text"])
+    end
+  end
+
+  defp said(text) when is_binary(text), do: if(String.trim(text) != "", do: text)
+  defp said(_none), do: nil
 
   @doc """
   The good outcomes a step of the type `module` has from its own `settings`, such as a classify

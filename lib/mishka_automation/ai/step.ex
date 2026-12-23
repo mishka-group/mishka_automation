@@ -55,9 +55,12 @@ defmodule MishkaAutomation.AI.Step do
   require Ash.Query
 
   alias Jido.Durable
-  alias MishkaAutomation.AI.{Call, Fence, Prompt, Skills}
+  alias MishkaAutomation.AI.{Call, Prompt, Skills}
   alias MishkaAutomation.AI.Call.Answer
   alias MishkaAutomation.Engine
+  alias MishkaAutomation.Events
+  alias MishkaAutomation.Hooks.AddNotesAndLessons
+  alias MishkaAutomation.Settings.Pipeline
   alias MishkaAutomation.Spend.{Gate, Words}
 
   @efforts %{"low" => :low, "medium" => :medium, "high" => :high, "max" => :max}
@@ -72,6 +75,9 @@ defmodule MishkaAutomation.AI.Step do
     "cost" => nil,
     "unpriced_calls" => 0
   }
+
+  # What `finish/2` puts beside a step's own values.
+  @meta ~w(model fell_back usage card)
 
   @typedoc "What a step has once its model answered: its outcome, its output, the answers, its card."
   @type done :: {:done, String.t(), map(), [Answer.t()], map()}
@@ -171,8 +177,14 @@ defmodule MishkaAutomation.AI.Step do
   `outcome` given, its `c:MishkaAutomation.StepType.sample/2` with `"recorded"`, `"would"` (its
   `c:MishkaAutomation.StepType.preview/2`) and `"sample"`, as the sandbox writes down a step with
   an effect. `:call` otherwise: the step calls its model.
+
+  A step that is to read notes first (`notes.on`, `MishkaAutomation.AI.StepType.PromptFields`) and was
+  handed none, though the site's step pipeline has "Add notes and lessons" on, is not asked: the
+  pipeline's plugins could not run at that moment, and an answer written without its notes looks
+  right and is wrong. The step fails with that said, and its retry rule applies.
   """
-  @spec sandbox(module(), struct(), map(), map(), String.t()) :: :call | {:ok, map()}
+  @spec sandbox(module(), struct(), map(), map(), String.t()) ::
+          :call | {:ok, map()} | {:error, map()}
   def sandbox(module, settings, data, %{sandbox: true} = context, outcome) do
     case context[:stand_in] do
       %{"mode" => "run"} ->
@@ -201,7 +213,31 @@ defmodule MishkaAutomation.AI.Step do
     end
   end
 
-  def sandbox(_module, _settings, _data, _context, _outcome), do: :call
+  def sandbox(_module, settings, _data, context, _outcome) do
+    case unread?(settings, context) do
+      true ->
+        {:error,
+         %{
+           message:
+             gettext(
+               "The notes it reads first could not be read just now. Try again in a moment."
+             ),
+           retryable: true
+         }}
+
+      false ->
+        :call
+    end
+  end
+
+  # A step that goes on (from a wait or a checkpoint) keeps what it read before.
+  defp unread?(%{notes: %{on: true, given: nil}}, %{run_id: run_id, site_id: site_id} = context)
+       when is_binary(run_id) do
+    is_nil(context[:resume]) and is_nil(context[:checkpoint]) and
+      Pipeline.on?(Events.step_before_run(), AddNotesAndLessons, site_id)
+  end
+
+  defp unread?(_settings, _context), do: false
 
   @doc "The words of the Setup fields every AI step shares (`MishkaAutomation.AI.StepType.CallFields`)."
   @spec labels() :: %{atom() => String.t()}
@@ -246,6 +282,29 @@ defmodule MishkaAutomation.AI.Step do
   def sandbox_warnings(_context), do: []
 
   @doc """
+  What a note keeps of the values `named` a step answered (`c:MishkaAutomation.StepType.note_text/1`), a line
+  each by its name; nil for none.
+
+      iex> MishkaAutomation.AI.Step.note_lines(%{"total" => 12, "shop" => "Kiln"})
+      "shop: Kiln\\ntotal: 12"
+  """
+  @spec note_lines(map() | nil) :: String.t() | nil
+  def note_lines(named) when is_map(named) and named != %{},
+    do:
+      named
+      |> Enum.sort()
+      |> Enum.map_join("\n", fn {name, value} -> "#{name}: #{told(value)}" end)
+
+  def note_lines(_none), do: nil
+
+  defp told(value) when is_binary(value), do: value
+  defp told(value), do: JSON.encode!(value)
+
+  @doc "The values of `output` a step's own fields hold, without what every AI step adds to it."
+  @spec own_values(map()) :: map()
+  def own_values(output), do: Map.drop(output, @meta)
+
+  @doc """
   What a step's sandbox preview shows: the model it names, the system prompt and the prompt as
   they would be sent, and its output cap. No key is in any of them. A step with no `prompt` of its
   own hands on what it would send (`prompt`).
@@ -256,7 +315,7 @@ defmodule MishkaAutomation.AI.Step do
       "model" => settings.model_id || settings.job,
       "effort" => settings.effort,
       "system" => system,
-      "prompt" => prompt || Fence.filled(settings.prompt, context[:data] || %{}),
+      "prompt" => prompt || Prompt.asked(settings, context[:data] || %{}),
       "skills" => settings.skills,
       "max_tokens" => settings.max_tokens
     }

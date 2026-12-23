@@ -127,6 +127,11 @@ defmodule MishkaAutomation.AI.StepType.Classify do
   def output, do: Output
 
   @impl MishkaAutomation.StepType
+  @doc "The label it picked, and why."
+  def note_text(output),
+    do: [output["label"], output["why"]] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join("\n")
+
+  @impl MishkaAutomation.StepType
   @doc "One outcome per label, then `unsure` when it may answer so, then `refused`."
   def outcomes_of(settings) do
     settings

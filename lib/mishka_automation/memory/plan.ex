@@ -29,7 +29,8 @@ defmodule MishkaAutomation.Memory.Plan do
 
   The Audit adds one warning of its own beside these, `memory_pipeline`, when the site has a
   plugin on a step event (`MishkaAutomation.Settings.Pipeline.plugged?/1`): a memory run calls
-  none of them.
+  none of them. A plugin that says a memory run loses nothing without it (`missed_in_memory?/0`
+  answering `false`) is not counted.
 
   `memory_retry` reads a step's own `retry` as the builder's draft keeps it (`retry:` in `opts`);
   a version keeps every step's retry filled, so a plan tries a failed step again at once, at most

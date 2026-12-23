@@ -340,11 +340,17 @@ defmodule MishkaAutomation.Events do
   @spec run_before_start() :: String.t()
   def run_before_start, do: "automation:run:before_start"
 
-  @doc ~s(Before a step runs: `"automation:step:before_run"`.)
+  @doc ~s"""
+  Before a step runs: `"automation:step:before_run"`. "Add notes and lessons"
+  (`MishkaAutomation.Hooks.AddNotesAndLessons`) is the core's own hook on it.
+  """
   @spec step_before_run() :: String.t()
   def step_before_run, do: "automation:step:before_run"
 
-  @doc ~s(After a step answered: `"automation:step:after_run"`.)
+  @doc ~s"""
+  After a step answered: `"automation:step:after_run"`. "Write memory"
+  (`MishkaAutomation.Hooks.WriteMemory`) is the core's own hook on it.
+  """
   @spec step_after_run() :: String.t()
   def step_after_run, do: "automation:step:after_run"
 

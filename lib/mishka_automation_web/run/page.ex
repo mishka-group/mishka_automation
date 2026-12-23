@@ -155,6 +155,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         id: step["id"],
         name: step["name"] || step["id"],
         type: step["type"],
+        notes?: match?(%{"settings" => %{"notes" => %{"on" => true}}}, step),
         group: step["group"],
         kind: kind,
         icon: MishkaAutomationWeb.Design.step_kind(kind).icon,

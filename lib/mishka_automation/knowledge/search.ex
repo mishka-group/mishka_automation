@@ -69,6 +69,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     * `:widest`, the widest scope a reader of a run reads: `:site` (default), `:project`,
       `:workflow`, `:run` or `:step`;
     * `:memories`, the memory ids to search among the ones the reader may read;
+    * `:without`, note ids left out before any arm ranks: what the caller has already;
     * `:arms`, the keys of the retrievers to run (every ready one unless named), so an eval
       compares `["words"]` with the hybrid answer (`MishkaAutomation.Knowledge.Eval`);
     * `:space`, the embedding space the `meaning` arm reads instead of the site's live one (a
@@ -391,6 +392,7 @@ defmodule MishkaAutomation.Knowledge.Search do
       limit: opts |> Keyword.get(:limit, 8) |> max(1) |> min(@arm_limit),
       passage: opts |> Keyword.get(:passage, @passage) |> max(1) |> min(@whole_piece),
       widest: widest,
+      without: opts |> Keyword.get(:without) |> List.wrap(),
       arms: if(is_list(opts[:arms]), do: opts[:arms]),
       space: opts[:space],
       log?: Keyword.get(opts, :log, true) != false,
@@ -568,7 +570,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           is_list(pieces),
           do: {module, Enum.filter(pieces, &trusted?(module, filter, &1))}
 
-    allowed = items_allowed(reader, answers)
+    allowed = items_allowed(reader, answers, options.without)
 
     for {module, pieces} <- answers do
       key = Plugins.key(module)
@@ -623,7 +625,7 @@ defmodule MishkaAutomation.Knowledge.Search do
 
   defp shaped?(_piece), do: false
 
-  defp items_allowed(reader, answers) do
+  defp items_allowed(reader, answers, without) do
     case answers |> Enum.flat_map(&elem(&1, 1)) |> Enum.map(& &1.item_id) |> Enum.uniq() do
       [] ->
         MapSet.new()
@@ -632,6 +634,7 @@ defmodule MishkaAutomation.Knowledge.Search do
         KnowledgeItem
         |> Ash.Query.for_read(:read, %{}, actor: reader.actor, tenant: reader.site_id)
         |> Ash.Query.filter(id in ^ids and state == :fresh)
+        |> without(without, expr(is_nil(note_id) or note_id not in ^without))
         |> Ash.Query.select([:id, :memory_id])
         |> Ash.read!()
         |> MapSet.new(&{&1.id, &1.memory_id})
@@ -659,6 +662,8 @@ defmodule MishkaAutomation.Knowledge.Search do
   """
   @spec base(Reader.t(), map()) :: Ash.Query.t()
   def base(reader, options) do
+    without = Map.get(options, :without, [])
+
     KnowledgePiece
     |> Ash.Query.for_read(:read, %{}, actor: reader.actor, tenant: reader.site_id)
     |> Ash.Query.filter(memory_id in ^options.memory_ids)
@@ -668,6 +673,7 @@ defmodule MishkaAutomation.Knowledge.Search do
     )
     |> ladder(reader, options.widest)
     |> own(reader)
+    |> without(without, expr(is_nil(item.note_id) or item.note_id not in ^without))
     |> Ash.Query.select([
       :id,
       :item_id,
@@ -691,6 +697,9 @@ defmodule MishkaAutomation.Knowledge.Search do
   # its own person's (`MishkaAutomation.Knowledge.Reader`, `personal`).
   defp own(query, %Reader{personal: false}), do: Ash.Query.filter(query, scope != :personal)
   defp own(query, _reader), do: query
+
+  defp without(query, [], _others), do: query
+  defp without(query, _notes, others), do: Ash.Query.filter(query, ^others)
 
   defp ladder(query, reader, widest) do
     case Reader.in_run?(reader) do

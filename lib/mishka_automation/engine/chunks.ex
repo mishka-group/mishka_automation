@@ -201,40 +201,46 @@ defmodule MishkaAutomation.Engine.Chunks do
       Enum.map(cursors, fn cursor ->
         key = Piece.key("#{state.branch.scope}:#{cursor.index}", id, 1)
 
+        data = %{
+          "steps" => Map.merge(run_steps, cursor.steps),
+          "input" => state.run.input,
+          "trigger" => state.trigger,
+          "run" => Data.run(state.run),
+          "item" => cursor.value,
+          "index" => cursor.index
+        }
+
+        context = %{
+          run_id: state.run.id,
+          site_id: state.run.site_id,
+          actor_id: state.run.started_by_id,
+          origin: MishkaAutomation.Engine.Origin.of_run(state.run),
+          step_id: id,
+          visit: 1,
+          key: key,
+          sandbox: state.run.sandbox || nil,
+          stand_in: MishkaAutomation.Engine.Walk.stand_in(state.run, step)
+        }
+
         {stop, settings} =
-          before(Hooks.before_run(state.run, step, step_run, item(cursor)), step)
+          state.run
+          |> Hooks.before_run(step, step_run, given(cursor, data, context, state))
+          |> before(step)
 
         %{
           type: step["type"],
           settings: settings,
-          data: %{
-            "steps" => Map.merge(run_steps, cursor.steps),
-            "input" => state.run.input,
-            "trigger" => state.trigger,
-            "run" => Data.run(state.run),
-            "item" => cursor.value,
-            "index" => cursor.index
-          },
-          context: %{
-            run_id: state.run.id,
-            site_id: state.run.site_id,
-            actor_id: state.run.started_by_id,
-            origin: MishkaAutomation.Engine.Origin.of_run(state.run),
-            step_id: id,
-            visit: 1,
-            key: key,
-            sandbox: state.run.sandbox || nil,
-            stand_in: MishkaAutomation.Engine.Walk.stand_in(state.run, step),
-            stop: if(blocked, do: blocked.reason, else: stop)
-          }
+          data: data,
+          context: Map.put(context, :stop, if(blocked, do: blocked.reason, else: stop))
         }
       end)
 
     results =
       state
       |> durable!(durable_id, items)
-      |> Enum.zip_with(cursors, fn result, cursor ->
-        told(result, state.run, step, step_run, item(cursor))
+      |> Enum.zip_with(Enum.zip(cursors, items), fn result,
+                                                    {cursor, %{data: data, context: context}} ->
+        told(result, state.run, step, step_run, given(cursor, data, context, state))
       end)
 
     failed = Enum.count(results, &match?(%{status: :error}, &1))
@@ -281,11 +287,17 @@ defmodule MishkaAutomation.Engine.Chunks do
     results
   end
 
-  defp item(cursor), do: %{index: cursor.index, value: cursor.value}
+  # What a plugin around the step is handed of one item: its place and value, and what the step is.
+  defp given(cursor, data, context, state),
+    do: %{
+      item: %{index: cursor.index, value: cursor.value},
+      input: data,
+      context: Engine.Step.given(context, state.run_actor)
+    }
 
   # The plugins before the step may stop an item, or change what the step is set to for it.
   defp before(:go, step), do: {nil, step["settings"]}
-  defp before({:go, settings}, _step), do: {nil, settings}
+  defp before({:go, %{settings: settings}}, _step), do: {nil, settings}
   defp before({:stop, sentence}, step), do: {sentence, step["settings"]}
 
   # The plugins after the step read each item's answer (one that raises fails the item); those on
@@ -295,28 +307,28 @@ defmodule MishkaAutomation.Engine.Chunks do
          run,
          step,
          step_run,
-         item
+         given
        ) do
     output = MishkaAutomation.Shapes.to_data(output)
 
-    case Hooks.after_run(run, step, step_run, outcome, output, item) do
+    case Hooks.after_run(run, step, step_run, outcome, output, given) do
       :ok ->
         result
 
-      {:ok, changed} ->
+      {:ok, %{output: changed}} ->
         put_in(result, [:value, :output], changed)
 
       {:stop, message} ->
-        told(%{status: :error, error: %{message: message}}, run, step, step_run, item)
+        told(%{status: :error, error: %{message: message}}, run, step, step_run, given)
     end
   end
 
-  defp told(%{status: :error, error: error} = result, run, step, step_run, item) do
-    :ok = Hooks.on_error(run, step, step_run, error_message(error), item)
+  defp told(%{status: :error, error: error} = result, run, step, step_run, given) do
+    :ok = Hooks.on_error(run, step, step_run, error_message(error), given.item)
     result
   end
 
-  defp told(result, _run, _step, _step_run, _item), do: result
+  defp told(result, _run, _step, _step_run, _given), do: result
 
   defp error_message(%{"message" => message}) when is_binary(message), do: message
   defp error_message(error), do: Piece.message(error)

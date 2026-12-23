@@ -787,9 +787,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   @reading_types ["knowledge.search", "script.lua"]
 
   # The notes the run's steps read (`MishkaAutomation.KnowledgeRead`), at most two ids, for "What
-  # it read": one query, none for a run with no Knowledge or script step.
+  # it read": one query, none for a run with no Knowledge or script step and no step that reads
+  # notes before it asks its model.
   defp read_notes(run, user, lane) do
-    case Enum.any?(lane, &(&1.type in @reading_types)) do
+    case Enum.any?(lane, &(&1.type in @reading_types or &1.notes?)) do
       false ->
         []
 

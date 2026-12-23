@@ -506,15 +506,15 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   @doc """
-  "Knowledge it reads" (#241): the memories the workflow's Search Knowledge steps read, for
-  `actor`, each `%{label:, href:}` linking to Knowledge filtered to it: the ones the workflow names
+  "Knowledge it reads" (#241): the memories the workflow's Search Knowledge steps, and its steps
+  that add notes before they ask, read, for `actor`, each `%{label:, href:}` linking to Knowledge filtered to it: the ones the workflow names
   (`MishkaAutomation.Workflow.Definition.Knowledge`), else every one a run of it may read (the
   site's and its own project's, never a notebook, `MishkaAutomation.Knowledge.RunReaders`), the ones `actor` may read
-  among them, at most twenty. `[]` with no search step, with no query.
+  among them, at most twenty. `[]` with neither step, with no query.
   """
   @spec knowledge_reads(Workflow.t(), map()) :: [%{label: String.t(), href: String.t()}]
   def knowledge_reads(workflow, actor) do
-    case Enum.any?(steps(workflow), &match?(%{"type" => "knowledge.search"}, &1)) do
+    case Enum.any?(steps(workflow), &reads_knowledge?/1) do
       false ->
         []
 
@@ -522,6 +522,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         workflow |> knowledge() |> Map.get("reads") |> List.wrap() |> memories(workflow, actor)
     end
   end
+
+  defp reads_knowledge?(%{"type" => "knowledge.search"}), do: true
+  defp reads_knowledge?(%{"settings" => %{"notes" => %{"on" => true}}}), do: true
+  defp reads_knowledge?(_step), do: false
 
   @doc """
   The models the AI steps of `lane` (`lane/1`) ask on `site_id`, each once as `%{label:, href:}`

@@ -158,7 +158,12 @@ defmodule MishkaAutomation.Engine.StepHooksTest do
              {"automation.level_gate", true} | plugins
            ] = keys
 
-    assert plugins == [{inspect(First), false}, {inspect(Second), false}]
+    assert plugins == [
+             {inspect(First), false},
+             {inspect(MishkaAutomation.Hooks.AddNotesAndLessons), false},
+             {inspect(Second), false}
+           ]
+
     assert Hooks.all() |> MapSet.new(& &1.event) |> MapSet.size() == 3
   end
 end

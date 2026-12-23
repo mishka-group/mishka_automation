@@ -14,5 +14,6 @@ defmodule MishkaAutomation.AI.Builder do
     resource MishkaAutomation.AI.Builder.PromptSetup
     resource MishkaAutomation.AI.Builder.ToolsSetup
     resource MishkaAutomation.AI.Builder.SkillsSetup
+    resource MishkaAutomation.AI.Builder.NotesSetup
   end
 end

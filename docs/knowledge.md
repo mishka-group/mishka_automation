@@ -805,8 +805,9 @@ tags, scope; `effect: :undoable`, `repeat: :ours`, keyed by the run, the step an
 step tried again inside one run keeps one note, and each run keeps its own).
 A workflow and a step name the memories they read and the one they write, shown in the builder's
 inspector. A step's reads are rows, so the run page's "What it read" and the note's "Used by
-runs" are real, "Not allowed" included. The AI step later reads through the same door in the
-`"automation:step:before_run"` hook and writes in `after_run`, as the Settings pipeline shows.
+runs" are real, "Not allowed" included. An AI step reads through the same door in the
+`"automation:step:before_run"` hook and writes in `after_run`, as the Settings pipeline shows
+("In an AI step" below).
 
 As built (#241): `MishkaAutomation.StepType.KnowledgeSearch` and `StepType.KnowledgeSave` sit on
 the `knowledge` shelf (`StepFamily.Knowledge`), both added by hooks on `"automation:step_types"`
@@ -824,6 +825,24 @@ the note is an agent's and waits while `bot_notes_wait`. Search runs in a memory
 so no reads are kept); Keep a note does not, since a memory run has no outbox. Runs are never
 archived: a run-scope note is read by its own run alone. One workflow's "Knowledge it reads", a
 run's "What it read" and the Control room's Knowledge box read the real rows.
+
+**In an AI step (#314)**: a step whose settings turn `notes` or `keep` on reads before it asks and
+keeps its answer after (`Knowledge.StepNotes`; [ai.md](ai.md), "Notes and lessons before"). Two hooks of
+the site's step pipeline do it, `Hooks.AddNotesAndLessons` ("Add notes and lessons") and
+`Hooks.WriteMemory` ("Write memory"); a site that switches one off gives no step notes, or keeps no
+answer, from the next step on. They name no model and no AI module, so they work for any step type
+whose settings hold the two fields.
+
+- **Read**: the run's own reader. The lessons (kind `lesson`, `fresh`, of the workflow, its project or
+  the site, newest five) in one read, then a search in the memories the step and the workflow name,
+  told to leave those lessons out (`without:` of a search), so a lesson takes no note's place. A
+  waiting note, a personal one, another workflow's and another site's are in neither.
+- **Queries**: both switches off, none. `notes`: the lessons, one insert of the lessons read, and the
+  search's own. `keep`: Keep a note's own.
+- **Kept**: `run` scope unless `workflow` is set, never wider, never a lesson; one a step and visit;
+  it waits where `bot_notes_wait` is on. A note of a run is found by the run's later steps once it is
+  indexed, a moment after it is kept.
+- **Audit**: `knowledge_notes` warns of a step that reads notes where the person may read no memory.
 
 Found in the owner's Chrome test (2026-12-20): "Keep it in" and "Knowledge it writes" offer only
 the memories the person may keep notes in (`Builder.KnowledgeSetup.writable_choices/1`: the add's

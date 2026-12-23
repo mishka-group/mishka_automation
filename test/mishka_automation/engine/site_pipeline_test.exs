@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Engine.SitePipelineTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Engine.Hooks
+  alias MishkaAutomation.Hooks.{AddNotesAndLessons, WriteMemory}
   alias MishkaAutomation.Settings.{Installed, Pipeline}
   alias MishkaAutomation.Test.Work
 
@@ -126,7 +127,7 @@ defmodule MishkaAutomation.Engine.SitePipelineTest do
 
     keys = fn place -> Enum.map(Pipeline.hooks(ctx.site.id)[place], & &1.key) end
 
-    assert keys.(:after) == ["automation.save_output", inspect(Second)]
+    assert keys.(:after) == ["automation.save_output", inspect(Second), inspect(WriteMemory)]
     assert keys.(:error) == ["automation.retry"]
     assert "automation.act_as" == hd(keys.(:before))
 
@@ -136,7 +137,7 @@ defmodule MishkaAutomation.Engine.SitePipelineTest do
           hook.by != "the engine",
           do: hook.key
 
-    assert not_the_engine == [inspect(Second)]
+    assert not_the_engine == [inspect(AddNotesAndLessons), inspect(Second), inspect(WriteMemory)]
   end
 
   test "a package switched off on a site is not called there, and still is on another site",
@@ -146,7 +147,7 @@ defmodule MishkaAutomation.Engine.SitePipelineTest do
 
     assert {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, @package, false)
     refute Installed.on?(Installed.fetch(@package, ctx.site.id), ctx.site.id)
-    assert Pipeline.chain(@before, ctx.site.id) == []
+    assert Pipeline.chain(@before, ctx.site.id) == [AddNotesAndLessons]
 
     assert run!(ctx).state == :succeeded
     assert hooks_told() == []
@@ -186,7 +187,7 @@ defmodule MishkaAutomation.Engine.SitePipelineTest do
     moved = rest ++ first
     assert {:ok, _saved} = Pipeline.save(ctx.admin, ctx.site.id, %{before: moved})
 
-    assert Pipeline.chain(@before, ctx.site.id) == [Second, First]
+    assert Pipeline.chain(@before, ctx.site.id) == [AddNotesAndLessons, Second, First]
     flush_hooks()
     run!(ctx, workflow)
     assert hooks_told() == [:second, :first]

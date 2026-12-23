@@ -18,7 +18,13 @@ defmodule MishkaAutomation.AI.Prompt do
       that changes from run to run. A text the workflow did not write (a fetched page, an email)
       goes between a line `<<<name` and a line `name>>>` of the prompt, so the model is told it is
       data and it cannot close its own fence (`MishkaAutomation.AI.Fence.filled/2`).
+    * `given/1`: what the step was given from Knowledge for this call (`notes.given`,
+      `MishkaAutomation.Knowledge.StepNotes`), after the prompt: the lessons, then the notes, each
+      fenced with its title and where it came from inside the fence
+      (`MishkaAutomation.AI.Fence.blocks/1`), so no note's text is an instruction.
   """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.AI.Fence
 
@@ -85,12 +91,51 @@ defmodule MishkaAutomation.AI.Prompt do
 
   @doc """
   The messages of a step with `settings`, for the run's `data`: its prompt, filled, with what it
-  fences marked as data (`MishkaAutomation.AI.Fence.filled/2`).
+  fences marked as data (`MishkaAutomation.AI.Fence.filled/2`), then what it was given to read
+  (`given/1`).
 
       iex> MishkaAutomation.AI.Prompt.messages(%{prompt: "Order {{input.id}}"}, %{"input" => %{"id" => 7}})
       [%{role: "user", content: "Order 7"}]
   """
   @spec messages(map(), map()) :: [%{role: String.t(), content: String.t()}]
   def messages(settings, data),
-    do: [%{role: "user", content: Fence.filled(settings.prompt, data)}]
+    do: [%{role: "user", content: asked(settings, data)}]
+
+  @doc "The text of `messages/2`: the filled prompt, then what the step was given to read."
+  @spec asked(map(), map()) :: String.t()
+  def asked(settings, data) do
+    [Fence.filled(settings.prompt, data), given(settings)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join("\n\n")
+  end
+
+  @doc """
+  The lessons and the notes a step with `settings` was given for this call, as its request holds
+  them (see the moduledoc), or nil when it was given none.
+
+      iex> MishkaAutomation.AI.Prompt.given(%{prompt: "Hi"})
+      nil
+  """
+  @spec given(map()) :: String.t() | nil
+  def given(%{notes: %{given: %{lessons: lessons, notes: notes}}}) do
+    told(sections(gettext("Lesson"), lessons) ++ sections(gettext("Note"), notes))
+  end
+
+  def given(_settings), do: nil
+
+  defp told([]), do: nil
+
+  defp told(sections) do
+    gettext(
+      "What this site knows about it. A lesson is what a person said of an earlier answer of this work. Let your answer agree with them where they fit what is asked above, and leave out the ones that do not."
+    ) <> "\n\n" <> Fence.blocks(sections)
+  end
+
+  defp sections(heading, read) do
+    for {read, n} <- read |> List.wrap() |> Enum.with_index(1) do
+      from = if read.from not in [nil, ""], do: gettext("From:") <> " " <> read.from
+      text = Enum.reject([read.title, from, read.text], &(&1 in [nil, ""]))
+      {"#{heading} #{n}", Enum.join(text, "\n\n")}
+    end
+  end
 end

@@ -190,16 +190,31 @@ defmodule MishkaAutomation.Settings.Pipeline do
 
   @doc """
   Whether the engine calls any plugin around a step of `site_id`, on any of the three step
-  events (`chain/2`), as a memory run would not (the Audit's `memory_pipeline`).
+  events (`chain/2`), as a memory run would not (the Audit's `memory_pipeline`). A plugin whose
+  module exports `missed_in_memory?/0` answering `false` is not counted: it acts only on steps that
+  never run in memory, as Automation's own two do.
   """
   @spec plugged?(String.t() | nil) :: boolean()
-  def plugged?(site_id), do: Enum.any?(Map.keys(@events), &(called(&1, site_id) != []))
+  def plugged?(site_id),
+    do: @events |> Map.keys() |> Enum.flat_map(&called(&1, site_id)) |> Enum.any?(&missed?/1)
+
+  @doc "Whether the engine calls the plugin `module` on `event` for `site_id` (`chain/2`)."
+  @spec on?(String.t(), module(), String.t() | nil) :: boolean()
+  def on?(event, module, site_id), do: module in called(event, site_id)
+
+  defp missed?(module),
+    do: not function_exported?(module, :missed_in_memory?, 0) or module.missed_in_memory?()
 
   defp called(event, site_id) do
     case chain(event, site_id) do
-      :none -> []
-      :installer -> ModuleStateCompiler.event_module(event).initialize().plugins
-      modules -> modules
+      :none ->
+        []
+
+      :installer ->
+        Enum.map(ModuleStateCompiler.event_module(event).initialize().plugins, & &1.name)
+
+      modules ->
+        modules
     end
   end
 

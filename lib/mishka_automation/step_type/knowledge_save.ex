@@ -202,30 +202,13 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   def run(%{settings: settings, input: data}, %{site_id: site_id, run_id: run_id} = context)
       when is_binary(site_id) and is_binary(run_id) do
     with {:ok, made} <- RunReaders.for_step(context),
-         {:ok, memory_id} <- memory(settings, made) do
-      note =
-        settings
-        |> filled(data)
-        |> Map.merge(%{
-          "memory_id" => memory_id,
-          "project_id" => made.reader.project_id,
-          "workflow_id" => made.reader.workflow_id,
-          "run_id" => made.reader.run_id,
-          "step_id" => context[:step_id]
-        })
-
+         {:ok, note, effect} <-
+           settings |> filled(data) |> asked(settings.memory_id, made, context) do
       {:ok,
        %{
          outcome: "saved",
-         output: %{
-           "title" => note["title"],
-           "scope" => note["scope"],
-           "memory_id" => memory_id,
-           "tags" => note["tags"]
-         },
-         effects: [
-           %{payload: %{"note" => note, "origin" => made.origin, "step_id" => context[:step_id]}}
-         ]
+         output: Map.take(note, ~w(title scope memory_id tags)),
+         effects: [effect]
        }}
     else
       {:error, sentence} -> {:error, %{message: sentence, retryable: false}}
@@ -234,6 +217,31 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
 
   def run(_params, _context),
     do: {:error, %{message: gettext("A note is kept only from a run."), retryable: false}}
+
+  @doc """
+  The effect that keeps `note` (its `title`, `text`, `kind`, `scope`, `tags` and `source`) for the step of
+  `context`, as the run `made` says (`MishkaAutomation.Knowledge.RunReaders.for_step/2`): the note
+  with its memory (`memory_id`, else the workflow's, else its project's) and the run's ids, and the
+  effect `deliver/2` keeps it from. A sentence when it cannot be kept there. The one way a run keeps
+  a note: this step's, and the answer a step keeps by itself (`MishkaAutomation.Knowledge.StepNotes`).
+  """
+  @spec asked(map(), String.t() | nil, RunReaders.made(), map()) ::
+          {:ok, map(), map()} | {:error, String.t()}
+  def asked(note, memory_id, made, context) do
+    with {:ok, memory_id} <- memory(memory_id, made) do
+      note =
+        Map.merge(note, %{
+          "memory_id" => memory_id,
+          "project_id" => made.reader.project_id,
+          "workflow_id" => made.reader.workflow_id,
+          "run_id" => made.reader.run_id,
+          "step_id" => context[:step_id]
+        })
+
+      payload = %{"note" => note, "origin" => made.origin, "step_id" => context[:step_id]}
+      {:ok, note, %{payload: payload}}
+    end
+  end
 
   defp filled(settings, data) do
     text = Helpers.written(settings.text, data)
@@ -253,8 +261,8 @@ defmodule MishkaAutomation.StepType.KnowledgeSave do
   # reads and its person may keep notes in, and not a linked system's, which keeps no notes: the
   # step fails here with the reason, before an effect that could only fail after the run is done.
   # One read.
-  defp memory(settings, %{reader: reader, knowledge: knowledge}) do
-    case StepMemories.writes(settings.memory_id, knowledge.writes) || project_memory(reader) do
+  defp memory(memory_id, %{reader: reader, knowledge: knowledge}) do
+    case StepMemories.writes(memory_id, knowledge.writes) || project_memory(reader) do
       id when is_binary(id) ->
         case id in reader.memory_ids do
           true -> writable(id, reader)

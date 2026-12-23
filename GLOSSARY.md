@@ -1396,7 +1396,8 @@ _Avoid_: promotion, publish request, approval (that is a decision card's)
 
 **Lesson**:
 A note of the kind Lesson: a reviewer's reason, kept from a rejected or sent back draft when "Keep
-this as a lesson" was on (`Knowledge.Lesson`). It waits for a person, and until then no step reads it.
+this as a lesson" was on (`Knowledge.Lesson`). It waits for a person, and until then no step reads it. An AI step
+with "Add notes and lessons" on reads the newest five approved ones (`Knowledge.StepNotes`).
 _Avoid_: feedback, learning, rule, instruction
 
 **Who can find it** (of a note):

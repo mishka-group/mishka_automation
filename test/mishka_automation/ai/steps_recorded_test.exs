@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.AI.StepsRecordedTest do
   @moduledoc """
   The one-call AI steps (#259) against answers recorded from real providers: each step once on
-  Anthropic's API (Claude Haiku 5.5), and Classify and Answer from notes on OpenCode Go's
+  Anthropic's API (Claude Haiku 5.5), and Classify, Generate with notes and Answer from notes on OpenCode Go's
   `deepseek-v4.1-flash` on both its wires (Anthropic's and OpenAI's), its prompt and its typed
   output as a real model answers them, read back as the step's outcome and output.
 
@@ -196,6 +196,47 @@ defmodule MishkaAutomation.AI.StepsRecordedTest do
     %{body: body} = AI.assert_asked(stand_in)
     assert body["reasoning_effort"] == "low"
     assert (body["max_tokens"] || body["max_completion_tokens"]) == 64 + 1024
+  end
+
+  describe "Generate with the notes and lessons it read (#314, recorded 2026-12-23), #{@gateway_model}" do
+    @given %{
+      "lessons" => [
+        %{
+          "title" => "Reviewer said: end every reply with the words The Mug Shop",
+          "text" => "End every reply with the words: The Mug Shop"
+        }
+      ],
+      "notes" => [
+        %{
+          "title" => "Refund rules",
+          "text" => "A mug may be sent back within 30 days of delivery.",
+          "from" => "a note for the whole site"
+        }
+      ]
+    }
+
+    for {wire, address} <- [
+          anthropic: "OPENCODE_BASE_URL",
+          openai_chat: "OPENCODE_OPENAI_BASE_URL"
+        ] do
+      test "answers from the note and as the lesson says, on the #{wire} wire", ctx do
+        gateway!(ctx, unquote(wire), unquote(address), ["step_generate_notes.json"])
+
+        settings = %{
+          "prompt" => "Write a reply of one or two sentences to: {{input.question}}",
+          "notes" => %{"on" => true, "given" => @given},
+          "max_tokens" => 200
+        }
+
+        assert {:ok, %{outcome: "ok", output: %{"text" => text}}} =
+                 run(ctx, Generate, settings, %{
+                   "input" => %{"question" => "How long do I have to send a mug back?"}
+                 })
+
+        assert text =~ "30 days"
+        assert text =~ "The Mug Shop"
+      end
+    end
   end
 
   describe "Answer from notes on OpenCode Go (#313, recorded 2026-12-22), #{@gateway_model}" do

@@ -349,12 +349,13 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp run_piece(step_run, step, piece, state) do
-    case allowed(step_run, step, state) do
+    case allowed(step_run, step, piece, state) do
       {:stop, message} ->
         answered({:failed, message}, step_run, piece, state)
 
       go ->
         piece = set_by_plugins(piece, go)
+        plugins_said(go, state.run, step, step_run)
         started = System.monotonic_time(:millisecond)
         answer = Piece.run(piece)
         ran = System.monotonic_time(:millisecond) - started
@@ -715,16 +716,40 @@ defmodule MishkaAutomation.Engine.Walk do
 
   # The plugins before the step may change what it is set to, for this call only.
   defp set_by_plugins(piece, :go), do: piece
-  defp set_by_plugins(piece, {:go, settings}), do: put_in(piece, [:step, "settings"], settings)
+
+  defp set_by_plugins(piece, {:go, %{settings: settings}}),
+    do: put_in(piece, [:step, "settings"], settings)
+
+  # What they said is told before the step runs, one insert, and only when they said something.
+  defp plugins_said({:go, %{log: [_one | _more] = lines}}, run, step, step_run) do
+    lines =
+      for {line, index} <- Enum.with_index(lines),
+          do: Map.put_new(line, :key, "before:#{step_run.id}:#{index}")
+
+    Lines.step_log(run, step, step_run, lines)
+  end
+
+  defp plugins_said(_go, _run, _step, _step_run), do: :ok
+
+  # What a plugin around the step is handed of it: the run's data and the context, as `run/2` is.
+  defp given(piece) do
+    %{data: data, context: context} = Piece.params(piece)
+    %{input: data, context: MishkaAutomation.Engine.Step.given(context, piece.actor)}
+  end
 
   # A step past its own time limit fails; otherwise the plugins before it may stop it or set it
   # otherwise, once per piece and once more each time a person's answer wakes it (a checkpointed
   # call goes on unasked).
-  defp allowed(step_run, step, state) do
+  defp allowed(step_run, step, piece, state) do
     case over_time(step_run, step, state) do
-      nil when is_nil(step_run.checkpoint) -> Hooks.before_run(state.run, step, step_run)
-      nil -> :go
-      message -> {:stop, message}
+      nil when is_nil(step_run.checkpoint) ->
+        Hooks.before_run(state.run, step, step_run, given(piece))
+
+      nil ->
+        :go
+
+      message ->
+        {:stop, message}
     end
   end
 
@@ -818,11 +843,12 @@ defmodule MishkaAutomation.Engine.Walk do
     piece =
       Map.merge(piece, %{log: Map.get(done, :log, []), effects: Map.get(done, :effects, [])})
 
-    case Hooks.after_run(state.run, piece.step, step_run, outcome, output) do
+    case Hooks.after_run(state.run, piece.step, step_run, outcome, output, given(piece)) do
       :ok ->
         done(Map.get(done, :recorded, false), outcome, output, step_run, piece, state)
 
-      {:ok, changed} ->
+      {:ok, %{output: changed, log: said, effects: asked}} ->
+        piece = %{piece | log: piece.log ++ said, effects: piece.effects ++ asked}
         done(Map.get(done, :recorded, false), outcome, changed, step_run, piece, state)
 
       {:stop, message} ->

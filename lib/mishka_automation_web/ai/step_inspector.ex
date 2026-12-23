@@ -15,7 +15,10 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       to its own group.
     * **Tools** (`MishkaAutomation.AI.Builder.ToolsSetup`): the hub's tools of a Let a model use
       tools step. A step that asks a model once calls none, and says so.
-    * **Skills** (`MishkaAutomation.AI.Builder.SkillsSetup`): the skills its model may load.
+    * **Skills** (`MishkaAutomation.AI.Builder.SkillsSetup`): the skills its model may load. Under
+      them stand what the step reads from Knowledge and what it writes there, and the two switches
+      that say so (`MishkaAutomation.AI.Builder.NotesSetup`), for a type that holds them. The
+      memories they name are read once, when the chip first opens, and not waited for.
     * **Checks**: a sample until checks exist.
 
   Each is a form of its own that writes only its settings, so one never puts back what another
@@ -27,7 +30,8 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
 
   @behaviour MishkaAutomationWeb.Builder.StepInspector
 
-  alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, SkillsSetup, ToolsSetup}
+  alias MishkaAutomation.AI.Builder.{NotesSetup, Offers, PromptSetup, SkillsSetup, ToolsSetup}
+  alias MishkaAutomation.Builder.{KnowledgeSetup, WorkflowKnowledge}
   alias MishkaAutomation.{Plugins, Shapes, StepType}
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomationWeb.Builder.{Document, Parts, StepRail}
@@ -55,8 +59,14 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   def agent?(nil), do: false
   def agent?(module), do: module |> struct() |> Map.has_key?(:tools)
 
+  @doc "Whether a step of a settings module may read notes before it asks and keep its answer after."
+  @spec notes?(module() | nil) :: boolean()
+  def notes?(nil), do: false
+  def notes?(module), do: module |> struct() |> Map.has_key?(:notes)
+
   @impl Phoenix.LiveComponent
-  def mount(socket), do: {:ok, assign(socket, offers: nil, adding?: false, opened: nil)}
+  def mount(socket),
+    do: {:ok, assign(socket, offers: nil, memories: nil, adding?: false, opened: nil)}
 
   @impl Phoenix.LiveComponent
   def update(assigns, socket) do
@@ -65,6 +75,7 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
       |> left_skills(assigns)
       |> assign(assigns)
       |> offers()
+      |> memories()
       |> saved_said()
 
     {:ok, new_socket}
@@ -94,6 +105,22 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
 
   defp offers(socket), do: socket
 
+  defp memories(%{assigns: %{chip: "skills", memories: nil, kept: %{setup: setup}}} = socket) do
+    person = Map.take(setup, [:site_id, :actor])
+
+    case notes?(setup.settings_module) do
+      true ->
+        socket
+        |> assign(:memories, :reading)
+        |> Messages.start_async(:memories, fn -> KnowledgeSetup.choices(person) end)
+
+      false ->
+        socket
+    end
+  end
+
+  defp memories(socket), do: socket
+
   # A number the draft holds and the step refuses is said under its box as the Prompt form opens, as
   # it was when it was typed (`PromptSetup.changed/2`); the draft is left as it is.
   defp saved_said(%{assigns: %{chip: "setup", offers: %{}} = assigns} = socket) do
@@ -119,9 +146,18 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   def handle_async(:offers, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, :offers, :failed)}
 
+  def handle_async(:memories, {:ok, memories}, socket),
+    do: {:noreply, assign(socket, :memories, memories)}
+
+  def handle_async(:memories, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, :memories, :failed)}
+
   @impl Phoenix.LiveComponent
   def handle_event("again", _params, socket),
     do: {:noreply, socket |> assign(:offers, nil) |> offers()}
+
+  def handle_event("again_memories", _params, socket),
+    do: {:noreply, socket |> assign(:memories, nil) |> memories()}
 
   def handle_event("add_skill", _params, socket) do
     StepRail.open_chip(socket.assigns.rail, "skills")
@@ -278,6 +314,12 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
   end
 
   defp skills(assigns) do
+    assigns =
+      assign(assigns,
+        notes?: notes?(assigns.kept.setup.settings_module),
+        lines: knowledge_lines(assigns)
+      )
+
     ~H"""
     <div data-testid="ai-step-skills" class="flex flex-col gap-2">
       <Parts.base form={form_id("step-skills", assigns)} defaults={@kept.setup} mark={@kept.mark} />
@@ -289,7 +331,40 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
         submit={:external}
         defaults={defaults(assigns, SkillsSetup)}
       />
-      <StepRail.knowledge lines={knowledge_lines(agent?(@kept.setup.settings_module))} />
+      <StepRail.knowledge :if={@lines} lines={@lines} />
+      <span
+        :if={@notes? and @memories == :reading}
+        class="block h-24 animate-pulse rounded-[12px] bg-(--pb-subtle)"
+        aria-busy="true"
+        data-testid="ai-notes-loading"
+      ></span>
+      <p
+        :if={@memories == :failed}
+        role="alert"
+        class="m-0 rounded-[11px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) p-3 text-[12px] font-semibold text-(--pb-danger)"
+        data-testid="ai-notes-failed"
+      >
+        {gettext("The memories of this site could not be read.")}
+        <button
+          type="button"
+          phx-click="again_memories"
+          phx-target={@myself}
+          class="border-0 bg-transparent p-0 font-bold text-(--pb-focus) underline"
+        >
+          {gettext("Try again")}
+        </button>
+      </p>
+      <div :if={is_list(@memories)} data-testid="ai-step-notes">
+        <Parts.base form={form_id("step-notes", assigns)} defaults={@kept.setup} mark={@kept.mark} />
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={form_id("step-notes", assigns)}
+          resource={NotesSetup}
+          current_user={@current_user}
+          submit={:external}
+          defaults={assigns |> defaults(NotesSetup) |> Map.put(:memories, @memories)}
+        />
+      </div>
       <.more to={Routes.library_path() <> "#skills"} id="ai-all-skills">
         {gettext("All skills")}
       </.more>
@@ -297,12 +372,38 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
     """
   end
 
-  # A model is handed no memory: a Knowledge step's hits reach it as a value in its prompt, and an
-  # agent step's tools may read or keep notes.
-  defp knowledge_lines(true),
-    do: {gettext("Only through its tools"), gettext("Only through its tools")}
+  # A step's two switches name what it reads and writes; the side that is off says what is left: an
+  # agent's tools may read or keep notes, a step that asks once is handed only what its prompt says.
+  # Nothing is said until the names of the memories are here.
+  defp knowledge_lines(%{memories: memories, step: step} = assigns) do
+    settings = Shapes.to_data((step.data || %{})["settings"] || %{})
 
-  defp knowledge_lines(false), do: {gettext("Nothing"), gettext("Nothing")}
+    off =
+      if agent?(assigns.kept.setup.settings_module),
+        do: gettext("Only through its tools"),
+        else: gettext("Nothing")
+
+    lines =
+      StepRail.knowledge_lines(
+        %{type: step.type, data: %{"settings" => settings}},
+        WorkflowKnowledge.of(assigns.session.document),
+        (is_list(memories) && memories) || []
+      )
+
+    case {lines, memories} do
+      {nil, _memories} ->
+        {off, off}
+
+      {_lines, reading} when reading in [nil, :reading, :failed] ->
+        nil
+
+      {{reads, writes}, _memories} ->
+        {on_or(settings["notes"], reads, off), on_or(settings["keep"], writes, off)}
+    end
+  end
+
+  defp on_or(%{"on" => true}, words, _off), do: words
+  defp on_or(_off, _words, off), do: off
 
   defp checks(assigns) do
     assigns =

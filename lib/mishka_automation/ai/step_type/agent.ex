@@ -116,6 +116,10 @@ defmodule MishkaAutomation.AI.StepType.Agent do
   def outputs_of(settings), do: Step.field_values(settings["fields"])
 
   @impl MishkaAutomation.StepType
+  @doc "The fields of its answer, a line each, else the text it ended with."
+  def note_text(output), do: Step.note_lines(output["answer"]) || output["text"]
+
+  @impl MishkaAutomation.StepType
   @doc "Which cap stopped it, or why it had no tool."
   def ended_text("capped", %{"capped" => cap}) when is_binary(cap), do: Turn.capped_text(cap)
   def ended_text("no_tools", %{"why" => why}) when is_binary(why), do: why

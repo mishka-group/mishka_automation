@@ -167,6 +167,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   def output, do: Output
 
   @impl MishkaAutomation.StepType
+  @doc "The fields it read, a line each."
+  def note_text(output), do: output |> Step.own_values() |> Step.note_lines()
+
+  @impl MishkaAutomation.StepType
   @doc "The fields it reads, or those of the shape it names; unknown for a shape nobody offers."
   def outputs_of(%{"shape" => name}) when is_binary(name) and name != "" do
     case shaped(%{shape: name}) do
