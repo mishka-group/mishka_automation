@@ -797,6 +797,119 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [] = no_value(ctx, reading(["steps.read.output.body.items.0.name"], http))
     end
 
+    test "of a field no record of a list has is a warning, in a loop over it too", ctx do
+      read = %{
+        "id" => "read",
+        "group" => "collect",
+        "type" => "cms.tool_call",
+        "name" => "Read the files",
+        "settings" => %{"tool" => "runtime:media:read"}
+      }
+
+      loop = %{
+        "key" => "decide",
+        "name" => "Each file",
+        "mode" => "for_each",
+        "rules" => %{"items" => "steps.read.output.records"}
+      }
+
+      groups = Enum.map(@draft["groups"], &if(&1["key"] == "decide", do: loop, else: &1))
+      of = fn paths -> no_value(ctx, Map.put(reading(paths, read), "groups", groups)) end
+
+      assert [] = of.(~w(item item.name steps.read.output.records steps.read.output.count))
+      assert [%{node: "note", message: message}] = of.(["item.title"])
+      assert message =~ "Note reads item.title, but what Read the files lists has no such field"
+      assert message =~ "It has " and message =~ "name"
+      assert [%{node: "note"}] = of.(["steps.read.output.records.0.title"])
+    end
+
+    test "of a step that runs later is a warning, a loop's list named by its group", ctx do
+      later = fn draft ->
+        draft |> document() |> Audit.findings(ctx(ctx)) |> ruled("later_read")
+      end
+
+      log = fn id, text ->
+        %{
+          "id" => id,
+          "group" => "collect",
+          "type" => "flow.log",
+          "name" => id,
+          "settings" => %{"message" => text}
+        }
+      end
+
+      loop = %{
+        "key" => "each",
+        "name" => "Each item",
+        "mode" => "for_each",
+        "parent" => "collect",
+        "rules" => %{"items" => "input.items"}
+      }
+
+      inner = %{log.("inside", "{{item}}") | "group" => "each"}
+
+      down = %{
+        log.("down", "")
+        | "type" => "data.transform",
+          "settings" => %{
+            "set" => %{
+              "list" => %{
+                "filter" => "steps.each__join.output",
+                "where" => %{"status" => "failed"}
+              }
+            }
+          }
+      }
+
+      groups = @draft["groups"]
+      last = with_steps([down, inner], groups ++ [loop], [])
+      assert [%{node: "down", level: :warning, message: message}] = later.(last)
+      assert message =~ "down reads Each item, which has not run by then"
+
+      first = with_steps([down, inner], groups ++ [Map.put(loop, "place", 0)], [])
+      assert [] = later.(first)
+
+      in_order = [log.("one", "Hi"), log.("two", "{{steps.one.output}}")]
+      assert [] = later.(with_steps(in_order, groups, []))
+      assert [%{node: "two"}] = later.(with_steps(Enum.reverse(in_order), groups, []))
+
+      together =
+        Enum.map(
+          groups,
+          &if(&1["key"] == "collect", do: Map.put(&1, "mode", "together"), else: &1)
+        )
+
+      assert [%{node: "two"}] = later.(with_steps(in_order, together, []))
+    end
+
+    test "of an answer that asks for changes is right in the step it is sent back to", ctx do
+      step = fn id, type, settings ->
+        %{"id" => id, "group" => "collect", "type" => type, "name" => id, "settings" => settings}
+      end
+
+      write = &step.("write", "flow.log", %{"message" => &1})
+
+      look = step.("look", "approval", %{"prompt" => "Go?", "answered_by" => ["role:publisher"]})
+
+      last = step.("last", "flow.log", %{"message" => "Done"})
+
+      later = fn steps ->
+        steps
+        |> with_steps(@draft["groups"], [])
+        |> document()
+        |> Audit.findings(ctx(ctx))
+        |> ruled("later_read")
+        |> Enum.map(& &1.node)
+      end
+
+      assert later.([write.("{{steps.look.output.note}} {{steps.write.output}}"), look]) ==
+               []
+
+      assert later.([write.("{{steps.write.output}}"), last]) == ["write"]
+      assert later.([write.("{{steps.last.output}}"), last, look]) == ["write"]
+      assert later.([write.("{{steps.last.output}}"), look, last]) == ["write"]
+    end
+
     test "a together group's step is read from outside with no warning", ctx do
       found = "together" |> each_draft(@plain) |> document() |> Audit.findings(ctx(ctx))
       assert ruled(found, "inner_read") == []

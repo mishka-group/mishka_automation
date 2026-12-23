@@ -896,9 +896,14 @@ defmodule MishkaAutomation.Workflow.Definition do
       one warning per step, naming its outcomes; shown on the step.
     * `rule: "no_value"`: a step (or a pipe's condition) reads a path under `steps.` no step gives: a
       step that is not there, a part of it that is not its `output`, or a value its type and its
-      settings do not name (`MishkaAutomation.StepType.Output.gives?/3`). A step whose values are
+      settings do not name (`MishkaAutomation.StepType.Output.gives?/3`); or a field no record of a list
+      has (`c:MishkaAutomation.StepType.lists/1`), as `item` in a loop over it too. A step whose values are
       not known in advance (a tool's answer, a type with no `output/0`) is never warned about, nor
       is anything inside a value.
+    * `rule: "later_read"`: a step reads one that has not run by then, since it stands after it or
+      beside it in a group that runs together. The sentence names the group when it is a group's
+      list that is read. In a loop, and in a step that reads the answer of a person who may ask for
+      changes (or its own last result), the round before has run.
   """
   @spec warnings(t(), String.t() | nil) :: [map()]
   def warnings(%__MODULE__{} = definition, site_id \\ nil),
@@ -910,7 +915,8 @@ defmodule MishkaAutomation.Workflow.Definition do
         no_answers(definition) ++
         gathered_unread(definition) ++
         gathered_less(definition, site_id) ++
-        dead_ends(definition) ++ no_values(definition)
+        dead_ends(definition) ++
+        no_values(definition) ++ later_reads(definition) ++ no_fields(definition)
 
   # A start that answers its caller, in a workflow no step of which hands an answer out (#146).
   defp no_answers(%{triggers: triggers, steps: steps}) do
@@ -981,6 +987,108 @@ defmodule MishkaAutomation.Workflow.Definition do
         message = no_value(named(step), path, by_id[id], parts),
         uniq: true,
         do: step |> shown_at() |> Map.merge(%{message: message, rule: "no_value"})
+  end
+
+  # A step no path of the canvas leads on to its reader has not run by then: it stands after it, or
+  # beside it in a group that runs together. A loop leads back, so its second round reads the first;
+  # so does a person who asks for changes, for a step written for that (`again/4`).
+  defp later_reads(%{steps: steps, edges: edges} = definition) do
+    by_id = Map.new(steps, &{&1.id, &1})
+    names = Map.new(definition.groups || [], &{&1.key, &1.name})
+    back = Enum.group_by(edges, & &1.to, & &1.from)
+
+    senders =
+      for step <- steps, sends_back?(step), do: {step.id, walk([step.id], back, MapSet.new())}
+
+    for step <- steps,
+        reads = step |> Shapes.to_data() |> uses() |> read_steps() |> Enum.uniq(),
+        reads != [],
+        before = [step.id] |> walk(back, MapSet.new()) |> again(step.id, reads, senders),
+        read <- reads,
+        %{} = later <- [by_id[read]],
+        not MapSet.member?(before, read),
+        do: later_read(step, later, names)
+  end
+
+  # A step a person may send the run back from, and what of it a step before reads: one that reads the
+  # person's answer or its own last result is written for the next round, so it may read all of it.
+  defp again(before, id, reads, senders) do
+    for {sender, passed} <- senders,
+        MapSet.member?(passed, id),
+        sender in reads or id in reads,
+        reduce: before,
+        do: (before -> before |> MapSet.union(passed) |> MapSet.put(sender))
+  end
+
+  defp sends_back?(%{type: type}) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> "changes" in module.info().outcomes
+      _none -> false
+    end
+  end
+
+  defp later_read(step, %{type: "join", group: group} = join, names) when is_binary(group),
+    do: late(step, names[group] || named(join))
+
+  defp later_read(step, later, _names), do: late(step, named(later))
+
+  defp late(step, read) do
+    message =
+      gettext(
+        "{$step} reads {$read}, which has not run by then: it reads nothing. Put {$read} before it.",
+        step: named(step),
+        read: read
+      )
+
+    step |> shown_at() |> Map.merge(%{message: message, rule: "later_read"})
+  end
+
+  # A field no record of a list has: read by its place in the list, or as `item` in a loop over it.
+  defp no_fields(%{steps: steps} = definition) do
+    by_id = Map.new(steps, &{&1.id, &1})
+    parents = Map.new(definition.groups || [], &{&1.key, &1.parent})
+    loops = for %{type: "for_each", group: group} = loop <- steps, into: %{}, do: {group, loop}
+
+    for step <- steps,
+        {path, _at} <- step |> Shapes.to_data() |> uses(),
+        [from, "output", list, _place, field | _parts] <- [
+          path |> String.split(".") |> listed(step, loops, parents)
+        ],
+        %{type: type} = source <- [by_id[from]],
+        {:ok, module} <- [Plugins.fetch(:step_types, type)],
+        function_exported?(module, :lists, 1),
+        fields = Map.get(module.lists(source.settings), list, []),
+        fields != [] and field not in fields,
+        uniq: true,
+        do: no_field(step, path, source, fields)
+  end
+
+  # The path from the step that gives the list, for one read as `item` too.
+  defp listed(["steps" | rest], _step, _loops, _parents), do: rest
+
+  defp listed(["item", field | _parts], %{type: type} = step, loops, parents)
+       when type != "for_each" do
+    with [_group | _more] = holders <- holders(step.group, parents, []),
+         %{settings: %{items: "steps." <> items}} <- Enum.find_value(holders, &loops[&1]) do
+      String.split(items, ".") ++ ["0", field]
+    else
+      _no_loop -> []
+    end
+  end
+
+  defp listed(_other, _step, _loops, _parents), do: []
+
+  defp no_field(step, path, source, fields) do
+    message =
+      gettext(
+        "{$step} reads {$path}, but what {$from} lists has no such field: it reads nothing. It has {$fields}.",
+        step: named(step),
+        path: path,
+        from: named(source),
+        fields: fields |> Enum.take(20) |> Enum.join(", ")
+      )
+
+    step |> shown_at() |> Map.merge(%{message: message, rule: "no_value"})
   end
 
   # The sentence of a path no step gives, or nil for one that is given or may be.
@@ -1255,11 +1363,22 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp reads(%{"type" => "for_each", "settings" => %{"items" => path}}), do: dotted(path, nil)
+
+  defp reads(%{"type" => type, "settings" => %{} = settings}) when is_binary(type) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         true <- function_exported?(module, :reads, 1) do
+      settings |> module.reads() |> Enum.flat_map(&dotted(&1, nil))
+    else
+      _reads_none -> []
+    end
+  end
+
   defp reads(_step), do: []
 
   @doc """
   The paths a step (as data, string keys) reads, each once, in the order it reads them: each
-  rule of a Choose a path step, the list of a for-each step, and every `{{path}}` in its settings,
+  rule of a Choose a path step, the list of a for-each step, what the step type says its settings read
+  (`c:MishkaAutomation.StepType.reads/1`), and every `{{path}}` in its settings,
   at any depth (`MishkaAutomation.StepType.Helpers.placeholders/1`, as the steps fill them). Each comes
   with the rule's place from 1, or nil. The checks of what a step reads (`line_read`,
   `input_field`, `inner_read`) judge these, and the builder's "Uses from earlier steps" shows

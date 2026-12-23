@@ -145,6 +145,11 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   defp said({:ok, url}), do: url
   defp said({:error, _none}), do: nil
 
+  @impl MishkaAutomation.StepType
+  @doc "The path its address is read from."
+  def reads(%{"url_from" => path}) when is_binary(path), do: [path]
+  def reads(_settings), do: []
+
   defp address(%{url_from: from}, input) when is_binary(from) and from != "" do
     case get_in(input, String.split(from, ".")) do
       url when is_binary(url) and url != "" ->

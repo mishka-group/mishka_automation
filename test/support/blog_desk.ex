@@ -236,6 +236,8 @@ defmodule MishkaBlog.Comment do
       constraints: [one_of: [:pending, :approved, :flagged, :spam]]
 
     attribute :site_id, :uuid, allow_nil?: false, public?: true
+    create_timestamp :inserted_at
+    update_timestamp :updated_at
   end
 end
 

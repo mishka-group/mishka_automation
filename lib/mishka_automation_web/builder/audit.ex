@@ -27,7 +27,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_connection`: a step names a connection the site does not have, so it would fail in every real run: a publish is held and refused, a try is not (`MishkaAutomation.Connection.Missing`) | warning | Steps | — |
   | `no_right`: a "Use a CMS tool" step calls a tool the workflow's owner may not use, whom every run nobody starts by hand acts as (`MishkaAutomation.Tools.Rights`); a run that will surely reach the step is refused at its start. The person who edits stands for the owner of a workflow not saved yet | warning | Steps | — |
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
-  | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`); a step whose values are not known in advance is left alone | warning | Steps | — |
+  | `later_read`: a step reads one that has not run by then: it stands after it, or beside it in a group that runs together | warning | Steps | — |
+  | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`) or one no record of a read has (`c:MishkaAutomation.StepType.lists/1`); a step whose values are not known in advance is left alone | warning | Steps | — |
   | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
@@ -452,6 +453,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           gettext(
             "Pick the value with \"+ Value from a step\", which lists what the steps before this one give."
           ),
+        fixes: []
+      })
+
+  defp described(found, "later_read", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: steps_group(),
+        detail:
+          gettext(
+            "A step reads what the steps before it handed on. One after it, or beside it in a group that runs together, has handed nothing on yet."
+          ),
+        suggestion:
+          gettext("Move the step or the group that is read before the one that reads it."),
         fixes: []
       })
 

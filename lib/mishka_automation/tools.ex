@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Tools do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.{Events, RiskClass}
+  alias MishkaAutomation.{Events, RiskClass, Triggers}
   alias MishkaAutomation.Hub.{Catalog, Servers}
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaCmsCore.Agent.Operation
@@ -155,6 +155,14 @@ defmodule MishkaAutomation.Tools do
   end
 
   def of(name, _site_id), do: of(name)
+
+  @doc "What a step reads of each record a tool that reads hands on; none for any other tool."
+  @spec records_hold(t()) :: [String.t()]
+  def records_hold(%{risk: :read, resource: resource})
+      when is_atom(resource) and resource != nil,
+      do: if(Info.resource?(resource), do: Triggers.Events.names(resource), else: [])
+
+  def records_hold(_changes_or_outside), do: []
 
   @doc """
   The inputs the tool named `name` refuses a call without, as `describe_tool` lists them

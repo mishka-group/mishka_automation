@@ -245,6 +245,17 @@ defmodule MishkaAutomation.StepType.ToolCall do
   end
 
   @impl MishkaAutomation.StepType
+  @doc "The records of a read, with the fields of the tool's resource (`MishkaAutomation.Triggers.Events.names/1`)."
+  def lists(%{tool: name}) do
+    with false <- by_door?(name),
+         [_one | _more] = fields <- name |> Tools.of() |> Tools.records_hold() do
+      %{"records" => fields}
+    else
+      _no_records -> %{}
+    end
+  end
+
+  @impl MishkaAutomation.StepType
   @doc "Why no yes lets it run now: its tool is gone, off, never allowed here or a person's only."
   def cannot(settings, context) do
     case settings.tool |> Tools.of(context[:site_id]) |> usable(context) do

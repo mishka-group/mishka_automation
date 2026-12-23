@@ -241,6 +241,29 @@ Audit warns before the loop exists. A test proves both: `Definition.warnings/1` 
 of it on such a workflow starts once (`test/mishka_automation/triggers/loop_guard_test.exs` and
 its step type `test/support/touch_page.ex` show how).
 
+### A step type that reads a path
+
+A step type whose settings hold a path that is no `{{path}}` text, such as the list it filters,
+answers those paths from `reads/1` (its settings as data, string keys). The Audit then warns of one
+no step gives (`no_value`), one inside a loop (`inner_read`) and one that has not run by then
+(`later_read`), and "Uses from earlier steps" shows it. `test/mishka_automation_web/builder/audit_test.exs`
+proves it for Shape data.
+
+A step whose output holds a list of records with fields known from its settings names them in
+`lists/1`, so a field no record has is a warning too, as `item` in a loop over the list.
+
+### The words a step is asked for by
+
+An agent finds a step with `workflows.step_types` by its key, label and summary. When people ask for
+it in other words, say them in `asked_by/0` ("tell me, let me know" for a notification), and prove it
+as `test/mishka_automation/builder/step_search_test.exs` does.
+
+### A group mode's words for an agent
+
+An agent reads each mode's `summary` in `workflows.read_graph`. A mode whose group hands a list or a
+record on says how a later group reads it in `hands_on/0`, one line; `MishkaAutomation.Test.PluginCase`
+checks that it is one.
+
 ### A step type that makes something
 
 A step type with an outside effect says what it made in its output, under `"made"`, built with

@@ -296,6 +296,29 @@ defmodule MishkaAutomation.StepType do
       type's `:writes`: a CMS action step names the resource of the action it calls.
       """
 
+    callback :asked_by, [], String.t(),
+      optional: true,
+      doc: """
+      English words people ask for this step by that its label and summary do not say, for an agent's
+      search (`workflows.step_types`): "tell me, let me know" for a notification.
+      """
+
+    callback :lists, [settings :: struct()], %{String.t() => [String.t()]},
+      optional: true,
+      doc: """
+      The lists of records its output holds, by name, each with the fields a record has, from its
+      built settings: `%{"records" => ["id", "title"]}`. The Audit then knows a field no record has,
+      inside a loop over the list too. A list it does not name is not judged.
+      """
+
+    callback :reads, [settings :: map()], [String.t()],
+      optional: true,
+      doc: """
+      The paths its settings read beside their `{{path}}` texts, from the settings as data (string
+      keys): the list a rule filters, the address a check takes from an earlier step. The Audit
+      judges them as any path a step reads.
+      """
+
     callback :check_settings, [settings :: struct()], :ok | {:error, String.t()},
       optional: true,
       doc: """
