@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.{Embedder, NoteForm, Share, Spaces}
+  alias MishkaAutomation.Spend.Words, as: CostWords
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Knowledge.{Sections, Words}
   alias Phoenix.LiveView.{AsyncResult, JS}
@@ -327,6 +328,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
     assigns =
       assign(assigns,
         note: note,
+        written: (ok(assigns.context.numbers) || %{})[:written],
         pieces: assigns.context.blocks[:pieces],
         space: Spaces.live(note.site_id)
       )
@@ -355,6 +357,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
           />
           <.fact label={gettext("Kind")} value={Words.kind(@note.kind).label} />
           <.fact label={gettext("Tags")} value={tags(@note.tags)} />
+          <.fact :if={@written} label={gettext("Written by")} value={written(@written, @note)} />
           <.fact
             label={gettext("Memory")}
             value={memory_line(@note.memory)}
@@ -440,6 +443,38 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
       </section>
     </div>
     """
+  end
+
+  @doc """
+  Who wrote a captured note's summary and tags, with the model and, for who reads usage, what the
+  question cost: "Summary and tags by claude-haiku, $0.0002", or "no price" where none is known. A
+  note edited since says so.
+  """
+  @spec written(map(), map()) :: String.t()
+  def written(written, %{version_number: number}) when is_integer(number) and number > 1,
+    do: gettext("{$written}, edited since", written: written(written))
+
+  def written(written, _note), do: written(written)
+
+  defp written(%{by: :first_lines}), do: gettext("Its first lines, no model wrote a summary")
+
+  defp written(%{by: :model, wrote: wrote} = written) do
+    model = written.model || gettext("a model")
+
+    by =
+      case wrote do
+        [:summary, :tags] -> gettext("Summary and tags by {$model}", model: model)
+        [:summary] -> gettext("Summary by {$model}", model: model)
+        [:tags] -> gettext("Tags by {$model}", model: model)
+      end
+
+    case written do
+      %{model: model, cost: cost, unpriced: unpriced} when is_binary(model) ->
+        by <> ", " <> CostWords.cost(Decimal.new(cost || "0"), unpriced, 4)
+
+      _not_kept ->
+        by
+    end
   end
 
   @doc "The id of a note's pieces table, which the page reads again when a piece moves."

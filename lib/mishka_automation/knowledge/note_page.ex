@@ -28,13 +28,14 @@ defmodule MishkaAutomation.Knowledge.NotePage do
 
   require Ash.Query
 
-  alias MishkaAutomation.Knowledge.{Reader, Search, Spaces}
+  alias MishkaAutomation.Knowledge.{Capture, Reader, Search, Spaces}
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.Knowledge.System.Filter
-  alias MishkaAutomation.{KnowledgeItem, KnowledgeNote, KnowledgeNoteVersion, KnowledgePiece}
-  alias MishkaAutomation.KnowledgeRead
+  alias MishkaAutomation.{KnowledgeCapture, KnowledgeItem, KnowledgeNote, KnowledgeNoteVersion}
+  alias MishkaAutomation.{KnowledgePiece, KnowledgeRead}
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Checks.KnowledgeReach
+  alias MishkaAutomation.Spend.Page, as: SpendPage
 
   @reads_shown 20
 
@@ -126,7 +127,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   The note's pieces, how many of them have a vector in the site's live space (`embedded`, nil
   while the site embeds nothing) and its usual place among a search's hits (the average of the
   places its reads had, `nil` before a run read it): one read of its item, one aggregate of its
-  reads and, with a live space, one count of its embedded pieces.
+  reads, one read of the capture it came from (`written`, `Capture.written/1`) and, with a live
+  space, one count of its embedded pieces.
   """
   @spec numbers(KnowledgeNote.t(), map()) ::
           {:ok,
@@ -134,7 +136,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
              pieces: non_neg_integer(),
              embedded: non_neg_integer() | nil,
              place: pos_integer() | nil,
-             item: atom() | nil
+             item: atom() | nil,
+             written: map() | nil
            }}
   def numbers(note, actor) do
     item =
@@ -154,8 +157,27 @@ defmodule MishkaAutomation.Knowledge.NotePage do
        pieces: (item && item.pieces_count) || 0,
        embedded: note.site_id |> Spaces.live() |> embedded(note, actor),
        item: item && item.state,
-       place: whole(place)
+       place: whole(place),
+       written: written(note, actor)
      }}
+  end
+
+  # The steps of the capture the note came from say who wrote its summary and tags; every reader of
+  # the note may know it, and what it cost only who reads usage.
+  defp written(note, actor) do
+    steps =
+      KnowledgeCapture
+      |> Ash.Query.filter(note_id == ^note.id)
+      |> Ash.Query.select([:id, :steps])
+      |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.Query.limit(1)
+      |> Ash.read!(tenant: note.site_id, authorize?: false)
+      |> Enum.flat_map(& &1.steps)
+
+    case {Capture.written(steps), SpendPage.reads?(actor)} do
+      {%{by: :model} = written, false} -> Map.drop(written, [:cost, :unpriced])
+      {written, _reads?} -> written
+    end
   end
 
   defp embedded(nil, _note, _actor), do: nil

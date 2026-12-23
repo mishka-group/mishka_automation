@@ -319,6 +319,10 @@ before.
 | First lines kept: it looks private, so no model was asked | the text looks private |
 | First lines kept: the model took too long | no answer in time; one that comes late is still counted |
 
+The capture's steps keep the model that answered and what it cost, and the note's page says it under
+About it, "Written by": "Summary and tags by claude-haiku, $0.0002", or "no price" where none is
+known. Who may not read usage sees the model alone; a note edited since says so.
+
 ### Embedding
 
 An embedder answers its models and embeds a batch:

@@ -25,7 +25,8 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNote do
   The summary in the place of the first lines, on one line and at most 600 letters; at most 5
   tags, each in small letters, its words joined by dashes, 2 to 30 letters, digits and dashes, any
   other left out. A summary or tags that a person or a plugin gave stay. When there is no answer
-  the first lines stay and `why` says the reason; with no model set nothing is said and nothing
+  the first lines stay and `why` says the reason; when there is one, `asked` names the model that
+  gave it and what it cost; with no model set nothing is said and nothing
   changes.
 
       config :mishka_automation, MishkaAutomation.AI.Enricher.CapturedNote, timeout: 30_000
@@ -122,9 +123,9 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNote do
 
   defp config, do: Application.get_env(:mishka_automation, __MODULE__, [])
 
-  defp put({:ok, %{answer: %{"summary" => summary} = answer}}, facts, wanted)
+  defp put({:ok, %{answer: %{"summary" => summary} = answer} = said}, facts, wanted)
        when is_binary(summary),
-       do: Enum.reduce(wanted, facts, &put_one(&1, &2, answer))
+       do: wanted |> Enum.reduce(facts, &put_one(&1, &2, answer)) |> Map.put(:asked, asked(said))
 
   defp put({:error, :not_available}, facts, _wanted), do: facts
   defp put({:error, :timeout}, facts, _wanted), do: Map.put(facts, :why, :late)
@@ -137,6 +138,15 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNote do
 
   defp put(_no_answer, facts, _wanted),
     do: Map.put(facts, :why, gettext("the model gave no answer"))
+
+  # The model that answered and what it cost, as the capture's steps keep them for the note's page.
+  defp asked(%{model: model, usage: usage}) do
+    %{
+      "model" => model,
+      "cost" => usage["cost"] && to_string(usage["cost"]),
+      "unpriced" => usage["unpriced_calls"] || 0
+    }
+  end
 
   defp put_one(:summary, facts, %{"summary" => summary}),
     do: Map.merge(facts, %{summary: one_line(summary), summary_by: :model})

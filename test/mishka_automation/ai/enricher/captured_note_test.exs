@@ -15,9 +15,10 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNoteTest do
 
   alias MishkaAutomation.AI.Enricher.CapturedNote
   alias MishkaAutomation.AI.Hooks.KnowledgeEnrichers
-  alias MishkaAutomation.Knowledge.{Capture, Enricher}
+  alias MishkaAutomation.Knowledge.{Capture, Enricher, NotePage}
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeNote, Run, StepTypeSwitch, Usage, Workflow}
   alias MishkaAutomation.Test.AI
+  alias MishkaAutomationWeb.Knowledge.NoteTabs
 
   doctest CapturedNote
 
@@ -108,6 +109,36 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNoteTest do
 
       assert [%{job: "fast_cheap", tokens_in: 90, tokens_out: 20} = usage] = usages(ctx)
       assert {usage.started_by_id, usage.run_id} == {ctx.admin.id, nil}
+    end
+
+    @tag provider: [prices: %{"stand-in-small" => {"1", "10"}}]
+    test "says on its note's page which model wrote them, and the cost to who reads usage", ctx do
+      AI.expect_call(ctx.stand_in, {:text, JSON.encode!(@answer), usage: %{in: 90, out: 20}})
+      note = "text" |> capture!(%{text: @text}, ctx.admin) |> note()
+      [usage] = usages(ctx)
+
+      written = fn note, actor ->
+        {:ok, %{written: written}} = NotePage.numbers(note, actor)
+        unmarked(NoteTabs.written(written, note))
+      end
+
+      by = "Summary and tags by " <> usage.model
+      assert written.(note, ctx.admin) == by <> ", $0.0003"
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:project"],
+          site_id: ctx.site.id
+        )
+
+      assert written.(note, reader) == by
+      assert written.(%{note | version_number: 2}, ctx.admin) == by <> ", $0.0003, edited since"
+    end
+
+    test "with no price known says no price, never nothing", ctx do
+      AI.expect_call(ctx.stand_in, {:text, JSON.encode!(@answer), usage: %{in: 90, out: 20}})
+      note = "text" |> capture!(%{text: @text}, ctx.admin) |> note()
+      {:ok, %{written: written}} = NotePage.numbers(note, ctx.admin)
+      assert unmarked(NoteTabs.written(written, note)) =~ ~r/, no price$/
     end
 
     test "is sent between fences as data, and a line that closes the fence does not end it",

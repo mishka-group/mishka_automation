@@ -449,7 +449,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   defp summarized(%{summary: summary} = facts) when is_binary(summary) and summary != "" do
     case facts[:summary_by] do
-      :model -> step("summarize", "done", "model_summary")
+      :model -> step("summarize", "done", "model_summary", facts[:asked] || %{})
       :first_lines -> step("summarize", "done", "first_lines", why(facts))
       nil -> step("summarize", "done", "summary")
     end
@@ -459,11 +459,16 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   defp tagged(facts, []), do: step("tag", "done", no_tags(facts), why(facts))
 
-  defp tagged(%{tags_by: :model, tags: [_tag | _more] = own}, tags) do
-    step("tag", "done", "model_tags", %{
-      "tags" => Enum.join(tags, ", "),
-      "model_tags" => Enum.join(own, ", ")
-    })
+  defp tagged(%{tags_by: :model, tags: [_tag | _more] = own} = facts, tags) do
+    step(
+      "tag",
+      "done",
+      "model_tags",
+      Map.merge(facts[:asked] || %{}, %{
+        "tags" => Enum.join(tags, ", "),
+        "model_tags" => Enum.join(own, ", ")
+      })
+    )
   end
 
   defp tagged(_facts, tags), do: step("tag", "done", "tagged", %{"tags" => Enum.join(tags, ", ")})
@@ -999,6 +1004,41 @@ defmodule MishkaAutomation.Knowledge.Capture do
   def label("tag", _source), do: gettext("Tag")
   def label("embed", _source), do: gettext("Embed")
   def label("place", _source), do: gettext("Ask where it belongs")
+
+  @doc """
+  Who wrote the summary and the tags a captured note began with, from the steps of its capture:
+  `%{by: :model, wrote: [:summary, :tags], model:, cost:, unpriced:}` with what the one question
+  cost (`cost` nil for a capture kept before its cost was), `%{by: :first_lines}`, or nil when its
+  source gave them.
+  """
+  @spec written([map()] | nil) :: map() | nil
+  def written(steps) do
+    kept = Map.new(steps || [], &{&1["key"], &1})
+    [summary, tags] = for key <- ~w(summarize tag), do: kept[key] || %{}
+
+    wrote =
+      for {part, "model_" <> what} <- [{:summary, summary["said"]}, {:tags, tags["said"]}],
+          what in ["summary", "tags"],
+          do: part
+
+    case {wrote, summary["said"]} do
+      {[_part | _more], _said} -> asked(wrote, summary["values"], tags["values"])
+      {[], "first_lines"} -> %{by: :first_lines}
+      {[], _said} -> nil
+    end
+  end
+
+  defp asked(wrote, of_summary, of_tags) do
+    values = Map.merge(of_tags || %{}, of_summary || %{})
+
+    %{
+      by: :model,
+      wrote: wrote,
+      model: values["model"],
+      cost: values["cost"],
+      unpriced: values["unpriced"] || 0
+    }
+  end
 
   @doc "What a step says it did, in the reader's language."
   @spec said(map()) :: String.t()
