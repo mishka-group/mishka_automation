@@ -859,6 +859,12 @@ The pages read a run's cost from its usage rows, never from the steps' outputs:
   calls has one, "$0.03+" when some have none (`cost_from` `:none`, `:partial`). The usage of such a
   call has `cost: nil`, a step's output counts it in `unpriced_calls`, and so does its day line
   (`UsageDay.unpriced_calls`). A price of 0, and a server of one's own with no price, read $0.00.
+- **A call that was cut is counted as far as it is known.** When a run is stopped or a step runs past
+  its time while its model answers, the process of the call is ended with it. A small process beside
+  each call (`MishkaAutomation.Spend.Cut`) then keeps its usage row: the tokens the provider had
+  reported by then as the least it cost (`:partial`), or, when it had said nothing, a cost that is not
+  known (`:none`). The Cost tab says "cut" and "not known", and budgets count the known part
+  and say that a call is not counted in full.
 - **What a cap cannot count.** An agent's "Most cost" and every budget add up known costs only, so
   neither stops a model with no known price. The step's setup and the Audit (`ai_no_price`) say it,
   with the caps that still stop an agent (rounds, tool calls), and Trust and budgets says how many

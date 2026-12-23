@@ -339,7 +339,9 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       for user <- [ctx.admin, ctx.master] do
         if is_nil(user.site_id), do: MishkaCmsCore.Accounts.AdminSite.keep(user, ctx.site.id)
         view = open(user, @path <> "?tab=budgets")
-        told = "2 calls used a model with no known price, so a budget cannot count them all."
+
+        told =
+          "2 calls have no full cost (their model has no known price, or they were cut), so a budget cannot count them all."
 
         assert text(view, "[data-testid=trust-budget-spent]") == "no price"
         assert text(view, "[data-testid=trust-budget-projection]") =~ "cannot be projected"
@@ -350,7 +352,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
         assert [tip] = attrs(view, "[data-testid=trust-budget-day][data-tone^=today]", "title")
         assert unmarked(tip) == "Today, so far: no price"
 
-        uncounted = "Calls with no known price do not count towards the budget."
+        uncounted = "Calls whose cost is not known do not count towards the budget."
 
         [_day, month] =
           Budget
@@ -401,7 +403,7 @@ defmodule MishkaAutomationWeb.TrustBudgetsTest do
       view = open(ctx.admin, @path <> "?tab=budgets")
       assert text(view, "[data-testid=trust-budget-amount]") == "$3.00+ / $60"
       assert text(view, "[data-testid=trust-budget-spent]") == "$3.00+"
-      assert text(view, "[data-testid=trust-budget-uncounted]") =~ "1 call used a model"
+      assert text(view, "[data-testid=trust-budget-uncounted]") =~ "1 call has no full cost"
     end
   end
 

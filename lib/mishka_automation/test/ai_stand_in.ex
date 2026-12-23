@@ -47,6 +47,8 @@ defmodule MishkaAutomation.Test.AIStandIn do
     * `{:hold, turn}`: the request waits, told to the test as `{:ai_stand_in_held, port, pid}`,
       until the test lets it go (`release/1`), then answers `turn`: calls a test holds in flight
       at once;
+    * `{:hold_after, turn, events}`: the stream of `turn` stops after its first `events` server-sent
+      events (counted as for `:broken`), told and let go as a `:hold`: a call a test cuts midway;
     * `{:recorded, path}`: an answer recorded from a real provider, a fixture file of
       `test/fixtures/ai/` (`%{"status", "content_type", "retry_after", "body"}`, its keys,
       session ids and account ids cut out by `scrubbed/2`);
@@ -99,20 +101,41 @@ defmodule MishkaAutomation.Test.AIStandIn do
     end)
     |> held(owner, request.port)
     |> case do
-      {:forward, address, path} -> forwarded(address, path, wire, request)
-      turn -> reply(turn, wire, body)
+      {:forward, address, path} ->
+        forwarded(address, path, wire, request)
+
+      {:hold_after, turn, events} ->
+        turn |> reply(wire, body) |> held_after(events, owner, request)
+
+      turn ->
+        reply(turn, wire, body)
     end
   end
 
   defp held({:hold, turn}, owner, port) do
-    send(owner, {:ai_stand_in_held, port, self()})
-
-    receive do
-      :ai_stand_in_release -> turn
-    end
+    wait(owner, port)
+    turn
   end
 
   defp held(turn, _owner, _port), do: turn
+
+  defp held_after({:chunked, status, headers, chunks}, events, owner, %{port: port}) do
+    chunks =
+      chunks
+      |> Stream.with_index()
+      |> Stream.each(fn {_chunk, index} -> if index == events, do: wait(owner, port) end)
+      |> Stream.map(&elem(&1, 0))
+
+    {:chunked, status, headers, chunks}
+  end
+
+  defp wait(owner, port) do
+    send(owner, {:ai_stand_in_held, port, self()})
+
+    receive do
+      :ai_stand_in_release -> :ok
+    end
+  end
 
   @doc """
   Lets a request held by a `{:hold, turn}` go on (`pid`, from its

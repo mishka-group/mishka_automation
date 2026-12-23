@@ -69,7 +69,7 @@ defmodule MishkaAutomation.AI.OnProvider do
   alias MishkaAutomation.AI.Call.{Answer, Request}
   alias MishkaAutomation.Knowledge.Tokens
   alias MishkaAutomation.{Model, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Spend.InFlight
+  alias MishkaAutomation.Spend.{Cut, InFlight}
 
   @zero Decimal.new(0)
   @who [
@@ -275,7 +275,10 @@ defmodule MishkaAutomation.AI.OnProvider do
   defp made(site_id, found, opts, fun) do
     with {:ok, asked} <- request(site_id, opts),
          {:ok, texts, request} <- checked(opts[:kind], asked, found),
-         {:ok, result} <- sent(site_id, found, opts, &fun.(texts, &1)) do
+         {:ok, result} <-
+           Cut.watched(cut(found, request, opts), fn ->
+             sent(site_id, found, opts, &fun.(texts, &1))
+           end) do
       usage = result |> used(texts, found, opts) |> recorded(found, request, opts)
       Call.read({:ok, answer(found, usage)}, request)
       {:ok, result, Map.take(usage, [:tokens, :cost, :seconds])}
@@ -402,7 +405,8 @@ defmodule MishkaAutomation.AI.OnProvider do
       model: found.model.id,
       job: request.job,
       tokens_in: tokens,
-      seconds: usage[:seconds]
+      seconds: usage[:seconds],
+      cut: Map.get(usage, :cut, false) and not Models.free?(provider)
     }
     |> Map.merge(priced(usage))
     |> Spend.record()
@@ -419,6 +423,19 @@ defmodule MishkaAutomation.AI.OnProvider do
         )
 
         usage
+    end
+  end
+
+  # Keeps the row of a call whose process was ended in it: these providers report what a call used
+  # only with its answer, so nothing of it is known.
+  defp cut(found, request, opts) do
+    request = %{request | messages: []}
+    opts = Keyword.take(opts, [:kind, :who, :texts])
+    key = key(opts[:who][:key], request, opts) <> Cut.new_suffix()
+    who = [kind: opts[:kind], who: %{key: key}]
+
+    fn _nothing_reported ->
+      recorded(%{tokens: 0, cost: nil, cost_from: :none, cut: true}, found, request, who)
     end
   end
 

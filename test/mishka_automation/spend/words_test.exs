@@ -15,8 +15,8 @@ defmodule MishkaAutomation.Spend.WordsTest do
 
   test "says on hover how many calls have no full price, nothing when all have one" do
     assert Words.title(0) == nil
-    assert unmarked(Words.title(1)) =~ "1 call used a model with no full price"
-    assert unmarked(Words.title(3)) =~ "3 calls used a model with no full price"
+    assert unmarked(Words.title(1)) =~ "1 call has no full cost"
+    assert unmarked(Words.title(3)) =~ "3 calls have no full cost"
   end
 
   test "a cost is known when it has a price, even one of 0" do

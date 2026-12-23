@@ -535,7 +535,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp cut_call_text,
     do:
       gettext(
-        "The model may still have got the call. If it did, your provider may charge for it, and that is not in the cost here."
+        "The model may still have got the call. If it did, your provider may charge for it, and the cost here is only what is known of it."
       )
 
   ## The step record

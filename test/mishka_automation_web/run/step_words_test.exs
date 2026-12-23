@@ -19,6 +19,7 @@ defmodule MishkaAutomationWeb.Run.StepWordsTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Spend.Cut
   alias MishkaAutomation.{StepRun, Wait}
   alias MishkaAutomation.Test.AtWork
   alias MishkaAutomationWeb.Builder.{Live, StepLogs}
@@ -206,14 +207,18 @@ defmodule MishkaAutomationWeb.Run.StepWordsTest do
       Task.await(jobs)
       drain()
 
+      # What the process beside a cut call keeps of it (`MishkaAutomation.Spend.Cut`).
+      [step_run] = step_runs(run, opts(ctx))
+      call = [run_id: run.id, step_run_id: step_run.id]
+      usage!(ctx.site, [key: "call" <> Cut.new_suffix(), cut: true] ++ call)
+
       view = page(ctx, run, unquote(who))
       says(view, "run-stopped-at-work", "The model may still have got the call.")
       says(view, "run-log-cut-call", "your provider may charge for it")
       says(view, "run-record-cost", "cost not known")
 
       # A call that ended before the stop is counted, and the cut one still is not.
-      [step_run] = step_runs(run, opts(ctx))
-      usage!(ctx.site, run_id: run.id, step_run_id: step_run.id, cost: "0.034")
+      usage!(ctx.site, [cost: "0.034"] ++ call)
       view = page(ctx, run, unquote(who))
       says(view, "run-record-cost", "$0.034+")
     end

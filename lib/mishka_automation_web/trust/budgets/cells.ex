@@ -153,7 +153,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   defp unpriced(_budget), do: 0
 
   @doc """
-  What a budget says of its `calls` to models no price is known for, which its cap cannot count;
+  What a budget says of its `calls` whose cost is not all known (`MishkaAutomation.Spend.Words`), which its cap cannot count;
   nil when there is none.
   """
   @spec uncounted(non_neg_integer()) :: String.t() | nil
@@ -162,7 +162,7 @@ defmodule MishkaAutomationWeb.Trust.Budgets.Cells do
   def uncounted(calls),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{{$count} call used a model with no known price, so a budget cannot count it all.}}\n* {{{$count} calls used a model with no known price, so a budget cannot count them all.}}",
+        ".input {$count :number}\n.match $count\none {{{$count} call has no full cost (its model has no known price, or it was cut), so a budget cannot count it all.}}\n* {{{$count} calls have no full cost (their model has no known price, or they were cut), so a budget cannot count them all.}}",
         count: calls
       )
 

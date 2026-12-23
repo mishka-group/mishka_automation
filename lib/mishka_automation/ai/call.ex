@@ -141,6 +141,11 @@ defmodule MishkaAutomation.AI.Call do
   so a step run again after a crash counts once; a try that broke but was billed adds `:try:n`,
   and an attempt the provider's own fallback took over adds `:declined`.
 
+  A call whose process is ended before it answered (its run was stopped, its step ran past its time)
+  keeps a row too (`MishkaAutomation.Spend.Cut`, `:cut:<part>` at the end of its key): the tokens the
+  provider had reported by then, priced as the least it cost (`:partial`), or a cost that is not
+  known (`:none`), so no page and no budget reads it as free.
+
   ## The budget's hold
 
   When the call ends, however it ended (an answer, a refusal, an error, a snooze, a timeout or a
@@ -179,7 +184,7 @@ defmodule MishkaAutomation.AI.Call do
   alias MishkaAutomation.AI.{Auth, Limits, Models, Provider, Said}
   alias MishkaAutomation.AI.Call.{Answer, Request, Wire}
   alias MishkaAutomation.{Events, ModelJob, ModelProvider, Plugins, Spend}
-  alias MishkaAutomation.Spend.InFlight
+  alias MishkaAutomation.Spend.{Cut, InFlight}
   alias MishkaInstaller.Event.Hook
   alias ReqLLM.{Context, StreamResponse}
   alias ReqLLM.StreamResponse.MetadataHandle
@@ -616,16 +621,20 @@ defmodule MishkaAutomation.AI.Call do
   defp keyed(sent, [name | others]) do
     case Auth.secret(sent.request.site_id, name, sent.base[:base_url]) do
       {:ok, secret, connection} ->
-        {waited, result} = Auth.timed(secret, fn -> sent(sent, secret) end)
-
-        result
-        |> answered(Map.put(sent, :waited, waited), secret)
+        sent
+        |> cut()
+        |> Cut.watched(fn -> with_key(sent, secret) end)
         |> tap(&Auth.noted(connection, &1))
         |> next(sent, name, others)
 
       {:error, sentence} ->
         next({:key_refused, sentence}, sent, name, others)
     end
+  end
+
+  defp with_key(sent, secret) do
+    {waited, result} = Auth.timed(secret, fn -> sent(sent, secret) end)
+    answered(result, Map.put(sent, :waited, waited), secret)
   end
 
   defp next({:key_refused, sentence}, sent, name, others) do
@@ -687,6 +696,7 @@ defmodule MishkaAutomation.AI.Call do
   end
 
   defp kept_chunk(chunk, on_chunk) do
+    with %{usage: %{} = used} <- chunk.metadata, do: Cut.heard(used)
     Process.put(@chunks, [chunk | Process.get(@chunks, [])])
     told(chunk, on_chunk)
   end
@@ -929,6 +939,22 @@ defmodule MishkaAutomation.AI.Call do
     end
   end
 
+  # Keeps the row of a call that was cut, from what the provider had reported of it. The process beside
+  # the call is handed no prompt.
+  defp cut(sent) do
+    sent = %{
+      sent
+      | request: %{sent.request | system: "", messages: [], context: [], tools: []},
+        on_chunk: nil
+    }
+
+    fn used ->
+      (used || %{})
+      |> read_usage()
+      |> recorded(Map.put(sent, :cut, true), false, Cut.new_suffix())
+    end
+  end
+
   # The attempts of the provider's own fallback (`MishkaAutomation.AI.Call.Wire`): the last one
   # wrote the answer, so the answer, its price and its usage row are that model's; the ones before
   # it refused, and keep one row together.
@@ -1098,7 +1124,8 @@ defmodule MishkaAutomation.AI.Call do
       cache_write: usage.cache_write,
       reasoning: usage.reasoning,
       fell_back: chosen.fell_back != nil,
-      refused: refused?
+      refused: refused?,
+      cut: Map.get(sent, :cut, false) and not Models.free?(chosen.provider)
     }
     |> Map.merge(cost(usage, sent))
     |> Spend.record()

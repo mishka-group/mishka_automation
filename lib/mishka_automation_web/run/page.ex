@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         is_nil(branch_id) or (is_nil(branch.parent_id) and branch.gate.type == "fan_out")
       )
       |> Ash.Query.sort(inserted_at: :asc)
-      |> Ash.Query.load([:cost, :model_calls, :unpriced_calls])
+      |> Ash.Query.load([:cost, :model_calls, :unpriced_calls, :cut_calls])
 
     waits = Ash.Query.filter(Wait, state == :open)
 
