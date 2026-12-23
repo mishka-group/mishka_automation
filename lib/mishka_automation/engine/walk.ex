@@ -1046,7 +1046,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
       again(
         kind != :final and piece.attempt < retry["max_attempts"] and
-          StepType.repeat(piece.step) != :unsafe,
+          StepType.repeat(piece.step, state.run.site_id) != :unsafe,
         retry,
         message,
         piece,

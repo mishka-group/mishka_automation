@@ -269,6 +269,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.Switches
     resource MishkaAutomation.Hub.RuleForm
     resource MishkaAutomation.Settings.SecretForm
+    resource MishkaAutomation.Settings.ChannelTestForm
     resource MishkaAutomation.Settings.ProviderKeyForm
     resource MishkaAutomation.Settings.ProviderLimitsForm
     resource MishkaAutomation.Settings.ProviderModelForm

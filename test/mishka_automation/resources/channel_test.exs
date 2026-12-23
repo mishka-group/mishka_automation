@@ -88,6 +88,25 @@ defmodule MishkaAutomation.ChannelTest do
              |> refusal(:body) =~ "may hold only"
     end
 
+    test "keeps the header its service reads a key in, never one that signs or describes", ctx do
+      channel =
+        MishkaAutomation.create_channel!(attrs(%{key_header: " Idempotency-Key "}), ctx.opts)
+
+      assert channel.key_header == "idempotency-key"
+
+      assert MishkaAutomation.update_channel!(channel, %{key_header: ""}, ctx.opts).key_header ==
+               nil
+
+      for header <- ["Authorization", "x-api-key", "Content-Type", "x-mishka-origin", "a b"] do
+        sentence =
+          attrs(%{name: "Night pager", key_header: header})
+          |> MishkaAutomation.create_channel(ctx.opts)
+          |> refusal(:key_header)
+
+        assert sentence =~ "Give the name of the header", "#{header} was taken"
+      end
+    end
+
     test "refuses a connection of another site and one that is never sent", ctx do
       other = create_site!()
 

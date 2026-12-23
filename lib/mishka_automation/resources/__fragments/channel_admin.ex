@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelAdmin do
   "Add a channel" and its edit, through the site's actions or, for a master on All sites, the
   master's (`:master_create`, `:master_update`, `:master_get`): a master's Site field (on create
   only), Name, Connection (a search of the form's site's connections that are sent), Method, Path,
-  Body and What it is for.
+  Body, Header of its key and What it is for.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -118,7 +118,7 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelAdmin do
 
       groups do
         group :what do
-          fields [:site_id, :name, :connection, :method, :path, :body, :note]
+          fields [:site_id, :name, :connection, :method, :path, :body, :key_header, :note]
 
           ui do
             columns 2
@@ -211,6 +211,23 @@ defmodule MishkaAutomation.Resources.Fragments.ChannelAdmin do
             label fn -> dgettext("mishka_gervaz", "Body") end
             placeholder fn -> ~s({"to": "{{to}}", "text": "{{text}}"}) end
             description &ChannelCells.body_text/0
+          end
+        end
+
+        field :key_header, :text do
+          max_length 64
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Header of its key") end
+            placeholder "Idempotency-Key"
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Only when the service does a repeated send with one key once. A step then sends its key in this header and is tried again after a failure. Empty: it is tried once."
+              )
+            end
           end
         end
 

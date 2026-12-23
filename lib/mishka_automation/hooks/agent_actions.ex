@@ -350,6 +350,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Workflow.Page.MemoryCapForm, "Workflow :control_memory"},
     {MishkaAutomation.Workflow.Page.MemoryLimitsForm, "Workflow :control_memory"},
     {MishkaAutomation.Settings.SecretForm, "Connection :update"},
+    {MishkaAutomation.Settings.ChannelTestForm, "Channel :update, a send a person presses"},
     {MishkaAutomation.Settings.ProviderKeyForm,
      "ModelProvider :create and :update, Connection :create and ModelProviderKey :add"},
     {MishkaAutomation.Settings.ProviderLimitsForm, "ModelProvider :update"},

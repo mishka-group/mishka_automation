@@ -20,6 +20,14 @@ defmodule MishkaAutomation.Channel do
       is escaped when it is filled (`MishkaAutomation.StepType.Helpers.written_body/2`), so a
       message cannot end the string or add a field. Only the three placeholders above are taken.
     * `method` is POST or PUT.
+    * `key_header`, when given, says its service honours a key: the name of the header it reads the
+      key of a send in (`idempotency-key`), so a send repeated with one key is done once. A step
+      through the channel then sends its own key there and is tried again after a failure; with
+      none it is tried once (`MishkaAutomation.StepType.SendMessage`).
+
+  "Test it" sends one message through it (`MishkaAutomation.Channel.Trial`), and the workflows that
+  hear what its service calls in are `MishkaAutomation.Channel.Listening`'s: a webhook trigger names
+  the channel it hears for, by its key, and keeps its own secret and address.
 
   The checks are `MishkaAutomation.Resources.Validations.ChannelRequest` (one read, of the
   connection, on each save). A channel that a workflow's step sends through is not removed
@@ -62,7 +70,7 @@ defmodule MishkaAutomation.Channel do
 
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
-  @fields [:name, :connection, :method, :path, :body, :note]
+  @fields [:name, :connection, :method, :path, :body, :key_header, :note]
 
   postgres do
     table "mishka_automation_channels"
@@ -78,6 +86,9 @@ defmodule MishkaAutomation.Channel do
 
     field :path, :string, derives: "sanitize(trim) validate(string, not_empty, max_len=512)"
     field :body, :string, derives: "sanitize(trim) validate(string, not_empty, max_len=20000)"
+
+    field :key_header, :string,
+      derives: "sanitize(trim, downcase) validate(optional=[string, max_len=64])"
 
     field :note, :string,
       derives: "sanitize(trim, squish) validate(optional=[string, max_len=200])"
@@ -238,6 +249,13 @@ defmodule MishkaAutomation.Channel do
       constraints max_length: 20_000
 
       description ~s(JSON with the placeholders {{text}}, {{to}} and {{subject}}, filled as JSON when a step sends.)
+    end
+
+    attribute :key_header, :string do
+      public? true
+      constraints max_length: 64
+
+      description "The header its service reads the key of a send in, so a repeat with one key is done once; empty when it honours none."
     end
 
     attribute :note, :string do

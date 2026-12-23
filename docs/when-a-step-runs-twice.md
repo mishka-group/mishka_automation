@@ -44,7 +44,8 @@ The built-in steps:
 | Notify people, Send a signal, Run another workflow (the engine starts its run once, with its wait) | ours |
 | Call a web address, GET or HEAD | harmless (it only reads) |
 | Call a web address, any other method | keyed; unsafe when its receiver is set to "Ignores it" |
-| Use a CMS tool, Send a message to a channel | unsafe: tried once, so the Audit does not warn about a second call |
+| Use a CMS tool | unsafe: tried once, so the Audit does not warn about a second call |
+| Send a message to a channel | unsafe and tried once, until its channel names the header its service reads a key in ("Header of its key"): then it sends the step's key there and is tried again |
 
 ## Agent: each call once
 
@@ -96,4 +97,5 @@ For a step whose receiver may not honour its key:
   step itself performs nothing.
 - `repeat: :unsafe` when nothing above holds.
 - When the answer depends on a step's settings, add `repeat_of/1` (the HTTP step does: a GET is
-  harmless).
+  harmless); when it depends on a row of the site too, add `repeat_on/2` (a message through a
+  channel whose service honours a key).

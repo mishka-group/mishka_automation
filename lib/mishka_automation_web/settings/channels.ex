@@ -17,7 +17,10 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   Custom chip; a master on All sites sees every site's, each with its site). "Add a channel"
   opens the gervaz form in a window (`MishkaAutomation.Resources.Fragments.ChannelAdmin`);
   pressing a row opens the same window on that channel (`edit`), with Remove, which asks first and
-  is refused, with the workflows named, while a workflow sends through it. The table follows its
+  is refused, with the workflows named, while a workflow sends through it. Under the form of a
+  saved channel are "Test it", one message really sent, and "What it hears", the workflows its
+  service calls, with "New workflow from this channel" (`MishkaAutomationWeb.Settings.ChannelWindow`);
+  both are read when the window opens. The table follows its
   rows through the page's gervaz forwarder; the form's `{:form_saved, …}` and
   `{:form_cancelled, …}` close the window. Reads and writes go through the master's actions for
   a master, the site's own for anyone else.
@@ -29,9 +32,11 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   require Ash.Query
 
   alias MishkaAutomation.Channel
-  alias MishkaAutomation.Settings.Channels
+  alias MishkaAutomation.Channel.Listening
+  alias MishkaAutomation.Settings.{Channels, ChannelTestForm}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
+  alias MishkaAutomationWeb.Settings.{ChannelWindow, ConnectionCells, Frame}
+  alias MishkaAutomationWeb.Triggers.Words
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
@@ -46,7 +51,16 @@ defmodule MishkaAutomationWeb.Settings.Channels do
 
   @impl true
   def mount(socket),
-    do: {:ok, assign(socket, channels: nil, connections: %{}, round: 0, editing: nil)}
+    do:
+      {:ok,
+       assign(socket,
+         channels: nil,
+         connections: %{},
+         round: 0,
+         editing: nil,
+         test: nil,
+         hears: nil
+       )}
 
   @impl true
   def update(%{heard: {:settings_moved, kinds}}, %{assigns: %{channels: [_ | _]}} = socket) do
@@ -60,6 +74,9 @@ defmodule MishkaAutomationWeb.Settings.Channels do
     Toast.send_toast(:ok, gettext("\"{$name}\" was saved.", name: to_string(name)))
     {:ok, closed(socket)}
   end
+
+  def update(%{heard: {:form_saved, :create, %ChannelTestForm{test: test}}}, socket),
+    do: {:ok, assign(socket, :test, test)}
 
   def update(%{heard: {:form_cancelled, Channel}}, socket), do: {:ok, closed(socket)}
 
@@ -110,7 +127,13 @@ defmodule MishkaAutomationWeb.Settings.Channels do
       case fetch(socket.assigns.context.actor, id) do
         {:ok, channel} ->
           send(self(), {:settings_window, :open, @window})
-          assign(socket, round: socket.assigns.round + 1, editing: channel)
+
+          assign(socket,
+            round: socket.assigns.round + 1,
+            editing: channel,
+            test: nil,
+            hears: hears(channel, socket.assigns.context.actor)
+          )
 
         {:error, _not_here} ->
           socket
@@ -118,6 +141,27 @@ defmodule MishkaAutomationWeb.Settings.Channels do
 
     {:noreply, new_socket}
   end
+
+  def handle_event("listen", _params, %{assigns: %{hears: %{project_id: id}}} = socket)
+      when is_binary(id) do
+    new_socket =
+      case Listening.start(socket.assigns.editing, id, socket.assigns.context.actor) do
+        {:ok, workflow} ->
+          Routes.open_editor(socket, workflow.id)
+
+        {:error, error} ->
+          Toast.send_toast(
+            :error,
+            MishkaGervaz.Errors.extract_error_message(error, MishkaAutomation.Workflow)
+          )
+
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("listen", _params, socket), do: {:noreply, socket}
 
   def handle_event("remove", _params, %{assigns: %{editing: %Channel{} = channel}} = socket) do
     actor = socket.assigns.context.actor
@@ -155,6 +199,13 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   end
 
   def handle_event("remove", _params, socket), do: {:noreply, socket}
+
+  defp hears(channel, actor),
+    do: %{
+      heard: Listening.of(channel, actor),
+      project_id: Listening.project(channel, actor),
+      host: Words.host(channel.site_id)
+    }
 
   @doc """
   Reads the channel `id` for `actor`: a master through the master's read, anyone else in their
@@ -322,6 +373,20 @@ defmodule MishkaAutomationWeb.Settings.Channels do
           record_id={@editing.id}
           submit={:external}
           notify_dirty
+        />
+        <ChannelWindow.trial
+          :if={@editing}
+          id={@form_id <> "-test"}
+          channel={@editing}
+          actor={@context.actor}
+          test={@test}
+        />
+        <ChannelWindow.hears
+          :if={@editing}
+          heard={@hears.heard}
+          may?={is_binary(@hears.project_id)}
+          host={@hears.host}
+          target={@myself}
         />
         <.live_component
           :if={!@editing}

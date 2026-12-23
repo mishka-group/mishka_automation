@@ -31,7 +31,10 @@ their own local branches: core and builder, blog, document `feat/automation-work
 
 - Owner decisions: the Triggers page's "A chat message" stand-in tile (`Triggers.Words.kinds/0`);
   core's Vazirmatn share-card font and Turnstile's `fa`; chelekom maintainer credits.
-- Library #189–#192 (Messages family, plugin families, admin-made channels, shelf and category paging).
+- Library #189–#192: built. A channel of your own (#191) is tested for real, heard from and tried
+  again when its service honours a key since 2026-12-23: `channel/trial.ex`, `channel/listening.ex`,
+  `settings/channel_window.ex`, `StepType.repeat/2`. The shelves stay a LiveComponent until gervaz
+  pages groups (`TODO.md`, Library).
 - #188 stages 7 and 8, people-MCP "acts as" limits, per-tool calls today, two-tab realtime tests.
 - Not done from the UI audit: Add a server tab error dots, first-click New MCP delay, Projects row
   lines (gervaz table), small Workflows items, the far-end scroll on pages other than the hub.

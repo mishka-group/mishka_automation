@@ -59,7 +59,8 @@ defmodule MishkaAutomation.Connection.Calls do
   @doc """
   Keeps one request a step sent with `connection`: `response` is what
   `MishkaAutomation.StepType.Net.request/1` answered, `answer` what the step made of it, and
-  `call` its `run_id`, `workflow_id`, `step_id`, `method`, `url` and `ms`. A call that cannot be
+  `call` its `run_id`, `workflow_id`, `step_id`, `method`, `url` and `ms`; a message a person sent to
+  test a channel (`MishkaAutomation.Channel.Trial`) says `source: :test` and `by_id`. A call that cannot be
   kept never stops the step.
   """
   @spec record(Connection.t(), {:ok, map()} | {:refused | :error, term()}, term(), map()) :: :ok
@@ -93,7 +94,8 @@ defmodule MishkaAutomation.Connection.Calls do
       run_id: call[:run_id],
       workflow_id: call[:workflow_id],
       step_id: call[:step_id],
-      source: :step,
+      by_id: call[:by_id],
+      source: call[:source] || :step,
       method: call[:method],
       path: path(call[:url]),
       status: status,

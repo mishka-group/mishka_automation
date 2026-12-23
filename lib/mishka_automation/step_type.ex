@@ -491,6 +491,15 @@ defmodule MishkaAutomation.StepType do
       the key is unsafe. One of the four `:repeat` values; without it, the type's `:repeat`.
       """
 
+    callback :repeat_on, [settings :: map(), site_id :: String.t()], atom(),
+      optional: true,
+      doc: """
+      As `c:repeat_of/1`, when it depends on what the site `site_id` keeps too: a message through
+      a channel whose service honours a key. The engine asks it only once a step failed, so it may
+      read a row. Where no site is known (the Audit of a draft), `c:repeat_of/1` or the type's
+      `:repeat` answers.
+      """
+
     callback :reach_of, [settings :: struct() | map() | nil, site_id :: String.t() | nil], atom(),
       optional: true,
       doc: """
@@ -702,12 +711,13 @@ defmodule MishkaAutomation.StepType do
   @doc """
   What a repeat of `step` (a stored step, `%{"type" => key, "settings" => map}`) does: its type's
   `c:repeat_of/1` on its settings when the type has one, else the type's `:repeat`; `:harmless`
-  for a type with no effect that says nothing, `:unsafe` for a type that is gone.
+  for a type with no effect that says nothing, `:unsafe` for a type that is gone. With the run's
+  `site_id`, a type that asks its site (`c:repeat_on/2`) is asked.
   """
-  @spec repeat(map()) :: repeat()
-  def repeat(%{"type" => type} = step) do
+  @spec repeat(map(), String.t() | nil) :: repeat()
+  def repeat(%{"type" => type} = step, site_id \\ nil) do
     case Plugins.fetch(:step_types, type) do
-      {:ok, module} -> repeat_of(module, Map.get(step, "settings") || %{})
+      {:ok, module} -> repeat_in(module, Map.get(step, "settings") || %{}, site_id)
       :error -> :unsafe
     end
   end
@@ -763,6 +773,13 @@ defmodule MishkaAutomation.StepType do
 
       :error ->
         :none
+    end
+  end
+
+  defp repeat_in(module, settings, site_id) do
+    case is_binary(site_id) and function_exported?(module, :repeat_on, 2) do
+      true -> module.repeat_on(settings, site_id)
+      false -> repeat_of(module, settings)
     end
   end
 

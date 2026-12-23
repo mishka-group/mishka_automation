@@ -85,6 +85,18 @@ defmodule MishkaAutomation.Scope do
     |> Ash.create()
   end
 
+  @doc """
+  Whether `actor` may run the twin of the action `action` on `target`: a record, or a resource
+  when it makes one, then on the site `site_id`.
+  """
+  @spec may?(Ash.Resource.Record.t() | Ash.Resource.t(), atom(), map() | nil, String.t() | nil) ::
+          boolean()
+  def may?(target, action, actor, site_id \\ nil) do
+    site_id = if is_atom(target), do: site_id, else: target.site_id
+    tenant = if master?(actor), do: nil, else: site_id
+    Ash.can?({target, action(actor, action)}, actor, tenant: tenant)
+  end
+
   defp data(record, actor) do
     if master?(actor), do: Ash.Resource.put_metadata(record, :tenant, nil), else: record
   end

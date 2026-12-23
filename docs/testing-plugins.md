@@ -744,6 +744,12 @@ assert [%{key: "my_chat.room", plugin: "my_chat"}] = MishkaAutomation.Settings.C
 Settings, Chat channels, "Add a channel" saves a connection of the site, a path under its address
 and a JSON body with `{{text}}`, `{{to}}` and `{{subject}}` (`MishkaAutomation.Channel`), and the
 Send a message step (`cms.send_message`, Messages) sends through it with the HTTP step's guards.
+"Test it" in the channel's window sends one message for real, kept as a call on its connection
+(`MishkaAutomation.Channel.Trial`), and "New workflow from this channel" makes a draft whose webhook
+trigger names the channel: the trigger makes and checks its own secret, and the window lists the
+address its service calls (`MishkaAutomation.Channel.Listening`). A channel that names the header its
+service reads a key in (`key_header`) sends the step's key there, and only then is a failed send tried
+again (`docs/when-a-step-runs-twice.md`).
 `Channels.all(site_id)` lists those with the plugins' platforms (`custom: true`, key
 `custom.<slug>`, so a plugin's key never meets one). What needs a plugin: a kept connection (a
 gateway or a websocket), the platform's own sign-in (an OAuth app), signatures beyond a shared

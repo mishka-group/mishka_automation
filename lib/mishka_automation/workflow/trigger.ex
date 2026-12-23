@@ -180,10 +180,16 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
     A webhook that gathers its calls (`gather`, `MishkaAutomation.Triggers.Gather`) has no run to
     answer a call with, so it takes no `respond: "output"`.
+
+    `channel` says which channel of the site its calls come from (the key of a
+    `MishkaAutomation.Channel`), so the channel's window lists the workflow and its address
+    (`MishkaAutomation.Channel.Listening`). It changes nothing of how a call is checked. The Setup
+    offers it only on a site that has channels of its own.
     """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
+    alias MishkaAutomation.Settings.Channels
     alias MishkaAutomation.Triggers.Defaults
     alias MishkaAutomation.Workflow.Trigger
     alias MishkaCmsCoreWeb.Forms.GuardedKeys
@@ -196,6 +202,10 @@ defmodule MishkaAutomation.Workflow.Trigger do
       field :respond, String.t(),
         default: "started",
         derives: "sanitize(trim, downcase) validate(enum=String[started::output])"
+
+      field :channel, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+        doc: "The channel of the site its calls come from, by its key."
 
       field :gather, boolean(),
         derives: "validate(optional=[boolean])",
@@ -264,8 +274,9 @@ defmodule MishkaAutomation.Workflow.Trigger do
     def setup_keys(defaults) do
       signed? = Defaults.get("signed", defaults[:site_id])
       options = signed? |> verify_options() |> kept(defaults[:settings])
+      channels = channel_options(defaults)
 
-      for key <- GuardedKeys.keys(__MODULE__) do
+      for key <- GuardedKeys.keys(__MODULE__), key[:name] != :channel or channels != [] do
         case key[:name] do
           :verify ->
             Keyword.merge(key, options: options, label: gettext("How we know the call is real"))
@@ -276,9 +287,30 @@ defmodule MishkaAutomation.Workflow.Trigger do
               label: gettext("What the caller is answered")
             )
 
+          :channel ->
+            Keyword.merge(key,
+              type: :select,
+              mode: :search,
+              options: [{gettext("No channel of this site"), ""} | channels],
+              label: gettext("Hears for the channel")
+            )
+
           name ->
             Keyword.merge(key, Trigger.gather_words(name))
         end
+      end
+    end
+
+    # The site's channels, and the one the trigger names though the site has it no more.
+    defp channel_options(defaults) do
+      options = Channels.options(defaults[:site_id], defaults[:actor])
+
+      case MishkaAutomation.Shapes.to_data(defaults[:settings]) do
+        %{"channel" => key} when is_binary(key) and key != "" ->
+          Enum.uniq_by(options ++ [{key, key}], &elem(&1, 1))
+
+        _none ->
+          options
       end
     end
 
