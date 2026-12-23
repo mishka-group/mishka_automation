@@ -201,12 +201,10 @@ The ground work is done (#229: the tables' shape, pgvector through the host's re
 - [ ] **A PDF has one reader** (the core `pdftotext`, and a failure ends the capture). Optional reader plugins, each in its own package (paper_forge, pdf_elixide, ex_pdfium, kreuzberg for OCR, extractous_ex), tried in a site-set order with a fallback. Issue: [#254](https://github.com/mishka-group/mishka_automation/issues/254). `lib/mishka_automation/knowledge/parser.ex` (`for_media_type/1`)
 - [ ] **An eval run's Cost is "Free"** (rule grader, words or the site's embedder); the judge and verifier graders, the Models tab and the Evals list come with Stage 9. Issue: [#25](https://github.com/mishka-group/mishka_automation/issues/25). `lib/mishka_automation_web/evals/words.ex`
 - [ ] **A store a plugin adds keeps its own vectors:** Knowledge hands it the question's vector, but does not embed a store's pieces, and the built-in drawer's numbers count Postgres only. Issue: [#243](https://github.com/mishka-group/mishka_automation/issues/243). `lib/mishka_automation/knowledge/system.ex`
-- [ ] **What needs a model** (voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247).
-||||||| base
-- [ ] **What needs a model** (the AI step's hooks, voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247), blocked by #18.
 - [ ] **The tool `knowledge.save` declares no undo,** so it counts as permanent and levels 2 and 3 ask before it, while a Keep a note step and a script's `knowledge.save` run alone there. Declare its undo (archive the note it made), and its class follows by itself, so all of them agree. `hooks/hub_tools.ex`, `tools.ex` `undo/3`
-
-- [ ] **What needs a model** (the AI step's hooks, voice notes, a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247), blocked by #18.
+- [ ] **What needs a model** (a `Jido.Memory.Provider`). Issue: [#247](https://github.com/mishka-group/mishka_automation/issues/247).
+- [ ] **A recording is checked by hand with a real provider**, with its minutes and cost in the handoff: it needs a provider that writes out speech (an OpenAI or Groq key, or an own Whisper server). Issue: [#316](https://github.com/mishka-group/mishka_automation/issues/316). `lib/mishka_automation/ai/parser/recording.ex`
+- [ ] **An mp3, m4a, wav or ogg is uploaded in Capture:** the core's media library takes mp4 and webm alone, so the form offers those two; add the rest to its `accept` and its sentence once [mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237) is released. Issue: [#316](https://github.com/mishka-group/mishka_automation/issues/316). `lib/mishka_automation/knowledge/__page/capture_form.ex`
 
 ## Later version
 

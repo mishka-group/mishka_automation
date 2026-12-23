@@ -16,7 +16,7 @@ when it names another, or when a tested snippet here no longer matches its code.
 |---|---|---|---|---|
 | a linked source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` (`mode: :linked`) | `Test.KnowledgeSourceCase` | `cms.pages` (core), `blog.posts`, `document.pages` from their own repos |
 | a capturing source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` (`mode: :capture`) | `Test.KnowledgeSourceCase` | `text`, `link`, `file`, `chat_message`; by itself `crawl`, `feed`, `folder` |
-| a parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `Test.KnowledgeParserCase` | `text`, `markdown`, `html`, `csv`, `pdf` |
+| a parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `Test.KnowledgeParserCase` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
 | a cut rule | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `Test.KnowledgeChunkerCase` | `structure`, `fixed` |
 | an enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `Test.Knowledge` (`note!/2`, `index!/1`, `item/1`) | `lead_summary`, `language`, `private_shapes` |
 | an embedder | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `Test.KnowledgeEmbedderCase` | `req_llm` |
@@ -265,6 +265,11 @@ transaction.
   Knowledge, "Reading files", lists every parser as Read or Off and shows that sentence
   (`MishkaAutomation.Knowledge.Parser.states/0`). It runs at each read of that part: a `PATH`
   lookup, no query.
+- **A parser of recordings** names audio types (`audio/mpeg`) and may add `seconds:`, its length,
+  which the capture's step says. It is asked only in a capture a person starts, with `media_type`,
+  `name`, `site_id` and `who` in its options. One that also answers `offers/1` and `model/2` (as an
+  embedder does) is what "Model for voice notes" in Settings sets up; the first that names
+  `audio/mpeg` counts, so give yours a priority under 90 to stand before the AI part's.
 - **Telemetry:** `[:plugin, :dropped]` (`what: :block`) for a block of another shape;
   `[:item, :failed]` (`reason: :unreadable`) for an error.
 - **Prove it:** `use MishkaAutomation.Test.KnowledgeParserCase, module: ..., samples: [...]` reads a

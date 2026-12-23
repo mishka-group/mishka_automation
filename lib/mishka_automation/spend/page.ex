@@ -605,7 +605,7 @@ defmodule MishkaAutomation.Spend.Page do
 
   @typedoc """
   One model provider's numbers (the Provider page's tiles): what its models spent this month,
-  Knowledge's embeds and reranks among them (its monthly cap counts both), and
+  Knowledge's embeds, reranks and recordings among them (its monthly cap counts both), and
   what every model of the site spent, each with its calls no full price is known for, its calls today and every model's, its cache reads and the
   input tokens they are a share of, both this month, and its refused calls of the last 7 days.
   """

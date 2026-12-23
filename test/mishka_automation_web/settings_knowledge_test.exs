@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
   import MishkaAutomation.Test.Knowledge, only: [index!: 1, embed!: 1, on_provider!: 2]
   import MishkaAutomation.Test.Spend, only: [usage!: 2]
 
-  alias MishkaAutomation.Knowledge.{Reranker, Spaces}
+  alias MishkaAutomation.Knowledge.{Reranker, Spaces, VoiceModel}
   alias MishkaAutomation.KnowledgeSpace
   alias MishkaAutomation.Spend.Budgets
   alias MishkaCmsCore.Test.Factory
@@ -620,6 +620,90 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     end
   end
 
+  describe "Model for voice notes" do
+    setup ctx do
+      on_exit(fn -> MishkaCmsCore.Settings.put(VoiceModel.key(), %{}, site_id: ctx.site.id) end)
+      on_provider!(ctx.site, actor: ctx.keeper, kind: "openai", keys: ["sk-test-voice"])
+      :ok
+    end
+
+    defp offered(view, field) do
+      picker = "#search-select-knowledge-voice-1-#{field}"
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => field})
+
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#{picker} [role=option]")
+      |> LazyHTML.attribute("phx-value-id")
+    end
+
+    test "is off until a person picks one and sees what it costs, then is turned off after a question",
+         ctx do
+      for conn <- [ctx.master_conn, ctx.keeper_conn] do
+        view = open(conn)
+        assert text(view, "[data-testid=settings-knowledge-voice-state]") == ["Off"]
+        refute has_element?(view, "[data-testid=settings-knowledge-voice-save]")
+        view |> element("[data-testid=settings-knowledge-voice-turn-on]") |> render_click()
+
+        form = element(view, "#knowledge-voice-1-form")
+        assert offered(view, "provider") == ["openai"]
+        render_change(form, %{"form" => %{"provider" => "openai"}})
+        assert "gpt-transcribe" in offered(view, "model")
+
+        picked = %{"provider" => "openai", "model" => "gpt-transcribe"}
+        render_change(form, %{"form" => Map.put(picked, "price_minute", "")})
+        assert [unpriced] = text(view, "[data-testid=settings-knowledge-voice]")
+        assert unpriced =~ "the price list has none for speech"
+
+        render_change(form, %{"form" => Map.put(picked, "price_minute", "0.0045")})
+        assert [priced] = text(view, "[data-testid=settings-knowledge-voice]")
+        assert priced =~ "A recording of 10 minutes costs about $0.045"
+
+        render_submit(form, %{"form" => Map.put(picked, "price_minute", "-1")})
+        settled(view)
+        assert VoiceModel.site(ctx.site.id) == nil
+
+        render_submit(form, %{"form" => Map.put(picked, "price_minute", "0.0045")})
+        settled(view)
+
+        assert %{model: "gpt-transcribe", price_minute: 0.0045} = VoiceModel.site(ctx.site.id)
+
+        assert text(view, "[data-testid=settings-knowledge-voice-state]") == [
+                 "On: gpt-transcribe"
+               ]
+
+        assert has_element?(view, "#knowledge-voice-2-form input[value='0.0045']")
+
+        view |> element("[data-testid=settings-knowledge-voice-off]") |> render_click()
+        assert render(view) =~ "Turn the model for voice notes off?"
+        render_submit(view, "question_confirm", %{})
+        settled(view)
+
+        assert VoiceModel.site(ctx.site.id) == nil
+        assert text(view, "[data-testid=settings-knowledge-voice-state]") == ["Off"]
+      end
+    end
+
+    test "one that is turned on elsewhere shows at once, and leaves another site's off", ctx do
+      view = open(ctx.keeper_conn)
+
+      picked = %{"provider" => "openai", "model" => "gpt-transcribe", "price_minute" => nil}
+      assert :ok = VoiceModel.pick(ctx.keeper, ctx.site.id, picked)
+      settled(view)
+
+      assert text(view, "[data-testid=settings-knowledge-voice-state]") == ["On: gpt-transcribe"]
+      assert VoiceModel.site(Factory.create_site!().id) == nil
+
+      assert {:error, sentence} =
+               VoiceModel.pick(ctx.keeper, ctx.site.id, %{picked | "model" => "gpt-5"})
+
+      assert unmarked(sentence) =~ ~s(has no model "gpt-5" that writes out speech)
+      assert {:error, _refused} = VoiceModel.off(ctx.site_admin, ctx.site.id)
+      assert %{model: "gpt-transcribe"} = VoiceModel.site(ctx.site.id)
+    end
+  end
+
   test "an admin who reads Knowledge but not Automation's settings cannot price or pick", ctx do
     actor = ctx.site_admin
 
@@ -637,6 +721,14 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
              )
              |> Ash.create()
 
+    assert {:error, _refused} =
+             MishkaAutomation.Knowledge.Page.VoiceForm
+             |> Ash.Changeset.for_create(:pick, %{provider: "openai", model: "gpt-transcribe"},
+               actor: actor
+             )
+             |> Ash.create()
+
     assert Reranker.site(ctx.site.id) == nil
+    assert VoiceModel.site(ctx.site.id) == nil
   end
 end

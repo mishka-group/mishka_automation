@@ -26,6 +26,12 @@ path = ["docs/artifacts/**/images/*.webp"]
 SPDX-FileCopyrightText = "2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>"
 SPDX-License-Identifier = "Apache-2.0"
 
+# Two seconds of a tone in each format of a recording, made with ffmpeg for the tests.
+[[annotations]]
+path = ["test/support/fixtures/knowledge/recordings/*"]
+SPDX-FileCopyrightText = "2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>"
+SPDX-License-Identifier = "Apache-2.0"
+
 # The agent skills by Matt Pocock (github.com/mattpocock/skills), kept as he wrote them.
 [[annotations]]
 path = [

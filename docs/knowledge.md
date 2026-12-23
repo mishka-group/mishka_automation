@@ -77,7 +77,7 @@ compiles.
 | Kind | Event | Contract | Built in |
 |---|---|---|---|
 | Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`; linked: none here (the core's `cms.pages`, Blog's `blog.posts` and Document's `document.pages` plug in from their own repositories) |
-| Parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf` |
+| Parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
 | Chunker | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure` (default), `fixed` |
 | Enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
 | Embedder | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
@@ -250,6 +250,42 @@ table block per sheet, the header kept with every group of rows) and PDF (throug
 not set up on this server." with what to install, and Settings, Knowledge, "Reading files" shows
 PDF as Off; the install note is in the README). A spreadsheet or another format is a parser plugin keyed by media type.
 
+### A recording (built, #316)
+
+A voice note, a call or a meeting kept in Capture is written out to text first, so its note is found
+by the words that were said. The AI part's parser `recording` (`AI.Parser.Recording`, added on
+`"knowledge:parsers"` by `AI.Hooks.KnowledgeParsers`, priority 90) reads mp3, m4a, mp4, wav, webm
+and ogg, from a file of the media library up to 20 MB (a video is read for its sound).
+
+- **The model is the site's choice.** "Model for voice notes" in Settings, Knowledge
+  (`Knowledge.VoiceModel`, `Knowledge.Page.VoiceForm`) works as the reranker's part does: off until a
+  person picks a provider and a model of it (`c:AI.Provider.transcribes/1`: OpenAI, Groq and
+  OpenRouter by their lists, any other OpenAI-compatible address or an own server by the id), then
+  Turn it on, and Turn off. It is kept under `automation.knowledge.voice_model`, read from memory.
+- **With none it is refused:** "Set a model for voice notes in Settings, Knowledge, to keep a
+  recording." It is never read as a text, and nothing is sent. One over the model's size (25 MB at
+  OpenAI and Groq) is refused with that limit; it is not cut in pieces.
+- **What a minute costs is typed.** The price list (`llm_db`) has no price of speech: none for
+  OpenAI's models, and a number without a unit for Groq's. The form asks for "Price for 1 minute"
+  and says what ten minutes cost before it is turned on. Left empty the calls read "no price", except
+  on an own server, which costs nothing.
+- **What a call costs** goes the way of every call of Knowledge ("What it costs" below), with the job
+  `knowledge.transcribe`: the budget gate holds the recording's length (read from the file,
+  `AI.Recording`) at that price, and the usage row keeps the `seconds` the provider billed, else the
+  file's own.
+- **The step says it:** "Written out, 12 minutes". A refusal, a slow down, a budget with no room, or
+  an answer with no words ends the capture with its sentence and makes no note; the recording stays
+  in the media library.
+- **What was said is only data.** The text goes through the same private check as any other (a phone
+  number that was said waits for a person), and it instructs no model.
+- **Who may ask:** a capture a person starts. "Add a note", which waits for its answer, sends a person
+  to Capture, and a followed folder leaves recordings alone, since each one costs. Another part keeps
+  one with `Capture.start("file", %{media_id: id}, person)`, or reads its text alone with
+  `Capture.read/3` and `write_out:` in its context.
+
+The media library itself takes only mp4 and webm today, so an mp3, m4a, wav or ogg cannot be uploaded
+yet ([mishka_cms_core#237](https://github.com/mishka-group/mishka_cms_core/issues/237)).
+
 ### Chunking
 
 Default `structure`: cut at headings first, then paragraphs, then sentences, to a target of 300
@@ -375,8 +411,8 @@ The built-in `req_llm` (`MishkaAutomation.Knowledge.Embedder.ReqLlm`) works on o
   before #271) opens in Settings, says so and is picked again there; search goes on by words.
 - **The price** is the site's own row of the model when it has one, else `llm_db`'s, 0 on a free
   provider, and unknown otherwise.
-- **In use.** A provider or a model that a live or building space, or the site's reranker, works
-  with is not removed, and the refusal names it (`Validations.KnowledgeUnused`).
+- **In use.** A provider or a model that a live or building space, the site's reranker or its model
+  for voice notes works with is not removed, and the refusal names it (`Validations.KnowledgeUnused`).
 - **What it costs** (#294) is counted as a chat call's is, next.
 
 Google gets the purpose as its `task_type`.
@@ -407,6 +443,7 @@ plugins, the budget gate with its holds, the provider's monthly cap, one usage r
   the provider's own count, or an estimate when it counts none (Google, Cohere).
 - **Spend and usage.** The month by kind, By model and the Overview's Fuel show Knowledge on its own
   line; a provider's tile counts it, since its cap does.
+- **A recording** is counted by its seconds, as "A recording" above says.
 - **An embedder or a reranker of an extension** pays for itself unless it calls
   `AI.OnProvider.call/4`, which gives it all of this.
 
@@ -451,7 +488,8 @@ typed by its id) answers `estimate/4` without keeping anything, and
 Start asks first, then runs `KnowledgeSpace :start` (`:master_start` for a master of no site). The
 page follows `Topics.knowledge_spaces/1`, so the share moves batch by batch. Reranker:
 `Knowledge.Page.RerankerForm` keeps the pick through `Reranker.pick/3`, Turn off is `off/2`; each
-runs the eval suite again. Only a person with Automation's settings may price, start or pick
+runs the eval suite again. Model for voice notes is the same part with `Knowledge.Page.VoiceForm`
+("A recording" above). Only a person with Automation's settings may price, start or pick
 (`settings_knowledge_test.exs`). A note's pieces are a gervaz table
 (`Fragments.KnowledgePieceAdmin`) showing each piece done, embedding or full text, live; the
 drawer counts what waits and the size of the text and vectors (`Knowledge.Numbers.size/3`).
@@ -931,7 +969,7 @@ group "Knowledge SDK" of `mix.exs`:
 
 `MishkaAutomation.Test.Knowledge` gives a test the rows and the jobs: `memory!/2`,
 `linked_memory!/3`, `note!/2`, `reader/2`, `index!/1`, `sweep!/1`, `space!/3` and `embed!/2`,
-`reranker!/3`, `capture!/4`, `search/3`, `assert_found/3`, `refute_found/3` and `refute_leaks/2`
+`reranker!/3`, `voice_model!/3`, `media_file!/3`, `capture!/4`, `search/3`, `assert_found/3`, `refute_found/3` and `refute_leaks/2`
 (every hit is a record the reader reads through its own resource). The stubs
 `Test.KnowledgeStubEmbedder` (vectors from word lists the test names, `script/1` for a snooze or a
 failure) and `Test.KnowledgeStubReranker` keep tests off every provider; `watch_telemetry/1` is
@@ -1090,7 +1128,7 @@ is slower than that.
 
 - **Knowledge comes before the AI steps** (owner, 2026-12-19). #23, #39 and #68 said "Blocked by
   #18". Everything that needs a model (summaries and tags by a model, a written answer, lessons a model writes,
-  the AI step's hooks, voice notes) is one later sub-issue; the rest needs no model.
+  the AI step's hooks) is one later sub-issue; the rest needs no model.
 - **A read-only memory of another extension is a linked source**, not a second search engine. The
   board's drawer stays true for the admin (nothing is listed as a note, a draft is never found);
   what changed is that the extension writes a dozen lines and no search of its own.

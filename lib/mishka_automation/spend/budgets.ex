@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Spend.Budgets do
   @no_jobs %{jobs: [], fallback_of: []}
   @others [:knowledge, :tool, :agent]
 
-  @typedoc "A kind of spend in By model: a model (`{:model, provider, model}`), Knowledge's embeds and reranks, the tools or the coding agents."
+  @typedoc "A kind of spend in By model: a model (`{:model, provider, model}`), Knowledge's embeds, reranks and recordings, the tools or the coding agents."
   @type part_key ::
           {:model, String.t() | nil, String.t() | nil} | :knowledge | :tool | :agent | :other
 
@@ -308,7 +308,7 @@ defmodule MishkaAutomation.Spend.Budgets do
   percent of the spend), a model's also with `:jobs` and `:fallback_of`, the keys of the jobs of the
   site it does now and of those that fall back to it (`MishkaAutomation.ModelJob`), the models that
   spent most first (at most eight; the rest in one part, `:other`), then what Knowledge spent (its
-  embeds and reranks, never mixed with the models' answers), the tools that cost money and the
+  embeds, reranks and recordings, never mixed with the models' answers), the tools that cost money and the
   coding agents. Three queries.
   """
   @spec models(String.t() | nil, map() | nil, DateTime.t()) :: %{
@@ -393,7 +393,7 @@ defmodule MishkaAutomation.Spend.Budgets do
   end
 
   @doc """
-  What Knowledge spent this month on `site_id`, its embeds and reranks: `:cost`, `:calls` and
+  What Knowledge spent this month on `site_id`, its embeds, reranks and recordings: `:cost`, `:calls` and
   `:unpriced_calls`, the same numbers as its part of `models/3`. One query.
   """
   @spec knowledge(String.t(), map() | nil, DateTime.t()) :: %{

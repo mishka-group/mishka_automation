@@ -4,11 +4,11 @@
 
 defmodule MishkaAutomation.Knowledge.Page.Picks do
   @moduledoc """
-  What the two forms of Settings, Knowledge offer (`MishkaAutomation.Knowledge.Page.EmbeddingForm`
-  and `MishkaAutomation.Knowledge.Page.RerankerForm`): which plugin does the work, on which of the
+  What the forms of Settings, Knowledge offer (`MishkaAutomation.Knowledge.Page.EmbeddingForm`,
+  `MishkaAutomation.Knowledge.Page.RerankerForm` and `MishkaAutomation.Knowledge.Page.VoiceForm`): which plugin does the work, on which of the
   site's model providers, with which of its models, and with which connection.
 
-  A plugin (an embedder or a reranker) is asked for what its settings hold:
+  A plugin (an embedder, a reranker or a parser of recordings) is asked for what its settings hold:
 
     * one that answers `offers/1` works through the site's model providers: the form asks for a
       provider first, then for one of its models. `offers/2` here reads them once, when the part is
@@ -102,6 +102,26 @@ defmodule MishkaAutomation.Knowledge.Page.Picks do
       {false, _none} -> state |> models(module) |> Enum.any?(&(elem(&1, 1) == id))
     end
   end
+
+  @doc """
+  What the forms' `on_validate` and `before_save` hooks do for the plugin `module`: the text typed in
+  Model's search box (`_search_model`) becomes Model when it names a model of the picked provider or
+  of the plugin (`names?/4`), so an exact id counts as the pick; anything else leaves the params as
+  they came. No query.
+  """
+  @spec typed(map(), map(), module() | nil) :: map()
+  def typed(%{"_search_model" => typed} = params, state, module)
+      when is_binary(typed) and not is_nil(module) do
+    values = Map.get(params, "form", %{})
+    id = String.trim(typed)
+
+    case id != "" and names?(state, module, values, id) do
+      true -> Map.put(params, "form", Map.put(values, "model", id))
+      false -> params
+    end
+  end
+
+  def typed(params, _state, _module), do: params
 
   @doc "Keeps of `provider` and `connection` only what `module` works with, so no stale pick is saved."
   @spec settings(module(), String.t() | nil, String.t() | nil) :: map()

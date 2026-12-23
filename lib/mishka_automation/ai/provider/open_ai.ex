@@ -37,4 +37,7 @@ defmodule MishkaAutomation.AI.Provider.OpenAi do
 
   @impl true
   def embeds(_provider), do: Provider.embedding_catalog(:openai, &("openai:" <> &1))
+
+  @impl true
+  def transcribes(_provider), do: Provider.speech_catalog(:openai, &("openai:" <> &1))
 end

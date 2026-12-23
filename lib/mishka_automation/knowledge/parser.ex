@@ -21,7 +21,9 @@ defmodule MishkaAutomation.Knowledge.Parser do
       end
 
   `parse/2` answers `{:ok, %{title:, language:, blocks:}}` or `{:error, sentence}`, the sentence
-  a person reads on the failed item. A block is one of:
+  a person reads on the failed item. A parser of recordings adds `seconds:`, how long it was. The
+  options are empty for a text in the index; Capture hands over the file's `media_type`, its `name`,
+  the `site_id` and `who` it is for (`t:MishkaAutomation.AI.OnProvider.who/0`). A block is one of:
 
     * `%{type: :heading, level: 1..6, text: text}`;
     * `%{type: :paragraph, text: text}`;
@@ -32,6 +34,11 @@ defmodule MishkaAutomation.Knowledge.Parser do
   A parser that needs a tool on the server (the core's `pdf` runs `pdftotext`) may say whether it
   can run with `ready/0`: `:ok`, or `{:error, sentence}` naming what to install. Settings,
   Knowledge lists every parser and shows that sentence for one that is not ready (`unready/0`).
+
+  A parser that works with a model of the site's own providers (the AI part's `recording`) says
+  which it can use with `offers/1` and `model/2`, as an embedder does
+  (`MishkaAutomation.Knowledge.Embedder`); the one that reads `audio/mpeg` is what "Model for voice
+  notes" in Settings, Knowledge sets up (`MishkaAutomation.Knowledge.VoiceModel`).
 
   A block of another shape is dropped and told (`[:mishka_cms, :automation_knowledge, :plugin,
   :dropped]`, `blocks/2`). The test kit is `MishkaAutomation.Test.KnowledgeParserCase`.
@@ -45,7 +52,12 @@ defmodule MishkaAutomation.Knowledge.Parser do
   @type block :: %{required(:type) => atom(), optional(atom()) => term()}
 
   @typedoc "What a parser answers."
-  @type parsed :: %{title: String.t() | nil, language: String.t() | nil, blocks: [block()]}
+  @type parsed :: %{
+          required(:title) => String.t() | nil,
+          required(:language) => String.t() | nil,
+          required(:blocks) => [block()],
+          optional(:seconds) => pos_integer() | nil
+        }
 
   @dropped [:mishka_cms, :automation_knowledge, :plugin, :dropped]
 
@@ -64,6 +76,17 @@ defmodule MishkaAutomation.Knowledge.Parser do
       doc:
         "Whether this server can run it: `:ok`, or the sentence a person reads in Settings, naming what to install.",
       optional: true
+
+    callback :offers, [site_id :: String.t()], [MishkaAutomation.Knowledge.Embedder.offer()],
+      doc: "The site's model providers it can read with, and their models.",
+      optional: true
+
+    callback :model,
+             [context :: map(), id :: String.t()],
+             {:ok, map()} | {:error, String.t()},
+             doc:
+               "Finds a model by id (`id`, `label`, `price_minute`), or says why it cannot be used now.",
+             optional: true
   end
 
   @doc """
@@ -95,14 +118,18 @@ defmodule MishkaAutomation.Knowledge.Parser do
   the first that names it; `text` for a type no parser names.
   """
   @spec for_media_type(String.t() | nil) :: module()
-  def for_media_type(media_type) do
+  def for_media_type(media_type),
+    do:
+      naming(media_type) ||
+        Enum.find(Plugins.all(:knowledge_parsers), &(Plugins.key(&1) == "text"))
+
+  @doc "The first parser that names `media_type`, or nil when none does."
+  @spec naming(String.t() | nil) :: module() | nil
+  def naming(media_type) do
     type =
       media_type |> to_string() |> String.split(";") |> hd() |> String.trim() |> String.downcase()
 
-    parsers = Plugins.all(:knowledge_parsers)
-
-    Enum.find(parsers, &(type in Plugins.values(&1).media_types)) ||
-      Enum.find(parsers, &(Plugins.key(&1) == "text"))
+    Enum.find(Plugins.all(:knowledge_parsers), &(type in Plugins.values(&1).media_types))
   end
 
   @doc """
@@ -118,7 +145,8 @@ defmodule MishkaAutomation.Knowledge.Parser do
          %{
            title: text_or_nil(parsed[:title]),
            language: text_or_nil(parsed[:language]),
-           blocks: blocks(blocks, parser)
+           blocks: blocks(blocks, parser),
+           seconds: parsed[:seconds]
          }}
 
       {:error, sentence} when is_binary(sentence) ->

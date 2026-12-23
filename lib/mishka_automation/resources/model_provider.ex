@@ -39,7 +39,7 @@ defmodule MishkaAutomation.ModelProvider do
   (`:create`, `:update` with `turned_off` and a `reason`, `:destroy`); a master on any site
   (`:master_create` with the site in `site_id`, `:master_update`, `:master_destroy`, and
   `:master_read`, `:master_by_slug` across sites). A person who may build workflows reads them. One
-  that Knowledge embeds or reranks with is not removed until Knowledge has another
+  that Knowledge embeds, reranks or writes voice notes out with is not removed until Knowledge has another
   (`Validations.KnowledgeUnused`, which names the space).
 
   ## Real time

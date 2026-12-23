@@ -20,7 +20,8 @@ defmodule MishkaAutomation.AI.WorstCase do
       attempts of such a call are billed.
 
   An embed or a rerank (`MishkaAutomation.AI.OnProvider`, `kind` `:embed` or `:rerank`) is its
-  texts at the model's input price and nothing else.
+  texts at the model's input price and nothing else. A recording (`:transcribe`) is the most
+  seconds it may hold at its price for a minute.
 
   The prices are the model row's, else `llm_db`'s for the model the call sends
   (`MishkaAutomation.Spend.listing/1`, as the call's own cost reads them). A model with no price
@@ -42,6 +43,9 @@ defmodule MishkaAutomation.AI.WorstCase do
     |> Gate.tokens()
     |> Gate.worst(0, %{input: model.price_in, output: nil, cache_write: nil})
   end
+
+  def of(%{kind: :transcribe, request: %{seconds: seconds}} = data),
+    do: seconds |> Decimal.new() |> Decimal.mult(data[:price_minute] || 0) |> Decimal.div(60)
 
   def of(%{request: request, provider: provider, model: model} = data) do
     %{cost: cost, limits: limits} = provider |> spec(model) |> Spend.listing()

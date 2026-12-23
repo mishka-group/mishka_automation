@@ -357,6 +357,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
      "KnowledgeSpace :start, after Settings shows what it costs"},
     {MishkaAutomation.Knowledge.Page.RerankerForm,
      "the site's search settings (Reranker.pick/3)"},
+    {MishkaAutomation.Knowledge.Page.VoiceForm,
+     "the site's model for voice notes (VoiceModel.pick/3)"},
     {MishkaAutomation.Knowledge.Page.ShareAskForm, "KnowledgeShareRequest :ask"},
     {MishkaAutomation.Knowledge.Page.ShareApproveForm, "Wait :answer"},
     {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},

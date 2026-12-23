@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Usage do
   MCP server.
 
   `tokens_in` is the input the call was charged for uncached; `cache_read` and `cache_write` are
-  counted apart, as the providers bill them, and `reasoning` too when the price list prices it
+  counted apart, as the providers bill them, `seconds` is the length of a recording that was
+  written out (billed by the minute), and `reasoning` too when the price list prices it
   (else the provider counts it in `tokens_out`). `cost` is in US dollars, a decimal, and
   `cost_from` says where it came from: the provider's own number (`:provider`), the model's
   price list in `llm_db` (`:price_list`), that list for only some of the kinds of token the call
@@ -144,6 +145,7 @@ defmodule MishkaAutomation.Usage do
         :cache_read,
         :cache_write,
         :reasoning,
+        :seconds,
         :cost,
         :cost_from,
         :fell_back,
@@ -305,6 +307,13 @@ defmodule MishkaAutomation.Usage do
       default: 0,
       public?: true,
       constraints: [min: 0]
+
+    attribute :seconds, :integer do
+      public? true
+      constraints min: 0
+
+      description "How long the recording was that the call wrote out, in seconds; nil for any other call."
+    end
 
     attribute :cost, :decimal do
       allow_nil? false

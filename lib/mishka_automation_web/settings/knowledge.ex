@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   **Model for embeddings.** Whether search finds notes by meaning as well as by their words: the
   site's live space (`MishkaAutomation.KnowledgeSpace`), its embedder and model, how much of the
-  site it embedded, what Knowledge spent this month (its embeds and reranks, the number By model of
+  site it embedded, what Knowledge spent this month (its embeds, reranks and recordings, the number By model of
   Trust > Budgets shows, `MishkaAutomation.Spend.Budgets.knowledge/3`), and why its last batch failed. A model that builds
   beside the live one shows how far it got, and why it waits to go live when a plugin holds it.
   The form (`MishkaAutomation.Knowledge.Page.EmbeddingForm`) picks an installed embedder, one of
@@ -36,9 +36,15 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   saves it; while it is on the form changes it with Save the reranker, and Turn off asks first
   (`Reranker.off/2`). Each change runs the site's eval suite again.
 
+  **Model for voice notes.** Which model of the site's providers writes a recording out when it is
+  kept in Capture, and what a minute costs (`MishkaAutomation.Knowledge.Page.VoiceForm`,
+  `MishkaAutomation.Knowledge.VoiceModel.pick/3`), in the reranker's shape: off until a person turns
+  it on, and while it is off a recording is refused. The part is not shown when no installed parser
+  writes recordings out (`VoiceModel.parser/0`).
+
   Live: the page follows the site's spaces (`MishkaAutomation.MishkaAutomation.Topics.knowledge_spaces/1`) and hands
-  each broadcast here, so the numbers move while a model embeds; a reranker changed elsewhere
-  arrives as the site's setting, and a model provider connected, changed or removed changes what the
+  each broadcast here, so the numbers move while a model embeds; a reranker or a model for
+  voice notes changed elsewhere arrives as the site's setting, and a model provider connected, changed or removed changes what the
   forms offer.
 
   ## Test ids
@@ -51,7 +57,8 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   `settings-knowledge-estimate`, `settings-knowledge-start`, `settings-knowledge-estimate-cancel`,
   `settings-knowledge-reranker`, `settings-knowledge-reranker-state`,
   `settings-knowledge-reranker-pick`, `settings-knowledge-reranker-turn-on`, `settings-knowledge-reranker-cancel`,
-  `settings-knowledge-reranker-save`, `settings-knowledge-reranker-off`,
+  `settings-knowledge-reranker-save`, `settings-knowledge-reranker-off`, the same with
+  `settings-knowledge-voice` for the model for voice notes,
   `settings-knowledge-reading-part`, `settings-knowledge-reading-state`,
   `settings-knowledge-reading`, `settings-knowledge-reading-off`.
   """
@@ -59,9 +66,10 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Knowledge.{Embedder, Embedding, Parser, Reranker, Spaces}
-  alias MishkaAutomation.Knowledge.Page.{EmbeddingForm, Picks, RerankerForm}
+  alias MishkaAutomation.Knowledge.{Embedder, Embedding, Parser, Reranker, Spaces, VoiceModel}
+  alias MishkaAutomation.Knowledge.Page.{EmbeddingForm, Picks, RerankerForm, VoiceForm}
   alias MishkaAutomation.KnowledgeSpace
+  alias MishkaAutomation.Plugins
   alias MishkaAutomation.Spend.{Budgets, Words}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
@@ -74,9 +82,9 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       {:ok,
        assign(socket,
          round: 0,
-         reranker_round: 0,
-         reranker_open: false,
-         offers: %{knowledge_embedders: %{}, knowledge_rerankers: %{}},
+         rounds: %{"reranker" => 0, "voice" => 0},
+         open: MapSet.new(),
+         offers: %{knowledge_embedders: %{}, knowledge_rerankers: %{}, knowledge_parsers: %{}},
          models: %{},
          estimate: nil,
          status: nil
@@ -108,12 +116,24 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       )
     )
 
-    socket |> closed_reranker() |> read()
+    socket |> closed("reranker") |> read()
   end
 
-  defp heard(socket, :knowledge_reranker_off), do: socket |> closed_reranker() |> read()
+  defp heard(socket, {:form_saved, :create, %VoiceForm{} = picked}) do
+    Toast.send_toast(
+      :ok,
+      gettext("Capture writes recordings out with {$model} now.", model: picked.model)
+    )
 
-  defp heard(socket, {:settings_changed, "automation.knowledge.reranker"}), do: read(socket)
+    socket |> closed("voice") |> read()
+  end
+
+  defp heard(socket, {:knowledge_off, which}), do: socket |> closed(which) |> read()
+
+  defp heard(socket, {:settings_changed, "automation.knowledge." <> key})
+       when key in ["reranker", "voice_model"],
+       do: read(socket)
+
   defp heard(socket, :knowledge_read), do: read(socket)
 
   # A batch that ended moves the numbers alone; a space that started, swapped or ended is read whole.
@@ -135,32 +155,47 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
 
   defp heard(socket, _message), do: socket
 
-  # The site's spaces with their progress and its reranker: three counts and the node's settings;
+  # The site's spaces with their progress, its reranker and its voice model: three counts and the node's settings;
   # the model each of them names, found as a call finds it; what the site's model providers offer the
-  # two forms (two queries each); and the parsers this server can run, with no query.
+  # three forms (two queries each); and the parsers this server can run, with no query.
   defp read(%{assigns: %{context: %{site_id: site_id}}} = socket) when is_binary(site_id) do
     status = Embedding.status(site_id)
     reranker = Reranker.site(site_id)
+    voice = VoiceModel.site(site_id)
 
     assign(socket,
       status: status,
       month: month(socket),
       reranker: reranker,
+      voice: voice,
+      voice_parser: VoiceModel.parser(),
       models: %{
         live: status.live && space_model(status.live.space),
         building: status.building && space_model(status.building.space),
         reranker:
           reranker &&
-            Reranker.model(reranker.module, Map.put(reranker, :site_id, site_id), reranker.model)
+            Reranker.model(reranker.module, Map.put(reranker, :site_id, site_id), reranker.model),
+        voice: voice && VoiceModel.model(voice, site_id)
       },
       offers:
-        Map.new([:knowledge_embedders, :knowledge_rerankers], &{&1, Picks.offers(&1, site_id)}),
+        Map.new(
+          [:knowledge_embedders, :knowledge_rerankers, :knowledge_parsers],
+          &{&1, Picks.offers(&1, site_id)}
+        ),
       parsers: Parser.states()
     )
   end
 
   defp read(socket),
-    do: assign(socket, status: nil, month: nil, reranker: nil, parsers: Parser.states())
+    do:
+      assign(socket,
+        status: nil,
+        month: nil,
+        reranker: nil,
+        voice: nil,
+        voice_parser: nil,
+        parsers: Parser.states()
+      )
 
   defp month(%{assigns: %{context: context}}),
     do: Budgets.knowledge(context.site_id, context.actor)
@@ -175,9 +210,12 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     end
   end
 
-  # A fresh reranker form on the next opening, so a refusal or a half-filled pick does not stay.
-  defp closed_reranker(socket),
-    do: socket |> assign(reranker_open: false) |> update(:reranker_round, &(&1 + 1))
+  # A fresh form on the next opening, so a refusal or a half-filled pick does not stay.
+  defp closed(socket, which),
+    do: socket |> update(:open, &MapSet.delete(&1, which)) |> fresh(which)
+
+  defp fresh(socket, which),
+    do: update(socket, :rounds, &Map.update!(&1, which, fn round -> round + 1 end))
 
   @doc "Whether the site searches by meaning (1 or 0): its live space, from the node's cache."
   @spec count(map()) :: non_neg_integer()
@@ -230,38 +268,39 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     {:noreply, socket}
   end
 
-  def handle_event("knowledge_reranker_open", _params, socket) do
+  def handle_event("knowledge_open", %{"which" => which}, socket)
+      when which in ["reranker", "voice"] do
     new_socket =
       socket
-      |> assign(reranker_open: true)
-      |> update(:reranker_round, &(&1 + 1))
+      |> update(:open, &MapSet.put(&1, which))
+      |> fresh(which)
 
     {:noreply, new_socket}
   end
 
-  def handle_event("knowledge_reranker_cancel", _params, socket),
-    do: {:noreply, closed_reranker(socket)}
+  def handle_event("knowledge_cancel", %{"which" => which}, socket)
+      when which in ["reranker", "voice"],
+      do: {:noreply, closed(socket, which)}
 
-  def handle_event("knowledge_reranker_off", _params, socket) do
+  def handle_event("knowledge_off", %{"which" => which}, socket)
+      when which in ["reranker", "voice"] do
     context = socket.assigns.context
     part = socket.assigns.id
+    words = off_words(which)
 
     confirm = [
-      title: gettext("Turn the reranker off?"),
-      body:
-        gettext(
-          "Search answers the order of meaning and words again. The eval suite runs again, so its numbers show the change."
-        ),
+      title: words.title,
+      body: words.body,
       tone: :warn,
       confirm_label: gettext("Turn it off"),
       cancel_label: gettext("Cancel")
     ]
 
     off = fn page_socket ->
-      case Reranker.off(context.actor, context.site_id) do
+      case words.off.(context.actor, context.site_id) do
         :ok ->
-          send_update(__MODULE__, id: part, heard: :knowledge_reranker_off)
-          Toast.push(page_socket, :warn, gettext("The reranker is off."))
+          send_update(__MODULE__, id: part, heard: {:knowledge_off, which})
+          Toast.push(page_socket, :warn, words.done)
 
         {:error, sentence} ->
           Toast.push(page_socket, :error, sentence)
@@ -271,6 +310,28 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     send(self(), {:settings_ask, confirm, off})
     {:noreply, socket}
   end
+
+  defp off_words("reranker"),
+    do: %{
+      off: &Reranker.off/2,
+      title: gettext("Turn the reranker off?"),
+      body:
+        gettext(
+          "Search answers the order of meaning and words again. The eval suite runs again, so its numbers show the change."
+        ),
+      done: gettext("The reranker is off.")
+    }
+
+  defp off_words("voice"),
+    do: %{
+      off: &VoiceModel.off/2,
+      title: gettext("Turn the model for voice notes off?"),
+      body:
+        gettext(
+          "Capture refuses a recording again. The notes that were written out stay as they are."
+        ),
+      done: gettext("The model for voice notes is off.")
+    }
 
   defp ask_off(nil, _context, _part), do: :ok
 
@@ -342,8 +403,7 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
       assign(assigns,
         unread: Enum.count(assigns.parsers, & &1.sentence),
         site_id: assigns.context[:site_id],
-        form_id: "knowledge-embedding-#{assigns.round}",
-        reranker_form: "knowledge-reranker-#{assigns.reranker_round}"
+        form_id: "knowledge-embedding-#{assigns.round}"
       )
 
     ~H"""
@@ -358,7 +418,9 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
         testid="settings-knowledge"
       >
         <Frame.note :if={is_nil(@site_id)} testid="settings-knowledge-pick-site">
-          {gettext("Embeddings and the reranker are one site's. Pick a site in Settings for.")}
+          {gettext(
+            "Embeddings, the reranker and the model for voice notes are one site's. Pick a site in Settings for."
+          )}
         </Frame.note>
       </Frame.part>
 
@@ -554,85 +616,148 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
         </section>
       </Frame.part>
 
-      <Frame.part
+      <.optional
         :if={@site_id}
+        which="reranker"
         title={gettext("Reranker")}
         sub={
           gettext(
             "A model that reads the question beside each of the best hits and orders them again. It sees only what the reader may already find."
           )
         }
-        testid="settings-knowledge-reranker"
-      >
-        <:tools>
-          <Frame.pill
-            tone={(@reranker && model_tone(@models.reranker)) || :mute}
-            label={(@reranker && model_label(@reranker.model, @models.reranker)) || gettext("Off")}
-            testid="settings-knowledge-reranker-state"
-          />
-          <Components.action_button
-            :if={@reranker}
-            phx-click="knowledge_reranker_off"
-            phx-target={@myself}
-            variant={:danger_outline}
-            class="h-8! text-[12.5px]!"
-            data-testid="settings-knowledge-reranker-off"
-          >
-            {gettext("Turn off")}
-          </Components.action_button>
-        </:tools>
-        <Frame.note
-          :if={why = @reranker && unusable(@models.reranker)}
-          testid="settings-knowledge-reranker-pick"
-        >
-          {why}
-        </Frame.note>
-        <div :if={is_nil(@reranker) and not @reranker_open} class="mt-3 flex justify-end">
-          <Components.action_button
-            phx-click="knowledge_reranker_open"
-            phx-target={@myself}
-            class="h-8! text-[12.5px]!"
-            data-testid="settings-knowledge-reranker-turn-on"
-          >
-            {gettext("Turn on a reranker")}
-          </Components.action_button>
-        </div>
-        <div :if={@reranker || @reranker_open} class="mt-3">
-          <.live_component
-            module={MishkaGervaz.Form.Web.Live}
-            id={@reranker_form}
-            resource={RerankerForm}
-            current_user={@context.actor}
-            submit={:external}
-            defaults={
-              @reranker
-              |> reranker_defaults(@site_id)
-              |> with_offers(:reranker, @offers.knowledge_rerankers)
-            }
-          />
-        </div>
-        <div :if={@reranker || @reranker_open} class="mt-2 flex flex-wrap justify-end gap-2">
-          <Components.action_button
-            :if={is_nil(@reranker)}
-            phx-click="knowledge_reranker_cancel"
-            phx-target={@myself}
-            class="h-8! text-[12.5px]!"
-            data-testid="settings-knowledge-reranker-cancel"
-          >
-            {gettext("Cancel")}
-          </Components.action_button>
-          <Components.action_button
-            variant={:primary}
-            type="submit"
-            form={@reranker_form <> "-form"}
-            class="h-8! text-[12.5px]!"
-            data-testid="settings-knowledge-reranker-save"
-          >
-            {(@reranker && gettext("Save the reranker")) || gettext("Turn it on")}
-          </Components.action_button>
-        </div>
-      </Frame.part>
+        turn_on={gettext("Turn on a reranker")}
+        save={gettext("Save the reranker")}
+        on={@reranker}
+        model={@models[:reranker]}
+        open={MapSet.member?(@open, "reranker")}
+        round={@rounds["reranker"]}
+        resource={RerankerForm}
+        actor={@context.actor}
+        defaults={
+          @reranker
+          |> reranker_defaults(@site_id)
+          |> with_offers(:reranker, @offers.knowledge_rerankers)
+        }
+        target={@myself}
+      />
+
+      <.optional
+        :if={@site_id && @voice_parser}
+        which="voice"
+        title={gettext("Model for voice notes")}
+        sub={
+          gettext(
+            "A model that writes out what is said in a recording kept in Capture, so the note is found by its words. The recording is sent to this provider alone. With none, a recording is refused."
+          )
+        }
+        turn_on={gettext("Turn on a model for voice notes")}
+        save={gettext("Save the model for voice notes")}
+        on={@voice}
+        model={@models[:voice]}
+        open={MapSet.member?(@open, "voice")}
+        round={@rounds["voice"]}
+        resource={VoiceForm}
+        actor={@context.actor}
+        defaults={
+          @voice
+          |> voice_defaults(@site_id, @voice_parser)
+          |> with_offers(:parser, @offers.knowledge_parsers)
+        }
+        target={@myself}
+      />
     </div>
+    """
+  end
+
+  attr(:which, :string, required: true)
+  attr(:title, :string, required: true)
+  attr(:sub, :string, required: true)
+  attr(:turn_on, :string, required: true)
+  attr(:save, :string, required: true)
+  attr(:on, :any, required: true, doc: "What the site picked; nil while it is off.")
+  attr(:model, :any, required: true, doc: "The picked model as a call finds it.")
+  attr(:open, :boolean, required: true)
+  attr(:round, :integer, required: true)
+  attr(:resource, :atom, required: true)
+  attr(:actor, :map, required: true)
+  attr(:defaults, :map, required: true)
+  attr(:target, :any, required: true)
+
+  # A model the site may do without: its form is on the page only while it is on, or once a person
+  # presses its Turn on.
+  defp optional(assigns) do
+    assigns =
+      assign(assigns,
+        testid: "settings-knowledge-" <> assigns.which,
+        form: "knowledge-#{assigns.which}-#{assigns.round}"
+      )
+
+    ~H"""
+    <Frame.part title={@title} sub={@sub} testid={@testid}>
+      <:tools>
+        <Frame.pill
+          tone={(@on && model_tone(@model)) || :mute}
+          label={(@on && model_label(@on.model, @model)) || gettext("Off")}
+          testid={@testid <> "-state"}
+        />
+        <Components.action_button
+          :if={@on}
+          phx-click="knowledge_off"
+          phx-value-which={@which}
+          phx-target={@target}
+          variant={:danger_outline}
+          class="h-8! text-[12.5px]!"
+          data-testid={@testid <> "-off"}
+        >
+          {gettext("Turn off")}
+        </Components.action_button>
+      </:tools>
+      <Frame.note :if={why = @on && unusable(@model)} testid={@testid <> "-pick"}>
+        {why}
+      </Frame.note>
+      <div :if={is_nil(@on) and not @open} class="mt-3 flex justify-end">
+        <Components.action_button
+          phx-click="knowledge_open"
+          phx-value-which={@which}
+          phx-target={@target}
+          class="h-8! text-[12.5px]!"
+          data-testid={@testid <> "-turn-on"}
+        >
+          {@turn_on}
+        </Components.action_button>
+      </div>
+      <div :if={@on || @open} class="mt-3">
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@form}
+          resource={@resource}
+          current_user={@actor}
+          submit={:external}
+          defaults={@defaults}
+        />
+      </div>
+      <div :if={@on || @open} class="mt-2 flex flex-wrap justify-end gap-2">
+        <Components.action_button
+          :if={is_nil(@on)}
+          phx-click="knowledge_cancel"
+          phx-value-which={@which}
+          phx-target={@target}
+          class="h-8! text-[12.5px]!"
+          data-testid={@testid <> "-cancel"}
+        >
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form <> "-form"}
+          class="h-8! text-[12.5px]!"
+          data-testid={@testid <> "-save"}
+        >
+          {(@on && @save) || gettext("Turn it on")}
+        </Components.action_button>
+      </div>
+    </Frame.part>
     """
   end
 
@@ -766,6 +891,18 @@ defmodule MishkaAutomationWeb.Settings.Knowledge do
     }
 
   defp reranker_defaults(_off, site_id), do: %{site_id: site_id}
+
+  defp voice_defaults(nil, site_id, parser),
+    do: %{site_id: site_id, parser: Plugins.key(parser)}
+
+  defp voice_defaults(%{model: model, settings: settings}, site_id, parser),
+    do: %{
+      site_id: site_id,
+      parser: Plugins.key(parser),
+      provider: settings["provider"],
+      model: model,
+      price_minute: settings["price_minute"]
+    }
 
   # What the form offers, read with the part. A pick kept on a provider that is not offered now (or
   # on none, as a space kept before spaces named one) starts empty, so nothing hidden is priced.

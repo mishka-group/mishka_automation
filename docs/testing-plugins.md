@@ -358,7 +358,7 @@ an extension's own answer step too.
 
 Its tests ask no real model. `AI.stand_in!/1` is a provider on a local port, `AI.provider!/2` puts it on
 the test's site with a model for a job, and each request takes the next turn of the script
-(`MishkaAutomation.Test.AIStandIn` lists the turns: a text, typed output, tool calls, a refusal, an HTTP
+(`MishkaAutomation.Test.AIStandIn` lists the turns: a text, typed output, what a recording says, tool calls, a refusal, an HTTP
 status, a broken stream):
 
 ```elixir
@@ -1043,7 +1043,7 @@ but a store; `test/mishka_automation/knowledge/sdk_boundary_test.exs` keeps it t
 
 | Kit | What it asserts | What it does not prove |
 |---|---|---|
-| `Test.Knowledge` | rows through their own actions (`memory!/2`, `linked_memory!/3`, `note!/2`, `reader/2`), the jobs run now (`index!/1`, `sweep!/1`, `embed!/2`, `capture!/4`, `run_source!/2`), a site on an embedder (`space!/3`, `stub_embedder/3`) or a reranker (`reranker!/3`, `stub_reranker/2`), search as a reader (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`) | the pages; a real provider's answers |
+| `Test.Knowledge` | rows through their own actions (`memory!/2`, `linked_memory!/3`, `note!/2`, `reader/2`), the jobs run now (`index!/1`, `sweep!/1`, `embed!/2`, `capture!/4`, `run_source!/2`), a site on an embedder (`space!/3`, `stub_embedder/3`) or a reranker (`reranker!/3`, `stub_reranker/2`), its model for voice notes (`voice_model!/3`, with `media_file!/3` and `recording/1` for a file of silence), search as a reader (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`) | the pages; a real provider's answers |
 | `Test.KnowledgeSourceCase` | a linked source builds against its resource, reads published records as the system and each as its reader (`assert_indexed/3`, `assert_readable/4`, `assert_reach/3`); a capturing one has `fetch/2`, its `check/1` refuses empty input, `assert_captured/3` | that its reach tags are as narrow as its policy: the read as the reader has the last word |
 | `Test.KnowledgeParserCase` | blocks of known shapes or a sentence for any input (empty, long, Arabic, Hebrew, broken bytes), no query, your `samples:` | that blocks follow the file's real structure beyond your samples |
 | `Test.KnowledgeChunkerCase` | no piece empty, over `max`, dropped or missing a word, on headings, tables, code and Arabic, at two sizes; no query | how well its pieces rank |

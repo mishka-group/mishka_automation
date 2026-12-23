@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Model do
   A person holding the Automation settings area adds (`:add`), changes (`:update`) and removes
   (`:remove`) the models of their site's providers; a master those of any site. A model a job uses
   or falls back to is not removed, and the refusal names the job (`Validations.ModelUnused`); nor is
-  one Knowledge embeds or reranks with (`Validations.KnowledgeUnused`, which names the space). A
+  one Knowledge embeds, reranks or writes voice notes out with (`Validations.KnowledgeUnused`, which names the space). A
   person who may build workflows reads them.
 
   Every write is announced on `automation:model:[<site_id>:]created|updated|destroyed`.

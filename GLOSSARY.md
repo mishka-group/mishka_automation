@@ -1149,6 +1149,11 @@ A model that orders a search's best 30 verified hits (`Knowledge.Reranker`, on
 keeps the fused order.
 _Avoid_: re-ranker, cross-encoder (in the UI)
 
+**Model for voice notes**:
+The model a site picks in Settings, Knowledge to write recordings out (`Knowledge.VoiceModel`); with
+none, a recording is refused. The step then reads "Written out, 12 minutes".
+_Avoid_: transcription model, speech-to-text, transcriber (in the UI)
+
 **Memory system**:
 Where a memory's pieces are kept and searched (`Knowledge.System`, on `"automation:memory"`):
 built in, Postgres with pgvector; a plugin adds a store such as a vector database. A linked system

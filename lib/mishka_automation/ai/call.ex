@@ -384,8 +384,9 @@ defmodule MishkaAutomation.AI.Call do
 
   @doc """
   Runs the plugins of `before_event/0` on a call of `kind`, before it is sent: the one path every
-  call to a model provider passes, Knowledge's embeds and reranks among them
-  (`MishkaAutomation.AI.OnProvider`). `chosen` holds the `provider`, the `model` and the `effort`;
+  call to a model provider passes, Knowledge's embeds, reranks and recordings among them
+  (`MishkaAutomation.AI.OnProvider`). `chosen` holds the `provider`, the `model` and the `effort`
+  (for a recording, `price_minute` too);
   `fallback` is the model the call may move to, or nil.
 
   Answers the request as the plugins left it with what they said, or why the call is not sent:
@@ -404,6 +405,7 @@ defmodule MishkaAutomation.AI.Call do
       provider: chosen.provider,
       model: chosen.model,
       effort: chosen.effort,
+      price_minute: chosen[:price_minute],
       fallback: fallback,
       server_fallback: server_fallback(kind, request, chosen),
       fallback_server_fallback: fallback && server_fallback(kind, request, on_fallback(fallback)),

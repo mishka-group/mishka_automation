@@ -194,12 +194,14 @@ sent.
 - **Telemetry.** The span `[:mishka_cms, :automation_ai, :call]`, and `:refused`, `:fell_back`,
   `:key_refused`. Never a prompt, an answer or a key.
 
-Knowledge's `req_llm` embedder and reranker call the site's providers through
-`MishkaAutomation.AI.OnProvider` (#271, #294): the same keys in order, address, limits a minute,
+Knowledge's `req_llm` embedder and reranker, and its parser of recordings, call the site's providers
+through `MishkaAutomation.AI.OnProvider` (#271, #294, #316): the same keys in order, address, limits a minute,
 sentences, `before_call` and `after_call` plugins, budget gate, holds, provider's monthly cap and
 usage rows. The call it makes is a request of kind `:embed` or `:rerank` whose messages are the
-texts, one each. Its row is of kind `:knowledge`, with the job `knowledge.embed`,
-`knowledge.query` or `knowledge.rerank`, so the pages of spend show Knowledge on its own line and
+texts, one each, or `:transcribe`, whose one text is the recording's name and whose `seconds` are the
+most it may hold. Its row is of kind `:knowledge`, with the job `knowledge.embed`,
+`knowledge.query`, `knowledge.rerank` or `knowledge.transcribe` (which keeps its `seconds`, billed at
+the site's typed price for a minute), so the pages of spend show Knowledge on its own line and
 never among the models' answers. A held batch waits and a held search answers by words: see
 [knowledge.md](knowledge.md), "What it costs".
 
@@ -209,7 +211,7 @@ authorization is sent.
 ### The budget gate (#258)
 
 `MishkaAutomation.AI.Hooks.BudgetGate` is a plugin on `"automation:ai:before_call"`, so every
-model call, Knowledge's embeds and reranks among them, is checked before it is sent and no other step pays for it. For one call:
+model call, Knowledge's embeds, reranks and recordings among them, is checked before it is sent and no other step pays for it. For one call:
 
 1. In one short transaction, **four queries** for a call that goes (one when no budget applies),
    and one more to let its hold go once it ended (`ai/budget_gate_test.exs` counts them):

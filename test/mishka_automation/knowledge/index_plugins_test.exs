@@ -112,7 +112,7 @@ defmodule MishkaAutomation.Knowledge.IndexPluginsTest do
 
     @impl true
     def fetch(_input, _context),
-      do: {:ok, %{text: "ID3" <> <<4, 0, 0>>, media_type: "audio/mpeg"}}
+      do: {:ok, %{text: "ID3" <> <<4, 0, 0>>, media_type: "audio/aiff"}}
   end
 
   defmodule Recordings do
@@ -160,7 +160,8 @@ defmodule MishkaAutomation.Knowledge.IndexPluginsTest do
     assert [%{text: "One.", heading_path: ["Lines"]}, %{text: "Two."}] = pieces(note)
   end
 
-  test "a recording is refused with a plain sentence, never read as a text", ctx do
+  test "a recording no parser names is refused with a plain sentence, never read as a text",
+       ctx do
     :ok = plug_in(:knowledge_sources, Recordings)
     capture = capture!("test.recording", %{}, ctx.admin)
 

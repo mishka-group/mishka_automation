@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomation.Knowledge.ProviderInUseTest do
   @moduledoc """
-  A model provider, or a model of one, that Knowledge embeds or reranks with is not removed (#271,
+  A model provider, or a model of one, that Knowledge embeds, reranks or writes voice notes out
+  with is not removed (#271,
   `MishkaAutomation.Resources.Validations.KnowledgeUnused`): the refusal names the space or the
   reranker, for a site admin and a master, and goes once Knowledge has let it go.
   """
@@ -12,7 +13,14 @@ defmodule MishkaAutomation.Knowledge.ProviderInUseTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Test.Knowledge,
-    only: [on_provider!: 2, reranker!: 2, reranker!: 3, space!: 3]
+    only: [
+      on_provider!: 2,
+      reranker!: 2,
+      reranker!: 3,
+      space!: 3,
+      voice_model!: 2,
+      voice_model!: 3
+    ]
 
   import MishkaCmsCore.Test.Admin, only: [create_admin: 1]
 
@@ -93,6 +101,19 @@ defmodule MishkaAutomation.Knowledge.ProviderInUseTest do
 
     assert ctx.small |> remove(:master, :master_remove, ctx) |> said() ==
              "Knowledge's reranker is this model. #{@tail}"
+  end
+
+  test "one voice notes are written out with is refused, until it is turned off", ctx do
+    voice_model!(ctx.site, ctx.provider, model: @small)
+
+    assert ctx.provider |> remove(:site, :destroy, ctx) |> said() ==
+             ~s(Knowledge writes voice notes out with "#{@small}" of this provider. #{@tail})
+
+    assert ctx.small |> remove(:master, :master_remove, ctx) |> said() ==
+             "Knowledge writes voice notes out with this model. #{@tail}"
+
+    voice_model!(ctx.site, nil)
+    assert :ok = remove(ctx.small, :site, :remove, ctx)
   end
 
   test "another site's space with the same provider name does not hold it", ctx do

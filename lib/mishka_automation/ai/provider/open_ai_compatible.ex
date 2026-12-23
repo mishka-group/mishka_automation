@@ -18,6 +18,11 @@ defmodule MishkaAutomation.AI.Provider.OpenAiCompatible do
   On the OpenAI wire any model may embed, by its id (`POST /embeddings` at the row's address); the
   ones `llm_db` lists at that address are offered by name. A row at Cohere's address
   (`https://api.cohere.ai/compatibility/v1`) reranks with Cohere's rerank models.
+
+  On the OpenAI wire any model may write out a recording too, by its id (`POST
+  /audio/transcriptions` at the row's address); the ones `llm_db` lists there are offered by name
+  (Groq's Whisper at `https://api.groq.com/openai/v1`). OpenRouter takes a recording in a shape of
+  its own, which ReqLLM sends for the models it lists there.
   """
 
   use MishkaAutomation.AI.Provider,
@@ -48,6 +53,17 @@ defmodule MishkaAutomation.AI.Provider.OpenAiCompatible do
     case Provider.listed_at(url) do
       nil -> {:any, []}
       listed -> {:any, Provider.embedding_catalog(listed, &Provider.embedding_spec/1)}
+    end
+  end
+
+  @impl true
+  def transcribes(%{wire: :anthropic}), do: []
+
+  def transcribes(%{base_url: url}) do
+    case Provider.listed_at(url) do
+      nil -> {:any, []}
+      :openrouter -> Provider.speech_catalog(:openrouter, &("openrouter:" <> &1))
+      listed -> {:any, Provider.speech_catalog(listed, &Provider.speech_spec/1)}
     end
   end
 

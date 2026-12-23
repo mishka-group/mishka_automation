@@ -96,11 +96,13 @@ defmodule MishkaAutomation.AI.Provider do
         }
 
   @typedoc """
-  A model a provider embeds or reranks with (`c:embeds/1`, `c:reranks/1`), for Knowledge: its id at
-  the provider and its name, `spec` (its ReqLLM model), the size of its vectors (`dimensions`, nil
+  A model a provider embeds, reranks or writes out speech with (`c:embeds/1`, `c:reranks/1`,
+  `c:transcribes/1`), for Knowledge: its id at the provider and its name, `spec` (its ReqLLM model), the size of its vectors (`dimensions`, nil
   when not known: its first answer decides), its price in dollars for a million tokens (nil when
   not known), its context window in tokens, and `base_url` when the call goes to another address
-  than the provider's.
+  than the provider's. A model that writes out speech (`c:transcribes/1`) is billed by the minute:
+  `price_minute` is its price in dollars for one minute (nil when not known), and `max_bytes` the
+  largest recording it takes.
   """
   @type knowledge_model :: %{
           required(:id) => String.t(),
@@ -109,7 +111,9 @@ defmodule MishkaAutomation.AI.Provider do
           optional(:dimensions) => pos_integer() | nil,
           optional(:price_in) => number() | nil,
           optional(:context) => pos_integer() | nil,
-          optional(:base_url) => String.t()
+          optional(:base_url) => String.t(),
+          optional(:price_minute) => number() | nil,
+          optional(:max_bytes) => pos_integer()
         }
 
   @abilities [:tools, :typed_output, :thinking, :prompt_cache, :tool_search]
@@ -169,6 +173,13 @@ defmodule MishkaAutomation.AI.Provider do
     callback :reranks, [provider :: map()], [knowledge_model()],
       optional: true,
       doc: "The models the row reranks with. Left out: it does not rerank."
+
+    callback :transcribes,
+             [provider :: map()],
+             [knowledge_model()] | {:any, [knowledge_model()]},
+             optional: true,
+             doc:
+               "The models the row writes out speech with; `{:any, listed}` as for `embeds/1`. Left out: it writes out none."
   end
 
   @doc "Every ability a model may have, in the order a page shows them."
@@ -292,15 +303,15 @@ defmodule MishkaAutomation.AI.Provider do
   end
 
   @doc """
-  What the provider row `provider` of the kind `module` offers Knowledge (`what`: `:embeds` or
-  `:reranks`): `%{models: [knowledge_model], any?: boolean}`, no model when the kind does not say.
+  What the provider row `provider` of the kind `module` offers Knowledge (`what`: `:embeds`,
+  `:reranks` or `:transcribes`): `%{models: [knowledge_model], any?: boolean}`, no model when the kind does not say.
   `any?` says a model it does not list may be named by its id.
   """
-  @spec offers(module(), map(), :embeds | :reranks) :: %{
+  @spec offers(module(), map(), :embeds | :reranks | :transcribes) :: %{
           models: [knowledge_model()],
           any?: boolean()
         }
-  def offers(module, provider, what) when what in [:embeds, :reranks] do
+  def offers(module, provider, what) when what in [:embeds, :reranks, :transcribes] do
     case Code.ensure_loaded?(module) and function_exported?(module, what, 1) and
            apply(module, what, [provider]) do
       false -> %{models: [], any?: false}
@@ -322,6 +333,40 @@ defmodule MishkaAutomation.AI.Provider do
   @spec rerank_catalog(atom(), (String.t() -> ReqLLM.model_input())) :: [knowledge_model()]
   def rerank_catalog(provider, spec) when is_atom(provider) and is_function(spec, 1),
     do: provider |> LLMDB.models() |> Enum.filter(&reranks?/1) |> knowledge_models(spec)
+
+  @most_recorded 25_000_000
+
+  @doc """
+  The models of the ReqLLM provider `provider` that write out a recorded file, as
+  `embedding_catalog/2` answers, each with the largest file it takes (25 MB, OpenAI's and Groq's).
+  One that only listens live is left out. `llm_db` says no price for a minute of speech: OpenAI's
+  models have none, and Groq's is a number with no unit (its page says it is for an hour), so
+  `price_minute` is not known and the site types it.
+  """
+  @spec speech_catalog(atom(), (String.t() -> ReqLLM.model_input())) :: [knowledge_model()]
+  def speech_catalog(provider, spec) when is_atom(provider) and is_function(spec, 1) do
+    provider
+    |> LLMDB.models()
+    |> Enum.filter(&transcribes?/1)
+    |> knowledge_models(spec)
+    |> Enum.map(&Map.merge(&1, %{price_in: nil, max_bytes: @most_recorded}))
+  end
+
+  defp transcribes?(%{retired: true}), do: false
+  defp transcribes?(%{deprecated: true}), do: false
+
+  defp transcribes?(%{id: id} = model),
+    do:
+      ReqLLM.ModelOperation.supported?(model, :transcription) and
+        not String.contains?(id, ["live", "realtime", "stream"])
+
+  @doc """
+  The ReqLLM model of `id` written out with on the OpenAI wire (`POST /audio/transcriptions`),
+  given as a map as `embedding_spec/1` is. The address is the call's `base_url`.
+  """
+  @spec speech_spec(String.t()) :: map()
+  def speech_spec(id) when is_binary(id),
+    do: %{provider: :openai, id: id, modalities: %{input: [:audio], output: [:text]}}
 
   defp knowledge_models(found, spec) do
     found

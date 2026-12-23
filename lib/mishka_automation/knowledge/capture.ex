@@ -22,7 +22,9 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
     1. **Fetch** or **Read**: the source fetches once (`fetch/2`, a link through the CMS's guarded
        way out, a file through core's media storage) and its bytes are parsed
-       (`MishkaAutomation.Knowledge.Parser`, a PDF too) and written as Markdown;
+       (`MishkaAutomation.Knowledge.Parser`, a PDF too) and written as Markdown; a recording is
+       written out by the site's model for voice notes (`MishkaAutomation.Knowledge.VoiceModel`),
+       and the step says its minutes;
     2. **Summarize**: the enrichers run on its pieces (`MishkaAutomation.Knowledge.Enricher`, their
        context `via: :capture`): a model of the site writes the summary when the AI part asks one,
        else the first lines are kept, and the step says which of the two and why;
@@ -232,9 +234,16 @@ defmodule MishkaAutomation.Knowledge.Capture do
 
   @doc """
   Reads `input` once through the capturing source `key`, as `context.actor` on
-  `context.site_id`: `{:ok, %{title, text, source, tags, kind, language, size}}`, the text in
-  Markdown, or the sentence that says why not. What "Add a note" does for a link and a file, and
+  `context.site_id`: `{:ok, %{title, text, source, tags, kind, language, size, seconds}}`, the text
+  in Markdown, or the sentence that says why not. What "Add a note" does for a link and a file, and
   a capture's first step.
+
+  A recording is written out only for a caller that says so with `context.write_out`, who it is
+  for (`t:MishkaAutomation.AI.OnProvider.who/0`), since it is a paid call that takes a while: a
+  capture a person starts does, "Add a note" and a source's own round do not. `seconds` is its
+  length, nil for anything else.
+
+      Capture.read("file", %{media_id: id}, %{actor: actor, site_id: site_id, write_out: %{actor_id: actor.id}})
   """
   @spec read(String.t(), map(), map()) :: {:ok, map()} | {:error, String.t()}
   def read(key, input, context) do
@@ -242,7 +251,7 @@ defmodule MishkaAutomation.Knowledge.Capture do
          input = input(input, source.inputs),
          :ok <- check(module, input),
          {:ok, fetched} <- module.fetch(input, context),
-         {:ok, parsed} <- parsed(fetched),
+         {:ok, parsed} <- parsed(fetched, context),
          {:ok, text} <- kept_text(parsed) do
       {:ok,
        %{
@@ -252,12 +261,13 @@ defmodule MishkaAutomation.Knowledge.Capture do
          tags: Enum.filter(List.wrap(fetched[:tags]), &is_binary/1),
          kind: source.kind,
          language: parsed.language,
-         size: byte_size(fetched.text)
+         size: byte_size(fetched.text),
+         seconds: parsed[:seconds]
        }}
     end
   end
 
-  defp parsed(%{text: bytes} = fetched) when is_binary(bytes) do
+  defp parsed(%{text: bytes} = fetched, context) when is_binary(bytes) do
     type = fetched[:media_type] || Map.get(@types, fetched[:format] || :markdown, "text/markdown")
 
     case type do
@@ -265,14 +275,33 @@ defmodule MishkaAutomation.Knowledge.Capture do
         {:ok, %{title: nil, language: nil, blocks: nil, text: bytes}}
 
       "audio/" <> _format ->
-        {:error, gettext("A recording cannot be kept yet. Paste what is said in it as a text.")}
+        written_out(type, fetched, context)
 
       type ->
         type |> Parser.for_media_type() |> Parser.parse(bytes)
     end
   end
 
-  defp parsed(_fetched), do: {:error, gettext("The source found no text to keep.")}
+  defp parsed(_fetched, _context), do: {:error, gettext("The source found no text to keep.")}
+
+  # Never read as a text: with no parser that names its type a recording is refused.
+  defp written_out(type, %{text: bytes} = fetched, context) do
+    case {Parser.naming(type), context[:write_out]} do
+      {nil, _who} ->
+        {:error, gettext("A recording cannot be kept yet. Paste what is said in it as a text.")}
+
+      {_parser, nil} ->
+        {:error, gettext("Keep a recording with Capture, where it is written out.")}
+
+      {parser, who} ->
+        Parser.parse(parser, bytes, %{
+          media_type: type,
+          name: fetched[:source],
+          site_id: context.site_id,
+          who: who
+        })
+    end
+  end
 
   defp kept_text(%{text: text}) when is_binary(text), do: trimmed(text)
   defp kept_text(%{blocks: blocks}), do: blocks |> markdown() |> trimmed()
@@ -375,7 +404,12 @@ defmodule MishkaAutomation.Knowledge.Capture do
     }
 
     capture = advance(capture, %{steps: [step("fetch", "running", running_said(capture))]})
-    context = %{actor: actor, site_id: capture.site_id}
+
+    context = %{
+      actor: actor,
+      site_id: capture.site_id,
+      write_out: if(not enriching.by_itself, do: %{actor_id: actor.id, started_by_kind: :person})
+    }
 
     case read(capture.source, Map.put(capture.input || %{}, "title", capture.title), context) do
       {:ok, read} -> enriched(capture, read, enriching)
@@ -422,6 +456,13 @@ defmodule MishkaAutomation.Knowledge.Capture do
   defp fetched_step(%{source: "link"}, read, words),
     do:
       step("fetch", "done", "fetched", %{"kb" => max(div(read.size, 1024), 1), "words" => words})
+
+  defp fetched_step(_capture, %{seconds: seconds}, words) when is_integer(seconds),
+    do:
+      step("fetch", "done", "written_out", %{
+        "minutes" => max(round(seconds / 60), 1),
+        "words" => words
+      })
 
   defp fetched_step(capture, _read, words) do
     from = (capture.input || %{})["from"]
@@ -1056,6 +1097,14 @@ defmodule MishkaAutomation.Knowledge.Capture do
       )
 
   defp said("read", values), do: gettext("{$words} words read", words: values["words"])
+
+  defp said("written_out", values),
+    do:
+      gettext(
+        ".input {$minutes :number}\n.match $minutes\none {{Written out, 1 minute}}\n* {{Written out, {$minutes} minutes}}",
+        minutes: values["minutes"]
+      )
+
   defp said("summarizing", _values), do: gettext("Summarizing")
   defp said("summary", _values), do: gettext("Its own summary kept")
   defp said("model_summary", _values), do: gettext("Summary by the model")
