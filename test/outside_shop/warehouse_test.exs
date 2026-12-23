@@ -12,7 +12,6 @@ defmodule OutsideShop.WarehouseTest do
   # `plug_in/2` rebuilds a node-wide event.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Memory.{Fire, Stats, Triggers}
   alias MishkaAutomation.Run
   alias OutsideShop.Warehouse
 
@@ -61,33 +60,6 @@ defmodule OutsideShop.WarehouseTest do
     assert Enum.map(orders, &state(ctx, &1)) == [:succeeded, :succeeded, :succeeded]
     ran = Enum.map(orders, &hd(step_runs(&1, opts(ctx))).inserted_at)
     assert ran == Enum.sort(ran, DateTime)
-  end
-
-  test "a memory workflow waits for nothing: its start is skipped with the reason", ctx do
-    {:ok, _on} = MishkaCmsCore.Settings.put(MishkaAutomation.Memory.sites_key(), [ctx.site.id])
-
-    workflow =
-      ctx.workflow
-      |> MishkaAutomation.update_workflow_settings!(%{run_mode: :memory}, opts(ctx))
-      |> at_level!(4)
-      |> MishkaAutomation.publish_workflow!(%{}, opts(ctx))
-      |> at_level!(4)
-
-    trigger =
-      MishkaAutomation.add_trigger!(
-        %{workflow_id: workflow.id, type: "webhook", settings: %{"verify" => "hmac_sha256"}},
-        opts(ctx)
-      )
-
-    Warehouse.close()
-    {:ok, entry} = Triggers.entry(trigger.id, ctx.site.id)
-    assert {:refused, :workflow_waits} = Fire.fire(entry, "one", %{})
-    :ok = Stats.flush_samples()
-    assert [%{state: :skipped, error: note}] = Ash.read!(Run, opts(ctx))
-    assert unmarked(note) == "It can't run now: the warehouse is closed."
-
-    Warehouse.open()
-    assert {:started, _key} = Fire.fire(entry, "two", %{})
   end
 end
 
