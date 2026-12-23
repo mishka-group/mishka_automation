@@ -378,6 +378,10 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       assert has_element?(view, "[data-testid=skill-global]")
       refute has_element?(view, "[data-testid=skill-write]")
       render_click(view, "do_off", %{"reason" => "Mine now"})
+
+      size = MishkaAutomation.Skills.tokens(md("tone"))
+      assert {:ok, %{files: 1, tokens: ^size, call_tokens: ^size}} = Page.read("tone", ctx.admin)
+
       assert {:ok, %{off: nil}} = Page.read("tone", ctx.admin)
 
       view = page(ctx.master_conn, nil, "tone")

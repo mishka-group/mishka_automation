@@ -467,19 +467,23 @@ defmodule MishkaAutomation.Skill do
       public? true
       description "The files of its live version."
     end
+  # A global skill's versions and files carry no site, so its numbers are read past the site's.
 
     sum :tokens, [:live, :files], :tokens do
       public? true
+      multitenancy :bypass
       description "Its live version's size in tokens when all of it is loaded."
     end
 
     sum :call_tokens, [:live, :files], :tokens do
       public? true
+      multitenancy :bypass
       filter expr(path == "SKILL.md")
 
       description "What it adds to each call of a step that names it, in tokens: its live version's SKILL.md."
     end
 
+      multitenancy :bypass
     max :last_version, :versions, :number do
       public? true
       description "The number of its newest version, a draft or not."
@@ -487,17 +491,20 @@ defmodule MishkaAutomation.Skill do
 
     max :draft_version, :versions, :number do
       public? true
+      multitenancy :bypass
       filter expr(state == :draft)
       description "The number of the draft that waits; nil with none."
     end
 
     count :versions_count, :versions do
+      multitenancy :bypass
       public? true
     end
   end
 
   identities do
     identity :one_name, [:slug] do
+      multitenancy :bypass
       nils_distinct? false
       message "A skill with this folder name exists."
     end
