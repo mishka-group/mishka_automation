@@ -230,7 +230,15 @@ defmodule MishkaAutomationWeb.Triggers.GatherTest do
       assert unmarked(said) =~
                ~r/gathers up to 1,000 events, but one run can go through 9\d of them/
 
-      refute Enum.any?(Definition.warnings(reads), &(&1.rule == "gather_less"))
+      assert [listed] = for(%{rule: "list_less"} = found <- Definition.warnings(few), do: found)
+      assert %{group: "main", message: line} = listed
+
+      assert unmarked(line) =~
+               ~r/takes up to 1,000 items, but the workflow's own limit of 100 step runs stops a list of more than 9\d/
+
+      rules = Enum.map(Definition.warnings(reads), & &1.rule)
+      refute "gather_less" in rules
+      refute "list_less" in rules
     end
   end
 end

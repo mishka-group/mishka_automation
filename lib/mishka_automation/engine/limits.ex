@@ -48,6 +48,29 @@ defmodule MishkaAutomation.Engine.Limits do
 
   @rescue_after_seconds 1800
 
+  @own_line 1_000
+
+  @doc """
+  How many step runs the run of `state` may make by now. The workflow's own `max_steps` counts each
+  of them. With none, the run's own line may make #{@own_line}, so a loop that never ends is stopped,
+  and what its groups made beside it does not count (`in_groups/2`): the items limit and
+  `max_branches` hold those.
+
+      iex> MishkaAutomation.Engine.Limits.step_runs(%{limits: %{max_steps: 5}, data: %{}})
+      5
+      iex> data = MishkaAutomation.Engine.Limits.in_groups(%{}, 4_000)
+      iex> MishkaAutomation.Engine.Limits.step_runs(%{limits: %{max_steps: nil}, data: data})
+      5000
+  """
+  @spec step_runs(map()) :: pos_integer()
+  def step_runs(%{limits: %{max_steps: max}}) when is_integer(max), do: max
+  def step_runs(%{data: data}), do: @own_line + Map.get(data, "group_steps", 0)
+
+  @doc "The run's data, told that a group of it made `steps` step runs."
+  @spec in_groups(map(), non_neg_integer()) :: map()
+  def in_groups(data, 0), do: data
+  def in_groups(data, steps), do: Map.update(data, "group_steps", steps, &(&1 + steps))
+
   @doc "The engine's times, in seconds."
   @spec get() :: %{slice: pos_integer(), attempt_max: pos_integer(), job_timeout: pos_integer()}
   def get do

@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   """
 
   use GuardedStruct
-  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Engine.{Branches, Origin}
   alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Triggers.{Events, Gather}
@@ -127,9 +127,9 @@ defmodule MishkaAutomation.Workflow.Definition do
           "How long a run may take, up to 30 days; `0` is no limit, and empty takes the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`)."
 
       field :max_steps, integer(),
-        default: 1_000,
-        derives: "validate(integer, min_len=1, max_len=100000)",
-        doc: "How many step runs one run may make, loops and retries included."
+        derives: "validate(optional=[integer, min_len=1, max_len=100000])",
+        doc:
+          "How many step runs one run may make, loops, retries and every item of a for-each included. Empty: 1,000 on the run's own line, and what a for-each makes is held by its items limit (`MishkaAutomation.Engine.Limits.step_runs/1`)."
 
       field :max_cost, number(),
         derives: "validate(optional=[number, min_len=0, max_len=1000000])",
@@ -877,6 +877,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     * `rule: "gather_unread"`: a start gathers its events (`MishkaAutomation.Triggers.Gather`) and
       no For each its line reaches goes through `input.items`; shown on the trigger.
     * `rule: "gather_less"`: a start asks for more than twice the events one run can go through (`MishkaAutomation.Triggers.Gather.most/3`); shown on the trigger.
+    * `rule: "list_less"`: a for-each takes a longer list than the workflow's own `max_steps` lets
+      through, one step run for each step of each item; shown on the group.
     * `rule: "trigger_loop"`: a step may change what one of the workflow's own CMS event
       triggers listens on (the step type `writes` the event's `<app>:<resource>`,
       `MishkaAutomation.StepType.writes/2`), or a "Send a signal" step sends a signal one of its
@@ -915,6 +917,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         no_answers(definition) ++
         gathered_unread(definition) ++
         gathered_less(definition, site_id) ++
+        listed_less(definition, site_id) ++
         dead_ends(definition) ++
         no_values(definition) ++ later_reads(definition) ++ no_fields(definition)
 
@@ -949,6 +952,29 @@ defmodule MishkaAutomation.Workflow.Definition do
         )
 
       %{trigger: n, rule: "gather_less", message: message}
+    end
+  end
+
+  # A for-each whose items limit lets a list through that the workflow's own limit of step runs stops.
+  defp listed_less(%{limits: %{max_steps: nil}}, _site_id), do: []
+
+  defp listed_less(%{limits: %{max_steps: max}} = definition, site_id) do
+    %{"steps" => steps, "limits" => limits} = Shapes.to_data(definition)
+
+    for %{"type" => "for_each", "group" => group} = each <- steps,
+        %{"type" => "join", "group" => ^group} = join <- steps,
+        allowed = Branches.most_items(join, %{max_items: limits["max_items"]}, site_id),
+        most = Branches.within_step_runs(steps, [group], max),
+        most < allowed do
+      message =
+        gettext(
+          "This For each takes up to {$allowed} items, but the workflow's own limit of {$max} step runs stops a list of more than {$most}.",
+          allowed: Localized.number(allowed),
+          max: Localized.number(max),
+          most: Localized.number(max(most, 0))
+        )
+
+      %{step: each["id"], group: group, rule: "list_less", message: message}
     end
   end
 

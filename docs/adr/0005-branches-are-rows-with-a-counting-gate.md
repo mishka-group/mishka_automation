@@ -52,7 +52,9 @@ costs when there are a thousand.
    A crash repeats at most one step of one chunk, so a body with a step that must not repeat
    (`repeat: :unsafe`) takes a branch per item too (2026-12-23); the count rule is checked between chunks.
 6. **Branches in flight are bounded:** a window per gate (`limits.max_parallel`), a cap on items
-   (`limits.max_items`) and a step budget checked at the fan-out (`limits.max_steps`).
+   (`limits.max_items`) and, for a workflow that has one, a step budget checked at the fan-out
+   (`limits.max_steps`). With none, the run's own line may make 1,000 step runs, so a loop that
+   never ends stops, and a list is held by the items limit alone (2026-12-23, #347).
 7. **A step may run as long as its workflow allows, and Lifeline never runs it twice.** A
    workflow sets how long one step may run (`limits.step_seconds`, empty for no limit). The
    engine's job beats while it runs: it moves its Oban job's `attempted_at` forward, so Oban's

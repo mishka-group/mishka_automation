@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Engine.Advance do
 
   As the cursor's owner it writes the run's progress (`:progress`: its data, current step, steps
   done) when the cursor takes an edge, marks the run `asked` when a step waits for a person, and
-  stops a run that reached `limits.max_steps` step runs.
+  stops a run that reached its limit of step runs (`MishkaAutomation.Engine.Limits.step_runs/1`).
 
   A `fan_out` or `for_each` step opens its group's branches (`MishkaAutomation.Engine.Branches`)
   and the run waits at the group's join; the gate's close wakes it there, and the join goes on by
@@ -32,7 +32,7 @@ defmodule MishkaAutomation.Engine.Advance do
   import MishkaAutomation.Engine.Helpers, only: [moved: 1]
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Lines, Walk}
+  alias MishkaAutomation.Engine.{Branches, Data, EndedOn, Limits, Lines, Walk}
   alias MishkaAutomation.Workflow.Definition
 
   @side_by_side ["fan_out", "for_each"]
@@ -161,15 +161,16 @@ defmodule MishkaAutomation.Engine.Advance do
   @impl Walk
   def check(%{over: true} = state), do: {:stop, over(state)}
 
-  def check(%{steps_done: done, limits: %{max_steps: max}} = state) when done >= max,
-    do:
-      {:stop,
-       Walk.fail(
-         state,
-         plain("default", gettext_noop("The run reached its limit of {$max} steps."), max: max)
-       )}
+  def check(state) do
+    case Limits.step_runs(state) do
+      max when state.steps_done >= max ->
+        said = gettext_noop("The run reached its limit of {$max} steps.")
+        {:stop, Walk.fail(state, plain("default", said, max: max))}
 
-  def check(_state), do: :go
+      _within ->
+        :go
+    end
+  end
 
   @impl Walk
   def own(type, state) when type in @side_by_side, do: {:done, Branches.open(state)}

@@ -18,10 +18,10 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ### Overview
 
-- [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. AI steps are real since #259 and say their own kind, so the AI stand-in goes once the dev samples use them; the other two when those step types exist. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#27)
-- [ ] **What it uses:** (#27)
+- [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. AI steps are real since #259 and say their own kind, so the AI stand-in goes once the dev samples use them; the other two when those step types exist. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#71, #336)
+- [ ] **What it uses:** (#71)
   - [ ] **The coding agent of a step** is a sample name until coding agent steps exist. `workflow/sample.ex` `models` (#71)
-- [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#27)
+- [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#253, #336)
 - [ ] **Leaving a changed Settings tab by a link does not ask:** another tab asks first (the core's `Windows.inline_dirty?`), a link off the page drops what was typed. The page editor's guard is a hook of the builder (`PbLeaveGuard`); a form page of the CMS has none, in any extension, so it belongs to the core. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
 - [ ] **A picker's search box empties at a pick while its list stays filtered** (mishka_gervaz 0.0.16): fixed in gervaz after 0.0.16, for a form's picker and a table's filter; here with its next release. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
 
@@ -48,7 +48,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A page opened on a draft already ahead of the live version misses the undo back to it:** such a page, while it only watches, has not heard which draft is live, so the pill keeps "v2 draft" after the other page undoes to exactly the live version, until a publish or a reload. Every page open at the publish follows it. Closing it takes a read of the live version for each such page. `builder/document.ex` `drafted/3` (#266)
 - [ ] **A top-bar registry:** the top bar of the builder gets its entries from a registry that an extension can add to. A feature for later, not a fix. Noted as m16 in #92 (#92)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
-- [ ] **A For each over 1,000 items** is allowed by its items limit and refused by the run's limit of 1,000 step runs, which no page shows. Issue: [#347](https://github.com/mishka-group/mishka_automation/issues/347). `workflow/definition.ex` `Limits`, `engine/branches.ex` `within_steps`
 
 ## Runs list and one run
 

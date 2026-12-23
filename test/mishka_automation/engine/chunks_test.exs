@@ -37,7 +37,9 @@ defmodule MishkaAutomation.Engine.ChunksTest do
           "mode" => "for_each",
           "rules" => Map.put(rules, "items", "input.items")
         }
+        | for(%{"group" => "after"} <- steps, do: %{"key" => "after", "name" => "After"})
       ],
+      "pipes" => for(%{"group" => "after"} <- steps, do: %{"from" => "each", "to" => "after"}),
       "steps" => steps
     }
 
@@ -98,6 +100,15 @@ defmodule MishkaAutomation.Engine.ChunksTest do
 
     assert_received {[:mishka_cms, :automation_chunk, :step], ^ref, %{items: 50},
                      %{run_id: ^run_id}}
+  end
+
+  test "a list of 1,000 items, the items limit, goes through, and the run goes on after it",
+       ctx do
+    after_it = %{work("tell", 1) | "group" => "after"}
+    run = run!(ctx, %{}, [work("get", 1), after_it], Enum.to_list(1..1_000))
+
+    assert %{state: :succeeded, error: nil, steps_done: 1_003} = run
+    assert Work.effects()["#{run.id}:tell:1"] == 1
   end
 
   test "carry on hands a failed item on, in its place", ctx do

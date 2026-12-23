@@ -396,18 +396,18 @@ defmodule MishkaAutomation.Triggers.GatherTest do
     assert [[1, 2, 3, 4], [5, 6, 7, 8]] = live |> then(&all(Run, &1)) |> Enum.map(&products/1)
   end
 
-  test "a run holds no more than its step runs allow, so a whole import goes through", ctx do
+  test "a run holds no more than its own limit of step runs allows, so a whole import goes through",
+       ctx do
     live = ctx |> live() |> each()
-    most = Gather.most(live.row.settings, version(live).definition, live.site.id)
-
-    # A run makes 1,000 step runs: one for each event, and those around the For each.
-    assert most in 990..999
+    assert Gather.most(live.row.settings, version(live).definition, live.site.id) == 1_000
     import!(live, 1..1_000)
     job!(live)
-    assert [%{gathered: ^most}] = all(Run, live)
-    assert waiting(live) == 1_000 - most
+    assert [%{gathered: 1_000}] = all(Run, live)
+    assert waiting(live) == 0
 
-    definition = version(live).definition
+    # With a limit of its own a run makes a step run for each event, and those around the For each.
+    definition = put_in(version(live).definition, ["limits", "max_steps"], 1_000)
+    assert Gather.most(live.row.settings, definition, live.site.id) in 990..999
     long = Map.update!(definition, "steps", &(&1 ++ for(n <- 1..3, do: step(n))))
     assert Gather.most(live.row.settings, long, live.site.id) in 240..249
     assert Gather.most(live.row.settings, %{long | "steps" => []}, live.site.id) == 1_000
