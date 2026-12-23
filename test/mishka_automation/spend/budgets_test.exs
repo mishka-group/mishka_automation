@@ -143,7 +143,7 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
   end
 
   describe "By model" do
-    test "splits the month by model, Knowledge, tools and coding agents; their sum is the month",
+    test "splits the month by model, Knowledge, tools, coding agents and evals; their sum is it",
          ctx do
       usage!(ctx.site, provider: "anthropic", model: "claude-haiku-4-5", cost: "3")
       usage!(ctx.site, provider: "anthropic", model: "claude-haiku-4-5", cost: "1")
@@ -151,6 +151,8 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
       usage!(ctx.site, kind: :tool, tool: "web.fetch", cost: "1")
       # An embed on the answers' own provider is Knowledge's, never that model's.
       usage!(ctx.site, kind: :knowledge, provider: "openai", model: "gpt-4o-mini", cost: "3")
+      # A try of a workflow's case asks a model too, and is the evals' cost, not that model's.
+      usage!(ctx.site, kind: :eval, provider: "openai", model: "gpt-4o-mini", cost: "2")
       usage!(ctx.other, provider: "openai", model: "gpt-4o-mini", cost: "50")
 
       {models, sources} = queries(fn -> Budgets.models(ctx.site.id, ctx.admin) end)
@@ -159,11 +161,19 @@ defmodule MishkaAutomation.Spend.BudgetsTest do
       [haiku, gpt | rest] = models.parts
       assert haiku.jobs == [] and gpt.jobs == []
       assert haiku.key == {:model, "anthropic", "claude-haiku-4-5"} and haiku.calls == 2
-      assert Decimal.equal?(haiku.cost, 4) and haiku.share == 40.0
+      assert Decimal.equal?(haiku.cost, 4) and haiku.share == 33.3
       assert gpt.key == {:model, "openai", "gpt-4o-mini"} and Decimal.equal?(gpt.cost, 2)
-      assert [%{key: :knowledge, calls: 1} = knowledge, tool, _agent] = rest
-      assert Decimal.equal?(knowledge.cost, 3) and knowledge.share == 30.0
+
+      assert [
+               %{key: :knowledge, calls: 1} = knowledge,
+               tool,
+               _agent,
+               %{key: :eval, calls: 1} = evals
+             ] = rest
+
+      assert Decimal.equal?(knowledge.cost, 3) and knowledge.share == 25.0
       assert tool.kind == :tool and Decimal.equal?(tool.cost, 1)
+      assert Decimal.equal?(evals.cost, 2)
 
       total = Enum.reduce(models.parts, Decimal.new(0), &Decimal.add(&1.cost, &2))
       assert Decimal.equal?(total, Spend.spent(ctx.site.id, :site, :month))
