@@ -1152,7 +1152,8 @@ defmodule MishkaAutomationWeb.RunPageTest do
                words(~s(If you approve, "After" reaches outside the site.))
              )
 
-      assert has_element?(view, "[data-testid=run-card-context]", words("23 h 59 min left."))
+      line = view |> element("[data-testid=run-card-context]") |> render() |> unmarked()
+      assert line =~ ~r/reaches outside the site\.\s*<time[^>]*>23 h 59 min<\/time> left\./
     end
 
     test "Reject needs a reason, then stops the run", ctx do

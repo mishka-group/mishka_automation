@@ -507,9 +507,18 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   # What answering yes leads to, or why a person decides: "If you approve, \"Publish it\" makes it
   # public." The time left follows it, counting down in the browser.
+  # A whole sentence: the time the card has left follows it on the same line.
   defp risk_or_why(%{decision: decision}) do
-    MishkaAutomationWeb.Decisions.Parts.risk(decision) || why(decision)
+    said = MishkaAutomationWeb.Decisions.Parts.risk(decision) || why(decision)
+
+    case said && String.ends_with?(unmarked(said), [".", "?", "!"]) do
+      false -> said <> "."
+      _whole_or_none -> said
+    end
   end
+
+  # A stored sentence may close with the isolate of its last value.
+  defp unmarked(said), do: said |> MishkaCmsCore.Localized.unmark() |> String.trim_trailing()
 
   defp why(%{"why" => why}) when is_binary(why) and why != "", do: why
   defp why(_decision), do: nil
