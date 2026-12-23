@@ -798,6 +798,7 @@ defmodule MishkaAutomation.Dev.Generator do
         cache_read: 0,
         cache_write: 0,
         reasoning: 0,
+        seconds: nil,
         cost: Decimal.new(0),
         cost_from: :provider,
         fell_back: false,
