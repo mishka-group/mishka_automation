@@ -352,6 +352,28 @@ defmodule MishkaAutomation.Spend do
   end
 
   @doc """
+  What `scope` spent on `site_id` in `period` with its calls and tokens: `%{spent:, calls:,
+  unpriced_calls:, tokens_in:, tokens_out:}`. One read of the day lines.
+  """
+  @spec totals(String.t(), scope(), period()) :: map()
+  def totals(site_id, scope, period) do
+    %Date.Range{first: first, last: last} = days(site_id, period)
+    counts = [:calls, :unpriced_calls, :tokens_in, :tokens_out]
+
+    sums =
+      UsageDay
+      |> Ash.Query.filter(day >= ^first and day <= ^last)
+      |> of_scope(scope)
+      |> Ash.aggregate!(
+        [{:spent, :sum, field: :cost} | Enum.map(counts, &{&1, :sum, field: &1})],
+        tenant: site_id,
+        authorize?: false
+      )
+
+    for name <- counts, into: %{spent: or_zero(sums.spent)}, do: {name, sums[name] || 0}
+  end
+
+  @doc """
   What each of `budgets` (of `site_id`, as `applies/2` answers them) spent in its own period, the
   site's today for a day's and its month for a month's: `%{budget_id => dollars}`, in one read of
   the day lines of the month, one sum for each budget. No query for no budget. A call counts

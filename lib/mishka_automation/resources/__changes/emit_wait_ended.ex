@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   # (`MishkaAutomation.Resources.Changes.LevelAnswered`); a wait
   # `:expire` left open or closed (`MishkaAutomation.Resources.Changes.Expire`) wakes nothing.
   defp emit(_changeset, %{purpose: purpose} = wait)
-       when purpose in [:level, :alert, :hub, :share, :cap],
+       when purpose in [:level, :alert, :hub, :share, :cap, :extension],
        do: {:ok, wait}
 
   defp emit(changeset, %{state: state} = wait) when state in [:answered, :expired] do

@@ -63,7 +63,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   def then_text(card, said), do: line(card, card.answer_kind, String.trim_trailing(said, "."))
 
   defp line(%{purpose: purpose, decision: decision}, :rejected, said)
-       when purpose not in [:alert, :hub, :share, :cap, :level],
+       when purpose not in [:alert, :hub, :share, :cap, :extension, :level],
        do: Card.then_text(decision, :rejected, said)
 
   defp line(card, kind, nil), do: then_line(card, kind)
@@ -73,6 +73,11 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
     do: plain("default", gettext_noop("Raised to level {$n}"), n: (decision || %{})["to"])
 
   defp then_line(%{purpose: :alert}, _kind), do: gettext("The alert's card is closed")
+
+  defp then_line(%{purpose: :extension}, :rejected),
+    do: gettext("The extension was told no, with the reason")
+
+  defp then_line(%{purpose: :extension}, _kind), do: gettext("The extension was told")
 
   defp then_line(%{purpose: :hub}, :approved),
     do: gettext("The agent's call runs when it looks again")

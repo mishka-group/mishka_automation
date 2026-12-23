@@ -886,6 +886,26 @@ test "the button gets a title", ctx do
 end
 ```
 
+### A person asked by your extension
+
+`MishkaAutomation.API.ask_person/1` opens a card, and answering it calls your hook in the same
+process, so a test needs no wait:
+
+```elixir
+test "the refund is sent once a person approves it", ctx do
+  :ok = plug_in("automation:decision:answered", MyShop.RefundAnswered, %{extension: :my_shop})
+
+  {:ok, card} = MyShop.Automation.ask_refund(ctx.site.id, order)
+  MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+
+  assert MyShop.refunded?(order)
+end
+```
+
+`test/mishka_automation/api_test.exs` does it with the extension of `usage-rules.md`, and with a site
+that switched Automation off: every call of `MishkaAutomation.API` then answers
+`{:error, :not_available}`.
+
 ## Knowledge's rows
 
 A plugin of Knowledge, or a test that reads what it keeps, starts from

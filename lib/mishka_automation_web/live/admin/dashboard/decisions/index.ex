@@ -931,6 +931,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp follow(%{purpose: :cap, decision: %{"link" => link}}) when is_binary(link),
     do: [navigate: link, link_label: gettext("Open its cap")]
 
+  defp follow(%{purpose: :extension, decision: %{"link" => link}}) when is_binary(link),
+    do: [navigate: link, link_label: gettext("Open its page")]
+
   defp follow(%{run_id: nil, workflow_id: id}) when is_binary(id),
     do: [navigate: Routes.workflow_path(id, "trust"), link_label: gettext("Open its level")]
 
@@ -1036,6 +1039,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp answered_words(%{purpose: :cap}, _form),
     do: gettext("The cap is raised. Its model calls go on.")
+
+  defp answered_words(%{purpose: :extension}, _form),
+    do: gettext("Answered. The extension that asked was told.")
 
   defp answered_words(card, form) do
     label =
@@ -1854,6 +1860,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           data-testid="chosen-note"
         >
           {gettext("Open the note")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@card.purpose == :extension and is_binary((@card.decision || %{})["link"])}
+          class="h-8!"
+          navigate={@card.decision["link"]}
+          data-testid="chosen-extension-page"
+        >
+          {gettext("Open its page")}
         </Components.action_button>
         <Components.action_button
           :if={@card.purpose == :cap and is_binary((@card.decision || %{})["link"])}

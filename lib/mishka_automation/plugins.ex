@@ -184,6 +184,7 @@ defmodule MishkaAutomation.Plugins do
         CardClass.Alert,
         CardClass.Hub,
         CardClass.Share,
+        CardClass.Extension,
         CardClass.Cap
       ]
     },

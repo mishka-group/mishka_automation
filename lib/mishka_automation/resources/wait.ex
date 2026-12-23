@@ -264,6 +264,15 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:card_class, "cap")
     end
 
+    create :open_extension do
+      description "Opens the card an extension asks a person with (`MishkaAutomation.API.ask_person/1`), with no run: the extension hears the answer."
+      accept [:decision, :title, :asked, :remind_at]
+      change set_attribute(:kind, :decision)
+      change set_attribute(:purpose, :extension)
+      change set_attribute(:step_id, "extension")
+      change set_attribute(:card_class, "extension")
+    end
+
     update :answer do
       description "A person answers a decision; its run goes on."
       require_atomic? false
@@ -447,6 +456,7 @@ defmodule MishkaAutomation.Wait do
              :open_hub,
              :open_share,
              :open_cap,
+             :open_extension,
              :reopen_share,
              :expire,
              :release,
@@ -514,10 +524,11 @@ defmodule MishkaAutomation.Wait do
                     :hub,
                     :share,
                     :cap,
+                    :extension,
                     :budget
                   ]
 
-      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run; `cap`: a budget or a model provider asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run; `budget`: a step's model call waits for room in a budget (`held_by_id`)."
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries; `share`: a note asks to be shared wider (`MishkaAutomation.Knowledge.ShareCard`), with no run; `cap`: a budget or a model provider asks for a higher cap (`MishkaAutomation.Spend.CapCard`), with no run; `extension`: an extension asks a person (`MishkaAutomation.API.Card`), with no run; `budget`: a step's model call waits for room in a budget (`held_by_id`)."
     end
 
     attribute :key, :string do

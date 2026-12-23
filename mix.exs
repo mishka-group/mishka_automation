@@ -29,6 +29,7 @@ defmodule MishkaAutomation.MixProject do
         source_ref: "v#{@version}",
         extras: [
           "README.md",
+          "usage-rules.md",
           "docs/testing-plugins.md",
           "docs/hub-plugins.md",
           "docs/knowledge-plugins.md",
@@ -113,7 +114,7 @@ defmodule MishkaAutomation.MixProject do
     [
       licenses: ["Apache-2.0"],
       maintainers: ["Shahryar Tavakkoli"],
-      files: ~w(lib .formatter.exs mix.exs LICENSE README* CHANGELOG.md),
+      files: ~w(lib .formatter.exs mix.exs LICENSE README* CHANGELOG.md usage-rules.md),
       links: %{
         "Mishka Automation" => "https://mishka.tools/cms/extensions/automation",
         "GitHub" => @source_url,

@@ -1502,6 +1502,37 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     refute render(view) =~ "The run goes on"
   end
 
+  test "an extension's card shows what it asks and its page, and says the extension was told",
+       ctx do
+    link = "/admin/dashboard/my-shop/orders/1042"
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+    for conn <- [ctx.conn, log_in(build_conn_for_host(), master)] do
+      {:ok, card} =
+        MishkaAutomation.API.ask_person(%{
+          site_id: ctx.site.id,
+          extension: "my_shop",
+          key: "refund:1042",
+          title: "Refund order 1042?",
+          question: "The buyer asks for $40 back.",
+          asks: ["permission:admin:dashboard:my_shop:refunds"],
+          link: link
+        })
+
+      {:ok, view, _html} = live(conn, @path)
+      render_async(view)
+      assert has_element?(view, "[data-testid=chosen-title]", "Refund order 1042?")
+      assert has_element?(view, ~s([data-testid=chosen-extension-page][href="#{link}"]))
+      refute has_element?(view, "[data-testid=chosen-run]")
+
+      approve(view)
+      assert Ash.get!(MishkaAutomation.Wait, card.id, ctx.opts).state == :answered
+      assert render(view) =~ "The extension that asked was told."
+      refute render(view) =~ "The run goes on"
+    end
+  end
+
   # Answers the chosen card and lets its answer show long enough: the page moves on when the
   # `{:settle, id}` of its own timer comes, which a test sends instead of waiting for a clock.
   defp approve(view) do

@@ -482,6 +482,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
              :open_hub,
              :open_share,
              :open_cap,
+             :open_extension,
              :close,
              :child_ended,
              :expire,

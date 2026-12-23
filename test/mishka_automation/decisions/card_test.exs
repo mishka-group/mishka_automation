@@ -432,7 +432,8 @@ defmodule MishkaAutomation.Decisions.CardTest do
     for {class, sentence} <- [
           {"share", "The note stays where it is"},
           {"level", "The workflow stays at its level"},
-          {"alert", "The alert's card is closed"}
+          {"alert", "The alert's card is closed"},
+          {"extension", "The extension that asked is told no"}
         ] do
       decision = %{"card_class" => class}
       assert Card.reject_text(decision) =~ sentence
@@ -445,8 +446,8 @@ defmodule MishkaAutomation.Decisions.CardTest do
              ) =~ "run"
     end
 
-    alert = %{decision: %{"card_class" => "alert"}}
-    refute Card.answered_text(alert, :approved) =~ "run"
+    for class <- ["alert", "extension"],
+        do: refute(Card.answered_text(%{decision: %{"card_class" => class}}, :approved) =~ "run")
 
     run_card = %{purpose: :approval, decision: %{}}
     assert unmarked(Card.answered_text(run_card, :approved)) == "Approved. The run goes on."

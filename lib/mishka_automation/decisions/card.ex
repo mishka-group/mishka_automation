@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Decisions.Card do
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.Draft
 
-  @no_run ~w(cap share level alert)
+  @no_run ~w(cap share level alert extension)
 
   @max_next 12
   @opens ["fan_out", "for_each"]
@@ -687,6 +687,9 @@ defmodule MishkaAutomation.Decisions.Card do
   defp no_run_reject("alert"),
     do: gettext("The alert's card is closed, with your reason. Nothing else follows.")
 
+  defp no_run_reject("extension"),
+    do: gettext("The extension that asked is told no, with your reason.")
+
   @doc """
   Whether the reason given on the card `wait` may be kept as a lesson: only a run's own card, whose
   workflow would read it. Never a cap's, which no step runs by, nor a sandbox try's, which judges
@@ -760,6 +763,9 @@ defmodule MishkaAutomation.Decisions.Card do
   defp no_run_rejected("alert"),
     do: gettext("The alert's card is closed. Nothing else followed.")
 
+  defp no_run_rejected("extension"),
+    do: gettext("The extension that asked was told no, with the reason.")
+
   @doc """
   The toast after a person answered `card` (a `MishkaAutomation.Wait`, or `nil` when it is gone)
   with `kind` (`:approved` or `:rejected`). A level card (`purpose: :level`) says what came of
@@ -797,6 +803,12 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp answered({"alert", _to, _rule}, _kind),
     do: gettext("The alert's card is closed. Nothing else follows.")
+
+  defp answered({"extension", _to, _rule}, :approved),
+    do: gettext("Approved. The extension that asked was told.")
+
+  defp answered({"extension", _to, _rule}, :rejected),
+    do: gettext("Rejected. The extension that asked was told no.")
 
   defp answered(_on_reject, :approved), do: gettext("Approved. The run goes on.")
 
@@ -953,7 +965,8 @@ defmodule MishkaAutomation.Decisions.Card do
   with the step its error path leads to (nil when the run fails), or `{"told", nil, nil}` on an
   agent's tool card, whose agent is told no and goes on; `cap` on a cap's card, whose cap stays;
   `call` on the card of an MCP hub call, which has no run: the call does not run; and `share`,
-  `level` or `alert` on those cards, which have no run either. A card that does not say is `stop`.
+  `level`, `alert` or `extension` on those cards, which have no run either. A card that does not
+  say is `stop`.
   """
   @spec on_reject(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
   def on_reject(%{"on_reject" => "path", "reject_to" => to}), do: {"path", to, nil}
@@ -963,7 +976,7 @@ defmodule MishkaAutomation.Decisions.Card do
   def on_reject(%{"on_reject" => "cap"}), do: {"cap", nil, nil}
   def on_reject(%{"card_class" => "hub"}), do: {"call", nil, nil}
 
-  def on_reject(%{"card_class" => class}) when class in ["share", "level", "alert"],
+  def on_reject(%{"card_class" => class}) when class in ["share", "level", "alert", "extension"],
     do: {class, nil, nil}
 
   def on_reject(_decision), do: {"stop", nil, nil}

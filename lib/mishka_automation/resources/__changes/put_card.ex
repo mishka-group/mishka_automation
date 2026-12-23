@@ -34,9 +34,14 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   def change(changeset, _opts, _context) do
     case {Ash.Changeset.get_attribute(changeset, :kind),
           Ash.Changeset.get_attribute(changeset, :purpose)} do
-      {:decision, purpose} when purpose in [:level, :alert, :hub, :share, :cap] -> changeset
-      {:decision, _step} -> Ash.Changeset.before_action(changeset, &put/1)
-      _timer -> changeset
+      {:decision, purpose} when purpose in [:level, :alert, :hub, :share, :cap, :extension] ->
+        changeset
+
+      {:decision, _step} ->
+        Ash.Changeset.before_action(changeset, &put/1)
+
+      _timer ->
+        changeset
     end
   end
 

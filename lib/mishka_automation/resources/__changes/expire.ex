@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
 
   @impl true
   def change(%{data: %{purpose: purpose}} = changeset, _opts, _context)
-      when purpose in [:alert, :hub, :share, :cap],
+      when purpose in [:alert, :hub, :share, :cap, :extension],
       do: changeset
 
   def change(%{data: %{purpose: :level}} = changeset, _opts, context),
