@@ -273,7 +273,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       assert has_element?(
                view,
-               row <> " a[data-testid=hub-server-see-tools][href*='/automation/library']",
+               row <>
+                 " a.whitespace-nowrap[data-testid=hub-server-see-tools][href*='/automation/library']",
                "See its tools"
              )
     end
