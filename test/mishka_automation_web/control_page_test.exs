@@ -245,8 +245,12 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       master = create_admin("more-models@example.com")
       :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
 
+      every = open(create_admin("every-site@example.com"))
+      assert has_element?(every, "h1", "The whole install, live")
+
       for user <- [ctx.admin, master] do
         view = open(user)
+        assert has_element?(view, "h1", "This site, live")
 
         assert has_element?(
                  view,

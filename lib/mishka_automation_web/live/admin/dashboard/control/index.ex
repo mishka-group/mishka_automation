@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   @moduledoc """
   The Control room (board "Control room: the live map and the trace explorer") at
-  `/admin/dashboard/automation/control`, opened from the Overview: the whole install, live.
+  `/admin/dashboard/automation/control`, opened from the Overview: the whole install, live, or the
+  one site a site admin has or a master picked.
 
     * The vital signs: the runs going now and the site's places for them (its runs at once), the
       runs of today and of the last minute, the model calls and the tool calls a minute, the cards
@@ -1136,6 +1137,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   def export_where(%{current_user: user}),
     do: gettext("Events of {$site}.", site: site_name(user.site_id))
+
+  # A person of one site, and a master who picked one, see that site only.
+  defp title(nil), do: gettext("The whole install, live")
+  defp title(_site_id), do: gettext("This site, live")
 
   defp site_name(site_id) do
     case SiteState.get(site_id) do
