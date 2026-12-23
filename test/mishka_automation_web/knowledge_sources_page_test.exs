@@ -160,4 +160,20 @@ defmodule MishkaAutomationWeb.KnowledgeSourcesPageTest do
     assert unmarked(render(view)) =~ "This source is gone."
     refute has_element?(view, "[data-testid=knowledge-source-drawer-body]")
   end
+
+  test "a source of a person's notebook is on their own page alone, also as it is added", ctx do
+    {:ok, theirs, _html} = open_knowledge(ctx.site_admin_conn)
+    {:ok, masters, _html} = open_knowledge(ctx.master_conn)
+
+    {:ok, notebook} = MishkaAutomation.Knowledge.notebook(ctx.site_admin, ctx.site.id)
+    address = "https://docs.example.com/feed.xml?token=mine"
+    own = source!(notebook, ctx.site_admin, address: address)
+
+    assert text(theirs, "[data-testid=knowledge-source-row]") =~ "token=mine"
+    refute text(masters, "[data-testid=knowledge-sources]") =~ "token=mine"
+    refute has_element?(masters, "[data-testid=knowledge-source-row]")
+
+    render_click(masters, "knowledge_source", %{"id" => own.id})
+    assert unmarked(render(masters)) =~ "This source is gone."
+  end
 end

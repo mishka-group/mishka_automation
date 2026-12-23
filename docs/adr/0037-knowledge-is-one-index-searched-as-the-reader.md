@@ -148,6 +148,9 @@ run's origin.
 - **What a run writes.** It keeps no personal note. A step's `knowledge.save` that names no memory keeps
   the note in its project's memory, for its workflow; one that asks for the scope `personal` is told
   to name another.
+- **A source that fills a personal memory is its owner's alone outside a run too**, as its notes are: its
+  name and address say what the person follows, so no list, count or page shows it to anyone else, a
+  master among them.
 - **What does not change.** The person outside a run, on the pages and over their own agent key, reads
   what is theirs. What a permission opens, such as the site's agent keys to who manages the hub,
   stays open in a run.

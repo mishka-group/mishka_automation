@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Knowledge
   alias MishkaAutomation.Knowledge.{Capture, Sources}
   alias MishkaAutomation.Knowledge.Source.Crawl
 
@@ -30,6 +31,8 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
     KnowledgeSource,
     KnowledgeSourceEntry
   }
+
+  alias MishkaCmsCore.Accounts.AdminSite
 
   setup :automation_site
 
@@ -486,6 +489,42 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
                |> Ash.create()
 
       assert Exception.message(error) =~ "Pick a memory you may add notes to."
+    end
+
+    test "a source that fills a personal memory is read, changed and counted by its owner alone",
+         ctx do
+      [owner, other] =
+        for _ <- 1..2,
+            do:
+              create_user_with_permissions!(["admin:dashboard:automation:*"],
+                site_id: ctx.site.id
+              )
+
+      master = "*" |> List.wrap() |> create_user_with_permissions!([])
+      master = AdminSite.acting(master, ctx.site.id)
+      {:ok, notebook} = Knowledge.notebook(owner, ctx.site.id)
+
+      own = source!(notebook, owner, address: "https://docs.example.com/feed.xml?token=mine")
+      shared = source!(ctx.memory, owner, address: "https://docs.example.com/news.xml")
+
+      for person <- [other, master] do
+        by = [actor: person, tenant: ctx.site.id]
+        listed = MishkaAutomation.list_knowledge_sources!(by ++ [page: [count: true]])
+
+        assert %{count: 1, results: [%{id: id}]} = listed
+        assert id == shared.id
+        assert Ash.count!(KnowledgeSource, by) == 1
+        assert {:error, _none} = Ash.get(KnowledgeSource, own.id, by)
+
+        assert {:error, _none} =
+                 own |> Ash.Changeset.for_update(:turn, %{on: false}, by) |> Ash.update()
+      end
+
+      by = [actor: owner, tenant: ctx.site.id]
+      assert Ash.count!(KnowledgeSource, by) == 2
+
+      assert %{on: false} =
+               own |> Ash.Changeset.for_update(:turn, %{on: false}, by) |> Ash.update!()
     end
 
     test "a source's captures are not the person's Captured today", ctx do

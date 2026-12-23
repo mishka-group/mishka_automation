@@ -28,6 +28,9 @@ defmodule MishkaAutomation.KnowledgeSource do
   away and keeps its notes, `:bring_back` undoes that, and a source removed a day ago is deleted
   by the trigger `:purge`.
 
+  A source that fills a personal memory is read by that memory's owner alone
+  (`MishkaAutomation.Resources.Checks.KnowledgeReach`): its address says what the person follows.
+
   Every write publishes `automation:knowledge_source:<site_id>:changed`, which the Knowledge page
   follows ("Sources that capture by themselves", `MishkaAutomation.Resources.Fragments.KnowledgeSourceAdmin`).
   """

@@ -55,6 +55,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
 
 - [ ] **A model call cut by a stop leaves no usage row:** the provider may charge for what it read and wrote so far, and nothing here counts it. Issue: [#320](https://github.com/mishka-group/mishka_automation/issues/320). `spend/in_flight.ex` `release_run/2`
+- [ ] **A step an extension writes asks the core's notifications by itself:** `notify:notification:read` is refused in a run by the hub's own rule, and the core's notifications know no run. Real once the core's read takes the origin of its caller. `engine/origin.ex`
 
 ## Templates
 

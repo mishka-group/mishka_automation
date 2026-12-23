@@ -22,12 +22,13 @@ defmodule MishkaAutomation.Knowledge.RunReadsTest do
   import MishkaAutomation.Test.HubLua, only: [caller: 3, lua_eval: 2]
   import MishkaAutomation.Test.HubToolCase, only: [assert_allowed: 1, call_tool: 3, record_ids: 1]
   import MishkaAutomation.Test.Knowledge
+  import MishkaAutomation.Test.Memory, only: [gate_heard: 0, plan!: 3]
 
   require Ash.Query
 
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Hub.Catalog
-  alias MishkaAutomation.{Knowledge, Run, Scope}
+  alias MishkaAutomation.{Knowledge, Memory, Run, Scope}
 
   alias MishkaAutomation.{
     KnowledgeCapture,
@@ -52,6 +53,7 @@ defmodule MishkaAutomation.Knowledge.RunReadsTest do
   alias MishkaAutomation.Tools.Rights
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Settings
 
   # A word that only the person's own records hold.
   @word "Quillfeather"
@@ -173,10 +175,12 @@ defmodule MishkaAutomation.Knowledge.RunReadsTest do
       %{
         "id" => "peek",
         "type" => "test.personal_reads",
-        "settings" => %{"ids" => Map.new(ids, fn {resource, id} -> {inspect(resource), id} end)}
+        "settings" => %{"ids" => named(ids)}
       }
     ])
   end
+
+  defp named(ids), do: Map.new(ids, fn {resource, id} -> {inspect(resource), id} end)
 
   defp run!(ctx, workflow, person) do
     {:ok, run} =
@@ -246,6 +250,26 @@ defmodule MishkaAutomation.Knowledge.RunReadsTest do
       run = run!(ctx, parent, ctx.people.admin)
       assert run.state == :succeeded
       assert get_in(output(run, "other"), ["steps", "peek", "output", "found"]) == []
+    end
+
+    test "in a memory run", ctx do
+      {:ok, _on} = Settings.put(Memory.sites_key(), [ctx.site.id])
+      gate_heard()
+
+      for {who, person} <- ctx.people do
+        ids = own!(ctx, person)
+
+        step = %{
+          "id" => "peek",
+          "type" => "test.personal_reads",
+          "settings" => %{"ids" => named(ids)}
+        }
+
+        plan = plan!([step], [], site_id: ctx.site.id)
+
+        assert {:ok, %{output: %{"found" => []}}} = Memory.call(plan, %{}, actor: person),
+               inspect(who)
+      end
     end
 
     test "in a \"Use a CMS tool\" step, whichever tool lists it", ctx do

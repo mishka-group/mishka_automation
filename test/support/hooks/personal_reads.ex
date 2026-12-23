@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Test.PersonalReads do
     kind: :tool,
     effect: :none,
     outcomes: ["ok"],
+    memory: true,
     settings: Settings
 
   require Ash.Query

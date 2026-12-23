@@ -78,6 +78,10 @@ and the one about secrets in logs and events.
    `run_reads_own_rows_test.exs` does it for the other records of one person, and fails on a new
    policy that opens rows by the reader's id until it is named.
 
+9. **A source that fills a personal memory is read by its owner alone**, its name and address with it.
+   The memory's own rule decides, so a list, a count, one by its id and a change of it answer nobody
+   else, a master among them (`sources_test.exs` "what leaks", `knowledge_sources_page_test.exs`).
+
 ## Not covered here
 
 - The Chrome pass of #246 (both roles, phone width), the board comparison and the guide.

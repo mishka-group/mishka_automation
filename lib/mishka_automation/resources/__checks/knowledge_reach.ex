@@ -36,12 +36,13 @@ defmodule MishkaAutomation.Resources.Checks.KnowledgeReach do
     * a share request of a personal note (`of: :request`), which names the note, nor its card in
       Decisions (`of: :card`);
     * a search its person made themselves, on a page or over their agent key (`of: :search`): only
-      those that runs made;
-    * a source that puts its notes in a personal memory (`of: :source`).
+      those that runs made.
 
-  Outside a run these answer everyone their own policies let in. What a source remembers of
-  its pages (`of: :entry`) carries the notes' titles, so one of a personal memory is its owner's
-  alone, as the notes are.
+  Outside a run these answer everyone their own policies let in.
+
+  **A source that fills a personal memory** (`of: :source`) and what it remembers of its pages
+  (`of: :entry`) are read by that memory's owner alone, and by no run: its name and address say
+  what the person follows, and its pages carry the notes' titles.
 
   `:write` (`of: :note, write: true`) asks whether the actor may add to the note's memory: a
   shared memory takes notes from everyone who may write Knowledge, a project's from the roles it
@@ -107,10 +108,10 @@ defmodule MishkaAutomation.Resources.Checks.KnowledgeReach do
   defp rule(:version, _write?, by),
     do: expr(exists(note, exists(memory, ^memory_read(by)) and ^scope_read(by)))
 
+  defp rule(:source, _write?, by), do: expr(exists(memory, ^own_kind(by)))
   defp rule(:entry, _write?, by), do: expr(exists(source.memory, ^own_kind(by)))
 
-  defp rule(of, _write?, %{own?: true}) when of in [:source, :request, :card], do: expr(true)
-  defp rule(:source, _write?, by), do: expr(exists(memory, ^own_kind(by)))
+  defp rule(of, _write?, %{own?: true}) when of in [:request, :card], do: expr(true)
   defp rule(:request, _write?, _in_run), do: expr(exists(note, scope != :personal))
 
   defp rule(:card, _write?, _in_run) do

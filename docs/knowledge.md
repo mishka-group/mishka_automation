@@ -228,6 +228,8 @@ and one the site no longer has is marked gone, its note kept. Past the day's cap
 and the next run is the next day's start (`[:mishka_cms, :automation_knowledge, :source,
 :capped]`); 20 captures of one source still running snooze it ten minutes (`:snoozed`). A run is
 the capture span with `source_id`. Its captures are not the person's Captured today.
+A source that fills a personal memory is its owner's alone: its name, its address and what it
+remembers are read by nobody else, a master among them, and counted for nobody else.
 
 A crawl fetches each page through `SafeFetch` (https only, no address inside the network, 5 MB a
 page), reads `robots.txt` per host (RFC 9309: our group or `*`, the longest rule wins,
