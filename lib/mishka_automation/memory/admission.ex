@@ -23,20 +23,37 @@ defmodule MishkaAutomation.Memory.Admission do
   between taking a place and writing its run down leaves a note the Keeper finds each minute
   (`enter/3`, `reconcile/0`).
 
+  On a cluster the workflow's cap, the site's and its starts a second hold for all the nodes
+  together (#159): each is counted within this node's part of it
+  (`MishkaAutomation.Memory.Cluster`), and past that part a place is borrowed of another node
+  (`lend/5`). A borrowed place is counted there, and goes back when the run ends; the lender
+  gives back the places of a node that is gone (`left/1`) and each minute those no run holds any
+  more (`settle/0`). The node's own cap is always its own.
+
   Its tables and counter are made by `MishkaAutomation.Memory.Keeper` (`tables/0`), so they live
   as long as the runs they count: when the Keeper restarts, the runs restart with it and the
   counts start again from zero (`MishkaAutomation.Memory.Supervisor`).
   """
 
+  alias MishkaAutomation.Memory.Cluster
+
   @table __MODULE__
   @runs MishkaAutomation.Memory.Admission.Runs
   @entering MishkaAutomation.Memory.Admission.Entering
   @reconciled [:mishka_cms, :automation_memory, :admission, :reconciled]
+  @lent MishkaAutomation.Memory.Admission.Lent
+  @settle_ms 60_000
   @atomics {__MODULE__, :node}
   @level [:mishka_cms, :automation_memory, :admission, :level]
 
   @typedoc "A workflow a place is taken for: its id and its own cap (`memory_at_once`), or nil."
   @type workflow :: {String.t(), pos_integer() | nil}
+
+  @typedoc """
+  The places of a start that another node lent it, by what they are counted under (`:workflow`,
+  `:site`); empty on one node.
+  """
+  @type borrowed :: [{:workflow | :site, {node(), reference()}}]
 
   @typedoc """
   A run in flight, as its caller wrote it down: its task, the watcher partition that watches it,
@@ -55,7 +72,8 @@ defmodule MishkaAutomation.Memory.Admission do
           required(:started) => integer(),
           required(:memory) => map(),
           required(:input) => map() | nil,
-          optional(:seen) => {String.t(), String.t()} | nil
+          optional(:seen) => {String.t(), String.t()} | nil,
+          optional(:borrowed) => borrowed()
         }
 
   @doc false
@@ -78,25 +96,27 @@ defmodule MishkaAutomation.Memory.Admission do
     ])
 
     :ets.new(@entering, [:named_table, :public, :set, write_concurrency: true])
+    :ets.new(@lent, [:named_table, :public, :set, write_concurrency: true])
     :persistent_term.put(@atomics, :atomics.new(2, signed: true))
     :ok
   end
 
   @doc """
   Takes a place as `take/4` does, for the calling process, and notes that it holds it until its
-  run is written down (`entered/1`): `{:ok, note}` or the limit that refused it. A caller killed
+  run is written down (`entered/1`): `{:ok, note, borrowed}` or the limit that refused it. A caller killed
   between the two would hold its place for ever; the Keeper finds its note each minute and gives
   the place back (`reconcile/0`).
   """
-  @spec enter(String.t(), workflow(), map()) :: {:ok, reference()} | {:error, atom()}
+  @spec enter(String.t(), workflow(), map()) ::
+          {:ok, reference(), borrowed()} | {:error, atom()}
   def enter(site_id, {workflow_id, _cap} = workflow, limits) do
     note = make_ref()
     :ets.insert(@entering, {note, self(), site_id, workflow_id, :asking})
 
     case take(site_id, workflow, limits) do
-      :ok ->
-        :ets.update_element(@entering, note, {5, :taken})
-        {:ok, note}
+      {:ok, borrowed} ->
+        :ets.update_element(@entering, note, {5, {:taken, borrowed}})
+        {:ok, note, borrowed}
 
       refused ->
         :ets.delete(@entering, note)
@@ -120,10 +140,13 @@ defmodule MishkaAutomation.Memory.Admission do
       for {note, caller, site_id, workflow_id, taken} <- :ets.tab2list(@entering),
           not Process.alive?(caller),
           :ets.take(@entering, note) != [],
-          taken == :taken,
-          do: {site_id, workflow_id}
+          {:taken, borrowed} <- [taken],
+          do: {site_id, workflow_id, borrowed}
 
-    Enum.each(gone, fn {site_id, workflow_id} -> untake(site_id, workflow_id) end)
+    Enum.each(gone, fn {site_id, workflow_id, borrowed} ->
+      untake(site_id, workflow_id, borrowed)
+    end)
+
     told(length(gone), gone |> Enum.map(&elem(&1, 0)) |> Enum.frequencies())
   end
 
@@ -137,58 +160,187 @@ defmodule MishkaAutomation.Memory.Admission do
   @doc """
   Takes one place for a run of `site_id`'s workflow `workflow` (`{id, its own cap or nil}`)
   within `limits` (a gate row, `MishkaAutomation.Memory.Gate`: `at_once`, `per_second`, `node`):
-  `:ok`, or which limit refused it. The most specific is asked first, each taken back on a
-  refusal: the site's starts in the second `now`, the workflow's runs in flight (counted always,
-  refused only past its cap), the site's, then the node's.
+  `{:ok, borrowed}` with the places another node lent (none on one node), or which limit refused
+  it. The most specific is asked first, each taken back on a refusal: the site's starts in the
+  second `now`, the workflow's runs in flight (counted always, refused only past its cap), the
+  site's, then the node's.
   """
   @spec take(String.t(), workflow(), map(), integer()) ::
-          :ok | {:error, :draining | :rate_limit | :workflow_limit | :site_limit | :node_limit}
+          {:ok, borrowed()}
+          | {:error, :draining | :rate_limit | :workflow_limit | :site_limit | :node_limit}
   def take(site_id, workflow, limits, now \\ System.system_time(:second))
 
   def take(site_id, {workflow_id, cap}, %{at_once: at_once, per_second: per_second} = limits, now) do
-    second = {:rate, site_id, now}
-    flow = {:workflow, workflow_id}
-    site = {:site, site_id}
+    asked = [
+      {{:rate, site_id, now}, per_second, :rate_limit},
+      {{:workflow, workflow_id}, cap, :workflow_limit},
+      {{:site, site_id}, at_once, :site_limit}
+    ]
 
-    cond do
-      closed?() ->
-        {:error, :draining}
+    with :ok <- open_node(), do: places(asked, site_id, limits.node, [])
+  end
 
-      bump(second, 1) > per_second ->
-        back([second], {:error, :rate_limit})
+  defp open_node, do: if(closed?(), do: {:error, :draining}, else: :ok)
 
-      over?(:ets.update_counter(@table, flow, {2, 1}, {flow, 0, site_id}), cap) ->
-        back([second, flow], {:error, :workflow_limit})
-
-      bump(site, 1) > at_once ->
-        back([second, flow, site], {:error, :site_limit})
-
-      :atomics.add_get(counter(), 1, 1) > limits.node ->
-        :atomics.sub(counter(), 1, 1)
-        back([second, flow, site], {:error, :node_limit})
-
+  defp places([], _site_id, most, taken) do
+    case :atomics.add_get(counter(), 1, 1) > most do
       true ->
-        :ok
+        :atomics.sub(counter(), 1, 1)
+        back(taken, :node_limit)
+
+      false ->
+        {:ok, for({{kind, _id}, {_node, _ref} = place} <- taken, do: {kind, place})}
     end
   end
 
-  defp over?(_count, nil), do: false
-  defp over?(count, cap), do: count > cap
+  defp places([{key, cap, limit} | rest], site_id, most, taken) do
+    case place(key, cap, site_id) do
+      {:ok, place} -> places(rest, site_id, most, [{key, place} | taken])
+      :full -> back(taken, limit)
+    end
+  end
 
-  defp bump(key, by), do: :ets.update_counter(@table, key, {2, by}, {key, 0})
+  @doc """
+  Takes one place of `key` within `cap` (nil for none): `{:ok, :here}` in this node's part of it,
+  `{:ok, {node, ref}}` in another's, or `:full`. `site_id` is the key's site.
+  """
+  @spec place(tuple(), pos_integer() | nil, String.t()) ::
+          {:ok, :here | {node(), reference()}} | :full
+  def place(key, cap, site_id) do
+    case own(key, cap, site_id) do
+      true -> {:ok, :here}
+      false -> Cluster.borrow(key, cap, site_id)
+    end
+  end
 
-  defp back(keys, refused) do
-    Enum.each(keys, &bump(&1, -1))
-    refused
+  defp own(key, nil, site_id), do: bump(key, 1, site_id) > 0
+
+  defp own(key, cap, site_id) do
+    case bump(key, 1, site_id) <= Cluster.share(cap, key) do
+      true ->
+        true
+
+      false ->
+        bump(key, -1, site_id)
+        false
+    end
+  end
+
+  defp bump(key, by, site_id \\ nil),
+    do: :ets.update_counter(@table, key, {2, by}, {key, 0, site_id})
+
+  defp back(taken, limit) do
+    Enum.each(taken, fn
+      {key, :here} -> bump(key, -1)
+      {_key, lent} -> Cluster.give_back(lent)
+    end)
+
+    {:error, limit}
+  end
+
+  @doc """
+  Another node, `borrower`, asks for a place of `key` in this node's part of `cap`: whether it has
+  one. It is noted under `ref` until `returned/1`.
+  """
+  @spec lend(tuple(), pos_integer(), String.t(), node(), reference()) :: boolean()
+  def lend(key, cap, site_id, borrower, ref) do
+    lent? = own(key, cap, site_id)
+
+    if lent? do
+      :ets.insert(@lent, {ref, key, borrower, System.monotonic_time(:millisecond)})
+      moved(:lent, key, borrower)
+    end
+
+    lent?
+  end
+
+  defp moved(name, key, borrower),
+    do: :telemetry.execute(Cluster.event(name), %{count: 1}, %{key: key, borrower: borrower})
+
+  @doc "The place lent under `ref` is free again. Said twice, it is given back once."
+  @spec returned(reference()) :: :ok
+  def returned(ref) do
+    for {_ref, key, borrower, _at} <- :ets.take(@lent, ref) do
+      bump(key, -1)
+      moved(:returned, key, borrower)
+    end
+
+    :ok
+  end
+
+  @doc "The node `gone` left the cluster, and its runs with it: the places lent to it are free."
+  @spec left(node()) :: :ok
+  def left(gone) do
+    @lent |> :ets.select([{{:"$1", :_, gone, :_}, [], [:"$1"]}]) |> Enum.each(&returned/1)
+  end
+
+  @doc """
+  Asks each node this one lent places to more than a minute ago which of them a run still holds
+  (`held/1`), and frees the others: a place whose answer or return was lost on the way. The
+  Keeper runs it each minute, in a task.
+  """
+  @spec settle(non_neg_integer()) :: :ok
+  def settle(older_ms \\ @settle_ms) do
+    before = System.monotonic_time(:millisecond) - older_ms
+
+    @lent
+    |> :ets.select([{{:"$1", :_, :"$2", :"$3"}, [{:"=<", :"$3", before}], [{{:"$2", :"$1"}}]}])
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.each(fn {borrower, refs} ->
+      case :rpc.call(borrower, __MODULE__, :held, [refs], 5_000) do
+        held when is_list(held) -> Enum.each(refs -- held, &returned/1)
+        {:badrpc, _reason} -> :ok
+      end
+    end)
+  end
+
+  @doc "Which of the borrowed places `refs` a run or a start of this node holds."
+  @spec held([reference()]) :: [reference()]
+  def held(refs) do
+    running = :ets.select(@runs, [{{:_, :_, %{borrowed: :"$1"}}, [{:"=/=", :"$1", []}], [:"$1"]}])
+
+    entering =
+      for {_n, _pid, _s, _w, {:taken, borrowed}} <- :ets.tab2list(@entering), do: borrowed
+
+    holding =
+      for {_kind, {_node, ref}} <- Enum.concat(running ++ entering), into: MapSet.new(), do: ref
+
+    Enum.filter(refs, &MapSet.member?(holding, &1))
+  end
+
+  @doc "Every node said `key` is full: `known_full?/1` for the next `ms`."
+  @spec full(tuple(), pos_integer()) :: true
+  def full(key, ms),
+    do: :ets.insert(@table, {{:full, key}, System.monotonic_time(:millisecond) + ms, nil})
+
+  @doc "Forgets what is known as full (`full/2`), so the next start asks the other nodes again."
+  @spec drop_known() :: true
+  def drop_known, do: :ets.match_delete(@table, {{:full, :_}, :_, :_})
+
+  @doc "Whether every node said a moment ago that `key` is full (`full/2`)."
+  @spec known_full?(tuple()) :: boolean()
+  def known_full?(key) do
+    case :ets.lookup(@table, {:full, key}) do
+      [{_key, until, _site}] -> until > System.monotonic_time(:millisecond)
+      [] -> false
+    end
   end
 
   defp counter, do: :persistent_term.get(@atomics)
 
-  @doc "Gives back a place of `site_id`'s workflow `workflow_id` that `take/4` gave and no run took up."
-  @spec untake(String.t(), String.t()) :: :ok
-  def untake(site_id, workflow_id) do
-    bump({:workflow, workflow_id}, -1)
-    bump({:site, site_id}, -1)
+  @doc """
+  Gives back a place of `site_id`'s workflow `workflow_id` that `take/4` gave: its `borrowed`
+  ones to the nodes that lent them, the others here.
+  """
+  @spec untake(String.t(), String.t(), borrowed()) :: :ok
+  def untake(site_id, workflow_id, borrowed \\ []) do
+    for key <- [{:workflow, workflow_id}, {:site, site_id}] do
+      case List.keyfind(borrowed, elem(key, 0), 0) do
+        {_kind, lent} -> Cluster.give_back(lent)
+        nil -> bump(key, -1)
+      end
+    end
+
     node_back()
   end
 
@@ -257,9 +409,7 @@ defmodule MishkaAutomation.Memory.Admission do
   def release(pid) do
     case :ets.take(@runs, pid) do
       [{^pid, _partition, run}] ->
-        bump({:workflow, run.workflow_id}, -1)
-        bump({:site, run.site_id}, -1)
-        node_back()
+        untake(run.site_id, run.workflow_id, Map.get(run, :borrowed, []))
         {:ok, run}
 
       [] ->
@@ -326,11 +476,27 @@ defmodule MishkaAutomation.Memory.Admission do
   def per_second(site_id, second \\ System.system_time(:second) - 1),
     do: count({:rate, site_id, second})
 
-  @doc "Drops the start counts of seconds gone. The Keeper calls it each second."
+  @doc """
+  Drops the start counts of seconds gone, the calls of minutes gone
+  (`MishkaAutomation.Memory.Connections`) and what is no longer known as full, with the places of
+  those lent. The Keeper calls it each second.
+  """
   @spec drop_seconds() :: non_neg_integer()
   def drop_seconds do
     old = System.system_time(:second) - 2
-    :ets.select_delete(@table, [{{{:rate, :_, :"$1"}, :_}, [{:<, :"$1", old}], [true]}])
+    minute = div(old, 60)
+    now = System.monotonic_time(:millisecond)
+
+    :ets.select_delete(@lent, [
+      {{:_, {:rate, :_, :"$1"}, :_, :_}, [{:<, :"$1", old}], [true]},
+      {{:_, {:calls, :_, :"$1"}, :_, :_}, [{:<, :"$1", minute}], [true]}
+    ])
+
+    :ets.select_delete(@table, [
+      {{{:rate, :_, :"$1"}, :_, :_}, [{:<, :"$1", old}], [true]},
+      {{{:calls, :_, :"$1"}, :_, :_}, [{:<, :"$1", minute}], [true]},
+      {{{:full, :_}, :"$1", :_}, [{:<, :"$1", now}], [true]}
+    ])
   end
 
   @doc """
@@ -340,7 +506,7 @@ defmodule MishkaAutomation.Memory.Admission do
   @spec level() :: :ok
   def level do
     sites =
-      for {{:site, site_id}, count} <- :ets.tab2list(@table),
+      for {{:site, site_id}, count, _site} <- :ets.tab2list(@table),
           count > 0,
           into: %{},
           do: {site_id, count}

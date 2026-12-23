@@ -96,8 +96,8 @@ defmodule MishkaAutomation.Memory do
   first (it depends on the extension), so its endpoint has answered the callers it held. What
   still runs after the wait is ended with its supervisor, counted in `left`.
 
-  Limits are counted per node: on a cluster a site's real cap is its limit times the nodes its
-  starts reach.
+  A workflow's cap, a site's and its starts a second hold for the whole cluster
+  (`MishkaAutomation.Memory.Cluster`, #159); the most one node holds is that node's.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -160,8 +160,9 @@ defmodule MishkaAutomation.Memory do
          :ok <- level(plan, opts[:level]),
          :ok <- fits(input, gate),
          :ok <- usable(plan, gate),
-         {:ok, note} <- Admission.enter(site_id, {plan.workflow_id, opts[:at_once]}, gate) do
-      begin(plan, input, opts, gate, note)
+         {:ok, note, borrowed} <-
+           Admission.enter(site_id, {plan.workflow_id, opts[:at_once]}, gate) do
+      begin(plan, input, Keyword.put(opts, :borrowed, borrowed), gate, note)
     else
       {:error, reason} -> rejected(plan, reason)
     end
@@ -282,7 +283,8 @@ defmodule MishkaAutomation.Memory do
         started: System.monotonic_time(:millisecond),
         memory: plan.memory,
         input: if(plan.memory.keep_failure_input, do: input),
-        seen: opts[:seen]
+        seen: opts[:seen],
+        borrowed: opts[:borrowed]
       })
 
     Admission.entered(note)

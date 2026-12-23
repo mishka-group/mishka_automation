@@ -121,7 +121,7 @@ defmodule MishkaAutomation.Memory.GateTest do
 
     caller =
       spawn(fn ->
-        {:ok, _note} = Admission.enter(site_id, {workflow_id, nil}, gate)
+        {:ok, _note, []} = Admission.enter(site_id, {workflow_id, nil}, gate)
         send(parent, :taken)
 
         receive do

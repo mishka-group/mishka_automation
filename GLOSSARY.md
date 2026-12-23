@@ -382,7 +382,13 @@ _Avoid_: this minute, per-minute window
 **Server cap (memory runs)**:
 The most memory runs one server holds in flight, every site together: a master's setting in
 Settings, Memory runs, never above the app's ceiling (`MishkaAutomation.Memory.NodeCap`).
-_Avoid_: node limit, global cap, cluster cap (#159 is the cluster's)
+_Avoid_: node limit, global cap, cluster cap
+
+**A server's part of a cap (memory runs)**:
+A workflow's cap, a site's and its starts a second are one number for all servers together. Each
+server owns a part of it and the parts add up to it; a server whose part is full borrows a free
+place of another's until the run ends (`MishkaAutomation.Memory.Cluster`, ADR 0049).
+_Avoid_: quota, shard, cap of each server
 
 **Servers tab (memory runs)**:
 The master's tab of the Control room's Memory runs part: each node heard in the last 5 seconds, its

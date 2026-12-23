@@ -14,7 +14,6 @@ grep -rn "# TODO" lib
 
 Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
 
-
 ## Workflows list
 
 - [ ] **Evals button** ("Evals: x of y pass"): counts sample eval cases. Real once eval suites exist. `workflow/sample.ex` `evals/1`; its link goes to the failing workflows until the suites page exists, `live/admin/dashboard/workflows/index.ex` `evals_path` (#28)
@@ -59,13 +58,11 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **A model call cut by a stop leaves no usage row:** the provider may charge for what it read and wrote so far, and nothing here counts it. Issue: [#320](https://github.com/mishka-group/mishka_automation/issues/320). `spend/in_flight.ex` `release_run/2`
 
-
 ## Templates
 
 - [ ] **Describe what you want:** the AI assistant drafts a workflow from what a person writes; until it exists the button opens Start empty and carries the "Sample" chip. `hooks/templates_page.ex` (#19; the page #34)
 
 ## Decisions
-
 
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
@@ -130,8 +127,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **The Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line (the Models chip counts every `model_*` line, the AI steps' own). `run/log.ex` (#79)
 - [ ] **Alerts to Slack or Telegram**: an alert goes to the bell, a decision card or a target a plugin adds; no channel plugin adds a chat yet, so the form offers none until one delivers on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
 
-- [ ] **Memory caps are a node's own:** on a cluster a site's real memory cap is its cap times the nodes its starts reach. `memory/admission.ex` (#159)
-
 ## MCP hub
 
 - [ ] **The key form says why a person may not use the MCP through its own hook, not gervaz's `live_errors`.** A relation pick in a gervaz form draws no `live_errors` before the first save (`MishkaGervaz.Form.Web.Events.RelationHandler.revalidate_form/2` builds `%{}`), so `KeyWindow.person_picked/2` asks `Validations.HubGroup.refusal_for/3` itself on a pick of the person or the MCP: one read of the person and the MCP more than the form's own validation. Done when gervaz draws a field's `live_errors` after a relation pick as it does after a typed change, and the hook's refusal goes. Issue: [mishka-group/mishka_gervaz#77](https://github.com/mishka-group/mishka_gervaz/issues/77) (point 1). `hub/key_window.ex` `person_picked/2`
@@ -181,7 +176,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Two edits made one right after the other are both kept** with mishka_cms_builder 0.0.6 (`kind_host.ex`, fixed in its PR 90); with 0.0.5 the second is now and then shown and not saved. After its release: ask for it in mix.exs. Issue: [#303](https://github.com/mishka-group/mishka_automation/issues/303).
 
 ## Knowledge
-
 
 The ground work is done (#229: the tables' shape, pgvector through the host's repo), and so are the rows (#230: memories, notes, versions and who reads each), the index (#231: items, pieces, the parsers, chunkers and enrichers, with no model), search (#232: one door, full text, filtered before it ranks, with its logs; its speed bars held with a margin since #245), the Knowledge page (#233: memories, notes, scopes, the trail and Find by meaning), one note's page (#234), embeddings (#236: the `req_llm` embedder, spaces, the embed job, the `meaning` arm and a model change with no gap) the hub and Lua (#240: `knowledge.search`, `.ask` and `.save` in the `knowledge` group, and a script step's `knowledge.search` and `knowledge.save`) and workflows (#241: Search Knowledge and Keep a note, the memories a workflow and a step read and write, one reader per job), sharing wider (#235: the share request and its card, Approve, Keep narrow, Take it back and Undo, the look-again trigger) and capture (#237: a link, a text, a file or a chat message in five steps, and where it belongs) and evals (#242: the suite "Knowledge search", its cases, runs and page, and the gate before a new space goes live), rerankers and memory systems (#243), and the SDK (#244: `docs/knowledge-plugins.md`, the "Knowledge SDK" docs group, and `OutsideNotes`, an extension proved with the kit alone), and scale (#245: a million pieces measured, the meaning arm's two paths, plans for their values, the search log purge, the `:scale` test), and the close-out (#246: the security review, the board check, the measured comparison with the boards and the first-day guide `docs/artifacts/knowledge-guide/`). The plan is [#228](https://github.com/mishka-group/mishka_automation/issues/228) (`docs/knowledge.md`, ADR 0037); each line goes when its stage merges.
 

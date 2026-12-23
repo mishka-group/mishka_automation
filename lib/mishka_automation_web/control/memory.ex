@@ -409,7 +409,8 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp cap_done(nil), do: gettext("It runs at most the site's limit at once in memory.")
 
   defp cap_done(cap),
-    do: gettext("It runs at most {$count} at once in memory, on each server.", count: cap)
+    do:
+      gettext("It runs at most {$count} at once in memory, on all servers together.", count: cap)
 
   # A press of the state already kept (a window left open in another tab after the state
   # changed) writes nothing.

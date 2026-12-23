@@ -127,7 +127,9 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     |> render_submit()
 
     assert reread(ctx).memory_at_once == 40
-    assert unmarked(render(view)) =~ "It runs at most 40 at once in memory, on each server."
+
+    assert unmarked(render(view)) =~
+             "It runs at most 40 at once in memory, on all servers together."
 
     assert [%{kind: :cap, from: nil, to: "40"}] =
              Ash.read!(MemoryAction, tenant: ctx.site.id, authorize?: false)

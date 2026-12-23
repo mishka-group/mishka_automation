@@ -555,7 +555,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         label: memory_at_once_label(site_id),
         note:
           gettext_noop(
-            "on each server, for the workflows that run in memory; a start past it is refused with 429, or runs durable when its workflow says so"
+            "on all servers together, for the workflows that run in memory; a start past it is refused with 429, or runs durable when its workflow says so"
           ),
         unit: gettext_noop("runs"),
         min: 1,
@@ -569,7 +569,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         type: :integer,
         label: gettext_noop("Memory runs started in a second"),
         note:
-          gettext_noop("on each server; past it a start is refused with 429, or runs durable"),
+          gettext_noop(
+            "on all servers together; past it a start is refused with 429, or runs durable"
+          ),
         unit: gettext_noop("starts"),
         min: 1,
         max: Map.get(shipped.ceilings, :memory_per_second, 20_000),

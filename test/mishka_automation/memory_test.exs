@@ -138,10 +138,10 @@ defmodule MishkaAutomation.MemoryTest do
     flow = {Ecto.UUID.generate(), nil}
     limits = %{at_once: 100, per_second: 2, node: 1_000_000}
 
-    assert :ok = Admission.take(site, flow, limits, 10)
-    assert :ok = Admission.take(site, flow, limits, 10)
+    assert {:ok, []} = Admission.take(site, flow, limits, 10)
+    assert {:ok, []} = Admission.take(site, flow, limits, 10)
     assert {:error, :rate_limit} = Admission.take(site, flow, limits, 10)
-    assert :ok = Admission.take(site, flow, limits, 11)
+    assert {:ok, []} = Admission.take(site, flow, limits, 11)
     assert Admission.in_flight({:workflow, elem(flow, 0)}) == 3
 
     capped = {elem(flow, 0), 3}

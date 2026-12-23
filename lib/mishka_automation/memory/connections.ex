@@ -17,8 +17,9 @@ defmodule MishkaAutomation.Memory.Connections do
   "Who may use it" holds as for a durable run (`MishkaAutomation.Resources.Actions.Sign.allowed/3`):
   the workflow's project and owner are read once and kept beside its connections, and a run that
   started by itself uses a connection only when "Runs that start by themselves" is on. "Calls a
-  minute, at most" counts this node's memory calls of the minute in a counter; a durable run
-  counts the rows of its calls, so the limit holds for each apart.
+  minute, at most" counts the memory calls of the minute, of every node together
+  (`MishkaAutomation.Memory.Admission.place/3`); a durable run counts the rows of its calls, so the
+  limit holds for each apart.
 
   A connection changed or deleted (`MishkaAutomation.Resources.Notifiers.MemoryNotices`), or a
   workflow moved to another project or owner, is forgotten on every node at once: the site's
@@ -57,6 +58,7 @@ defmodule MishkaAutomation.Memory.Connections do
 
   alias MishkaAutomation.Connection
   alias MishkaAutomation.Connection.{Calls, Skips}
+  alias MishkaAutomation.Memory.Admission
   alias MishkaAutomation.Resources.Actions.Sign
 
   @table __MODULE__
@@ -125,12 +127,10 @@ defmodule MishkaAutomation.Memory.Connections do
 
   defp in_limit(%{calls_per_minute: nil}), do: :ok
 
-  defp in_limit(%{id: id, calls_per_minute: most} = connection) do
-    key = {:calls, id, minute()}
-
-    case :ets.update_counter(@uses, key, 1, {key, 0}) <= most do
-      true -> :ok
-      false -> Sign.busy(connection)
+  defp in_limit(%{id: id, site_id: site_id, calls_per_minute: most} = connection) do
+    case Admission.place({:calls, id, minute()}, most, site_id) do
+      {:ok, _place} -> :ok
+      :full -> Sign.busy(connection)
     end
   end
 
@@ -233,12 +233,7 @@ defmodule MishkaAutomation.Memory.Connections do
     |> Enum.group_by(fn {site_id, _row} -> site_id end, fn {_site_id, row} -> row end)
     |> Enum.each(fn {site_id, rows} -> Calls.record_all(site_id, rows) end)
 
-    now = minute()
-
-    :ets.select_delete(@uses, [
-      {{{:calls, :_, :"$1"}, :_}, [{:<, :"$1", now}], [true]},
-      {{{:failed, :_, :"$1"}, :_}, [{:<, :"$1", now}], [true]}
-    ])
+    :ets.select_delete(@uses, [{{{:failed, :_, :"$1"}, :_}, [{:<, :"$1", minute()}], [true]}])
 
     :ok
   end
