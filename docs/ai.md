@@ -830,9 +830,8 @@ another extension's step type may name one too):
   the canvas, one undo step. What the step has is marked; when nothing can be given (no AI step is
   chosen, a step that calls no tools, the most a step takes, a page that only shows the workflow)
   the line over the list and a press say why. The Library has one search for its three tabs, kept
-  by the builder. `AI.Hooks.Library` adds the tabs on
-  `"builder:components"`; they show with mishka_cms_builder 0.0.6 (`Builder.Library.draws_tabs?/0`),
-  and with an older one the step's own chips are the way.
+  by the builder. `AI.Hooks.Library` adds the tabs on `"builder:components"`; the step's own chips
+  are the other way.
 - The fields of `ai.extract` and the labels of `ai.classify` go up and down a place with
   mishka_gervaz 0.0.17 (`AI.Builder.RowsMove`, #289).
 - A cap that caps nothing is refused by the type's settings struct (`max_cost` is more than 0, the
@@ -1222,7 +1221,7 @@ wishes with their results are in the handoff `docs/handoffs/2026-12-23-workflow-
 Tests: `ai/assistant_test.exs` (each limit and each way it ends), `scenarios/assistant_workflow_test.exs`
 (asked, published by a person, run) and `ai/assistant_recorded_test.exs`: 26 wishes answered by a real
 cheap model (`Test.AssistantWishes`), replayed, each draft published and run. What an answer lacks is
-noted beside its wish. They need mishka_cms_builder 0.0.6 and are skipped without it.
+noted beside its wish.
 
 ## The summary and tags of a captured note (#312)
 
@@ -1240,8 +1239,7 @@ config :mishka_automation, MishkaAutomation.AI.Enricher.CapturedNote, timeout: 3
 
 Each has its line in `TODO.md` too.
 
-- **Packages to release:** the Builder library's Tools and Skills tabs wait for
-  mishka_cms_builder 0.0.6 (#284), and rows that move for mishka_gervaz 0.0.17 (#289).
+- **A package to release:** rows that move wait for mishka_gervaz 0.0.17 (#289).
 - **Skills:** the eval suites of a skill
   before it goes live (#43).
 - **Prompts:** versions and tests of a prompt (#43). **Checks** on an AI step's answer (#41).

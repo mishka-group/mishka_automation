@@ -45,4 +45,4 @@ A page that only watches says why for Rename too: the rail's button asks the ser
 
 mishka_cms_builder 0.0.6 (PR 90) opens no window on a page that watches, closes one when the draft moves,
 and merges the typing in the inputs and the knowledge into one step. A window module that only shows exports
-`watching?/0` (the Level drawer does). With 0.0.5 a window opens there, and its save is refused.
+`watching?/0` (the Level drawer does).

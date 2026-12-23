@@ -53,7 +53,7 @@ defmodule MishkaAutomation.AI.Assistant do
     * `{:ok, answer}`: the answer's row, `working`, or `failed` at once when the site's rules keep
       the draft from an agent. How it ends is told on `MishkaAutomation.Topics.assistant/1`;
     * `{:error, :not_available}`: no model is set for the job `assistant` nor for `default`, the
-      Agent step is off, or the installed builder has no door for an assistant (`missing/1` says
+      Agent step is off, or the site has no workflow builder (`missing/1` says
       which in a sentence). Nothing is kept;
     * `{:error, sentence}`: the person may not edit this workflow, the page is not theirs, the
       answer before it still works, or the message is empty or too long. Nothing is kept.

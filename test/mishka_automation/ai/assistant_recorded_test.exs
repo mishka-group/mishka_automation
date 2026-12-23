@@ -24,7 +24,6 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
 
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.{AssistantMessage, Run, Workflow}
-  alias MishkaAutomation.Builder.Door
   alias MishkaAutomation.Dev.Generator
 
   alias MishkaAutomation.Test.{
@@ -257,11 +256,9 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
     end
   end
 
-  # With the assistant's part of the builder (mishka_cms_builder 0.0.6, TODO.md): the same recorded
-  # answers through `Assistant.ask/3`, with what it says it did.
+  # The same recorded answers through `Assistant.ask/3`, with what it says it did.
   for %{key: key, set: set, wish: text} <- AssistantWishes.all() do
-    @tag wish: key,
-         skip: if(!Door.there?(), do: "the installed builder has no part for an assistant")
+    @tag wish: key
     test "the assistant answers #{set} \"#{text}\" as is noted", ctx do
       wish =
         AssistantWishes.all() |> Enum.find(&(&1.key == ctx.wish)) |> AssistantWishes.of_answer()

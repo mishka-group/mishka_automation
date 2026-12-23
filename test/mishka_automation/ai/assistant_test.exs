@@ -18,16 +18,12 @@ defmodule MishkaAutomation.AI.AssistantTest do
 
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.{AssistantMessage, Run, Workflow}
-  alias MishkaAutomation.Builder.Door
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.{SiteLimits, StandIns}
   alias MishkaAutomation.Test.{AI, AssistantPage}
   alias MishkaAutomation.Tools
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCore.Install.Extensions
-
-  # The builder's part for an assistant is in mishka_cms_builder 0.0.6 (TODO.md).
-  @moduletag skip: if(!Door.there?(), do: "the installed builder has no part for an assistant")
 
   @monday [
     %{

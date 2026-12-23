@@ -15,7 +15,6 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
 
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.{AssistantMessage, Run, Workflow}
-  alias MishkaAutomation.Builder.Door
   alias MishkaAutomation.Test.{AI, AssistantPage, WorkflowAgent}
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsCore.Install.Extensions
@@ -98,9 +97,7 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
   end
 
   for who <- [:site_admin, :master] do
-    # Needs the assistant's part of the builder (mishka_cms_builder 0.0.6, TODO.md).
-    @tag who: who,
-         skip: if(!Door.there?(), do: "the installed builder has no part for an assistant")
+    @tag who: who
     test "a #{who} asks, publishes and tries what was drafted", ctx do
       person =
         if ctx.who == :master,

@@ -79,10 +79,7 @@ defmodule MishkaAutomation.Test.AssistantPage do
         stamp: loaded.stamp
       })
 
-    # Found at run time, as `Builder.Door` finds it: the released builder may have no such part.
-    for assistant <- [MishkaCmsBuilder.Assistant],
-        Code.ensure_loaded?(assistant),
-        do: :ok = assistant.seat(session.token, person)
+    :ok = MishkaCmsBuilder.Assistant.seat(session.token, person)
 
     %{kind: WorkflowKind.key(), id: id, token: session.token}
   end

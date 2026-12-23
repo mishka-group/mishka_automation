@@ -59,11 +59,8 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
   @moduledoc """
   The Tools and Skills tabs of the builder's Library (#284, `MishkaAutomationWeb.AI.Library`).
 
-  Their body is tested on an open session in a small page of its own (`Shelf`), so with any
-  builder: what a press gives, what is marked, and why a press gives nothing. The tabs themselves
-  are tested in the editor when the installed builder draws them
-  (`MishkaAutomationWeb.Builder.Library.draws_tabs?/0`); without that the Library has its Steps
-  alone, and an AI step picks in its own chips (`MishkaAutomationWeb.Builder.StepAITest`).
+  Their body is tested on an open session in a small page of its own (`Shelf`): what a press gives,
+  what is marked, and why a press gives nothing. The tabs themselves are tested in the editor.
   """
   use MishkaAutomation.ConnCase, async: false
 
@@ -72,7 +69,6 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
   import MishkaCmsCore.Test.Text
 
   alias MishkaAutomation.AI.Builder.Shelf, as: Entries
-  alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Builder.LibraryTabsTest.Shelf
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
@@ -289,89 +285,81 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
     end
   end
 
-  if Library.draws_tabs?() do
-    describe "the editor's Library" do
-      test "has Steps, Tools and Skills, and gives to the step chosen on the canvas, for both",
-           ctx do
-        {_asks, alone} = two_tools(ctx)
+  describe "the editor's Library" do
+    test "has Steps, Tools and Skills, and gives to the step chosen on the canvas, for both",
+         ctx do
+      {_asks, alone} = two_tools(ctx)
 
-        for person <- ctx.people do
-          workflow = workflow!(ctx)
-          view = editor(person, workflow)
-          view |> element("#pb-kind-library-tab-tools") |> render_click()
-          render_async(view)
-          assert text(view, "[data-testid=ai-library-hint]") =~ "Select an AI step first"
+      for person <- ctx.people do
+        workflow = workflow!(ctx)
+        view = editor(person, workflow)
+        view |> element("#pb-kind-library-tab-tools") |> render_click()
+        render_async(view)
+        assert text(view, "[data-testid=ai-library-hint]") =~ "Select an AI step first"
 
-          render_hook(view, "select", %{"type" => "node", "id" => "Desk"})
-          view |> element("#pb-lefttab-library") |> render_click()
-          render_async(view)
-          view |> search(alone) |> press(alone)
+        render_hook(view, "select", %{"type" => "node", "id" => "Desk"})
+        view |> element("#pb-lefttab-library") |> render_click()
+        render_async(view)
+        view |> search(alone) |> press(alone)
 
-          assert settings(workflow, "Desk")["tools"] == [alone]
-          assert has_element?(view, "[data-testid=ai-library-given]")
-          assert render(view) |> unmarked() =~ "was given to"
+        assert settings(workflow, "Desk")["tools"] == [alone]
+        assert has_element?(view, "[data-testid=ai-library-given]")
+        assert render(view) |> unmarked() =~ "was given to"
 
-          render_hook(view, "undo", %{})
-          refute settings(workflow, "Desk")["tools"]
-          refute has_element?(view, "[data-testid=ai-library-given]")
+        render_hook(view, "undo", %{})
+        refute settings(workflow, "Desk")["tools"]
+        refute has_element?(view, "[data-testid=ai-library-given]")
 
-          view |> element("#pb-kind-library-tab-skills") |> render_click()
-          render_async(view)
-          assert has_element?(view, "[data-testid=ai-library-skills]")
-        end
+        view |> element("#pb-kind-library-tab-skills") |> render_click()
+        render_async(view)
+        assert has_element?(view, "[data-testid=ai-library-skills]")
       end
+    end
 
-      test "searches the three tabs by one text, which stays when the tab changes, for both",
-           ctx do
-        {_asks, alone} = two_tools(ctx)
+    test "searches the three tabs by one text, which stays when the tab changes, for both",
+         ctx do
+      {_asks, alone} = two_tools(ctx)
 
-        for person <- ctx.people do
-          view = editor(person, workflow!(ctx))
-          view |> element("#pb-kind-library-search") |> render_change(%{"search" => alone})
-          refute has_element?(view, "[data-testid=kind-entry]")
+      for person <- ctx.people do
+        view = editor(person, workflow!(ctx))
+        view |> element("#pb-kind-library-search") |> render_change(%{"search" => alone})
+        refute has_element?(view, "[data-testid=kind-entry]")
 
-          view |> element("#pb-kind-library-tab-tools") |> render_click()
-          render_async(view)
-          assert has_element?(view, "#ai-library-tools-search input[value='#{alone}']")
-          assert has_element?(view, "[data-testid=ai-library-entry][data-name='#{alone}']")
-          search(view, "nothing is named so")
-          assert has_element?(view, "[data-testid=ai-library-empty]")
+        view |> element("#pb-kind-library-tab-tools") |> render_click()
+        render_async(view)
+        assert has_element?(view, "#ai-library-tools-search input[value='#{alone}']")
+        assert has_element?(view, "[data-testid=ai-library-entry][data-name='#{alone}']")
+        search(view, "nothing is named so")
+        assert has_element?(view, "[data-testid=ai-library-empty]")
 
-          view |> element("#pb-kind-library-tab-skills") |> render_click()
-          render_async(view)
-
-          assert has_element?(
-                   view,
-                   "#ai-library-skills-search input[value='nothing is named so']"
-                 )
-
-          assert has_element?(view, "[data-testid=ai-library-empty]")
-          view |> element("[data-testid=ai-library-clear]") |> render_click()
-
-          view |> element("#pb-kind-library-tab-steps") |> render_click()
-          assert has_element?(view, "[data-testid=kind-entry]")
-          refute has_element?(view, "#pb-kind-library-search input[value='nothing is named so']")
-        end
-      end
-
-      test "Coding agent wears Later in its tile, and no other step does", ctx do
-        view = ctx.people |> hd() |> editor(workflow!(ctx))
-        badge = "[data-testid=kind-entry-badge]"
+        view |> element("#pb-kind-library-tab-skills") |> render_click()
+        render_async(view)
 
         assert has_element?(
                  view,
-                 "[data-graph-entry='steps:later.coding_agent'] #{badge}",
-                 "Later"
+                 "#ai-library-skills-search input[value='nothing is named so']"
                )
 
-        refute has_element?(view, "[data-graph-entry='steps:ai.agent'] #{badge}")
+        assert has_element?(view, "[data-testid=ai-library-empty]")
+        view |> element("[data-testid=ai-library-clear]") |> render_click()
+
+        view |> element("#pb-kind-library-tab-steps") |> render_click()
+        assert has_element?(view, "[data-testid=kind-entry]")
+        refute has_element?(view, "#pb-kind-library-search input[value='nothing is named so']")
       end
     end
-  else
-    test "a builder that draws no tab of its own shows the Steps alone", ctx do
+
+    test "Coding agent wears Later in its tile, and no other step does", ctx do
       view = ctx.people |> hd() |> editor(workflow!(ctx))
-      assert has_element?(view, "#pb-kind-library-search")
-      refute has_element?(view, "[id^=pb-kind-library-tab-]")
+      badge = "[data-testid=kind-entry-badge]"
+
+      assert has_element?(
+               view,
+               "[data-graph-entry='steps:later.coding_agent'] #{badge}",
+               "Later"
+             )
+
+      refute has_element?(view, "[data-graph-entry='steps:ai.agent'] #{badge}")
     end
   end
 end

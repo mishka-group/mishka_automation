@@ -19,8 +19,9 @@ SPDX-License-Identifier: Apache-2.0
 - `test/support/assistant_wishes.ex`: 26 wishes, each with what a good draft holds and what a run of it
   does. `ai/assistant_recorded_test.exs` replays each answer, publishes its draft and runs it. They are
   the first examples of the assistant's suite when #329 is there.
-- Needs mishka_cms_builder 0.0.6 (its PR 90). With 0.0.5 `ask/3` answers `:not_available` and the tests
-  are skipped, on CI too. A host makes one new table, `mishka_automation_assistant_messages`.
+- Needs mishka_cms_builder 0.0.6-alpha.1 (on Hex, required in `mix.exs`, still optional): a site without
+  the builder has no assistant, and `ask/3` answers `:not_available`. A host makes one new table,
+  `mishka_automation_assistant_messages`.
 
 ## The hand check: real calls, 2026-12-23
 

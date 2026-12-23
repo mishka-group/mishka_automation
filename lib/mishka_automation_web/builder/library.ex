@@ -42,7 +42,6 @@ defmodule MishkaAutomationWeb.Builder.Library do
   alias MishkaAutomationWeb.Builder.TriggerPart
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
-  alias MishkaCmsBuilderWeb.Live.KindParts
   alias MishkaCmsCore.Builder.Events
 
   @icons %{
@@ -132,26 +131,11 @@ defmodule MishkaAutomationWeb.Builder.Library do
   def skills?(_ctx), do: drawn?("skills")
 
   @doc """
-  Whether a plugin on `builder:components` draws the body of the library tab `tab` and the
-  installed builder can show it (`draws_tabs?/0`).
+  Whether a plugin on `builder:components` draws the body of the library tab `tab`
+  (`MishkaCmsBuilderWeb.Live.KindParts.drawn/2`).
   """
   @spec drawn?(String.t()) :: boolean()
-  def drawn?(tab),
-    do: draws_tabs?() and Enum.any?(Events.collect(:components, []), &(&1.group == tab))
-
-  @doc """
-  Whether the installed mishka_cms_builder lets a library tab draw its own body (its 0.0.6,
-  `MishkaCmsBuilderWeb.Live.KindParts.drawn/2`).
-  """
-  @spec draws_tabs?() :: boolean()
-  def draws_tabs?, do: Code.ensure_loaded?(KindParts) and function_exported?(KindParts, :drawn, 2)
-
-  @doc """
-  Whether the installed mishka_cms_builder draws a rail's own Inspector head (its 0.0.6,
-  `MishkaCmsBuilderWeb.Live.KindParts.head/2`).
-  """
-  @spec draws_heads?() :: boolean()
-  def draws_heads?, do: Code.ensure_loaded?(KindParts) and function_exported?(KindParts, :head, 2)
+  def drawn?(tab), do: Enum.any?(Events.collect(:components, []), &(&1.group == tab))
 
   # An entry of Other steps says why it is there.
   defp unclaimed(entry, nil, info, families),

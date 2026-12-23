@@ -34,11 +34,10 @@ for its models, none without an AI step.
 
 - The first browser check's findings are fixed (2026-12-22, below); they were proven by tests, so
   look at them once more in the browser, as a master and a site admin and on a narrow screen.
-- Rows of labels and fields move (#289), and the Library has its Tools and Skills tabs (#284), once
-  a host runs mishka_gervaz 0.0.17 and mishka_cms_builder 0.0.6 (their open PRs 82 and 90). Until
-  then both are off by themselves. After the releases: raise both in `mix.exs`, then drop
-  `ai/builder/rows_move.ex`, what `ai/inspector/picks_handler.ex` works around and
-  `Builder.Library.draws_tabs?/0`.
+- Rows of labels and fields move (#289) once a host runs mishka_gervaz 0.0.17 (its open PR 82); until
+  then they are off by themselves. After its release: raise it in `mix.exs`, then drop
+  `ai/builder/rows_move.ex` and what `ai/inspector/picks_handler.ex` works around. The builder's part
+  is done: mishka_cms_builder 0.0.6-alpha.1 is required since 2026-12-23.
 - The Checks chip (#41); a prompt's Versions and tests
   (#43); My own agent and Server agent (#40, #71).
 - Two field types are not only for AI and belong in gervaz one day: a label with a line at its
@@ -78,8 +77,8 @@ No migration: the forms have no table.
 
 - The library's AI steps are Generate, Extract, Classify, Agent, Coding agent (muted, a family's
   `later/0`, #40) and Compare models. The type ids did not change.
-- The Inspector's head of a step (`StepRail.head/1`) and the Library's Tools and Skills tabs show
-  with mishka_cms_builder 0.0.6 (#284). With 0.0.5 the head's line stands under the builder's own.
+- The Inspector's head of a step (`StepRail.head/1`) and the Library's Tools and Skills tabs are
+  drawn by the builder (0.0.6-alpha.1, #284).
 - The Publish window lists the Audit's four `ready_*` checks. The board's fifth, saved test cases,
   waits for the prompt tests (#43).
 - An agent's card is in words (`Agent.Review.decision/5`), and an approved card says how its run

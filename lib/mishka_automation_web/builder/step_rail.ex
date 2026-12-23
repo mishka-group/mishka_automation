@@ -675,25 +675,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   def render(%{step: %{type: "trigger"}} = assigns) do
     trigger = TriggerPart.of_node(assigns.step)
-    group = Graph.get(assigns.session.document, assigns.step.container)
-
-    assigns =
-      assign(assigns, trigger: trigger, group: group, main?: TriggerPart.main?(assigns.step))
+    assigns = assign(assigns, trigger: trigger, main?: TriggerPart.main?(assigns.step))
 
     ~H"""
     <div id={@id} data-testid="trigger-rail" class="flex flex-col">
-      <div class="border-b border-(--pb-divider) px-4 py-3">
-        <p
-          :if={not Library.draws_heads?()}
-          class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text-hint)"
-        >
-          <.says step={@step} group={@group} />
-        </p>
-        <div :if={not @main?} class="mt-2 flex flex-wrap gap-1.5">
-          <Parts.small id="trigger-remove-start" click="remove_start" target={@myself} danger>
-            {gettext("Remove this start")}
-          </Parts.small>
-        </div>
+      <div :if={not @main?} class="flex border-b border-(--pb-divider) px-4 py-3">
+        <Parts.small id="trigger-remove-start" click="remove_start" target={@myself} danger>
+          {gettext("Remove this start")}
+        </Parts.small>
       </div>
 
       <div class="px-4 py-3" data-testid="trigger-setup">
@@ -760,7 +749,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def render(assigns) do
     info = info(assigns.step.type)
     inspector = inspector(assigns.step.type)
-    group = Graph.get(assigns.session.document, assigns.step.container)
     fields = FormWindow.text_fields(assigns.step)
     value_fields = value_fields(assigns, fields)
 
@@ -769,7 +757,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         info: info,
         inspector: inspector,
         chips: chips(assigns.step, inspector),
-        group: group,
         level: MishkaAutomationWeb.Builder.Live.level(assigns) || 2,
         ready: ready(assigns),
         uses: Values.uses(assigns.session.document, assigns.step),
@@ -796,12 +783,6 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     <div id={@id} data-testid="step-rail" class="flex flex-col">
       <div class="flex items-start gap-2.5 border-b border-(--pb-divider) px-4 py-3">
         <div class="min-w-0 flex-1">
-          <p
-            :if={not Library.draws_heads?()}
-            class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text-hint)"
-          >
-            <.says step={@step} group={@group} />
-          </p>
           <p
             :if={@databases != []}
             class="m-0 mt-1 text-[11.5px] font-semibold text-(--pb-text-3)"
