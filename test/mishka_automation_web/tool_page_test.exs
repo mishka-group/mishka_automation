@@ -650,8 +650,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "a tool that may never be called counts each call refused", ctx do
-    never!(ctx, @destroy)
     workflow = workflow!(ctx, @destroy)
+    never!(ctx, @destroy)
     run!(ctx, workflow)
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy))
@@ -680,8 +680,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "a call of another day says its day, one of today only its time", ctx do
-    never!(ctx, @destroy)
     workflow = workflow!(ctx, @destroy)
+    never!(ctx, @destroy)
     run!(ctx, workflow)
     run!(ctx, workflow)
     then = DateTime.add(DateTime.utc_now(), -3, :day)
