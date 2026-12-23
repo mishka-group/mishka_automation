@@ -29,8 +29,10 @@ defmodule MishkaAutomation.Test.Helpers.Http do
   (`ExUnit.Callbacks.start_supervised!/1`).
 
   `listen_tls!/2` is a TLS server that answers every request "ok", for what a client checks of a
-  certificate and which name it asks for.
+  certificate and which name it asks for. `resolve/2` answers a host's address with no DNS.
   """
+
+  @public {93, 184, 215, 14}
 
   @typedoc "What the function answers for one request."
   @type reply ::
@@ -39,6 +41,22 @@ defmodule MishkaAutomation.Test.Helpers.Http do
           | {:broken, pos_integer(), [{String.t(), String.t()}], [iodata()]}
           | :closed
           | :hang
+
+  @doc """
+  The suite's resolver of the host a step asks (`config/test.exs`, `:resolver` of
+  `MishkaAutomation.StepType.Net`), so no test depends on what the network's DNS answers:
+  `localhost` and a name under it are this machine, a host that starts with `inside.` is a private
+  address and every other name a public one. A test about a name nothing knows puts its own there.
+  """
+  @spec resolve(charlist(), :inet | :inet6) :: {:ok, [:inet.ip_address()]} | {:error, :nxdomain}
+  def resolve(_host, :inet6), do: {:error, :nxdomain}
+
+  def resolve(host, :inet) do
+    case host |> to_string() |> String.split(".") do
+      ["inside" | _rest] -> {:ok, [{10, 0, 0, 7}]}
+      labels -> {:ok, [if(List.last(labels) == "localhost", do: {127, 0, 0, 1}, else: @public)]}
+    end
+  end
 
   @doc "Starts a listener for the calling test, see the moduledoc; answers its port."
   @spec listen!((map() -> reply())) :: :inet.port_number()

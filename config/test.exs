@@ -229,6 +229,10 @@ config :mishka_automation, MishkaAutomation.AI.Call, try_wait: 1
 config :mishka_automation, MishkaAutomation.Knowledge.Reranker.ReqLlm,
   req_http_options: [plug: {Req.Test, MishkaAutomation.Knowledge.Reranker.ReqLlm}]
 
+# A step's request (`MishkaAutomation.StepType.Net`) looks its host up through the suite's own
+# resolver too, so a test passes the same whatever the network's DNS answers.
+config :mishka_automation, :resolver, &MishkaAutomation.Test.Helpers.Http.resolve/2
+
 # A captured link (`MishkaAutomation.Knowledge.Source.Link`) is fetched through core's SafeFetch;
 # in the suite it goes to a `Req.Test` stub of that name, and names resolve through the suite's
 # own resolver (`MishkaAutomation.Test.Knowledge.resolve/1`): a host starting `inside.` answers a

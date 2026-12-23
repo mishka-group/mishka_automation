@@ -526,7 +526,8 @@ defmodule MishkaAutomation.Knowledge.SpendTest do
     # so nothing could leave this machine.
     setup do
       test = self()
-      on_exit(fn -> Application.delete_env(:mishka_automation, :resolver) end)
+      suites = Application.fetch_env!(:mishka_automation, :resolver)
+      on_exit(fn -> Application.put_env(:mishka_automation, :resolver, suites) end)
 
       Application.put_env(:mishka_automation, :resolver, fn host, _family ->
         send(test, {:looked_up, to_string(host)})
