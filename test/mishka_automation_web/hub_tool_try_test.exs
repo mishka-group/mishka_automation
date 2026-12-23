@@ -12,10 +12,11 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, TriedCard}
   alias MishkaAutomation.{HubCall, HubServer, Scope, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.OutsideServer
+  alias MishkaAutomationWeb.Hub.ToolTry
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -115,7 +116,7 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
     end
   end
 
-  test "a tried call that asks first shows its answer once its card is approved, here or through the card",
+  test "a tried call that asks first runs in its open window, and its card ends with the window",
        ctx do
     {:ok, _set} = StandIns.set_tool_policy(ctx.master, ctx.site.id, tool(ctx, @ask), :ask)
 
@@ -132,40 +133,124 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
       # The box is still open: it shows the answer by itself.
       view = open.(conn, name)
       assert has_element?(view, "#{result}[data-tone=asked]", "it waits for a person")
+      assert has_element?(view, result, "when it is closed, the question ends and nothing runs")
       card = waiting(ctx)
-      assert has_element?(view, "#{result} a[href='#{Routes.decisions_path(card.id)}']")
+      link = "#{result} a[href='#{Routes.decisions_path(card.id)}'][target=_blank]"
+      assert has_element?(view, link, "Open its card in a new tab")
       refute_received {:called, _name, _args}
 
-      answer!(card, "approved", person)
+      card = answer!(card, "approved", person)
+      assert card.then_text == "The call runs once in the window that asked, while it is open"
       render(view)
       assert has_element?(view, "#{result}[data-tone=ok]", "the answer")
       assert_received {:called, _name, %{"question" => "Now?"}}
-
-      # The box was left: the approved card leads back to it, and the call runs once.
-      GenServer.stop(open.(conn, name).pid)
-      card = waiting(ctx)
-      answer!(card, "approved", person)
-      refute_received {:called, _name, _args}
-      {:ok, decisions, _html} = live(conn, Routes.decisions_path(card.id))
-      render_async(decisions)
-      [path] = decisions |> element("[data-testid=result-tried]") |> render() |> hrefs()
-
-      for {tone, said} <- [{"ok", "the answer"}, {"ok", "it ran already"}] do
-        {:ok, view, _html} = live(conn, path)
-        render_async(view)
-        assert has_element?(view, "#{result}[data-tone=#{tone}]", said)
-      end
-
-      assert_received {:called, _name, _args}
-      refute_received {:called, _name, _args}
+      {:ok, decided, _html} = live(conn, Routes.decisions_path(card.id))
+      assert render_async(decided) =~ "its answer shows there"
 
       # A no is said in words.
       view = open.(conn, name)
       ctx |> waiting() |> answer!("rejected", person)
       render(view)
       assert has_element?(view, "#{result}[data-tone=refused]", "A person said no")
+
+      # The page is left: the card ends for whoever has it open, and nobody can say yes.
+      view = open.(conn, name)
+      card = waiting(ctx)
+      {:ok, deck, _html} = live(conn, Routes.decisions_path(card.id))
+      render_async(deck)
+      assert has_element?(deck, "[data-testid=chosen-approve]")
+      ended(card, fn -> GenServer.stop(view.pid) end)
+      render_async(deck)
+      refute has_element?(deck, "[data-testid=chosen-approve]")
+      assert unmarked(text(deck)) =~ "The window that asked was closed, so nothing runs"
+
+      assert {:error, _ended} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, person)
+
+      {:ok, list, _html} = live(conn, Routes.decisions_path(card.id) <> "&tab=expired")
+      render_async(list)
+      assert has_element?(list, "#row-#{card.id} [data-testid=card-kind]", "Taken back")
+
+      assert [%{outcome: :refused, reason: "window_closed", pending: nil}] =
+               for(row <- calls(ctx.site.id), row.card_id == card.id, do: row)
+
       refute_received {:called, _name, _args}
     end
+  end
+
+  test "a record the person may see in the archive is said to be archived, any other only not found",
+       ctx do
+    admin = create_admin("a#{System.unique_integer([:positive])}@example.com", ctx.site.id, ["*"])
+    page = create_page!(site_id: ctx.site.id)
+    theirs = create_page!(site_id: create_site!().id)
+    for one <- [page, theirs], do: Ash.destroy!(one, authorize?: false, tenant: one.site_id)
+
+    for conn <- [log_in(build_conn_for_host(), admin), ctx.master_conn] do
+      {:ok, view, _html} = open_hub(conn, :tool, "runtime:page:destroy")
+      view |> element("[data-testid=tool-try]") |> render_click()
+
+      said = fn id, run ->
+        view
+        |> form("#tool-try-args-form", form: %{args: %{id: id}, key: "change"})
+        |> render_submit(%{form: %{run: run}})
+
+        render(view)
+        view |> element("[data-testid=tool-try-result]") |> render()
+      end
+
+      for run <- ["call", "dry"] do
+        assert said.(page.id, run) =~ "This record is archived"
+
+        for id <- [theirs.id, Ecto.UUID.generate()] do
+          html = said.(id, run)
+          assert html =~ "No record of this id is here"
+          refute html =~ "archived"
+        end
+      end
+    end
+  end
+
+  test "a tried card ends when its window is closed or its box goes on to something else", ctx do
+    {:ok, _set} = StandIns.set_tool_policy(ctx.master, ctx.site.id, tool(ctx, @ask), :ask)
+
+    for conn <- [log_in(build_conn_for_host(), decider!(ctx)), ctx.master_conn] do
+      window = on_page(conn, @write)
+      ended(waiting(ctx), fn -> render_click(window, "close_window", %{"id" => ToolTry.id()}) end)
+      refute has_element?(window, "[data-testid=tool-try-result]")
+
+      hub = on_hub(conn, @ask)
+
+      ended(waiting(ctx), fn ->
+        hub |> element("[data-testid=hub-tryout-tool]") |> render_click()
+      end)
+
+      refute has_element?(hub, "[data-testid=hub-tryout-result]")
+    end
+
+    refute_received {:called, _name, _args}
+  end
+
+  test "a yes the page did not take before its window was closed runs nothing", ctx do
+    admin = decider!(ctx)
+
+    {:ok, caller} =
+      Caller.builder(%{user: admin, site_id: ctx.site.id, group: "dev", read_only: false})
+
+    {:asked, %{card: card_id}} =
+      Call.run(caller, @write, %{"question" => "Now?"}, tried_on: :tool)
+
+    ctx |> waiting() |> answer!("approved", admin)
+    beside = TriedCard.watch(card_id, ctx.site.id)
+    ref = Process.monitor(beside)
+    :ok = TriedCard.left(beside)
+    assert_receive {:DOWN, ^ref, :process, ^beside, _reason}
+
+    assert [%{outcome: :refused, reason: "window_closed", ran_at: %DateTime{}}] =
+             for(row <- calls(ctx.site.id), row.card_id == card_id, do: row)
+
+    assert Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id).state == :answered
+    assert Call.card_status(caller, card_id) == {:done, :refused}
+    refute_received {:called, _name, _args}
   end
 
   test "a card whose server is removed can't happen any more, says why and takes no answer",
@@ -348,6 +433,20 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
     card
   end
 
+  # Runs `leave` and waits until the card said that it ended.
+  defp ended(card, leave) do
+    id = card.id
+    [topic] = MishkaAutomation.Topics.cards(card.site_id)
+    :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+    leave.()
+
+    assert_receive %Phoenix.Socket.Broadcast{payload: %{data: %Wait{id: ^id, state: :taken_back}}}
+
+    :ok = Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, topic)
+  end
+
+  defp text(view), do: view |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+
   defp answer!(card, answer, person) do
     given =
       Map.merge(
@@ -358,8 +457,6 @@ defmodule MishkaAutomationWeb.HubToolTryTest do
     {:ok, card} = Scope.update(card, :answer, %{answer: given}, person)
     card
   end
-
-  defp hrefs(html), do: html |> LazyHTML.from_fragment() |> LazyHTML.attribute("href")
 
   test "a tool that cannot be tried says why, and where to go on", ctx do
     why = "[data-testid=hub-tryout-why]"

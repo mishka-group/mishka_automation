@@ -43,7 +43,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.Hub.Tool
+  alias MishkaAutomation.Hub.{Error, Tool}
 
   @hidden "•••"
 
@@ -157,7 +157,7 @@ defmodule MishkaAutomation.Hub.DryRun do
         {:ok, record}
 
       {:error, _not_reached} ->
-        {:invalid, plain("default", gettext_noop("No record you may reach has this id."), [])}
+        {:invalid, Error.not_there()}
     end
   end
 

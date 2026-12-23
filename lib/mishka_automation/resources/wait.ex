@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Wait do
   `MishkaAutomation.Resources.Fragments.WaitLevel`), or an alert's card (`purpose: :alert`, no
   run, `MishkaAutomation.Alert.Deliver`; answering it or its end closes it, nothing more), an MCP
   hub call that asks first (`purpose: :hub`, no run, `MishkaAutomation.Hub.Call`; approved, the
-  call runs on its caller's next look; the person it asks answers it without the Decisions
+  call runs on its caller's next look, a tried one in the window that asked; the person it asks answers it without the Decisions
   area, `MishkaAutomation.Resources.Checks.OwnHubCard`): a timer (`until`), a
   person's decision (`decision`: the prompt, who answers, the form, when it expires), room in a
   budget for its step's model call (`purpose: :budget`,
@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Wait do
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
   `expired` or `cancelled` after, or `taken_back` when the agent whose MCP hub call it is no longer
-  needs the answer. The card of such a call, or of a run's step that uses
+  needs the answer, or the window a person tried it in was closed (`:window_closed`). The card of such a call, or of a run's step that uses
   such tools only, is `cancelled` when the outside server of its tools is removed
   (`:server_removed`), and the run goes on without them.
 
@@ -379,6 +379,13 @@ defmodule MishkaAutomation.Wait do
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
     end
 
+    update :window_closed do
+      description "The window a person tried the call in was closed: its answer has nowhere to show and nothing runs after it, so the waiting MCP hub card ends (`MishkaAutomation.Hub.TriedCard`)."
+      require_atomic? false
+      change get_and_lock_for_update()
+      change {MishkaAutomation.Resources.Changes.AgentOnCard, say: :closed}
+    end
+
     update :close do
       description "Its run was cancelled (`:run_cancelled`): it ends without waking anything."
       validate attribute_equals(:state, :open)
@@ -496,6 +503,7 @@ defmodule MishkaAutomation.Wait do
              :agent_add_line,
              :agent_take_back,
              :server_removed,
+             :window_closed,
              :expire,
              :release,
              :release_held,

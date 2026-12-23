@@ -887,9 +887,13 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @doc """
   Who took the MCP hub `card` back and why, without the last period: the agent by its name and its
-  own words (`MishkaAutomation.Hub.AskedCard.take_back/3`).
+  own words (`MishkaAutomation.Hub.AskedCard.take_back/3`), or the window a person tried it in,
+  which was closed (`MishkaAutomation.Hub.TriedCard`).
   """
   @spec taken_back_text(map()) :: String.t()
+  def taken_back_text(%{decision: %{"window_closed" => true}}),
+    do: gettext("The window that asked was closed, so nothing runs")
+
   def taken_back_text(%{decision: decision}) do
     back = (decision || %{})["taken_back"] || %{}
 

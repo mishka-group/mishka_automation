@@ -8,18 +8,28 @@ defmodule MishkaAutomationWeb.Hub.Tried do
   its share (`MishkaAutomationWeb.Hub.Tryout` on the hub, `MishkaAutomationWeb.Hub.ToolTry` on a
   changing tool's page).
 
-    * the card keeps which page it was tried on (`tried_on` of `MishkaAutomation.Hub.Call.run/4`),
-      and once it is approved Decisions links the person who tried it there (`answer_path/2`);
-    * the page follows the site's cards. When the one it waits for changes, or when the card's
-      link opens it (`?card=<id>`), the component asks the door how the call stands
-      (`answer/3`): approved, it runs now, once, as it does when an agent looks again, and the
-      answer is drawn in the box.
+    * the page keeps what its result box shows with `put/3`. While that is a call that waits for a
+      person, the box waits for its card, which lives as long as the box does
+      (`MishkaAutomation.Hub.TriedCard`): its link opens in a new tab, so the box stays;
+    * the page follows the site's cards. When the one it waits for changes, the component asks the
+      door how the call stands (`answered/3`): approved, it runs now, once, and the answer is drawn
+      in the box.
   """
 
-  alias MishkaAutomation.Hub.{Call, Caller}
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.Hub.{Archived, Call, Caller, Error, Tool, TriedCard}
   alias MishkaAutomation.Wait
   alias MishkaAutomationWeb.Routes
+  alias Phoenix.LiveView.Socket
   alias Phoenix.Socket.Broadcast
+
+  @archived gettext_noop(
+              "This record is archived, so the tool does not reach it. Restore it first, then try again."
+            )
 
   @doc "The id of the card `message` says changed, or nil for any other message."
   @spec card_of(term()) :: String.t() | nil
@@ -33,31 +43,70 @@ defmodule MishkaAutomationWeb.Hub.Tried do
     :ok
   end
 
-  @doc "How the tried call of the card `card_id` stands for `caller`, as `shown` draws an answer."
-  @spec answer(Caller.t(), String.t(), (Call.answer() | {:done, atom()} -> map())) :: map()
-  def answer(%Caller{} = caller, card_id, shown),
-    do: caller |> Call.card_status(card_id) |> shown.()
+  @doc """
+  Shows `result` (nil for nothing) in the box of a call on the site `site_id`. The card of the
+  call it showed before ends when the box no longer waits for it.
+  """
+  @spec put(Socket.t(), map() | nil, String.t() | nil) :: Socket.t()
+  def put(%{assigns: %{result: %{card: card}}} = socket, %{card: card} = result, _site_id),
+    do: assign(socket, :result, result)
+
+  def put(%{assigns: assigns} = socket, result, site_id) do
+    if beside = assigns[:beside], do: TriedCard.left(beside)
+    beside = result && result[:card] && TriedCard.watch(result.card, site_id)
+    assign(socket, result: result, beside: beside)
+  end
+
+  @doc "Asks the door, as `caller`, how the call the box waits for stands, and shows it."
+  @spec answered(Socket.t(), Caller.t(), (Call.answer() | {:done, atom()} -> map())) :: Socket.t()
+  def answered(%{assigns: %{result: %{card: card_id}} = assigns} = socket, caller, shown) do
+    case caller |> Call.card_status(card_id) |> shown.() do
+      %{card: ^card_id} = waits ->
+        assign(socket, :result, waits)
+
+      settled ->
+        TriedCard.settled(assigns.beside)
+        assign(socket, result: settled, beside: nil)
+    end
+  end
 
   @doc """
-  The page that shows the answer of the approved MCP hub `card` to `me`, the person who tried it;
-  nil for a card an agent opened, one another person tried and one that was not approved.
+  `answer` of a call of `tool` with `args`, or of its dry run. When the record it names was not
+  found and is one the person archived or may see in the archive, it says that
+  (`MishkaAutomation.Hub.Archived`).
   """
-  @spec answer_path(map(), String.t()) :: String.t() | nil
-  def answer_path(
-        %{
-          purpose: :hub,
-          state: :answered,
-          answer_kind: :approved,
-          id: id,
-          decision: %{"tried_on" => page, "acts_as" => me, "tool" => tool}
-        } = card,
-        me
-      ),
-      do: path(page, tool, id, card.site_id)
+  @spec told(tuple(), Caller.t(), Tool.t() | nil, map()) :: tuple()
+  def told(answer, %Caller{} = caller, %Tool{} = tool, args) do
+    case not_there?(answer) and Archived.names?(caller, tool, args) do
+      true -> {:refused, {:check, plain("default", @archived, [])}}
+      false -> answer
+    end
+  end
 
-  def answer_path(_card, _me), do: nil
+  def told(answer, _caller, _no_tool, _args), do: answer
 
-  defp path("hub", tool, id, _site_id), do: Routes.hub_path(try: tool, card: id)
-  defp path("tool", tool, id, site_id), do: Routes.tried_tool_path(tool, id, site_id)
-  defp path(_agent, _tool, _id, _site_id), do: nil
+  defp not_there?({:refused, {:check, said}}), do: not_there?(said)
+  defp not_there?({outcome, said}) when outcome in [:failed, :invalid], do: not_there?(said)
+  defp not_there?(said) when is_binary(said), do: String.contains?(said, Error.not_there())
+  defp not_there?(_another), do: false
+
+  attr(:result, :map, required: true)
+  attr(:class, :string, required: true)
+  attr(:testid, :string, required: true)
+
+  @doc "The link to the card the box waits for, in a new tab, so the box is still there for the answer."
+  def card_link(assigns) do
+    ~H"""
+    <.link
+      :if={@result[:card]}
+      href={Routes.decisions_path(@result.card)}
+      target="_blank"
+      rel="noopener"
+      class={@class}
+      data-testid={@testid}
+    >
+      {gettext("Open its card in a new tab")}
+    </.link>
+    """
+  end
 end

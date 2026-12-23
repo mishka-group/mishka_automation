@@ -207,7 +207,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(origin: Facts.origin(socket.assigns.current_user.site_id))
       |> assign(servers: Helpers.pick(params["servers"], ~w(all in out), "all"))
       |> assign(clients: Helpers.pick(params["clients"], ~w(connected all), "connected"))
-      |> assign(try: tried(params["try"]), tried_card: Helpers.uuid(params["card"]))
+      |> assign(:try, tried(params["try"]))
       |> read_first()
       |> asked_to_add(params["add"])
 
@@ -699,7 +699,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         servers: assigns.servers,
         clients: assigns.clients,
         try: assigns[:try],
-        card: assigns[:tried_card],
         live_held: assigns[:live_held],
         agent: %{source: assigns.agent_source, shown: assigns.agent_shown}
       })

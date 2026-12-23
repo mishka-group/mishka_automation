@@ -17,6 +17,9 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
   `:cancelled` the same way, with `"gone"` (`%{"server"}`): what it asks can't happen any more. That
   one ends the card of a run's step too.
 
+  When the window a person tried the call in was closed, `say: :closed` (`:window_closed`) ends it
+  as `:taken_back` with `"window_closed"` (`MishkaAutomation.Hub.TriedCard`).
+
   The action locks the card first (`get_and_lock_for_update`), so an answer that was given before
   wins and a line is never lost to another one written at the same moment. A person who read the
   card before a line came is asked to read it again (`MishkaAutomationWeb.Decisions.Press`). Whose
@@ -89,6 +92,9 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
     gone = %{"server" => Changeset.get_argument(changeset, :server)}
     changeset |> put(decision, "gone", gone) |> ended(:cancelled)
   end
+
+  defp said(:closed, changeset, decision),
+    do: changeset |> put(decision, "window_closed", true) |> ended(:taken_back)
 
   defp ended(changeset, state) do
     Changeset.force_change_attributes(changeset, %{

@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(scope: Numbers.scope(user, user.site_id))
       |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
-      |> assign(confirming: nil, tried_card: nil)
+      |> assign(confirming: nil)
       |> assign(use: Use.none(), used: @unused, calls: [], use_of: nil, fresh: [])
       |> Ask.attach()
       |> Windows.attach()
@@ -187,26 +187,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> read(String.slice(name, 0, 200))
       |> start_use()
       |> pick_tab(params["tab"])
-      |> tried_card(Params.uuid(params["card"]))
 
     {:noreply, new_socket}
   end
-
-  # The card of a tried call leads back here: Try it opens on its answer
-  # (`MishkaAutomationWeb.Hub.Tried`).
-  defp tried_card(socket, card_id) when is_binary(card_id) do
-    case connected?(socket) and not socket.assigns.tool.missing? do
-      true ->
-        socket
-        |> assign(trying?: true, tried_card: card_id)
-        |> Windows.open(ToolTry.id())
-
-      false ->
-        socket
-    end
-  end
-
-  defp tried_card(socket, _none), do: socket
 
   # A tool nobody has holds no policy, so its page has no Policy tab.
   defp pick_tab(%{assigns: %{tool: tool}} = socket, tab) do
@@ -872,7 +855,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         tool={@tool}
         actor={@current_user}
         site_id={@site_id}
-        card={@tried_card}
+        open?={Windows.open?(assigns, ToolTry.id())}
       />
 
       <Windows.drawer

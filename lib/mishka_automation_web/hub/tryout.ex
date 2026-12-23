@@ -13,8 +13,8 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
     * pressing one describes it (`MishkaAutomation.Hub.Catalog.describe/3`): what it takes, its
       risk and what this site lets it do alone;
     * a tool that asks first opens a decision card, and the box shows the answer once it is
-      approved (`MishkaAutomationWeb.Hub.Tried`), here at once or through the card's own link
-      (`?try=<name>&card=<id>`);
+      approved. The card ends with the box: when the page is left, or another tool is picked
+      (`MishkaAutomationWeb.Hub.Tried`);
     * `call_tool` runs it through the hub's door (`MishkaAutomation.Hub.Call.run/3`) as a
       read-only caller named "Try it": only a tool that reads can be found, and the call is a line
       of the call log like an agent's. What the tool takes is a form drawn from its input schema
@@ -75,7 +75,6 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   def mount(socket) do
     {:ok,
      assign(socket,
-       card: nil,
        q: "",
        found: [],
        picked: nil,
@@ -101,7 +100,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   end
 
   def update(%{card_changed: id}, %{assigns: %{result: %{card: id}}} = socket),
-    do: {:ok, answered(socket, id)}
+    do: {:ok, answered(socket)}
 
   def update(%{card_changed: _another}, socket), do: {:ok, socket}
 
@@ -110,28 +109,18 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       socket
       |> assign(Map.take(assigns, [:id, :part, :record, :context]))
       |> try_named()
-      |> tried_card()
 
     {:ok, new_socket}
   end
 
-  # A card's link names the card: its call's answer is shown once, when the page is live.
-  defp tried_card(%{assigns: %{context: %{card: id}, card: before}} = socket)
-       when is_binary(id) and id != before do
-    case connected?(socket) and is_map(socket.assigns.picked) do
-      true -> socket |> assign(:card, id) |> answered(id)
-      false -> socket
-    end
-  end
-
-  defp tried_card(socket), do: socket
-
-  defp answered(socket, card_id) do
+  defp answered(socket) do
     case caller(socket) do
-      {:ok, caller} -> assign(socket, :result, Tried.answer(caller, card_id, &shown/1))
+      {:ok, caller} -> Tried.answered(socket, caller, &shown/1)
       _no_site -> socket
     end
   end
+
+  defp put(socket, result), do: Tried.put(socket, result, socket.assigns.context[:site_id])
 
   # The page's `try` (a tool's own page sends its name): described once, as a press on it would.
   defp try_named(%{assigns: %{context: %{try: name}, tried: tried}} = socket)
@@ -150,16 +139,19 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   def handle_event("find", %{"q" => q}, socket) do
     q = String.slice(String.trim(q), 0, 120)
 
-    {:noreply,
-     assign(socket,
-       q: q,
-       found: found(socket, q),
-       picked: nil,
-       result: nil,
-       why: nil,
-       way: nil,
-       searched?: q != ""
-     )}
+    new_socket =
+      socket
+      |> put(nil)
+      |> assign(
+        q: q,
+        found: found(socket, q),
+        picked: nil,
+        why: nil,
+        way: nil,
+        searched?: q != ""
+      )
+
+    {:noreply, new_socket}
   end
 
   def handle_event("pick", %{"name" => name}, socket),
@@ -171,22 +163,29 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   def handle_event("call", _params, socket), do: {:noreply, socket}
 
   defp picked(socket, tool) do
-    assign(socket,
+    socket
+    |> put(nil)
+    |> assign(
       picked: tool,
-      result: nil,
       typed: %{},
       keys: (tool && ToolInputs.keys(tool)) || []
     )
   end
 
-  defp call(%{assigns: %{picked: %{name: name}}} = socket, args) do
+  defp call(%{assigns: %{picked: %{name: name} = tool}} = socket, args) do
     result =
       case caller(socket) do
-        {:ok, caller} -> caller |> Call.run(name, args, tried_on: :hub) |> shown()
-        _no_site -> nil
+        {:ok, caller} ->
+          caller
+          |> Call.run(name, args, tried_on: :hub)
+          |> Tried.told(caller, tool, args)
+          |> shown()
+
+        _no_site ->
+          nil
       end
 
-    assign(socket, :result, result)
+    put(socket, result)
   end
 
   defp standing(socket, name) do
@@ -274,7 +273,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       title: gettext("call_tool · it waits for a person"),
       body:
         gettext(
-          "A decision card went to you in Decisions. Once it is approved, the call {$id} runs once and its answer shows here.",
+          "A decision card went to you in Decisions. Once it is approved, the call {$id} runs once and its answer shows here. Keep this window open: when it is closed, the question ends and nothing runs.",
           id: call
         )
     }
@@ -291,14 +290,6 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       tone: :refused,
       title: gettext("call_tool · it ended already"),
       body: gettext("It does not run any more. Its line is in the calls of the tool.")
-    }
-
-  def shown({:refused, :call_not_found}),
-    do: %{
-      tone: :refused,
-      title: gettext("call_tool · no such call"),
-      body:
-        gettext("This card's call is not yours on this site. Pick its site, then open it again.")
     }
 
   def shown({:refused, reason}),
@@ -584,14 +575,11 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           ]}>
             {@result.body}
           </div>
-          <.link
-            :if={@result[:card]}
-            navigate={Routes.decisions_path(@result.card)}
+          <Tried.card_link
+            result={@result}
             class="mt-1.5 inline-block text-xs font-extrabold text-[#b9b6ff] no-underline"
-            data-testid="hub-tryout-card"
-          >
-            {gettext("Open its card")}
-          </.link>
+            testid="hub-tryout-card"
+          />
         </div>
       </div>
 

@@ -14,8 +14,8 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
     * **Call it as**: a key that may change things, or a read-only key. A read-only key, a person
       without the tool's permission, Never on this site or a check is refused by the door; Ask
       first opens a decision card for the person and the call waits for it. Once it is approved
-      the call runs and its answer shows here, at once while the window is open, or when the
-      card's own link opens it (`?card=<id>`, `MishkaAutomationWeb.Hub.Tried`).
+      the call runs and its answer shows here. The card ends when the window is closed, so nothing
+      changes after it (`MishkaAutomationWeb.Hub.Tried`).
 
   **Dry run** sends the same arguments to `MishkaAutomation.Hub.Call.dry_run/3` instead: the
   door's checks hold as for the call, then the action's inputs, validations and policies are
@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group}
   alias MishkaAutomation.Hub.Page.{ToolArgs, ToolInputs}
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Tried, Tryout}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -77,8 +77,7 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
        result: nil,
        tool: nil,
        held: nil,
-       keys: [],
-       looked: nil
+       keys: []
      )}
   end
 
@@ -87,13 +86,13 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
     read_only? = form.key == :read_only
     result = called(socket.assigns, form.checked, read_only?, form.run == :dry)
     key = Atom.to_string(form.key)
-    {:ok, assign(socket, typed: form.args, key: key, result: result)}
+    {:ok, socket |> assign(typed: form.args, key: key) |> put(result)}
   end
 
   def update(%{form: %ToolArgs{}}, socket), do: {:ok, socket}
 
   def update(%{card_changed: id}, %{assigns: %{result: %{card: id}}} = socket),
-    do: {:ok, answered(socket, id)}
+    do: {:ok, answered(socket)}
 
   def update(%{card_changed: _another}, socket), do: {:ok, socket}
 
@@ -101,21 +100,20 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
     asked = {socket.assigns.tool && socket.assigns.tool.name, socket.assigns[:site_id]}
 
     new_socket =
-      socket |> assign(assigns) |> held(asked == {tool.name, site_id}) |> tried_card()
+      socket |> assign(assigns) |> held(asked == {tool.name, site_id}) |> closed()
 
     {:ok, new_socket}
   end
 
-  # A card's link names the card: its call's answer is shown once.
-  defp tried_card(%{assigns: %{card: id, looked: looked}} = socket)
-       when is_binary(id) and id != looked,
-       do: socket |> assign(:looked, id) |> answered(id)
+  # The window was closed: what it showed goes, and a card it waited for ends.
+  defp closed(%{assigns: %{open?: false}} = socket), do: put(socket, nil)
+  defp closed(socket), do: socket
 
-  defp tried_card(socket), do: socket
+  defp put(socket, result), do: Tried.put(socket, result, socket.assigns.site_id)
 
-  defp answered(%{assigns: assigns} = socket, card_id) do
+  defp answered(%{assigns: assigns} = socket) do
     case caller(assigns, false) do
-      {:ok, caller} -> assign(socket, :result, Tried.answer(caller, card_id, &Tryout.shown/1))
+      {:ok, caller} -> Tried.answered(socket, caller, &Tryout.shown/1)
       _no_site_or_group -> socket
     end
   end
@@ -133,12 +131,17 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
 
     case {caller(assigns, read_only?), dry?} do
       {{:ok, caller}, true} ->
-        caller |> Call.dry_run(tool.name, args) |> told(caller, tool) |> dry_shown(read_only?)
+        caller
+        |> Call.dry_run(tool.name, args)
+        |> told(caller, tool)
+        |> Tried.told(caller, assigns.held, args)
+        |> dry_shown(read_only?)
 
       {{:ok, caller}, false} ->
         caller
         |> Call.run(tool.name, args, tried_on: :tool)
         |> told(caller, tool)
+        |> Tried.told(caller, assigns.held, args)
         |> shown(read_only?)
 
       {nil, _dry?} ->
@@ -275,14 +278,11 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
         >
           <span class="text-[12.5px] font-bold text-[#17161a]">{@result.title}</span>
           <pre class="m-0 whitespace-pre-wrap break-all text-[12px] text-[#5c5a54]">{@result.body}</pre>
-          <.link
-            :if={@result[:card]}
-            navigate={Routes.decisions_path(@result.card)}
+          <Tried.card_link
+            result={@result}
             class="text-xs font-extrabold text-[#4f4bcc] no-underline"
-            data-testid="tool-try-card"
-          >
-            {gettext("Open its card")}
-          </.link>
+            testid="tool-try-card"
+          />
         </div>
         <:footer>
           <span class="flex-auto"></span>

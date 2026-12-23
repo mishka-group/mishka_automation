@@ -272,6 +272,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :expired
           | :taken_back
           | :server_removed
+          | :window_closed
           | {:not_waiting, String.t()}
           | :call_not_found
           | {:check, String.t()}
@@ -300,7 +301,7 @@ defmodule MishkaAutomation.Hub.Call do
   name for this very call, so a call sent again under it runs once (see "A key" in the moduledoc).
   `tool_step: true` and `asked_first: true` are kept on its row (`MishkaAutomation.HubCall`).
   `tried_on: :hub` or `:tool`, the page whose Try it sent it: the card of a call that asks first
-  keeps it, so the card leads back to where its answer shows.
+  keeps it, and lives as long as that page waits (`MishkaAutomation.Hub.TriedCard`).
   """
   @spec run(Caller.t(), String.t(), map(), keyword()) :: answer()
   def run(%Caller{} = caller, name, args, opts \\ []) when is_binary(name) and is_map(args) do
@@ -422,7 +423,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   @doc """
   How the asked call of `caller` whose card is `card_id` stands, as `status/2`: what the page a
-  person tried a tool on asks when the card changes, or when the card leads back to it.
+  person tried a tool on asks when the card changes.
   """
   @spec card_status(Caller.t(), String.t()) :: answer() | {:done, atom()}
   def card_status(%Caller{} = caller, card_id) when is_binary(card_id) do
@@ -864,7 +865,10 @@ defmodule MishkaAutomation.Hub.Call do
     do: gettext_noop("{$why} Approved, it runs once, when the agent looks again.")
 
   defp then_line(_page),
-    do: gettext_noop("{$why} Approved, it runs once, and its answer shows where it was tried.")
+    do:
+      gettext_noop(
+        "{$why} Approved, it runs once in the window that asked. Once that window is closed, this question ends and nothing runs."
+      )
 
   defp why_line("library"),
     do:
@@ -1756,11 +1760,24 @@ defmodule MishkaAutomation.Hub.Call do
       |> Ash.update()
 
   @doc "Writes that the asked `call` never runs, and why: its row ends, its kept arguments go."
-  @spec ended(HubCall.t(), :rejected | :expired | :taken_back | :server_removed) ::
-          {:refused, refusal()}
-  def ended(call, reason) when reason in [:rejected, :expired, :taken_back, :server_removed] do
+  @spec ended(
+          HubCall.t(),
+          :rejected | :expired | :taken_back | :server_removed | :window_closed
+        ) :: {:refused, refusal()}
+  def ended(call, reason)
+      when reason in [:rejected, :expired, :taken_back, :server_removed, :window_closed] do
     settle(call, :refused, Atom.to_string(reason), %{}, nil)
     {:refused, reason}
+  end
+
+  @doc """
+  Ends the tried `call` whose window was closed after its card was answered and before the call
+  ran: it never runs. One the window took already keeps how it ended.
+  """
+  @spec unclaimed(HubCall.t()) :: :ok
+  def unclaimed(call) do
+    with {:ok, claimed} <- claim(call), do: ended(claimed, :window_closed)
+    :ok
   end
 
   defp settle(call, outcome, reason, answer, started) do
