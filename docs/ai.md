@@ -1113,6 +1113,10 @@ Knowledge steps, so everything in them can be changed in the Builder.
 - **Tests:** `test/scenarios/second_brain_test.exs` (the gallery, the sandbox, the real engine on the
   stand-in, every early end, two sites) and `test/mishka_automation/ai/second_brain_recorded_test.exs`
   (one recorded answer of `deepseek-v4.1-flash` for each).
+- **A meeting's note invents nothing.** The step writes each thing on its own and gives a reason only when
+  a speaker gave it. `test/fixtures/meetings` holds three meetings where facts stand beside decisions (a
+  tester's, a museum's and a German club's, the last two written by a model asked for a transcript and
+  nothing more), each with its recorded answer: examples for a check of the template (#330).
 
 ## Ask a model in one call (#269)
 

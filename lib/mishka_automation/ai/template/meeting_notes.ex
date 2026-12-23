@@ -14,6 +14,8 @@ defmodule MishkaAutomation.AI.Template.MeetingNotes do
       where to set one. Given both, a text and a file, the note is made of both.
     * What was said reaches the model only between fences (`MishkaAutomation.AI.Fence`), and no
       step acts outside Knowledge.
+    * A note that invents is worse than a short one: the step is told to link two things only when a
+      speaker did, and `test/fixtures/meetings` holds meetings where facts stand beside decisions.
     * Nothing given, a file that cannot be read, a refusal and an answer that does not fit keep no
       note, and the run says why.
   """
@@ -57,6 +59,8 @@ defmodule MishkaAutomation.AI.Template.MeetingNotes do
   settled and what is left to do. \
   Write in the language that was spoken. Use only what was said, and keep names, numbers and dates \
   as they were said. \
+  Write each thing on its own, as it was said, and no more. Give a reason only when a speaker gave \
+  it as the reason; never join two things yourself. \
   A decision is what the people agreed on, not what one of them proposed. A question that was \
   answered is not open. A task has its person first when one was named, then what they do, then by \
   when if that was said: "Lena: send the price list by Friday". A thing nobody took is not a task \
@@ -156,7 +160,7 @@ defmodule MishkaAutomation.AI.Template.MeetingNotes do
           "job" => "fast_cheap",
           "instructions" => Parts.instructions(@task, answers),
           "prompt" => @prompt,
-          "max_tokens" => 4096,
+          "max_tokens" => 12_000,
           "fields" => [
             %{
               "name" => "title",
@@ -166,13 +170,15 @@ defmodule MishkaAutomation.AI.Template.MeetingNotes do
             },
             %{
               "name" => "summary",
-              "help" => "Two to four plain sentences: what it was about and how it ended.",
+              "help" =>
+                "Two to four plain sentences: what it was about and how it ended. What happened and what was decided stand in sentences of their own.",
               "most" => 1000
             },
             %{
               "name" => "decisions",
               "kind" => "list",
-              "help" => "What was agreed, one sentence each, with the reason when it was said."
+              "help" =>
+                "What was agreed, one short sentence each, in the words that were used and without what led to it."
             },
             %{
               "name" => "questions",

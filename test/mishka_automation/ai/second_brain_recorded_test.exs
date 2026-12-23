@@ -7,9 +7,9 @@ defmodule MishkaAutomation.AI.SecondBrainRecordedTest do
   The three "Second brain" templates (#317) once each on a real model, OpenCode Go's
   `deepseek-v4.1-flash`, on ordinary texts written for this test: the news page of a shop that
   changes its delivery prices, the talk of a weekly shop meeting with a proposal nobody took and a
-  task nobody has, and a question that two of three notes answer. The tests hold what makes each
-  result worth keeping: the numbers are the page's, a proposal is no decision, and an answer names
-  its sources.
+  task nobody has, three meetings written by others, and a question that two of three notes answer. The tests hold what makes each
+  result worth keeping: the numbers are the page's, a proposal is no decision, two things said are
+  linked only when a speaker linked them, and an answer names its sources.
 
   Every run replays `test/fixtures/ai/opencode_go/openai_chat/second_brain_*.json` with no key and
   no network; a recording run (`mix mishka_automation.ai.record`) writes them again, one call a
@@ -74,6 +74,43 @@ defmodule MishkaAutomation.AI.SecondBrainRecordedTest do
   Priya: We'll find someone.
   Mara: All right. Thanks, everyone.
   """
+
+  # The words that join two things as cause and effect, in the languages of the meetings.
+  @links ~r/\b(because|since|due to|thanks to|therefore|as a result|so that|weil|wegen|aufgrund|deshalb|damit)\b/iu
+  @lists ["Decisions", "Open questions", "Who does what"]
+
+  # The lists of the note made of the meeting `file` (`test/fixtures/meetings`: a tester's, and two
+  # a model wrote when asked for nothing but a transcript). Its decisions hold no reason, and it
+  # names no number and no person that was not in what was said.
+  defp noted!(ctx, file) do
+    said = File.read!("test/fixtures/meetings/#{file}.txt")
+    run = run!(ctx, made!(ctx, "meeting_notes"), %{"text" => said})
+    assert [{note, text}] = kept(run)
+    [decisions, questions, tasks] = Enum.map(@lists, &listed(text, &1))
+
+    for decision <- decisions, do: refute(decision =~ @links, decision)
+    for number <- numbers(note.title <> text), do: assert(number in numbers(said), number)
+    who = ~r/^(Nobody yet|Noch niemand|#{people(said)}): /u
+    for task <- tasks, do: assert(task =~ who, task)
+
+    %{decisions: decisions, questions: questions, tasks: tasks}
+  end
+
+  defp listed(text, title) do
+    case Regex.run(~r/## #{title}\n\n((?:- .*\n?)+)/u, text) do
+      [_all, lines] -> ~r/^- (.*)$/mu |> Regex.scan(lines) |> Enum.map(&List.last/1)
+      nil -> []
+    end
+  end
+
+  defp numbers(text), do: ~r/\d+/ |> Regex.scan(text) |> List.flatten()
+
+  # The first names a transcript has before a colon, or in front of "will" when nobody spoke.
+  defp people(said) do
+    ~r/(?:^|\. )(\p{Lu}\p{L}+)(?::| will )/mu
+    |> Regex.scan(said)
+    |> Enum.map_join("|", &List.last/1)
+  end
 
   setup_all do
     if AI.recording?(), do: AIStandIn.real_budget(0.05)
@@ -156,10 +193,57 @@ defmodule MishkaAutomation.AI.SecondBrainRecordedTest do
     assert decisions =~ "Friday"
     refute decisions =~ "free repair"
     refute decisions =~ ~r/stop selling/i
+    refute decisions =~ @links
     assert questions =~ "?"
     assert tasks =~ ~r/- Jonas: .*photo/
     assert tasks =~ ~r/- Priya: .*maker/
     assert tasks =~ ~r/- Nobody yet: .*window/
+  end
+
+  describe "three meetings nobody wrote for the step, where facts stand beside decisions" do
+    @tag call: "meeting_bakery"
+    test "the bakery's", ctx do
+      noted = noted!(ctx, "bakery")
+
+      assert noted.decisions == [
+               "We change flour supplier to Hill Mill from the 5th of January.",
+               "The quince tart stays on the menu until March."
+             ]
+
+      assert noted.questions == [
+               "Should we open on Mondays?",
+               "Who repairs the back oven door?"
+             ]
+
+      assert [bo, cy, nobody] = noted.tasks
+      assert bo =~ ~r/^Bo: .*Hill Mill on Thursday.*200 kilos/
+      assert cy =~ ~r/^Cy: .*price board before Saturday/
+      assert nobody =~ ~r/^Nobody yet: .*cafe/
+    end
+
+    @tag call: "meeting_museum"
+    test "the museum's", ctx do
+      noted = noted!(ctx, "museum")
+
+      assert noted.questions == [], "every question of this meeting was answered"
+      assert Enum.any?(noted.decisions, &(&1 =~ "potluck"))
+      assert Enum.any?(noted.decisions, &(&1 =~ ~r/dehumidifier Thursday morning/))
+      refute Enum.any?(noted.decisions, &(&1 =~ ~r/dollar|afford/))
+      assert Enum.any?(noted.tasks, &(&1 =~ ~r/^Priya: .*reading level.*tomorrow/))
+      assert Enum.any?(noted.tasks, &(&1 =~ ~r/^Lena: .*sign-up sheet.*today/))
+    end
+
+    @tag call: "meeting_club"
+    test "the club's", ctx do
+      noted = noted!(ctx, "club_de")
+
+      assert Enum.any?(noted.decisions, &(&1 =~ ~r/Sommerfest bleibt offen/))
+      refute Enum.any?(noted.decisions, &(&1 =~ "15. Juni")), "a proposal is no decision"
+      assert Enum.any?(noted.tasks, &(&1 =~ ~r/^Erik: .*Eltern.*Mittwoch/))
+      assert Enum.any?(noted.tasks, &(&1 =~ ~r/^Cem: .*bremsschuhe.*Freitag/i))
+      assert Enum.any?(noted.tasks, &(&1 =~ ~r/^Doris: .*Versicherung.*heute/))
+      assert Enum.any?(noted.tasks, &(&1 =~ ~r/^Noch niemand: .*Website/))
+    end
   end
 
   @tag call: "answer"
