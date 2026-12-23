@@ -33,6 +33,20 @@ you make a bot and write to it.
 - A page that lists rooms in a stream reads them when the list is drawn, not before.
 - A host makes three new tables: accounts, rooms and events (`mix ash.codegen`, `mix ash.migrate`).
 
-## Next
+## Where it stopped
 
-The sends: one row a message, in order for each room, then rooms, people and the log on the channel page.
+Chats and bots are the last part of the project (2026-12-23), so this waits. Stage A1 of the plan in
+#22 is whole: accounts, the address, connecting in steps, what was told, the practice chat. What is
+pale says why: the rooms, the people and the log of One chat platform, the link codes, the cards.
+Telegram, Slack and Discord are not here, and `Channels.deliver/4` sends nothing.
+
+Go on with A2 of that plan, in this order:
+
+1. One row a message, sent one after the other in each room: its own job for a room, a wait the
+   platform names, a platform that is down, and one that never answered (never sent again by itself).
+2. The trigger "a chat message". It fires inside the job that tells the event, so no text of a chat is
+   in a job's arguments.
+3. A room as a target of "Send a message" and of an alert.
+4. The channel page of the board: rooms, their settings, the log, the messages that could not be sent.
+
+Then A3 to A6 as the plan says: Telegram, link codes and cards, Slack, Discord.
