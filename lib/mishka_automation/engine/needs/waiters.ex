@@ -78,7 +78,7 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
     |> Ash.Query.select([:id, :name])
     |> Ash.Query.sort(name: :asc, id: :asc)
     |> Ash.Query.limit(@shown)
-    |> Ash.Query.aggregate(:starts, :count, [:runs], query: [filter: held(need)])
+    |> Ash.Query.aggregate(:starts, :count, :runs, query: [filter: held(need)])
     |> Ash.Query.aggregate(:waits, :count, :runs, query: [filter: stopped(need)])
     |> Ash.read!(opts)
     |> Enum.map(
