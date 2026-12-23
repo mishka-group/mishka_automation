@@ -674,7 +674,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
       <div
         :if={@tab == "adds"}
-        class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"
+        class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"
         data-testid="plugin-adds"
       >
         <Frame.part title={adds_title(@plugin)} sub={adds_sub(@plugin)}>
@@ -809,7 +809,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
       <div
         :if={@tab == "events"}
-        class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
+        class="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
         data-testid="plugin-events"
       >
         <Frame.part

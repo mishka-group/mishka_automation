@@ -270,77 +270,79 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
           </span>
         </div>
 
-        <div class="mt-[13px] grid grid-cols-1 gap-2.5 lg:grid-cols-2">
-          <div
-            :for={plugin <- @shown}
-            class={[
-              "flex items-start gap-[11px] rounded-[13px] border border-[#ecebe6] px-[13px] py-3",
-              (plugin.on? && "bg-white") || "bg-[#faf9f6]"
-            ]}
-            data-testid={"settings-plugin-" <> plugin.id}
-          >
-            <Frame.tile
-              tone={(plugin.on? && plugin.tone) || :off}
-              icon={plugin.icon}
-              size={34}
-              radius="rounded-[10px]"
-              class={!plugin.on? && "text-[#a8a5a0]!"}
-            />
-            <div class="min-w-0 flex-auto">
-              <div class="flex items-baseline gap-[7px]">
-                <.link
-                  navigate={Routes.plugin_path(plugin.id)}
-                  class={[
-                    "text-[13px] font-bold no-underline",
-                    (plugin.on? && "text-[#17161a]") || "text-[#6f6d68]"
-                  ]}
-                  data-testid="settings-plugin-name"
-                >
-                  {plugin.title}
-                </.link>
-                <span
-                  :if={version(plugin) != ""}
-                  class={["text-[10px] text-[#5c5a54]", Components.mono_font()]}
-                >
-                  {version(plugin)}
-                </span>
+        <div class="@container">
+          <div class="mt-[13px] grid grid-cols-1 gap-2.5 @2xl:grid-cols-2">
+            <div
+              :for={plugin <- @shown}
+              class={[
+                "flex items-start gap-[11px] rounded-[13px] border border-[#ecebe6] px-[13px] py-3",
+                (plugin.on? && "bg-white") || "bg-[#faf9f6]"
+              ]}
+              data-testid={"settings-plugin-" <> plugin.id}
+            >
+              <Frame.tile
+                tone={(plugin.on? && plugin.tone) || :off}
+                icon={plugin.icon}
+                size={34}
+                radius="rounded-[10px]"
+                class={!plugin.on? && "text-[#a8a5a0]!"}
+              />
+              <div class="min-w-0 flex-auto">
+                <div class="flex items-baseline gap-[7px]">
+                  <.link
+                    navigate={Routes.plugin_path(plugin.id)}
+                    class={[
+                      "text-[13px] font-bold no-underline",
+                      (plugin.on? && "text-[#17161a]") || "text-[#6f6d68]"
+                    ]}
+                    data-testid="settings-plugin-name"
+                  >
+                    {plugin.title}
+                  </.link>
+                  <span
+                    :if={version(plugin) != ""}
+                    class={["text-[10px] text-[#5c5a54]", Components.mono_font()]}
+                  >
+                    {version(plugin)}
+                  </span>
+                </div>
+                <div class={[
+                  "truncate text-[10.5px] text-[#6f6d68]",
+                  Components.mono_font()
+                ]}>
+                  {plugin.id}
+                </div>
+                <div class="mt-[5px] text-[11.5px] font-medium text-[#6f6d68]">
+                  {(!plugin.on? && plugin[:off_text]) || plugin.adds}
+                </div>
+                <div class="mt-[7px] flex flex-wrap items-center gap-1">
+                  <span
+                    :for={event <- plugin.events}
+                    class={[
+                      "inline-flex items-center whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-semibold text-[#3a382f]",
+                      Components.mono_font()
+                    ]}
+                  >
+                    {event}
+                  </span>
+                  <span class="ml-auto whitespace-nowrap text-[10.5px] font-medium text-[#6f6d68]">
+                    {plugin.used_text}
+                  </span>
+                </div>
               </div>
-              <div class={[
-                "truncate text-[10.5px] text-[#6f6d68]",
-                Components.mono_font()
-              ]}>
-                {plugin.id}
-              </div>
-              <div class="mt-[5px] text-[11.5px] font-medium text-[#6f6d68]">
-                {(!plugin.on? && plugin[:off_text]) || plugin.adds}
-              </div>
-              <div class="mt-[7px] flex flex-wrap items-center gap-1">
-                <span
-                  :for={event <- plugin.events}
-                  class={[
-                    "inline-flex items-center whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-white px-[7px] py-0.5 text-[10px] font-semibold text-[#3a382f]",
-                    Components.mono_font()
-                  ]}
-                >
-                  {event}
-                </span>
-                <span class="ml-auto whitespace-nowrap text-[10.5px] font-medium text-[#6f6d68]">
-                  {plugin.used_text}
-                </span>
-              </div>
+              <Frame.switch
+                :if={!plugin.core?}
+                on={plugin.on?}
+                label={flip_label(plugin)}
+                phx-click="flip"
+                phx-value-id={plugin.id}
+                phx-target={@myself}
+                data-testid={"settings-plugin-" <> plugin.id <> "-switch"}
+              />
+              <Components.chip :if={plugin.core?} class="flex-none">
+                {gettext("always on")}
+              </Components.chip>
             </div>
-            <Frame.switch
-              :if={!plugin.core?}
-              on={plugin.on?}
-              label={flip_label(plugin)}
-              phx-click="flip"
-              phx-value-id={plugin.id}
-              phx-target={@myself}
-              data-testid={"settings-plugin-" <> plugin.id <> "-switch"}
-            />
-            <Components.chip :if={plugin.core?} class="flex-none">
-              {gettext("always on")}
-            </Components.chip>
           </div>
         </div>
 

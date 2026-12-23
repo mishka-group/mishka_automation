@@ -205,39 +205,43 @@ defmodule MishkaAutomationWeb.Settings.Roles do
           </div>
         </div>
 
-        <div class="grid grid-cols-1 gap-2.5 px-5 pt-4 pb-5 md:grid-cols-3">
-          <div
-            :for={permission <- @permissions}
-            class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-[13px]"
-            data-testid={"settings-permission-" <> permission.id}
-          >
-            <div class="flex items-center gap-[9px]">
-              <Frame.tile tone={permission.tone} icon={permission.icon} size={30} />
-              <span class="text-[13px] font-bold text-[#17161a]">{permission.name}</span>
-            </div>
-            <div class="mt-2 text-[11.5px] font-medium text-[#6f6d68]">
-              {permission.about}<MishkaAutomationWeb.People.Parts.permission_chip key={permission.key} />
-            </div>
-            <div class="mt-2 flex flex-wrap gap-[5px]">
-              <Components.chip :for={who <- permission.who} class="bg-white">{who}</Components.chip>
-            </div>
-            <div class="mt-2.5">
-              <Components.action_button
-                :if={permission.id != "bots"}
-                navigate={@users}
-                class="h-[30px]! px-2.5! text-[11.5px]!"
-                data-testid={"settings-permission-" <> permission.id <> "-change"}
-              >
-                {gettext("Change who has it")}
-              </Components.action_button>
-              <Components.action_button
-                :if={permission.id == "bots"}
-                navigate={Routes.people_path()}
-                class="h-[30px]! px-2.5! text-[11.5px]!"
-                data-testid="settings-permission-bots-open"
-              >
-                {gettext("Open the bots")}
-              </Components.action_button>
+        <div class="@container">
+          <div class="grid grid-cols-1 gap-2.5 px-5 pt-4 pb-5 @2xl:grid-cols-3">
+            <div
+              :for={permission <- @permissions}
+              class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-[13px]"
+              data-testid={"settings-permission-" <> permission.id}
+            >
+              <div class="flex items-center gap-[9px]">
+                <Frame.tile tone={permission.tone} icon={permission.icon} size={30} />
+                <span class="text-[13px] font-bold text-[#17161a]">{permission.name}</span>
+              </div>
+              <div class="mt-2 text-[11.5px] font-medium text-[#6f6d68]">
+                {permission.about}<MishkaAutomationWeb.People.Parts.permission_chip key={
+                  permission.key
+                } />
+              </div>
+              <div class="mt-2 flex flex-wrap gap-[5px]">
+                <Components.chip :for={who <- permission.who} class="bg-white">{who}</Components.chip>
+              </div>
+              <div class="mt-2.5">
+                <Components.action_button
+                  :if={permission.id != "bots"}
+                  navigate={@users}
+                  class="h-[30px]! px-2.5! text-[11.5px]!"
+                  data-testid={"settings-permission-" <> permission.id <> "-change"}
+                >
+                  {gettext("Change who has it")}
+                </Components.action_button>
+                <Components.action_button
+                  :if={permission.id == "bots"}
+                  navigate={Routes.people_path()}
+                  class="h-[30px]! px-2.5! text-[11.5px]!"
+                  data-testid="settings-permission-bots-open"
+                >
+                  {gettext("Open the bots")}
+                </Components.action_button>
+              </div>
             </div>
           </div>
         </div>

@@ -273,27 +273,29 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
           </Components.action_button>
         </:tools>
 
-        <div class="mt-3.5 grid grid-cols-1 items-stretch gap-2.5 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_124px_minmax(0,1fr)_minmax(0,1fr)]">
-          <.hooks place={:before} list={@lists.before} myself={@myself} />
-          <div
-            class={[
-              Components.dark_block_class(),
-              "flex flex-col justify-center gap-1.5 rounded-xl p-3 text-center text-white"
-            ]}
-            data-testid="settings-pipeline-step"
-          >
-            <div class="text-[10px] font-bold uppercase tracking-[0.1em] text-[#a8a5a0]">
-              {gettext("The step")}
+        <div class="@container">
+          <div class="mt-3.5 grid grid-cols-1 items-stretch gap-2.5 @lg:grid-cols-2 @2xl:grid-cols-[minmax(0,1fr)_124px_minmax(0,1fr)_minmax(0,1fr)]">
+            <.hooks place={:before} list={@lists.before} myself={@myself} />
+            <div
+              class={[
+                Components.dark_block_class(),
+                "flex flex-col justify-center gap-1.5 rounded-xl p-3 text-center text-white"
+              ]}
+              data-testid="settings-pipeline-step"
+            >
+              <div class="text-[10px] font-bold uppercase tracking-[0.1em] text-[#a8a5a0]">
+                {gettext("The step")}
+              </div>
+              <div class={["text-[15px] font-semibold", Components.space_font()]}>
+                {gettext("exactly one")}
+              </div>
+              <div class="text-[11px] font-medium leading-normal text-[#b3b0a8]">
+                {gettext("plain step, AI step, a person, or a whole sub-workflow")}
+              </div>
             </div>
-            <div class={["text-[15px] font-semibold", Components.space_font()]}>
-              {gettext("exactly one")}
-            </div>
-            <div class="text-[11px] font-medium leading-normal text-[#b3b0a8]">
-              {gettext("plain step, AI step, a person, or a whole sub-workflow")}
-            </div>
+            <.hooks place={:after} list={@lists.after} myself={@myself} />
+            <.hooks place={:error} list={@lists.error} myself={@myself} />
           </div>
-          <.hooks place={:after} list={@lists.after} myself={@myself} />
-          <.hooks place={:error} list={@lists.error} myself={@myself} />
         </div>
 
         <Frame.note>

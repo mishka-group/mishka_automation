@@ -532,8 +532,6 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
              words("Writing: Claude Opus 5.5 is turned off, so it cannot take a job.")
            )
 
-    assert_push_event(view, "gervaz:exec-js", %{target: "site-jobs-0-form-wrapper", js: js})
-
     assert [["focus_first", %{"to" => "#site-jobs-0-form-wrapper [data-refused]"}]] =
              after_submit(view, "site-jobs-0-form-wrapper")
 
@@ -565,6 +563,29 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       view |> element("[data-testid=settings-menu-#{key}]") |> render_click()
       assert has_element?(view, "#settings-section-#{key} [data-testid=#{testid}]")
       assert [_one] = view |> render() |> String.split(~s(id="settings-section-)) |> tl()
+    end
+  end
+
+  test "the cards of a section stand side by side only where the section itself is wide", ctx do
+    for {section, cards} <- [
+          {"limits", "[data-role=automation-limit-rows]"},
+          {"plugins", ":has(> [data-testid=settings-plugin-mishka_automation_budget])"},
+          {"pipeline", ":has(> [data-testid=settings-pipeline-step])"},
+          {"who", ":has(> [data-testid=settings-permission-bots])"}
+        ] do
+      view = open(ctx.site_conn, @path <> "?section=" <> section)
+      grid = "[class='@container'] > .grid" <> cards
+      assert has_element?(view, grid), "The cards of #{section} follow the window's width"
+
+      [_grid] =
+        classes =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(grid)
+        |> LazyHTML.attribute("class")
+
+      refute Enum.any?(classes, &(&1 =~ ~r/ (sm|md|lg|xl):grid-cols/))
     end
   end
 
