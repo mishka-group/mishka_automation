@@ -28,7 +28,6 @@ defmodule MishkaAutomation.Scenarios.AssistantWorkflowTest do
   setup ctx do
     stand_in = AI.stand_in!()
     AI.provider!(stand_in, opts(ctx))
-    AssistantPage.install!()
     :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
 
     workflow =

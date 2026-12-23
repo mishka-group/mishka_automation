@@ -270,6 +270,20 @@ defmodule MishkaAutomation.AI.Ask do
     end
   end
 
+  @doc "The name of the model `site_id` set for `job`, or nil. One query."
+  @spec model_name(String.t(), String.t()) :: String.t() | nil
+  def model_name(site_id, job) do
+    ModelJob
+    |> Ash.Query.filter(job == ^job)
+    |> Ash.Query.select([:model_id])
+    |> Ash.Query.load(model: [:name, :model_id])
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> case do
+      %{model: %{name: name, model_id: id}} -> name || id
+      _none -> nil
+    end
+  end
+
   defp started(ask, type, settings) do
     with {:ok, workflow} <- draft(ask, type, settings) do
       Run

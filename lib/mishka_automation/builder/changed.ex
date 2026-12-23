@@ -96,6 +96,30 @@ defmodule MishkaAutomation.Builder.Changed do
     end
   end
 
+  @doc """
+  The part of the graph `after_it` that `op` made or changed, as the canvas chooses it: its `step`,
+  `group` or `pipe`, or an empty map for one that took a part away or is about the whole workflow.
+  """
+  @spec part(map(), map(), map()) :: %{optional(String.t()) => String.t()}
+  def part(%{op: "add_step"}, before, after_it),
+    do: named("step", added(before.nodes, after_it.nodes))
+
+  def part(%{op: "add_group"}, before, after_it),
+    do: named("group", added(before.containers, after_it.containers))
+
+  def part(%{op: "add_pipe"}, before, after_it),
+    do: named("pipe", added(before.edges, after_it.edges))
+
+  def part(%{op: "set_trigger"}, _before, _after_it), do: %{"step" => TriggerPart.main_id()}
+  def part(%{op: "remove_" <> _part}, _before, _after_it), do: %{}
+  def part(%{step: step}, _before, _after_it) when is_binary(step), do: %{"step" => step}
+  def part(%{pipe: pipe}, _before, _after_it) when is_binary(pipe), do: %{"pipe" => pipe}
+  def part(%{group: group}, _before, _after_it) when is_binary(group), do: %{"group" => group}
+  def part(_op, _before, _after_it), do: %{}
+
+  defp named(_kind, nil), do: %{}
+  defp named(kind, part), do: %{kind => Helpers.field(part, :id)}
+
   defp renamed(from, to),
     do: said(gettext_noop(~s(Renamed "{$from}" to "{$to}".)), from: from, to: to)
 

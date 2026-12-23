@@ -63,10 +63,9 @@ refuses a rule that would make nothing. The last three help a person at the canv
 ## Open
 
 - The card and the tab of the builder: #324, and the look in Chrome with it.
-- 8 calls a message: fourteen right answers took 2 to 8 calls, half of them 4 or fewer, and three right
-  drafts ran out before their last words. 12 is the proposal: the dearest message of 8 calls cost
-  $0.016 on this model, so one of 12 stays near $0.03, far under the owner's cap for a message ($0.30).
-- The inputs form has no place for the fields of a list (#346).
+- Calls a message: these rounds had 8. Fourteen right answers took 2 to 8 calls, half of them 4 or
+  fewer, and three right drafts ran out before their last words, so a site has 12 unless it sets another
+  number (never more than 20). The dearest message of 8 calls cost $0.016 on this model.
 
 ## Gotchas
 

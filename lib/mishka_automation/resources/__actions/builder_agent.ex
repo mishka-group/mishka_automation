@@ -149,6 +149,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
       :landed,
       %{
         changed: Enum.map(made, &Changed.words(&1.op, &1.before, &1.after)),
+        parts: Enum.map(made, &Changed.part(&1.op, &1.before, &1.after)),
         step_id: landed[:step_id]
       },
       tenant: answer.site_id,

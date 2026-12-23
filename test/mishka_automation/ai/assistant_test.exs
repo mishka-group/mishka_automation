@@ -69,7 +69,6 @@ defmodule MishkaAutomation.AI.AssistantTest do
   setup ctx do
     stand_in = AI.stand_in!()
     AI.provider!(stand_in, opts(ctx) ++ (ctx[:provider] || []))
-    AssistantPage.install!()
     :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
     watch_telemetry([Assistant.asked_event(), EndAnswer.answered_event()])
     workflow = workflow!(ctx, "Weekly posts")
@@ -480,17 +479,40 @@ defmodule MishkaAutomation.AI.AssistantTest do
   end
 
   describe "an answer ends" do
-    test "stopped at the cap of model calls, and what landed stays", ctx do
-      applies(ctx, [Enum.at(@monday, 1)])
+    test "stopped at the cap of model calls, and what landed stays, ready or not", ctx do
+      for {op, id, next} <- [
+            {%{Enum.at(@monday, 3) | "settings" => %{"message" => "Hello"}}, "note",
+             "ready to look at"},
+            {Map.delete(Enum.at(@monday, 1), "settings"), "posts", "still missing"}
+          ] do
+        applies(ctx, [op])
 
-      for _turn <- 2..8,
-          do: tool(ctx, "workflows-check", %{"input" => %{"id" => ctx.workflow.id}})
+        for _turn <- 2..12,
+            do: tool(ctx, "workflows-check", %{"input" => %{"id" => ctx.workflow.id}})
 
-      answer = asked!(ctx, "Keep looking.")
-      assert %{state: :stopped, changed: [_added]} = answer
-      assert unmarked(answer.note) =~ "most model calls"
-      assert answer.next =~ "What it changed is in the draft."
-      assert step_ids(ctx.workflow) == ["posts"]
+        answer = asked!(ctx, "Keep looking.")
+        assert %{state: :stopped, changed: [_added], parts: [%{"step" => ^id}]} = answer
+        assert unmarked(answer.note) =~ "most model calls"
+        assert answer.next =~ next
+      end
+
+      assert step_ids(ctx.workflow) == ["note", "posts"]
+    end
+
+    test "at the calls the site lets one message make, 12 unless set and never over 20", ctx do
+      assert SiteLimits.assistant_calls(ctx.site.id) == 12
+      setting!(ctx.site.id, "automation.assistant.max_calls", 99)
+      assert SiteLimits.assistant_calls(ctx.site.id) == 20
+      setting!(ctx.site.id, "automation.assistant.max_calls", 1)
+
+      # A group with no way in from the start has to be fixed first.
+      applies(ctx, [%{"op" => "add_group", "id" => "alone", "name" => "Alone"}])
+      answer = asked!(ctx, "Add a group.")
+      assert %{state: :stopped, parts: [%{"group" => "alone"}]} = answer
+      assert Enum.any?(answer.to_do, & &1["holds"])
+      assert answer.next =~ "say what is still missing"
+      _only = AI.assert_asked(ctx.stand_in)
+      refute_asked()
     end
 
     test "with nothing in the draft: what it tried, why not, and what to say next", ctx do
@@ -500,7 +522,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
         %{"op" => "rename_step", "step" => "ghost", "name" => "Ok"}
       ]
 
-      for _turn <- 1..8, do: applies(ctx, bad)
+      for _turn <- 1..12, do: applies(ctx, bad)
       answer = asked!(ctx, "Check the links of a page.")
       assert %{state: :stopped, changed: []} = answer
       assert unmarked(answer.note) =~ "most model calls"
@@ -518,7 +540,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
     end
 
     test "before it sent any change, which is said too", ctx do
-      for _turn <- 1..8,
+      for _turn <- 1..12,
           do: tool(ctx, "workflows-check", %{"input" => %{"id" => ctx.workflow.id}})
 
       answer = asked!(ctx, "Make it.")
