@@ -38,7 +38,10 @@
 - **#353, an email to people.** A step's one `to` takes `user:<id>`, `role:<name>` and `starter` beside
   an address (`StepType.SendEmail.Recipients`), one effect for each. A `made` line holds a mark of its
   address (`of`), so two answers at once write their own lines, and a master is "a master" in it.
-- **#32, #62, #176.** The bots a person owns are counted on People; whoever an agent key acts as is a person of the site (`People.Roster`), so an admin finds a buyer and their key.
+- **#32, #62, #176.** The bots a person owns are counted on People; whoever an agent key acts as is a
+  person of the site (`People.Roster`), so an admin finds a buyer and their key.
+- **#31.** "Who may use it" counts the live agent keys and the bots (`Settings.Roles`), live through the
+  topics `hub_clients` and `bots`.
 - **One name for a tool.** `Tools.name_of/1` for every page, message and bell; sentences an agent acts on
   (the Audit, the hub's refusals) keep the id, since the agent types it.
 

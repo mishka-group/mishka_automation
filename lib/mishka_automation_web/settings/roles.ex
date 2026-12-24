@@ -18,17 +18,20 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   `MishkaAutomation.Settings.Roles` table, the one every project policy reads, so a save changes
   what its people may do at once. A permission card names the first two people of the site who
   hold it and how many more (`MishkaAutomation.Settings.Roles.holders/3`, one query each), so the
-  cards keep one height; the numbers are read again when the page hears the roles or the
-  permissions of the site's people move (`{:settings_moved, kinds}`), and "Change who has it" opens the
-  CMS's Users page, where a permission is granted. "Give a role to a person" opens People and
-  roles, "Open the bots" the same page.
+  cards keep one height, and counts the site's live agent keys and its bots (one query each). All of it
+  is read once and again when the page hears the roles, the permissions, the keys or the bots move
+  (`{:settings_moved, kinds}`). "Change who has it" opens the CMS's Users page, where a permission is
+  granted, "Give a role to a person" People and roles, "Open the bots" the page Bots.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Ash.Expr, only: [expr: 1]
+
   require Ash.Query
 
+  alias MishkaAutomation.{Bot, HubClient}
   alias MishkaAutomation.Settings.{Roles, StandInForm}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.Frame
@@ -37,18 +40,23 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   @window "settings-role-window"
   @roles ~w(viewer runner editor publisher owner)
+  @every %{Bot => :by_account, HubClient => :engine_read}
+  @moved_by MapSet.new([:members, :people, :keys, :bots])
   @open {:under, "admin:dashboard:automation"}
   @api {:under, "admin:api:automation"}
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, people: nil, editing: nil, round: 0)}
+  def mount(socket), do: {:ok, assign(socket, people: nil, cards: [], editing: nil, round: 0)}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
 
   def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :people, &fresh/1)}
 
-  defp fresh(socket), do: assign(socket, :people, people(socket.assigns.context[:site_id]))
+  defp fresh(socket) do
+    site_id = socket.assigns.context[:site_id]
+    assign(socket, people: people(site_id), cards: permissions(site_id))
+  end
 
   defp heard(socket, {:form_saved, _mode, %StandInForm{setting: setting}}) do
     Toast.send_toast(:ok, saved_text(setting, socket.assigns.context[:site_id]))
@@ -58,9 +66,9 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   defp heard(socket, {:form_cancelled, StandInForm}), do: closed(socket)
 
   defp heard(socket, {:settings_moved, kinds}) do
-    case MapSet.member?(kinds, :members) or MapSet.member?(kinds, :people) do
-      true -> fresh(socket)
-      false -> socket
+    case MapSet.disjoint?(kinds, @moved_by) do
+      true -> socket
+      false -> fresh(socket)
     end
   end
 
@@ -114,7 +122,6 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         form_id: "stand-in-#{assigns.round}",
         abilities: abilities(),
         roles: Enum.map(@roles, &role_row(&1, site_id, assigns.people)),
-        permissions: permissions(site_id),
         users: Routes.cms_users_path()
       )
 
@@ -208,7 +215,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         <div class="@container">
           <div class="grid grid-cols-1 gap-2.5 px-5 pt-4 pb-5 @2xl:grid-cols-3">
             <div
-              :for={permission <- @permissions}
+              :for={permission <- @cards}
               class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-[13px]"
               data-testid={"settings-permission-" <> permission.id}
             >
@@ -235,7 +242,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
                 </Components.action_button>
                 <Components.action_button
                   :if={permission.id == "bots"}
-                  navigate={Routes.people_path()}
+                  navigate={Routes.bots_path()}
                   class="h-[30px]! px-2.5! text-[11.5px]!"
                   data-testid="settings-permission-bots-open"
                 >
@@ -377,16 +384,14 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         name: gettext("Use the API and the hub"),
         about: gettext("Calls Automation from other programs, through its API and the hub."),
         key: elem(@api, 1),
-        # TODO: count the site's access keys once Automation issues them.
-        who: who(Roles.holders(@api, site_id, 2)) ++ [gettext("4 access keys")],
+        who: who(Roles.holders(@api, site_id, 2)) ++ [keys_text(site_id)],
         icon: "plug",
         tone: :b
       },
       %{
         id: "bots",
         name: gettext("Bots, as service accounts"),
-        # TODO: count the site's bots once Automation keeps them.
-        about: gettext("12 accounts, each with its own role"),
+        about: bots_text(site_id),
         key: nil,
         who: [gettext("Seen in the activity log"), gettext("Keys revoked when ended")],
         icon: "bot",
@@ -394,6 +399,36 @@ defmodule MishkaAutomationWeb.Settings.Roles do
       }
     ]
   end
+
+  defp keys_text(site_id) do
+    live = expr(is_nil(sign_in) and is_nil(revoked_at) and ends_at > now())
+
+    gettext(
+      ".input {$count :number}\n.match $count\n0 {{No agent key}}\none {{1 agent key}}\n* {{{$count} agent keys}}",
+      count: count(HubClient, live, site_id)
+    )
+  end
+
+  defp bots_text(site_id),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\n0 {{No bot yet. Each gets an account of its own}}\none {{1 bot, with an account of its own}}\n* {{{$count} bots, each with an account of its own}}",
+        count: count(Bot, expr(is_nil(archived_at)), site_id)
+      )
+
+  # Every site's on All sites, whose page only a master opens.
+  defp count(resource, filter, nil),
+    do:
+      resource
+      |> Ash.Query.for_read(@every[resource])
+      |> Ash.Query.filter(^filter)
+      |> Ash.count!(authorize?: false)
+
+  defp count(resource, filter, site_id),
+    do:
+      resource
+      |> Ash.Query.filter(^filter)
+      |> Ash.count!(tenant: site_id, authorize?: false)
 
   defp who(%{count: 0}), do: [gettext("Nobody yet")]
 

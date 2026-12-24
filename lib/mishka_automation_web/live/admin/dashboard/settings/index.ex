@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   permissions, its connections and its workflows. A burst of those counts the menu's numbers again
   once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`) and tells the shown part what moved
   (`heard: {:settings_moved, kinds}`, a set of `:members`, `:people`, `:connections`,
-  `:channels`, `:workflows`, `:models` and `:plugins`), which reads its own part again: Who may use it its people, Chat channels its
+  `:channels`, `:workflows`, `:models`, `:keys`, `:bots` and `:plugins`), which reads its own part again: Who may use it its people, Chat channels its
   connections, Triggers its kind tiles, Models and providers its providers and jobs, Plugins its
   list, Pipeline its hooks. `:plugins` is the installer's: a hook of one of Automation's events
   started or stopped (mishka_installer's `:purge_create` of the event). The gervaz tables of the
@@ -132,11 +132,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     {:ok, new_socket}
   end
 
-  # What the parts and the menu's numbers draw beyond the settings: the roles in the projects and
-  # who holds the CMS permissions (Who may use it), the connections (their number, Chat channels),
-  # the channels a site made (their number), the workflows (the trigger kinds a workflow starts by, Triggers),
-  # the site's embedding spaces (Knowledge, while a model embeds), its model providers and jobs,
-  # and its spend (the jobs' calls today, handed to the Models and providers part as it is).
+  # What the parts and the menu's numbers draw beyond the settings: the roles in the projects, who
+  # holds the CMS permissions, the agent keys and the bots (Who may use it), the connections (their
+  # number, Chat channels), the channels a site made (their number), the workflows (the trigger kinds
+  # a workflow starts by, Triggers), the site's embedding spaces (Knowledge, while a model embeds),
+  # its model providers and jobs, and its spend (the jobs' calls today, handed to the Models and
+  # providers part as it is).
   defp topics(site_id),
     do:
       Topics.members(site_id) ++
@@ -144,7 +145,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         Topics.connections(site_id) ++
         Topics.channels(site_id) ++
         Topics.workflows(site_id) ++
-        Topics.knowledge_spaces(site_id) ++ Topics.models(site_id) ++ Topics.spend(site_id)
+        Topics.knowledge_spaces(site_id) ++
+        Topics.models(site_id) ++
+        Topics.spend(site_id) ++ Topics.hub_clients(site_id) ++ Topics.bots(site_id)
 
   @moved [
     {"automation:project_member:", :members},
@@ -152,10 +155,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     {"automation:connection:", :connections},
     {"automation:channel:", :channels},
     {"automation:workflow:", :workflows},
-    {"automation:model", :models}
+    {"automation:model", :models},
+    {"automation:hub_clients:", :keys}
   ]
 
-  defp moved_by(topic),
+  # The bots' topic tells what they do too.
+  defp moved_by(%{topic: topic, event: "bot"}),
+    do: if(String.ends_with?(topic, ":bots"), do: :bots)
+
+  defp moved_by(%{topic: topic}),
     do:
       Enum.find_value(@moved, fn {prefix, kind} -> String.starts_with?(topic, prefix) && kind end)
 
@@ -363,8 +371,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     {:noreply, new_socket}
   end
 
-  def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
-    case moved_by(topic) do
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
+    case moved_by(message) do
       nil ->
         tell_section(socket, message)
         {:noreply, socket}

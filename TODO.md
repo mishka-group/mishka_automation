@@ -73,7 +73,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Settings
 
-- [ ] **Access keys and bots** (Who may use it counts): sample key and bot counts. Real once Automation issues keys and keeps bots. `settings/roles.ex` (#31)
 - [ ] **What a connection is for** (the Kind column of the connections list: Model provider, Chat channel, OAuth app, Webhook secret, HTTP key): "Model provider" is real since #255 (the connection is a provider's key); a chat channel or an OAuth app is the connection a platform of an installed plugin names (`Settings.Channels`). Real once every kind says what it is for. `settings/connection_cells.ex` `service/2` (#31)
 - [ ] **`log: false` of the key pages:** the six key/secret pages set it by overriding `@phoenix_live_opts`, until the core with [mishka_cms_core#234](https://github.com/mishka-group/mishka_cms_core/pull/234) is released; then each says `use MishkaCmsCore.ExtensionLiveView, log: false` ([#280](https://github.com/mishka-group/mishka_automation/issues/280)). `settings/{index,provider,connection}.ex`, `templates/index.ex`, `hub/{index,server}.ex`
 - [ ] **"Open the budget" stands on the limit the run passed** once gervaz with [mishka_gervaz#82](https://github.com/mishka-group/mishka_gervaz/pull/82) is released: the form ignores its `focus_field` before that and opens on Amount. Then `run_stopped_page_test.exs` reads the mark in the form. `trust/budgets/form.ex` ([#269](https://github.com/mishka-group/mishka_automation/issues/269))

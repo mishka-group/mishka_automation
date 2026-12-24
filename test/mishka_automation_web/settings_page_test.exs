@@ -45,6 +45,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   alias MishkaAutomation.Settings.SiteLimits
 
   alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomation.Test.Hub
+  alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -1122,7 +1124,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       assert has_element?(
                view,
-               ~s([data-testid=settings-permission-bots-open][href="#{MishkaAutomationWeb.Routes.people_path()}"])
+               ~s([data-testid=settings-permission-bots-open][href="#{MishkaAutomationWeb.Routes.bots_path()}"])
              )
 
       assert has_element?(
@@ -1188,6 +1190,33 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       settled(view)
       render_async(view)
       assert has_element?(view, count, "1")
+    end
+
+    test "the site's live agent keys and its bots are counted, as they are made", ctx do
+      :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      keys = "[data-testid=settings-permission-api]"
+      bots = "[data-testid=settings-permission-bots]"
+      view = open(ctx.site_conn, @path <> "?section=who")
+      assert has_element?(view, keys, "No agent key")
+      assert has_element?(view, bots, "No bot yet")
+
+      ended = Hub.hub_key!([name: "old-agent", group: "read"] ++ opts)
+      _live = Hub.hub_key!([name: "claude-code", group: "read"] ++ opts)
+
+      ended
+      |> Ash.Changeset.for_update(:revoke, %{why: "No longer used"}, opts)
+      |> Ash.update!()
+
+      MishkaAutomation.make_bot!(%{name: "Desk bot", job: "Answers from the notes."}, opts)
+
+      settled(view)
+      assert has_element?(view, keys, "1 agent key")
+      assert has_element?(view, bots, "1 bot, with an account of its own")
+
+      every = open(ctx.conn, @path <> "?section=who")
+      assert has_element?(every, keys, "agent key")
+      assert has_element?(every, bots, "an account of its own")
     end
 
     test "a permission card names two people and counts the rest, so the cards keep one height",

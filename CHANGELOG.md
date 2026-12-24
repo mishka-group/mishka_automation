@@ -33,6 +33,8 @@
   confirmed address is left out and the run says so; a step nobody could get is not published.
 - People shows the bots a person answers for among what they made. Whoever an agent key acts as, a buyer
   too, has a page there, where an admin revokes the key.
+- "Who may use it" on the Settings page counts the site's agent keys and its bots, and "Open the bots" opens
+  their page.
 - A "Use a CMS tool" step asks a tool's rules with the values it hands over, as the hub does. A
   workflow whose step publishes a post, for example, may now ask a person first. The editor's Audit
   names such a step before a run.
