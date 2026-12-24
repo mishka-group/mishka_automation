@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `card_answered` | a step goes on after a card that is not a person's step's own (the level's gate, an agent's tools) | "{step}: {who} approved the card", "{step}: {who} rejected the card: {their words}", "{step}: nobody answered the card in time" |
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
-  | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
+  | `run_resumed` | a person sends the run back to a step | "Sent back to {step}", with what the person said: "Sent back to {step}: {note}" |
   | `run_restarted` | "Run again from this step" begins a new run there | "Started again from {step}" |
   | `run_finished`, `run_failed`, `run_cancelled` | the run ends | "Run finished well", "Run finished with a warning" (the run's `warned`), "{error}. The run stopped." |
   | `run_cancelled` | a person refused a step and nothing follows that answer | "{reason}. The run was stopped." |
@@ -553,13 +553,23 @@ defmodule MishkaAutomation.Engine.Lines do
     write(run, "chunk_step", message, nil, meta, "chunk_step:#{branch.id}:#{step["id"]}")
   end
 
-  @doc "A person sent the run back to `step`."
-  @spec run_resumed(map(), map(), pos_integer()) :: :ok
-  def run_resumed(run, step, round) do
-    message = plain("default", gettext_noop("Sent back to {$step}"), step: step_name(step))
+  @doc "A person sent the run back to `step`, with what they said about it (`note`, or nil)."
+  @spec run_resumed(map(), map(), pos_integer(), String.t() | nil) :: :ok
+  def run_resumed(run, step, round, note) do
+    message = sent_back(step_name(step), note)
     meta = %{"step_id" => step["id"], "round" => round}
     write(run, "run_resumed", message, nil, meta, "run_resumed:#{round}")
   end
+
+  defp sent_back(step, note) when note in [nil, ""],
+    do: plain("default", gettext_noop("Sent back to {$step}"), step: step)
+
+  defp sent_back(step, note),
+    do:
+      plain("default", gettext_noop("Sent back to {$step}: {$note}"),
+        step: step,
+        note: String.slice(note, 0, 500)
+      )
 
   @doc "A new run begins at `step` (\"Run again from this step\"): no round, no person's send-back."
   @spec run_restarted(map(), map()) :: :ok

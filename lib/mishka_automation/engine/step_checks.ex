@@ -120,6 +120,9 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
   defp round(state, %{"id" => id}), do: get_in(state.data, ["fixing", id]) || 1
 
+  # How many of its tries a person asked for on its card ("Try again").
+  defp by_hand(state, %{"id" => id}), do: get_in(state.data, ["by_hand", id]) || 0
+
   ## Asking them
 
   defp verdicts(checks, state, step, done, round) do
@@ -275,7 +278,14 @@ defmodule MishkaAutomation.Engine.StepChecks do
     do: {:again, %{"name" => step["name"], "found" => found(read), "round" => round + 1}}
 
   defp answer(:ask, read, step, done, state, round),
-    do: {:ask, %{card: card(read, step, done, state, round), found: found(read), round: round}}
+    do:
+      {:ask,
+       %{
+         card: card(read, step, done, state, round),
+         found: found(read),
+         round: round,
+         by_hand: by_hand(state, step)
+       }}
 
   @doc """
   What sends the step `step` back to its work when a person answered its checks' card (`review`, with
@@ -324,10 +334,17 @@ defmodule MishkaAutomation.Engine.StepChecks do
   end
 
   # The next visit of the step (a loop) begins its fix rounds anew.
-  defp forget(%{data: %{"fixing" => fixing}} = state, id),
-    do: %{state | data: Map.put(state.data, "fixing", Map.delete(fixing, id))}
+  defp forget(state, id), do: state |> without("fixing", id) |> without("by_hand", id)
 
-  defp forget(state, _id), do: state
+  defp without(state, group, id) do
+    case state.data do
+      %{^group => %{^id => _count} = counts} ->
+        %{state | data: Map.put(state.data, group, Map.delete(counts, id))}
+
+      _none ->
+        state
+    end
+  end
 
   ## Its words
 
@@ -373,7 +390,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
           step: step["name"]
         ),
       prompt: keeps(read),
-      body: Enum.join(tried(round) ++ found, "\n"),
+      body: Enum.join(tried(round, by_hand(state, step)) ++ found, "\n"),
       look:
         done.output
         |> Lines.received()
@@ -414,7 +431,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
           "A check keeps this step from going on, and the step cannot fix it itself, so a person decides."
         )
 
-      round == 1 ->
+      own(round, by_hand(state, step)) == 0 ->
         gettext(
           "A check keeps this step from going on, and this site gives a step no round to fix it, so a person decides."
         )
@@ -422,7 +439,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
       true ->
         gettext(
           ".input {$count :number}\n.match $count\none {{A check keeps this step from going on, and its one round to fix it is used, so a person decides.}}\n* {{A check keeps this step from going on, and its {$count} rounds to fix it are used, so a person decides.}}",
-          count: round - 1
+          count: own(round, by_hand(state, step))
         )
     end
   end
@@ -430,16 +447,34 @@ defmodule MishkaAutomation.Engine.StepChecks do
   defp written(%{} = output), do: Map.drop(output, ["card", "made", "usage"])
   defp written(output), do: %{"output" => output}
 
-  defp tried(1), do: []
+  # Its own rounds and the tries a person asked for, a line each.
+  defp tried(round, by_hand), do: by_itself(own(round, by_hand)) ++ by_person(by_hand)
 
-  defp tried(round),
+  defp own(round, by_hand), do: round - 1 - by_hand
+
+  defp by_itself(0), do: []
+
+  defp by_itself(count),
     do: [
       plain(
         "default",
         gettext_noop(
-          ".input {$count :number}\n.match $count\none {{The step tried to fix it once.}}\n* {{The step tried to fix it {$count} times.}}"
+          ".input {$count :number}\n.match $count\none {{The step tried to fix it once by itself.}}\n* {{The step tried to fix it {$count} times by itself.}}"
         ),
-        count: round - 1
+        count: count
+      )
+    ]
+
+  defp by_person(0), do: []
+
+  defp by_person(count),
+    do: [
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{A person asked for 1 more try.}}\n* {{A person asked for {$count} more tries.}}"
+        ),
+        count: count
       )
     ]
 

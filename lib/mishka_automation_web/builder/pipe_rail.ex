@@ -328,14 +328,16 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
       <div class="px-4 py-3" data-testid="pipe-setup" data-kind={@setup.kind}>
         <Parts.base form={@setup.id} defaults={@setup.defaults} mark={@kept.mark} />
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={@setup.id}
-          resource={PipeSetup}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@setup.defaults}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={@setup.id}
+            resource={PipeSetup}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@setup.defaults}
+          />
+        </Parts.form_ground>
         <.live_component
           :if={@setup.kind == PipeSetup.script_loop()}
           module={MishkaAutomationWeb.Builder.ScriptHelp}
@@ -352,14 +354,16 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         data-testid="pipe-rule"
       >
         <Parts.base form={rule_id(@rule)} defaults={@rule} mark={@rule.mark} />
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={rule_id(@rule)}
-          resource={PipeRule}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@rule}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={rule_id(@rule)}
+            resource={PipeRule}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@rule}
+          />
+        </Parts.form_ground>
       </div>
 
       <div

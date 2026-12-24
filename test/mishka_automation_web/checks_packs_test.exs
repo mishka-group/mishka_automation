@@ -136,8 +136,22 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       press(view, "checks-head-automation.checks.new_check")
       form = "#checks-packs-form-2-form"
 
-      typed = %{"pack" => key, "name" => "Title length", "check" => "letters_most"}
-      view |> form(form, %{"form" => typed}) |> render_change()
+      view
+      |> element("[id^='search-select-checks-packs-form-2'][id$='check']")
+      |> render_hook("relation_select", %{
+        "filter" => "check",
+        "id" => "letters_most",
+        "label" => "has at most this many letters"
+      })
+
+      # The box says the check in words, and the value it needs is asked for at its own box.
+      assert has_element?(view, form <> " [value='has at most this many letters']")
+      refute has_element?(view, form <> " input[type=text][value=letters_most]")
+      typed = %{"pack" => key, "name" => "Title length"}
+
+      view |> form(form, %{"form" => Map.put(typed, "value", "short")}) |> render_submit()
+      settled(view)
+      assert render(view) =~ "Write a number here, such as 60."
 
       view
       |> form(form, %{"form" => Map.merge(typed, %{"path" => "output.title", "value" => "60"})})

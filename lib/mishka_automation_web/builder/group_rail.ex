@@ -307,14 +307,16 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
       <div class="px-4 py-3 [&_form>div>div+div]:mt-4" data-testid="group-setup">
         <Parts.base form={group_form_id(@group.id, @kept.round)} defaults={@kept} mark={@kept.mark} />
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={group_form_id(@group.id, @kept.round)}
-          resource={MishkaAutomation.Builder.GroupSetup}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@kept}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={group_form_id(@group.id, @kept.round)}
+            resource={MishkaAutomation.Builder.GroupSetup}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@kept}
+          />
+        </Parts.form_ground>
         <.live_component
           :if={get_in(@group.data || %{}, ["rules", "join"]) == "script"}
           module={MishkaAutomationWeb.Builder.ScriptHelp}

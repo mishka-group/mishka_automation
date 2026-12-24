@@ -75,7 +75,8 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm do
           end
         end
 
-        field :check, :combobox do
+        field :check, :select do
+          mode :search
           required true
           options &PackCheckForm.checks/1
 
@@ -311,6 +312,7 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm.Save do
   use Ash.Resource.ManualCreate
 
   alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Evals.Page.RuleRows
   alias MishkaAutomation.{Plugins, Scope}
@@ -319,10 +321,23 @@ defmodule MishkaAutomation.Evals.Page.PackCheckForm.Save do
   def create(changeset, _opts, %{actor: actor}) do
     typed = &Changeset.get_attribute(changeset, &1)
 
-    with {:ok, pack} <- Packs.row(typed.(:pack), actor),
+    with :ok <- said(typed),
+         {:ok, pack} <- Packs.row(typed.(:pack), actor),
          {:ok, saved} <- Scope.update(pack, :add_check, %{check: check(typed)}, actor) do
       {:ok,
        struct(changeset.resource, %{id: saved.id, kept: %{pack: saved, name: typed.(:name)}})}
+    end
+  end
+
+  # A comparison with no value yet is refused at its own box, in its words.
+  defp said(typed) do
+    row = %{"rule" => typed.(:check), "value" => typed.(:value)}
+
+    with :error <- Plugins.fetch(:checks, row["rule"]),
+         "" <> sentence <- RuleRows.needs(row) do
+      {:error, InvalidAttribute.exception(field: :value, message: sentence)}
+    else
+      _enough -> :ok
     end
   end
 

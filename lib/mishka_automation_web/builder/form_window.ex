@@ -329,15 +329,16 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
           >
             {gettext("There is only one group. Add a group first.")}
           </p>
-          <.live_component
-            :if={not @alone?}
-            module={MishkaGervaz.Form.Web.Live}
-            id={@form_id}
-            resource={@resource}
-            current_user={@current_user}
-            submit={:external}
-            defaults={@defaults}
-          />
+          <Parts.form_ground :if={not @alone?}>
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={@form_id}
+              resource={@resource}
+              current_user={@current_user}
+              submit={:external}
+              defaults={@defaults}
+            />
+          </Parts.form_ground>
         </div>
         <div
           data-testid="builder-form-foot"
@@ -938,15 +939,16 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
             </li>
           </ul>
         </section>
-        <.live_component
-          :if={@stage.changed?}
-          module={MishkaGervaz.Form.Web.Live}
-          id={@form_id}
-          resource={MishkaAutomation.Builder.PublishNote}
-          current_user={@current_user}
-          submit={:external}
-          defaults={%{notify: {__MODULE__, @id}, note: @note, tell: @tell}}
-        />
+        <Parts.form_ground :if={@stage.changed?}>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={@form_id}
+            resource={MishkaAutomation.Builder.PublishNote}
+            current_user={@current_user}
+            submit={:external}
+            defaults={%{notify: {__MODULE__, @id}, note: @note, tell: @tell}}
+          />
+        </Parts.form_ground>
       </Frame.frame>
     </div>
     """
@@ -968,6 +970,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow do
 
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
+  alias MishkaAutomationWeb.Builder.Parts
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
 
@@ -1019,14 +1022,16 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow do
         form_id={@form_id}
         button={gettext("Rename")}
       >
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={@form_id}
-          resource={MishkaAutomation.Builder.RenameWorkflow}
-          current_user={@current_user}
-          submit={:external}
-          defaults={Map.merge(@start, %{token: @session.token, notify: {__MODULE__, @id}})}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={@form_id}
+            resource={MishkaAutomation.Builder.RenameWorkflow}
+            current_user={@current_user}
+            submit={:external}
+            defaults={Map.merge(@start, %{token: @session.token, notify: {__MODULE__, @id}})}
+          />
+        </Parts.form_ground>
       </Frame.frame>
     </div>
     """

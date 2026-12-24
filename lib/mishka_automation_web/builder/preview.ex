@@ -243,14 +243,16 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
         }
       >
         <Parts.sandbox_lines lines={@ready} />
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={@form_id}
-          resource={MishkaAutomation.Builder.TryDraft}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@defaults}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={@form_id}
+            resource={MishkaAutomation.Builder.TryDraft}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@defaults}
+          />
+        </Parts.form_ground>
       </Frame.frame>
     </div>
     """

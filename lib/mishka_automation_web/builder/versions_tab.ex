@@ -182,21 +182,23 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         <p class="m-0 mb-1 text-[11.5px] font-medium text-(--pb-text-hint)">
           {gettext("It is published again as a new version, and becomes the draft.")}
         </p>
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={"#{@id}-roll-#{@rolling}"}
-          resource={MishkaAutomation.Builder.RollBack}
-          current_user={@current_user}
-          submit={:external}
-          defaults={
-            %{
-              token: @session.token,
-              workflow_id: @ctx.id,
-              version_id: @rolling,
-              notify: {__MODULE__, @id}
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={"#{@id}-roll-#{@rolling}"}
+            resource={MishkaAutomation.Builder.RollBack}
+            current_user={@current_user}
+            submit={:external}
+            defaults={
+              %{
+                token: @session.token,
+                workflow_id: @ctx.id,
+                version_id: @rolling,
+                notify: {__MODULE__, @id}
+              }
             }
-          }
-        />
+          />
+        </Parts.form_ground>
         <div class="flex justify-end gap-2">
           <button
             type="button"
@@ -227,14 +229,16 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         <p class="m-0 mb-1 text-[11.5px] font-medium text-(--pb-text-hint)">
           {gettext("What changed from one version to another. Nothing is changed here.")}
         </p>
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={"#{@id}-compare"}
-          resource={CompareVersions}
-          current_user={@current_user}
-          submit={:external}
-          defaults={compare_defaults(@versions, @ctx.id, @compared, {__MODULE__, @id})}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={"#{@id}-compare"}
+            resource={CompareVersions}
+            current_user={@current_user}
+            submit={:external}
+            defaults={compare_defaults(@versions, @ctx.id, @compared, {__MODULE__, @id})}
+          />
+        </Parts.form_ground>
         <div class="flex justify-end">
           <button
             type="submit"

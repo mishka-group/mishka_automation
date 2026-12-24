@@ -134,6 +134,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   defp chosen(socket, chip), do: socket |> assign(:chip, chip) |> offering()
 
+  # What of its packs runs on the profile each is on, known once the Checks were opened.
+  defp running(%{chip: "checks", step: step, kept: %{checks: %{offered: offered}}}),
+    do: Packs.running((step.data || %{})["checks"] || [], offered)
+
+  defp running(_not_read), do: []
+
   # The packs of checks the site has are read as the Checks are opened, once for each opening.
   defp offering(%{assigns: %{chip: "checks", kept: %{checks: checks} = kept}} = socket)
        when not is_map_key(checks, :offered) do
@@ -767,15 +773,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           defaults={@kept.setup}
           mark={@kept.mark}
         />
-        <.live_component
-          :if={@kept.setup.settings_module}
-          module={MishkaGervaz.Form.Web.Live}
-          id={again("trigger-setup-#{@trigger["type"]}", @kept.round)}
-          resource={MishkaAutomation.Builder.StepSetup}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@kept.setup}
-        />
+        <Parts.form_ground :if={@kept.setup.settings_module}>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={again("trigger-setup-#{@trigger["type"]}", @kept.round)}
+            resource={MishkaAutomation.Builder.StepSetup}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@kept.setup}
+          />
+        </Parts.form_ground>
       </div>
 
       <div
@@ -788,14 +795,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           defaults={@kept.run_limit}
           mark={@kept.mark}
         />
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={again("trigger-run-limit", @kept.round)}
-          resource={MishkaAutomation.Builder.RunLimit}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@kept.run_limit}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={again("trigger-run-limit", @kept.round)}
+            resource={MishkaAutomation.Builder.RunLimit}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@kept.run_limit}
+          />
+        </Parts.form_ground>
       </div>
 
       <.live_component
@@ -822,6 +831,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         inspector: inspector,
         chips: chips(assigns.step, inspector),
         profile: Profile.of((assigns.step.data || %{})["checks"] || []),
+        running: running(assigns),
         level: MishkaAutomationWeb.Builder.Live.level(assigns) || 2,
         ready: ready(assigns),
         uses: Values.uses(assigns.session.document, assigns.step),
@@ -986,15 +996,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           defaults={@kept.setup}
           mark={@kept.mark}
         />
-        <.live_component
-          :if={@kept.setup.settings_module}
-          module={MishkaGervaz.Form.Web.Live}
-          id={form_id("step-setup", @step.id, @kept.setup.looked, @kept.round)}
-          resource={@kept.setup.form}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@kept.setup}
-        />
+        <Parts.form_ground :if={@kept.setup.settings_module}>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={form_id("step-setup", @step.id, @kept.setup.looked, @kept.round)}
+            resource={@kept.setup.form}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@kept.setup}
+          />
+        </Parts.form_ground>
         <.value_pick
           :if={@memory_first? && @info && @fields != [] && is_nil(@kept.setup[:looked])}
           values={@values}
@@ -1054,14 +1065,30 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           defaults={@kept.checks}
           mark={@kept.mark}
         />
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={form_id("step-checks", @step.id, @kept.checks.looked, @kept.round)}
-          resource={StepChecks}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@kept.checks}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={form_id("step-checks", @step.id, @kept.checks.looked, @kept.round)}
+            resource={StepChecks}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@kept.checks}
+          />
+        </Parts.form_ground>
+        <ul
+          :if={@running != []}
+          class="m-0 flex list-none flex-col gap-1 p-0 text-[11.5px] font-medium text-(--pb-text-3)"
+          data-testid="step-checks-running"
+        >
+          <li :for={pack <- @running}>
+            {gettext("{$pack}: {$on} of {$all} checks run on {$profile}.",
+              pack: pack.name,
+              on: pack.on,
+              all: pack.all,
+              profile: Profile.label(pack.profile)
+            )}
+          </li>
+        </ul>
         <p
           class="m-0 text-[11.5px] font-medium text-(--pb-text-hint)"
           data-testid="step-checks-line"
@@ -1093,14 +1120,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           defaults={@kept.guard}
           mark={@kept.mark}
         />
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}
-          resource={MishkaAutomation.Builder.StepGuard}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@kept.guard}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={form_id("step-guard", @step.id, @kept.guard.looked, @kept.round)}
+            resource={MishkaAutomation.Builder.StepGuard}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@kept.guard}
+          />
+        </Parts.form_ground>
       </div>
 
       <div :if={@chip == "sandbox"} class="px-4 py-3" data-testid="step-sandbox">
@@ -1110,14 +1139,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           defaults={@kept.sandbox}
           mark={@kept.mark}
         />
-        <.live_component
-          module={MishkaGervaz.Form.Web.Live}
-          id={form_id("step-sandbox", @step.id, @kept.sandbox.looked, @kept.round)}
-          resource={MishkaAutomation.Builder.StepSandbox}
-          current_user={@current_user}
-          submit={:external}
-          defaults={@kept.sandbox}
-        />
+        <Parts.form_ground>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={form_id("step-sandbox", @step.id, @kept.sandbox.looked, @kept.round)}
+            resource={MishkaAutomation.Builder.StepSandbox}
+            current_user={@current_user}
+            submit={:external}
+            defaults={@kept.sandbox}
+          />
+        </Parts.form_ground>
       </div>
 
       <div :if={@chip == "logs"} class="px-4 py-3">
