@@ -18,14 +18,17 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
   alias MishkaAutomation.AI.Builder.Offers
   alias MishkaAutomation.AI.Judge
   alias MishkaAutomation.AI.StepType.{Classify, Compare, Extract}
+  alias MishkaAutomation.Builder.Rows
 
   @impl true
   def validate(changeset, _opts, _context) do
+    fields = Rows.kept(Changeset.get_attribute(changeset, :fields), &Rows.field/1)
+
     errors =
       [
-        fields(rows(Changeset.get_attribute(changeset, :fields))),
-        shape(changeset),
-        labels(rows(Changeset.get_attribute(changeset, :labels))),
+        fields(fields),
+        shape(Changeset.get_attribute(changeset, :shape), fields),
+        labels(Rows.kept(Changeset.get_attribute(changeset, :labels), &label/1)),
         candidates(List.wrap(Changeset.get_attribute(changeset, :candidates)))
       ]
       |> Enum.reject(&(&1 == :ok))
@@ -36,37 +39,20 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
     end
   end
 
-  defp fields(rows) do
-    case rows |> Enum.map(&field/1) |> Enum.reject(&is_nil/1) do
-      [] ->
-        :ok
+  defp fields([]), do: :ok
 
-      fields ->
-        fit(Extract, Extract.Settings, %{"prompt" => "-", "fields" => fields}, :fields)
-    end
-  end
+  defp fields(fields),
+    do: fit(Extract, Extract.Settings, %{"prompt" => "-", "fields" => fields}, :fields)
 
-  defp shape(changeset) do
-    fields = changeset |> Changeset.get_attribute(:fields) |> rows() |> Enum.map(&field/1)
+  defp shape(name, [_ | _]) when is_binary(name),
+    do: [field: :shape, message: gettext("Give the fields it reads or a shape, not both.")]
 
-    case {Changeset.get_attribute(changeset, :shape), Enum.reject(fields, &is_nil/1)} do
-      {name, [_ | _]} when is_binary(name) ->
-        [field: :shape, message: gettext("Give the fields it reads or a shape, not both.")]
+  defp shape(_name, _fields), do: :ok
 
-      _one_of_them ->
-        :ok
-    end
-  end
+  defp labels([]), do: :ok
 
-  defp labels(rows) do
-    case rows |> Enum.map(&label/1) |> Enum.reject(&is_nil/1) do
-      [] ->
-        :ok
-
-      labels ->
-        fit(Classify, Classify.Settings, %{"prompt" => "-", "labels" => labels}, :labels)
-    end
-  end
+  defp labels(labels),
+    do: fit(Classify, Classify.Settings, %{"prompt" => "-", "labels" => labels}, :labels)
 
   defp candidates(picked) do
     case picked |> Enum.map(&Offers.of/1) |> Enum.reject(&is_nil/1) do
@@ -104,51 +90,6 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
   defp words(Compare, _field), do: gettext("This does not fit.")
   defp words(type, field), do: type.row_words()[field]
 
-  @doc "A field's row as its settings keep it; nil for a row with nothing typed."
-  @spec field(map() | term()) :: map() | nil
-  def field(%{} = row) do
-    case {trimmed(row["name"]), trimmed(row["help"])} do
-      {"", ""} ->
-        nil
-
-      {name, help} ->
-        %{
-          "name" => name,
-          "kind" => kind(row["kind"]),
-          "needed" => needed?(row),
-          "help" => help
-        }
-        |> most(row["most"])
-        |> choices(trimmed(row["choices"]))
-    end
-  end
-
-  def field(_row), do: nil
-
-  @doc """
-  Whether a field's `row` is needed: a row that does not say is, as its step's settings take it
-  (`MishkaAutomation.AI.StepType.Extract`), and one whose box a browser sends unchecked is not.
-  """
-  @spec needed?(map()) :: boolean()
-  def needed?(row), do: Map.get(row, "needed") in [nil, true, "true", "on"]
-
-  # The most letters of a text, only when the row names one; what is no number is left for the
-  # settings to refuse.
-  defp most(field, value) when value in [nil, ""], do: field
-
-  defp most(field, value) do
-    case value |> to_string() |> Integer.parse() do
-      {number, ""} -> Map.put(field, "most", number)
-      _no_number -> Map.put(field, "most", value)
-    end
-  end
-
-  defp choices(field, ""), do: field
-  defp choices(field, choices), do: Map.put(field, "choices", choices)
-
-  defp kind(kind) when is_binary(kind) and kind != "", do: kind
-  defp kind(_none), do: "text"
-
   @doc "A label's row as its settings keep it; nil for a row with nothing typed."
   @spec label(map() | term()) :: map() | nil
   def label(%{} = row) do
@@ -162,26 +103,4 @@ defmodule MishkaAutomation.AI.Builder.RowsFit do
 
   defp trimmed(value) when is_binary(value), do: String.trim(value)
   defp trimmed(_value), do: ""
-
-  @doc "A form's nested rows in order, from the map of indexes a browser sends or a list."
-  @spec rows(term()) :: [map()]
-  def rows(%{} = rows) do
-    rows
-    |> Enum.sort_by(&(&1 |> elem(0) |> place()))
-    |> Enum.map(&texts(elem(&1, 1)))
-  end
-
-  def rows(rows) when is_list(rows), do: Enum.map(rows, &texts/1)
-  def rows(_none), do: []
-
-  # A browser's index; anything else stands last.
-  defp place(index) do
-    case index |> to_string() |> Integer.parse() do
-      {number, ""} -> number
-      _made_up -> :last
-    end
-  end
-
-  defp texts(%{} = row), do: Map.new(row, fn {key, value} -> {to_string(key), value} end)
-  defp texts(other), do: other
 end

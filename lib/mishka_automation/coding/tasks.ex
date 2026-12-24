@@ -265,6 +265,9 @@ defmodule MishkaAutomation.Coding.Tasks do
         who: task.stopped_by_text || gettext("a person")
       )
 
+  defp stopped(%{stopped_by_id: nil} = task),
+    do: gettext("Stopped: {$why} Do nothing more on this task.", why: task.stopped_why)
+
   defp stopped(task),
     do:
       gettext("Stopped by {$who}: {$why}. Do nothing more on this task.",
@@ -317,6 +320,29 @@ defmodule MishkaAutomation.Coding.Tasks do
   def hand_in(task, work, line) do
     files = Enum.map(work.files, &Map.take(&1, [:name, :text]))
     act(task, :hand_in, %{answer: work.answer, output: work.output, files: files, text: line})
+  end
+
+  @doc """
+  Counts a round of `task` whose work did not fit, for the sentences `wrong`. `:again` while it has
+  another one; after the last the task has failed.
+  """
+  @spec wrong(CodingTask.t(), [String.t()]) ::
+          {:again | :failed, CodingTask.t()} | {:error, String.t()}
+  def wrong(%{fix_round: round, rounds: rounds} = task, wrong) do
+    last? = round >= rounds
+
+    text =
+      gettext("What it handed in did not fit: {$wrong}", wrong: Enum.join(wrong, " "))
+      |> String.slice(0, 1000)
+
+    given = %{
+      fix_round: min(round + 1, rounds),
+      last: last?,
+      text: text,
+      stopped_why: if(last?, do: String.slice(text, 0, 300))
+    }
+
+    with {:ok, task} <- act(task, :wrong, given), do: {if(last?, do: :failed, else: :again), task}
   end
 
   defp stage(:planning, _stage), do: :reproduce

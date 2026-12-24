@@ -349,17 +349,10 @@ defmodule MishkaAutomationWeb.Builder.LibraryTabsTest do
       end
     end
 
-    test "Coding agent wears Later in its tile, and no other step does", ctx do
+    test "Coding agent stands on the AI shelf as any other step", ctx do
       view = ctx.people |> hd() |> editor(workflow!(ctx))
-      badge = "[data-testid=kind-entry-badge]"
-
-      assert has_element?(
-               view,
-               "[data-graph-entry='steps:later.coding_agent'] #{badge}",
-               "Later"
-             )
-
-      refute has_element?(view, "[data-graph-entry='steps:ai.agent'] #{badge}")
+      assert has_element?(view, "[data-graph-entry='steps:agent.session']")
+      refute has_element?(view, "[data-testid=kind-entry-badge]")
     end
   end
 end

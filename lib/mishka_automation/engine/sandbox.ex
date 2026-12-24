@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Engine.Sandbox do
       `c:MishkaAutomation.StepType.preview/2`, else its settings with no secret, merged into the
       type's `c:MishkaAutomation.StepType.sample/2` when it has one (with `"sample" => true`), so
       the steps after it read fields like a real run's. Its step run is marked `recorded`.
+    * A step an agent outside does (`kind: :agent`) is written down in the same way, whatever its
+      effect: a try waits for no agent.
     * A step that asks a person (`kind: :human`) does not open a card: the sandbox answers it at
       once with its first outcome (an approval is approved), and its output says so. When the try
       asked for it ("Answer people's steps: Ask me", the stand-in `%{"mode" => "ask"}`,
@@ -199,7 +201,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
   """
   @spec runs_for_real?(map()) :: boolean()
   def runs_for_real?(%{sandbox_runs: true}), do: true
-  def runs_for_real?(%{kind: :human}), do: false
+  def runs_for_real?(%{kind: kind}) when kind in [:human, :agent], do: false
   def runs_for_real?(%{effect: :none}), do: true
   def runs_for_real?(_info), do: false
 
@@ -237,6 +239,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
 
   defp reach(%{kind: :human}), do: nil
   defp reach(%{kind: :ai}), do: :model
+  defp reach(%{kind: :agent}), do: :outside
   defp reach(%{effect: :none}), do: nil
   defp reach(_changes_something), do: :outside
 
@@ -252,6 +255,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
   end
 
   defp why(%{kind: :human}), do: :person
+  defp why(%{kind: :agent}), do: :effect
   defp why(%{effect: :none}), do: :run
   defp why(_info), do: :effect
 

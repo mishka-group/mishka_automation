@@ -233,6 +233,30 @@ branch: that is how a person sees that the failing test came before the fix.
 
 A check of your own is a module behind `"automation:coding:checks"` (the example is in `Coding.Check`).
 
+### A step of a workflow
+
+The step "Coding agent" (`agent.session`, `Coding.Step.Session`) gives such a task from any workflow: a text
+with values of the run in it, named values to work with, and the fields its answer must have. It waits
+outside the run ([ADR 0063](adr/0063-a-step-waits-for-work-done-outside.md)), and the steps after it read:
+
+| Value | Holds |
+|---|---|
+| `{{steps.<id>.output.answer}}` | the agent's final words |
+| `{{steps.<id>.output.output.<field>}}` | one value it was asked for, checked |
+| `{{steps.<id>.output.files}}` | the files it handed in, each with `name` and `text` |
+
+- **Outcomes**: `ok`, `late` (nobody took it within the hours, or its agent did not end it in three days),
+  `failed` (it did not fit after the last round), `stopped` (a person stopped it). A pipe may follow each,
+  such as from `late` to a step with a model of the site.
+- **One task for a step of a run**, whatever runs the step twice. A later round of a loop is the same task,
+  ready again with what sent it back as a message. Each item of a For each has a task of its own.
+- **Undo a stop** and **start again** are for tasks a person made: a step's run went on without them.
+- **A run started from outside**, such as by a web address, may hold a stranger's words. Its task waits for a
+  machine with a strict sandbox, unless the author trusts any machine with it. A run that another workflow
+  started is as that workflow's run was.
+- A try in the sandbox takes a sample, unless "Run it for real" is picked.
+- A step can't work on a repository yet (#40).
+
 ### Who answers `tasks.ask`
 
 Whoever holds `automation:agents:write` and whoever made the task, by the one rule of Decisions. The card is

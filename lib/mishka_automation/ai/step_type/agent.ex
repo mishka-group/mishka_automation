@@ -55,6 +55,7 @@ defmodule MishkaAutomation.AI.StepType.Agent do
 
   alias MishkaAutomation.AI.{Prompt, Step}
   alias MishkaAutomation.AI.StepType.Agent.Turn
+  alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Trust.Gate
 
@@ -117,7 +118,7 @@ defmodule MishkaAutomation.AI.StepType.Agent do
 
   @impl MishkaAutomation.StepType
   @doc "The fields of its answer, each by its own name."
-  def outputs_of(settings), do: Step.field_values(settings["fields"])
+  def outputs_of(settings), do: Helpers.field_values(settings["fields"])
 
   @impl MishkaAutomation.StepType
   @doc "The fields of its answer, a line each, else the text it ended with."

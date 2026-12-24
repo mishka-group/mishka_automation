@@ -100,6 +100,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.TellOwner
     resource MishkaAutomation.Builder.CompareVersions
     resource MishkaAutomation.Coding.Hosts.GitHub.PullRequestSetup
+    resource MishkaAutomation.Coding.Step.SessionSetup
 
     resource MishkaAutomation.KnowledgeMemory do
       define :create_knowledge_memory, action: :create

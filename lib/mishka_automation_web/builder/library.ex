@@ -26,8 +26,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
   dragged, with the reason as its hint: a press says that sentence and adds nothing
   (`MishkaAutomationWeb.Builder.Document.new_node/3`).
 
-  A family may name the steps it will hold and does not yet (`c:MishkaAutomation.StepFamily.later/0`),
-  such as AI's Coding agent: they are drawn the same muted way and say that they come later.
+  A family may name the steps it will hold and does not yet
+  (`c:MishkaAutomation.StepFamily.later/0`): they are drawn the same muted way and say that they come later.
 
   Fan out, For each and Join are the steps a Together or For each group compiles to
   (`MishkaAutomation.Workflow.Parts`). They stay in the library for a graph drawn by hand, and
@@ -62,7 +62,8 @@ defmodule MishkaAutomationWeb.Builder.Library do
     "cms.tool_call" => "plug",
     "ai.extract" => "list",
     "ai.classify" => "list",
-    "ai.answer" => "book"
+    "ai.answer" => "book",
+    "agent.session" => "code"
   }
 
   @tones %{ai: "ai", agent: "ai", human: "human", check: "checks"}

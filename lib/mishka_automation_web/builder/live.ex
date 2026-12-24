@@ -336,6 +336,14 @@ defmodule MishkaAutomationWeb.Builder.Live do
         what: what
       )
 
+  def line(%{state: :waiting, waits_for: {:outside, who}, step_name: step} = run),
+    do:
+      gettext("{$run} · waits at \"{$step}\" for {$who}",
+        run: run_name(run),
+        step: step,
+        who: who
+      )
+
   def line(%{state: :held, waits_for: {:needs, what}} = run),
     do: gettext("{$run} · waits to start: {$what}", run: run_name(run), what: what)
 
@@ -364,9 +372,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
 
     case waiting && (human?(waiting) or open_wait(run, id)) do
       true -> :person
-      %{kind: :decision} -> :person
-      %{purpose: :budget} -> :budget
-      %{purpose: :needs, needs: needs} -> needs(needs, run.site_id)
+      %{purpose: _purpose} = wait -> waits_on(wait, run.site_id)
       _no -> :time
     end
   end
@@ -375,6 +381,11 @@ defmodule MishkaAutomationWeb.Builder.Live do
     do: needs(run.needs, run.site_id)
 
   defp waits_for(_run, _step_runs), do: nil
+
+  defp waits_on(%{kind: :decision}, _site_id), do: :person
+  defp waits_on(%{purpose: :budget}, _site_id), do: :budget
+  defp waits_on(%{purpose: :needs, needs: needs}, site_id), do: needs(needs, site_id)
+  defp waits_on(%{purpose: :outside, outside_for: who}, _site_id), do: {:outside, who}
 
   # In words, or its own time once what it waited for is back and it goes on in a moment.
   defp needs(needs, site_id) do
@@ -391,14 +402,15 @@ defmodule MishkaAutomationWeb.Builder.Live do
     end
   end
 
-  # The step's open card, else its open wait for room in a budget or for a tool that is off.
+  # The step's open card, else its open wait for room in a budget, a tool that is off or an answer
+  # from outside.
   defp open_wait(run, step_id) do
     MishkaAutomation.Wait
     |> Ash.Query.filter(
       run_id == ^run.id and step_id == ^step_id and state == :open and
-        (kind == :decision or purpose in [:budget, :needs])
+        (kind == :decision or purpose in [:budget, :needs, :outside])
     )
-    |> Ash.Query.select([:id, :kind, :purpose, :needs])
+    |> Ash.Query.select([:id, :kind, :purpose, :needs, :outside_for])
     |> Ash.Query.sort(kind: :asc)
     |> Ash.Query.limit(1)
     |> Ash.read_one!(tenant: run.site_id, authorize?: false)

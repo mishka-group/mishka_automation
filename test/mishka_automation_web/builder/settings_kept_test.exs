@@ -213,6 +213,17 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
       "issue" => "12",
       "draft" => false
     },
+    "agent.session" => %{
+      "task" => "Read {{input.title}}",
+      "input" => [%{"name" => "rows", "value" => "{{input.lines}}"}],
+      "fields" => [
+        %{"name" => "best", "kind" => "number", "needed" => false, "help" => "In euros"}
+      ],
+      "agent" => "opencode",
+      "rounds" => 3,
+      "hours" => 5,
+      "trusted" => true
+    },
     "for_each" => %{"items" => "input.lines", "times" => 3},
     "join" => %{
       "join" => "count",
@@ -263,6 +274,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "signal" => {"settings", {"name", "order.sent"}},
     "flow.subflow" => {"settings", {"input", "{\"id\": 1}"}},
     "cms.tool_call" => {"settings", {"limit", "7"}},
+    "agent.session" => {"task", "Another task"},
     "github.pull_request" => {"title", "Another title"},
     "for_each" => {"settings", {"items", "input.others"}},
     "join" => {"settings", {"max_items", "70"}},

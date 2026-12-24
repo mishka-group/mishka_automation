@@ -840,7 +840,7 @@ another extension's step type may name one too):
   by the builder. `AI.Hooks.Library` adds the tabs on `"builder:components"`; the step's own chips
   are the other way.
 - The fields of `ai.extract` and the labels of `ai.classify` go up and down a place with
-  mishka_gervaz 0.0.17 (`AI.Builder.RowsMove`, #289).
+  mishka_gervaz 0.0.17 (`Builder.RowsMove`, #289).
 - A cap that caps nothing is refused by the type's settings struct (`max_cost` is more than 0, the
   other caps start at 1): what is typed stays in the draft, the Audit says it on the field, and a
   publish stops.

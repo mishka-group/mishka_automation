@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Coding.Tasks.LetGo do
     * `to: :stopped`: it is over. It keeps its machine, so that agent hears why at its next call;
     * `to: :handed`: its agent handed it in. With no repository there is nothing to check, so it is done;
       any other goes on in its stage;
+    * `to: :failed`: its last round did not fit. It keeps its machine, as a stopped one does;
     * `to: :before`: a stop is undone. It goes on where it was; what waited for an answer works on, and
       its agent asks again.
   """
@@ -53,6 +54,8 @@ defmodule MishkaAutomation.Coding.Tasks.LetGo do
       stopped_by_id: actor && actor.id,
       ended_at: DateTime.utc_now()
     }
+
+  defp moved(:failed, _task, _actor), do: %{state: :failed, ended_at: DateTime.utc_now()}
 
   defp moved(:handed, %{repository: nil}, _actor),
     do: %{state: :done, ended_at: DateTime.utc_now()}

@@ -983,7 +983,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       steps = [
         ai.("write", %{"prompt" => "Write about tea", "skills" => ["house-style"]}),
         ai.("again", %{"prompt" => "Again", "model_id" => models["stand-in-large"].id}),
-        ai.("later", %{"prompt" => "Later", "job" => "writing"})
+        ai.("later", %{"prompt" => "Later", "job" => "writing"}),
+        %{ai.("hand", %{"task" => "Read it", "agent" => "opencode"}) | "type" => "agent.session"}
       ]
 
       draft = Map.update!(@draft, "steps", &(&1 ++ steps))
@@ -991,7 +992,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, workflow)
       render_async(view)
 
-      for name <- ["stand-in-small", "stand-in-large", "Writing (no model yet)"],
+      for name <- ["stand-in-small", "stand-in-large", "Writing (no model yet)", "OpenCode"],
           do: assert(has_element?(view, "[data-testid=uses-models]", words(name)), name)
 
       assert has_element?(

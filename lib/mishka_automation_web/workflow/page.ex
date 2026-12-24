@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Budget, ConnectionCall, Run, StepRun, Wait, Workflow}
+  alias MishkaAutomation.{Budget, ConnectionCall, Plugins, Run, StepRun, Wait, Workflow}
   alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
@@ -462,6 +462,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         kind: Sample.kind(step),
         tool: tool_of(step),
         ai: ai_of(step),
+        agent: agent_of(step),
         note: step["note"],
         error: error_of(workflow.latest_run, step["id"], :error),
         output: error_of(workflow.latest_run, step["id"], :output)
@@ -481,6 +482,18 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     do: if(step_kind(type) == :ai, do: settings)
 
   defp ai_of(_step), do: nil
+
+  # The coding agent a step gives its work to, by name.
+  defp agent_of(%{"type" => "agent.session"} = step), do: agent_name(step["settings"]["agent"])
+
+  defp agent_of(_step), do: nil
+
+  defp agent_name(key) do
+    case Plugins.fetch(:coding_agents, key) do
+      {:ok, agent} -> agent.info().label
+      :error -> gettext("Any coding agent")
+    end
+  end
 
   # The step runs of the run by their step, oldest first.
   defp reached(%{step_runs: step_runs}) when is_list(step_runs),

@@ -255,28 +255,6 @@ defmodule MishkaAutomation.AI.Step do
       skills: gettext("Skills")
     }
 
-  @kinds %{
-    "number" => "number",
-    "whole_number" => "number",
-    "yes_no" => "true | false",
-    "list" => "[…]"
-  }
-
-  @doc """
-  The values a step hands on for the `fields` its author named (Extract's, an agent's answer), as
-  stored: each by its name with the kind of its value and its help
-  (`c:MishkaAutomation.StepType.outputs_of/1`). A row with no name yet is left out.
-  """
-  @spec field_values([map()] | nil) :: [MishkaAutomation.StepType.Output.entry()]
-  def field_values(fields) do
-    for %{"name" => name} = field <- List.wrap(fields), is_binary(name) and name != "" do
-      %{name: name, kind: Map.get(@kinds, field["kind"], "text"), doc: present(field["help"])}
-    end
-  end
-
-  defp present(text) when text in [nil, ""], do: nil
-  defp present(text), do: text
-
   @doc "What its author reads before a sandbox try: a run for real calls the model and spends."
   @spec sandbox_warnings(map()) :: [String.t()]
   def sandbox_warnings(%{sandbox: "run"}),

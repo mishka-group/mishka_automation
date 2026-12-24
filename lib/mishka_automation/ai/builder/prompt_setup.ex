@@ -15,7 +15,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   path.
 
   The fields of `ai.extract` and the labels of `ai.classify` go up and down a place where the
-  installed mishka_gervaz moves rows (`MishkaAutomation.AI.Builder.RowsMove`), and are saved in the
+  installed mishka_gervaz moves rows (`MishkaAutomation.Builder.RowsMove`), and are saved in the
   order they stand.
 
   It is saved as it is typed (`MishkaAutomation.Builder.Typed`, `MishkaAutomation.Builder.SetupForm`),
@@ -30,10 +30,10 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   @behaviour MishkaAutomation.Builder.SetupForm
 
-  import MishkaAutomation.AI.Builder.RowsMove, only: [movable_rows: 0]
+  import MishkaAutomation.Builder.RowsMove, only: [movable_rows: 0]
 
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
-  alias MishkaAutomation.Builder.{AskSetup, SetupForm, Typed}
+  alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Shapes
 
@@ -748,7 +748,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
   defp kinded(%{} = row) do
     row
     |> Map.update("kind", "text", &((&1 in [nil, ""] && "text") || &1))
-    |> Map.put("needed", RowsFit.needed?(row))
+    |> Map.put("needed", Rows.needed?(row))
   end
 
   defp kinded(row), do: row
@@ -835,12 +835,12 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     [{"answered_by", Enum.uniq(named ++ picked)}]
   end
 
-  defp setting({"fields", rows}, _defaults), do: [{"fields", kept(rows, &RowsFit.field/1)}]
+  defp setting({"fields", rows}, _defaults), do: [{"fields", kept(rows, &Rows.field/1)}]
   defp setting({"labels", rows}, _defaults), do: [{"labels", kept(rows, &RowsFit.label/1)}]
   defp setting(_shown_only, _defaults), do: []
 
   defp kept(rows, shape) do
-    case rows |> RowsFit.rows() |> Enum.map(shape) |> Enum.reject(&is_nil/1) do
+    case Rows.kept(rows, shape) do
       [] -> nil
       kept -> kept
     end

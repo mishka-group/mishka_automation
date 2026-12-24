@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
     "data.transform" => "works on its run's data",
     "script.lua" => "runs code, each function of it ruled on by its own name",
     "cms.tool_call" => "calls a tool, ruled on by the tool's own name",
+    "agent.session" => "gives a task to a paired machine; tasks.claim takes it there",
     "github.pull_request" => "opens a pull request outside; no tool does",
     "http" => "calls a service outside; no tool does",
     "health_check" => "calls a service outside; no tool does",

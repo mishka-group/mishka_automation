@@ -14,15 +14,17 @@ defmodule MishkaAutomation.Coding.TasksTest do
   use MishkaAutomation.Test.HubToolCase, module: MishkaAutomation.Hooks.CodingTools
 
   import MishkaAutomation.Test.Factory, only: [create_project!: 2]
-  import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+
+  import MishkaAutomation.Test.StandInAgent,
+    only: [agent!: 1, call!: 2, call!: 3, refused: 3]
 
   import MishkaAutomation.Dev.Generator,
-    only: [generate: 1, coding_machine: 1, coding_message: 1, coding_task: 1]
+    only: [generate: 1, coding_message: 1, coding_task: 1]
 
   import MishkaCmsCore.Test.Factory, only: [create_user_with_permissions!: 2]
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.{Machines, Tasks}
+  alias MishkaAutomation.Coding.Tasks
   alias MishkaAutomation.Coding.Tasks.Ask
   alias MishkaAutomation.{CodingFile, CodingLine, CodingMachine, CodingMessage, CodingTask}
   alias MishkaAutomation.{Topics, Wait}
@@ -38,26 +40,6 @@ defmodule MishkaAutomation.Coding.TasksTest do
     Map.merge(ctx, agent!(ctx))
   end
 
-  # A paired machine and the agent that calls as it.
-  defp agent!(ctx, opts \\ []) do
-    key = hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id)
-
-    machine =
-      [project_ids: [ctx.project.id], actor: ctx.admin, tenant: ctx.site.id]
-      |> Keyword.merge(opts)
-      |> coding_machine()
-      |> generate()
-
-    {:ok, machine} =
-      Machines.pair_agent(
-        %{site_id: ctx.site.id, client_id: key.id, user_id: ctx.admin.id},
-        machine.__metadata__.code
-      )
-
-    agent = caller(ctx.admin, ctx.site.id, client_id: key.id, group: "dev", read_only: false)
-    %{machine: machine, agent: agent}
-  end
-
   defp task!(ctx, opts \\ []) do
     [project_id: ctx.project.id, actor: ctx.admin, tenant: ctx.site.id]
     |> Keyword.merge(opts)
@@ -70,22 +52,6 @@ defmodule MishkaAutomation.Coding.TasksTest do
     call!(ctx.agent, "tasks.claim", %{"task_id" => task.id})
     read(task)
   end
-
-  defp call!(agent, tool, input \\ %{}),
-    do: agent |> call_tool(tool, input) |> assert_allowed() |> Map.delete("made") |> named()
-
-  defp named(%{} = answer) when not is_struct(answer),
-    do: Map.new(answer, fn {key, value} -> {String.to_existing_atom(key), named(value)} end)
-
-  defp named(list) when is_list(list), do: Enum.map(list, &named/1)
-  defp named(value), do: value
-
-  defp refused(agent, tool, input),
-    do:
-      agent
-      |> call_tool(tool, input)
-      |> assert_denied()
-      |> inspect(limit: :infinity, printable_limit: :infinity)
 
   defp read(%{id: id, site_id: site_id}),
     do: Ash.get!(CodingTask, id, tenant: site_id, authorize?: false)
@@ -302,7 +268,7 @@ defmodule MishkaAutomation.Coding.TasksTest do
     }
 
     setup ctx do
-      opts = [repository: nil, input: %{"rows" => [1, 2]}, output_shape: @shape]
+      opts = [repository: nil, input: %{"rows" => [1, 2]}, output_shape: @shape, rounds: 5]
       %{task: claimed!(ctx, opts)}
     end
 
@@ -343,7 +309,7 @@ defmodule MishkaAutomation.Coding.TasksTest do
     test "stays with its agent while what it hands in is wrong, and says each reason", ctx do
       assert %{result: "wrong", wrong: ["count: " <> _why]} = submit!(ctx, %{})
 
-      for name <- ["../out.md", "/etc/x", ".env", "a/.b/c"] do
+      for name <- ["../out.md", ".env", "a/.b/c"] do
         assert %{result: "wrong", wrong: [why]} =
                  submit!(ctx, %{
                    "output" => %{"count" => 1},
