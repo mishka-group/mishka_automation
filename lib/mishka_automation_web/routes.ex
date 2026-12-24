@@ -451,7 +451,7 @@ defmodule MishkaAutomationWeb.Routes do
   end
 
   @doc "The Evals page (#43, #329), with its view (`filter`) and search (`q`) when given."
-  @spec evals_path(keyword() | [{String.t(), String.t()}]) :: String.t()
+  @spec evals_path(map() | keyword() | [{String.t(), String.t()}]) :: String.t()
   def evals_path(query \\ [])
   def evals_path([]), do: "/admin/dashboard/automation/evals"
   def evals_path(query), do: "/admin/dashboard/automation/evals?" <> URI.encode_query(query)
