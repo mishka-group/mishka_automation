@@ -17,7 +17,12 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   first, copied every match's `tsvector` and cost a quarter of the query on 30,000 pieces. Each
   answered piece carries its coverage, 0 to 1, as its `:strength` metadata: how much of the
   question it answers by its words, which fusion weighs and the hit's score shows
-  (`MishkaAutomation.Knowledge.Search`).
+  (`MishkaAutomation.Knowledge.Search`). `:found` is the same as two counts, `{held, asked}`.
+
+  **The title** counts more than the text. The part of the question's words the title holds,
+  0 to 1, is the piece's `:titled` metadata: the second query's rank is multiplied by one plus it, and
+  fusion adds to it (`MishkaAutomation.Knowledge.Search.fuse/2`), so the note named "Rules for
+  comments" comes before one that only says those words.
 
   The question's query text (`MishkaAutomation.Knowledge.Question`) is matched in each text
   search configuration the site's pieces are likely written in (the site's languages, the
@@ -28,7 +33,8 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   the square of its coverage and keeps four times the arm's limit as narrow rows (the id and the
   scope), each with the count of every scope over every match ("Looked in", `looked_in`). The
   second reads those candidates through the same filter by their ids, ranks them by
-  `ts_rank_cd` times the square of their coverage and answers the arm's limit, best first. A
+  `ts_rank_cd` times the square of their coverage and the title's part, and answers the arm's limit,
+  best first. A
   site whose question matches fewer pieces than the candidates is ranked exactly as if every
   match were; on the `:scale` test's large site (13,000 matches of 200,000 pieces) the best 50
   were the same 50 in the same order for each of its 40 questions, from 100 candidates up.
@@ -74,21 +80,23 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   def retrieve(base, question, %{limit: limit} = options) do
     configs = configs(question, options)
 
-    coverage = coverage(configs, String.split(question.words))
+    words = String.split(question.words)
+    coverage = part(configs, words, :held)
 
     with {:ok, ranked} <-
            ranked(base, configs, question.tsquery, coverage, limit * @candidates),
-         {:ok, pieces} <- best(base, configs, question.tsquery, coverage, ranked, limit) do
-      {:ok,
-       %{
-         pieces:
-           Enum.map(
-             pieces,
-             &Ash.Resource.put_metadata(&1, :strength, &1.calculations.coverage)
-           ),
-         looked_in: looked(ranked)
-       }}
+         {:ok, pieces} <- best(base, configs, question.tsquery, words, ranked, limit) do
+      {:ok, %{pieces: Enum.map(pieces, &measured/1), looked_in: looked(ranked)}}
     end
+  end
+
+  defp measured(%{calculations: %{held: held, asked: asked, titled: titled}} = piece) do
+    asked = max(1, asked)
+
+    piece
+    |> Ash.Resource.put_metadata(:strength, held / asked)
+    |> Ash.Resource.put_metadata(:titled, titled / asked)
+    |> Ash.Resource.put_metadata(:found, {held, asked})
   end
 
   @doc "The text search configurations a question is matched in for `options.reader`'s site."
@@ -139,16 +147,23 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
     result
   end
 
-  # The best `limit` of the candidates by `ts_rank_cd` times the square of the coverage, read
-  # whole through `base` (so through the reader's filter once more), best first.
-  defp best(_base, _configs, _query, _coverage, [], _limit), do: {:ok, []}
+  # The best `limit` of the candidates by `ts_rank_cd` times the square of the coverage and the
+  # title's part, read whole through `base` (so through the reader's filter once more), best first.
+  defp best(_base, _configs, _query, _words, [], _limit), do: {:ok, []}
 
-  defp best(base, configs, query, coverage, ranked, limit) do
-    order = expr(^rank(configs, query, :ts_rank_cd) * fragment("power(?, 2)", ^coverage))
+  defp best(base, configs, query, words, ranked, limit) do
+    order =
+      expr(
+        ^rank(configs, query, :ts_rank_cd) *
+          fragment("power(?, 2)", ^part(configs, words, :held)) *
+          (1 + ^part(configs, words, :titled))
+      )
 
     base
     |> Ash.Query.filter(id in ^Enum.map(ranked, & &1.id))
-    |> Ash.Query.calculate(:coverage, :float, expr(^coverage))
+    |> Ash.Query.calculate(:held, :integer, count(configs, words, :held))
+    |> Ash.Query.calculate(:titled, :integer, count(configs, words, :titled))
+    |> Ash.Query.calculate(:asked, :integer, count(configs, words, :asked))
     |> Ash.Query.sort([{Ash.Sort.expr_sort(^order, :float), :desc}, item_id: :asc, place: :asc])
     |> Ash.Query.limit(limit)
     |> Ash.read()
@@ -177,9 +192,20 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
   defp matched(configs, query),
     do: Enum.reduce(configs, expr(false), &expr(^&2 or ^matched_in(&1, query)))
 
-  defp coverage(configs, words) do
-    Enum.reduce(configs, expr(0.0), fn config, acc ->
-      expr(if search_config == ^config, do: ^covered_in(config, words), else: ^acc)
+  # The part of the question's words the piece holds (`:held`) or its title does (`:titled`), 0 to 1.
+  defp part(configs, words, what) do
+    expr(
+      fragment(
+        "(?)::float8 / greatest(1, ?)",
+        ^count(configs, words, what),
+        ^count(configs, words, :asked)
+      )
+    )
+  end
+
+  defp count(configs, words, what) do
+    Enum.reduce(configs, expr(0), fn config, acc ->
+      expr(if search_config == ^config, do: ^counted_in(config, words, what), else: ^acc)
     end)
   end
 
@@ -203,33 +229,38 @@ defmodule MishkaAutomation.Knowledge.Retriever.Words do
     defp ranked_in(unquote(config), query, :ts_rank_cd),
       do: expr(fragment(unquote("ts_rank_cd(?, to_tsquery('#{config}', ?), 32)"), search, ^query))
 
-    # The part of the question's words (stemmed, no stop words) the piece holds, 0 to 1: one
-    # lookup in the piece's `tsvector` a word, each word's query a constant of the plan, and a
-    # stop word (an empty query) counted in neither part.
-    defp covered_in(unquote(config), words) do
-      {held, asked} =
-        Enum.reduce(words, {expr(0), expr(0)}, fn word, {held, asked} ->
-          {expr(
-             ^held +
-               fragment(
-                 unquote(
-                   "(CASE WHEN numnode(to_tsquery('#{config}', ?)) > 0 AND ? @@ to_tsquery('#{config}', ?) THEN 1 ELSE 0 END)"
-                 ),
-                 ^word,
-                 search,
-                 ^word
-               )
-           ),
-           expr(
-             ^asked +
-               fragment(
-                 unquote("(CASE WHEN numnode(to_tsquery('#{config}', ?)) > 0 THEN 1 ELSE 0 END)"),
-                 ^word
-               )
-           )}
-        end)
+    # How many of the question's words, stemmed as the config does and without its stop words, the
+    # piece holds (`:held`), its title does (`:titled`: the weight A of its `tsvector`), or there are
+    # (`:asked`): one lookup a word, each word's query a constant of the plan.
+    defp counted_in(unquote(config), words, :asked) do
+      Enum.reduce(words, expr(0), fn word, asked ->
+        expr(
+          ^asked +
+            fragment(
+              unquote("(CASE WHEN numnode(to_tsquery('#{config}', ?)) > 0 THEN 1 ELSE 0 END)"),
+              ^word
+            )
+        )
+      end)
+    end
 
-      expr(fragment("(?)::float8 / greatest(1, ?)", ^held, ^asked))
+    defp counted_in(unquote(config), words, :titled),
+      do: counted_in(unquote(config), Enum.map(words, &(&1 <> ":A")), :held)
+
+    defp counted_in(unquote(config), words, :held) do
+      Enum.reduce(words, expr(0), fn word, held ->
+        expr(
+          ^held +
+            fragment(
+              unquote(
+                "(CASE WHEN numnode(to_tsquery('#{config}', ?)) > 0 AND ? @@ to_tsquery('#{config}', ?) THEN 1 ELSE 0 END)"
+              ),
+              ^word,
+              search,
+              ^word
+            )
+        )
+      end)
     end
   end
 end

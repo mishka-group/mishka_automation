@@ -41,6 +41,8 @@
   confirmed address is left out and the run says so; a step nobody could get is not published.
 - People shows the bots a person answers for among what they made. Whoever an agent key acts as, a buyer
   too, has a page there, where an admin revokes the key.
+- A note whose title holds the question's words comes before one that only says them. A hit found by words
+  alone shows how many of the question's words it holds, not a score.
 - A captured link and a website's page that only sends its reader on (`<meta http-equiv="refresh">`) is
   read where it points, each address checked again, at most three in a row. The note names the address read.
 - "Who may use it" on the Settings page counts the site's agent keys and its bots, and "Open the bots" opens

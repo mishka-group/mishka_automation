@@ -42,6 +42,14 @@ defmodule MishkaAutomation.Knowledge.FusionTest do
     assert b_share == %{words: 1.0, meaning: +0.0}
   end
 
+  test "a title that holds the question's words outweighs the narrowest scope's bonus" do
+    titled = Map.put(piece("title", strength: 1.0), :__metadata__, %{strength: 1.0, titled: 1.0})
+    said = Map.put(piece("text", scope: :step), :__metadata__, %{strength: 1.0, titled: 0.0})
+
+    assert [{%{id: "title"}, _t, _ts, 1.0}, {%{id: "text"}, _s, _ss, 1.0}] =
+             Search.fuse([{"words", %{pieces: [said, titled]}}])
+  end
+
   test "a hit only meaning found is 100/0 meaning, whatever the weights" do
     assert [{%{id: "m"}, _fused, %{meaning: 1.0, words: +0.0}, 0.9}] =
              Search.fuse(

@@ -225,7 +225,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     ranks = MishkaAutomation.Test.KnowledgeEval.ranks(run)
 
     for numbers <- [ranks, ranks["memories"]["all"]] do
-      assert_in_delta numbers["recall_3"], 0.9483, 0.0001
+      assert_in_delta numbers["recall_3"], 0.9655, 0.0001
       assert_in_delta numbers["recall_10"], 0.9655, 0.0001
       assert_in_delta numbers["mrr"], 0.9052, 0.003
     end

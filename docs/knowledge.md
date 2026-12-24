@@ -590,10 +590,16 @@ step, the MCP tool and Lua all call it, so one place holds the rules, the log an
    - **Weights**: meaning 1, words the site's "Weight of exact words beside meaning" (50%
      unless set), three times as much when the question names something exactly (a quote, a
      code like `k241` or `refund-rules`, a number).
+   - **The title** weighs up to a tenth more: the part of the question's words the title holds, in
+     the words arm's order and in the fused sum, so a note named what was asked comes before a
+     narrower one that only says those words.
    - **Share** is each kind's part of the fused sum, so a hit only meaning found is 100/0.
    - **Score** is how well the hit answers, 0 to 1: each arm's strength times its weight
      against the largest, joined as `1 - (1 - a)(1 - b)`. On the Gemini space a note that
      answers the question shows 0.8 to 1, a note on another topic 0.2 to 0.45 or nothing.
+     A hit only the words arm found shows how many of the question's words it holds instead ("2 of
+     3 words", `found` in the hit): with no meaning asked, every note that holds them all would show
+     1.00.
    - **Weak match**: a hit only the words arm found whose best piece holds under a third of the
      question's words is `weak: true` and labelled "weak match" on Find a note. It keeps its
      place and is never dropped; a question that names something exactly has no weak hit, since
