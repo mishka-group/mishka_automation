@@ -40,7 +40,12 @@ defmodule MishkaAutomation.Resources.Changes.MakeLogExport do
     :run_id,
     :workflow_id,
     :project_id,
-    :started_by
+    :started_by,
+    :receipt_id,
+    :op,
+    :rstatus,
+    :rsource,
+    :rnode
   ]
 
   @doc "The telemetry event of a file made, see `MishkaAutomation.LogExport`."
@@ -94,7 +99,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeLogExport do
     {:ok, export} = Ash.Changeset.apply_attributes(changeset)
     reader = LogFile.reader(actor, changeset.tenant)
 
-    case LogFile.count(reader, LogFile.args(export)) do
+    case LogFile.count(reader, export) do
       0 ->
         Ash.Changeset.add_error(changeset,
           field: :range,
@@ -144,14 +149,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeLogExport do
       %{
         type: "automation:control:log_export_ready",
         title: gettext("The log is exported"),
-        body:
-          plain(
-            "default",
-            gettext_noop(
-              ".input {$count :number}\n.match $count\none {{A file with {$count} event. The link works for 7 days.}}\n* {{A file with {$count} events. The link works for 7 days.}}"
-            ),
-            count: export.count
-          ),
+        body: plain("default", told(export.holds), count: export.count),
         icon: "hero-arrow-down-tray",
         link: MishkaAutomationWeb.Routes.log_export_path(export.id),
         metadata: %{"download" => true},
@@ -163,4 +161,16 @@ defmodule MishkaAutomation.Resources.Changes.MakeLogExport do
   end
 
   defp tell(_export), do: :ok
+
+  defp told(:receipts),
+    do:
+      gettext_noop(
+        ".input {$count :number}\n.match $count\none {{A file with {$count} receipt. The link works for 7 days.}}\n* {{A file with {$count} receipts. The link works for 7 days.}}"
+      )
+
+  defp told(:runs),
+    do:
+      gettext_noop(
+        ".input {$count :number}\n.match $count\none {{A file with {$count} event. The link works for 7 days.}}\n* {{A file with {$count} events. The link works for 7 days.}}"
+      )
 end

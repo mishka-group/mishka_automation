@@ -592,6 +592,12 @@ defmodule MishkaAutomation.CrossSiteTest do
       context: @engine
     )
 
+    {:ok, _counted} =
+      MishkaAutomation.Receipts.Counts.roll_up(
+        site.id,
+        DateTime.add(DateTime.utc_now(), 1, :day)
+      )
+
     MishkaAutomation.make_run_export!(%{range: :today}, opts)
     MishkaAutomation.make_ledger_export!(%{}, opts)
     MishkaAutomation.make_log_export!(%{}, opts)
@@ -821,6 +827,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       draft_id: hd(rows[MishkaAutomation.WorkflowDraft]).id,
       version_id: hd(rows[MishkaAutomation.Version]).id,
       receipt_id: hd(rows[MishkaAutomation.Receipt]).receipt_id,
+      receipt_ids: Enum.map(rows[MishkaAutomation.Receipt], & &1.receipt_id),
       api_key: world.api_key,
       sign_in: world.sign_in,
       key_hash: world.machine.key_hash,

@@ -19,6 +19,9 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
       first stage that is not verified is marked "Stopped here". A stage with a time gets a bar
       placed by it; with no time, no bar is drawn and no time is made up.
 
+  A stage another node saw names that node. A receipt whose evidence the nightly job removed says so,
+  and after how many days, over the one stage that is left.
+
   Evidence is shown as saved: a field the core kept as `:matches` or `:differs` says only that.
   """
 
@@ -133,7 +136,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
   The open trace of `receipt` for a page in `zone`: `%{receipt_id:, operation:, status:,
   status_word:, chips:, groups:, timed?:, subject_id:, link:, json:}`. `groups` are
   `%{layer:, label:, rows:}` in the order of the stages; `link` is the record's page
-  (`MishkaAutomation.Receipts.Links.link/1`), nil when no extension answers. `site` names the
+  (`MishkaAutomation.Receipts.Links.link/2`), `:deleted` when the record is gone, nil for none. `site` names the
   site in the chips (a master on All sites), nil for none.
   """
   @spec build(map(), String.t(), keyword()) :: map()
@@ -167,18 +170,46 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
       timed?: Enum.any?(bars),
       subject_id: receipt.subject_id,
       link: opts[:link],
-      json: json(receipt)
+      json: json(receipt),
+      thinned: thinned(receipt)
     }
+  end
+
+  # The days it kept its evidence, from its own times: the site's setting may have changed since.
+  defp thinned(%{thinned_at: %DateTime{} = at, finished_at: finished_at}) do
+    gettext(
+      ".input {$days :number}\n.match $days\none {{The evidence was removed after 1 day.}}\n* {{The evidence was removed after {$days} days.}}",
+      days: DateTime.diff(at, finished_at, :day)
+    )
+  end
+
+  defp thinned(_whole), do: nil
+
+  # A receipt is kept for months: one that is not of today names its day.
+  defp started(at, zone) do
+    clock = Trace.clock(at, zone)
+    day = day(at, zone)
+    if day == day(DateTime.utc_now(), zone), do: clock, else: "#{day} #{clock}"
+  end
+
+  defp day(at, zone) do
+    case DateTime.shift_zone(at, zone) do
+      {:ok, local} -> DateTime.to_date(local)
+      {:error, _zone} -> DateTime.to_date(at)
+    end
   end
 
   defp chips(receipt, stages, zone, site) do
     verified = Enum.count(stages, &(field(&1, "status") == "verified"))
 
     [
-      {gettext("Started"), receipt.started_at && Trace.clock(receipt.started_at, zone)},
+      {gettext("Started"), receipt.started_at && started(receipt.started_at, zone)},
       {gettext("Took"), took(receipt.elapsed_us)},
       {gettext("Stages"),
-       gettext("{$verified} of {$total} verified", verified: verified, total: length(stages))},
+       if(is_nil(receipt.thinned_at),
+         do:
+           gettext("{$verified} of {$total} verified", verified: verified, total: length(stages))
+       )},
       {gettext("Site"), site},
       {gettext("Who"), actor_word(receipt)},
       {gettext("Source"), source_word(receipt.source)},
@@ -202,6 +233,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
       stopped?: index == stop,
       evidence: evidence(field(stage, "expected"), field(stage, "observed")),
       limits: limits(field(stage, "kind")),
+      node: field(stage, "node"),
       bar: bar
     }
   end
@@ -360,6 +392,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
       required: receipt.required,
       visibility: receipt.visibility,
       stages: receipt.stages,
+      thinned_at: receipt.thinned_at,
       started_at: receipt.started_at,
       finished_at: receipt.finished_at,
       elapsed_us: receipt.elapsed_us,

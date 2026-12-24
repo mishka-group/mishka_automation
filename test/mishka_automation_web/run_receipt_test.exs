@@ -191,28 +191,10 @@ defmodule MishkaAutomationWeb.RunReceiptTest do
 
   test "an agent's call that answered ok says on its turn that the CMS did not verify it", ctx do
     Fixture.move_new_redirects!()
-    stand_in = AI.stand_in!()
-    AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id)
-
-    AI.expect_call(
-      stand_in,
-      {:tool_call, "runtime-redirect-create",
-       %{"input" => %{"from_path" => "/old", "to" => "/new"}}}
-    )
-
-    AI.expect_call(stand_in, {:text, "It was not verified, look at it."})
-
-    run =
-      run!(ctx, %{
-        "type" => "ai.agent",
-        "settings" => %{"prompt" => "Send /old on.", "tools" => [@create], "max_tokens" => 128}
-      })
-
+    run = agent!(ctx, "It was not verified, look at it.")
     id = saved!(ctx.ref)
 
-    [turn, _said] =
-      MishkaAutomation.AgentTurn |> Ash.Query.sort(turn: :asc) |> Ash.read!(opts(ctx))
-
+    turn = first_turn(ctx)
     assert [%{"state" => "ran", "receipt" => ^id, "result" => result}] = turn.calls
     assert result =~ ~s("stopped_at":"db_read_back")
 
@@ -222,5 +204,60 @@ defmodule MishkaAutomationWeb.RunReceiptTest do
              "Receipt: failed at Read back from the database"
 
     assert Enum.all?(step_runs(run, opts(ctx)), &match?(%StepRun{receipt_id: nil}, &1))
+  end
+
+  test "an agent's call names its verified receipt, and opens it", ctx do
+    agent!(ctx, "The address is sent on.")
+    id = saved!(ctx.ref)
+
+    assert [%{"state" => "ran", "receipt" => ^id}] = first_turn(ctx).calls
+
+    {:ok, view, _html} =
+      live(ctx.conn, @root <> first_turn(ctx).run_id <> "?tab=ai.turns&step=use")
+
+    assert view |> element(@call <> "[data-status=verified]") |> render() |> unmarked() =~
+             "Receipt: verified"
+  end
+
+  test "with receipts switched off, a tool step and an agent's call work and name none", ctx do
+    MishkaCmsCore.Agent.Receipts.switch(false)
+
+    run = run!(ctx, tool_step("/off"))
+    assert [%StepRun{state: :succeeded, receipt_id: nil}] = step_runs(run, opts(ctx))
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    refute has_element?(view, @line)
+
+    asked = agent!(ctx, "The address is sent on.")
+    assert [%{"state" => "ran"} = call] = first_turn(ctx).calls
+    assert call["receipt"] == nil
+    refute call["result"] =~ "receipt"
+
+    {:ok, view, _html} = live(ctx.conn, @root <> asked.id <> "?tab=ai.turns&step=use")
+    refute has_element?(view, @call)
+  end
+
+  defp agent!(ctx, says) do
+    stand_in = AI.stand_in!()
+    AI.provider!(stand_in, actor: ctx.admin, tenant: ctx.site.id)
+
+    AI.expect_call(
+      stand_in,
+      {:tool_call, "runtime-redirect-create",
+       %{"input" => %{"from_path" => "/old", "to" => "/new"}}}
+    )
+
+    AI.expect_call(stand_in, {:text, says})
+
+    run!(ctx, %{
+      "type" => "ai.agent",
+      "settings" => %{"prompt" => "Send /old on.", "tools" => [@create], "max_tokens" => 128}
+    })
+  end
+
+  defp first_turn(ctx) do
+    MishkaAutomation.AgentTurn
+    |> Ash.Query.sort(turn: :asc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(opts(ctx))
   end
 end

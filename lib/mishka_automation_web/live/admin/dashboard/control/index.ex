@@ -152,6 +152,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       )
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
       |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil, rtrace: nil)
+      |> assign(rdays: nil, rdays_of: nil)
       |> assign(download: nil, sheet: nil, map_zoom: "fit", map_fit: nil)
       |> assign(export_round: 0, export_defaults: nil, writing: nil)
       |> assign(alerting?: false, alert_round: 0, alert_open: nil)
@@ -233,6 +234,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> read_log()
       |> read_trace()
       |> read_rtrace()
+      |> read_rdays()
       |> put_view()
 
     {:noreply, new_socket}
@@ -448,6 +450,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     {:noreply, new_socket}
   end
 
+  def handle_async(:rdays, {:ok, {asked, days}}, socket) do
+    new_socket =
+      if socket.assigns.rdays_of == asked, do: assign(socket, rdays: days), else: socket
+
+    {:noreply, new_socket}
+  end
+
   def handle_async(_name, {:exit, _reason}, socket), do: {:noreply, socket}
 
   defp not_read(part, reason),
@@ -656,11 +665,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
           site = row_site(receipt.site_id, sites)
 
           {receipt_id,
-           {:ok, ReceiptTrace.build(receipt, zone, site: site, link: Links.link(receipt))}}
+           {:ok, ReceiptTrace.build(receipt, zone, site: site, link: Links.link(receipt, user))}}
 
         {:error, :not_found} ->
           {receipt_id, {:error, :not_found}}
       end
+    end)
+  end
+
+  ## Reading the receipts of each day
+
+  # Shown while the Receipts source is on, read again when the operation or the site changes.
+  defp read_rdays(%{assigns: %{filters: filters, rdays_of: read}} = socket) do
+    asked = %{op: filters.op, site_id: Value.blank(filters.site)}
+
+    case {connected?(socket), :receipt in (filters.source || [])} do
+      {true, true} when asked != read -> start_rdays(assign(socket, rdays_of: asked), asked)
+      {_connected?, true} -> socket
+      {_connected?, false} -> assign(socket, rdays: nil, rdays_of: nil)
+    end
+  end
+
+  defp start_rdays(socket, asked) do
+    user = socket.assigns.current_user
+
+    MishkaGervaz.Messages.start_async(socket, :rdays, fn ->
+      {asked, Receipts.days(user, asked)}
     end)
   end
 
@@ -708,7 +738,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   def handle_info({:form_saved, :create, %LogExport{} = export}, socket) do
     Enum.each(Topics.log_export(export.id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
-    writing = %{id: export.id, written: 0, count: export.count}
+    writing = %{id: export.id, holds: export.holds, written: 0, count: export.count}
     {:noreply, assign(socket, :writing, writing)}
   end
 
@@ -788,6 +818,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     |> refresh_log(MapSet.member?(dirty, :log) or MapSet.member?(dirty, :receipts))
     |> refresh_trace(MapSet.size(dirty) > 0)
     |> refresh_rtrace(MapSet.member?(dirty, :receipts))
+    |> refresh_rdays(MapSet.member?(dirty, :receipts))
   end
 
   defp refresh_top(%{assigns: %{top_due: due}} = socket, true) when is_reference(due), do: socket
@@ -839,6 +870,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     do: start_rtrace(socket, id)
 
   defp refresh_rtrace(socket, _saved), do: socket
+
+  defp refresh_rdays(%{assigns: %{rdays_of: %{} = asked}} = socket, true),
+    do: start_rdays(socket, asked)
+
+  defp refresh_rdays(socket, _saved), do: socket
 
   ## What the person presses
 
@@ -993,7 +1029,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def handle_event("export", _params, %{assigns: %{args: args, log: %{counts: counts}}} = socket)
       when is_map(args) do
     shown = %{runs: matched(counts.runs, args), receipts: matched(counts.receipts, args)}
-    defaults = Export.defaults(run_args(read_args(args)), args[:level] || "debug", shown)
+    user = socket.assigns.current_user
+    defaults = Export.defaults(read_args(args), args[:level] || "debug", shown, user)
 
     new_socket =
       socket

@@ -480,6 +480,8 @@ defmodule MishkaAutomation do
       define :purge_receipts, action: :purge
     end
 
+    resource MishkaAutomation.ReceiptCount
+
     resource MishkaAutomation.ConnectionChange
 
     resource MishkaAutomation.BlockRule do

@@ -21,7 +21,8 @@ defmodule MishkaRunner.RealContainerTest do
   @moduletag files: %{"price.txt" => "wrong\n"}
 
   # A shell, git and nothing else. The way out needs socat too.
-  @bare "alpine/git:v2.56.1"
+  @base "FROM alpine/git:v2.56.1\n"
+  @bare "mishka-runner-test:bare"
   @image "mishka-runner-test:socat"
 
   setup :repository
@@ -31,10 +32,7 @@ defmodule MishkaRunner.RealContainerTest do
       "PATH" |> System.get_env() |> String.split(":") |> Enum.reject(&(&1 =~ "test/support/bin"))
 
     env(%{"PATH" => Enum.join(path, ":"), "MISHKA_RUNNER_IMAGE" => @image})
-    folder = Path.join(tmp_dir, "image")
-    File.mkdir_p!(folder)
-    File.write!(Path.join(folder, "Dockerfile"), "FROM #{@bare}\nRUN apk add --no-cache socat\n")
-    docker(["build", "--quiet", "--tag", @image, folder])
+    image!(tmp_dir, @image, @base <> "RUN apk add --no-cache socat\n")
 
     site = StandInSite.new()
     # The path of a socket is short, and a test's own folder is not.
@@ -56,6 +54,14 @@ defmodule MishkaRunner.RealContainerTest do
 
     start_supervised!(%{id: :runner, start: {Loop, :start, [opts]}, type: :supervisor})
     %{site: site, home: home, host: host}
+  end
+
+  # An image a build starts from is not one Docker can name afterwards, so each has its own tag.
+  defp image!(tmp_dir, tag, text) do
+    folder = Path.join(tmp_dir, "image")
+    File.mkdir_p!(folder)
+    File.write!(Path.join(folder, "Dockerfile"), text)
+    docker(["build", "--quiet", "--tag", tag, folder])
   end
 
   defp docker(args) do
@@ -147,6 +153,7 @@ defmodule MishkaRunner.RealContainerTest do
 
   test "an image with no way out has no result for work with hosts", context do
     %{site: site, base: base, tmp_dir: tmp_dir} = context
+    image!(tmp_dir, @bare, @base)
     env(%{"MISHKA_RUNNER_IMAGE" => @bare})
     {patch, _tree} = patch(tmp_dir, base, [{%{"price.txt" => "right\n"}, "the fix"}])
     asks = [base: base, checks: [check("files", "cat price.txt")]]

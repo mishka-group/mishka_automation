@@ -5,9 +5,18 @@
 defmodule MishkaAutomation.Resources.Actions.PurgeReceipts do
   @moduledoc """
   The `:purge` action of `MishkaAutomation.Receipt`, run every night for each active site by
-  AshOban: removes the site's receipts that finished before its
-  `MishkaAutomation.Settings.SiteLimits.receipt_days/1`, then the oldest of those over
-  `MishkaAutomation.Receipt.cap/0`. It answers how many went.
+  AshOban, in this order:
+
+    1. counts the receipts by the hour (`MishkaAutomation.Receipts.Counts.roll_up/2`), so nothing
+       is removed uncounted;
+    2. removes the receipts that finished before its
+       `MishkaAutomation.Settings.SiteLimits.receipt_days/1`, then the oldest of those over
+       `MishkaAutomation.Receipt.cap/0`;
+    3. removes the evidence of those left that are older than
+       `MishkaAutomation.Settings.SiteLimits.receipt_evidence_days/1` (`MishkaAutomation.Receipts.Evidence`);
+    4. logs how many are left and how large they are.
+
+  It answers how many receipts went.
 
   It works a slice at a time, outside a transaction: one short read finds the `slice/0`-th oldest
   row left, then one statement deletes the rows up to it, a range of the `(site_id, finished_at)`
@@ -19,21 +28,32 @@ defmodule MishkaAutomation.Resources.Actions.PurgeReceipts do
 
     * `[:mishka_cms, :automation_receipts, :purged]` after each slice, with the measurement
       `:count` (receipts removed by it) and the metadata `:site_id` and `:reason` (`:age`, older
-      than the site's days, or `:cap`, over the cap).
+      than the site's days, `:cap`, over the cap, or `:evidence`, whose evidence went and whose
+      summary stays).
+    * `[:mishka_cms, :automation_receipts, :size]` at the end, with the measurements `:rows` and
+      `:bytes` (of the rows themselves, without the indexes) and the metadata `:site_id`.
   """
 
   use Ash.Resource.Actions.Implementation
 
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.Receipt
+  alias MishkaAutomation.Receipts.{Counts, Evidence}
+  alias MishkaAutomation.Settings.SiteLimits
 
+  @size [:mishka_cms, :automation_receipts, :size]
   @purged [:mishka_cms, :automation_receipts, :purged]
   @slice 1_000
 
   @doc "The telemetry event of a slice, see the moduledoc."
   @spec purged_event() :: [atom()]
   def purged_event, do: @purged
+
+  @doc "The telemetry event of what a site keeps after its purge, see the moduledoc."
+  @spec size_event() :: [atom()]
+  def size_event, do: @size
 
   @doc "How many receipts one slice removes at most."
   @spec slice() :: pos_integer()
@@ -54,22 +74,40 @@ defmodule MishkaAutomation.Resources.Actions.PurgeReceipts do
       return_records?: true,
       return_errors?: true
     )
-    |> case do
-      %Ash.BulkResult{status: :success, records: records} -> {:ok, length(records || [])}
-      %Ash.BulkResult{errors: errors} -> {:error, errors}
-    end
+    |> changed()
   end
 
   @impl Ash.Resource.Actions.Implementation
   def run(input, _opts, context) do
     site_id = input.tenant || context.tenant
-    days = MishkaAutomation.Settings.SiteLimits.receipt_days(site_id)
-    before = DateTime.add(DateTime.utc_now(), -days, :day)
+    now = DateTime.utc_now()
+    before = &DateTime.add(now, -&1, :day)
+    aged = Ash.Query.filter(Receipt, finished_at < ^before.(SiteLimits.receipt_days(site_id)))
+    whole_before = before.(SiteLimits.receipt_evidence_days(site_id))
 
-    with {:ok, aged} <- slices(site_id, :age, Ash.Query.filter(Receipt, finished_at < ^before)),
-         {:ok, over} <- over_cap(site_id) do
+    whole = Ash.Query.filter(Receipt, is_nil(thinned_at) and finished_at < ^whole_before)
+
+    with {:ok, _counted} <- Counts.roll_up(site_id, now),
+         {:ok, aged} <- slices(site_id, :age, aged),
+         {:ok, over} <- over_cap(site_id),
+         {:ok, _thinned} <- slices(site_id, {:evidence, whole_before}, whole) do
+      measure(site_id)
       {:ok, aged + over}
     end
+  end
+
+  # What is left after the night: one read of the site's rows.
+  defp measure(site_id) do
+    repo = AshPostgres.DataLayer.Info.repo(Receipt, :read)
+
+    %{rows: [[rows, bytes]]} =
+      repo.query!(
+        "SELECT count(*), coalesce(sum(pg_column_size(r.*)), 0)::bigint FROM mishka_automation_receipts AS r WHERE r.site_id = $1",
+        [Ecto.UUID.dump!(site_id)]
+      )
+
+    :telemetry.execute(@size, %{rows: rows, bytes: bytes}, %{site_id: site_id})
+    Logger.info("site #{site_id} keeps #{rows} agent receipts, #{bytes} bytes")
   end
 
   defp over_cap(site_id) do
@@ -86,12 +124,12 @@ defmodule MishkaAutomation.Resources.Actions.PurgeReceipts do
     do: {:ok, done}
 
   defp slices(site_id, reason, query, left, done) do
-    case remove(site_id, query, take(left)) do
+    case remove(site_id, reason, query, take(left)) do
       {:ok, 0} ->
         {:ok, done}
 
       {:ok, count} ->
-        :telemetry.execute(@purged, %{count: count}, %{site_id: site_id, reason: reason})
+        :telemetry.execute(@purged, %{count: count}, %{site_id: site_id, reason: name(reason)})
         slices(site_id, reason, query, less(left, count), done + count)
 
       {:error, _error} = error ->
@@ -99,17 +137,28 @@ defmodule MishkaAutomation.Resources.Actions.PurgeReceipts do
     end
   end
 
+  defp name({:evidence, _before}), do: :evidence
+  defp name(reason), do: reason
+
   defp take(:all), do: @slice
   defp take(left), do: min(left, @slice)
 
   defp less(:all, _count), do: :all
   defp less(left, count), do: left - count
 
-  defp remove(site_id, query, limit) do
-    with {:ok, last} <- last_of(site_id, query, limit) do
-      query |> up_to(last) |> destroy_slice(site_id)
-    end
+  defp remove(site_id, reason, query, limit) do
+    with {:ok, last} <- last_of(site_id, query, limit), do: slice(reason, site_id, query, last)
   end
+
+  defp slice({:evidence, before}, site_id, _query, last),
+    do: Evidence.remove(site_id, before, List.first(last))
+
+  defp slice(_reason, site_id, query, last), do: query |> up_to(last) |> destroy_slice(site_id)
+
+  defp changed(%Ash.BulkResult{status: :success, records: records}),
+    do: {:ok, length(records || [])}
+
+  defp changed(%Ash.BulkResult{errors: errors}), do: {:error, errors}
 
   # The `limit`-th oldest row the query keeps, or none when fewer are left: a short walk of the
   # `(site_id, finished_at)` index.

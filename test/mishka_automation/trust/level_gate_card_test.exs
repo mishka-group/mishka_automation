@@ -28,15 +28,17 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{KnowledgeNote, StepRun, Tools, Wait}
+  alias MishkaAutomation.{KnowledgeNote, People, StepRun, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.BlogDesk
-  alias MishkaAutomation.Test.Hooks.{SetsOtherwise, Shown}
+  alias MishkaAutomation.Test.Hooks.{HubLedgerActions, SetsOtherwise, Shown}
+  alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomationWeb.Run.Page
   alias MishkaCmsCore.Install.Extensions
 
   @save "knowledge.save"
   @changed "What this step does changed since its card. It asks again."
+  @other_now "The record changed since this was asked. What stands here now is how it is now."
   @input %{"what" => "orders", "said" => "Orders ship on Monday.\n\nNot on a holiday."}
 
   setup :automation_site
@@ -149,10 +151,12 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
 
       assert lines(card) == [
                "Title: About orders",
-               "Text: Orders ship on Monday. Not on a holiday."
+               "Text: Orders ship on Monday. Not on a holiday.",
+               "Version number: 1"
              ]
 
-      assert whole(card) == %{"Title" => "About orders", "Text" => @input["said"]}
+      assert %{"Title" => "About orders", "Text" => said} = whole(card)
+      assert said == @input["said"]
       assert card.asked == ["role:publisher"]
       assert notes(ctx) == []
 
@@ -183,7 +187,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
         run!(ctx, [save(%{"args" => args})], 1, input: %{"token" => "s3cr3t-value"})
 
       [card] = cards(ctx, run)
-      assert lines(card) == ["Text: Signed [hidden]", "Title: T"] |> Enum.sort(:desc)
+      assert lines(card) == ["Title: T", "Text: Signed [hidden]", "Version number: 1"]
       refute inspect(card.decision) =~ "s3cr3t-value"
 
       answer!(ctx, card, "approved")
@@ -272,7 +276,7 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
     run = run!(ctx, [Map.put(save(), "review", "before")], 4)
 
     assert [%{purpose: :review} = card] = cards(ctx, run)
-    assert ["Title: About orders", _text] = lines(card)
+    assert ["Title: About orders", _text, "Version number: 1"] = lines(card)
     assert unmarked(card.decision["why"]) =~ "Its Guard asks a person"
     answer!(ctx, card, "approved")
 
@@ -298,12 +302,12 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
     [card] = cards(ctx, run)
     assert unmarked(card.title) == ~s(Let this workflow use "Create a blog post"?)
 
-    assert whole(card) == %{
+    assert %{
              "Title" => "ZZ last tool card 1619",
              "Slug" => "zz-last-tool-card-1619",
              "Content" => "<p>One.</p>\n<p>Two.</p>",
              "Status" => "draft"
-           }
+           } = whole(card)
 
     refute inspect(card.decision) =~ "blog_post:"
 
@@ -311,6 +315,29 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
 
     assert [%{title: "ZZ last tool card 1619", slug: "zz-last-tool-card-1619"}] =
              BlogDesk.posts(ctx.site.id)
+  end
+
+  test "a yes to a level's card belongs to the record as it showed it too", ctx do
+    :ok = plug_in(MishkaCmsCore.Agent.Actions.event(), HubLedgerActions)
+    policy!(ctx, "hub_ledger:entry:update", :alone)
+    engine = [tenant: ctx.site.id, authorize?: false]
+    entry = Entry |> Ash.Changeset.for_create(:create, %{title: "Old"}, engine) |> Ash.create!()
+    args = %{"id" => entry.id, "title" => "By the flow"}
+    tool = %{"tool" => "hub_ledger:entry:update", "args" => args}
+
+    run = run!(ctx, [step("use", "cms.tool_call", tool)], 1)
+    card = open_card(ctx, run)
+    entry |> Ash.Changeset.for_update(:update, %{title: "By a person"}, engine) |> Ash.update!()
+
+    answer!(ctx, card, "approved")
+    again = open_card(ctx, run)
+    assert @other_now in lines(again)
+    assert "Title, as it is now: By a person" in lines(again)
+    assert Ash.get!(Entry, entry.id, engine).title == "By a person"
+
+    answer!(ctx, again, "approved")
+    assert read!(ctx, run).state == :succeeded
+    assert Ash.get!(Entry, entry.id, engine).title == "By the flow"
   end
 
   describe "a step type of an extension" do
@@ -477,9 +504,13 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
       assert [_one] = cards(ctx, run)
     end
 
-    test "a notification says who is told, its title and its text", ctx do
+    test "a notification says who is told by name, its title and its text", ctx do
+      ann = create_user!(site_id: ctx.site.id)
+      master = create_user!(site_id: nil)
+      elsewhere = create_user!(site_id: create_site!().id)
+
       settings = %{
-        "to" => ["role:publisher"],
+        "to" => Enum.map([ann, master, elsewhere], &("user:" <> &1.id)) ++ ["role:publisher"],
         "title" => "Order {{input.what}}",
         "text" => "Late"
       }
@@ -488,7 +519,13 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
       run = run!(ctx, [notify], 4, input: %{"what" => 7})
       [card] = cards(ctx, run)
 
-      assert lines(card) == ["Who is told: role:publisher", "Title: Order 7", "Text: Late"]
+      assert lines(card) == [
+               "Who is told: #{People.display(ann.email)}; A master; One named person; " <>
+                 "Anyone in the project who is at least publisher",
+               "Title: Order 7",
+               "Text: Late"
+             ]
+
       assert unmarked(card.decision["subject"]) == "A notification in the bell"
     end
 

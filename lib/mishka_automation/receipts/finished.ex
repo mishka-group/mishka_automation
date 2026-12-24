@@ -27,7 +27,8 @@ defmodule MishkaAutomation.Receipts.Finished do
   ## Loops
 
   A receipt of a change a run made carries where it came from (`meta/1`, kept on the core's receipt
-  by `MishkaAutomation.Receipts.ToolReceipt`), and the event hands it on as `meta.origin`. So a
+  by `MishkaAutomation.Receipts.ToolReceipt`, then in the saved row, so a late stage of another node
+  has it too), and the event hands it on as `meta.origin`. So a
   workflow whose own step made the receipt is not started by it, and a chain ends at the site's
   depth (`MishkaAutomation.Engine.Origin`).
   """
@@ -48,12 +49,12 @@ defmodule MishkaAutomation.Receipts.Finished do
   def fields, do: @fields
 
   @doc """
-  Tells the receipts of `site_id` that have their answer, `{attributes, origin}` each, in a task of
-  its own: a slow listener never holds the writer back.
+  Tells the receipts of `site_id` that have their answer, the attributes of each as it was saved, in
+  a task of its own: a slow listener never holds the writer back.
   """
-  @spec tell([{map(), Origin.t() | nil}], String.t()) :: :ok
+  @spec tell([map()], String.t()) :: :ok
   def tell(saved, site_id) do
-    case Enum.filter(saved, fn {receipt, _origin} -> settled?(receipt) end) do
+    case Enum.filter(saved, &settled?/1) do
       [] ->
         :ok
 
@@ -66,8 +67,10 @@ defmodule MishkaAutomation.Receipts.Finished do
     end
   end
 
-  defp fire({receipt, origin}, site_id) do
-    Hook.call(@event, payload(receipt), meta: %{site_id: site_id, origin: origin})
+  defp fire(receipt, site_id) do
+    Hook.call(@event, payload(receipt),
+      meta: %{site_id: site_id, origin: Origin.from(receipt[:origin])}
+    )
   end
 
   @doc """

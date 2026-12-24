@@ -124,6 +124,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @model_key_check Events.model_key_check()
   @skills Events.skills()
   @hub_card Events.hub_card()
+  @drafter Events.drafter()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1414,6 +1415,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     do: gettext("says on a decision card what an agent's call does")
 
   defp other_event_text(@skills), do: gettext("adds skills an agent can use")
+
+  defp other_event_text(@drafter),
+    do: gettext("drafts a workflow from what a person describes")
 
   defp other_event_text(_event), do: gettext("an installer event")
 

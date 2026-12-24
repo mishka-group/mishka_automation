@@ -20,6 +20,10 @@ defmodule MishkaAutomation.Tools.Run do
   `order` (`"newest"` or `"oldest"`) in that order; each goes by `inserted_at`, or by the time `by`
   names: `updated_at`, or a public one of the resource.
 
+  An update or a removal a person said yes to is held to the record as the card showed it: `seen`
+  (`MishkaAutomation.Hub.Seen.of/2`) is compared with the record just read, and the write takes it
+  only as it was read. When one differs nothing is written, and the answer is `{:error, :changed}`.
+
   A change of a tool an extension declares as an operation leaves a receipt where the CMS keeps them
   (#341, `MishkaAutomation.Receipts.ToolReceipt`): `kept/4` answers its id beside the answer.
 
@@ -27,7 +31,7 @@ defmodule MishkaAutomation.Tools.Run do
 
     * `{:ok, {:read, records, count}}`: a read, at most `limit` of its `count` records;
     * `{:ok, record}`, `{:ok, value}` or `:ok`: what the action answered;
-    * `{:error, error}`: the action's error, or a sentence.
+    * `{:error, error}`: the action's error, a sentence, or `:changed`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -38,6 +42,7 @@ defmodule MishkaAutomation.Tools.Run do
   require Ash.Query
 
   alias Ash.Resource.Info
+  alias MishkaAutomation.Hub.Seen
   alias MishkaAutomation.Receipts.ToolReceipt
 
   # Who asked, as the core names it: a workflow's step, whoever its run acts as.
@@ -53,78 +58,23 @@ defmodule MishkaAutomation.Tools.Run do
   @type answer ::
           {:ok, {:read, [struct()], non_neg_integer()}} | {:ok, term()} | :ok | {:error, term()}
 
-  @doc """
-  `args` as `tool`'s action will save them, for a card a person says yes to: what the action's types
-  and changes make of each before anything is written, so a slug reads `my-first-post` where the
-  step hands "My First Post". It builds the action's changeset as a form does while it is typed,
-  and writes nothing; an update reads its record first, with the same `opts`. A value the action
-  does not take, one its type refuses, and every value of a tool that is no create or update come
-  back as they are. What the action makes by itself is not among them.
-  """
-  @spec saved(MishkaAutomation.Tools.t() | map(), map(), keyword()) :: map()
-  def saved(tool, args, opts) do
-    with %{type: type} = action when type in [:create, :update] <- action(tool),
-         %Ash.Changeset{} = changeset <- changeset(type, tool, args, opts) do
-      Map.new(args, fn {name, value} -> {name, taken(changeset, action, name, value)} end)
-    else
-      _nothing_saved -> args
-    end
-  end
-
-  defp action(%{resource: resource, action: name}) when is_atom(resource) and resource != nil,
-    do: Info.action(resource, name)
-
-  defp action(_no_action), do: nil
-
-  defp changeset(:create, tool, args, opts),
-    do: Ash.Changeset.for_create(tool.resource, tool.action, args, opts)
-
-  defp changeset(:update, tool, args, opts) do
-    {id, args} = Map.pop(args, "id")
-
-    with {:ok, record} <- Ash.get(tool.resource, id, opts),
-         do: Ash.Changeset.for_update(record, tool.action, args, opts)
-  end
-
-  defp taken(changeset, action, name, value) do
-    refused = Enum.map(changeset.errors, &to_string(Map.get(&1, :field)))
-
-    cond do
-      name in refused -> value
-      key = Enum.find(action.accept, &(to_string(&1) == name)) -> attribute(changeset, key, value)
-      true -> value
-    end
-  end
-
-  defp attribute(changeset, key, value),
-    do: changeset |> Ash.Changeset.get_attribute(key) |> readable(value)
-
-  # A value a person can read, else the one the step hands on (a file, an embedded record).
-  defp readable(saved, _given) when is_binary(saved) or is_number(saved) or is_boolean(saved),
-    do: saved
-
-  defp readable(nil, given), do: given
-  defp readable(saved, _given) when is_atom(saved), do: Atom.to_string(saved)
-
-  defp readable(saved, given) when is_struct(saved),
-    do: if(String.Chars.impl_for(saved), do: to_string(saved), else: given)
-
-  defp readable([_one | _more] = saved, given),
-    do: if(Enum.all?(saved, &(is_binary(&1) or is_number(&1))), do: saved, else: given)
-
-  defp readable(_saved, given), do: given
-
   @doc "Runs `tool`'s action with `args` and `opts`, see the moduledoc."
   @spec call(MishkaAutomation.Tools.t() | map(), map(), keyword(), bounds()) :: answer()
   def call(tool, args, opts, bounds \\ %{}), do: tool |> kept(args, opts, bounds) |> elem(0)
 
-  @doc "As `call/4`, with the id of the receipt the CMS kept of it, nil for none."
-  @spec kept(MishkaAutomation.Tools.t() | map(), map(), keyword(), bounds()) ::
+  @doc """
+  As `call/4`, with the id of the receipt the CMS kept of it, nil for none; `seen` are the marks of
+  the record a person said yes to.
+  """
+  @spec kept(MishkaAutomation.Tools.t() | map(), map(), keyword(), bounds(), Seen.t() | nil) ::
           {answer(), ToolReceipt.id()}
-  def kept(tool, args, opts, bounds \\ %{}) do
+  def kept(tool, args, opts, bounds \\ %{}, seen \\ nil) do
     case Info.action(tool.resource, tool.action) do
       %{type: :read} ->
         {read(tool, args, opts, bounds), nil}
+
+      %{type: type} when type in [:update, :destroy] ->
+        changed(type, tool, args, opts, seen)
 
       %{type: type} ->
         called(type, tool, args, opts)
@@ -249,18 +199,26 @@ defmodule MishkaAutomation.Tools.Run do
     ToolReceipt.change(tool.name, changeset, opts, @source)
   end
 
-  defp called(type, tool, args, opts) when type in [:update, :destroy] do
+  defp changed(type, tool, args, opts, seen) do
     {id, args} = Map.pop(args, "id")
 
-    case Ash.get(tool.resource, id, opts) do
-      {:ok, record} ->
-        changeset = changing(type, record, tool.action, args, opts)
-        ToolReceipt.change(tool.name, changeset, opts, @source)
-
-      {:error, _not_there} = error ->
-        {error, nil}
+    with {:ok, record} <- Ash.get(tool.resource, id, opts),
+         [] <- Seen.changed(seen, record) do
+      changeset = type |> changing(record, tool.action, args, opts) |> held(record, seen)
+      tool.name |> ToolReceipt.change(changeset, opts, @source) |> as_seen(seen)
+    else
+      [_name | _more] -> {{:error, :changed}, nil}
+      {:error, _not_there} = error -> {error, nil}
     end
   end
+
+  defp held(changeset, _record, nil), do: changeset
+  defp held(changeset, record, _seen), do: Seen.hold(changeset, record)
+
+  defp as_seen({{:error, error}, receipt}, %{}),
+    do: {{:error, if(Seen.stale?(error), do: :changed, else: error)}, receipt}
+
+  defp as_seen(answered, _seen), do: answered
 
   defp changing(:update, record, action, args, opts),
     do: Ash.Changeset.for_update(record, action, args, opts)

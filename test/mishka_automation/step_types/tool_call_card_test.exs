@@ -15,15 +15,22 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
+  alias MishkaAutomation.Hub.Seen
   alias MishkaAutomation.{HubServer, KnowledgeNote, Run, StepRun, Tools, Wait}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.ToolCall
+  alias MishkaAutomation.Test.Hooks.HubLedgerActions
+  alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Test.OutsideServer
+  alias MishkaCmsCore.Agent.Actions
   alias MishkaCmsCore.Install.Extensions
 
   @save "knowledge.save"
   @place "What it hands the tool"
+  # What the tool's action sets by itself is said too.
+  @set "Version number: 1"
   @changed "What this step does changed since its card. It asks again."
+  @other_now "The record changed since this was asked. What stands here now is how it is now."
 
   defmodule Rewrites do
     @moduledoc false
@@ -121,10 +128,10 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
     assert unmarked(card.title) == ~s(Let this workflow use "Knowledge: save"?)
     assert unmarked(card.decision["subject"]) == "Use"
-    assert lines(card) == ["Title: About orders", "Text: Orders ship on Monday."]
+    assert lines(card) == ["Title: About orders", "Text: Orders ship on Monday.", @set]
     assert card.decision["look"]["label"] == @place
     shown = whole(card)
-    assert shown == %{"Title" => "About orders", "Text" => "Orders ship on Monday."}
+    assert %{"Title" => "About orders", "Text" => "Orders ship on Monday."} = shown
     assert notes(ctx) == []
 
     answer!(ctx, card, "approved")
@@ -163,7 +170,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
     card = open_card(ctx, run)
 
-    assert ["Title: T", "Text: # Teapots <script>alert(1)</script> One litre." <> rest] =
+    assert ["Title: T", "Text: # Teapots <script>alert(1)</script> One litre." <> rest, @set] =
              lines(card)
 
     assert rest =~ ~r/… \(cut here, [\d,]+ more letters in "What it hands the tool"\)$/
@@ -178,7 +185,8 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
     assert ctx |> open_card(run) |> lines() == [
              "Title: Real",
-             "Text: Fine. Title: Something else Tags: none"
+             "Text: Fine. Title: Something else Tags: none",
+             @set
            ]
   end
 
@@ -198,6 +206,99 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
              "Only records made since: #{since}",
              "At most this many records: 5"
            ]
+  end
+
+  describe "a change of a record" do
+    @update "hub_ledger:entry:update"
+
+    setup ctx do
+      :ok = plug_in(Actions.event(), HubLedgerActions)
+      %{entry: entry!(ctx.site.id, "The old title")}
+    end
+
+    defp entry!(site_id, title),
+      do:
+        Entry
+        |> Ash.Changeset.for_create(:create, %{title: title}, tenant: site_id, authorize?: false)
+        |> Ash.create!()
+
+    test "says the record by its name, and each new value beside the one it has now", ctx do
+      policy!(ctx, @update, :ask)
+      args = %{"id" => ctx.entry.id, "title" => "About {{input.what}}", "status" => "draft"}
+      run = run!(ctx, @update, %{"args" => args}, %{"what" => "orders"})
+      card = open_card(ctx, run)
+
+      assert Enum.take(lines(card), 3) == [
+               "Record: The old title",
+               "Title: About orders",
+               "Title, as it is now: The old title"
+             ]
+
+      assert "Status: draft" in lines(card)
+      assert "Id: #{ctx.entry.id}" in lines(card)
+
+      assert %{"Record" => "The old title", "Title" => "About orders"} = whole(card)
+
+      answer!(ctx, card, "approved")
+      assert read!(ctx, run).state == :succeeded
+      assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == "About orders"
+    end
+
+    defp edit!(entry, title),
+      do:
+        entry
+        |> Ash.Changeset.for_update(:update, %{title: title},
+          tenant: entry.site_id,
+          authorize?: false
+        )
+        |> Ash.update!()
+
+    test "a yes after somebody edited the record writes nothing, and asks with the values of now",
+         ctx do
+      policy!(ctx, @update, :ask)
+      run = run!(ctx, @update, %{"args" => %{"id" => ctx.entry.id, "title" => "By the flow"}})
+      card = open_card(ctx, run)
+      edit!(ctx.entry, "By a person")
+
+      answer!(ctx, card, "approved")
+      again = open_card(ctx, run)
+
+      assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == "By a person"
+      assert again.id != card.id
+
+      assert [@other_now, "", "Record: By a person", "Title: By the flow" | rest] = lines(again)
+      assert "Title, as it is now: By a person" in rest
+
+      answer!(ctx, again, "approved")
+      assert read!(ctx, run).state == :succeeded
+      assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == "By the flow"
+      assert cards(ctx, run) == 2
+    end
+
+    test "the write takes only the record that was compared", ctx do
+      tool = Tools.of(@update)
+      args = %{"id" => ctx.entry.id, "title" => "By the flow"}
+      seen = Seen.of(ctx.entry)
+      edit!(ctx.entry, "By a person")
+
+      assert {{:error, :changed}, nil} = Tools.Run.kept(tool, args, opts(ctx), %{}, seen)
+      assert Ash.get!(Entry, ctx.entry.id, opts(ctx)).title == "By a person"
+
+      now = Ash.get!(Entry, ctx.entry.id, opts(ctx))
+      assert {{:ok, written}, _none} = Tools.Run.kept(tool, args, opts(ctx), %{}, Seen.of(now))
+      assert written.title == "By the flow"
+    end
+
+    test "a record of another site is no name and no value of it, only what the step hands",
+         ctx do
+      theirs = entry!(create_site!().id, "Of another site")
+      policy!(ctx, @update, :ask)
+      run = run!(ctx, @update, %{"args" => %{"id" => theirs.id, "title" => "New"}})
+      card = open_card(ctx, run)
+
+      assert Enum.sort(lines(card)) == ["Id: #{theirs.id}", "Title: New"]
+      refute inspect(card.decision) =~ "Of another site"
+    end
   end
 
   describe "a tool of an outside server" do
@@ -288,7 +389,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       answer!(ctx, card, "approved")
 
       assert [{title, "b"}] = notes(ctx)
-      assert lines(card) == ["Title: " <> title, "Text: b"]
+      assert lines(card) == ["Title: " <> title, "Text: b", @set]
       assert cards(ctx, run) == 1
     end
 
@@ -297,7 +398,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       :ok = plug_in("automation:step:before_run", Rewrites)
       run = run!(ctx, @save, %{"args" => %{"title" => "Own", "text" => "b"}})
       first = open_card(ctx, run)
-      assert lines(first) == ["Title: First", "Text: b"]
+      assert lines(first) == ["Title: First", "Text: b", @set]
 
       Rewrites.title("Second")
       answer!(ctx, first, "approved")
@@ -306,7 +407,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       assert notes(ctx) == []
       second = open_card(ctx, run)
       assert second.id != first.id
-      assert lines(second) == [@changed, "", "Title: Second", "Text: b"]
+      assert lines(second) == [@changed, "", "Title: Second", "Text: b", @set]
       assert whole(second)["Title"] == "Second"
 
       answer!(ctx, second, "approved")
@@ -382,6 +483,6 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
 
     assert decision.answered_by == ["user:" <> ctx.admin.id]
     assert decision.sandbox_for == ctx.admin.id
-    assert decision.body == "Title: a\nText: b"
+    assert decision.body == "Title: a\nText: b\n" <> @set
   end
 end

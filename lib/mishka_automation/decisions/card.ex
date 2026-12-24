@@ -126,9 +126,9 @@ defmodule MishkaAutomation.Decisions.Card do
     end
 
     field :handed, String.t(),
-      derives: "validate(optional=[string, max_len=64])",
+      derives: "validate(optional=[string, max_len=130])",
       doc:
-        "A mark of the values the card showed, given back to the step with the answer (`MishkaAutomation.Tools.Handed.seal/1`)."
+        "A mark of the values the card showed, and of the record they change, given back to the step with the answer (`MishkaAutomation.Tools.Handed.seal/2`)."
 
     field :outside, String.t(),
       derives: "validate(optional=[string, max_len=80])",

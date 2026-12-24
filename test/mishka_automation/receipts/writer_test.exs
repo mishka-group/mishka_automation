@@ -85,7 +85,7 @@ defmodule MishkaAutomation.Receipts.WriterTest do
     assert %{saved: 1} = Writer.flush(name)
 
     late = core |> Fixture.late_ui() |> MishkaCmsCore.Agent.Receipt.to_public()
-    :ok = Writer.hand_over(late, name)
+    :ok = Writer.hand_over(late, name, :late)
     assert %{saved: 1} = Writer.flush(name)
 
     assert [row] = Ash.read!(MishkaAutomation.Receipt, tenant: site.id, authorize?: false)
@@ -108,7 +108,7 @@ defmodule MishkaAutomation.Receipts.WriterTest do
     core = Fixture.receipt(site.id, ui: :pending)
     late = core |> Fixture.late_ui() |> MishkaCmsCore.Agent.Receipt.to_public()
 
-    :ok = Writer.hand_over(late, name)
+    :ok = Writer.hand_over(late, name, :late)
     :ok = Writer.hand_over(MishkaCmsCore.Agent.Receipt.to_public(core), name)
     assert %{saved: 1} = Writer.flush(name)
 

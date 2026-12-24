@@ -155,7 +155,7 @@ defmodule MishkaAutomation.Scenarios.ReceiptReachesPersonTest do
     assert %{status: :fail} = Check.grade(outcome, options, %{site_id: ctx.site.id})
 
     [saved] = Ash.read!(MishkaAutomation.Receipt, tenant: ctx.site.id, authorize?: false)
-    Finished.tell([{Map.from_struct(saved), nil}], ctx.site.id)
+    Finished.tell([Map.from_struct(saved)], ctx.site.id)
     assert heard!(ctx) == :queued
     drain()
     assert [_the_same] = runs(ctx, looks)

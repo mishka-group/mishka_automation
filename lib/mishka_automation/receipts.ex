@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Receipts do
   """
 
   alias MishkaAutomation.Receipt
-  alias MishkaAutomation.Receipts.Terminal
+  alias MishkaAutomation.Receipts.{Finished, Terminal}
   alias MishkaCmsCore.Agent.Receipt, as: CoreReceipt
   alias MishkaCmsCore.Agent.Receipts, as: CoreReceipts
 
@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Receipts do
 
   defp attributes(id, public) do
     actor = map(public["actor"])
-    stages = public["stages"] |> list() |> Enum.map(&Map.take(map(&1), @stage_keys))
+    stages = public["stages"] |> list() |> Enum.map(&Map.take(map(&1), ["node" | @stage_keys]))
 
     %{
       receipt_id: id,
@@ -79,6 +79,7 @@ defmodule MishkaAutomation.Receipts do
       elapsed_us: public["elapsed_us"],
       evidence_at: evidence_at(stages, public["finished_at"]),
       node: public["node"],
+      origin: Finished.origin(public),
       error: public["error"]
     }
   end
@@ -220,7 +221,8 @@ defmodule MishkaAutomation.Receipts do
   verified, stage by stage, with `"stopped_at"` (the name of the stage that stopped it, nil for
   none), `"pending_stages"` (the ones a job or a screen has still to answer, which are not failures)
   and `"updated_at"` (when the newest of its evidence was seen). `receipt` is the core's or a saved
-  row, and both say the same. Never the permission names it is read by, nor the server's name.
+  row, and both say the same. One whose evidence the nightly job removed has `"evidence_removed_at"` and
+  of its stages only the one that stopped it. Never the permission names it is read by, nor the server's name.
   """
   @spec public(CoreReceipt.t() | Receipt.t()) :: map()
   def public(%CoreReceipt{} = receipt) do
@@ -249,7 +251,13 @@ defmodule MishkaAutomation.Receipts do
       Enum.map(receipt.stages, &Map.take(&1, @stage_keys)),
       iso(receipt.evidence_at)
     )
+    |> thinned(receipt)
   end
+
+  defp thinned(public, %{thinned_at: %DateTime{} = at}),
+    do: Map.put(public, "evidence_removed_at", iso(at))
+
+  defp thinned(public, _whole), do: public
 
   defp said(receipt, actor, stages, updated_at) do
     receipt

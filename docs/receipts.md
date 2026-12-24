@@ -25,10 +25,33 @@ address.
 | Partly verified | nothing failed, and a required stage was not verified, or still waits |
 | Not verified | no stage could say |
 
+### On more than one node
+
+The saved row is the one place every node reads, so a page, a tool and a script say the same on any of
+them. A stage that is known late is merged into it (`MishkaAutomation.Receipts.Merge`), from the node
+that ran the operation or from the one its job ended on: that stage keeps the node's name, and the
+trace says "seen on". A stage only moves forward, and a failed one is never made verified by another
+node. The status is the core's rule on the merged stages. A page of another node that saw the change
+cannot say so yet (#350).
+
+### For months
+
+Every night, for each site and in this order:
+
+1. The day's receipts are counted by hour, operation and status, with their median time
+   (`MishkaAutomation.ReceiptCount`), and the counts are kept a year. The Control room draws the last
+   30 days of them.
+2. Receipts older than "Keep agent receipts for" (7 days) go, then the oldest over 50,000.
+3. Receipts older than "Remove the evidence of agent receipts after" (30 days) keep their summary and
+   the stage that stopped them, and lose what was expected and seen.
+4. The rows and bytes that are left go to the log and to telemetry.
+
 ## Read them
 
 - **Control room**, the source "Receipts": status, who, operation and node narrow the log, a trace id
   opens the stages, and "Stopped here" marks the one that stopped it.
+- **A file**: "Export the log" with "Agent receipts" writes the receipts the filters show, as JSON
+  lines, CSV or OpenTelemetry. What was expected and seen is in it only when the text is kept.
 - **One run** and its Turns: each step or call that changed something says "Receipt: verified", or
   where it stopped.
 - **An agent** is told `"receipt"` beside the answer of a tool, and reads one with `receipts.read` and
@@ -63,7 +86,9 @@ they hold a permission the operation names. One that fails the rule reads as "no
 
 ## For your extension
 
-Show the record your operation changed, on the receipt's page:
+The receipt's page opens the record your operation changed. A record whose gervaz table has a
+`route` that is a page of the dashboard's menu opens that list with no code of yours ("Open its
+list"). Open the record itself, with your own words:
 
 ```elixir
 defmodule MyShop.Hooks.ReceiptLinks do
@@ -76,6 +101,9 @@ defmodule MyShop.Hooks.ReceiptLinks do
   def call(data), do: {:reply, data}
 end
 ```
+
+The link shows only to a person who may open its page, by the page's entry in the menu, and who may
+read the record; a record that is gone says it was deleted.
 
 Assert one in a test, with `{:mishka_automation, "~> 0.0", only: :test}` or as the dependency you
 have:
@@ -108,5 +136,8 @@ answers what was made in it, and `receipt_stage/2` is one stage for a finer chec
 | Telemetry | When |
 |---|---|
 | `[:mishka_cms, :automation_receipts, :saved]` | a site's batch was saved (`MishkaAutomation.Receipts.Writer`) |
-| `[:mishka_cms, :automation_receipts, :dropped]` | receipts were not saved, with the reason |
+| `[:mishka_cms, :automation_receipts, :dropped]` | receipts, or late stages, were not saved, with the reason |
+| `[:mishka_cms, :automation_receipts, :counted]` | a site's receipts were counted by the hour (`MishkaAutomation.Receipts.Counts`) |
+| `[:mishka_cms, :automation_receipts, :purged]` | a slice of the nightly job (`MishkaAutomation.Resources.Actions.PurgeReceipts`) |
+| `[:mishka_cms, :automation_receipts, :size]` | the rows and bytes a site keeps after its night |
 | `[:mishka_cms, :automation_alert, :told]` | an alert told its people (`MishkaAutomation.Alert.Watch`) |

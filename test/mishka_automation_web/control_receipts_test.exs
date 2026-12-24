@@ -241,6 +241,48 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     refute has_element?(shared, "[data-testid=control-receipt-op] option", "blog:post:archive")
   end
 
+  test "the last 30 days are drawn with the Receipts source, by what is picked, and stay live",
+       ctx do
+    seed!(ctx.site)
+    days = "[data-testid=control-receipt-days]"
+    refute has_element?(open(ctx.reader, @path), days)
+
+    counts = fn view ->
+      Enum.map(
+        ~w(verified open failed),
+        &text(view, days <> " [data-role=#{&1}] [data-role=count]")
+      )
+    end
+
+    view = open(ctx.reader, @path <> "?source=receipt")
+    assert counts.(view) == ["3", "1", "1"]
+    assert length(all(view, days <> " [data-role=day]", "data-day")) == 30
+
+    view = open(ctx.reader, @path <> "?source=receipt&op=shop:order:refund")
+    assert counts.(view) == ["0", "0", "1"]
+
+    view |> element("[data-testid=control-source-receipt]") |> render_click()
+    render_async(view)
+    refute has_element?(view, days)
+  end
+
+  test "a receipt whose evidence was removed says so over the stage that is left", ctx do
+    Fixture.setting!(ctx.site.id, MishkaAutomation.Settings.SiteLimits.receipt_key(), 90)
+    old = Fixture.save!(ctx.site.id, failed: true, finished_at: at(31 * 24 * 60 * 60))
+    engine = %{private: %{ash_oban?: true}}
+    MishkaAutomation.purge_receipts!(tenant: ctx.site.id, context: engine)
+
+    view = open(ctx.reader, @path <> "?receipt=" <> old.receipt_id)
+
+    assert text(view, "[data-testid=control-receipt-thinned]") =~
+             words("The evidence was removed after 31 days.")
+
+    assert text(view, "[data-testid=control-receipt-trace]") =~
+             ~r/Started\s*#{DateTime.to_date(old.started_at)} \d\d:\d\d:\d\d/
+
+    assert [_only] = all(view, "[data-testid=control-receipt-stage]", "data-status")
+  end
+
   test "on a phone a row opens its stages as a sheet, which the cross closes", ctx do
     [_one, _two, _partial, failed, _install] = seed!(ctx.site)
     view = open(ctx.reader, @path <> "?level=debug&source=receipt")
@@ -260,18 +302,33 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     refute has_element?(view, "[data-testid=control-receipt-trace]")
   end
 
-  test "Open the record opens the page an extension answers, copyable text when none does",
-       ctx do
-    [one | _rest] = seed!(ctx.site)
-    view = open(ctx.reader, @path <> "?receipt=#{one.receipt_id}")
-    refute has_element?(view, "[data-testid=control-receipt-open]")
-    assert has_element?(view, "[data-testid=control-receipt-subject]", one.subject_id)
+  test "a trace opens the record, lets its id be copied, or says it was deleted", ctx do
+    page = MishkaCmsCore.Test.Factory.create_page!(site_id: ctx.site.id)
 
-    :ok = plug_in(MishkaAutomation.Events.receipt_links(), MishkaAutomation.Test.Hooks.RecordLink)
-    view = open(ctx.reader, @path <> "?receipt=#{one.receipt_id}")
+    editor =
+      create_user_with_permissions!(["admin:dashboard:runtime:page" | @reader],
+        site_id: ctx.site.id
+      )
 
-    assert view |> element("[data-testid=control-receipt-open]") |> render() =~
-             "/admin/dashboard/test/records/#{one.subject_id}"
+    trace = fn user, resource, id ->
+      saved = Fixture.save!(ctx.site.id, resource: resource, subject_id: id)
+      open(user, @path <> "?receipt=#{saved.receipt_id}")
+    end
+
+    shown = trace.(editor, MishkaCmsCore.Runtime.Page, page.id)
+    open = shown |> element("[data-testid=control-receipt-open]") |> render()
+    assert open =~ "Open the record"
+    assert open =~ page.id
+    refute has_element?(shown, "[data-testid=control-receipt-subject]")
+
+    # The reader may read the receipt, and not open pages.
+    copied = trace.(ctx.reader, MishkaCmsCore.Runtime.Page, page.id)
+    refute has_element?(copied, "[data-testid=control-receipt-open]")
+    assert has_element?(copied, "[data-testid=control-receipt-subject]", page.id)
+
+    gone = trace.(editor, MishkaCmsCore.Runtime.Page, Ecto.UUID.generate())
+    refute has_element?(gone, "[data-testid=control-receipt-open]")
+    assert has_element?(gone, "[data-testid=control-receipt-deleted]", "This record was deleted.")
   end
 
   test "a new receipt arrives by itself, and an open trace gets its late stage", ctx do
@@ -302,15 +359,66 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert has_element?(view, "[data-testid=control-receipt-pill]", "Verified")
   end
 
-  test "Export the log counts only the runs' lines it writes and says the receipts are not in it",
-       ctx do
-    seed!(ctx.site)
-    view = open(ctx.reader, @path <> "?level=debug")
+  defp exporting(view) do
     view |> element("[data-testid=control-export]") |> render_click()
+    [form] = all(view, "[id^=control-export-form-] form", "id")
+    form
+  end
 
-    card = text(view, "label:has(input[value=filters])")
-    assert card =~ "0 events now"
-    assert card =~ "The 5 receipts in view are not in the file."
+  test "Export the log writes the receipts the page shows, and the lines of runs apart", ctx do
+    seed!(ctx.site)
+    view = open(ctx.reader, @path <> "?level=debug&source=receipt")
+    form = exporting(view)
+
+    assert has_element?(view, "input[name='form[holds]'][value=receipts][checked]")
+    assert text(view, "label:has(input[value=filters])") =~ "5 receipts now"
+
+    view |> form("#" <> form) |> render_change(%{"form" => %{"holds" => "runs"}})
+    assert text(view, "label:has(input[value=filters])") =~ "0 events now"
+
+    view
+    |> form("#" <> form)
+    |> render_submit(%{"form" => %{"holds" => "receipts", "format" => "csv"}})
+
+    drain()
+
+    assert unmarked(render(view)) =~ "The file is ready: automation-receipts.csv with 5 receipts."
+    [src] = all(view, "[data-testid=control-log-download]", "src")
+
+    [_header | rows] =
+      build_conn_for_host()
+      |> log_in(ctx.reader)
+      |> get(src)
+      |> response(200)
+      |> String.split("\r\n", trim: true)
+
+    assert Enum.map(rows, &(&1 |> String.split(",") |> Enum.at(2))) == receipts(view)
+  end
+
+  test "the export of a filtered log keeps Status, Who and Operation", ctx do
+    seed!(ctx.site)
+    view = open(ctx.reader, @path <> "?level=debug&source=receipt&rstatus=failed")
+    form = exporting(view)
+
+    assert text(view, "label:has(input[value=filters])") =~ "1 receipt now"
+    view |> form("#" <> form) |> render_submit(%{"form" => %{"format" => "jsonl"}})
+    drain()
+
+    assert unmarked(render(view)) =~
+             "The file is ready: automation-receipts.jsonl with 1 receipt."
+  end
+
+  test "who may not read receipts is not offered a file of them", ctx do
+    seed!(ctx.site)
+
+    stranger =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+    view = open(stranger, @path <> "?level=debug")
+    exporting(view)
+
+    refute has_element?(view, "input[name='form[holds]']")
+    assert text(view, "label:has(input[value=filters])") =~ "0 events now"
   end
 
   test "a reader who may not read receipts sees neither their rows nor their count", ctx do

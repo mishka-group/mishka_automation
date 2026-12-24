@@ -30,11 +30,16 @@ defmodule MishkaAutomation.Run.LogFile do
   level as `severityNumber` and `severityText`, the line's fields as attributes and, when the text
   is kept, its message as `body`.
 
+  An export of receipts (`holds: :receipts`) is written by `MishkaAutomation.Receipts.LogFile`, which
+  shares the reading in pages, the OTLP document and the names of the file with this module.
+
   A line's `meta` is never written, so nothing a step keeps leaves. CSV cells are written as a
   runs file's are (`MishkaAutomation.Run.Export.csv/2`).
   """
 
   alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.Receipts.Log, as: ReceiptLog
+  alias MishkaAutomation.Receipts.LogFile, as: ReceiptFile
   alias MishkaAutomation.Run.{Export, Log}
   alias MishkaAutomation.{RunEvent, Scope}
   alias MishkaAutomationWeb.Control.Page
@@ -63,17 +68,26 @@ defmodule MishkaAutomation.Run.LogFile do
 
   @doc """
   The file of a written `export`, for the core's `MishkaCmsCoreWeb.DownloadController` (the route
-  in `MishkaAutomationWeb.Routes`): its body, `automation-events.<csv|jsonl|json>` and its type.
+  in `MishkaAutomationWeb.Routes`): its body, `automation-events.<csv|jsonl|json>`
+  (`automation-receipts` for receipts) and its type.
   """
   @spec file(MishkaAutomation.LogExport.t()) ::
           {:ok, %{body: binary(), filename: String.t(), content_type: String.t()}} | :error
-  def file(%MishkaAutomation.LogExport{state: :ready, body: body, format: format})
+  def file(%MishkaAutomation.LogExport{state: :ready, body: body} = export)
       when is_binary(body) do
-    {extension, type} = Map.fetch!(@files, format)
-    {:ok, %{body: body, filename: "automation-events." <> extension, content_type: type}}
+    {_extension, type} = Map.fetch!(@files, export.format)
+    {:ok, %{body: body, filename: file_name(export), content_type: type}}
   end
 
   def file(_export), do: :error
+
+  @doc "The name of the file of `export`: `automation-events.csv`, `automation-receipts.jsonl`."
+  @spec file_name(%{holds: :runs | :receipts, format: atom()}) :: String.t()
+  def file_name(%{holds: holds, format: format}) do
+    {extension, _type} = Map.fetch!(@files, format)
+    named = if holds == :receipts, do: "automation-receipts.", else: "automation-events."
+    named <> extension
+  end
 
   @doc "When a file made now is deleted: in 7 days."
   @spec expires_at() :: DateTime.t()
@@ -81,9 +95,12 @@ defmodule MishkaAutomation.Run.LogFile do
 
   @doc "The arguments of the log's read (`MishkaAutomation.Run.Log.filter/2`) that `export` keeps."
   @spec args(map()) :: map()
-  def args(export) do
+  def args(export), do: kept(export, @fields)
+
+  @doc false
+  def kept(export, fields) do
     export
-    |> Map.take(@fields)
+    |> Map.take(fields)
     |> Map.put(:site_id, export.event_site_id)
     |> Enum.reject(fn {_key, value} -> value in [nil, []] end)
     |> Map.new()
@@ -101,11 +118,21 @@ defmodule MishkaAutomation.Run.LogFile do
   def reader(maker, _site_id), do: maker
 
   @doc """
-  How many lines the log read with `args` (`args/1`) holds for `reader`, as its page reads them
-  (`:log`, or `:master_log` for a master on All sites): what an export will hold. One query.
+  How many lines `export` will hold for `reader`, as the log's page reads them (`:log`, or
+  `:master_log` for a master on All sites). One query; none for the lines of runs while a filter
+  only receipts have is on, for the log shows no line of a run then.
   """
   @spec count(map(), map()) :: non_neg_integer()
-  def count(reader, args) do
+  def count(reader, %{holds: :receipts} = export), do: ReceiptFile.count(reader, export)
+
+  def count(reader, export) do
+    case ReceiptLog.runs_shown?(ReceiptFile.args(export)) do
+      true -> count_lines(reader, args(export))
+      false -> 0
+    end
+  end
+
+  defp count_lines(reader, args) do
     action = if Scope.master?(reader), do: :master_log, else: :log
 
     RunEvent
@@ -123,11 +150,25 @@ defmodule MishkaAutomation.Run.LogFile do
   """
   @spec make(MishkaAutomation.LogExport.t(), map(), (non_neg_integer() -> term())) ::
           {binary(), non_neg_integer()}
-  def make(export, reader, progress \\ fn _written -> :ok end) do
+  def make(export, reader, progress \\ fn _written -> :ok end)
+
+  def make(%{holds: :receipts} = export, reader, progress),
+    do: ReceiptFile.make(export, reader, progress)
+
+  def make(export, reader, progress) do
     args = args(export)
     every_site? = is_nil(reader.site_id)
     loads = if every_site?, do: [site: [:name]], else: []
 
+    {events, count} = gather(&Page.log(reader, args, &1, &2, loads), progress)
+    text? = not export.leave_out_text
+
+    {write(export.format, events, every_site?, text?), count}
+  end
+
+  @doc false
+  # Every row of a read in pages, `read` given the last keyset and how many a page has.
+  def gather(read, progress) do
     {pages, count} =
       {:start, nil}
       |> Stream.unfold(fn
@@ -135,7 +176,7 @@ defmodule MishkaAutomation.Run.LogFile do
           nil
 
         {_step, keyset} ->
-          {lines, more?, last} = Page.log(reader, args, keyset, @batch, loads)
+          {lines, more?, last} = read.(keyset, @batch)
           {lines, if(more?, do: {:next, last})}
       end)
       |> Enum.reduce({[], 0}, fn lines, {pages, written} ->
@@ -144,10 +185,7 @@ defmodule MishkaAutomation.Run.LogFile do
         {[lines | pages], written}
       end)
 
-    events = pages |> Enum.reverse() |> Enum.concat()
-    text? = not export.leave_out_text
-
-    {write(export.format, events, every_site?, text?), count}
+    {pages |> Enum.reverse() |> Enum.concat(), count}
   end
 
   defp write(:csv, events, every_site?, text?) do
@@ -160,17 +198,21 @@ defmodule MishkaAutomation.Run.LogFile do
   end
 
   defp write(:jsonl, events, every_site?, text?),
-    do: Enum.map_join(events, &[Jason.encode!(record(&1, every_site?, text?)), "\n"])
+    do: Enum.map_join(events, &[JSON.encode!(record(&1, every_site?, text?)), "\n"])
 
-  defp write(:otel, events, every_site?, text?) do
-    Jason.encode!(%{
+  defp write(:otel, events, every_site?, text?),
+    do: events |> Enum.map(&otel(&1, every_site?, text?)) |> otel_document()
+
+  @doc false
+  def otel_document(records) do
+    JSON.encode!(%{
       "resourceLogs" => [
         %{
           "resource" => %{"attributes" => [text("service.name", "mishka_automation")]},
           "scopeLogs" => [
             %{
               "scope" => %{"name" => "mishka_automation"},
-              "logRecords" => Enum.map(events, &otel(&1, every_site?, text?))
+              "logRecords" => records
             }
           ]
         }
@@ -215,44 +257,51 @@ defmodule MishkaAutomation.Run.LogFile do
   end
 
   defp otel(event, every_site?, text?) do
-    {number, word} = Map.fetch!(@severity, event.level)
-    time = event.at |> DateTime.to_unix(:nanosecond) |> Integer.to_string()
+    attributes = [
+      text("event.name", event.kind),
+      text("mishka.source", to_string(Log.source_of(event.kind))),
+      text("mishka.workflow", event.workflow_name),
+      integer("mishka.run", event.run_number),
+      text("mishka.step", event.step_id),
+      text("mishka.by", by(event)),
+      integer("mishka.took_ms", took(event.meta)),
+      if(every_site?, do: text("mishka.site", site_name(event)))
+    ]
 
-    attributes =
-      [
-        text("event.name", event.kind),
-        text("mishka.source", to_string(Log.source_of(event.kind))),
-        text("mishka.workflow", event.workflow_name),
-        integer("mishka.run", event.run_number),
-        text("mishka.step", event.step_id),
-        text("mishka.by", by(event)),
-        integer("mishka.took_ms", took(event.meta)),
-        if(every_site?, do: text("mishka.site", site_name(event)))
-      ]
-      |> Enum.reject(&is_nil/1)
+    event.at
+    |> otel_record(event.level, attributes, %{trace: hex(event.run_id), span: span_id(event)})
+    |> put_if(text?, "body", %{"stringValue" => event.message})
+  end
+
+  @doc false
+  def otel_record(at, level, attributes, %{trace: trace, span: span}) do
+    {number, word} = Map.fetch!(@severity, level)
+    time = at |> DateTime.to_unix(:nanosecond) |> Integer.to_string()
 
     %{
       "timeUnixNano" => time,
       "observedTimeUnixNano" => time,
       "severityNumber" => number,
       "severityText" => word,
-      "traceId" => hex(event.run_id),
-      "spanId" => span_id(event),
-      "attributes" => attributes
+      "traceId" => trace,
+      "spanId" => span,
+      "attributes" => Enum.reject(attributes, &is_nil/1)
     }
-    |> put_if(text?, "body", %{"stringValue" => event.message})
   end
 
-  defp text(_key, nil), do: nil
-  defp text(key, value), do: %{"key" => key, "value" => %{"stringValue" => to_string(value)}}
+  @doc false
+  def text(_key, nil), do: nil
+  def text(key, value), do: %{"key" => key, "value" => %{"stringValue" => to_string(value)}}
 
-  defp integer(_key, nil), do: nil
+  @doc false
+  def integer(_key, nil), do: nil
 
-  defp integer(key, value),
+  def integer(key, value),
     do: %{"key" => key, "value" => %{"intValue" => Integer.to_string(value)}}
 
-  defp put_if(map, true, key, value), do: Map.put(map, key, value)
-  defp put_if(map, false, _key, _value), do: map
+  @doc false
+  def put_if(map, true, key, value), do: Map.put(map, key, value)
+  def put_if(map, false, _key, _value), do: map
 
   defp hex(id) when is_binary(id), do: String.replace(id, "-", "")
   defp hex(_id), do: nil
@@ -268,6 +317,7 @@ defmodule MishkaAutomation.Run.LogFile do
   defp took(%{"ms" => ms}) when is_integer(ms) and ms >= 0, do: ms
   defp took(_meta), do: nil
 
-  defp site_name(%{site: %{name: name}}), do: name
-  defp site_name(_event), do: nil
+  @doc false
+  def site_name(%{site: %{name: name}}), do: name
+  def site_name(_event), do: nil
 end

@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
       toggle, with its trace id, "Open the record" and "Copy as JSON";
     * `receipt_filters/1`: Status, Who, Operation and, when receipts of more than one node are in the
       window, Node, shown while the Receipts source is on;
+    * `receipt_days/1`: how many ended how on each of the last 30 days, as bars, with the receipts;
     * `receipt_trace/1`: the open trace of a receipt, its chips and its stage timeline
       (`MishkaAutomationWeb.Control.ReceiptTrace.build/3`); each stage opens in place to what was
       expected and what was seen; `receipt_gone/1` when the receipt cannot be read.
@@ -23,6 +24,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Parts
   alias MishkaAutomationWeb.Control.ReceiptTrace
+  alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
 
@@ -221,6 +223,94 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
     """
   end
 
+  @doc """
+  The receipts of each of the last 30 days (`MishkaAutomationWeb.Control.Receipts.days/3`): a bar a
+  day, as tall as its count, in the colours of the statuses, and what each colour adds up to. Nothing
+  is drawn when there were none.
+  """
+  attr(:days, :list, required: true)
+  attr(:median, :any, default: nil, doc: "`{fastest, slowest}` in microseconds, nil for none")
+
+  def receipt_days(assigns) do
+    all = fn day -> day.verified + day.open + day.failed end
+    sum = fn kind -> Enum.sum_by(assigns.days, & &1[kind]) end
+
+    assigns =
+      assign(assigns,
+        top: assigns.days |> Enum.map(all) |> Enum.max(fn -> 0 end),
+        kinds:
+          for(
+            {kind, word, status} <- [
+              {:verified, gettext("Verified"), "verified"},
+              {:open, gettext("Partly or not verified"), "unverified"},
+              {:failed, gettext("Failed"), "failed"}
+            ],
+            do: %{kind: kind, word: word, color: dot(status), count: sum.(kind)}
+          )
+      )
+
+    ~H"""
+    <div :if={@top > 0} class="px-5 pt-3.5 max-[640px]:px-0" data-testid="control-receipt-days">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+        <span class="font-bold text-[#3a382f]">{gettext("Receipts of the last 30 days")}</span>
+        <span
+          :for={kind <- @kinds}
+          class="inline-flex items-center gap-1.5 font-medium text-[#5c5a54]"
+          data-role={kind.kind}
+        >
+          <span class="h-2 w-2 rounded-[2px]" style={"background: #{kind.color}"}></span>
+          {kind.word}
+          <span class={["font-semibold text-[#17161a]", Components.mono_font()]} data-role="count">
+            {kind.count}
+          </span>
+        </span>
+        <span :if={@median} class="font-medium text-[#6f6d68]" data-role="median">
+          {median_word(@median)}
+        </span>
+      </div>
+      <div class="mt-1.5 flex h-12 items-end gap-0.5 border-b border-[#ecebe6]">
+        <span
+          :for={day <- @days}
+          class="flex h-full flex-[1_1_0] flex-col-reverse"
+          title={
+            gettext("{$day}: {$verified} verified, {$open} partly or not verified, {$failed} failed",
+              day: Date.to_iso8601(day.day),
+              verified: day.verified,
+              open: day.open,
+              failed: day.failed
+            )
+          }
+          data-role="day"
+          data-day={day.day}
+        >
+          <span
+            :for={kind <- @kinds}
+            :if={day[kind.kind] > 0}
+            class="min-h-0.5"
+            style={"height: #{day[kind.kind] * 100 / @top}%; background: #{kind.color}"}
+          ></span>
+        </span>
+      </div>
+      <div class={["mt-1 flex justify-between text-[10px] text-[#6f6d68]", Components.mono_font()]}>
+        <span>{Date.to_iso8601(List.first(@days).day)}</span>
+        <span>{gettext("today, UTC")}</span>
+      </div>
+    </div>
+    """
+  end
+
+  defp median_word({same, same}), do: gettext("Median time {$time}", time: spent(same))
+
+  defp median_word({fastest, slowest}),
+    do:
+      gettext("Median time of an hour {$fastest} to {$slowest}",
+        fastest: spent(fastest),
+        slowest: spent(slowest)
+      )
+
+  defp spent(us) when us < 1_000, do: gettext("{$count} µs", count: us)
+  defp spent(us), do: us |> div(1_000) |> RunPage.ms()
+
   attr(:id, :string, required: true)
   attr(:name, :string, required: true)
   attr(:label, :string, required: true)
@@ -355,17 +445,24 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
       </div>
       <div class="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="control-receipt-record">
         <Components.action_button
-          :if={@trace.link}
+          :if={is_map(@trace.link)}
           navigate={@trace.link.path}
           icon="ext"
           icon_size={12}
           class="!h-[30px] !px-2.5 !text-[11px]"
           data-testid="control-receipt-open"
         >
-          {gettext("Open the record")}
+          {@trace.link.label}
         </Components.action_button>
         <span
-          :if={!@trace.link && @trace.subject_id}
+          :if={@trace.link == :deleted}
+          class="text-[11px] font-semibold text-[#5c5a54]"
+          data-testid="control-receipt-deleted"
+        >
+          {gettext("This record was deleted.")}
+        </span>
+        <span
+          :if={!is_map(@trace.link) && @trace.subject_id}
           class="inline-flex items-center gap-1.5 text-[11px] text-[#5c5a54]"
           data-testid="control-receipt-subject"
         >
@@ -383,6 +480,13 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
           </button>
         </span>
       </div>
+      <p
+        :if={@trace.thinned}
+        class="mt-3 mb-0 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-xs font-medium text-[#5c5a54]"
+        data-testid="control-receipt-thinned"
+      >
+        {@trace.thinned}
+      </p>
       <ol class="mt-3 flex flex-col" data-testid="control-receipt-timeline">
         <li
           :for={{group, index} <- Enum.with_index(@trace.groups)}
@@ -413,6 +517,9 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
                   <span class="text-[12px] font-semibold text-[#17161a]" data-role="name">{row.name}</span>
                   <span class="text-[11px] font-semibold text-[#5c5a54]">{row.status_word}</span>
                   <span :if={row.reason} class="text-[11px] text-[#8a877f]" data-role="reason">· {row.reason}</span>
+                  <span :if={row.node} class="text-[11px] text-[#8a877f]" data-role="node">
+                    · {gettext("seen on {$node}", node: row.node)}
+                  </span>
                   <span
                     :if={row.required?}
                     class="rounded-[5px] border border-[#e2e0d9] px-1 text-[9.5px] font-bold text-[#5c5a54]"

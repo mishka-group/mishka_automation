@@ -8,10 +8,12 @@ defmodule MishkaAutomationWeb.Control.Receipts do
   through `MishkaAutomation.Receipt`'s `:log` (one site) and `:master_log` (a master on All
   sites), as `user`: a receipt the reader may not read is neither a row nor a count.
 
-    * `page/4` - one page of receipts, newest first, keyset-paged. One query.
+    * `page/5` - one page of receipts, newest first, keyset-paged. One query.
+    * `total/2` - how many receipts the arguments keep. One query.
     * `newer/3` - the receipts saved after a time, what arrived live. One query.
     * `counts/2` - every count the controls show: the operations and the nodes seen in the window
       (one query), then every count in one aggregate query.
+    * `days/3` - how many ended how on each of the last 30 days, for the bars. Two queries.
     * `trace/2` - one receipt by its id, for its open trace. One query.
     * `merge/4` - a page of the log from a page of each kind, newest first.
 
@@ -21,8 +23,10 @@ defmodule MishkaAutomationWeb.Control.Receipts do
 
   require Ash.Query
 
+  import Ash.Expr, only: [ref: 1]
+
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.Receipt
+  alias MishkaAutomation.{Receipt, ReceiptCount}
   alias MishkaAutomation.Receipts.Log, as: ReceiptLog
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Scope
@@ -31,15 +35,16 @@ defmodule MishkaAutomationWeb.Control.Receipts do
   One page of receipts for `user` that `args` keeps, newest first, after `after_keyset` when
   given: `{receipts, more?, keyset}`.
   """
-  @spec page(map(), map(), String.t() | nil, pos_integer()) ::
+  @spec page(map(), map(), String.t() | nil, pos_integer(), list()) ::
           {[struct()], boolean(), String.t() | nil}
-  def page(user, args, after_keyset, limit) do
+  def page(user, args, after_keyset, limit, loads \\ []) do
     case ReceiptLog.shown?(args) do
       true ->
         page = Enum.reject([limit: limit, after: after_keyset], &is_nil(elem(&1, 1)))
 
         user
         |> query(args)
+        |> Ash.Query.load(loads)
         |> Ash.read(Reads.reader(user) ++ [page: page])
         |> case do
           {:ok, %{results: rows, more?: more?}} -> {rows, more?, keyset(List.last(rows))}
@@ -48,6 +53,17 @@ defmodule MishkaAutomationWeb.Control.Receipts do
 
       false ->
         {[], false, nil}
+    end
+  end
+
+  @doc "How many receipts `args` keeps for `user`: what a file of them will hold. One query."
+  @spec total(map(), map()) :: non_neg_integer()
+  def total(user, args) do
+    with true <- ReceiptLog.shown?(args),
+         {:ok, count} <- user |> query(args) |> Ash.count(Reads.reader(user)) do
+      count
+    else
+      _none -> 0
     end
   end
 
@@ -195,6 +211,97 @@ defmodule MishkaAutomationWeb.Control.Receipts do
     |> Enum.uniq()
     |> Enum.sort()
   end
+
+  @days 30
+  @kinds [verified: [:verified], failed: [:failed], open: [:partial, :unverified]]
+
+  @doc """
+  How many receipts ended how on each of the last 30 days (UTC), today last, as `user` may read
+  them and narrowed by `args`' operation and site: `%{days: [%{day:, verified:, failed:, open:}],
+  median: {fastest, slowest}}`, `open` the partly verified and the not verified, `median` the least and
+  the greatest median time of an hour, in microseconds, nil when none is counted yet.
+
+  The days are read from the counts (`MishkaAutomation.ReceiptCount`), so they stay after the
+  receipts are gone. Yesterday and today are counted from the receipts too, for the night has not
+  counted them yet, and the fuller number of the two is shown. Two queries.
+  """
+  @spec days(map(), map(), DateTime.t()) :: %{
+          days: [map()],
+          median: {non_neg_integer(), non_neg_integer()} | nil
+        }
+  def days(user, args, now \\ DateTime.utc_now()) do
+    days = Date.range(Date.add(now, 1 - @days), DateTime.to_date(now)) |> Enum.with_index()
+    kept = Map.take(args, [:op, :site_id])
+    counted = user |> counts_query(kept) |> aggregated(:hour, user, days)
+    late = Enum.filter(days, fn {_day, index} -> index >= @days - 2 end)
+    kept = user |> query(kept) |> aggregated(:finished_at, user, late)
+
+    %{
+      days:
+        for {day, index} <- days do
+          [numbers(counted, index), numbers(kept, index)]
+          |> Enum.max_by(&(&1 |> Map.values() |> Enum.sum()))
+          |> Map.put(:day, day)
+        end,
+      median: median(counted)
+    }
+  end
+
+  defp numbers(counts, index),
+    do: Map.new(@kinds, fn {kind, _of} -> {kind, counts[Reads.key(kind, index)] || 0} end)
+
+  defp median(%{fastest: fastest, slowest: slowest}) when is_integer(fastest),
+    do: {fastest, slowest}
+
+  defp median(_none), do: nil
+
+  defp counts_query(user, kept) do
+    action = if Scope.master?(user), do: :every_site, else: :read
+
+    Enum.reduce(
+      kept,
+      Ash.Query.for_read(ReceiptCount, action, %{}, Reads.reader(user)),
+      fn
+        {_key, none}, query when none in [nil, ""] -> query
+        {:op, op}, query -> Ash.Query.filter(query, operation == ^op)
+        {:site_id, site_id}, query -> Ash.Query.filter(query, site_id == ^site_id)
+      end
+    )
+  end
+
+  # A count of each kind on each day, in one read.
+  defp aggregated(%{resource: resource} = query, field, user, days) do
+    {first, _index} = hd(days)
+
+    aggregates =
+      for {day, index} <- days, {kind, statuses} <- @kinds do
+        {from, to} = {start(day), start(Date.add(day, 1))}
+
+        of =
+          Ash.Query.filter(
+            resource,
+            status in ^statuses and ^ref(field) >= ^from and ^ref(field) < ^to
+          )
+
+        aggregate(resource, Reads.key(kind, index), of)
+      end
+
+    query
+    |> Ash.Query.filter(^ref(field) >= ^start(first))
+    |> Ash.Query.unset([:sort])
+    |> Ash.aggregate(aggregates ++ medians(resource), Reads.reader(user))
+    |> Reads.counted()
+  end
+
+  defp aggregate(ReceiptCount, name, of), do: {name, :sum, query: of, field: :count}
+  defp aggregate(Receipt, name, of), do: {name, :count, query: of}
+
+  defp medians(ReceiptCount),
+    do: [{:fastest, :min, field: :median_us}, {:slowest, :max, field: :median_us}]
+
+  defp medians(Receipt), do: []
+
+  defp start(day), do: DateTime.new!(day, ~T[00:00:00])
 
   @doc "The receipt `receipt_id` for `user`, or `{:error, :not_found}` for any refused reader."
   @spec trace(map(), String.t()) :: {:ok, struct()} | {:error, :not_found}
