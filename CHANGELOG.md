@@ -43,6 +43,8 @@
   too, has a page there, where an admin revokes the key.
 - A note whose title holds the question's words comes before one that only says them. A hit found by words
   alone shows how many of the question's words it holds, not a score.
+- The search on the Templates page answers while a person types, and the setup beside it goes with the
+  card the search hides; what was typed in it stays.
 - A captured link and a website's page that only sends its reader on (`<meta http-equiv="refresh">`) is
   read where it points, each address checked again, at most three in a row. The note names the address read.
 - "Who may use it" on the Settings page counts the site's agent keys and its bots, and "Open the bots" opens

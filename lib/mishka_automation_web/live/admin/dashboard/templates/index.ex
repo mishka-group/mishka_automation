@@ -777,6 +777,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         total: length(list),
         search_class: @search_class,
         nothing_fits: nothing_fits(assigns.describe?),
+        hidden?: narrowed and assigns.entry != nil and not listed?(list, assigns.entry),
         can_more: not narrowed and not assigns.more and length(list) > @first
       )
 
@@ -791,6 +792,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           value={@q}
           placeholder={gettext("Search templates…")}
           class={@search_class}
+          debounce="300"
         />
       </PageFilters.form>
     </div>
@@ -838,19 +840,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         </div>
       </div>
 
-      <.live_component
+      <div
         :if={@entry}
-        module={Setup}
-        id="template-setup"
-        entry={@entry}
-        step={@step}
-        context={@context}
-        usual={@usual}
-        setup_parts={@setup_parts}
-      />
+        class={if @hidden?, do: "hidden", else: "contents"}
+        data-testid="templates-setup"
+        data-hidden={@hidden? && "true"}
+      >
+        <.live_component
+          module={Setup}
+          id="template-setup"
+          entry={@entry}
+          step={@step}
+          context={@context}
+          usual={@usual}
+          setup_parts={@setup_parts}
+        />
+      </div>
     </div>
     """
   end
+
+  # The setup beside the gallery is of a card a person sees: a search that hides the card hides it
+  # too, still holding what was typed in it.
+  defp listed?(entries, %{key: key}), do: Enum.any?(entries, &(&1.key == key))
 
   defp nothing_fits(true) do
     gettext(

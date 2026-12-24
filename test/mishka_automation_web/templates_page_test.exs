@@ -77,10 +77,14 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     assert has_element?(
              view,
-             "#templates-search-form input[type=text][name=q][phx-debounce=blur]"
+             "#templates-search-form input[type=text][name=q][phx-debounce='300']"
            )
 
+    setup = "[data-testid=templates-setup]"
+    assert has_element?(view, setup <> ":not([data-hidden])")
+
     view |> form("#templates-search-form") |> render_submit(%{"q" => "LIST addresses"})
+    assert has_element?(view, setup <> "[data-hidden].hidden")
     assert_patch(view, @root <> "?cat=Monitoring&q=LIST+addresses")
     assert has_element?(view, "[data-testid=template-card-check_addresses]")
     refute has_element?(view, "[data-testid=template-card-watch_site]")
