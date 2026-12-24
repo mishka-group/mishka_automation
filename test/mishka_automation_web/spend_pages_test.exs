@@ -387,12 +387,13 @@ defmodule MishkaAutomationWeb.SpendPagesTest do
       assert text(view, "[data-testid=overview-fuel-spent]") == "$3.00"
     end
 
-    test "a reader who may not read usage sees no Fuel and a dash in the band", ctx do
+    test "a reader who may not read usage sees no Fuel and no spend in the band", ctx do
       usage!(ctx.site, cost: "3")
       reader = create_user_with_permissions!([@project], site_id: ctx.site.id)
       view = open(reader, @overview)
 
-      assert text(view, "[data-testid=overview-band-spend] [data-role=value]") == "—"
+      assert has_element?(view, "[data-testid=page-head]")
+      refute has_element?(view, "[data-testid=overview-band-spend]")
       refute has_element?(view, "[data-testid=overview-fuel]")
     end
 
