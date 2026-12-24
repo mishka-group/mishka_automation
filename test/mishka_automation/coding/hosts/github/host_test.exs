@@ -143,7 +143,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHubTest do
         ]
       })
 
-      base = "http://93.184.215.14/#{key()}/issues/12"
+      base = "https://93.184.215.14/#{key()}/issues/12"
 
       for reference <- ["12", " #12 ", String.replace(base, "http:", "https:") <> "#note"] do
         assert GitHub.work(ctx.connection, key(), reference) ==

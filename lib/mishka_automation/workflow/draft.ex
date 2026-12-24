@@ -106,6 +106,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   alias MishkaAutomation.{PipeColour, PipeKind, Plugins}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Shapes
+  alias MishkaAutomation.Tools.{Arguments, Use}
   alias MishkaAutomation.Workflow.{Definition, GroupRules, Parts, Step, Trigger}
 
   @made "__"
@@ -1197,7 +1198,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   def definition(draft, site_id \\ nil, opts \\ []) do
     draft = tried(draft, opts[:step_retries])
 
-    case {compile(draft, site_id), starts_errors(draft, site_id) ++ gone_tools(draft, site_id)} do
+    case {compile(draft, site_id), starts_errors(draft, site_id) ++ tool_errors(draft, site_id)} do
       {{:ok, attrs}, []} ->
         attrs
         |> Definition.builder()
@@ -1282,44 +1283,54 @@ defmodule MishkaAutomation.Workflow.Draft do
     end
   end
 
-  # A step that calls a tool of an outside server the site no longer has (removed, or its tool
-  # gone), said on the step: published, it would fail at every run (#66). One read of the site's
-  # servers, and only when a step calls one.
-  defp gone_tools(_draft, nil), do: []
-
-  defp gone_tools(draft, site_id) do
+  # A "Use a CMS tool" step whose call would fail at every run: its values are not ones the tool takes
+  # (`MishkaAutomation.Tools.Arguments`), or the site no longer has the outside server's tool (#66).
+  # One read of the site's servers, and only when a step calls one; without a site nothing is said of
+  # an outside tool.
+  defp tool_errors(draft, site_id) do
     calls =
       for step <- raw_steps(draft),
           is_map(step),
           step = Shapes.to_data(step),
-          step["type"] == "cms.tool_call",
-          "outside:" <> _rest = tool <- [get_in(step, ["settings", "tool"])],
+          tool = Use.tool_of(step),
           do: {step, tool}
 
-    known = outside_tools(calls, site_id)
+    outside = outside_tools(calls, site_id)
 
-    for {step, tool} <- calls, not MapSet.member?(known, tool) do
-      :steps
-      |> error(
-        plain(
-          "default",
-          gettext_noop(
-            "The step calls {$tool}, a tool of an outside server this site no longer has. Pick another tool or add the server again."
-          ),
-          tool: tool
-        ),
-        step: step["id"],
-        group: step["group"]
-      )
-      |> found()
-      |> hd()
+    for {step, tool} <- calls,
+        {field, message} when message != nil <- [tool_error(step, tool, outside, site_id)],
+        found <- found(error(field, message, step: step["id"], group: step["group"])),
+        do: found
+  end
+
+  defp tool_error(_step, "outside:" <> _tool, _outside, nil), do: {:args, nil}
+
+  defp tool_error(step, "outside:" <> _rest = tool, outside, _site_id) do
+    case Enum.any?(outside, &(&1.name == tool)) do
+      true ->
+        {:args, Arguments.wrong(tool, get_in(step, ["settings", "args"]), outside)}
+
+      false ->
+        {:steps,
+         plain(
+           "default",
+           gettext_noop(
+             "The step calls {$tool}, a tool of an outside server this site no longer has. Pick another tool or add the server again."
+           ),
+           tool: tool
+         )}
     end
   end
 
-  defp outside_tools([], _site_id), do: MapSet.new()
+  defp tool_error(step, tool, _outside, _site_id),
+    do: {:args, Arguments.wrong(tool, get_in(step, ["settings", "args"]))}
 
-  defp outside_tools(_calls, site_id),
-    do: site_id |> MishkaAutomation.Hub.Servers.library() |> MapSet.new(& &1.name)
+  defp outside_tools(calls, site_id) do
+    case site_id != nil and Enum.any?(calls, &match?({_step, "outside:" <> _tool}, &1)) do
+      true -> MishkaAutomation.Hub.Servers.site_tools(site_id)
+      false -> []
+    end
+  end
 
   defp raw_triggers(%__MODULE__{triggers: triggers}) when is_list(triggers), do: triggers
   defp raw_triggers(%{"triggers" => triggers}) when is_list(triggers), do: triggers

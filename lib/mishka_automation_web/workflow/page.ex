@@ -783,24 +783,44 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp state_look(%{shown_state: state}), do: Design.workflow_state(state || :paused)
 
+  defp refused_words(:skip, workflow),
+    do:
+      {gettext("Skipping runs: the connection \"{$name}\" is refused.",
+         name: workflow.skipping_name
+       ),
+       gettext(
+         "Test it or save a new secret. Until then each start of its triggers is kept as a skipped run, since {$when}.",
+         when: Words.clock(workflow.skipping_since)
+       )}
+
+  defp refused_words(:wait, workflow),
+    do:
+      {gettext("New starts will wait: the connection \"{$name}\" is refused.",
+         name: workflow.skipping_name
+       ),
+       gettext(
+         "Test it or save a new secret. Until then the starts of its triggers wait and nothing of them runs, since {$when}.",
+         when: Words.clock(workflow.skipping_since)
+       )}
+
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
   @spec banner(Workflow.t(), map()) :: map()
   def banner(%{state: :active, unreadable_since: %DateTime{}} = workflow, _viewer),
     do: Map.put(Unreadable.said(workflow), :kind, :unreadable)
 
-  def banner(%{state: :active, skipping_connection_id: id} = workflow, _viewer)
-      when is_binary(id) do
+  # Once a start waits, the banner of what is missing tells the rest (`needs/1`).
+  def banner(
+        %{state: :active, skipping_connection_id: id, while_refused: does, waits_for: waits_for} =
+          workflow,
+        _viewer
+      )
+      when is_binary(id) and (does == :skip or waits_for == []) do
+    {title, text} = refused_words(does, workflow)
+
     %{
       kind: :skipping,
-      title:
-        gettext("Skipping runs: the connection \"{$name}\" is refused.",
-          name: workflow.skipping_name
-        ),
-      text:
-        gettext(
-          "Test it or save a new secret. Until then each start of its triggers is kept as a skipped run, since {$when}.",
-          when: Words.clock(workflow.skipping_since)
-        ),
+      title: title,
+      text: text,
       connection: loaded(workflow.skipping_connection)
     }
   end

@@ -19,8 +19,10 @@ defmodule MishkaAutomation.Test.StepTypeCase do
   every value it holds, and the `output:` example, an output as a run of it gives one, must build
   with that shape. It checks that the context the engine hands its `run/2` names the run's site
   and the person who started it (`:site_id`, `:actor`), that a type that runs in memory
-  (`memory: true`) asks no person and writes no row of ours (`repeat: :ours`), and that the family
-  it names (`family:`) is registered on `"automation:step_families"` by some plugin.
+  (`memory: true`) asks no person and writes no row of ours (`repeat: :ours`), that the family
+  it names (`family:`) is registered on `"automation:step_families"` by some plugin, and that no
+  field of its own Setup form (`setup_form/0`) takes a name the Builder keeps for itself
+  (`MishkaAutomation.Builder.SetupForm.builder_names/0`).
 
   A test that calls the step type's `run/2` itself hands it `context/1`, the context the engine
   hands it, so the step reads and writes as it does in a run:
@@ -57,14 +59,20 @@ defmodule MishkaAutomation.Test.StepTypeCase do
       test "#{inspect(@step_type)} names only a step family a plugin registers" do
         unquote(__MODULE__).check_family!(@step_type)
       end
+
+      test "#{inspect(@step_type)} has a Setup form whose fields leave the Builder its own names" do
+        unquote(__MODULE__).check_setup!(@step_type)
+      end
     end
   end
 
   import ExUnit.Assertions
 
+  alias MishkaAutomation.Builder.{SetupForm, Typed}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.StepType.Output
   alias MishkaAutomation.StepType.Page.Fields
+  alias MishkaGervaz.ResourceInfo
 
   @doc false
   def check_names!(module) do
@@ -129,6 +137,15 @@ defmodule MishkaAutomation.Test.StepTypeCase do
             " Add a family module of that key and a hook on that event that adds it."
         )
     end
+  end
+
+  @doc false
+  def check_setup!(module) do
+    fields = module |> Typed.setup_form() |> ResourceInfo.form_fields() |> Enum.map(& &1.name)
+    taken = Enum.filter(fields, &(&1 in SetupForm.builder_names()))
+
+    assert taken == [],
+           "#{inspect(module)}: the Builder keeps the names #{inspect(taken)} for itself, name the fields another way"
   end
 
   @context_keys [:run_id, :step_id, :visit, :key, :site_id, :actor]

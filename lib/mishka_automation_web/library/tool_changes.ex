@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Library.ToolChanges do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Servers.ReadClaim
+  alias MishkaAutomation.Tools
   alias MishkaCmsCoreWeb.Live.Admin.Ask
 
   @doc "Whether `to` gives the tool more freedom than `from`."
@@ -79,7 +80,7 @@ defmodule MishkaAutomationWeb.Library.ToolChanges do
   @spec ask_reads(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_reads(socket, tool) do
     confirm = [
-      title: gettext(~s(Confirm that "{$name}" only reads?), name: tool.name),
+      title: gettext(~s(Confirm that "{$name}" only reads?), name: Tools.name_of(tool.name)),
       body:
         gettext(
           "Its server says so, and the hub cannot check it. Once you confirm it, a read-only key may call it and it may run without asking. When the server changes the tool, it counts as a change again."

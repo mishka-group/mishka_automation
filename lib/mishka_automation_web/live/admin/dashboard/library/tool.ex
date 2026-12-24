@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     }
 
     assign(socket,
-      page_title: tool.name,
+      page_title: Tools.name_of(tool.name),
       tool: tool,
       policy: policy,
       own_policy: StandIns.own_tool_policy(site_id, tool.name),
@@ -416,7 +416,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     %{tool: tool, site: site} = socket.assigns
 
     confirm = [
-      title: gettext("Turn on \"{$name}\" on {$site}?", name: tool.name, site: site),
+      title:
+        gettext("Turn on \"{$name}\" on {$site}?", name: Tools.name_of(tool.name), site: site),
       body:
         gettext(
           "Steps, bots and agents can call it again, as its policy says. Say why: it is kept in the activity log."
@@ -436,7 +437,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     %{tool: tool, used: used, needed: needed, site: site, site_id: site_id} = socket.assigns
 
     confirm = [
-      title: gettext("Turn off \"{$name}\" on {$site}?", name: tool.name, site: site),
+      title:
+        gettext("Turn off \"{$name}\" on {$site}?", name: Tools.name_of(tool.name), site: site),
       body: off_text(site_id, used, needed),
       tone: :danger,
       confirm_label: gettext("Turn it off"),
@@ -504,7 +506,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     confirm = [
       title:
         gettext(~s(Set "{$name}" to "{$policy}"?),
-          name: tool.name,
+          name: Tools.name_of(tool.name),
           policy: Tools.default_label(policy)
         ),
       body:
@@ -535,7 +537,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     follows = StandIns.followed_policy(site_id, tool)
 
     confirm = [
-      title: gettext(~s(Take the choice for "{$name}" back?), name: tool.name),
+      title: gettext(~s(Take the choice for "{$name}" back?), name: Tools.name_of(tool.name)),
       body:
         Enum.join(
           [
@@ -587,7 +589,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp set_text(nil, tool, label, site),
     do:
       gettext(~s("{$name}" has no choice of its own on {$site} now: "{$policy}".),
-        name: tool.name,
+        name: Tools.name_of(tool.name),
         policy: label,
         site: site
       )
@@ -595,7 +597,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp set_text(_policy, tool, label, site),
     do:
       gettext(~s("{$name}" is set to "{$policy}" on {$site}.),
-        name: tool.name,
+        name: Tools.name_of(tool.name),
         policy: label,
         site: site
       )
@@ -610,9 +612,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
         {tone, text} =
           if read.assigns.off?,
-            do: {:warn, gettext("\"{$name}\" is off on {$site}.", name: tool.name, site: site)},
+            do:
+              {:warn,
+               gettext("\"{$name}\" is off on {$site}.",
+                 name: Tools.name_of(tool.name),
+                 site: site
+               )},
             else:
-              {:ok, and_go_on(gettext("\"{$name}\" is on again.", name: tool.name), socket, read)}
+              {:ok,
+               and_go_on(
+                 gettext("\"{$name}\" is on again.", name: Tools.name_of(tool.name)),
+                 socket,
+                 read
+               )}
 
         opts = if undo?, do: [undo: {:tool_on, own_on(before)}], else: []
         Toast.push(read, tone, text, opts)
@@ -740,7 +752,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       />
 
       <RecordPage.head
-        title={@tool.name}
+        title={Tools.name_of(@tool.name)}
         title_class={[Components.serif_font(), "[overflow-wrap:anywhere]"]}
         trail={trail()}
       >
@@ -785,7 +797,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       />
 
       <RecordPage.head
-        title={@tool.name}
+        title={Tools.name_of(@tool.name)}
         title_class={[Components.serif_font(), "[overflow-wrap:anywhere]"]}
         trail={trail()}
       >
@@ -814,6 +826,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           </Components.chip>
         </:pill>
         <:sub>
+          <span
+            class={["mr-1 text-[11.5px] text-[#8a8880]", Components.mono_font()]}
+            data-testid="tool-name"
+          >
+            {@tool.name}
+          </span>
           {@tool.summary}
           <span :if={@tool.source}>· {gettext("from {$source}", source: @tool.source)}</span>
           <Components.site_label :if={@whose} name={@whose} testid="tool-site" />
@@ -970,7 +988,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       <Windows.drawer
         id="tool-call-drawer"
         title={(@call && caller_name(@call)) || gettext("Call")}
-        sub={@call && gettext("{$name} · {$when}", name: @tool.name, when: clock(@call.at))}
+        sub={
+          @call &&
+            gettext("{$name} · {$when}", name: Tools.name_of(@tool.name), when: clock(@call.at))
+        }
         icon="beaker"
         tone={@call && call_tone(@call.result)}
         ui={UIAdapter}
@@ -1455,12 +1476,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       {gettext("Needs"), needs(tool.needs)},
       {gettext("Takes"), takes(tool.takes)},
       {gettext("Gives"), tool.gives || gettext("an answer")},
-      {gettext("Can be undone"), tool.undo || gettext("No")},
+      {gettext("Can be undone"), undo(tool.undo)},
       {gettext("Comes from"), tool.source},
       {gettext("Its action"), action(tool)},
       {gettext("Its receipt checks"), checks(tool.checks)}
     ]
   end
+
+  defp undo(nil), do: gettext("No")
+  defp undo(name), do: Tools.name_of(name)
 
   defp needs([]), do: gettext("Signed in")
   defp needs(permissions), do: Tools.needs_words(permissions)

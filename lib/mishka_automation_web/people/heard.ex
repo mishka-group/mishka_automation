@@ -16,6 +16,8 @@ defmodule MishkaAutomationWeb.People.Heard do
   | an account of the site, its CMS permissions included | as a role |
   | a project | the rows of its people, and the choices of the project select |
   | a removal, a budget, a call's cost | its person's row |
+  | an agent key or sign-in, a person put on an MCP | the row of whom it acts as or names |
+  | a bot | the rows of its owner and of the owner before |
 
   Who may come to the list by it, by a role, a permission, a workflow that is theirs now or, for a
   master, their act on the site, slides in first when the list as it is narrowed holds them
@@ -28,7 +30,20 @@ defmodule MishkaAutomationWeb.People.Heard do
   change, is one; the rows themselves are the table's read.
   """
 
-  alias MishkaAutomation.{Budget, Project, ProjectMember, Removal, Run, Usage, Wait, Workflow}
+  alias MishkaAutomation.{
+    Bot,
+    Budget,
+    HubClient,
+    HubMcpPerson,
+    Project,
+    ProjectMember,
+    Removal,
+    Run,
+    Usage,
+    Wait,
+    Workflow
+  }
+
   alias MishkaAutomation.People.Roster
   alias MishkaAutomationWeb.People.Page
   alias MishkaCmsCore.Accounts.AdminSite
@@ -91,6 +106,13 @@ defmodule MishkaAutomationWeb.People.Heard do
 
   defp moves(%{resource: Budget, data: %{scope: :person} = budget}),
     do: [people: [budget.scope_id]]
+
+  defp moves(%{resource: resource, data: %{user_id: id}})
+       when resource in [HubClient, HubMcpPerson],
+       do: [come: [id]]
+
+  defp moves(%{resource: Bot, data: bot} = notification),
+    do: [people: [bot.owner_id, before(notification, :owner_id)]]
 
   defp moves(_other), do: []
 

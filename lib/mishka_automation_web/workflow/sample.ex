@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.{Plugins, Tools}
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Workflow.Page
 
@@ -125,7 +126,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     no_skill = if ai?(lane), do: gettext("None. Its AI steps load no skill."), else: no_ai
 
     [
-      group(:tools, gettext("Tools"), gettext("None. It has no tool step."), true, tools(lane)),
+      group(:tools, gettext("Tools"), gettext("None. It has no tool step."), false, tools(lane)),
       group(:skills, gettext("Skills"), no_skill, true, skills(lane)),
       group(:models, gettext("Models"), no_ai, false, models(lane, models)),
       group(
@@ -141,32 +142,29 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   defp group(key, label, none, mono?, items),
     do: %{key: key, label: label, none: none, mono?: mono?, items: items}
 
-  # A "Use a CMS tool" step names the Library tool it calls and an agent every tool its model may
-  # use, each linked to its Tool page; any other tool step (an HTTP call, an email) names its step
-  # type's page.
+  # A "Use a CMS tool" step names the tool it calls and an agent every tool its model may use, each by
+  # its name in the Library and linked to its page; any other tool step (an HTTP call, an email) is its
+  # step type, by the type's name.
   defp tools(lane), do: lane |> Enum.flat_map(&tools_of/1) |> Enum.uniq()
 
   defp tools_of(%{kind: :tool, tool: tool}) when is_binary(tool), do: [library_tool(tool)]
 
-  defp tools_of(%{kind: :tool} = step),
-    do: [%{label: "#{tool_family(step.type)}.#{slug(step.name)}", href: tool_href(step.type)}]
+  defp tools_of(%{kind: :tool, type: type}) when is_binary(type),
+    do: [%{label: type_name(type), href: Routes.step_type_path(type)}]
 
   defp tools_of(%{ai: %{"tools" => tools}}) when is_list(tools),
     do: Enum.map(tools, &library_tool/1)
 
   defp tools_of(_step), do: []
 
-  defp library_tool(name), do: %{label: name, href: Routes.tool_path(name)}
+  defp library_tool(name), do: %{label: Tools.name_of(name), href: Routes.tool_path(name)}
 
-  defp tool_family("http"), do: "web"
-  defp tool_family("condition"), do: "cms"
-  defp tool_family(type) when is_binary(type), do: type |> String.split(".") |> hd()
-  defp tool_family(_type), do: "cms"
-
-  defp tool_href(type) when is_binary(type) and type != "condition",
-    do: Routes.step_type_path(type)
-
-  defp tool_href(_type), do: Routes.step_type_path("http")
+  defp type_name(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> module.info().label
+      :error -> type
+    end
+  end
 
   # The skills its AI steps may load, by name, each opening its page.
   defp skills(lane) do
@@ -184,14 +182,6 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
           do: %{label: name, href: Routes.agents_path()}
 
     models ++ agents
-  end
-
-  defp slug(name) do
-    name
-    |> to_string()
-    |> String.downcase()
-    |> String.replace(~r/[^a-z0-9]+/u, "_")
-    |> String.trim("_")
   end
 
   ## Checks and evals

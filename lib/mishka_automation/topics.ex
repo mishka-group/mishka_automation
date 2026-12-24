@@ -65,8 +65,12 @@ defmodule MishkaAutomation.Topics do
   @spec hub(String.t() | nil) :: [String.t()]
   def hub(site_id),
     do:
-      site(site_id, "automation:hub_clients", ~w(created updated)) ++
+      hub_clients(site_id) ++
         site(site_id, "automation:hub_call", ~w(created updated)) ++ hub_servers(site_id)
+
+  @doc "The agent keys and the browser sign-ins of a site's MCP hub, made or changed. `nil` is every site's."
+  @spec hub_clients(String.t() | nil) :: [String.t()]
+  def hub_clients(site_id), do: site(site_id, "automation:hub_clients", ~w(created updated))
 
   @doc """
   The outside servers of a site's MCP hub: added, or changed, their tools read again and a health
@@ -157,9 +161,12 @@ defmodule MishkaAutomation.Topics do
   publishes each change there under the name of what changed, `"bot"`, `"team"`, `"item"`, `"hold"`,
   `"account"`, `"room"` or `"delivery"`, its record as the notification's data:
 
-      publish_all :update, [:site_id, "bots"], event: "bot"
+      publish_all :update, [[nil, :site_id], "bots"], event: "bot"
+
+  `nil` is every site's.
   """
-  @spec bots(String.t()) :: [String.t()]
+  @spec bots(String.t() | nil) :: [String.t()]
+  def bots(nil), do: ["automation:bots"]
   def bots(site_id), do: ["automation:#{site_id}:bots"]
 
   @doc """

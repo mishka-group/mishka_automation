@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Hub.EveryReadTest do
   alias MishkaAutomation.Hub.{AnswerData, Catalog, Error, Tool}
   alias MishkaAutomation.Test.HubRows
   alias MishkaCmsCore.Runtime.PageDraft
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @moduletag :capture_log
   @moduletag timeout: 240_000
@@ -26,6 +27,28 @@ defmodule MishkaAutomation.Hub.EveryReadTest do
     named = for %{server_id: nil, resource: resource} <- Catalog.tools(), uniq: true, do: resource
     HubRows.rows!(named, people.site.id, people.other.id)
     people
+  end
+
+  # A master's action that names no site is not offered: every call of it would be refused (#352).
+  test "no tool is above the one site a key works for", ctx do
+    master = caller(ctx.master, ctx.site.id, group: "all")
+    names = for tool <- Catalog.for(master, "all"), do: tool.name
+
+    for name <- ~w(archived get_archived create update destroy permanent_destroy) do
+      refute "runtime:site:#{name}" in names
+    end
+
+    assert "runtime:site:read" in names
+
+    above =
+      for tool <- Catalog.for(master, "all"),
+          is_nil(tool.server_id),
+          mine = Tool.for_caller(tool, master),
+          not Tool.twin?(mine),
+          TenantContext.requires_master?(mine.resource, mine.action),
+          do: tool.name
+
+    assert above == []
   end
 
   # `args` answers the arguments of each call of a tool. Each call has an agent of its own, so none

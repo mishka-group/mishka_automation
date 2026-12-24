@@ -20,7 +20,7 @@ defmodule MishkaAutomation.ConnectionHistoryTest do
 
   alias MishkaAutomation.{Connection, ConnectionChange}
 
-  @base "http://93.184.215.14"
+  @base "https://93.184.215.14"
   @secret "wh-9f3c-first-secret"
   @new_secret "wh-77aa-second-secret"
 

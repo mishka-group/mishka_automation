@@ -22,9 +22,28 @@
   before anything is written, a person approves a card that names them too, and one undo takes all of it
   back. An extension adds its own part (`MishkaAutomation.Theme.Part`).
 - A plugin may write what the card of an agent's call says (`"hub:card"`).
+- A workflow says what its starts do while a connection is refused: they are skipped, as before, or they
+  wait and go on in order once the connection is tested or gets a new secret ("While a connection is
+  refused" on its Settings tab).
+- The MCP hub offers no tool that names no site, such as reading archived sites or making one: a key works
+  for one site. A master does these on the Sites page.
+- "Send an email" goes to people too: somebody picked by name, everyone with a role in the project
+  (`role:editor`) or whoever starts the run, beside an address. Each gets an email of their own at the
+  address they confirmed, so a workflow holds no address and follows them when it changes. One with no
+  confirmed address is left out and the run says so; a step nobody could get is not published.
+- People shows the bots a person answers for among what they made. Whoever an agent key acts as, a buyer
+  too, has a page there, where an admin revokes the key.
+- "Who may use it" on the Settings page counts the site's agent keys and its bots, and "Open the bots" opens
+  their page.
 - A "Use a CMS tool" step asks a tool's rules with the values it hands over, as the hub does. A
   workflow whose step publishes a post, for example, may now ask a person first. The editor's Audit
   names such a step before a run.
+- A "Use a CMS tool" step whose values the tool would refuse is found before a run: a name the tool does
+  not know, a needed value left out, or a written value of the wrong kind. Such a workflow is not saved by
+  an agent, published or tried, and the sentence names the wrong input and the right ones.
+- A tool has one name for people, on its Library page, its row, the waiting banner, the messages and the
+  bell ("Publish a blog post"). Its technical name stands small beside it.
+- A workflow's "What it uses" lists the tools its steps really call, with their names from the Library.
 - The line of a "Send an email" step says "waiting to be sent" until the mail provider took the
   email, then that it was sent, or why it was not.
 - A workflow is not published while a step's tool is off, set to Never or always stopped by a rule.

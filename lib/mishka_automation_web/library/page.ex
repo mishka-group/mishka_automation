@@ -215,7 +215,8 @@ defmodule MishkaAutomationWeb.Library.Page do
   first pages of 11 tiles its key has in `tile_pages` (1 when not named), all of them once 12 or
   fewer remain. Answers `%{shelves:, more:}`: `more` the shelves left out, and each shelf with
   `items` cut, `more` its tiles left out, `matched` how many match and `first_new` the index of
-  the first tile its last page added (nil on its first page). No query: it slices what is read.
+  the tile its last page began with (nil on its first page), which the page moves the focus to: 0 on the
+  first shelf the last press for more shelves brought. No query: it slices what is read.
   """
   @spec paged([map()], pos_integer(), %{String.t() => pos_integer()}) :: %{
           shelves: [map()],
@@ -226,10 +227,18 @@ defmodule MishkaAutomationWeb.Library.Page do
 
     %{
       shelves:
-        shelves |> Enum.take(shown) |> Enum.map(&tiles(&1, Map.get(tile_pages, &1.key, 1))),
+        shelves
+        |> Enum.take(shown)
+        |> Enum.map(&tiles(&1, Map.get(tile_pages, &1.key, 1)))
+        |> begins_at(shelf_pages),
       more: length(shelves) - shown
     }
   end
+
+  defp begins_at(shelves, 1), do: shelves
+
+  defp begins_at(shelves, pages),
+    do: List.update_at(shelves, @shelves_per * (pages - 1), &%{&1 | first_new: &1.first_new || 0})
 
   defp tiles(%{items: items} = shelf, pages) do
     matched = length(items)
@@ -386,12 +395,14 @@ defmodule MishkaAutomationWeb.Library.Page do
   @doc "Whether `tool` matches the words `q` (its name, what it does or where it comes from)."
   @spec tool_hit?(map(), String.t() | nil) :: boolean()
   def tool_hit?(_tool, nil), do: true
-  def tool_hit?(tool, q), do: hit?([tool.name, tool.summary, tool.source], q)
 
-  @doc "Whether `tool`'s name holds `q`, case ignored; every tool when there is no `q`."
+  def tool_hit?(tool, q),
+    do: hit?([tool.name, Tools.name_of(tool.name), tool.summary, tool.source], q)
+
+  @doc "Whether `tool`'s name, its id or the one people read, holds `q`, case ignored; every tool when there is no `q`."
   @spec name_hit?(map(), String.t() | nil) :: boolean()
   def name_hit?(_tool, nil), do: true
-  def name_hit?(tool, q), do: hit?([tool.name], q)
+  def name_hit?(tool, q), do: hit?([tool.name, Tools.name_of(tool.name)], q)
 
   @doc "The page `page` of `items`, and how many pages there are: `{items, pages}`."
   @spec page([term()], pos_integer()) :: {[term()], pos_integer()}

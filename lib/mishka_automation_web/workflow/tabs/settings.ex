@@ -350,6 +350,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       max_run_seconds: value(workflow.max_run_seconds),
       keep_days: value(workflow.keep_days),
       refused_before_skip: value(workflow.refused_before_skip),
+      while_refused: value(workflow.while_refused),
       starts_wait_most: value(workflow.starts_wait_most),
       starts_wait_hours: value(workflow.starts_wait_hours),
       starter_permission: value(workflow.starter_permission),

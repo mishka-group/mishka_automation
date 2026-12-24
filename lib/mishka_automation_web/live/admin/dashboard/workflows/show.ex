@@ -66,6 +66,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
                    (binary_part(topic, 0, min(byte_size(topic), 8)) == "setting:" or
                       binary_part(topic, 0, min(byte_size(topic), 16)) == "automation:eval_")
 
+  alias MishkaAutomation.Decisions.RejectForm
   alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Settings.{StandIns, Switch}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
@@ -628,11 +629,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     do: decided(message, socket)
 
   def handle_info({:form_saved, :create, %form{}} = message, socket)
-      when form in [RecordForm, ExpiryForm],
+      when form in [RecordForm, ExpiryForm, RejectForm],
       do: decided(message, socket)
 
   def handle_info({:form_cancelled, form} = message, socket)
-      when form in [RecordForm, ExpiryForm],
+      when form in [RecordForm, ExpiryForm, RejectForm],
       do: decided(message, socket)
 
   def handle_info({:toast_undo, {action, ids}}, socket),

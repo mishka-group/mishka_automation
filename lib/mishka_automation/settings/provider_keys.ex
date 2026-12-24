@@ -47,6 +47,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
     Scope
   }
 
+  alias MishkaAutomation.Connection.{Address, Secret}
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.Settings.Providers
   alias MishkaInstaller.Event.Hook
@@ -54,7 +55,8 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   @shortest 12
   @longest 4096
   @uses %{"spare" => :spare, "unattended" => :unattended, "attended" => :attended}
-  @context %{secret_noun: :key}
+  # A provider at an address a person types may run on the site's own server (`address?/1`).
+  @context %{secret_noun: :key, secret_hosts: Address.itself()}
 
   @typedoc "What was saved: the provider's slug, the connection's name and whether its test started."
   @type saved :: %{slug: String.t(), connection_name: String.t() | nil, tested: boolean()}
@@ -116,7 +118,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
   defp key_said(key, _field, _face) when byte_size(key) > @longest,
     do: gettext("This is too long for a key.")
 
-  defp key_said(_key, _field, _face), do: nil
+  defp key_said(key, _field, _face), do: Secret.broken(key, :key, true)
 
   # An address on another host than the one the kept key was typed for: the key is typed again.
   defp moved(%{face: face} = typed, %{keys: [%{connection: %Connection{} = connection} | _rest]})
@@ -228,7 +230,7 @@ defmodule MishkaAutomation.Settings.ProviderKeys do
 
   # The key a provider keeps when its address is typed again on the same host: one read.
   defp kept_key(site_id, %{keys: [%{connection: %Connection{name: name}} | _rest]}, base_url) do
-    case Sign.for_model(site_id, to_string(name), base_url) do
+    case Sign.for_model(site_id, to_string(name), base_url, Address.itself()) do
       {:ok, %{secret: secret}} -> secret
       {:error, _why, _sentence} -> nil
     end

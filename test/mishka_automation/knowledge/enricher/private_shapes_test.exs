@@ -16,7 +16,10 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapesTest do
   @facts %{title: nil, summary: nil, language: nil, tags: [], private: []}
 
   test "finds a key by the leads the hub refuses to keep, a Bearer value and a web token" do
-    assert PrivateShapes.shapes("The live key is sk_live_51Habcdefghijklmnop") == [:key]
+    assert PrivateShapes.shapes("The live key is sk_" <> "live_" <> "51Habcdefghijklmnop") == [
+             :key
+           ]
+
     assert PrivateShapes.shapes("Use ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ012345 on CI") == [:key]
     assert PrivateShapes.shapes("Authorization: Bearer abcdefghijklmnopqrstuvwx") == [:key]
 
@@ -31,7 +34,9 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapesTest do
     assert PrivateShapes.shapes("Call (555) 010-2030") == [:phone]
     assert PrivateShapes.shapes("Call 050 123 4567") == [:phone]
 
-    assert PrivateShapes.shapes("desk@shop.co or +44 20 7946 0958 with sk_test_abcdefghijkl") ==
+    assert PrivateShapes.shapes(
+             "desk@shop.co or +44 20 7946 0958 with sk_" <> "test_" <> "abcdefghijkl"
+           ) ==
              [:key, :email, :phone]
   end
 

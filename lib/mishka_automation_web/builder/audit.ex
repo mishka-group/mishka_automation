@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   | Rule | Level | Group | Fix |
   |---|---|---|---|
-  | `step_setting`: a setting a step needs is empty or wrong | error | Steps | "Fill the default" when the setting has one |
+  | `step_setting`: a setting a step needs is empty or wrong, a value a "Use a CMS tool" step hands its tool among them (`MishkaAutomation.Tools.Arguments`) | error | Steps | "Fill the default" when the setting has one |
   | `question_form`: Ask a question has no field | error | Steps | "Add an answer field" |
   | `step_check`: the step type refuses its settings | error | Steps | — |
   | `rule_path`: a Choose a path rule reads a path no run holds, one row per rule | error | Steps | — |
@@ -30,7 +30,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
   | `later_read`: a step reads one that has not run by then: it stands after it, or beside it in a group that runs together | warning | Steps | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`) or one no record of a read has (`c:MishkaAutomation.StepType.lists/1`); a step whose values are not known in advance is left alone | warning | Steps | — |
-  | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
   | `same_again`: a "Use a CMS tool" step makes a record whose own value (a post's slug) is the same words in every run, so the second run is refused there | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
@@ -51,6 +50,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step changes something outside, as its own settings make it (a GET only reads), no step asks a person, and the workflow's level lets it run alone (`MishkaAutomation.Trust.Gate`) | warning | People | — |
   | `no_mail`: a step sends an email and the site has no mail provider | warning | Steps | — |
+  | `mail_nobody`: a "Send an email" step names only people and roles, and none of them has a confirmed address on the site (`MishkaAutomation.StepType.SendEmail.Recipients`), so every run would fail there; it holds the publish | warning | Steps | — |
   | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed`, it sends something out: its `effect` is not `:none`, and its receiver is not marked as honouring its key) is tried more than once; an `:unsafe` step is not one, since the engine tries it once whatever its retry says | warning | Steps | "Try it once" |
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
@@ -97,15 +97,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.{BlockRule, PipeColour, PipeKind, Plugins, Shapes, StepType}
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Connection.Missing
+  alias MishkaAutomation.Decisions.Notices
   alias MishkaAutomation.Engine.Walk
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rules.Kept
-  alias MishkaAutomation.Hub.Strict
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.StepType.SendEmail.Recipients
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Rights, Stopped, Use}
@@ -145,12 +146,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
         no_mail(draft, Document.site_of(ctx)) ++
+        mail_nobody(draft, Document.site_of(ctx), ctx[:id]) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         never_allowed(draft, Document.site_of(ctx)) ++
         no_connection(draft, Document.site_of(ctx)) ++
         tool_rights(draft, document, Document.site_of(ctx), ctx) ++
-        tool_inputs(draft, document, Document.site_of(ctx)) ++
         same_again(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
@@ -925,6 +926,40 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
+  # An email step that names only people and roles, none of whom can be written to. One read of the
+  # people each such step names, and one of the project's members when it names a role.
+  defp mail_nobody(_draft, nil, _workflow_id), do: []
+
+  defp mail_nobody(draft, site_id, workflow_id) do
+    for %{"type" => "cms.send_email", "id" => id, "settings" => %{"to" => to}}
+        when is_binary(to) <- List.wrap(draft["steps"]),
+        parts = Recipients.parts(to),
+        parts != [] and Enum.all?(parts, &match?({kind, _name} when kind in [:user, :role], &1)),
+        [] == reached(parts, site_id, workflow_id) do
+      %{
+        rule: "mail_nobody",
+        level: :warning,
+        holds: true,
+        group: steps_group(),
+        node: id,
+        message: gettext("Nobody would get this email"),
+        detail:
+          gettext(
+            "None of the people it names has a confirmed address on this site, so every run would fail at this step."
+          ),
+        suggestion: gettext("Pick somebody else in the step's Setup, or write an address there."),
+        fixes: []
+      }
+    end
+  end
+
+  defp reached(parts, site_id, workflow_id) do
+    named = for {:user, id} <- parts, do: id
+    roles = for {:role, role} <- parts, do: role
+
+    Recipients.people(named ++ Notices.role_members(roles, site_id, workflow_id), site_id)
+  end
+
   # A step tried more than once (its retries; 3 when not set) whose repeat may reach its receiver
   # twice: it sends a key the receiver may not honour. The engine tries an `:unsafe` step once
   # (`MishkaAutomation.Engine.Walk`), so it is none.
@@ -1329,38 +1364,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  # A tool step whose tool needs an input the step does not hand on: the run would fail there. An
-  # input with a `{{path}}` counts as handed, whatever the path gives, and so does one under
-  # `input`, the other shape the hub's door takes.
-  defp tool_inputs(draft, document, site_id) do
-    for step <- List.wrap(draft["steps"]),
-        tool = Use.tool_of(step),
-        [_one | _more] = missing <- [Enum.reject(Tools.needed(tool, site_id), &handed?(step, &1))] do
-      focus(
-        %{
-          rule: "tool_input",
-          level: :warning,
-          group: steps_group(),
-          node: step["id"],
-          message:
-            gettext("Its tool is not given what it needs: {$inputs}",
-              inputs: Strict.names(missing)
-            ),
-          detail:
-            gettext(
-              "The tool {$tool} refuses a call without them, so the run fails at this step.",
-              tool: tool
-            ),
-          suggestion:
-            gettext("Give each a value in the step's Setup, under What it hands the tool."),
-          fixes: []
-        },
-        %{"step" => step["id"], "field" => "args"},
-        places(document)
-      )
-    end
-  end
-
   # A record holds some values no other may have. One written with nothing of the run in it works once.
   defp same_again(draft, document, site_id) do
     for step <- List.wrap(draft["steps"]),
@@ -1418,16 +1421,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       _none -> nil
     end
   end
-
-  defp handed?(step, name) do
-    case get_in(step, ["settings", "args"]) do
-      %{} = args -> given?(args[name]) or (is_map(args["input"]) and given?(args["input"][name]))
-      _none -> false
-    end
-  end
-
-  defp given?(text) when is_binary(text), do: String.trim(text) != ""
-  defp given?(value), do: value != nil
 
   defp scripts(draft, ctx) do
     script = Plugins.key(MishkaAutomation.StepType.Script)

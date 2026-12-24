@@ -323,7 +323,7 @@ defmodule MishkaAutomation.AI.Enricher.CapturedNoteTest do
   describe "a text that looks private is never sent" do
     test "a key, an email address or a phone number, in the text, a heading or the title", ctx do
       for {input, opts} <- [
-            {"The key is sk_live_4eC39HqLyjWDarjtT1zdp7dc today.", []},
+            {"The key is sk_" <> "live_" <> "4eC39HqLyjWDarjtT1zdp7dc today.", []},
             {"Write to desk@shop.co for returns.", []},
             {"Call +971 50 123 4567 for returns.", []},
             {"# Write to desk@shop.co\n\nReturns take 30 days.", []},

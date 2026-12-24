@@ -27,6 +27,24 @@
 - **#36, tools by meaning.** `Hub.ToolVectors` keeps each tool's vector on the node, by the site's
   space and the tool's text. `Catalog.search/4` is what an agent's search answers; `find/3` stays by
   words, with no call. The first search after a start is by words and starts the reading.
+- **#357, starts wait for a refused connection.** `while_refused` on a workflow (`WorkflowSkips`):
+  `:skip` stays the default, `:wait` holds its triggers' starts for the reason
+  `WaitReason.Connection`. `Connection.Skips.needs/1` names the need from the workflow's row, for
+  `Fire` and `StartRun`; `Skips.cleared/1` wakes them. ADR 0063. A new column.
+- **#352, a master's tools.** `Catalog.above_site?/1`: the hub offers no tool that names no site.
+- **A tool step's values.** `Tools.Arguments.wrong/3` checks names, needed inputs and written values
+  against the tool's own schema, in `Workflow.Draft.definition/3`, so apply, the Audit, publish and
+  the sandbox try say the same. A value from a path is judged by its name only.
+- **#353, an email to people.** A step's one `to` takes `user:<id>`, `role:<name>` and `starter` beside
+  an address (`StepType.SendEmail.Recipients`), one effect for each. A `made` line holds a mark of its
+  address (`of`), so two answers at once write their own lines, and a master is "a master" in it.
+- **#32, #62, #176.** The bots a person owns are counted on People; whoever an agent key acts as is a
+  person of the site (`People.Roster`), so an admin finds a buyer and their key.
+- **#31.** "Who may use it" counts the live agent keys and the bots (`Settings.Roles`), live through the
+  topics `hub_clients` and `bots`.
+- **#192.** "N more categories" moves the focus to the first tile it brings (`Library.Page.paged/3`).
+- **One name for a tool.** `Tools.name_of/1` for every page, message and bell; sentences an agent acts on
+  (the Audit, the hub's refusals) keep the id, since the agent types it.
 
 ## Tests
 

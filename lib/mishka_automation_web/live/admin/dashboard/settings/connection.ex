@@ -833,7 +833,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <.tested :if={@tested && !@testing? && @connection.health != :paused} test={@tested} />
       <.replaced :if={@replaced && !@testing?} test={@replaced} />
       <.band
-        :if={!@testing?}
+        :if={!@testing? && !(@replaced && @connection.health == :failed)}
         connection={@connection}
         used={@used.count}
         last_call={@numbers.last_call}
@@ -1182,6 +1182,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           {latest_text(@last_call, @connection, @zone)}
         </div>
       </div>
+    </section>
+    """
+  end
+
+  defp band(%{connection: %{health: :failed}} = assigns) do
+    ~H"""
+    <section data-testid="connection-failed">
+      <.plain
+        tone={:bad}
+        icon="warn"
+        title={
+          gettext("Its last test failed, {$when}",
+            when: ConnectionCells.when_text(@connection.failed_at, @zone)
+          )
+        }
+        text={@connection.failed_why || ""}
+      >
+        <Components.action_button phx-click="test">{gettext("Test it again")}</Components.action_button>
+      </.plain>
     </section>
     """
   end
@@ -1782,16 +1801,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp pill_tone(:ok), do: :ok
   defp pill_tone(:ends_soon), do: :warn
-  defp pill_tone(:paused), do: :mute
+  defp pill_tone(quiet) when quiet in [:paused, :untested], do: :mute
   defp pill_tone(_bad), do: :bad
 
   defp live_tone(:ok), do: :ok
   defp live_tone(:ends_soon), do: :ok
-  defp live_tone(:paused), do: :mute
+  defp live_tone(quiet) when quiet in [:paused, :untested], do: :mute
   defp live_tone(_bad), do: :bad
 
   defp live_text(health) when health in [:ok, :ends_soon], do: gettext("Live")
   defp live_text(:paused), do: gettext("Paused")
+  defp live_text(:untested), do: gettext("Not tested yet")
+  defp live_text(:failed), do: gettext("Test failed")
   defp live_text(_bad), do: gettext("Refused")
 
   defp reach(%{base_url: nil}), do: gettext("nothing: it only checks what arrives")

@@ -27,7 +27,7 @@ nobody has written its fence below.
 |---|---|
 | `runtime:*:for_tenant_with_globals`, `runtime:*:get_for_tenant_with_globals` (component, layout, JS hook, stylesheet), `builder:snippet:for_editor`, `builder:page_comment:for_editor`, `automation:skill:for_site` | `SiteWithGlobals`: the tenant's rows and the global ones. A `site_id` argument names another site only for a master. |
 | `runtime:translation:tenant_read`, `tenant_get` | `TenantContext` and a filter on the tenant: the site's rows and the global ones. |
-| `runtime:site:archived`, `get_archived` | `TenantContext`: a master's only. |
+| `runtime:site:archived`, `get_archived` | Not offered, as every action of a master that names no site (`Catalog.above_site?/1`). `TenantContext` keeps them a master's too. |
 | `runtime:page_draft:by_source_page`, `layout_draft:by_source_layout`, `error_page_draft:by_source_error_page`, `accounts:user:picker_read` | The read policy keeps a site user to rows of their own site (`site_id == actor(:site_id)`). Checked by hand for the user picker: a site admin's agent sees no person of another site. |
 | `builder:agent_access:listed`, `get_listed` | `BuilderAccess` filters to the documents of the person's site and the shared ones. |
 | `automation:hub_rule:archived` | `TenantContext`, `HubRuleScope` and its read policy: the site's rules and All sites'. |

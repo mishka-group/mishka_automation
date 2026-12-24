@@ -9,7 +9,11 @@
   <RecordPage.not_here
     :if={is_nil(@run)}
     title={gettext("This run is not here")}
-    text={gettext("It may have been deleted, or it belongs to a project you cannot see.")}
+    text={
+      gettext(
+        "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
+      )
+    }
     back={gettext("Back to Runs")}
     navigate="/admin/dashboard/automation/runs"
   />
@@ -295,6 +299,14 @@
       fixed_filters={%{run: @run.id}}
     />
   </UIAdapter.window>
+
+  <RejectWindow.window
+    id={reject_window()}
+    card={@rejecting}
+    round={@form_round}
+    user={@current_user}
+    title={reject_title(@rejecting)}
+  />
 
   <Ask.window question={@question} />
   <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

@@ -192,7 +192,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert unmarked(settled(view)) =~ "is sealed."
 
       sealed = MishkaAutomation.get_connection!(ended.id, [load: [:health]] ++ ctx.opts)
-      assert sealed.health == :ok
+      assert sealed.health == :untested
       assert DateTime.diff(sealed.ends_at, DateTime.utc_now(), :day) in 89..90
     end
 
@@ -511,7 +511,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
           %{
             name: "Stock API",
             kind: "api_key",
-            base_url: "http://93.184.215.14",
+            base_url: "https://93.184.215.14",
             secret: @secret
           },
           ctx.opts

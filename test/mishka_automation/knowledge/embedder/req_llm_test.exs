@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Knowledge.Embedder.ReqLlmTest do
         actor: ctx.admin,
         kind: "local",
         name: "Our box",
-        base_url: "http://203.0.113.20:11434/v1"
+        base_url: "https://203.0.113.20:11434/v1"
       )
 
       assert [

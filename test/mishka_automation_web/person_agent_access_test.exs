@@ -111,6 +111,38 @@ defmodule MishkaAutomationWeb.PersonAgentAccessTest do
     refute has_element?(view, "[data-testid=hub-client-revoke]")
   end
 
+  test "a buyer comes to People with their first key, which is revoked on their page", ctx do
+    MishkaAutomation.Test.Hub.open_to_site_users!(ctx.site.id, ["account"])
+    buyer = create_user!(site_id: ctx.site.id)
+    {:ok, people, _html} = live(ctx.site_admin_conn, MishkaAutomationWeb.Routes.people_path())
+    render_async(people)
+    render_async(people)
+    row = "[data-testid=people-row][data-person='#{buyer.id}']"
+    refute has_element?(people, row)
+
+    make = fn -> hub_key!(ctx, name: "shop-agent", group: "account", user_id: buyer.id) end
+    key = settled(people, make)
+    assert has_element?(people, row, "No role in Automation")
+
+    :ok = AdminSite.keep(ctx.master, ctx.site.id)
+
+    for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+      {:ok, view} = open_tab(conn, buyer)
+      assert has_element?(view, "[data-testid=hub-client-name]", "shop-agent")
+      assert has_element?(view, "[data-testid=hub-client-revoke]")
+    end
+
+    {:ok, view} = open_tab(ctx.site_admin_conn, buyer)
+    view |> element("[data-testid=hub-client-revoke]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "They asked for it"})
+
+    assert %{revoked_why: "They asked for it"} =
+             Ash.get!(HubClient, key.id, tenant: ctx.site.id, authorize?: false)
+
+    {:ok, again} = open_tab(ctx.site_admin_conn, buyer)
+    refute has_element?(again, "[data-testid=hub-client-revoke]")
+  end
+
   test "a key's row keeps one root, a box of its id, before and after it is revoked", ctx do
     {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
     before = row_roots(view)

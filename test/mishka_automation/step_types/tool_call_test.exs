@@ -94,8 +94,8 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   end
 
   test "at level 1 its card says what its tool does: a read reads, a change changes", ctx do
-    for {tool, effect} <- [{@read, "read"}, {@create, "change"}] do
-      run = run!(ctx, tool, %{"name" => "Asked"}, %{}, 1)
+    for {tool, args, effect} <- [{@read, %{}, "read"}, {@create, %{"name" => "Asked"}, "change"}] do
+      run = run!(ctx, tool, args, %{}, 1)
       assert run.state == :waiting
 
       [card] =
@@ -123,9 +123,9 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     @internals ~r/Bread Crumbs|\*\* \(|Elixir\.|Ash\.|\.ex\b|lib\/|Value:/
 
     # The reason the step keeps, which the run keeps under the step's name, and what the log got.
-    defp refused!(ctx, tool, args) do
+    defp refused!(ctx, tool, args, input \\ %{"name" => "From a run"}) do
       policy!(ctx, tool, :alone)
-      {run, log} = with_log(fn -> run!(ctx, tool, args) end)
+      {run, log} = with_log(fn -> run!(ctx, tool, args, %{}, 4, input) end)
       assert run.state == :failed
 
       [%{error: error}] =
@@ -148,7 +148,8 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     end
 
     test "says a value that does not fit without writing it to the log", ctx do
-      {error, log} = refused!(ctx, @create, %{"name" => String.duplicate("kept-private ", 40)})
+      long = %{"name" => String.duplicate("kept-private ", 40)}
+      {error, log} = refused!(ctx, @create, %{"name" => "{{input.name}}"}, long)
 
       assert error =~ ~r/^Name length must be less than or equal to \d+\.$/
       refute log =~ "kept-private"
@@ -438,7 +439,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
     test "fails the step with the door's sentence when the action refuses", ctx do
       policy!(ctx, "knowledge.save", :alone)
-      run = run!(ctx, "knowledge.save", %{"text" => "No title."})
+      run = run!(ctx, "knowledge.save", %{"title" => "{{input.gone}}", "text" => "No title."})
       assert run.state == :failed
       assert run.error =~ "Title is required."
     end

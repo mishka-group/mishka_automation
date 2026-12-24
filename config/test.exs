@@ -203,6 +203,9 @@ config :mishka_automation, MishkaAutomation.Memory.Keeper, flush: false, warm: f
 # the network stays refused, as in production.
 config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localhost"]
 
+# A connection's secret goes over plain http only to the servers the suite starts on this machine.
+config :mishka_automation, MishkaAutomation.Connection.Address, private_hosts: ["localhost"]
+
 # The model call's stand-in provider runs on this machine; Cohere's address is only named by the
 # reranker's test, whose calls go to a stub, so its name is not looked up.
 config :mishka_automation, MishkaAutomation.AI.Auth, private_hosts: ["localhost", "api.cohere.ai"]

@@ -206,13 +206,17 @@ defmodule MishkaAutomation.Workflow.ToDo do
       },
       %{
         key: "sandbox",
-        label: gettext_noop("Try it once in the sandbox"),
+        label: sandbox_label(),
         done: workflow.tried_in_sandbox == true,
         action: "try"
       }
     ]
     |> Enum.reject(&(&1.key == "sandbox" and not sandbox_first?(draft)))
   end
+
+  @doc "What the to-do item of the first try in the sandbox says, untranslated."
+  @spec sandbox_label() :: String.t()
+  def sandbox_label, do: gettext_noop("Try it once in the sandbox")
 
   @doc """
   Whether `draft` asks for a try in the sandbox before it is published: yes unless "Try it in the

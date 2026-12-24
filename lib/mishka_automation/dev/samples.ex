@@ -850,7 +850,7 @@ defmodule MishkaAutomation.Dev.Samples do
     {set, values} =
       case state do
         {:used, seconds} ->
-          {"last_used_at = $2", [ago(seconds)]}
+          {"last_used_at = $2, taken_at = $2", [ago(seconds)]}
 
         {:paused, seconds} ->
           {"last_used_at = $2, paused_at = $2", [ago(seconds)]}
@@ -859,7 +859,8 @@ defmodule MishkaAutomation.Dev.Samples do
           {"last_used_at = $2, refused_at = $2", [ago(seconds)]}
 
         {:ends, days, seconds} ->
-          {"last_used_at = $2, ends_at = $3", [ago(seconds), ago(-days * 86_400 - 3600)]}
+          {"last_used_at = $2, taken_at = $2, ends_at = $3",
+           [ago(seconds), ago(-days * 86_400 - 3600)]}
       end
 
     repo.query!("UPDATE mishka_automation_connections SET #{set} WHERE id = $1", [id | values])

@@ -8,18 +8,23 @@ defmodule MishkaAutomation.Connection.SkipsTest do
   number of times in a row, its triggers' next start is kept as a `skipped` run that names the
   connection; a passed "Test it", a new secret, a call the other side takes or the trial every 15
   minutes make it run again; the workflow's own number beats the site's, and a run started by
-  hand still runs.
+  hand still runs. A workflow that keeps its starts waiting (#357, ADR 0063) holds them instead, and
+  they go on in order.
   """
   # Req.Test's stub is shared with the engine's job process; the settings cache is every test's.
   use MishkaAutomation.Test.Case, async: false
 
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  require Ash.Query
+
   alias MishkaAutomation.Connection.Skips
+  alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.{RefusedStreak, Run, Workflow}
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Triggers.Waiting
 
-  @base "http://93.184.215.14"
+  @base "https://93.184.215.14"
   @engine %{private: %{ash_oban?: true}}
 
   setup :set_req_test_to_shared
@@ -311,6 +316,137 @@ defmodule MishkaAutomation.Connection.SkipsTest do
       fire!(ctx)
       assert workflow(ctx).skipping_count == 2
     end
+  end
+
+  describe "a workflow that keeps its starts waiting" do
+    setup ctx do
+      kept =
+        ctx.workflow
+        |> Ash.reload!(authorize?: false)
+        |> MishkaAutomation.update_workflow_settings!(%{while_refused: :wait}, ctx.opts)
+        |> at_level!(4)
+
+      %{workflow: kept}
+    end
+
+    @tag :capture_log
+    test "the starts wait, a new secret lets them go on in order, and none runs twice", ctx do
+      for _try <- 1..3, do: assert(%{outcome: :started} = fire!(ctx))
+      assert workflow(ctx).skipping_connection_id == ctx.connection.id
+      ref = watch_telemetry([Needs.waiting_event(), Needs.back_event()])
+
+      signals = for _start <- 1..4, do: fire!(ctx)
+      assert Enum.map(signals, & &1.outcome) == [:queued, :queued, :queued, :queued]
+
+      assert unmarked(hd(signals).note) ==
+               ~s(It waits: the connection "Warehouse API" is refused.)
+
+      waiting = Enum.map(signals, &run(ctx, &1.run_id))
+      assert Enum.all?(waiting, &({&1.state, &1.held_for, &1.started_at} == {:held, :needs, nil}))
+      need = "connection:" <> ctx.connection.id
+      assert_received {[_, _, :waiting], ^ref, _measured, %{needs: [^need]}}
+      refute_received {[_, _, :waiting], ^ref, _measured, _again}
+      assert [%{count: 3}] = streaks(ctx)
+
+      asked = self()
+
+      stub_net(fn conn ->
+        send(asked, :asked)
+        Req.Test.json(conn, %{"ok" => true})
+      end)
+
+      ctx.connection
+      |> Ash.reload!(authorize?: false)
+      |> MishkaAutomation.update_connection!(%{secret: "wh-new-secret-1"}, ctx.opts)
+
+      drain()
+
+      done = Enum.map(signals, &run(ctx, &1.run_id))
+      assert Enum.map(done, & &1.state) == [:succeeded, :succeeded, :succeeded, :succeeded]
+      assert done == Enum.sort_by(done, & &1.started_at, DateTime)
+      for _run <- 1..4, do: assert_received(:asked)
+      refute_received :asked
+
+      assert %{waits_for: [], skipping_connection_id: nil} = workflow(ctx)
+      assert_received {[_, _, :back], ^ref, %{workflows: 1}, %{needs: [^need]}}
+      assert %{outcome: :started} = fire!(ctx)
+    end
+
+    @tag :capture_log
+    test "an outage neither begins the waiting nor ends it", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 503, "down"))
+      for _try <- 1..4, do: assert(%{outcome: :started} = fire!(ctx))
+
+      stub_net(&Plug.Conn.send_resp(&1, 401, "no"))
+      for _try <- 1..3, do: fire!(ctx)
+      assert %{outcome: :queued, run_id: id} = fire!(ctx)
+
+      stub_net(&Plug.Conn.send_resp(&1, 503, "down"))
+      assert %{failure: 0} = try_again()
+      MishkaAutomation.test_connection!(ctx.connection, ctx.opts)
+      drain()
+      assert %{state: :held, held_for: :needs} = run(ctx, id)
+    end
+
+    @tag :capture_log
+    test "a run started by hand runs, and does not wait", ctx do
+      for _try <- 1..4, do: fire!(ctx)
+      run = start_run!(%{workflow_id: ctx.workflow.id, input: %{}}, ctx.opts)
+      drain()
+      assert run(ctx, run.id).state == :failed
+    end
+
+    @tag :capture_log
+    test "past the starts that may wait one more is turned away and counted", ctx do
+      for _try <- 1..4, do: fire!(ctx)
+      %{id: id} = workflow = workflow(ctx)
+      held = Ash.Query.filter(Run, workflow_id == ^id and state == :held)
+      [first] = Ash.read!(held, tenant: ctx.site.id, authorize?: false)
+
+      Ash.Seed.seed!(
+        Run,
+        for number <- 1..99 do
+          first
+          |> Map.take([:site_id, :workflow_id, :version_id, :state, :held_for, :needs])
+          |> Map.merge(%{started_by_kind: first.started_by_kind, start_key: first.start_key})
+          |> Map.put(:number, first.number + number)
+        end,
+        tenant: ctx.site.id
+      )
+
+      MishkaAutomation.update_workflow_settings!(workflow, %{starts_wait_most: 100}, ctx.opts)
+      assert %{outcome: :turned_away, run_id: nil} = fire!(ctx)
+      assert Ash.count!(held, tenant: ctx.site.id, authorize?: false) == 100
+    end
+
+    @tag :capture_log
+    test "a start past its hours ends and says for what it waited", ctx do
+      for _try <- 1..3, do: fire!(ctx)
+      assert %{run_id: id} = fire!(ctx)
+
+      ctx
+      |> run(id)
+      |> Ash.Seed.update!(%{inserted_at: DateTime.add(DateTime.utc_now(), -25, :hour)})
+
+      :ok = Waiting.settle(ctx.workflow.id, ctx.site.id)
+
+      assert %{state: :cancelled, error: why} = run(ctx, id)
+
+      assert unmarked(why) =~
+               ~s(waited 24 hours and was not started: the connection "Warehouse API" is refused)
+    end
+  end
+
+  test "a start of a workflow that skips asks nothing about its connections", ctx do
+    {_signal, tables} =
+      queries(fn ->
+        MishkaAutomation.fire_trigger(ctx.row, %{event_id: Ash.UUID.generate()},
+          tenant: ctx.site.id,
+          context: @engine
+        )
+      end)
+
+    refute Enum.any?(tables, &(to_string(&1) =~ "automation_connections"))
   end
 
   describe "who may use it" do

@@ -60,8 +60,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   require Logger
 
   alias Ash.Changeset
+  alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Resources.Actions.Fire
+  alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Settings.Defaults
@@ -157,7 +159,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   defp needing(changeset, workflow, key) do
     case Changeset.get_attribute(changeset, :state) == :held and not given_up?(changeset) do
       true ->
-        needs = Needs.of_workflow(workflow, key)
+        needs = Needs.of_workflow(workflow, key) ++ refused(changeset, workflow)
 
         changeset
         |> Changeset.force_change_attribute(:needs, needs)
@@ -167,6 +169,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         changeset
     end
   end
+
+  # Only a trigger's start waits for a refused connection: a person's runs, as ever.
+  defp refused(%{context: %{automation_trigger: %{}}}, workflow), do: Skips.needs(workflow)
+  defp refused(_changeset, _workflow), do: []
 
   defp spell(changeset, workflow, needs, :needs) do
     first? = Needs.begin(workflow, waited_for(needs, workflow.site_id))
@@ -385,6 +391,23 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         outcomes: Enum.join(outcomes, ", ")
       )
 
+  # The first problem stands in it, so who has no builder open, an agent, knows what to change.
+  defp problems(errors) do
+    case DraftChange.listed(errors) do
+      [%{"message" => problem} | _more] when is_binary(problem) ->
+        plain(
+          "default",
+          gettext_noop(
+            "Its draft has problems; fix them in the builder first. The first one: {$problem}"
+          ),
+          problem: String.trim_trailing(problem, ".")
+        )
+
+      _unsaid ->
+        gettext("Its draft has problems; fix them in the builder first.")
+    end
+  end
+
   defp built({:ok, definition}, _stored, _version_id, _workflow), do: {:ok, definition}
 
   defp built({:error, errors}, stored, version_id, workflow) do
@@ -403,7 +426,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         if version_id, do: {:unreadable, message}, else: {:error, :workflow_id, message}
 
       nil when is_nil(version_id) ->
-        {:error, :workflow_id, gettext("Its draft has problems; fix them in the builder first.")}
+        {:error, :workflow_id, problems(errors)}
 
       nil ->
         if is_nil(workflow.unreadable_since),

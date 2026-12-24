@@ -925,7 +925,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=uses-tools] [data-testid=uses-chip]",
-               words("web.fetch")
+               words("Call a web address")
              )
 
       assert has_element?(view, "[data-testid=uses-models]", words("None. It has no AI step."))
@@ -951,7 +951,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         "group" => "fetch",
         "type" => "cms.tool_call",
         "name" => "Use",
-        "settings" => %{"tool" => "blog:blog_post:publish", "args" => %{}}
+        "settings" => %{"tool" => "runtime:redirect:create", "args" => %{}}
       }
 
       draft = Map.update!(@draft, "steps", &(&1 ++ [step]))
@@ -961,8 +961,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(
                view,
-               ~s([data-testid=uses-tools] [data-testid=uses-chip][href="#{MishkaAutomationWeb.Routes.tool_path("blog:blog_post:publish")}"]),
-               "blog:blog_post:publish"
+               ~s([data-testid=uses-tools] [data-testid=uses-chip][href="#{MishkaAutomationWeb.Routes.tool_path("runtime:redirect:create")}"]),
+               "Create a redirect"
              )
     end
 
@@ -1960,7 +1960,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=trust-check-scope][data-done=false]")
 
       view |> element("[data-testid=trust-request-refuse]") |> render_click()
-      render_submit(view, "question_confirm", %{"reason" => "Not yet"})
+
+      view
+      |> form("[id^=reject-form] form")
+      |> render_submit(%{"form" => %{"reason_kind" => "not_now", "note" => "Not yet"}})
 
       assert unmarked(render(view)) =~ "stays at level 2."
       assert wait_state(card) == :answered

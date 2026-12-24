@@ -53,6 +53,9 @@ defmodule MishkaAutomation.Hub.Catalog do
   the rule is about: the door applies it to the call's input, `Rules.with_input/6`). A generic
   action the map serves as a read (`type: :read`, the core's `reads`) is a read tool, risk `:read`
   run alone, whatever its name says. It needs no
+  An action only a master runs that names no site, a change of the sites themselves for example, is no
+  tool: a key, a run and a call each work for one site (`above_site?/1`, #352).
+  A derived tool needs no
   permission of its own (`derived`): staff find it, and its action's policies decide each call;
   what those policies certainly refuse the caller is left out (`MishkaAutomation.Hub.Reach`,
   kept on the tool as `reach` when it is built, so a read adds no query). `for/2` hands each tool as the caller
@@ -118,6 +121,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaInstaller.Event.{Hook, ModuleStateCompiler}
 
@@ -534,7 +538,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     {built, dropped} =
       (operations ++
          Enum.flat_map(added, &operation/1) ++ Enum.map(derived, &derived_operation/1))
-      |> Enum.filter(&callable?(&1.resource, &1.action))
+      |> Enum.filter(&(callable?(&1.resource, &1.action) and not above_site?(&1)))
       |> Tools.from()
       |> Enum.map(&{&1, build(&1, Map.get(by_name, &1.name, %{}))})
       |> Enum.split_with(&match?({_listed, %Tool{}}, &1))
@@ -550,6 +554,17 @@ defmodule MishkaAutomation.Hub.Catalog do
 
     {offered, Enum.map(dropped, &elem(&1, 1))}
   end
+
+  @doc """
+  Whether `map` (an operation, or a map of `"agent:actions"`) runs an action that only a master may run,
+  with no site (`TenantContext`'s `require_master`), and that is no master's twin of a site's: the
+  archived sites, or a new site. The hub offers none of them, a master does them in the admin. No query.
+  """
+  @spec above_site?(map()) :: boolean()
+  def above_site?(%{action: action, master_action: action}), do: false
+
+  def above_site?(%{resource: resource, action: action}),
+    do: TenantContext.requires_master?(resource, action)
 
   # A derived action as the Library reads an operation: the action a site user runs, or the
   # master twin when only a master has one, so its risk follows the action that runs.

@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Tools.StoppedTest do
         "name" => "Save it",
         "settings" => %{
           "tool" => @tool,
-          "args" => %{"title" => "Hours", "body" => "Nine to five"}
+          "args" => %{"title" => "Hours", "text" => "Nine to five"}
         }
       }
     ]

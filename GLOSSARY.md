@@ -315,6 +315,11 @@ workflows of some projects, or only the person who added it; and whether runs th
 themselves may. It narrows a connection; it still belongs to the site.
 _Avoid_: owner, visibility, sharing
 
+**Health** (of a connection):
+What is known of its secret: not tested yet, healthy (a test or a step's call was taken), test failed
+(with its reason), refused, ends soon, ended or paused.
+_Avoid_: status, valid
+
 **Platform** (chat platform):
 A chat service a site connects its own account on, a plugin (`MishkaAutomation.Channels.Platform`).
 _Avoid_: provider (that is a model's), integration

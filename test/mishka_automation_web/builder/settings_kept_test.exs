@@ -269,7 +269,7 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "flow.log" => {"settings", {"message", "Another text"}},
     "flow.answer" => {"settings", {"values", "{\"id\": 1}"}},
     "cms.notify" => {"settings", {"title", "Another title"}},
-    "cms.send_email" => {"settings", {"subject", "Another title"}},
+    "cms.send_email" => {"subject", "Another title"},
     "cms.send_message" => {"settings", {"subject", "Another title"}},
     "signal" => {"settings", {"name", "order.sent"}},
     "flow.subflow" => {"settings", {"input", "{\"id\": 1}"}},

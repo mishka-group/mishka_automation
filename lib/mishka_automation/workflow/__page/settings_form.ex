@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   The Settings tab's inline form of One workflow (#56) as mishka_gervaz declares it: the
   workflow's name, its sentence, its project and owner, and how it runs, its run mode among them
   (`run_modes/1`) and the refused calls before its runs are skipped (ADR 0020, empty for the
-  site's), how many of its triggers' starts may wait and for how long. It holds nothing of its
+  site's), whether they wait instead (`while_refused`, ADR 0063), how many of its triggers' starts may wait and for how long. It holds nothing of its
   own: `:save` (`MishkaAutomation.Workflow.Page.SettingsForm.Save`) saves the workflow through
   `:update_settings`, as the person, and says whether anything changed.
 
@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     :max_run_seconds,
     :keep_days,
     :refused_before_skip,
+    :while_refused,
     :starts_wait_most,
     :starts_wait_hours,
     :starter_permission,
@@ -78,6 +79,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             :max_run_seconds,
             :keep_days,
             :refused_before_skip,
+            :while_refused,
             :starts_wait_most,
             :starts_wait_hours,
             :starter_permission,
@@ -314,6 +316,26 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
           end
         end
 
+        field :while_refused, :select do
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "Skip the starts"), "skip"},
+              {dgettext("mishka_gervaz", "Keep them waiting"), "wait"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "While a connection is refused") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Waiting starts go on in order when the connection is taken again. The two limits below hold for them too."
+              )
+            end
+          end
+        end
+
         field :starts_wait_most, :select do
           options &__MODULE__.wait_most_choices/1
 
@@ -421,6 +443,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     attribute :max_run_seconds, :integer, public?: true
     attribute :keep_days, :integer, public?: true
     attribute :refused_before_skip, :integer, public?: true
+    attribute :while_refused, :atom, public?: true, constraints: [one_of: [:skip, :wait]]
     attribute :starts_wait_most, :integer, public?: true
     attribute :starts_wait_hours, :integer, public?: true
     attribute :starter_permission, :string, public?: true

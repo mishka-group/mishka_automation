@@ -219,7 +219,7 @@ defmodule MishkaAutomationWeb.SettingsCustomChannelsTest do
 
     setup ctx do
       MishkaAutomation.create_connection!(
-        %{name: "Open pager", kind: "bearer", secret: @secret, base_url: "http://93.184.215.14"},
+        %{name: "Open pager", kind: "bearer", secret: @secret, base_url: "https://93.184.215.14"},
         ctx.opts
       )
 

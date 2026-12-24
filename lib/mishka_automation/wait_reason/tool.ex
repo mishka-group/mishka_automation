@@ -79,7 +79,7 @@ defmodule MishkaAutomation.WaitReason.Tool do
   end
 
   @impl MishkaAutomation.WaitReason
-  def short(name, state), do: plain("default", text(name, state), tool: readable(name))
+  def short(name, state), do: plain("default", text(name, state), tool: Tools.name_of(name))
 
   defp text(_name, :off), do: gettext_noop(~s("{$tool}" is off))
 
@@ -94,14 +94,6 @@ defmodule MishkaAutomation.WaitReason.Tool do
     do: gettext_noop(~s("{$tool}" never runs from a workflow here))
 
   defp text(_name, _unknown), do: gettext_noop(~s(it is not known whether "{$tool}" may run))
-
-  defp readable(name) do
-    case {Tools.of(name), name} do
-      {%{missing?: true}, "outside:" <> _tool} -> Tools.readable(name, nil)
-      {%{missing?: true}, _unknown} -> name
-      {%{resource: resource}, _known} -> Tools.readable(name, resource)
-    end
-  end
 
   @impl MishkaAutomation.WaitReason
   def said(held, %{site_id: site_id, viewer: viewer}) do

@@ -844,7 +844,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
     tell_tab(socket, message)
-    {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+
+    case Follows.moves?(message) do
+      true -> {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+      false -> {:noreply, socket}
+    end
   end
 
   def handle_info(:refresh_due, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}

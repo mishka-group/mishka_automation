@@ -207,47 +207,47 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   defp what(:tool_policy, payload) do
     gettext("{$tool}: {$from} to {$to}.",
-      tool: payload["tool"],
+      tool: Tools.name_of(payload["tool"]),
       from: label(payload["from"]),
       to: label(payload["to"])
     )
   end
 
   defp what(:tool_off, payload) do
-    gettext("{$tool} was turned off.", tool: payload["tool"])
+    gettext("{$tool} was turned off.", tool: Tools.name_of(payload["tool"]))
   end
 
   defp what(:tool_on, payload) do
-    gettext("{$tool} was turned on.", tool: payload["tool"])
+    gettext("{$tool} was turned on.", tool: Tools.name_of(payload["tool"]))
   end
 
   defp what(:tool_reads_confirmed, payload) do
-    gettext("{$tool} was confirmed as only reading.", tool: payload["tool"])
+    gettext("{$tool} was confirmed as only reading.", tool: Tools.name_of(payload["tool"]))
   end
 
   defp what(:tool_reads_withdrawn, payload) do
     gettext("{$tool} counts as a change again: its confirmation was taken back.",
-      tool: payload["tool"]
+      tool: Tools.name_of(payload["tool"])
     )
   end
 
   defp what(:tool_rule_added, payload) do
     gettext("A rule on {$tool} was added: {$cap}.",
-      tool: payload["tool"],
+      tool: Tools.name_of(payload["tool"]),
       cap: cap(payload["to"])
     )
   end
 
   defp what(:tool_rule_removed, payload) do
     gettext("A rule on {$tool} was taken away: {$cap}.",
-      tool: payload["tool"],
+      tool: Tools.name_of(payload["tool"]),
       cap: cap(payload["from"])
     )
   end
 
   defp what(:tool_rule_changed, payload) do
     gettext("A rule on {$tool} was changed: {$from} to {$to}.",
-      tool: payload["tool"],
+      tool: Tools.name_of(payload["tool"]),
       from: cap(payload["from"]),
       to: cap(payload["to"])
     )
@@ -255,14 +255,14 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   defp what(:tool_rule_restored, payload) do
     gettext("A rule on {$tool} was restored: {$cap}.",
-      tool: payload["tool"],
+      tool: Tools.name_of(payload["tool"]),
       cap: cap(payload["to"])
     )
   end
 
   defp what(:tool_rule_deleted, payload) do
     gettext("An archived rule on {$tool} was deleted permanently: {$cap}.",
-      tool: payload["tool"],
+      tool: Tools.name_of(payload["tool"]),
       cap: cap(payload["from"])
     )
   end

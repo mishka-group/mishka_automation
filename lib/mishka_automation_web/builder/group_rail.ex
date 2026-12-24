@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   defp keep_defaults(%{assigns: %{group: nil}} = socket), do: assign(socket, :kept, nil)
 
   defp keep_defaults(
-         %{assigns: %{group: %{id: id} = group, kept: %{subject: id} = kept, session: session}} =
+         %{assigns: %{group: %{id: id} = group, kept: %{part_id: id} = kept, session: session}} =
            socket
        ) do
     placed? =
@@ -108,7 +108,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         actor: user,
         script_writer?: ScriptWriter.writer?(user),
         workflow_id: session.resource_id,
-        subject: group.id,
+        part_id: group.id,
         opened: Typed.opening(),
         reopens: {__MODULE__, socket.assigns.id},
         mark: Typed.mark(group.data),

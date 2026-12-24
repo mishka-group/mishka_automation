@@ -26,7 +26,7 @@ defmodule MishkaAutomation.SendMessageTest do
   alias MishkaAutomation.{Run, StepRun, StepType}
   alias MishkaAutomation.StepType.SendMessage
 
-  @base "http://93.184.215.14"
+  @base "https://93.184.215.14"
   @secret "pager-secret-9f3c"
 
   setup :set_req_test_to_shared
@@ -161,7 +161,7 @@ defmodule MishkaAutomation.SendMessageTest do
     stub_net(fn _conn -> flunk("a private address was called") end)
 
     MishkaAutomation.create_connection!(
-      %{name: "Inside", kind: "bearer", secret: @secret, base_url: "http://10.0.0.7"},
+      %{name: "Inside", kind: "bearer", secret: @secret, base_url: "https://10.0.0.7"},
       ctx.opts
     )
 

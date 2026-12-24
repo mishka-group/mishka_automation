@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Wait
   alias MishkaAutomation.Workflow.{Archived, Trust}
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press}
+  alias MishkaAutomationWeb.Decisions.{Draft, Parts, Press, RejectWindow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Parts, as: RunParts
@@ -2593,11 +2593,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         )
     end
   end
-
-  # The words of the Reject window for the card it was opened for (`Card.reject_text/1` and the
-  # like), from what the card already holds; a card that says nothing reads as one that stops.
-  defp reject_words({_window, card}, words), do: words.(card.decision)
-  defp reject_words(_none, words), do: words.(nil)
 
   # The toast after the Reject window sent its answer: what came of the card it was opened for.
   defp rejected_text({_window, card}), do: Card.answered_text(card, :rejected)

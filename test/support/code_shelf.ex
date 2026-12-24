@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Test.CodeShelf do
 
   import ExUnit.Assertions, only: [refute: 2]
 
-  @base "http://93.184.215.14"
+  @base "https://93.184.215.14"
   @token "github_" <> "pat_never_said_9f3c"
   @key "octo-org/site"
   @sha String.duplicate("a", 40)

@@ -461,11 +461,12 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   end
 
   # Whether a trigger's start begins now, waits its turn, is kept as a `skipped` run, or is turned
-  # away. A workflow that skips its runs while a connection is refused (ADR 0020) counts no slot.
+  # away. A workflow that skips its runs while a connection is refused (ADR 0020) counts no slot; one
+  # that keeps them waiting needs the connection as it needs a tool (ADR 0063).
   # Two reads (three with none, one more for the site's slots). What it needs is read with the
   # workflow and asked in memory.
   defp turn(workflow, trigger) do
-    needs = Needs.of_workflow(workflow, trigger.start_key)
+    needs = Needs.of_workflow(workflow, trigger.start_key) ++ Skips.needs(workflow)
     missing = Needs.missing(needs, workflow.site_id)
 
     case missing != %{} and answers?(trigger) do
@@ -478,11 +479,11 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     limits = Waiting.limits(workflow)
     lately = started_lately(workflow)
 
-    case {lately.count < limits.per_minute, workflow.skipping_connection_id} do
-      {true, connection_id} when is_binary(connection_id) ->
+    case {lately.count < limits.per_minute, workflow} do
+      {true, %{skipping_connection_id: id, while_refused: :skip}} when is_binary(id) ->
         {:ok, %{skipped: Skips.note(workflow)}}
 
-      {room?, _connection_id} ->
+      {room?, _starts_or_waits} ->
         waiting = waiting(workflow, needs)
 
         workflow

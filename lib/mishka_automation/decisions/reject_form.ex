@@ -4,16 +4,19 @@
 
 defmodule MishkaAutomation.Decisions.RejectForm do
   @moduledoc """
-  "Reject this card" on the Decisions page (#30): one gervaz form over a resource with no table,
+  "Reject this card" on every page a card is refused on
+  (`MishkaAutomationWeb.Decisions.RejectWindow`, #30): one gervaz form over a resource with no table,
   why (a card per kind of reason, `MishkaAutomationWeb.Decisions.Parts.reasons/0`), the words and
   whether the refusal is kept as a lesson (`"lesson"` on the answer, on by default).
 
   The page opens it with `card_id` in its `defaults`, and `lesson?: false` for a card whose refusal
   is never a lesson (`MishkaAutomation.Decisions.Card.lesson?/1`), which hides that
-  switch. Saving reads the card again as the person
+  switch, and the `version` of the card the person read (`MishkaAutomationWeb.Decisions.Press`): one that
+  changed meanwhile is not answered. Saving reads the card again as the person
   (`MishkaAutomation.Decisions.CardForm.card/2`) and answers it `rejected` through the wait's
   `:answer`; a refusal ("A refusal needs a reason") is drawn under its field and nothing is
-  answered. The saved record carries the card's id and its run's, for the page's toast.
+  answered. The saved record carries the card's id and its run's, for the page's toast, and the answered
+  card itself in `kept`.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -35,6 +38,7 @@ defmodule MishkaAutomation.Decisions.RejectForm do
 
       fields do
         field :card_id, :hidden
+        field :version, :hidden
 
         field :reason_kind, :choice_cards do
           default "wrong"
@@ -89,7 +93,7 @@ defmodule MishkaAutomation.Decisions.RejectForm do
     defaults [:read]
 
     create :save do
-      accept [:card_id, :reason_kind, :note, :keep_lesson]
+      accept [:card_id, :version, :reason_kind, :note, :keep_lesson]
       manual MishkaAutomation.Decisions.RejectForm.Save
     end
   end
@@ -97,10 +101,15 @@ defmodule MishkaAutomation.Decisions.RejectForm do
   attributes do
     uuid_primary_key :id
     attribute :card_id, :string, public?: true
+    attribute :version, :string, public?: true
     attribute :reason_kind, :string, public?: true
     attribute :note, :string, public?: true, constraints: [max_length: 2000]
     attribute :keep_lesson, :boolean, public?: true, default: true
     attribute :run_id, :uuid, public?: true
+
+    attribute :kept, :struct,
+      public?: true,
+      constraints: [instance_of: MishkaAutomation.Wait]
   end
 
   @doc "The kinds of reason, each a card with its sentence."
@@ -118,22 +127,40 @@ defmodule MishkaAutomation.Decisions.RejectForm.Save do
   """
   use Ash.Resource.ManualCreate
 
+  alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.Decisions.{Card, CardForm, RejectForm}
+  alias MishkaAutomationWeb.Decisions.Press
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) when is_map(actor) do
     card_id = Ash.Changeset.get_attribute(changeset, :card_id)
 
     with {:ok, card} <- CardForm.card(card_id, actor),
+         :ok <- read(card, Ash.Changeset.get_attribute(changeset, :version)),
          answer = answer(changeset, card),
          {:ok, done} <- MishkaAutomation.Scope.update(card, :answer, %{answer: answer}, actor) do
-      {:ok, struct(RejectForm, %{id: Ash.UUID.generate(), card_id: done.id, run_id: done.run_id})}
+      {:ok,
+       struct(RejectForm, %{
+         id: Ash.UUID.generate(),
+         card_id: done.id,
+         run_id: done.run_id,
+         kept: done
+       })}
     else
       {:error, error} -> {:error, CardForm.refused(error, RejectForm)}
     end
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
+
+  defp read(_card, nil), do: :ok
+
+  defp read(card, version) do
+    case Press.read?(card, version) do
+      true -> :ok
+      false -> {:error, InvalidAttribute.exception(field: :base, message: Press.changed_text())}
+    end
+  end
 
   defp answer(changeset, card),
     do: %{

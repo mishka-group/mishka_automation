@@ -1717,7 +1717,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
     >
       <span class="text-[13px] font-semibold text-[#17161a]">{gettext("This run is not here")}</span>
       <span class="text-xs font-medium text-[#6f6d68]">
-        {gettext("It may have been deleted, or it belongs to a project you cannot see.")}
+        {gettext(
+          "It may have been deleted, it belongs to a project you cannot see, or it was a try, which is not kept once its page is closed."
+        )}
       </span>
       <span class="flex-auto"></span>
       <Components.action_button

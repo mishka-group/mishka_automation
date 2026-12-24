@@ -31,7 +31,4 @@ it for a caller.
 ## Open
 
 - `builder:document:undo` of an agent's own edit can answer `not_found`: the fix is in the builder.
-- The archived sites' reads (`runtime:site:archived`, `runtime:site:get_archived`) are offered to a
-  master and refuse every call, since the door hands them a site
-  (#352).
 - What a generic action answers (`builder:document:read`) is not cut.

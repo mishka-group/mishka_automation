@@ -310,8 +310,10 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       {:ok, view, _html} = open(ctx.site_conn, @path)
 
       assert has_element?(view, "[data-testid=library-missing]", "gone_type")
+      refute has_element?(view, "[data-testid=library-step-type][phx-mounted]")
       view |> element("[data-testid=library-shelves-more]") |> render_click()
       assert has_element?(view, ~s([data-testid=library-shelf][data-shelf=missing]))
+      assert has_element?(view, "[data-testid=library-step-type][phx-mounted*=focus]")
 
       assert has_element?(
                view,
@@ -701,7 +703,9 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))
       |> render_click()
 
-      assert unmarked(render(view)) =~ ~s(Set &quot;#{@create}&quot; to &quot;Asks first&quot;?)
+      assert unmarked(render(view)) =~
+               ~s(Set &quot;#{Tools.name_of(@create)}&quot; to &quot;Asks first&quot;?)
+
       assert StandIns.tool_policies(ctx.site.id) == %{}
 
       render_submit(view, "question_confirm", %{})

@@ -181,7 +181,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       looked: Snapshot.looked(session),
       site_id: (session.meta || %{})[:site_id] || session.site_id,
       workflow_id: session.resource_id,
-      subject: step.id,
+      part_id: step.id,
       opened: Typed.opening(),
       reopens: {__MODULE__, socket.assigns.id}
     }

@@ -1277,6 +1277,26 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       assert [] == ctx |> at_level(1, @draft) |> ruled("no_mail")
     end
+
+    test "says when nobody an email step names could get it", ctx do
+      mate =
+        Ash.Seed.update!(create_user!(site_id: ctx.site.id), %{confirmed_at: DateTime.utc_now()})
+
+      stranger = create_user!(site_id: create_site!().id)
+
+      named = fn to ->
+        mail = put_in(@mail, ["settings", "to"], to)
+        ctx |> at_level(1, with_steps([mail])) |> ruled("mail_nobody")
+      end
+
+      assert [%{node: "mail", level: :warning, message: "Nobody would get this email"}] =
+               named.("user:" <> stranger.id)
+
+      assert [_none_holds_it] = named.("role:publisher, user:" <> stranger.id)
+
+      for to <- ["user:#{mate.id}, user:#{stranger.id}", "starter", "ana@example.org"],
+          do: assert([] == named.(to))
+    end
   end
 
   test "a workflow never tried in the sandbox has a warning whose fix opens the Preview, so it never reads ready",
@@ -1846,7 +1866,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       MishkaAutomation.Test.BlogDesk.install!()
     end
 
-    defp input_findings(ctx, tool, args, rule \\ "tool_input") do
+    defp input_findings(ctx, tool, args, rule \\ "step_setting") do
       call = %{
         "id" => "make",
         "group" => "collect",
@@ -1860,6 +1880,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       |> document()
       |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
       |> ruled(rule)
+      |> Enum.filter(&(&1.node == "make"))
     end
 
     test "makes one record each run: a slug with nothing of the run in it is told", ctx do
@@ -1877,44 +1898,32 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert made.("") == []
     end
 
-    test "is a warning that names what the tool needs, and not what it fills itself", ctx do
+    test "is an error that names what the tool needs, and not what it fills itself", ctx do
       args = %{"slug" => "{{input.title}}", "content" => "  "}
 
-      assert [
-               %{
-                 level: :warning,
-                 node: "make",
-                 field: "settings",
-                 message: message,
-                 detail: detail
-               }
-             ] =
+      assert [%{level: :error, node: "make", field: "settings", message: message}] =
                input_findings(ctx, "blog:blog_post:create", args)
 
-      assert message == "Its tool is not given what it needs: title, content"
-      assert detail =~ "blog:blog_post:create"
+      assert unmarked(message) =~
+               "Its tool blog:blog_post:create is not given what it needs: title, content"
 
       given = %{"title" => "{{input.title}}", "slug" => "a", "content" => "b"}
       assert input_findings(ctx, "blog:blog_post:create", given) == []
     end
 
-    test "what the tool fills itself is not asked for, and `input` is read too", ctx do
-      assert [%{message: "Its tool is not given what it needs: query"}] =
-               input_findings(ctx, "knowledge.search", %{})
+    test "names an input the tool does not have, and those it has", ctx do
+      args = %{"id" => "{{input.id}}", "input" => %{"title" => "New"}}
 
-      assert input_findings(ctx, "knowledge.search", %{"input" => %{"query" => "mugs"}}) == []
+      assert [%{level: :error, message: message}] =
+               input_findings(ctx, "blog:blog_post:update", args)
 
-      assert [%{message: "Its tool is not given what it needs: id"}] =
-               input_findings(ctx, "runtime:layout:destroy", %{})
+      assert unmarked(message) =~
+               "Its tool blog:blog_post:update has no input input. It takes: id, "
     end
 
-    test "a removal needs the record's id, and a tool nobody has says nothing here", ctx do
-      assert [%{message: "Its tool is not given what it needs: id"}] =
-               input_findings(ctx, "blog:blog_post:destroy", nil)
-
-      assert input_findings(ctx, "blog:blog_post:destroy", %{"id" => "{{input.id}}"}) == []
-      assert input_findings(ctx, "blog:gone:create", %{}) == []
-    end
+    test("a tool nobody has says nothing here", ctx,
+      do: assert(input_findings(ctx, "blog:gone:create", %{}) == [])
+    )
   end
 
   describe "a tool step whose values fall under a rule" do

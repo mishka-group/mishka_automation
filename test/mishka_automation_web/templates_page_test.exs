@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   @root "/admin/dashboard/automation/templates"
-  @public "http://93.184.215.14"
+  @public "https://93.184.215.14"
 
   setup :serve_localhost!
   setup :set_req_test_to_shared
@@ -1064,7 +1064,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
       view
       |> element(form)
-      |> render_change(%{"form" => %{"answers" => %{"address" => "http://93.184.215.15"}}})
+      |> render_change(%{"form" => %{"answers" => %{"address" => "https://93.184.215.15"}}})
 
       assert [] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
 
@@ -1072,7 +1072,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       |> element(form)
       |> render_submit(%{
         "form" => %{
-          "answers" => %{"address" => "http://93.184.215.15", "approver" => "role:editor"}
+          "answers" => %{"address" => "https://93.184.215.15", "approver" => "role:editor"}
         }
       })
 

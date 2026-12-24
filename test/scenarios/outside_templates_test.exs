@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Scenarios.OutsideTemplatesTest do
   setup :set_req_test_to_shared
 
   @approved %{"answer" => "approved"}
-  @site "http://93.184.215.14"
+  @site "https://93.184.215.14"
 
   # The other server: `answers` by "METHOD /path", each `{status, body}`; every call is told.
   defp server!(answers) do

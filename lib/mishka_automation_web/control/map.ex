@@ -582,6 +582,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         rows: [
           {gettext("Connections"), to_string(counts.total)},
           {gettext("Healthy"), to_string(counts.ok)},
+          {gettext("Not tested yet"), to_string(counts.untested)},
           {gettext("Needs a look"), to_string(counts.look)},
           {gettext("Paused"), to_string(counts.paused)}
         ],

@@ -134,6 +134,9 @@ defmodule MishkaAutomation.ConnectionTest do
     assert DateTime.diff(ending.ends_at, DateTime.utc_now(), :day) in 29..30
 
     health = fn record -> Ash.load!(record, :health, ctx.opts).health end
+    assert health.(ending) == :untested
+
+    ending = ending |> MishkaAutomation.connection_used!(false, authorize?: false)
     assert health.(ending) == :ok
 
     assert health.(

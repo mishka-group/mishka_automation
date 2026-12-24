@@ -114,6 +114,13 @@ defmodule MishkaAutomationWeb.PluginPageTest do
       refute has_element?(view, "[data-testid=plugin-used-row]", "Shop sync")
       refute has_element?(view, "[data-testid=plugin-used-site]")
       assert has_element?(view, "[data-testid=plugin-stats]", "1")
+
+      stats =
+        view |> element("[data-testid=plugin-stats]") |> render() |> LazyHTML.from_fragment()
+
+      said = ~r/It adds\s*(\d+)\s*(kinds? of parts?)/
+      assert [_all, count, words] = Regex.run(said, LazyHTML.text(stats))
+      assert words == if(count == "1", do: "kind of part", else: "kinds of parts")
     end
 
     test "a master on All sites sees every site's workflows that use it, named with their site",

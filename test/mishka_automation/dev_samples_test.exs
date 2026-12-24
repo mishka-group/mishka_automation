@@ -460,7 +460,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     assert healths["Warehouse API"] == :refused
     assert healths["Internal billing API"] == :paused
     assert healths["Slack workspace"] == :ends_soon
-    assert healths["Anthropic key"] == :ok
+    assert healths["Anthropic key"] == :untested
+    assert healths["Telegram bot"] == :ok
 
     [refused] =
       MishkaAutomation.Connection

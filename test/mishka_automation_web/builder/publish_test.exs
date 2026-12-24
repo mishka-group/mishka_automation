@@ -7,6 +7,8 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
 
   alias MishkaAutomation.Builder.{Publishing, PublishNote, RollBack}
   alias MishkaAutomation.Resources.Calculations.VersionChanges
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
   alias MishkaAutomation.Workflow
   import Phoenix.LiveViewTest
 
@@ -236,7 +238,41 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
         |> LazyHTML.query("[data-testid=publish-refused][role=alert]")
         |> LazyHTML.text()
 
-      assert unmarked(said) =~ "Fix 1 thing first: Try it once in the sandbox."
+      assert unmarked(said) =~ "Not published yet. This comes first:"
+      refute unmarked(html) =~ "Fix 1 thing first"
+      assert unmarked(html) =~ "Never tried in the sandbox"
+    end
+
+    test "with the sandbox try and a tool on Never open, both are named, each once", ctx do
+      tool = "knowledge.save"
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(tool), :never)
+      opts = [actor: ctx.admin, tenant: ctx.site.id]
+      {:ok, workflow} = MishkaAutomation.save_draft(ctx.workflow, saves(tool), opts)
+
+      press = fn ->
+        Publishing.publish(%{}, %{"note" => "x"}, %{id: workflow.id, actor: ctx.admin})
+      end
+
+      {:error, reason} = press.()
+      html = ctx |> publish_window(saves(tool), %{refused: reason}) |> unmarked()
+
+      assert html =~ "Not published yet. These 2 things come first:"
+      assert html =~ "Never tried in the sandbox"
+      assert [_before, _once] = String.split(html, "Its tool knowledge.save is set to Never")
+
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(tool), :ask)
+      tried(ctx)
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(tool), :never)
+      {:error, reason} = press.()
+      html = ctx |> publish_window(saves(tool), %{refused: reason}) |> unmarked()
+
+      assert html =~ "Not published yet. This comes first:"
+      assert [_before, _once] = String.split(html, "Its tool knowledge.save is set to Never")
+    end
+
+    test "a refusal the list does not hold keeps its own words", ctx do
+      html = publish_window(ctx, @draft, %{refused: "Another person published v2 meanwhile."})
+      assert html =~ "Another person published v2 meanwhile."
     end
   end
 
@@ -271,6 +307,18 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
 
     assert VersionChanges.named(before, before) == []
     assert [%{kind: :steps_added, names: ["A", "B"]}] = VersionChanges.named(nil, before)
+  end
+
+  defp saves(tool) do
+    step = %{
+      "id" => "save",
+      "group" => "main",
+      "type" => "cms.tool_call",
+      "name" => "Save it",
+      "settings" => %{"tool" => tool, "args" => %{"title" => "Hours", "text" => "Nine to five"}}
+    }
+
+    Map.merge(@draft, %{"steps" => [step], "meta" => %{"name" => "Wait"}})
   end
 
   defp publish_window(ctx, draft \\ nil, params \\ %{}) do

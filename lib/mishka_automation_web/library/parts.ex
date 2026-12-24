@@ -806,15 +806,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
       <span class="min-w-0">
         <.link
           navigate={Routes.tool_path(@tool.name)}
-          class={[
-            "block truncate text-xs font-semibold text-[#17161a] no-underline",
-            Components.mono_font()
-          ]}
+          class="block truncate text-[13px] font-semibold text-[#17161a] no-underline"
           data-testid="library-tool-name"
         >
-          {@tool.name}
+          {Tools.name_of(@tool.name)}
         </.link>
         <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+          <span class={["mr-1 text-[10.5px] text-[#8a8880]", Components.mono_font()]}>{@tool.name}</span>
           {@tool.summary}{if @tool.off?, do: gettext(" · turned off")}
         </span>
       </span>
@@ -847,7 +845,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         <span
           class="flex w-full min-w-0 gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
           role="group"
-          aria-label={gettext("What {$name} may do by default", name: @tool.name)}
+          aria-label={gettext("What {$name} may do by default", name: Tools.name_of(@tool.name))}
           data-cap={@tool[:cap] && @tool.cap.cap}
         >
           <button

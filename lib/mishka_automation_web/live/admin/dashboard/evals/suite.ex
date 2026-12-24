@@ -1337,6 +1337,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     """
   end
 
+  defp more_kinds(0), do: nil
+
+  defp more_kinds(left),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 more kind after this}}\n* {{{$count} more kinds after this}}",
+        count: left
+      )
+
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
   attr(:suite, :map, required: true)
@@ -1375,11 +1384,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       />
       <:footer>
         <span class="flex-auto text-[12px] font-medium text-[#6f6d68]">
-          {@left > 0 &&
-            gettext(
-              ".input {$count :number}\n.match $count\none {{1 more kind after this}}\n* {{{$count} more kinds after this}}",
-              count: @left
-            )}
+          {more_kinds(@left)}
         </span>
         <Components.action_button phx-click="eval_check_later" data-testid="eval-check-later">
           {gettext("Later")}

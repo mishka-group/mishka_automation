@@ -149,6 +149,17 @@ defmodule MishkaAutomation.Builder.Publishing do
   def holds?(finding), do: finding[:holds] == true
 
   @doc """
+  Whether `refused`, the answer to a press of Publish, only says again what `finding`, a finding
+  that `holds?/1` the publish, says with its reason and its way out.
+  """
+  @spec says_again?(String.t(), map()) :: boolean()
+  def says_again?(refused, %{rule: "sandbox"}),
+    do: String.contains?(refused, translated(ToDo.sandbox_label()))
+
+  def says_again?(refused, %{message: message}),
+    do: String.contains?(refused, String.trim_trailing(message, "."))
+
+  @doc """
   The open to-do items of `draft` (`MishkaAutomation.Workflow.ToDo`) as the builder's findings
   (`MishkaAutomationWeb.Builder.Audit`), an `:error` or, for an item of the level `"warning"`, a
   warning that `holds?/1` a publish. Automation's own are read from the draft alone, with no query:

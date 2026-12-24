@@ -452,6 +452,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       view = open(ctx.admin, @path <> "?trace=#{ctx.their_run.id}")
       refute has_element?(view, "[data-testid=control-trace]")
       assert has_element?(view, "[data-testid=control-trace-gone]", "This run is not here")
+      assert has_element?(view, "[data-testid=control-trace-gone]", "or it was a try")
 
       view |> element("[data-testid=control-trace-gone-close]") |> render_click()
       assert_patch(view, @path)

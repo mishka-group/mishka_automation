@@ -314,6 +314,17 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       refute bot.account_id in Enum.map(people, & &1.id)
     end
 
+    test "Made counts the bots a person answers for, on People as they are made", ctx do
+      bot!(ctx, %{name: "Old bot"}) |> MishkaAutomation.archive_bot!(opts(ctx))
+      view = ctx.conn |> open(Routes.people_path()) |> settled()
+      made = "[data-testid=people-row][data-person='#{ctx.admin.id}']"
+      assert has_element?(view, made, "nothing yet")
+
+      MishkaAutomation.Test.HubPageCase.settled(view, fn -> bot!(ctx) end)
+
+      assert view |> element(made) |> render() |> unmarked() =~ "1 bot"
+    end
+
     test "no picker of people offers its account", ctx do
       bot = bot!(ctx)
       state = %{current_user: ctx.admin, defaults: %{site_id: ctx.site.id}, field_values: %{}}

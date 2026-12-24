@@ -17,7 +17,8 @@ Decisions: ADR 0062. For a plugin's author: `docs/evals-plugins.md`, "Examples f
 - **Examples a template ships**: `Template.examples/0`, `Evals.FromTemplate`; "A URL to a draft" has
   five.
 - **A card's "What was it?"**: the changes form names it as the reject form does; "fine, but not now"
-  makes no candidate.
+  makes no candidate. A card is refused in one window on every page (Decisions, a run's page, a request
+  to go up): `MishkaAutomationWeb.Decisions.RejectWindow`, so its kind is always asked.
 
 ## A host that updates
 

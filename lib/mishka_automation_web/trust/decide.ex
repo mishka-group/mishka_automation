@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       the date" (`MishkaAutomation.Trust.ExpiryForm`) and "Take it off" (the card's
       `:put_evidence`);
     * **Raise** (asks first, then the card's `:answer`, which raises the workflow until its end
-      date, `MishkaAutomation.Resources.Changes.LevelAnswered`) and **Refuse** (asks why), each
+      date, `MishkaAutomation.Resources.Changes.LevelAnswered`) and **Refuse** (asks why, `MishkaAutomationWeb.Decisions.RejectWindow`), each
       with **Undo** in its toast, which stays `MishkaAutomation.Workflow.Trust.undo_toast_ms/0`,
       only for the person who answered (the card's `:undo_level_answer`). Each answer of the page
       is kept by its card's id while it may be taken back, so every toast's Undo takes back its own
@@ -63,12 +63,13 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   require Ash.Query
 
-  alias MishkaAutomation.Decisions.CardForm
+  alias MishkaAutomation.Decisions.{CardForm, RejectForm}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{Scope, Wait}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Decisions.RejectWindow
   alias MishkaAutomationWeb.Trust.{Charts, Page, Request, When}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
@@ -78,6 +79,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   @drawer "trust-request-drawer"
   @record "trust-record-window"
   @expiry "trust-expiry-window"
+  @refuse "trust-refuse-window"
   @answered [:mishka_cms, :automation_card, :answered]
   @undone [:mishka_cms, :automation_card, :undone]
 
@@ -239,8 +241,14 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   def handle_event("trust_refuse", _params, socket) do
     new_socket =
       case shown(socket) do
-        %{summary: request} -> ask_refuse(socket, request)
-        nil -> socket
+        %{card: card, summary: request} ->
+          socket
+          |> assign(:trust_form, %{id: @refuse, line: :refuse, card: card, request: request})
+          |> update(:trust_round, &(&1 + 1))
+          |> Windows.open(@refuse)
+
+        nil ->
+          socket
       end
 
     {:noreply, new_socket}
@@ -254,17 +262,6 @@ defmodule MishkaAutomationWeb.Trust.Decide do
           n: request.to,
           day: Page.day(request.ends)
         )
-      end)
-
-    {:noreply, new_socket}
-  end
-
-  def handle_event("trust_do_refuse", %{"id" => id} = params, socket) do
-    answer = %{"answer" => "rejected", "note" => params["reason"] || "", "reason_kind" => "other"}
-
-    new_socket =
-      answer(socket, id, answer, %{}, fn request ->
-        gettext("Refused. \"{$name}\" stays at level {$n}.", name: request.name, n: request.from)
       end)
 
     {:noreply, new_socket}
@@ -362,27 +359,6 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   defp anyway(_params), do: %{}
 
-  defp ask_refuse(socket, request) do
-    confirm = [
-      title: gettext("Refuse the raise of \"{$name}\"?", name: request.name),
-      body:
-        gettext(
-          "It stays at level {$from}. {$who} sees your reason and can ask again when the evidence is better.",
-          from: request.from,
-          who: request.asked_by
-        ),
-      tone: :danger,
-      confirm_label: gettext("Refuse it"),
-      reason: [
-        label: gettext("Why (shown to {$who} and kept in the history)", who: request.asked_by),
-        placeholder: gettext("The undo was never tried since the template changed"),
-        required: true
-      ]
-    ]
-
-    Ask.ask(socket, confirm, request, "trust_do_refuse", %{"id" => request.id})
-  end
-
   defp not_ready(%{status: {:checks, _count}, checks: checks}) do
     missing = for %{done?: false, name: name} <- checks, do: name
     gettext("Check these first: {$lines}.", lines: Enum.join(missing, ", "))
@@ -397,32 +373,33 @@ defmodule MishkaAutomationWeb.Trust.Decide do
     with %{summary: request} <- shown(socket),
          {:ok, card} <- Trust.request(id, user),
          {:ok, done} <- Scope.update(card, :answer, Map.put(extra, :answer, answer), user) do
-      :telemetry.execute(@answered, %{count: 1}, %{
-        wait_id: done.id,
-        kind: answer["answer"],
-        user_id: user.id
-      })
-
-      socket
-      |> update(:trust_answered, &keep_answered(&1, done, request))
-      |> assign(:trust_open_id, nil)
-      |> put_away()
-      |> Toast.push(:ok, said.(request),
-        undo: {:trust_undo, done.id},
-        ms: Trust.undo_toast_ms()
-      )
-      |> socket.assigns.trust_after.()
+      answered(socket, done, answer["answer"], request, said.(request))
     else
       nil -> Toast.push(socket, :warn, gettext("This request is answered already."))
       {:error, error} -> Toast.push(socket, :error, refusal(error), ms: 8000)
     end
   end
 
+  defp answered(socket, done, kind, request, said) do
+    :telemetry.execute(@answered, %{count: 1}, %{
+      wait_id: done.id,
+      kind: kind,
+      user_id: socket.assigns.current_user.id
+    })
+
+    socket
+    |> update(:trust_answered, &keep_answered(&1, done, request))
+    |> assign(:trust_open_id, nil)
+    |> put_away()
+    |> Toast.push(:ok, said, undo: {:trust_undo, done.id}, ms: Trust.undo_toast_ms())
+    |> socket.assigns.trust_after.()
+  end
+
   ## Messages
 
   @doc """
   The page's messages the panel answers: an Undo pressed in a toast (`{:toast_undo,
-  {:trust_undo, id}}`), and a check form saved or cancelled. Anything else is `:cont`.
+  {:trust_undo, id}}`), and a check form or a refusal saved or cancelled. Anything else is `:cont`.
   """
   @spec handle_info(term(), Phoenix.LiveView.Socket.t()) ::
           {:halt, Phoenix.LiveView.Socket.t()} | {:cont, Phoenix.LiveView.Socket.t()}
@@ -432,6 +409,22 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         %{card: card, request: request} -> take_back(socket, card, request)
         nil -> Toast.push(socket, :warn, gettext("It is too late to take this back."))
       end
+
+    {:halt, new_socket}
+  end
+
+  def handle_info(
+        {:form_saved, :create, %RejectForm{kept: done}},
+        %{assigns: %{trust_form: %{line: :refuse, request: request}}} = socket
+      ) do
+    said =
+      gettext("Refused. \"{$name}\" stays at level {$n}.", name: request.name, n: request.from)
+
+    new_socket =
+      socket
+      |> Windows.close(@refuse)
+      |> assign(:trust_form, nil)
+      |> answered(done, "rejected", request, said)
 
     {:halt, new_socket}
   end
@@ -449,7 +442,8 @@ defmodule MishkaAutomationWeb.Trust.Decide do
     {:halt, new_socket}
   end
 
-  def handle_info({:form_cancelled, form}, socket) when form in [RecordForm, ExpiryForm] do
+  def handle_info({:form_cancelled, form}, socket)
+      when form in [RecordForm, ExpiryForm, RejectForm] do
     id = (socket.assigns.trust_form && socket.assigns.trust_form.id) || @record
 
     new_socket =
@@ -1064,6 +1058,26 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   attr(:form, :map, required: true)
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
+
+  defp record_window(%{form: %{line: :refuse}} = assigns) do
+    ~H"""
+    <RejectWindow.window
+      id={@form.id}
+      card={@form.card}
+      round={@round}
+      user={@user}
+      title={gettext("Refuse the raise of \"{$name}\"?", name: @form.request.name)}
+      sub={
+        gettext(
+          "It stays at level {$from}. {$who} sees your reason and can ask again when the evidence is better.",
+          from: @form.request.from,
+          who: @form.request.asked_by
+        )
+      }
+      label={gettext("Refuse it")}
+    />
+    """
+  end
 
   defp record_window(assigns) do
     assigns =

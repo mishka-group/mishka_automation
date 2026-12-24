@@ -112,6 +112,45 @@ defmodule MishkaAutomation.Scenarios.EvalsReadRunsPageTest do
     assert [2, 2] = for(kase <- examples(ctx.suite), do: length(kase.expect))
   end
 
+  test "no kind is picked before the person does, and the last window counts none after it",
+       ctx do
+    ran!(ctx, @long, "not_now")
+    ran!(ctx, "Mugs are back", "not_now")
+
+    view = open(ctx.conn, ctx.path)
+    press(view, "eval-suite-read")
+    said_wrong!(view, %{"kind" => "__new", "problem" => "The price is missing"})
+
+    said_wrong!(view, %{})
+    assert view |> element("[data-testid=eval-read-form]") |> render() =~ "Pick what was wrong"
+    refute has_element?(view, "[data-testid=eval-read-form] input[name$='[kind]'][checked]")
+    refute has_element?(view, "[data-testid=eval-read-form] input[name$='[problem]']")
+
+    view
+    |> element("[data-testid=eval-read-form] form")
+    |> render_change(%{"form" => %{"mark" => "not_good", "kind" => "__new"}})
+
+    view
+    |> element("[data-testid=eval-read-form] form")
+    |> render_submit(%{
+      "form" => %{"mark" => "not_good", "kind" => "__new", "problem" => "Too long"}
+    })
+
+    press(view, "eval-read-done")
+    assert check_window(view) =~ "1 more kind after this"
+    view |> element("#eval-check-window form") |> render_submit(%{"form" => %{"pick" => "none"}})
+    refute check_window(view) =~ "false"
+    refute check_window(view) =~ "after this"
+  end
+
+  defp check_window(view) do
+    view
+    |> element("#eval-check-window")
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+  end
+
   test "a refused card's reason is filled in, and a run can be left out", ctx do
     ran!(ctx, @long, "wrong")
     ran!(ctx, "Cups", "should_not")

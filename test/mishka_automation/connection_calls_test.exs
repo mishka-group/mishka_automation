@@ -17,7 +17,7 @@ defmodule MishkaAutomation.ConnectionCallsTest do
   alias MishkaAutomation.{Connection, ConnectionCall}
   alias MishkaAutomation.Connection.Calls
 
-  @base "http://93.184.215.14"
+  @base "https://93.184.215.14"
 
   setup :set_req_test_to_shared
 

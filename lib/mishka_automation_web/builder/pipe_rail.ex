@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp keep_rule(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :rule, nil)
 
   defp keep_rule(
-         %{assigns: %{pipe: %{id: id}, rule: %{subject: id} = rule, session: session}} = socket
+         %{assigns: %{pipe: %{id: id}, rule: %{part_id: id} = rule, session: session}} = socket
        ) do
     shown = PipeRule.shown(session.document, id)
 
@@ -102,7 +102,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       token: session.token,
       actor: assigns[:current_user],
       workflow_id: session.resource_id,
-      subject: pipe.id,
+      part_id: pipe.id,
       rule: PipeRule.text(pipe.condition),
       loop?: pipe.kind == "loop",
       starts: Document.start_names(session.document),
@@ -120,15 +120,15 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   # A change of it that was refused opens it under a new id, so the box a person is still in shows
   # what is saved.
-  defp rule_id(%{subject: id, round: 0}), do: "pipe-rule-#{id}"
-  defp rule_id(%{subject: id, round: round}), do: "pipe-rule-#{id}-r#{round}"
+  defp rule_id(%{part_id: id, round: 0}), do: "pipe-rule-#{id}"
+  defp rule_id(%{part_id: id, round: round}), do: "pipe-rule-#{id}-r#{round}"
 
   # How many times what the kind's form shows changed outside it (`round`), against the mark of
   # what it showed (`Typed.edited/3`); its own typing keeps it.
   defp keep_round(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :kept, nil)
 
   defp keep_round(
-         %{assigns: %{pipe: %{id: id}, kept: %{subject: id} = kept, session: session}} = socket
+         %{assigns: %{pipe: %{id: id}, kept: %{part_id: id} = kept, session: session}} = socket
        ) do
     shown = PipeSetup.shown(session.document, id)
 
@@ -143,7 +143,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     do: assign(socket, :kept, kept(pipe.id, PipeSetup.shown(session.document, pipe.id), 0))
 
   defp kept(id, shown, round),
-    do: %{subject: id, mark: Typed.mark(shown), round: round, opened: Typed.opening()}
+    do: %{part_id: id, mark: Typed.mark(shown), round: round, opened: Typed.opening()}
 
   # The kind's form: its values and choices, and the id it is drawn under, which follows what the
   # pipe is (not its name) and `round`, so a change from elsewhere draws it again.
@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       token: session.token,
       actor: assigns[:current_user],
       workflow_id: session.resource_id,
-      subject: pipe.id,
+      part_id: pipe.id,
       opened: assigns.kept.opened,
       reopens: {__MODULE__, assigns.id},
       kind: stored["kind"],

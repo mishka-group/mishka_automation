@@ -34,7 +34,8 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Token do
     label: "A GitHub token",
     summary: "Reads code and issues on GitHub and opens pull requests.",
     settings: Settings,
-    sends?: true
+    sends?: true,
+    token?: true
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
