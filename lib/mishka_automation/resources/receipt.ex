@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Receipt do
     notifiers: [Ash.Notifier.PubSub]
 
   alias MishkaAutomation.Resources.Checks.ReceiptReader
+  alias MishkaAutomation.Run.Log
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @statuses [:verified, :failed, :partial, :unverified]
@@ -226,6 +227,7 @@ defmodule MishkaAutomation.Receipt do
       argument :since, :utc_datetime_usec
       argument :until, :utc_datetime_usec
       argument :level, :string
+      argument :levels, {:array, :atom}, constraints: [items: [one_of: Log.levels()]]
       argument :source, :string
       argument :q, :string
       argument :by, :string
@@ -249,6 +251,7 @@ defmodule MishkaAutomation.Receipt do
       argument :since, :utc_datetime_usec
       argument :until, :utc_datetime_usec
       argument :level, :string
+      argument :levels, {:array, :atom}, constraints: [items: [one_of: Log.levels()]]
       argument :source, :string
       argument :q, :string
       argument :by, :string

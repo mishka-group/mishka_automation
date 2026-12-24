@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.Control.Receipts do
   through `MishkaAutomation.Receipt`'s `:log` (one site) and `:master_log` (a master on All
   sites), as `user`: a receipt the reader may not read is neither a row nor a count.
 
-    * `page/4` - one page of receipts, newest first, keyset-paged. One query.
+    * `page/5` - one page of receipts, newest first, keyset-paged. One query.
+    * `total/2` - how many receipts the arguments keep. One query.
     * `newer/3` - the receipts saved after a time, what arrived live. One query.
     * `counts/2` - every count the controls show: the operations and the nodes seen in the window
       (one query), then every count in one aggregate query.
@@ -34,15 +35,16 @@ defmodule MishkaAutomationWeb.Control.Receipts do
   One page of receipts for `user` that `args` keeps, newest first, after `after_keyset` when
   given: `{receipts, more?, keyset}`.
   """
-  @spec page(map(), map(), String.t() | nil, pos_integer()) ::
+  @spec page(map(), map(), String.t() | nil, pos_integer(), list()) ::
           {[struct()], boolean(), String.t() | nil}
-  def page(user, args, after_keyset, limit) do
+  def page(user, args, after_keyset, limit, loads \\ []) do
     case ReceiptLog.shown?(args) do
       true ->
         page = Enum.reject([limit: limit, after: after_keyset], &is_nil(elem(&1, 1)))
 
         user
         |> query(args)
+        |> Ash.Query.load(loads)
         |> Ash.read(Reads.reader(user) ++ [page: page])
         |> case do
           {:ok, %{results: rows, more?: more?}} -> {rows, more?, keyset(List.last(rows))}
@@ -51,6 +53,17 @@ defmodule MishkaAutomationWeb.Control.Receipts do
 
       false ->
         {[], false, nil}
+    end
+  end
+
+  @doc "How many receipts `args` keeps for `user`: what a file of them will hold. One query."
+  @spec total(map(), map()) :: non_neg_integer()
+  def total(user, args) do
+    with true <- ReceiptLog.shown?(args),
+         {:ok, count} <- user |> query(args) |> Ash.count(Reads.reader(user)) do
+      count
+    else
+      _none -> 0
     end
   end
 

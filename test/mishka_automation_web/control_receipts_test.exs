@@ -344,15 +344,66 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert has_element?(view, "[data-testid=control-receipt-pill]", "Verified")
   end
 
-  test "Export the log counts only the runs' lines it writes and says the receipts are not in it",
-       ctx do
-    seed!(ctx.site)
-    view = open(ctx.reader, @path <> "?level=debug")
+  defp exporting(view) do
     view |> element("[data-testid=control-export]") |> render_click()
+    [form] = all(view, "[id^=control-export-form-] form", "id")
+    form
+  end
 
-    card = text(view, "label:has(input[value=filters])")
-    assert card =~ "0 events now"
-    assert card =~ "The 5 receipts in view are not in the file."
+  test "Export the log writes the receipts the page shows, and the lines of runs apart", ctx do
+    seed!(ctx.site)
+    view = open(ctx.reader, @path <> "?level=debug&source=receipt")
+    form = exporting(view)
+
+    assert has_element?(view, "input[name='form[holds]'][value=receipts][checked]")
+    assert text(view, "label:has(input[value=filters])") =~ "5 receipts now"
+
+    view |> form("#" <> form) |> render_change(%{"form" => %{"holds" => "runs"}})
+    assert text(view, "label:has(input[value=filters])") =~ "0 events now"
+
+    view
+    |> form("#" <> form)
+    |> render_submit(%{"form" => %{"holds" => "receipts", "format" => "csv"}})
+
+    drain()
+
+    assert unmarked(render(view)) =~ "The file is ready: automation-receipts.csv with 5 receipts."
+    [src] = all(view, "[data-testid=control-log-download]", "src")
+
+    [_header | rows] =
+      build_conn_for_host()
+      |> log_in(ctx.reader)
+      |> get(src)
+      |> response(200)
+      |> String.split("\r\n", trim: true)
+
+    assert Enum.map(rows, &(&1 |> String.split(",") |> Enum.at(2))) == receipts(view)
+  end
+
+  test "the export of a filtered log keeps Status, Who and Operation", ctx do
+    seed!(ctx.site)
+    view = open(ctx.reader, @path <> "?level=debug&source=receipt&rstatus=failed")
+    form = exporting(view)
+
+    assert text(view, "label:has(input[value=filters])") =~ "1 receipt now"
+    view |> form("#" <> form) |> render_submit(%{"form" => %{"format" => "jsonl"}})
+    drain()
+
+    assert unmarked(render(view)) =~
+             "The file is ready: automation-receipts.jsonl with 1 receipt."
+  end
+
+  test "who may not read receipts is not offered a file of them", ctx do
+    seed!(ctx.site)
+
+    stranger =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+    view = open(stranger, @path <> "?level=debug")
+    exporting(view)
+
+    refute has_element?(view, "input[name='form[holds]']")
+    assert text(view, "label:has(input[value=filters])") =~ "0 events now"
   end
 
   test "a reader who may not read receipts sees neither their rows nor their count", ctx do

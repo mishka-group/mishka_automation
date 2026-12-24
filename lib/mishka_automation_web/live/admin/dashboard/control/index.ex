@@ -738,7 +738,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   def handle_info({:form_saved, :create, %LogExport{} = export}, socket) do
     Enum.each(Topics.log_export(export.id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
-    writing = %{id: export.id, written: 0, count: export.count}
+    writing = %{id: export.id, holds: export.holds, written: 0, count: export.count}
     {:noreply, assign(socket, :writing, writing)}
   end
 
@@ -1029,7 +1029,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def handle_event("export", _params, %{assigns: %{args: args, log: %{counts: counts}}} = socket)
       when is_map(args) do
     shown = %{runs: matched(counts.runs, args), receipts: matched(counts.receipts, args)}
-    defaults = Export.defaults(run_args(read_args(args)), args[:level] || "debug", shown)
+    user = socket.assigns.current_user
+    defaults = Export.defaults(read_args(args), args[:level] || "debug", shown, user)
 
     new_socket =
       socket

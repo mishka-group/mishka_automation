@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Receipts.Log do
   | `:failed` | error |
 
   `filter/2` keeps the receipts the log's arguments name; each adds up: `since` and `until` (on
-  `finished_at`), `level` (this level and up), `source` (a receipt is kept when no source is
+  `finished_at`), `level` (this level and up), `levels` (these levels alone), `source` (a receipt is kept when no source is
   picked or `receipt` is one of them), `q` (each word is found in the operation, the receipt id or
   the subject id), `site_id` (one site of a master's All sites), `receipt_id` (one receipt, "Only
   its events"), and the receipt's own filters, `op` (one operation), `rstatus` (one status),
@@ -90,6 +90,7 @@ defmodule MishkaAutomation.Receipts.Log do
         query
         |> Reads.within(:finished_at, args[:since], args[:until])
         |> level(args[:level])
+        |> levels(args[:levels])
         |> Reads.words(args[:q], &word/2)
         |> keep(:site_id, args[:site_id])
         |> keep(:receipt_id, args[:receipt_id])
@@ -105,6 +106,13 @@ defmodule MishkaAutomation.Receipts.Log do
 
   defp level(query, level) when level in [nil, "", :debug, "debug", :info, "info"], do: query
   defp level(query, level), do: Ash.Query.filter(query, status in ^statuses_from(level))
+
+  defp levels(query, none) when none in [nil, []], do: query
+
+  defp levels(query, levels) do
+    statuses = Enum.filter(@statuses, &(level_of(&1) in levels))
+    Ash.Query.filter(query, status in ^statuses)
+  end
 
   defp word(word, query) do
     like = "%" <> Value.escape_like(word) <> "%"

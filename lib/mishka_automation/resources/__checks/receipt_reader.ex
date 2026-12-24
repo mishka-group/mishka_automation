@@ -48,6 +48,17 @@ defmodule MishkaAutomation.Resources.Checks.ReceiptReader do
     end
   end
 
+  @doc """
+  Whether `reader` holds the permission to read receipts in the dashboard, the first test alone: what
+  a page asks before it offers something about receipts. The rows are still filtered by all three.
+  """
+  @spec reads?(map() | nil) :: boolean()
+  def reads?(reader) do
+    reader
+    |> AccessPermissions.with_permissions()
+    |> AccessPermissions.match?(%{}, permissions: [read(:dashboard)])
+  end
+
   defp subject(%{subject: %{} = subject}), do: subject
   defp subject(_authorizer), do: %{}
 

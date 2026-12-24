@@ -7,9 +7,13 @@ defmodule MishkaAutomation.LogExport do
   A file of the Control room's log (#79, "Export the log"), for a person's own log tools. The form
   (gervaz, `:export_log`) offers:
 
+    * **What the file holds** (`holds`): `:runs`, the lines of runs, or `:receipts`, the agent
+      receipts the log shows beside them (`MishkaAutomation.Receipts.LogFile`). Offered to a person
+      who may read receipts; one who may not has nothing to export of them;
     * **Which events** (`range`): `:filters`, what the log's filters show now (the window's start
       `since`, `source`, the words `q`, `by`, one site of All sites `event_site_id`, and the box or
-      run whose lines it shows: `run_id`, `workflow_id`, `project_id`, `started_by`), or every line
+      run whose lines it shows: `run_id`, `workflow_id`, `project_id`, `started_by`; of receipts also `receipt_id`, `op`,
+      `rstatus`, `rsource` and `rnode`), or every line
       of `:hour` (the last hour) or `:day` (the last 24 hours), whatever the filters say;
     * **Format** (`format`): `:jsonl` (JSON lines), `:csv` or `:otel` (OpenTelemetry's OTLP JSON
       logs, with the run's trace id and a span id for each line, so a trace opens in another tool);
@@ -120,11 +124,21 @@ defmodule MishkaAutomation.LogExport do
 
       groups do
         group :file do
-          fields [:range, :format, :levels, :leave_out_text]
+          fields [:holds, :range, :format, :levels, :leave_out_text]
         end
       end
 
       fields do
+        field :holds, :segmented do
+          default "runs"
+          options &MishkaAutomation.LogExport.holds_options/0
+          visible &MishkaAutomation.LogExport.offers_receipts?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What the file holds") end
+          end
+        end
+
         field :range, :choice_cards do
           default "filters"
           options &MishkaAutomation.LogExport.range_options/1
@@ -195,6 +209,7 @@ defmodule MishkaAutomation.LogExport do
       primary? true
 
       accept [
+        :holds,
         :range,
         :format,
         :levels,
@@ -207,7 +222,12 @@ defmodule MishkaAutomation.LogExport do
         :run_id,
         :workflow_id,
         :project_id,
-        :started_by
+        :started_by,
+        :receipt_id,
+        :op,
+        :rstatus,
+        :rsource,
+        :rnode
       ]
 
       validate attribute_does_not_equal(:levels, []),
@@ -265,6 +285,14 @@ defmodule MishkaAutomation.LogExport do
 
   attributes do
     uuid_v7_primary_key :id
+
+    attribute :holds, :atom do
+      allow_nil? false
+      public? true
+      default :runs
+      constraints one_of: [:runs, :receipts]
+      description "The lines of runs, or the agent receipts."
+    end
 
     attribute :range, :atom do
       allow_nil? false
@@ -348,6 +376,36 @@ defmodule MishkaAutomation.LogExport do
       description "Only the lines of runs started this way (a run's `started_by_kind`)."
     end
 
+    attribute :receipt_id, :string do
+      public? true
+      constraints max_length: 60
+      description "Only this receipt."
+    end
+
+    attribute :op, :string do
+      public? true
+      constraints max_length: 200
+      description "Only the receipts of this operation."
+    end
+
+    attribute :rstatus, :string do
+      public? true
+      constraints max_length: 20
+      description "Only the receipts with this status."
+    end
+
+    attribute :rsource, :string do
+      public? true
+      constraints max_length: 20
+      description "Only the receipts somebody of this kind asked for."
+    end
+
+    attribute :rnode, :string do
+      public? true
+      constraints max_length: 200
+      description "Only the receipts of this node."
+    end
+
     attribute :count, :integer do
       public? true
       description "How many lines the file holds: counted when asked, written by its job."
@@ -360,64 +418,70 @@ defmodule MishkaAutomation.LogExport do
     update_timestamp :updated_at, public?: true
   end
 
+  @doc "The two things a file may hold, for its form."
+  @spec holds_options() :: [{String.t(), String.t()}]
+  def holds_options do
+    [
+      {dgettext("mishka_gervaz", "Lines of runs"), "runs"},
+      {dgettext("mishka_gervaz", "Agent receipts"), "receipts"}
+    ]
+  end
+
+  @doc "Whether the form offers receipts: its page says so for a person who may read them."
+  @spec offers_receipts?(map()) :: boolean()
+  def offers_receipts?(%{defaults: %{reads_receipts?: reads?}}), do: reads?
+  def offers_receipts?(_state), do: false
+
   @doc """
-  The three cards of "Which events". What the filters show names how many lines of runs they
-  show now, the `shown` the page passes in the form's defaults, and when they show receipts too
-  (`receipts`), says those are not in the file: it holds the runs' lines only.
+  The three cards of "Which events". What the filters show names how many the file will hold of
+  what the form holds now, the `shown` or the `receipts` the page passes in the form's defaults.
   """
   @spec range_options(map()) :: [keyword()]
   def range_options(state) do
-    shown =
-      case state do
-        %{defaults: %{shown: shown} = defaults} when is_integer(shown) ->
-          shown
-          |> shown_text()
-          |> with_receipts(Map.get(defaults, :receipts, 0))
-
-        _no_count ->
-          nil
-      end
+    holds = MishkaAutomationWeb.FormState.value(state, :holds, "runs")
 
     [
       [
         label: dgettext("mishka_gervaz", "What the filters show"),
         value: "filters",
-        description: shown
+        description: now_text(holds, Map.get(state, :defaults))
       ],
       [
         label: dgettext("mishka_gervaz", "The last hour"),
         value: "hour",
-        description: dgettext("mishka_gervaz", "Every event, whatever the filters say")
+        description: every_text(holds)
       ],
       [
         label: dgettext("mishka_gervaz", "The last 24 hours"),
         value: "day",
-        description: dgettext("mishka_gervaz", "Every event, whatever the filters say")
+        description: every_text(holds)
       ]
     ]
   end
 
-  defp shown_text(shown),
+  defp now_text("receipts", %{receipts: count}) when is_integer(count),
+    do:
+      dgettext(
+        "mishka_gervaz",
+        ".input {$count :number}\n.match $count\none {{1 receipt now}}\n* {{{$count} receipts now}}",
+        count: count
+      )
+
+  defp now_text(_runs, %{shown: count}) when is_integer(count),
     do:
       dgettext(
         "mishka_gervaz",
         ".input {$count :number}\n.match $count\none {{1 event now}}\n* {{{$count} events now}}",
-        count: shown
+        count: count
       )
 
-  defp with_receipts(text, receipts) when is_integer(receipts) and receipts > 0 do
-    dgettext("mishka_gervaz", "{$events}. {$receipts}",
-      events: text,
-      receipts:
-        dgettext(
-          "mishka_gervaz",
-          ".input {$count :number}\n.match $count\none {{The receipt in view is not in the file.}}\n* {{The {$count} receipts in view are not in the file.}}",
-          count: receipts
-        )
-    )
-  end
+  defp now_text(_holds, _no_count), do: nil
 
-  defp with_receipts(text, _receipts), do: text
+  defp every_text("receipts"),
+    do: dgettext("mishka_gervaz", "Every receipt, whatever the filters say")
+
+  defp every_text(_runs),
+    do: dgettext("mishka_gervaz", "Every event, whatever the filters say")
 
   @doc "The three formats of the file, for its form."
   @spec format_options() :: [{String.t(), String.t()}]
@@ -441,6 +505,5 @@ defmodule MishkaAutomation.LogExport do
   end
 
   @doc false
-  def ended(%{data: export}),
-    do: %{id: export.id, state: export.state, count: export.count, format: export.format}
+  def ended(%{data: export}), do: Map.take(export, [:id, :state, :count, :format, :holds])
 end

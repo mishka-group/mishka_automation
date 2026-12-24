@@ -50,6 +50,8 @@ Every night, for each site and in this order:
 
 - **Control room**, the source "Receipts": status, who, operation and node narrow the log, a trace id
   opens the stages, and "Stopped here" marks the one that stopped it.
+- **A file**: "Export the log" with "Agent receipts" writes the receipts the filters show, as JSON
+  lines, CSV or OpenTelemetry. What was expected and seen is in it only when the text is kept.
 - **One run** and its Turns: each step or call that changed something says "Receipt: verified", or
   where it stopped.
 - **An agent** is told `"receipt"` beside the answer of a tool, and reads one with `receipts.read` and
