@@ -29,9 +29,8 @@ defmodule MishkaAutomation.Evals.Month do
   def left(site_id),
     do: site_id |> SiteLimits.eval_month() |> Decimal.sub(spent(site_id)) |> Decimal.max(0)
 
-  @doc "What the eval runs of `site_id` cost this month, in US dollars. One query."
-  @spec spent(String.t()) :: Decimal.t()
-  def spent(site_id) do
+  # What its eval runs cost this month, in US dollars.
+  defp spent(site_id) do
     since = Trust.month_start(site_id)
 
     EvalRun

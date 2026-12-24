@@ -240,7 +240,11 @@ defmodule MishkaAutomation.Evals.OnSkill do
   (`passing` of `cases`), and how many of those workflows (`parts`) were not tried yet (`untried`). Two
   queries.
   """
-  @spec standing(Skill.t()) :: %{
+  @spec standing(%{
+          :slug => String.t(),
+          :site_id => String.t() | nil,
+          optional(atom()) => term()
+        }) :: %{
           parts: non_neg_integer(),
           untried: non_neg_integer(),
           passing: non_neg_integer(),
