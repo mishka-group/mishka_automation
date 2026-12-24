@@ -925,7 +925,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=uses-tools] [data-testid=uses-chip]",
-               words("web.fetch")
+               words("Call a web address")
              )
 
       assert has_element?(view, "[data-testid=uses-models]", words("None. It has no AI step."))
@@ -962,7 +962,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                ~s([data-testid=uses-tools] [data-testid=uses-chip][href="#{MishkaAutomationWeb.Routes.tool_path("blog:blog_post:publish")}"]),
-               "blog:blog_post:publish"
+               "Publish a blog post"
              )
     end
 
