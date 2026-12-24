@@ -251,7 +251,7 @@ defmodule MishkaAutomation.Evals do
       EvalSuite
       |> Ash.Query.filter(
         subject == ^subject and runs_on != :hand and not is_nil(settings_key) and
-          settings_key != ^key
+          settings_key != ^key and not rests?
       )
       |> ask_each("settings")
     end

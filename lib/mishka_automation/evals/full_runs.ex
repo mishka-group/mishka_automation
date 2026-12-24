@@ -114,7 +114,7 @@ defmodule MishkaAutomation.Evals.FullRuns do
   defp sites do
     EvalSuite
     |> Ash.Query.for_read(:engine_read, %{}, authorize?: false)
-    |> Ash.Query.filter(runs_on == :always and exists(cases, true))
+    |> Ash.Query.filter(runs_on == :always and exists(cases, true) and not rests?)
     |> Ash.Query.distinct(:site_id)
     |> Ash.Query.select([:id, :site_id])
     |> Ash.read!(authorize?: false, page: false)

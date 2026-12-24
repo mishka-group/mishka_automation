@@ -7,6 +7,7 @@ defmodule MishkaAutomation.Resources.Preparations.EvalSuiteList do
   The read of the Evals page's table (`MishkaAutomation.EvalSuite :overview`, #329): the suites
   whose last run is under its bar or got worse first, then those a person made, those of the parts,
   in the order of #69, and the workflows', by name.
+  One whose workflow is archived rests and is not among them (`rests?`).
   `view` keeps the ones under their bar (`:failing`), with examples a plugin ships (`:plugins`) or
   of a workflow (`:workflows`); `search` those with a word in their name, in what they prove or in
   the name of their part (`parts`, the parts that word names).
@@ -34,6 +35,7 @@ defmodule MishkaAutomation.Resources.Preparations.EvalSuiteList do
   @impl true
   def prepare(query, _opts, _context) do
     query
+    |> Ash.Query.filter(not rests?)
     |> kept(Ash.Query.get_argument(query, :view))
     |> searched(Ash.Query.get_argument(query, :search), Ash.Query.get_argument(query, :parts))
     |> Ash.Query.sort(place: :asc, shown_name: :asc, id: :asc)

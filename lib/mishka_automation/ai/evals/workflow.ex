@@ -151,6 +151,7 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
     |> Ash.Query.load(:live_version)
     |> Ash.read_one(tenant: suite.site_id, authorize?: false)
     |> case do
+      {:ok, %{state: :archived}} -> {:error, said(gettext_noop("Its workflow is archived."))}
       {:ok, %{} = workflow} -> {:ok, workflow}
       _gone -> {:error, said(gettext_noop("Its workflow is not here any more."))}
     end

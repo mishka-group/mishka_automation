@@ -22,6 +22,10 @@ defmodule MishkaAutomation.EvalSuite do
     * `:made`, one a person made on the Evals page (`:make`), with examples of their own, and may
       remove (`:remove`). A subject's sources ship their examples to its `:part` suite alone.
 
+  A workflow's suite rests while its workflow is archived (`rests?`): it is not on the Evals page nor in
+  its sums, no full run or night takes it, and asking it is refused. Restoring the workflow brings it
+  back as it was.
+
   The first two are made by `MishkaAutomation.Evals.Provide` when Evals is read.
 
   ## When it runs
@@ -245,7 +249,7 @@ defmodule MishkaAutomation.EvalSuite do
     read :to_run do
       description "The suites of the installed `subjects` a person may run that have an example: what \"Run every suite\" runs."
       argument :subjects, {:array, :string}, allow_nil?: false, default: []
-      filter expr(subject in ^arg(:subjects) and exists(cases, true))
+      filter expr(subject in ^arg(:subjects) and exists(cases, true) and not rests?)
 
       prepare build(select: [:id, :site_id, :part, :name, :kind])
     end
@@ -782,6 +786,13 @@ defmodule MishkaAutomation.EvalSuite do
               expr(if is_nil(workflow_id), do: name, else: workflow.name) do
       public? true
       description "Its name, or its workflow's as it is now."
+    end
+
+    calculate :rests?,
+              :boolean,
+              expr(not is_nil(workflow_id) and workflow.state == :archived) do
+      public? true
+      description "Whether it rests, since its workflow is archived."
     end
 
     calculate :place,

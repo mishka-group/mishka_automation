@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
       <.live_component
         :if={@shown != "wait"}
         module={MishkaGervaz.Table.Web.Live}
-        id="eval-cases"
+        id={cases_table()}
         resource={MishkaAutomation.EvalCase}
         current_user={@context.actor}
         fixed_filters={%{suite: @record.id}}
@@ -138,6 +138,10 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     </section>
     """
   end
+
+  @doc "The id of the table of the Cases tab, which the page reads again after a run."
+  @spec cases_table() :: String.t()
+  def cases_table, do: "eval-cases"
 
   @doc "The Runs tab."
   @spec runs(map()) :: Phoenix.LiveView.Rendered.t()

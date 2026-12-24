@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
   import MishkaAutomation.Test.UrlToDraft, only: [made!: 1, models!: 3]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.EvalCase
+  alias MishkaAutomation.{EvalCase, Evals}
+  alias MishkaAutomation.Evals.{FullRuns, Overview}
   alias MishkaAutomation.Test.{AI, BlogDesk}
   alias MishkaAutomationWeb.Routes
 
@@ -152,6 +153,10 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     add!(view, "The mugs", %{"0" => %{"rule" => "holds", "path" => "steps.write.output.title"}})
     assert text(view, "#eval-case-window") =~ "Rule 1: write the texts, one a line."
 
+    # The reader is moved to the refused rules, whose reason stands above their first box.
+    assert has_element?(view, "#eval-case-window [phx-mounted*='-field-rules']")
+    assert has_element?(view, "#eval-case-window [id$='-field-rules'] div[class*='order-1']")
+
     add!(view, "The mugs", @rules)
 
     assert [%{name: "The mugs", input: %{"start" => %{"url" => @url}}} = kase] =
@@ -178,6 +183,10 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     ran!(ctx, suite, view)
     assert_received {:fetched, "/news/mugs"}
     refute_received {:fetched, _path}
+
+    # The page that was open all along reads the case's new result, with no reload.
+    render_async(view)
+    assert has_element?(view, "[data-testid=eval-case][data-state=pass]")
 
     view = open(ctx.conn, Routes.eval_suite_path(suite.id) <> "?case=" <> kase.id)
     assert text(view, "[data-testid=eval-suite-pill]") == "1 of 1 pass"
@@ -227,6 +236,56 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
     assert has_element?(tab, "[data-testid=checks-case][data-state=fail]", "The mugs")
 
     assert BlogDesk.posts(ctx.site.id) == []
+  end
+
+  test "a run at the suite's cap says how many cases ran, and is no pass", ctx do
+    {suite, _kase, view} = mugs!(ctx)
+    one = Evals.at_most(suite)
+    add!(view, "The mugs again", @rules)
+
+    MishkaAutomation.configure_eval_suite!(suite, %{cap: one},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    ran!(ctx, suite, view)
+    view = open(ctx.conn, Routes.eval_suite_path(suite.id))
+    assert text(view, "[data-testid^=eval-suite-banner]") =~ "It ran 1 of 2. The cap was reached."
+    refute has_element?(view, "[data-testid=eval-suite-banner-passed]")
+  end
+
+  test "the suite of an archived workflow rests, and comes back with it", ctx do
+    {suite, _kase, _view} = mugs!(ctx)
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    row = ~s([data-testid=evals-row][data-suite="#{suite.id}"])
+    assert has_element?(open(ctx.conn, Routes.evals_path()), row)
+    assert %{suites: 1, cases: 1} = FullRuns.count(ctx.admin, ctx.site.id)
+
+    archived = MishkaAutomation.archive_workflow!(ctx.workflow, opts)
+
+    refute has_element?(open(ctx.conn, Routes.evals_path()), row)
+    assert %{suites: 0, cases: 0} = FullRuns.count(ctx.admin, ctx.site.id)
+    assert FullRuns.suites(:night, ctx.site.id) == []
+    assert %{cases: %{all: 0}, views: %{workflows: 0}} = Overview.numbers(ctx.admin)
+
+    page = open(ctx.conn, Routes.eval_suite_path(suite.id))
+    assert text(page, "[data-testid=eval-suite-banner-unready]") =~ "Its workflow is archived"
+    assert has_element?(page, "[data-testid=eval-suite-run][disabled]")
+
+    assert page |> element("[data-testid=eval-suite-remedy]") |> render() =~
+             Routes.workflow_path(ctx.workflow.id)
+
+    assert {:error, refused} = MishkaAutomation.ask_eval_run(suite, opts)
+    assert Exception.message(refused) =~ "Its workflow is archived."
+
+    MishkaAutomation.unarchive_workflow!(archived, opts)
+    assert has_element?(open(ctx.conn, Routes.evals_path()), row)
+    assert %{suites: 1, cases: 1} = FullRuns.count(ctx.admin, ctx.site.id)
+
+    refute has_element?(
+             open(ctx.conn, Routes.eval_suite_path(suite.id)),
+             "[data-testid=eval-suite-run][disabled]"
+           )
   end
 
   test "what a person typed comes back in the form that edits it", ctx do

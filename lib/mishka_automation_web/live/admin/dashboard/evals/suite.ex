@@ -90,7 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Design, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Evals.{CandidateDrawer, CaseDrawer, Words}
+  alias MishkaAutomationWeb.Evals.{CandidateDrawer, CaseDrawer, SuiteTabs, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -137,22 +137,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> MishkaAutomationWeb.Live.tables(&Topics.eval/1, &heard/1, halt: false)
   end
 
-  # A run that ended while a case is open: its drawer shows the new result.
-  defp heard(%{assigns: %{suite: %{current_run: %{}}, drawer: {:case, %{id: id}}}} = socket) do
-    case load(socket) do
-      %{assigns: %{suite: %{current_run: nil}}} = ended -> opened(ended, id)
-      running -> running
+  # A run that ended gives the cases a new last result: their table and the open case are read again.
+  defp heard(%{assigns: %{suite: before}} = socket) do
+    new_socket = load(socket)
+
+    case ended(new_socket.assigns.suite) == ended(before) do
+      true -> new_socket
+      false -> new_socket |> results_read() |> dated()
     end
   end
 
-  defp heard(%{assigns: %{suite: %{last_run: %{id: before}}}} = socket) do
-    case load(socket) do
-      %{assigns: %{suite: %{last_run: %{id: ^before}}}} = same -> same
-      newer -> dated(newer)
+  # The newest runs of the suite that are over, the whole one's and one case's.
+  defp ended(%{last_run: last, alone_run: alone}), do: {last && last.id, alone && alone.id}
+  defp ended(nil), do: nil
+
+  defp results_read(socket) do
+    send_update(MishkaGervaz.Table.Web.Live, id: SuiteTabs.cases_table(), gervaz_refresh: true)
+
+    case socket.assigns.drawer do
+      {:case, %{id: id}} -> opened(socket, id)
+      _closed -> socket
     end
   end
-
-  defp heard(socket), do: socket |> load() |> dated()
 
   defp opened(socket, id) do
     case read_case(socket, id) do
@@ -229,6 +235,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   defp waiting(socket), do: assign(socket, :waiting, 0)
 
   defp remedy(%{unready: nil, could_not: nil}), do: nil
+
+  defp remedy(%{unready: %{rests?: true}, workflow_id: id}),
+    do: %{label: gettext("Open its workflow"), path: Routes.workflow_path(id)}
+
   defp remedy(suite), do: Evals.remedy(suite)
 
   defp read_suite(user, by) do
@@ -1220,6 +1230,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   defp unready_text(%{gone?: true}),
     do: gettext("What it tests is not installed any more. Its past runs are kept.")
+
+  defp unready_text(%{rests?: true}),
+    do:
+      gettext(
+        "Its workflow is archived, so its cases rest: they don't run, by hand or at night, and count in no number. Restore the workflow and they go on."
+      )
 
   defp unready_text(%{why: why}),
     do:

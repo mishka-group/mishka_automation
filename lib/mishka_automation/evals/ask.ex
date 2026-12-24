@@ -8,6 +8,8 @@ defmodule MishkaAutomation.Evals.Ask do
   person, who becomes its reader when it reads as nobody yet, and queues its job at once. A run
   asked by the system and waiting for its turn starts now instead.
 
+  The suite of an archived workflow rests, so its ask is refused.
+
   With `case_id` (Run it again on a case) it asks a run of that one example, unless a run of the
   whole suite waits already, which tries it too. An example of another suite is refused.
 
@@ -27,6 +29,7 @@ defmodule MishkaAutomation.Evals.Ask do
   @impl true
   def change(changeset, _opts, %{actor: actor}) do
     changeset
+    |> Ash.Changeset.before_action(&awake/1)
     |> Ash.Changeset.before_action(&own_case/1)
     |> Ash.Changeset.atomic_update(
       :asked_at,
@@ -50,6 +53,22 @@ defmodule MishkaAutomation.Evals.Ask do
       _changeset, error ->
         error
     end)
+  end
+
+  defp awake(%{data: %{workflow_id: nil}} = changeset), do: changeset
+
+  defp awake(%{data: suite} = changeset) do
+    case Ash.load!(suite, [:rests?], tenant: suite.site_id, authorize?: false) do
+      %{rests?: true} ->
+        Ash.Changeset.add_error(changeset,
+          field: :workflow_id,
+          message:
+            dgettext("errors", "Its workflow is archived. Restore the workflow to run its cases.")
+        )
+
+      _awake ->
+        changeset
+    end
   end
 
   defp draft(%{data: %{full_run_id: id, asked_at: %DateTime{}}} = changeset) when is_binary(id),
