@@ -30,6 +30,9 @@ defmodule MishkaAutomation.ToolsUseTest do
     :ok
   end
 
+  defp args(@read), do: %{}
+  defp args(_tool), do: %{"name" => "{{input.name}}"}
+
   defp workflow!(ctx, name, tool) do
     draft = %{
       "meta" => %{"name" => name},
@@ -42,7 +45,7 @@ defmodule MishkaAutomation.ToolsUseTest do
           "type" => "cms.tool_call",
           "name" => "Use it",
           "retry" => %{"max_attempts" => 1},
-          "settings" => %{"tool" => tool, "args" => %{"name" => "{{input.name}}"}}
+          "settings" => %{"tool" => tool, "args" => args(tool)}
         }
       ]
     }

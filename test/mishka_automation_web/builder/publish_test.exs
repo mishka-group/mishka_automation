@@ -315,7 +315,7 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
       "group" => "main",
       "type" => "cms.tool_call",
       "name" => "Save it",
-      "settings" => %{"tool" => tool, "args" => %{"title" => "Hours", "body" => "Nine to five"}}
+      "settings" => %{"tool" => tool, "args" => %{"title" => "Hours", "text" => "Nine to five"}}
     }
 
     Map.merge(@draft, %{"steps" => [step], "meta" => %{"name" => "Wait"}})

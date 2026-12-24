@@ -626,11 +626,14 @@ defmodule MishkaAutomation.StepType.ToolCall do
     end
   end
 
-  # A tool of an outside server, or one only the hub's plugins declare: no action of the CMS alone
-  # says what it does (`fixed`, `get_by`), the door does.
-  defp by_door?("outside:" <> _rest), do: true
+  @doc """
+  Whether the hub's door runs the tool `name` for a step: a tool of an outside server, or one only the
+  hub's plugins declare. No action of the CMS alone says what it does (`fixed`, `get_by`), the door does.
+  """
+  @spec by_door?(String.t()) :: boolean()
+  def by_door?("outside:" <> _rest), do: true
 
-  defp by_door?(name),
+  def by_door?(name),
     do: is_nil(Actions.lookup(name)) and not Enum.any?(Operation.all(), &(&1.name == name))
 
   defp door(tool, settings, data, context) do

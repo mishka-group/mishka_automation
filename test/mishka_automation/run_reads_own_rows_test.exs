@@ -253,14 +253,15 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
             "name" => "Bell",
             "type" => "cms.tool_call",
             "retry" => %{"max_attempts" => 1},
-            "settings" => %{"tool" => "workflows.read", "args" => %{}}
+            "settings" => %{"tool" => "workflows.read", "args" => %{"id" => "{{input.id}}"}}
           }
         ]
       }
 
       by = opts(ctx, ctx.admin)
-      tool = ["steps", Access.at(0), "settings", "tool"]
-      reads_bell = put_in(draft, tool, ctx.tool)
+      settings = ["steps", Access.at(0), "settings"]
+      bell = %{"tool" => ctx.tool, "args" => %{}}
+      reads_bell = put_in(draft, settings, bell)
       held = create_workflow!(%{project_id: ctx.project.id, draft: reads_bell}, by)
       assert {:error, refused} = MishkaAutomation.publish_workflow(held, %{}, by)
       assert unmarked(Exception.message(refused)) =~ "reads what belongs to one person alone"
@@ -268,7 +269,7 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
       # As one that was published before its tool was closed to runs.
       workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, by)
       live = Ash.get!(Version, workflow.live_version_id, tenant: ctx.site.id, authorize?: false)
-      Ash.Seed.update!(live, %{definition: put_in(live.definition, tool, ctx.tool)})
+      Ash.Seed.update!(live, %{definition: put_in(live.definition, settings, bell)})
 
       {:ok, run} =
         Scope.create(Run, :start, %{workflow_id: workflow.id, input: %{}}, ctx.admin, ctx.site.id)

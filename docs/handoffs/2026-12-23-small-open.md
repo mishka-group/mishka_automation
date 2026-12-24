@@ -31,6 +31,12 @@
   `:skip` stays the default, `:wait` holds its triggers' starts for the reason
   `WaitReason.Connection`. `Connection.Skips.needs/1` names the need from the workflow's row, for
   `Fire` and `StartRun`; `Skips.cleared/1` wakes them. ADR 0060. A new column.
+- **#352, a master's tools.** `Catalog.above_site?/1`: the hub offers no tool that names no site.
+- **A tool step's values.** `Tools.Arguments.wrong/3` checks names, needed inputs and written values
+  against the tool's own schema, in `Workflow.Draft.definition/3`, so apply, the Audit, publish and
+  the sandbox try say the same. A value from a path is judged by its name only.
+- **One name for a tool.** `Tools.name_of/1` for every page, message and bell; sentences an agent acts on
+  (the Audit, the hub's refusals) keep the id, since the agent types it.
 
 ## Tests
 

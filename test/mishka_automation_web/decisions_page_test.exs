@@ -1207,7 +1207,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       post =
         "# Teapots\n<script>alert(1)</script><b>One</b>\n" <> String.duplicate("A litre. ", 200)
 
-      args = %{"title" => "Teapots", "text" => post, "token" => "s3cr3t"}
+      args = %{"title" => "Teapots", "text" => post}
 
       run!(ctx, "Notes", [
         %{
@@ -1229,7 +1229,6 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         assert has_element?(view, body, "Title: Teapots")
         assert has_element?(view, body, "<script>alert(1)</script><b>One</b> A litre.")
         assert has_element?(view, body, ~s|more letters in "What it hands the tool"|)
-        assert has_element?(view, body, "Token: [hidden]")
         refute has_element?(view, "#{body} b")
         refute has_element?(view, "#{body} script")
 
@@ -1244,7 +1243,6 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
         refute has_element?(view, "#{whole} b")
         refute has_element?(view, "#{whole} script")
-        refute render(view) =~ "s3cr3t"
       end
     end
 

@@ -277,7 +277,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
       "steps" => [
         step.("save", "Save it", "cms.tool_call", %{
           "tool" => "knowledge.save",
-          "args" => %{"title" => "Hours", "body" => "Nine to five"}
+          "args" => %{"title" => "Hours", "text" => "Nine to five"}
         }),
         step.("tell", "Tell them", "http", %{"url" => "https://example.com/", "method" => "POST"})
       ]

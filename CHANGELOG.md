@@ -30,6 +30,12 @@
 - A "Use a CMS tool" step asks a tool's rules with the values it hands over, as the hub does. A
   workflow whose step publishes a post, for example, may now ask a person first. The editor's Audit
   names such a step before a run.
+- A "Use a CMS tool" step whose values the tool would refuse is found before a run: a name the tool does
+  not know, a needed value left out, or a written value of the wrong kind. Such a workflow is not saved by
+  an agent, published or tried, and the sentence names the wrong input and the right ones.
+- A tool has one name for people, on its Library page, its row, the waiting banner, the messages and the
+  bell ("Publish a blog post"). Its technical name stands small beside it.
+- A workflow's "What it uses" lists the tools its steps really call, with their names from the Library.
 - The line of a "Send an email" step says "waiting to be sent" until the mail provider took the
   email, then that it was sent, or why it was not.
 - A workflow is not published while a step's tool is off, set to Never or always stopped by a rule.

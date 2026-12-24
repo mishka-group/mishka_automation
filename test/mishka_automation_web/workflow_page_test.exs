@@ -951,7 +951,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         "group" => "fetch",
         "type" => "cms.tool_call",
         "name" => "Use",
-        "settings" => %{"tool" => "blog:blog_post:publish", "args" => %{}}
+        "settings" => %{"tool" => "runtime:redirect:create", "args" => %{}}
       }
 
       draft = Map.update!(@draft, "steps", &(&1 ++ [step]))
@@ -961,8 +961,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(
                view,
-               ~s([data-testid=uses-tools] [data-testid=uses-chip][href="#{MishkaAutomationWeb.Routes.tool_path("blog:blog_post:publish")}"]),
-               "Publish a blog post"
+               ~s([data-testid=uses-tools] [data-testid=uses-chip][href="#{MishkaAutomationWeb.Routes.tool_path("runtime:redirect:create")}"]),
+               "Create a redirect"
              )
     end
 

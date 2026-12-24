@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   | Rule | Level | Group | Fix |
   |---|---|---|---|
-  | `step_setting`: a setting a step needs is empty or wrong | error | Steps | "Fill the default" when the setting has one |
+  | `step_setting`: a setting a step needs is empty or wrong, a value a "Use a CMS tool" step hands its tool among them (`MishkaAutomation.Tools.Arguments`) | error | Steps | "Fill the default" when the setting has one |
   | `question_form`: Ask a question has no field | error | Steps | "Add an answer field" |
   | `step_check`: the step type refuses its settings | error | Steps | — |
   | `rule_path`: a Choose a path rule reads a path no run holds, one row per rule | error | Steps | — |
@@ -30,7 +30,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `starter_permission`: the workflow asks one more CMS permission of whoever starts it, and its own person, whom every run nobody starts by hand acts as, does not hold it (`MishkaAutomation.Workflow.StarterPermission`) | warning | Before you publish | — |
   | `later_read`: a step reads one that has not run by then: it stands after it, or beside it in a group that runs together | warning | Steps | — |
   | `no_value`: a step (or a pipe's condition) reads a path under `steps.` that no step gives, such as a field an Extract step does not name (`MishkaAutomation.StepType.Output.gives?/3`) or one no record of a read has (`c:MishkaAutomation.StepType.lists/1`); a step whose values are not known in advance is left alone | warning | Steps | — |
-  | `tool_input`: a "Use a CMS tool" step does not hand its tool an input the tool needs (`MishkaAutomation.Tools.needed/2`), or hands it an empty one, one row per step | warning | Steps | — |
   | `same_again`: a "Use a CMS tool" step makes a record whose own value (a post's slug) is the same words in every run, so the second run is refused there | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
@@ -100,7 +99,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Engine.Walk
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rules.Kept
-  alias MishkaAutomation.Hub.Strict
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
@@ -150,7 +148,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         never_allowed(draft, Document.site_of(ctx)) ++
         no_connection(draft, Document.site_of(ctx)) ++
         tool_rights(draft, document, Document.site_of(ctx), ctx) ++
-        tool_inputs(draft, document, Document.site_of(ctx)) ++
         same_again(draft, document, Document.site_of(ctx)) ++
         scripts(draft, ctx) ++
         script_loops(document, ctx) ++
@@ -1329,38 +1326,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  # A tool step whose tool needs an input the step does not hand on: the run would fail there. An
-  # input with a `{{path}}` counts as handed, whatever the path gives, and so does one under
-  # `input`, the other shape the hub's door takes.
-  defp tool_inputs(draft, document, site_id) do
-    for step <- List.wrap(draft["steps"]),
-        tool = Use.tool_of(step),
-        [_one | _more] = missing <- [Enum.reject(Tools.needed(tool, site_id), &handed?(step, &1))] do
-      focus(
-        %{
-          rule: "tool_input",
-          level: :warning,
-          group: steps_group(),
-          node: step["id"],
-          message:
-            gettext("Its tool is not given what it needs: {$inputs}",
-              inputs: Strict.names(missing)
-            ),
-          detail:
-            gettext(
-              "The tool {$tool} refuses a call without them, so the run fails at this step.",
-              tool: tool
-            ),
-          suggestion:
-            gettext("Give each a value in the step's Setup, under What it hands the tool."),
-          fixes: []
-        },
-        %{"step" => step["id"], "field" => "args"},
-        places(document)
-      )
-    end
-  end
-
   # A record holds some values no other may have. One written with nothing of the run in it works once.
   defp same_again(draft, document, site_id) do
     for step <- List.wrap(draft["steps"]),
@@ -1418,16 +1383,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       _none -> nil
     end
   end
-
-  defp handed?(step, name) do
-    case get_in(step, ["settings", "args"]) do
-      %{} = args -> given?(args[name]) or (is_map(args["input"]) and given?(args["input"][name]))
-      _none -> false
-    end
-  end
-
-  defp given?(text) when is_binary(text), do: String.trim(text) != ""
-  defp given?(value), do: value != nil
 
   defp scripts(draft, ctx) do
     script = Plugins.key(MishkaAutomation.StepType.Script)

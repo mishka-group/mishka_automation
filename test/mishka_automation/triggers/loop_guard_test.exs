@@ -359,7 +359,12 @@ defmodule MishkaAutomation.Triggers.LoopGuardTest do
 
     test "is quiet for a tool that only changes a record beside a start on a new one" do
       MishkaAutomation.Test.BlogDesk.install!()
-      approve = %{"type" => "cms.tool_call", "settings" => %{"tool" => "blog:comment:approve"}}
+
+      approve = %{
+        "type" => "cms.tool_call",
+        "settings" => %{"tool" => "blog:comment:approve", "args" => %{"id" => "{{input.id}}"}}
+      }
+
       on = &%{"type" => "event", "settings" => %{"event" => "blog:comment:" <> &1}}
 
       assert ToolCall.writes_for(%{tool: "blog:comment:approve"}) == ["blog:comment:update"]

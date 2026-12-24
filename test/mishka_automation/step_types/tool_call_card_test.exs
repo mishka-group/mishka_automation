@@ -190,12 +190,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
            ]
   end
 
-  test "no values says so", ctx do
-    run = run!(ctx, @save, %{"args" => %{}})
-    assert ctx |> open_card(run) |> lines() == ["It sends no values."]
-  end
-
-  test "a read says its bounds too", ctx do
+  test "a read with no values says so, and its bounds", ctx do
     read = "automation:workflow:read"
     policy!(ctx, read, :ask)
     since = "2026-12-01T00:00:00Z"
