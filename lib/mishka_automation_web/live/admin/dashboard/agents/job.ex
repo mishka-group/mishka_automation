@@ -5,18 +5,24 @@
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   @moduledoc """
   One task of a coding agent (#70, design board Task) at
-  `/admin/dashboard/automation/agents/jobs/:id?tab=&file=`: its state, its six stages, and the tabs of
+  `/admin/dashboard/automation/agents/jobs/:id?tab=&file=`: its state, what happens now and what a
+  person can do about it (`MishkaAutomationWeb.Coding.JobHead`), its six stages, and the tabs of
   `automation.agents.job` (`MishkaAutomation.Hooks.JobPage`). A site admin opens their site's tasks, a
   master those of any site by the address.
 
-  Whoever holds `automation:agents:write` runs the checks again.
+  Whoever holds `automation:agents:write` gives, frees, stops, takes over and restarts it, writes to its
+  agent and runs the checks again (`MishkaAutomationWeb.Coding.JobPress`). Who made the task answers
+  what its agent asks too.
 
-  Live: it follows the site's tasks and their checks. The change of a file is read only while its tab is
-  open, and never comes with a message.
+  Live: it follows the site's tasks and their checks, and reads again once a minute, since an agent that
+  stops calling says nothing. `MishkaAutomation.Coding.Job` reads what the open tab shows, and the change
+  of a file never comes with a message.
 
   ## Test ids
 
-  `automation-agent-job-page`, `agent-job-not-here`, `agents-off`, `job-pill`; the tabs' in
+  `automation-agent-job-page`, `agent-job-not-here`, `agents-off`, `job-pill`, `job-agent`, `job-level`;
+  the head's in `MishkaAutomationWeb.Coding.JobHead`, the windows' in
+  `MishkaAutomationWeb.Coding.JobPress`, the tabs' in `MishkaAutomationWeb.Coding.JobTabs`,
   `MishkaAutomationWeb.Coding.ChangesTab` and `MishkaAutomationWeb.Coding.ChecksTab`.
   """
 
@@ -30,15 +36,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingTask, Topics}
-  alias MishkaAutomation.Coding.Checks
-  alias MishkaAutomationWeb.Coding.{ChecksTab, ChecksWords, Pairing, Parts, TaskParts, TaskWords}
+  alias MishkaAutomation.Coding.{Checks, Job}
+  alias MishkaAutomation.Coding.Tasks.JobForm
+  alias MishkaAutomationWeb.Coding.{ChecksTab, ChecksWords, JobHead, JobPress, JobTabs, JobWords}
+  alias MishkaAutomationWeb.Coding.{Pairing, Parts, TaskParts, TaskWords}
   alias MishkaAutomationWeb.{Components, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @page MishkaAutomation.Events.job_page()
+  # The presses after which the page shows something else; the others open a window or ask first.
+  @changing ~w(job_more job_stopped job_freed job_taken job_again ask_approve ask_refused)
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -49,16 +59,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       |> assign(page_title: gettext("Task"), current_user: user, at: Helpers.uuid(id))
       |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
       |> assign(tab: nil, file: 0, diff: nil, place?: true, check: nil)
-      |> Windows.attach()
+      |> JobPress.attach()
+      |> Ask.attach()
+      |> Windows.attach(start_over: :form_round, inline: [JobTabs.form()])
       |> Toast.attach()
       |> load()
+      |> Parts.look_again()
       |> Live.tables(&Topics.coding/1, &fresh/1, halt: false)
 
     {:ok, new_socket}
   end
 
   defp load(%{assigns: %{on?: true, at: id, current_user: user}} = socket) when is_binary(id) do
-    case CodingTask.of(id, user, [:site, :machine]) do
+    case CodingTask.of(id, user, Job.loads()) do
       {:ok, task} -> found(socket, task)
       {:error, _gone} -> missing(socket)
     end
@@ -66,7 +79,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
 
   defp load(socket), do: missing(socket)
 
-  defp missing(socket), do: assign(socket, task: nil, round: nil, tabs: [], context: %{})
+  defp missing(socket),
+    do: assign(socket, task: nil, round: nil, job: nil, tabs: [], context: %{})
 
   defp found(%{assigns: %{current_user: user}} = socket, task) do
     context = %{actor: user, site_id: task.site_id, record: task}
@@ -102,7 +116,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
   defp fresh(socket), do: socket |> load() |> tab_read()
 
   # What only one tab shows is read for that tab alone.
-  defp tab_read(%{assigns: %{task: %{}, tab: %{key: "changes"}} = assigns} = socket) do
+  defp tab_read(%{assigns: %{task: %{} = task, tab: tab} = assigns} = socket) do
+    job = Job.read(task, tab && tab.key, assigns.current_user, assigns.most)
+    socket |> assign(:job, job) |> tab_own()
+  end
+
+  defp tab_read(socket), do: socket
+
+  defp tab_own(%{assigns: %{tab: %{key: "changes"}} = assigns} = socket) do
     files = (assigns.round && assigns.round.files) || []
     file = if Enum.at(files, assigns.file), do: assigns.file, else: 0
 
@@ -113,10 +134,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
     assign(socket, file: file, diff: diff)
   end
 
-  defp tab_read(%{assigns: %{task: %{} = task, tab: %{key: "checks"}}} = socket),
+  defp tab_own(%{assigns: %{task: task, tab: %{key: "checks"}}} = socket),
     do: assign(socket, diff: nil, place?: Checks.place(task.site_id) != nil)
 
-  defp tab_read(socket), do: assign(socket, :diff, nil)
+  defp tab_own(socket), do: assign(socket, :diff, nil)
 
   ## Presses
 
@@ -140,12 +161,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
     {:noreply, new_socket}
   end
 
+  def handle_event(event, params, %{assigns: %{task: %{}}} = socket) do
+    new_socket = JobPress.press(event, params, socket) || socket
+    {:noreply, if(event in @changing, do: fresh(new_socket), else: new_socket)}
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, %{assigns: %{task: %{}}} = socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &fresh/1)}
 
+  def handle_info(:coding_look_again, socket),
+    do: {:noreply, socket |> fresh() |> Parts.look_again()}
+
+  def handle_info({:toast_undo, undo}, %{assigns: %{task: %{}}} = socket),
+    do: {:noreply, fresh(JobPress.undo(undo, socket) || socket)}
+
+  def handle_info({:form_saved, :create, %JobForm{} = form}, socket),
+    do: {:noreply, socket |> JobPress.saved(form) |> fresh()}
+
+  def handle_info({:form_cancelled, JobForm}, socket), do: {:noreply, JobPress.cancelled(socket)}
   def handle_info(_message, socket), do: {:noreply, socket}
 
   ## The page
@@ -172,15 +208,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
     tab = (assigns.tab && %{"tab" => assigns.tab.key}) || %{}
     row = Enum.find(ChecksWords.rows(assigns.task, assigns.round), &(&1.key == assigns.check))
 
+    request = Enum.find(requests(assigns.job), &(&1.id == assigns.request))
+
     assigns =
       assigns
-      |> assign(:check_row, row)
+      |> assign(check_row: row, asked: request)
       |> assign(:tab_links, RecordPage.tab_links(assigns.tabs, assigns.task, path, tab))
       |> assign(
         :part_context,
         Map.merge(
           assigns.context,
-          Map.take(assigns, [:may_write?, :round, :diff, :file, :place?])
+          Map.take(assigns, [:may_write?, :round, :diff, :file, :place?, :job, :say_round])
         )
       )
 
@@ -207,16 +245,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       >
         <:pill>
           <Components.pill entry={TaskWords.state(@task)} testid="job-pill" />
+          <Components.chip testid="job-agent">{JobWords.agent(@task)}</Components.chip>
+          <Components.chip testid="job-level">
+            {gettext("Level {$level}", level: @task.level)}
+          </Components.chip>
           <Components.site_label :if={is_nil(@current_user.site_id)} name={@task.site.name} />
         </:pill>
         <:sub>
           {TaskWords.meta(@task)}. {gettext("Only checks on the server can pass it.")}
         </:sub>
+        <:actions>
+          <JobHead.actions task={@task} ask={@job.ask} may_write?={@may_write?} />
+        </:actions>
 
+        <JobHead.banner
+          task={@task}
+          ask={@job.ask}
+          lines={@job.lines}
+          round={@round}
+          may_write?={@may_write?}
+        />
         <section class="rounded-2xl border border-[#ecebe6] bg-white px-5 py-4">
           <TaskParts.stages task={@task} />
         </section>
-        <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
+        <RecordPage.tabs
+          tabs={@tab_links}
+          tab={@tab && @tab.key}
+          guard={Windows.inline_dirty?(assigns)}
+        />
         <PageParts.part
           :if={@tab}
           part={@tab}
@@ -227,8 +283,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       </RecordPage.frame>
 
       <ChecksTab.drawer row={@check_row} task={@task} round={@round} />
+      <JobPress.window part={@part} round={@form_round} task={@task} user={@current_user} />
+      <JobPress.drawer
+        request={@asked}
+        card_id={@asked && @job.cards[@asked.id]}
+        task={@task}
+      />
+      <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
     """
   end
+
+  defp requests(%{requests: requests}), do: requests
+  defp requests(nil), do: []
 end

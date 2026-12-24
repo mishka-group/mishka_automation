@@ -1,0 +1,491 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Coding.JobPageTest do
+  @moduledoc """
+  The page of one coding task (#70): what each state offers and what its buttons do, the conversation
+  with its agent, what the agent asked, and what a reader, a master and another site see of it. Its
+  changes and checks are in `MishkaAutomationWeb.Coding.ChecksTest`.
+  """
+
+  # The hub counts its calls on a table of the node, and the page's host is the node's.
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Dev.Generator,
+    only: [generate: 1, coding_machine: 1, coding_message: 1, coding_task: 1]
+
+  import MishkaAutomation.Test.Case, only: [queries: 1]
+  import MishkaAutomation.Test.Factory, only: [create_project!: 2]
+  import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+
+  alias MishkaAutomation.Coding.{Job, Machines, Tasks}
+  alias MishkaAutomation.Coding.Tasks.Ask
+  alias MishkaAutomation.CodingTask
+  alias MishkaAutomationWeb.Coding.JobHead
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  @agents "admin:dashboard:automation:agents"
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = create_project!([name: "Shop"], actor: admin, tenant: site.id)
+    ctx = %{site: site, admin: admin, project: project}
+
+    %{
+      admin: admin,
+      project: project,
+      conn: log_in(build_conn_for_host(), admin),
+      desk: desk!(ctx)
+    }
+  end
+
+  defp desk!(ctx, opts \\ []) do
+    machine =
+      [name: "Desk", at_once: 3, project_ids: [ctx.project.id], actor: ctx.admin]
+      |> Keyword.merge(tenant: ctx.site.id)
+      |> Keyword.merge(opts)
+      |> coding_machine()
+      |> generate()
+
+    key = hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id)
+    caller = %{site_id: ctx.site.id, client_id: key.id, user_id: ctx.admin.id}
+    {:ok, machine} = Machines.pair_agent(caller, machine.__metadata__.code)
+    machine
+  end
+
+  defp task!(ctx, opts \\ []),
+    do:
+      [project_id: ctx.project.id, actor: ctx.admin, tenant: ctx.site.id]
+      |> Keyword.merge(opts)
+      |> coding_task()
+      |> generate()
+
+  defp claimed!(ctx, opts \\ []) do
+    {:ok, task} = Tasks.claim(ctx.desk, task!(ctx, opts).id)
+    task
+  end
+
+  # What the checks decide, without a round of them.
+  defp failed!(ctx, opts \\ []) do
+    ctx
+    |> claimed!(opts)
+    |> Ash.Seed.update!(%{
+      state: :failed,
+      stage: :checks,
+      fix_round: 2,
+      ended_at: DateTime.utc_now()
+    })
+  end
+
+  defp now(%{id: id, site_id: site_id}),
+    do: Ash.get!(CodingTask, id, tenant: site_id, authorize?: false)
+
+  defp open(conn, task, tab \\ nil) do
+    {:ok, view, _html} = live(conn, Routes.coding_job_path(task.id, tab))
+    view
+  end
+
+  # The page reads at once, as it does every minute; the tests of what it hears wait for that itself.
+  defp again(view) do
+    send(view.pid, :coding_look_again)
+    _read = render(view)
+    view
+  end
+
+  # Without the marks that keep a value apart in a text of another direction.
+  defp plain(html), do: String.replace(html, ["\u2068", "\u2069"], "")
+  defp says?(view, selector, words), do: view |> element(selector) |> render() |> plain() =~ words
+  defp one(testid), do: "[data-testid=#{testid}]"
+  defp press(view, testid), do: view |> element(one(testid)) |> render_click()
+
+  defp yes(view), do: view |> form("[data-role=gervaz-question] form") |> render_submit()
+
+  defp answer(view, reason) do
+    view
+    |> form("[data-role=admin-question] form", %{"reason" => reason})
+    |> render_submit()
+  end
+
+  defp undo(view), do: view |> element("button", "Undo") |> render_click()
+
+  defp buttons(view) do
+    for testid <- ~w(job-approve job-refuse job-words job-give job-take job-again job-stop),
+        has_element?(view, one(testid)),
+        do: testid
+  end
+
+  describe "a task nobody has" do
+    test "is given to one agent on one machine, and no other may take it", ctx do
+      task = task!(ctx, title: "The feed shows drafts")
+      other = desk!(ctx, name: "Laptop")
+      view = open(ctx.conn, task)
+
+      assert buttons(view) == ~w(job-give job-stop)
+
+      assert has_element?(
+               view,
+               "[data-testid=job-banner][data-state=ready]",
+               "Nobody took it yet"
+             )
+
+      press(view, "job-give")
+
+      view
+      |> form("#job-form-window form", %{"form" => %{"agent" => "claude_code"}})
+      |> render_submit(%{"form" => %{"machine_id" => ctx.desk.id}})
+
+      refute has_element?(view, "#job-form-window")
+      assert %{state: :ready, agent: "claude_code"} = given = now(task)
+      assert given.machine_id == ctx.desk.id
+      assert says?(view, one("job-banner"), "It waits for Desk")
+      assert has_element?(view, one("job-log"), "A person gave it to one agent")
+
+      assert {:error, _why} = Tasks.claim(other, task.id)
+      assert {:ok, _task} = Tasks.claim(ctx.desk, task.id)
+    end
+
+    test "is not given to a machine its project may not use", ctx do
+      task = task!(ctx)
+      other = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
+      closed = desk!(ctx, name: "Laptop", project_ids: [other.id])
+      view = open(ctx.conn, task)
+      press(view, "job-give")
+
+      said =
+        view
+        |> form("#job-form-window form", %{"form" => %{"agent" => "claude_code"}})
+        |> render_submit(%{"form" => %{"machine_id" => closed.id}})
+
+      assert said =~ "may not send work to this machine"
+      assert %{machine_id: nil, agent: nil} = now(task)
+    end
+
+    test "that somebody took meanwhile is not given any more, and the window says so", ctx do
+      task = task!(ctx)
+      view = open(ctx.conn, task)
+      press(view, "job-give")
+      {:ok, _task} = Tasks.claim(ctx.desk, task.id)
+
+      assert view
+             |> form("#job-form-window form", %{"form" => %{"agent" => "codex"}})
+             |> render_submit() =~ "The task changed meanwhile"
+
+      assert %{state: :claimed, agent: nil} = now(task)
+    end
+  end
+
+  describe "a task an agent has" do
+    test "is freed after a question, and Undo keeps it for the machine it had", ctx do
+      task = claimed!(ctx)
+      view = open(ctx.conn, task)
+      assert buttons(view) == ~w(job-stop)
+      assert says?(view, one("job-banner"), "Desk")
+
+      press(view, "job-banner-act")
+      yes(view)
+      assert %{state: :ready, machine_id: nil} = now(task)
+      assert has_element?(view, "[data-testid=job-banner][data-state=ready]")
+
+      undo(view)
+      assert %{state: :ready, machine_id: machine_id} = now(task)
+      assert machine_id == ctx.desk.id
+      assert says?(view, one("job-banner"), "It waits for Desk")
+    end
+
+    test "shows what its agent does as it does it", ctx do
+      task = claimed!(ctx)
+      view = open(ctx.conn, task)
+      {:ok, _task} = Tasks.progress(task, "Reading the feed module", :planning)
+      _heard = render(view)
+      view = again(view)
+
+      assert has_element?(view, "[data-testid=job-banner]", "Reading the feed module")
+      assert has_element?(view, "[data-testid=job-progress][aria-valuenow='1']")
+      assert has_element?(view, one("job-log"), "Reading the feed module")
+    end
+
+    test "is stopped with a reason, and Undo lets it go on", ctx do
+      task = claimed!(ctx)
+      view = open(ctx.conn, task)
+      press(view, "job-stop")
+      answer(view, "The issue was fixed by hand")
+
+      assert %{state: :stopped, stopped_why: "The issue was fixed by hand"} = now(task)
+      assert buttons(view) == ~w(job-again)
+      assert has_element?(view, one("job-banner"), "The issue was fixed by hand")
+
+      undo(view)
+      assert %{state: :claimed, stopped_why: nil} = now(task)
+    end
+
+    test "that is stopped starts again on the same branch", ctx do
+      task = claimed!(ctx)
+      {:ok, _task} = CodingTask.change(task, :stop, %{why: "Not now"}, ctx.admin)
+      view = open(ctx.conn, task)
+      press(view, "job-again")
+      assert %{state: :ready, branch: branch} = now(task)
+      assert branch == task.branch
+    end
+  end
+
+  describe "the step of a workflow" do
+    test "is stopped for good, since its run goes on without it", ctx do
+      step = ctx |> claimed!() |> Ash.Seed.update!(%{kind: :step})
+      view = open(ctx.conn, step)
+      press(view, "job-stop")
+      answer(view, "Not needed")
+
+      assert %{state: :stopped} = stopped = now(step)
+      assert buttons(view) == []
+      refute has_element?(view, one("job-banner-act"))
+      refute has_element?(view, "button", "Undo")
+      assert {:error, _over} = CodingTask.change(stopped, :again, %{}, ctx.admin)
+      assert {:error, _over} = CodingTask.change(stopped, :undo_stop, %{}, ctx.admin)
+    end
+
+    test "that failed offers no new attempt", ctx do
+      step = ctx |> failed!() |> Ash.Seed.update!(%{kind: :step})
+      view = open(ctx.conn, step)
+      refute has_element?(view, one("job-banner-act"))
+    end
+  end
+
+  describe "a task that failed" do
+    test "starts again with a hint, which its next agent reads first", ctx do
+      task = failed!(ctx)
+      view = open(ctx.conn, task)
+      assert buttons(view) == ~w(job-take)
+      assert says?(view, one("job-banner"), "It stopped after 2 fix rounds")
+
+      press(view, "job-banner-act")
+      form = form(view, "#job-form-window form", %{"form" => %{"hint" => "  "}})
+      assert render_submit(form) =~ "Say what it should know this time."
+
+      view
+      |> form("#job-form-window form", %{
+        "form" => %{"hint" => "Only in lists", "next" => "codex"}
+      })
+      |> render_submit()
+
+      assert %{state: :ready, agent: "codex", fix_round: 0} = task = now(task)
+      assert ["Only in lists"] = Tasks.unread(task)
+    end
+
+    test "is taken over by a person", ctx do
+      task = failed!(ctx)
+      view = open(ctx.conn, task)
+      press(view, "job-take")
+      assert render(view) =~ "with everything it tried"
+      yes(view)
+
+      assert %{state: :stopped, taken_over: true} = now(task)
+      assert has_element?(view, one("job-banner"), "goes on with it by hand")
+    end
+  end
+
+  describe "the conversation" do
+    test "takes a person's words to the agent, which reads them once at its next call", ctx do
+      task = claimed!(ctx)
+      view = open(ctx.conn, task, "talk")
+      form = form(view, "[data-testid=job-say] form", %{"form" => %{"say" => ""}})
+      assert render_submit(form) =~ "Write something first."
+
+      view
+      |> form("[data-testid=job-say] form", %{"form" => %{"say" => "Also check the Atom feed"}})
+      |> render_submit()
+
+      mine = "[data-testid=job-said][data-side=person]"
+      assert has_element?(view, mine, "Also check the Atom feed")
+      assert says?(view, mine, "not read yet")
+
+      assert ["Also check the Atom feed"] = Tasks.unread(task)
+      assert Tasks.unread(task) == []
+      refute view |> again() |> says?(mine, "not read yet")
+    end
+
+    test "offers no field while nobody has the task", ctx do
+      view = open(ctx.conn, task!(ctx), "talk")
+      refute has_element?(view, one("job-say-send"))
+      assert has_element?(view, one("job-say-note"), "when an agent holds the task")
+      assert has_element?(view, one("job-talk-none"))
+    end
+
+    test "shows the latest, and the earlier ones when asked", ctx do
+      task = claimed!(ctx)
+
+      task =
+        Enum.reduce(1..32, task, fn number, task ->
+          {:ok, task} = Tasks.progress(task, "Step #{number} done", :writing)
+          task
+        end)
+
+      view = open(ctx.conn, task, "talk")
+      assert has_element?(view, one("job-said"), "Step 32 done")
+      refute has_element?(view, one("job-said"), "Desk took it")
+      press(view, "job-earlier")
+      assert has_element?(view, one("job-said"), "Step 1 done")
+      refute has_element?(view, one("job-earlier"))
+    end
+  end
+
+  describe "what its agent asks" do
+    setup ctx do
+      task = claimed!(ctx)
+      asked = %{what: "May I push the branch?", why: "The fix is ready.", wants: :yes}
+      {:ok, request} = Ask.ask(task, asked, 0)
+      %{task: task, request: request}
+    end
+
+    defp answer_of(ctx) do
+      asked = %{what: "May I push the branch?", why: nil, wants: :yes}
+      {:ok, request} = ctx.task |> now() |> Ask.ask(asked, 0)
+      {request.answer, request.note}
+    end
+
+    test "is approved from the head", ctx do
+      view = open(ctx.conn, ctx.task)
+      assert buttons(view) == ~w(job-approve job-refuse job-stop)
+      assert says?(view, one("job-banner"), "It asks: May I push the branch?")
+      press(view, "job-approve")
+      refute has_element?(view, one("job-approve"))
+      assert answer_of(ctx) == {:approved, nil}
+    end
+
+    test "is refused from its drawer on Approvals, with a reason", ctx do
+      view = open(ctx.conn, ctx.task, "approvals")
+      assert has_element?(view, one("job-request"), "Waits for a person")
+      press(view, "job-request")
+      assert has_element?(view, "#job-request-drawer", "The fix is ready.")
+      press(view, "job-request-refuse")
+      answer(view, "The Atom feed too")
+
+      assert has_element?(view, one("job-request"), "Refused")
+      assert has_element?(view, "#job-request-drawer", "The Atom feed too")
+      refute has_element?(view, one("job-request-approve"))
+      assert answer_of(ctx) == {:rejected, "The Atom feed too"}
+    end
+
+    test "for a person's words leads to its card in Decisions", ctx do
+      asked = %{what: "Which currency?", why: nil, wants: :words}
+      {:ok, _request} = ctx.task |> now() |> Ask.ask(asked, 0)
+      :ok = Ask.decide(ctx.request.id, :approved, ctx.admin)
+      view = open(ctx.conn, ctx.task)
+      assert buttons(view) == ~w(job-words job-stop)
+      assert view |> element(one("job-words")) |> render() =~ "/decisions"
+    end
+
+    test "is shown to a reader, who may answer nothing", ctx do
+      reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+      view = open(log_in(build_conn_for_host(), reader), ctx.task, "approvals")
+      assert buttons(view) == []
+      assert has_element?(view, one("job-request"), "May I push the branch?")
+      _pressed = render_click(view, "ask_approve", %{"id" => ctx.request.id})
+      assert answer_of(ctx) == {nil, nil}
+    end
+  end
+
+  test "a task with no repository shows what its agent handed in", ctx do
+    task = claimed!(ctx, repository: nil, title: "Sort the price list")
+
+    {:ok, _task} =
+      Tasks.hand_in(
+        task,
+        %{
+          answer: "Sorted by price.",
+          output: %{"rows" => 12},
+          files: [%{name: "prices.csv", text: "name,price"}]
+        },
+        "It handed its work in"
+      )
+
+    view = open(ctx.conn, task)
+    assert has_element?(view, "[data-testid=job-banner][data-state=done]", "Done")
+    assert buttons(view) == []
+    handed = one("job-handed-in")
+    assert has_element?(view, handed, "Sorted by price.")
+    assert view |> element(handed) |> render() =~ "rows"
+    assert has_element?(view, handed, "name,price")
+    refute has_element?(view, one("job-workspace"))
+  end
+
+  test "a source is a link only when it is a web address", ctx do
+    link = task!(ctx, source: "https://code.test/shop/pull/7")
+    assert has_element?(open(ctx.conn, link), one("job-work-link") <> "[rel~=noopener]")
+    refute has_element?(open(ctx.conn, task!(ctx)), one("job-work-link"))
+
+    for unsafe <- ["javascript:alert(1)", "http://code.test/7", "//evil.test", nil],
+        do: refute(JobHead.web?(unsafe))
+  end
+
+  test "a reader sees all of it and changes nothing, also with a forged press", ctx do
+    task = claimed!(ctx)
+    reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+    view = open(log_in(build_conn_for_host(), reader), task, "talk")
+    assert buttons(view) == []
+    refute has_element?(view, one("job-banner-act"))
+    refute has_element?(view, one("job-say"))
+
+    for {event, params} <- [
+          {"job_stopped", %{"reason" => "No"}},
+          {"job_freed", %{}},
+          {"job_taken", %{}},
+          {"job_again", %{}},
+          {"job_open", %{"part" => "give"}}
+        ],
+        do: render_click(view, event, params)
+
+    refute has_element?(view, "#job-form-window")
+    assert %{state: :claimed} = now(task)
+  end
+
+  test "a press nobody knows changes nothing", ctx do
+    task = task!(ctx)
+    view = open(ctx.conn, task)
+    _html = render_click(view, "job_open", %{"part" => "all"})
+    _html = render_click(view, "job_request_open", %{"id" => "none"})
+    _html = render_click(view, "job_none", %{})
+    refute has_element?(view, "#job-form-window")
+  end
+
+  test "a master works on the task of any site; another site's admin does not find it", ctx do
+    AdminSite.keep(ctx.master, "all")
+    task = claimed!(ctx)
+    assert {:ok, _seen} = CodingTask.of(task.id, ctx.master, Job.loads())
+    view = open(ctx.master_conn, task)
+    assert has_element?(view, "[data-role=site-label]", ctx.site.name)
+    press(view, "job-stop")
+    answer(view, "Not now")
+    assert %{state: :stopped} = now(task)
+
+    other = MishkaCmsCore.Test.Factory.create_site!()
+    stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+    assert {:error, _none} = CodingTask.of(task.id, stranger)
+  end
+
+  test "costs as many reads with a long log as with a short one", ctx do
+    short = claimed!(ctx)
+
+    long =
+      Enum.reduce(1..20, claimed!(ctx), fn number, task ->
+        {:ok, task} = Tasks.progress(task, "Step #{number}", :writing)
+        task
+      end)
+
+    for %{id: id} <- [short | List.duplicate(long, 5)],
+        do: generate(coding_message(task_id: id, actor: ctx.admin, tenant: ctx.site.id))
+
+    {:ok, short} = Tasks.progress(short, "Step 1", :writing)
+
+    read = fn task ->
+      {:ok, task} = CodingTask.of(task.id, ctx.admin, Job.loads())
+      for tab <- ["overview", "talk", "approvals"], do: Job.read(task, tab, ctx.admin, 30)
+    end
+
+    _warm = read.(short)
+    {_seen, few} = queries(fn -> read.(short) end)
+    assert {[%{lines: lines} | _tabs], ^few} = queries(fn -> read.(long) end)
+    assert length(lines) == 12
+  end
+end

@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Coding.Tasks.Log do
     end
   end
 
+  defp said(:given, _changeset), do: gettext("A person gave it to one agent, which takes it now")
   defp said(:freed, _changeset), do: gettext("A person freed it: any agent may take it")
   defp said(:taken_over, _changeset), do: gettext("A person goes on with it by hand")
   defp said(:undone, _changeset), do: gettext("The stop was undone")

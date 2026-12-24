@@ -1615,6 +1615,11 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {CodingTask, [:give], "gives a coding task to a machine of another site",
+       fn actor, home, there ->
+         with {:ok, ready} <- CodingTask.change(home.task, :free, %{}, actor),
+              do: CodingTask.change(ready, :give, %{machine_id: there.machine.id}, actor)
+       end},
       {CodingMessage, [:say], "writes to the agent of a task of another site",
        fn actor, home, there ->
          CodingMessage.say(%{id: there.task.id, site_id: home.site.id}, "Hello", actor)

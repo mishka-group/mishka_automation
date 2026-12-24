@@ -235,6 +235,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Coding.Machines.PairForm
     resource MishkaAutomation.Coding.Machines.EditForm
     resource MishkaAutomation.Coding.Machines.UnpairForm
+    resource MishkaAutomation.Coding.Tasks.JobForm
     resource MishkaAutomation.Coding.Tasks.TaskForm
     resource MishkaAutomation.Coding.Workspace.HostForm
 

@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.Coding.TaskChoices do
   @moduledoc """
   What the form "New task" offers (`MishkaAutomation.Coding.Tasks.TaskForm`, #40): where the work is
-  written, who does it and how much it may do alone, and which of its fields show.
+  written, who does it and how much it may do alone, and which of its fields show; and what the forms
+  of a task's own page do (`MishkaAutomation.Coding.Tasks.JobForm`, #70).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -16,6 +17,7 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   alias MishkaAutomationWeb.{Design, FormState, Pickers}
 
   @anyone "any"
+  @same "same"
 
   @doc "The value of \"Whoever takes it\"."
   @spec anyone() :: String.t()
@@ -41,11 +43,7 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   @doc "Every coding agent of this installation, and whoever takes it."
   @spec agents() :: [keyword()]
   def agents do
-    named =
-      for info <- Plugins.infos(:coding_agents),
-          do: [value: info.key, label: info.label, description: info.summary]
-
-    named ++
+    named_agents() ++
       [
         [
           value: @anyone,
@@ -54,6 +52,31 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
         ]
       ]
   end
+
+  @doc "Every coding agent of this installation."
+  @spec named_agents() :: [keyword()]
+  def named_agents do
+    for info <- Plugins.infos(:coding_agents),
+        do: [value: info.key, label: info.label, description: info.summary]
+  end
+
+  @doc "The first of them, which a form picks when nobody picked one."
+  @spec first_agent() :: String.t() | nil
+  def first_agent, do: named_agents() |> List.first([]) |> Keyword.get(:value)
+
+  @doc "Who does a new attempt: whoever did the last, or an agent by name."
+  @spec next_agents() :: [{String.t(), String.t()}]
+  def next_agents do
+    [
+      {gettext("The same as before"), @same}
+      | Enum.map(named_agents(), &{&1[:label], &1[:value]})
+    ]
+  end
+
+  @doc "What `next_agents/0`'s `value` changes of the task."
+  @spec next(String.t() | nil) :: map()
+  def next(value) when value in [nil, "", @same], do: %{}
+  def next(agent), do: %{agent: agent}
 
   @doc """
   The levels a new task may have: at 1 and 2 a person says yes before a pull request, and 3 and 4
@@ -117,6 +140,20 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   def text?(state), do: from(state) == "text"
 
   defp from(state), do: FormState.value(state, :from, "issue")
+
+  @doc "Whether the form gives a task to an agent."
+  @spec giving?(map()) :: boolean()
+  def giving?(state), do: part(state) == "give"
+
+  @doc "Whether the form starts a task again with a hint."
+  @spec hinting?(map()) :: boolean()
+  def hinting?(state), do: part(state) == "hint"
+
+  @doc "Whether the form tells the agent something."
+  @spec saying?(map()) :: boolean()
+  def saying?(state), do: part(state) == "say"
+
+  defp part(state), do: FormState.value(state, :part, nil)
 
   @doc "Whether one agent is picked, so a machine of it may be too."
   @spec named?(map()) :: boolean()
