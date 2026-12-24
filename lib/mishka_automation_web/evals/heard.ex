@@ -10,7 +10,9 @@ defmodule MishkaAutomationWeb.Evals.Heard do
 
   A run that only goes on moves its own row and the strip, not the numbers: with many examples it is
   heard often. A workflow counts when it is made, removed or renamed, or its steps change, since it
-  has a suite as long as it has an AI step; its suite goes with it in the database, unheard.
+  has a suite as long as it has an AI step; its suite goes with it in the database, unheard. The
+  suites of the parts and the workflows are made many at once, so the table is read again for them;
+  one a person made comes in at the top by itself.
   """
 
   alias MishkaAutomation.{EvalCase, EvalFullRun, EvalRun, EvalSuite, Workflow}
@@ -43,8 +45,10 @@ defmodule MishkaAutomationWeb.Evals.Heard do
   defp moved(heard, %{resource: EvalCase, data: kase}),
     do: heard |> row(kase.suite_id) |> numbers(true)
 
-  defp moved(heard, %{resource: EvalSuite, action: %{type: :create}, data: suite}),
-    do: heard |> Map.update!(:come, &MapSet.put(&1, suite.id)) |> numbers(true)
+  defp moved(heard, %{resource: EvalSuite, action: %{type: :create}, data: %{kind: :made} = suite}),
+       do: heard |> Map.update!(:come, &MapSet.put(&1, suite.id)) |> numbers(true)
+
+  defp moved(heard, %{resource: EvalSuite, action: %{type: :create}}), do: whole(heard)
 
   defp moved(heard, %{resource: EvalSuite, action: action, data: suite}),
     do: heard |> row(suite.id) |> numbers(action.name not in @asks)

@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
   alias MishkaAutomation.{EvalFullRun, EvalSuite, Scope}
   alias MishkaAutomation.Evals.Night
   alias MishkaAutomation.Test.ProbeEvals
+  alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -47,9 +48,10 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
   defp opened({:ok, view, _html}), do: settled(view)
   defp opened(other), do: other
 
+  # Each read may start the next: the numbers, which make the suites, then what the page heard of
+  # that, then the table.
   defp settled(view) do
-    _first = render_async(view)
-    _then = render_async(view)
+    for _read <- 1..4, do: render_async(view)
     view
   end
 
@@ -247,10 +249,27 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       assert [_only] = names(settled(view))
     end
 
+    test "suites a site gets while the page is open stand where a reload has them", ctx do
+      admin = admin(ctx)
+      view = open(admin)
+      before = names(view)
+      assert [_one, _two, _three | _more] = before
+
+      Application.fetch_env!(:mishka_cms_core, :repo)
+      |> Ecto.Adapters.SQL.query!("DELETE FROM mishka_automation_eval_suites")
+
+      assert length(MishkaAutomation.Evals.Provide.missing(ctx.site.id)) == length(before)
+
+      # The page reads what it heard at most every two seconds; here at once.
+      send(view.pid, Refresh.due_message())
+      assert names(settled(view)) == before
+      assert names(open(admin)) == before
+    end
+
     test "each view keeps its suites and counts them, and the search finds a part's name", ctx do
       played!(suite!(ctx.site, "probe.search"), [true, false])
       view = open(admin(ctx))
-      all = view |> settled() |> names() |> Enum.sort()
+      all = view |> settled() |> names()
 
       for {view_name, count} <- [{"failing", 1}, {"plugins", 0}, {"workflows", 0}] do
         view |> element("[data-testid=evals-view-#{view_name}]") |> render_click()
@@ -259,7 +278,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       end
 
       view |> element("[data-testid=evals-clear]") |> render_click()
-      assert view |> settled() |> names() |> Enum.sort() == all
+      assert view |> settled() |> names() == all
 
       send(view.pid, {:evals_q, "knowledge"})
       assert_patch(view, Routes.evals_path(q: "knowledge"))

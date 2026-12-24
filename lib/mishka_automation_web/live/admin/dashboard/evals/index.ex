@@ -162,9 +162,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   defp models(user), do: {OnModel.matrix(user), Overview.trial(user)}
 
   @impl true
-  def handle_async(:numbers, {:ok, {made, numbers}}, socket) do
-    if made != [], do: Table.touch(@table, made, slide_in: true)
-    {:noreply, assign(socket, :numbers, numbers)}
+  def handle_async(:numbers, {:ok, {[], numbers}}, socket),
+    do: {:noreply, assign(socket, :numbers, numbers)}
+
+  # The first look at a site makes its suites, many at once, and the table may have been read
+  # before the last of them: it is read once more, in its order. The page has heard each of them by
+  # now, so what it heard asks for no third read.
+  def handle_async(:numbers, {:ok, {_made, numbers}}, socket) do
+    send_update(Table, id: @table, gervaz_refresh: true)
+    {:noreply, socket |> assign(:numbers, numbers) |> update(:heard, &%{&1 | table?: false})}
   end
 
   def handle_async(:numbers, {:exit, _reason}, socket),
