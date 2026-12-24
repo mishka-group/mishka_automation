@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Changes.AskKnown do
   whoever holds all of Automation on the site. The person who asks can't answer it (`not_by` of
   `MishkaAutomation.API.Card`). Asked again while the card waits, it is the same card.
 
-  `MishkaAutomation.Hooks.FindingAnswered` hears the answer.
+  `MishkaAutomation.Hooks.FindingAnswered` hears the answer. When the finding is over before
+  anybody answered, the card ends with it and says why (`ended/2`).
   """
 
   use Ash.Resource.Change
@@ -18,7 +19,7 @@ defmodule MishkaAutomation.Resources.Changes.AskKnown do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
-  alias MishkaAutomation.{API, Workflow}
+  alias MishkaAutomation.{API, People, Workflow}
   alias MishkaAutomation.Decisions.Audience
   alias MishkaAutomationWeb.Routes
 
@@ -69,12 +70,63 @@ defmodule MishkaAutomation.Resources.Changes.AskKnown do
           check: finding.check_name,
           said: finding.said
         ),
+      why: why_asked(actor, why),
       text: Enum.join([finding.place, why] |> Enum.reject(&is_nil/1), "\n"),
       asks: asks(workflow.owner_id, actor),
       not_by: actor && actor.id,
       link: link_of(finding)
     }
   end
+
+  defp why_asked(nil, why),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "Somebody wants this finding marked as known: \"{$why}\". That takes a second person."
+        ),
+        why: String.trim_trailing(why, ".")
+      )
+
+  defp why_asked(actor, why),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "{$who} wants this finding marked as known: \"{$why}\". That takes a second person."
+        ),
+        who: People.kept(actor),
+        why: String.trim_trailing(why, ".")
+      )
+
+  @doc """
+  Ends the cards that still ask about the security ones of `findings`, which are over: each says
+  why. One query for each of them, none for the others.
+  """
+  @spec ended([map()], :fixed | :let_through | :stopped) :: :ok
+  def ended(findings, why) do
+    for %{security: true} = finding <- findings,
+        do: API.withdraw(finding.site_id, plugin(), finding.id, over(why))
+
+    :ok
+  end
+
+  defp over(:fixed),
+    do: plain("default", gettext_noop("The finding is gone: the step's work has it no more"), [])
+
+  defp over(:let_through),
+    do:
+      plain("default", gettext_noop("A person let the run go on with this finding meanwhile"), [])
+
+  defp over(:stopped),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "The run this finding stood in was stopped, so nobody has to agree any more"
+        ),
+        []
+      )
 
   # The work it stands in, for who is asked to agree.
   defp link_of(%{last_run_id: nil, workflow_id: id}), do: Routes.workflow_path(id, "checks")

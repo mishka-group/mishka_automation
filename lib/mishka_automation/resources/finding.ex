@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Finding do
     :ask_known,
     :master_ask_known
   ]
-  @engine [:note, :over, :agreed]
+  @engine [:note, :over, :agreed, :asked_of_run, :run_stopped]
   @live [:queued, :running, :waiting]
   @noted [
     :mark,
@@ -151,9 +151,34 @@ defmodule MishkaAutomation.Finding do
       change set_attribute(:last_at, &DateTime.utc_now/0)
     end
 
+    read :asked_of_run do
+      description "The findings of a run that wait for a second person, the ones `:run_cancelled` ends."
+      argument :run_id, :uuid, allow_nil?: false
+      filter expr(run_id == ^arg(:run_id) and state == :open and not is_nil(asked_by_id))
+      pagination keyset?: true, required?: false
+    end
+
+    update :run_stopped do
+      description "Its run was cancelled (`:run_cancelled`): it is over, and the card that asks a second person about it ends."
+      require_atomic? false
+      accept []
+      change set_attribute(:state, :over)
+      change set_attribute(:over_why, :stopped)
+      change set_attribute(:over_at, &DateTime.utc_now/0)
+      change set_attribute(:asked_why, nil)
+      change set_attribute(:asked_by_id, nil)
+
+      change after_action(fn _changeset, finding, _context ->
+               :ok = AskKnown.ended([finding], :stopped)
+               {:ok, finding}
+             end)
+    end
+
     update :over do
       description "The engine says that a finding is over, and why."
       accept [:over_why]
+      change set_attribute(:asked_why, nil)
+      change set_attribute(:asked_by_id, nil)
       change set_attribute(:state, :over)
       change set_attribute(:over_at, &DateTime.utc_now/0)
     end
@@ -223,6 +248,13 @@ defmodule MishkaAutomation.Finding do
   end
 
   policies do
+    bypass [
+      action([:asked_of_run, :run_stopped]),
+      signal_in(MishkaAutomation.Engine.Signals, :run_cancelled)
+    ] do
+      authorize_if always()
+    end
+
     bypass [action(@engine), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
@@ -420,6 +452,12 @@ defmodule MishkaAutomation.Finding do
       read_action :read_any
       allow_nil? false
       public? true
+    end
+  end
+
+  signals_in do
+    from MishkaAutomation.Engine.Signals do
+      on :run_cancelled, :run_stopped, read_action: :asked_of_run, args: [:run_id]
     end
   end
 

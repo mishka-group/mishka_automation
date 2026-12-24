@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Evals.Findings do
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Evals.Page.RuleRows
   alias MishkaAutomation.{Finding, Plugins, Scope, Version, Wait}
+  alias MishkaAutomation.Resources.Changes.AskKnown
 
   @open [:fail, :no_result]
 
@@ -355,7 +356,7 @@ defmodule MishkaAutomation.Evals.Findings do
   end
 
   defp ended(query, why, opts) do
-    %{status: :success} =
+    %{status: :success, records: over} =
       Ash.bulk_update(
         query,
         :over,
@@ -364,7 +365,7 @@ defmodule MishkaAutomation.Evals.Findings do
           opts
       )
 
-    :ok
+    AskKnown.ended(over, why)
   end
 
   ## What a person says of one

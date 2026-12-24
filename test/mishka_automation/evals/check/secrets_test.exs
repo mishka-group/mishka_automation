@@ -14,6 +14,8 @@ defmodule MishkaAutomation.Evals.Check.SecretsTest do
     },
     no_result: %{"output" => %{}}
 
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
+
   alias MishkaAutomation.Evals.Check.Secrets
 
   test "it names the field and leaves the key out of all it says" do
@@ -22,7 +24,8 @@ defmodule MishkaAutomation.Evals.Check.SecretsTest do
 
     verdict = Secrets.grade(%{data: %{"output" => output}}, %{path: "output"}, %{})
     assert %{status: :fail, measure: 1} = verdict
-    assert %{"problems" => [%{"where" => "code, sample"}]} = verdict.evidence
+    assert %{"problems" => [%{"where" => where}]} = verdict.evidence
+    assert unmarked(where) == ~s(In "code › sample")
     refute inspect(verdict) =~ key
   end
 
@@ -37,6 +40,26 @@ defmodule MishkaAutomation.Evals.Check.SecretsTest do
 
     verdict = Secrets.grade(%{data: %{"output" => output}}, %{path: "output"}, %{})
     assert %{measure: 2, evidence: %{"problems" => problems}} = verdict
-    assert Enum.map(problems, & &1["where"]) == ["code", "text · title"]
+    assert Enum.map(problems, &unmarked(&1["where"])) == [~s(In "code"), ~s(In "text", "title")]
+  end
+
+  test "what the engine keeps beside a step's values is named only when the key is nowhere else" do
+    key = "ghp_" <> String.duplicate("a1B2", 9)
+    beside = %{"card" => %{"look" => %{"text" => key}}}
+
+    for {output, said} <- [
+          {Map.put(beside, "text", key), ~s(In "text")},
+          {beside, ~s(In "card › look › text")}
+        ] do
+      verdict = Secrets.grade(%{data: %{"output" => output}}, %{path: "output"}, %{})
+      assert %{measure: 1, evidence: %{"problems" => [%{"where" => where}]}} = verdict
+      assert unmarked(where) == said
+    end
+  end
+
+  test "a key in a text with no field names no place" do
+    key = "ghp_" <> String.duplicate("a1B2", 9)
+    verdict = Secrets.grade(%{data: %{"output" => "It is #{key}."}}, %{path: "output"}, %{})
+    assert %{status: :fail, evidence: %{"problems" => [%{"where" => nil}]}} = verdict
   end
 end

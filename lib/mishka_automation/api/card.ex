@@ -18,6 +18,7 @@ defmodule MishkaAutomation.API.Card do
       (`admin:dashboard:automation:decision`), since the card is answered there.
     * `not_by`: the id of a person who may not answer it, whoever they are: the one who asks, when it
       takes two people.
+    * `why`: why a person is asked, the card's "Why it asks"; a general sentence without one.
     * `text`, more words under the question, and `link`, the extension's page about it, a path of
       the site's admin.
     * `fields`: none for Approve and Reject; else the form the person answers, as
@@ -58,6 +59,7 @@ defmodule MishkaAutomation.API.Card do
     field :not_by, String.t(), derives: "validate(optional=[string, uuid])"
     field :text, String.t(), default: "", derives: "validate(string, max_len=10000)"
     field :link, String.t(), derives: "validate(optional=[string, max_len=500])"
+    field :why, String.t(), derives: "validate(optional=[string, max_len=1000])"
     field :fields, list(map()), default: [], derives: "validate(list, max_len=20)"
   end
 
@@ -137,7 +139,8 @@ defmodule MishkaAutomation.API.Card do
       "next" => [],
       "back_to" => [],
       "may_send_back" => false,
-      "why" => gettext("An extension asks a person before it goes on. It hears the answer."),
+      "why" =>
+        asked.why || gettext("An extension asks a person before it goes on. It hears the answer."),
       "card_class" => "extension",
       "answered_by" => asked.asks,
       "not_by" => asked.not_by,
@@ -151,14 +154,14 @@ defmodule MishkaAutomation.API.Card do
   defp form([]), do: nil
   defp form(fields), do: %{"fields" => Shapes.to_data(fields)}
 
-  @doc "Closes the card `key` of `extension` on `site_id` that waits, with no answer."
-  @spec withdraw(String.t(), String.t(), String.t()) :: :ok
-  def withdraw(site_id, extension, key) do
+  @doc "Closes the card `key` of `extension` on `site_id` that waits, with no answer; `why` stands on it."
+  @spec withdraw(String.t(), String.t(), String.t(), String.t() | nil) :: :ok
+  def withdraw(site_id, extension, key, why \\ nil) do
     site_id
     |> waiting(extension, key)
     |> Enum.each(fn card ->
       card
-      |> Ash.Changeset.for_update(:close, %{}, tenant: site_id, authorize?: false)
+      |> Ash.Changeset.for_update(:withdraw, %{why: why}, tenant: site_id, authorize?: false)
       |> Ash.update!()
     end)
   end

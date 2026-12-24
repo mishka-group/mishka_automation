@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Evals.Check.Secrets do
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
 
   @kept 50
+  @beside ~w(card made usage)
 
   defmodule Options do
     @moduledoc "Which value is read, all of the step's output unless named."
@@ -59,17 +60,33 @@ defmodule MishkaAutomation.Evals.Check.Secrets do
         do: Records.mark(problem(where), id)
   end
 
-  # The fields of each key, one text for a key.
+  # The fields of each key, one text for a key. What the engine keeps beside a step's own values
+  # repeats them, so it is named only for a key that stands nowhere else.
   defp places(record) do
     held =
       for {at, text} <- texts(record, []),
           key <- PrivateShapes.keys(text),
-          do: {key, Enum.join(at, ", ")}
+          do: {key, at}
 
     held
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Enum.map(fn {_key, places} -> places |> Enum.uniq() |> Enum.join(" · ") end)
+    |> Enum.map(fn {_key, places} -> places |> Enum.uniq() |> own() |> said() end)
     |> Enum.sort()
+  end
+
+  defp own(places) do
+    case Enum.reject(places, &(hd(&1 ++ [nil]) in @beside)) do
+      [] -> places
+      own -> own
+    end
+  end
+
+  # The output itself is a text with no field.
+  defp said([[]]), do: nil
+
+  defp said(places) do
+    fields = for [_name | _more] = at <- places, do: ~s("#{Enum.join(at, " › ")}")
+    gettext("In {$fields}", fields: Enum.join(fields, ", "))
   end
 
   defp problem(where), do: %{"said" => gettext("A key or a token stands here"), "where" => where}

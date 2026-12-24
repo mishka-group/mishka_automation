@@ -334,6 +334,21 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     assert [%{held: nil}] = pieces(ctx, run)
   end
 
+  test "the card marks the check that only warns beside the one that keeps the step", ctx do
+    warns = %{
+      "check" => "rule.length",
+      "options" => %{"path" => "output.title", "most" => 9},
+      "when_fails" => "note"
+    }
+
+    asks = Map.put(@short, "when_fails", "ask")
+    run = ctx |> answers(["A long text about tea"]) |> run!(writes([asks, warns]))
+    lines = card(ctx, run).decision["body"] |> unmarked() |> String.split("\n")
+    assert [warning] = Enum.filter(lines, &(&1 =~ "(only a warning): "))
+    assert warning =~ "output.title"
+    assert [_warning, _asks] = Enum.filter(lines, &(&1 =~ ": "))
+  end
+
   test "a step that is no model's waits for a person at once, never done twice", ctx do
     says =
       step("write", "flow.log", %{"message" => "A long text about tea"}, %{

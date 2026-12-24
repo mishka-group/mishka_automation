@@ -415,6 +415,15 @@ defmodule MishkaAutomation.Wait do
       change MishkaAutomation.Resources.Changes.OutsideClosed
     end
 
+    update :withdraw do
+      description "The extension that asked needs no answer any more: its waiting card ends, with why (`MishkaAutomation.API.withdraw/4`)."
+      require_atomic? false
+      argument :why, :string, constraints: [max_length: 500]
+      change get_and_lock_for_update()
+      validate attribute_equals(:state, :open)
+      change MishkaAutomation.Resources.Changes.CardWithdrawn
+    end
+
     update :child_ended do
       description "The run a \"Run another workflow\" step waits for has ended: the wait is answered with how it ended, and its run goes on."
       require_atomic? false

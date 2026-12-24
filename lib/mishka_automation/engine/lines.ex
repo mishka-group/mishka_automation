@@ -556,20 +556,25 @@ defmodule MishkaAutomation.Engine.Lines do
   @doc "A person sent the run back to `step`, with what they said about it (`note`, or nil)."
   @spec run_resumed(map(), map(), pos_integer(), String.t() | nil) :: :ok
   def run_resumed(run, step, round, note) do
-    message = sent_back(step_name(step), note)
-    meta = %{"step_id" => step["id"], "round" => round}
+    message = sent_back(step_name(step), words(note))
+
+    meta =
+      Map.reject(
+        %{"step_id" => step["id"], "round" => round, "note" => words(note)},
+        &is_nil(elem(&1, 1))
+      )
+
     write(run, "run_resumed", message, nil, meta, "run_resumed:#{round}")
   end
 
-  defp sent_back(step, note) when note in [nil, ""],
+  defp sent_back(step, nil),
     do: plain("default", gettext_noop("Sent back to {$step}"), step: step)
 
   defp sent_back(step, note),
-    do:
-      plain("default", gettext_noop("Sent back to {$step}: {$note}"),
-        step: step,
-        note: String.slice(note, 0, 500)
-      )
+    do: plain("default", gettext_noop("Sent back to {$step}: {$note}"), step: step, note: note)
+
+  defp words(note) when note in [nil, ""], do: nil
+  defp words(note), do: String.slice(note, 0, 500)
 
   @doc "A new run begins at `step` (\"Run again from this step\"): no round, no person's send-back."
   @spec run_restarted(map(), map()) :: :ok

@@ -119,6 +119,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @spec gone_entry() :: map()
   def gone_entry, do: entry(:mute, "x", gettext("Can't happen any more"))
 
+  defp withdrawn_entry, do: entry(:mute, "x", gettext("Not needed any more"))
+
   @doc """
   Whether `card` ended with no answer: nobody gave one in time, its agent took it back, or its
   call can't happen any more.
@@ -132,6 +134,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     do: gettext("its window was closed")
 
   def unanswered_text(%{state: :taken_back}), do: gettext("by the agent")
+
+  def unanswered_text(%{state: :cancelled, decision: %{"withdrawn" => _why}}),
+    do: gettext("no answer is needed")
+
   def unanswered_text(%{state: :cancelled}), do: gettext("its server is gone")
   def unanswered_text(_expired), do: gettext("nobody answered")
 
@@ -144,6 +150,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def state_entry(%{state: :open}), do: waiting_entry()
   def state_entry(%{state: :expired}), do: expired_entry()
   def state_entry(%{state: :taken_back}), do: taken_back_entry()
+
+  def state_entry(%{state: :cancelled, decision: %{"withdrawn" => _why}}), do: withdrawn_entry()
   def state_entry(%{state: :cancelled}), do: gone_entry()
   def state_entry(%{answer_kind: kind}), do: answer_entry(kind)
 
@@ -466,7 +474,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp card_tag(%{state: :answered, answer_kind: kind}), do: answer_entry(kind)
   defp card_tag(%{state: :expired}), do: expired_entry()
   defp card_tag(%{state: :taken_back}), do: taken_back_entry()
-  defp card_tag(%{state: :cancelled}), do: gone_entry()
+  defp card_tag(%{state: :cancelled} = card), do: state_entry(card)
   defp card_tag(card), do: class_entry(card.card_class)
 
   defp deck_from(%{state: :open, given_to_id: given} = card, _me) when not is_nil(given),

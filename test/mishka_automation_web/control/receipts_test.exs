@@ -100,15 +100,15 @@ defmodule MishkaAutomationWeb.Control.ReceiptsTest do
     assert {run_after, receipt_after} == {"l5", "r6"}
   end
 
-  test "a line's Done by names a person as a run's line does, and a word said twice only once",
+  test "a line's Done by says who as the Who filter counts it, and a word said twice only once",
        ctx do
     row = Fixture.save!(ctx.site.id, source: :agent)
     who = &ReceiptTrace.line(&1, "Etc/UTC").who
 
     assert row.actor_kind == :user
-    assert unmarked(who.(row)) == "A person · Agent"
-    assert {"Who", "A person"} in ReceiptTrace.build(row, "Etc/UTC").chips
-    assert unmarked(who.(%{row | actor_kind: :master, source: :admin})) == "A person · Admin page"
+    assert unmarked(who.(row)) == "Agent"
+    assert {"Who", "Agent"} in ReceiptTrace.build(row, "Etc/UTC").chips
+    assert unmarked(who.(%{row | actor_kind: :master, source: :admin})) == "Person · Admin page"
     assert unmarked(who.(%{row | actor_kind: :system})) == "Agent"
     assert unmarked(who.(%{row | actor_kind: :system, source: :system})) == "System"
     assert unmarked(who.(%{row | actor_kind: :system, source: :job})) == "System · Job"

@@ -2323,6 +2323,34 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       end
     end
 
+    test "of an extension that needs no answer any more says why, with no word of a call", ctx do
+      {:ok, card} =
+        MishkaAutomation.API.ask_person(%{
+          site_id: ctx.site.id,
+          extension: "my_shop",
+          key: "refund:7",
+          title: "Refund order 7?",
+          question: "The buyer asks for $40 back.",
+          asks: ["user:" <> ctx.admin.id]
+        })
+
+      :ok =
+        MishkaAutomation.API.withdraw(
+          ctx.site.id,
+          "my_shop",
+          "refund:7",
+          "The order was cancelled"
+        )
+
+      {:ok, view, _html} = live(ctx.conn, @path <> "?tab=expired&card=" <> card.id)
+      render_async(view)
+      assert has_element?(view, "#row-#{card.id} [data-testid=card-kind]", "Not needed any more")
+      html = view |> render() |> unmarked()
+      assert html =~ "The order was cancelled"
+      assert html =~ "Nobody has to answer it any more."
+      refute html =~ "The call never ran"
+    end
+
     test "names the call, never a run, in its reject form and its answers", ctx do
       master = create_admin("m#{System.unique_integer([:positive])}@example.com", nil, ["*"])
 
