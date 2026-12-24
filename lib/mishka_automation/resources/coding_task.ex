@@ -919,6 +919,10 @@ defmodule MishkaAutomation.CodingTask do
   end
 
   calculations do
+    calculate :workflow_id, :uuid, expr(run.workflow_id),
+      public?: true,
+      description: "The workflow whose step this task is, or nil."
+
     calculate :made_by_text, :string, {PersonText, relationship: :made_by}, public?: true
     calculate :stopped_by_text, :string, {PersonText, relationship: :stopped_by}, public?: true
   end

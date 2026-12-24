@@ -28,7 +28,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
   alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.MapZoom
-  alias MishkaAutomationWeb.Control.Sample
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
@@ -74,10 +73,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
 
   @doc """
   The six vital signs. A tile is `%{key:, label:, value:, note:, ink:, fill:, spark:, href:,
-  blink:, sample:, phone:, order:}`: `spark` the counts of its line, `sample` the words of its
-  Sample chip, a small tag in the tile's top corner that leaves its three lines as the design
-  draws them (nil for a real number), `phone` false for a tile the phone leaves out and `order`
-  its place on a phone.
+  blink:, phone:, order:}`: `spark` the counts of its line, `phone` false for a tile the phone
+  leaves out and `order` its place on a phone.
   """
   attr(:tiles, :list, required: true)
 
@@ -99,12 +96,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
         ]}
         data-testid={"control-vital-#{tile.key}"}
       >
-        <Components.sample_chip
-          :if={tile.sample}
-          title={tile.sample}
-          class="absolute top-px right-1.5 !px-[5px] !py-0 !text-[8.5px] !leading-[10px] max-[640px]:-top-1.5"
-          testid="control-vital-sample"
-        />
         <div class="flex min-w-0 items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-[#5c5a54] max-[640px]:text-[9.5px] max-[640px]:leading-[13px] max-[640px]:tracking-[0.08em]">
           <span
             class={["h-1.5 w-1.5 flex-none rounded-full", tile.blink && "mk-blink"]}
@@ -441,12 +432,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
               style={"left: #{cap.x}%; top: #{cap.y}px; line-height: 14px"}
             >
               {cap.text}
-              <Components.sample_chip
-                :if={cap.sample?}
-                title={Sample.why(:bots)}
-                class="!py-0 !text-[9px] !leading-[12px]"
-                testid="control-group-sample"
-              />
             </div>
             <.map_box :for={node <- @map.nodes} node={node} focus={@focus} events={@events} />
             <.work_empty :if={@work_empty?} place={MapLayout.column(1)} />
@@ -706,7 +691,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
         events_on?: events_on?,
         below?: node.y <= MapLayout.height() * 0.52,
         right?: node.col >= 3,
-        chip?: node.sample? and node.col == 4,
         moving?: node.live and node.state in [:run, :wait]
       )
 
@@ -717,6 +701,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       data-testid="control-node"
       data-id={@node.id}
       data-state={@node.state}
+      data-role={@node.later && "later"}
       data-lit={to_string(@node.lit?)}
     >
       <.box_link
@@ -724,6 +709,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         label={"#{@node.kind}: #{@node.name}"}
         class={[
           "cr-box flex items-center gap-2 overflow-hidden border px-2.5 text-inherit no-underline",
+          @node.later && "border-dashed! opacity-70",
           (@node.col == 1 && "rounded-[9px]") || "rounded-[11px]"
         ]}
         style={"height: #{@node.box}px; border-color: #{if @mine?, do: "#5b57d6", else: @tone.bd}; background: #{if @node.head, do: "#f6f5f2", else: @tone.bg}"}
@@ -736,12 +722,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
                 style={"background: #{@tone.dot}"}
               ></span>
               <span class="min-w-0 truncate text-xs font-bold text-[#17161a]">{@node.name}</span>
-              <Components.sample_chip
-                :if={@chip?}
-                title={sample_title(@node)}
-                class="ml-auto !py-0 !text-[9px]"
-                testid="control-node-sample"
-              />
             </span>
             <span class="flex items-baseline gap-1.5">
               <span class={[
@@ -822,7 +802,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
               {@node.kind}
             </span>
             <span class="flex items-center gap-1.5">
-              <Components.sample_chip :if={@node.sample?} title={sample_title(@node)} />
               <span
                 class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-0.5 text-[10px] font-bold"
                 style={"background: #{@tone.st_bg}; color: #{@tone.st_fg}"}
@@ -951,9 +930,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp mini_title(:held), do: gettext("A bot: held")
   defp mini_title(_asleep), do: gettext("A bot: asleep")
 
-  defp sample_title(%{col: 4}), do: Sample.why(:guards)
-  defp sample_title(_team_or_machine), do: Sample.why(:bots)
-
+  defp state_text(%{later: true}), do: gettext("Not built yet")
   defp state_text(%{held?: true}), do: gettext("Held")
   defp state_text(node), do: tone(node.state).label
 
@@ -1026,7 +1003,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
             {@node.kind}
           </span>
           <span class="flex items-center gap-1.5">
-            <Components.sample_chip :if={@node.sample?} title={sample_title(@node)} />
             <span
               class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-2.5 py-[3px] text-[10.5px] font-bold"
               style={"background: #{@tone.st_bg}; color: #{@tone.st_fg}"}

@@ -45,9 +45,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   Live: it follows the site's runs, workflows, cards and log lines, and what the map draws
   beside them: its connections (their health), its projects (their names), the people of its
-  projects, the step types it turned off or on and its spend (`MishkaAutomation.Topics`). A burst of changes
-  is read once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): a run, a workflow, a card or any
-  of those reads the vital signs and the map again, at most once every two seconds
+  projects, the step types it turned off or on, its spend, its coding agents and its eval runs
+  (`MishkaAutomation.Topics`). A burst of changes is read once
+  (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): a run, a workflow, a card or any of those
+  reads the vital signs and the map again, at most once every two seconds
   (`refresh_every/0`; a change sooner waits for its turn, and the changes that wait with it are
   read with it), a log line reads the lines newer
   than the newest shown, which slide in on top (a stream), and an open trace is read again while
@@ -185,7 +186,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         Topics.members(site_id) ++
         Topics.projects(site_id) ++
         Topics.step_type_switches(site_id) ++
-        Topics.spend(site_id) ++ Topics.models(site_id) ++ Topics.skills(site_id)
+        Topics.spend(site_id) ++
+        Topics.models(site_id) ++
+        Topics.skills(site_id) ++ Topics.coding(site_id) ++ Topics.eval_runs(site_id)
 
   defp sites(%{all_sites: true}),
     do:
@@ -708,6 +711,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       ),
       do: {:noreply, exported(socket, message)}
 
+  # A coding agent writes many lines a minute, and none of them changes a number of the map.
+  def handle_info(%Phoenix.Socket.Broadcast{event: "line"}, socket), do: {:noreply, socket}
+
   def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
     part =
       cond do
@@ -1223,7 +1229,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         spark: pulse.flight,
         href: Routes.runs_path(state: "running"),
         blink: runs.running > 0,
-        sample: nil,
         phone: true,
         order: 1
       },
@@ -1241,7 +1246,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         spark: pulse.started,
         href: Routes.runs_path(range: "today"),
         blink: false,
-        sample: nil,
         phone: false,
         order: 5
       },
@@ -1256,7 +1260,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         spark: (calls && calls.spans) || List.duplicate(0, 12),
         href: Routes.settings_path("models"),
         blink: false,
-        sample: nil,
         phone: true,
         order: 3
       },
@@ -1271,7 +1274,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         spark: tools.spans,
         href: Routes.library_path(),
         blink: false,
-        sample: nil,
         phone: true,
         order: 4
       },
@@ -1285,7 +1287,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         spark: cards.asks,
         href: Routes.decisions_path(),
         blink: cards.deck.waiting > 0,
-        sample: nil,
         phone: true,
         order: 2
       },
@@ -1299,7 +1300,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         spark: spend_spark(calls),
         href: Routes.trust_path(),
         blink: false,
-        sample: nil,
         phone: false,
         order: 6
       }
@@ -1370,13 +1370,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         value: project,
         options: [{"", gettext("Any project")} | projects],
         hot: project != ""
-      },
+      }
+      | team_pick(teams, team)
+    ]
+  end
+
+  # Nothing to pick from until the site has a team.
+  defp team_pick([], _picked), do: []
+
+  defp team_pick(teams, picked) do
+    [
       %{
         name: "team",
         label: gettext("Team or bot"),
-        value: team,
+        value: picked,
         options: [{"", gettext("Any team or bot")} | teams],
-        hot: team != ""
+        hot: picked != ""
       }
     ]
   end

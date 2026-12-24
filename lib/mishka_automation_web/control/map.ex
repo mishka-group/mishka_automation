@@ -14,15 +14,17 @@ defmodule MishkaAutomationWeb.Control.Map do
       counts all of its workflows, a "more" box opens the ones left out in the Workflows list,
       and one more opens the projects left out. It draws the same few boxes for a site of a
       thousand workflows as for one of six.
-    * Done by: the engine (the runs going now and today, the step types the site may use), then
-      the teams of bots and the coding agents' machines, which are samples.
+    * Done by: the engine (the runs going now and today, the step types the site may use), the
+      teams of bots, pale until they are built, and the coding agents' machines
+      (`MishkaAutomationWeb.Control.Machines`).
     * Uses: the site's model providers that are on (the three with the most calls today, the rest
       behind a "more" box), the skills of its Library, Knowledge (the notes runs read today), the
       servers behind the MCP hub
       (the site's outside servers by health, then the CMS's own sources of tools,
       `MishkaAutomationWeb.Control.Page.hub_servers/1`), and the site's connections, by health.
     * Guarded by: the cards waiting for a person, the trust levels and the requests to go up, the
-      people of the projects, and the budgets, checks and evals (samples).
+      people of the projects, the budgets, the evals (the share of the cases that pass), and the
+      checks, pale until they are built.
 
   A line carries the state of the workflow at its left end: running, waiting for a person,
   failing, or quiet. `focus/3` lights what a focus touches: every box up and down the lines from
@@ -34,7 +36,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
-  alias MishkaAutomationWeb.Control.{Box, Helpers, Sample}
+  alias MishkaAutomationWeb.Control.{Box, Helpers, Machines}
   alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
 
@@ -56,9 +58,8 @@ defmodule MishkaAutomationWeb.Control.Map do
   @doc """
   The map's boxes and lines for `data` (`Control.Page.read/2`): `%{nodes:, links:, cols:}`. A box
   (`MishkaAutomationWeb.Control.Box`) holds the `rows` of its card, the page it
-  opens (`href`; a sample opens the page its real part will live on: Settings, the Library or
-  Projects), the log filter of its events (`ev`, nil when the log holds none of its) and
-  `sample?`.
+  opens (`href`), the log filter of its events (`ev`, nil when the log holds none of its) and
+  `later`, true for a part that is not built yet.
   """
   @spec graph(map(), boolean(), %{optional(String.t()) => String.t()}) ::
           %{nodes: [Box.t()], links: [map()], cols: [map()]}
@@ -315,7 +316,6 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   defp done_by(data) do
     %{runs: runs, pulse: pulse} = data
-    sample = Sample.done_by()
 
     engine =
       %Box{
@@ -342,68 +342,26 @@ defmodule MishkaAutomationWeb.Control.Map do
         ev: {:by, "engine"}
       }
 
-    teams =
-      for team <- sample.teams do
-        awake = Enum.count(team.bots, &(&1 == :awake))
-        held? = team.held?
-
-        %Box{
-          id: "team:#{team.key}",
-          col: 2,
-          grp: gettext("Teams"),
-          kind: gettext("Team"),
-          name: team.name,
-          n: team_level(team.key),
-          sub:
-            if(held?,
-              do: gettext("held · {$count} bots", count: length(team.bots)),
-              else: gettext("{$awake} of {$count} awake", awake: awake, count: length(team.bots))
-            ),
-          state: team_state(held?, awake),
-          held?: held?,
-          note: team.job,
-          rows: [
-            {gettext("Bots awake"), "#{awake} of #{length(team.bots)}"},
-            {gettext("Budget"), Sample.money(team.spent) <> " / " <> Sample.money(team.cap)}
-          ],
-          bar: {team.pct, if(held?, do: :wait, else: :run)},
-          minis: team.bots,
-          sample?: true,
-          href: Routes.projects_path(),
-          opens: gettext("the projects")
-        }
-      end
-
-    machines =
-      for machine <- sample.machines do
-        %Box{
-          id: "mach:#{machine.key}",
-          col: 2,
-          grp: gettext("Coding agents"),
-          kind: gettext("Machine"),
-          name: machine.name,
-          n: machine.n,
-          sub: machine.sub,
-          state: if(machine.key == "server", do: :ok, else: :idle),
-          note: gettext("Runs coding agents for the workflows."),
-          rows: [{gettext("Sessions"), machine.n}],
-          sample?: true,
-          href: Routes.settings_path(),
-          opens: gettext("the settings")
-        }
-      end
-
-    [engine | teams] ++ machines
+    [engine, teams() | Machines.boxes(data[:machines])]
   end
 
-  defp team_level("newsroom"), do: "L2"
-  defp team_level("support"), do: "L1"
-  defp team_level("release"), do: "L3"
-  defp team_level(_solo), do: "L4"
-
-  defp team_state(true, _awake), do: :wait
-  defp team_state(false, 0), do: :idle
-  defp team_state(false, _awake), do: :ok
+  # TODO: one box for each team, with its bots as `minis`, once teams are real (#58)
+  defp teams do
+    %Box{
+      id: "teams",
+      col: 2,
+      grp: gettext("Teams"),
+      kind: gettext("Team"),
+      name: gettext("Teams"),
+      n: "",
+      later: true,
+      sub: gettext("not built yet"),
+      state: :idle,
+      note: gettext("Bots that work together under one lead. They come with the bots' part."),
+      href: Routes.bots_path(),
+      opens: gettext("the bots")
+    }
+  end
 
   ## 4. Uses
 
@@ -596,7 +554,6 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   defp guards(data) do
     %{cards: cards} = data
-    sample = Sample.guards()
     levels = data.work.levels
     owners = data.work.owners
 
@@ -652,54 +609,83 @@ defmodule MishkaAutomationWeb.Control.Map do
         col: 4,
         kind: gettext("Checks"),
         name: gettext("Checks"),
-        n: to_string(sample.checks.findings),
-        sub: gettext("{$count} new findings", count: sample.checks.new),
-        state: if(sample.checks.new > 0, do: :fail, else: :ok),
-        note: gettext("Rules, verifiers and judges on every AI step."),
-        rows: [
-          {gettext("Findings"), to_string(sample.checks.findings)},
-          {gettext("New"), to_string(sample.checks.new)},
-          {gettext("Check packs"), to_string(sample.checks.packs)}
-        ],
-        sample?: true,
-        href: Routes.settings_path(),
-        opens: gettext("the settings")
-      },
+        n: "—",
+        later: true,
+        sub: gettext("not built yet"),
+        state: :idle,
+        note:
+          gettext(
+            "What the rules, verifiers and judges of the AI steps find. It comes with Checks."
+          ),
+        href: Routes.library_path(),
+        opens: gettext("the library")
+      }
+    ] ++
+      evals_box(data[:evals]) ++
+      [
+        %Box{
+          id: "people",
+          col: 4,
+          kind: gettext("People"),
+          name: gettext("People"),
+          n: OverviewParts.number(data.people),
+          sub: gettext("{$count} own workflows", count: OverviewParts.number(owners)),
+          state: :ok,
+          note: gettext("Who made what and who answers."),
+          rows: [
+            {gettext("People in the projects"), OverviewParts.number(data.people)},
+            {gettext("Own a workflow"), OverviewParts.number(owners)}
+          ],
+          href: Routes.people_path(),
+          opens: gettext("the people")
+        }
+      ]
+  end
+
+  # The Evals box: the share of the cases that pass over the newest run of each suite. A share is
+  # rounded down, and amber says that something got worse or a suite is under its bar.
+  defp evals_box(:off), do: []
+
+  defp evals_box(sums) do
+    numbers = evals_numbers(sums)
+
+    [
       %Box{
         id: "evals",
         col: 4,
         kind: gettext("Evals"),
         name: gettext("Evals"),
-        n: "#{round(sample.evals.passing / sample.evals.cases * 100)}%",
-        sub: gettext("{$count} suites pass", count: sample.evals.suites),
-        state: if(sample.evals.worse > 0, do: :warn, else: :ok),
+        n: numbers.n,
+        sub: numbers.sub,
+        state: numbers.state,
         note: gettext("Proof that every AI part still works."),
-        rows: [
-          {gettext("Suites"), to_string(sample.evals.suites)},
-          {gettext("Cases"), to_string(sample.evals.cases)},
-          {gettext("Passing"), to_string(sample.evals.passing)}
-        ],
-        sample?: true,
+        rows: numbers.rows,
         href: Routes.evals_path(),
         opens: gettext("Evals")
-      },
-      %Box{
-        id: "people",
-        col: 4,
-        kind: gettext("People"),
-        name: gettext("People"),
-        n: OverviewParts.number(data.people),
-        sub: gettext("{$count} own workflows", count: OverviewParts.number(owners)),
-        state: :ok,
-        note: gettext("Who made what and who answers."),
-        rows: [
-          {gettext("People in the projects"), OverviewParts.number(data.people)},
-          {gettext("Own a workflow"), OverviewParts.number(owners)}
-        ],
-        href: Routes.people_path(),
-        opens: gettext("the people")
       }
     ]
+  end
+
+  defp evals_numbers(nil),
+    do: %{n: "—", sub: gettext("Not shown for your role"), state: :idle, rows: []}
+
+  defp evals_numbers(%{counted: 0}),
+    do: %{n: "—", sub: gettext("not run yet"), state: :idle, rows: []}
+
+  defp evals_numbers(sums) do
+    good = sums.suites - sums.under
+
+    %{
+      n: "#{div(sums.passing * 100, sums.counted)}%",
+      sub: gettext("{$good} of {$count} suites pass", good: good, count: sums.suites),
+      state: if(sums.under + sums.worse > 0, do: :warn, else: :ok),
+      rows: [
+        {gettext("Suites checked"), OverviewParts.number(sums.suites)},
+        {gettext("Cases checked"), OverviewParts.number(sums.counted)},
+        {gettext("Passing"), OverviewParts.number(sums.passing)},
+        {gettext("Got worse"), OverviewParts.number(sums.worse)}
+      ]
+    }
   end
 
   # The Budgets box: the month's spend against the site's month budget
@@ -773,26 +759,13 @@ defmodule MishkaAutomationWeb.Control.Map do
   defp tone(_quiet), do: :idle
 
   defp fixed_links(data) do
-    sample = Sample.done_by()
     conns = if data.connections && data.connections.look > 0, do: :warn, else: :idle
     servers = Enum.map(data.hub_servers, &{server_id(&1), &1.health})
 
     providers = provider_ids(data.models)
-    provider = hd(providers)
 
     provider_links =
       Enum.flat_map(providers, &[link("engine", &1, :idle), link(&1, "budget", :idle)])
-
-    team_links =
-      Enum.flat_map(sample.teams, fn team ->
-        id = "team:#{team.key}"
-
-        [
-          link(id, provider, :idle),
-          link(id, "skills", :idle),
-          link(id, "knowledge", :idle)
-        ] ++ if(team.held?, do: [link(id, "budget", :wait)], else: [])
-      end)
 
     server_links =
       Enum.flat_map(servers, fn {id, health} ->
@@ -801,11 +774,10 @@ defmodule MishkaAutomationWeb.Control.Map do
 
     [
       link("engine", "conns", conns),
-      link("mach:server", provider, :idle),
       link("skills", "evals", :idle),
       link("knowledge", "evals", :idle),
       link("conns", "trust", :idle)
-    ] ++ provider_links ++ server_links ++ team_links
+    ] ++ provider_links ++ server_links ++ Machines.links(data[:machines])
   end
 
   defp provider_ids([_ | _] = providers),
@@ -942,7 +914,7 @@ defmodule MishkaAutomationWeb.Control.Map do
               {caps, y}
 
             new ->
-              {caps ++ [%{x: x, y: y, text: new, sample?: sample_group?(nodes, new)}], y + 17}
+              {caps ++ [%{x: x, y: y, text: new}], y + 17}
           end
 
         place = %{x: x, w: w, y: y, h: height_of(node), box: box_of(node)}
@@ -951,9 +923,6 @@ defmodule MishkaAutomationWeb.Control.Map do
 
     {placed, caps}
   end
-
-  defp sample_group?(nodes, grp),
-    do: nodes |> Enum.filter(&(&1.grp == grp)) |> Enum.all?(& &1.sample?)
 
   defp height_of(%{col: 0}), do: 38
   defp height_of(%{col: 1, head: true}), do: 30

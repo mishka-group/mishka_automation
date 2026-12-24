@@ -143,16 +143,6 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       assert text(view, "[data-testid=control-vital-running] [data-role=note]") =~
                ~r/^#{read.runs.running} runs?, #{read.pulse.busy} of #{read.pulse.at_once} places in use$/
-
-      refute has_element?(
-               view,
-               "[data-testid=control-vital-today] [data-testid=control-vital-sample]"
-             )
-
-      refute has_element?(
-               view,
-               "[data-testid=control-vital-models] [data-testid=control-vital-sample]"
-             )
     end
 
     test "Models are the site's providers with their calls today, and Skills the Library's",
@@ -161,8 +151,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       nodes = fn read -> Map.new(ControlMap.graph(read).nodes, &{&1.id, &1}) end
 
       none = nodes.(Page.read(ctx.admin))
-      assert %{sample?: false, state: :idle, n: "—"} = none["prov"]
-      assert %{sample?: false} = none["skills"]
+      assert %{state: :idle, n: "—"} = none["prov"]
+      assert %{state: :ok} = none["skills"]
       skills = MishkaAutomation.Skills.library(ctx.site.id).all
       assert none["skills"].n == to_string(skills)
 
@@ -192,7 +182,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       box = "prov:" <> provider.slug
       read = Page.read(ctx.admin)
       boxes = nodes.(read)
-      assert %{n: "3", sample?: false, name: name} = boxes[box]
+      assert %{n: "3", name: name} = boxes[box]
       assert name == provider.name
       refute boxes["prov"]
       assert boxes["skills"].n == to_string(skills + 1)
@@ -304,7 +294,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert id == down.id
 
       nodes = Map.new(ControlMap.graph(read).nodes, &{&1.id, &1})
-      assert %{state: :fail, n: "2", sample?: false} = nodes["srv:out:tracker"]
+      assert %{state: :fail, n: "2"} = nodes["srv:out:tracker"]
       refute Enum.any?(Map.keys(nodes), &(&1 in ["srv:github", "srv:shop"]))
 
       view = open(ctx.admin)
@@ -312,11 +302,6 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       assert text(view, "[data-testid=control-vital-tools] [data-role=note]") =~
                "1 refused or failed"
-
-      refute has_element?(
-               view,
-               "[data-testid=control-vital-tools] [data-testid=control-vital-sample]"
-             )
 
       master = create_user_with_permissions!(["admin:dashboard:*"])
       every = Page.read(%{master | site_id: nil})
@@ -1024,7 +1009,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       {read, many} = queries(fn -> Page.read(ctx.admin) end)
 
       assert length(few) == length(many)
-      assert length(many) <= 22
+      assert length(many) <= 24
 
       work = read.work
       assert work.total == 1_006
