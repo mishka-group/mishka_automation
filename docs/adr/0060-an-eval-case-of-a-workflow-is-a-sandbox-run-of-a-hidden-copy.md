@@ -1,4 +1,4 @@
-# 57. An eval case of a workflow is a sandbox run of a hidden copy
+# 60. An eval case of a workflow is a sandbox run of a hidden copy
 
 2026-12-23. #330. Builds on ADR 0051 (one runner) and 0052 (the page names no part).
 
