@@ -129,6 +129,13 @@ defmodule MishkaAutomation.AI.Assistant do
   @typedoc "A document a person has open: its editor kind's key, its id and the token of the page's session."
   @type document :: %{kind: String.t(), id: String.t(), token: String.t()}
 
+  @typedoc "What the talk is about: a document by its editor kind's key and its id, whatever else it carries."
+  @type subject :: %{
+          required(:kind) => String.t(),
+          required(:id) => String.t(),
+          optional(atom()) => term()
+        }
+
   @doc "The key the assistant is installed under in the builder (`MishkaCmsBuilder.Assistant`)."
   @spec key() :: String.t()
   def key, do: @key
@@ -187,7 +194,7 @@ defmodule MishkaAutomation.AI.Assistant do
   ones older than the message `before`, newest first, 20 a page; whether older ones are there; the
   `names` of who wrote them, by id (`MishkaAutomation.People.by_id/2`); and the site they are on.
   """
-  @spec talk(%{kind: String.t(), id: String.t()}, map(), AssistantMessage.t() | nil) ::
+  @spec talk(subject(), map(), AssistantMessage.t() | nil) ::
           {:ok,
            %{
              messages: [AssistantMessage.t()],
@@ -544,8 +551,7 @@ defmodule MishkaAutomation.AI.Assistant do
   Stops the answer that works on the document, as `person` who may edit it: its run is cancelled, and
   the answer ends `stopped` once the engine says so. What landed stays.
   """
-  @spec stop(document() | %{kind: String.t(), id: String.t()}, map()) ::
-          :ok | {:error, String.t()}
+  @spec stop(subject(), map()) :: :ok | {:error, String.t()}
   def stop(%{kind: kind, id: id}, person) do
     with {:ok, workflow} <- editable(kind, id, person),
          %{run_id: run_id} when is_binary(run_id) <-
@@ -572,8 +578,7 @@ defmodule MishkaAutomation.AI.Assistant do
   defp ended({:error, error}), do: {:error, Ask.sentence(error)}
 
   @doc "Clears the talk about the document as `person`, but not an answer that still works."
-  @spec clear(document() | %{kind: String.t(), id: String.t()}, map()) ::
-          :ok | {:error, String.t()}
+  @spec clear(subject(), map()) :: :ok | {:error, String.t()}
   def clear(%{kind: kind, id: id}, person) do
     with {:ok, workflow} <- editable(kind, id, person) do
       AssistantMessage
