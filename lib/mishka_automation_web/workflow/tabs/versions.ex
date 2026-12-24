@@ -17,7 +17,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @page 6
@@ -31,7 +30,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
     new_socket =
       socket
       |> assign(workflow: assigns.record, context: assigns.context)
-      |> assign(:lane, MishkaAutomationWeb.Workflow.Page.lane(assigns.record))
       |> assign_new(:shown, fn -> @page end)
       |> read_once()
 
@@ -86,9 +84,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
         <div class="flex flex-col gap-3">
           <.draft_card :if={found.total == 0} workflow={@workflow} />
           <.card
-            :for={{version, index} <- Enum.with_index(found.versions)}
+            :for={version <- found.versions}
             version={version}
-            evals={Sample.version_evals(@workflow, @lane, index)}
+            evals={evals(version.evals)}
             workflow={@workflow}
             publisher?={MishkaAutomation.Hooks.WorkflowPage.publisher?(@context)}
           />
@@ -151,7 +149,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
 
   attr(:version, :map, required: true)
   attr(:workflow, :map, required: true)
-  attr(:evals, :string, default: nil)
+  attr(:evals, :map, default: nil)
   attr(:publisher?, :boolean, default: false)
 
   defp card(assigns) do
@@ -185,16 +183,16 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
           <.chips changes={@version.changes} total={@version.step_count} />
           <span
             :if={@evals}
-            class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#cfe9dc] bg-[#edf7f1] px-2 py-[3px] text-[11px] font-semibold text-[#177a53]"
+            class={[
+              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border px-2 py-[3px] text-[11px] font-semibold",
+              @evals.class
+            ]}
+            title={@evals.why}
             data-testid="version-evals"
+            data-said={@evals.said}
           >
-            {gettext("evals: {$result}", result: @evals)}
+            {gettext("evals: {$result}", result: @evals.text)}
           </span>
-          <Components.sample_chip
-            :if={@evals}
-            title={Sample.why()}
-            testid="version-evals-sample"
-          />
         </div>
         <div class="flex gap-1.5">
           <Components.action_button
@@ -217,6 +215,29 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
     </section>
     """
   end
+
+  # What its examples said before it was published; none for a version nothing asked them for. What was
+  # not checked is grey, never green.
+  defp evals(nil), do: nil
+
+  defp evals(%{"said" => said} = kept) do
+    %{
+      said: said,
+      text: passed(kept),
+      why: kept["anyway"] && gettext("It went live anyway: {$reason}", reason: kept["anyway"]),
+      class: evals_class(said)
+    }
+  end
+
+  defp passed(%{"said" => "not_checked"}), do: gettext("not checked")
+
+  defp passed(%{"passing" => passing, "cases" => cases}),
+    do: gettext("{$passed} of {$total} passed", passed: passing, total: cases)
+
+  defp evals_class("open"), do: "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"
+  defp evals_class("warn"), do: "border-[#f2dfb3] bg-[#fdf3dc] text-[#8a5a00]"
+  defp evals_class("stop"), do: "border-[#f0c9d3] bg-[#fdf1f4] text-[#a5294a]"
+  defp evals_class(_not_checked), do: "border-[#ecebe6] bg-[#faf9f6] text-[#5c5a54]"
 
   attr(:kind, :atom, required: true)
 

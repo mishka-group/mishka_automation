@@ -36,6 +36,7 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
     tries: 3,
     seconds: 300,
     at_once: 3,
+    stops: [:publish],
     case_form: MishkaAutomation.Evals.Page.WorkflowCaseForm,
     readers: ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
 
@@ -45,9 +46,10 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Evals.Worst
+  alias MishkaAutomation.AI.Evals.{Fingerprint, Worst}
   alias MishkaAutomation.AI.Models
   alias MishkaAutomation.Evals.Check.Read
+  alias MishkaAutomation.Evals.Comparison
   alias MishkaAutomation.Evals.Example.Expected
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.{Plugins, Workflow}
@@ -62,7 +64,8 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
   def suite,
     do: %{
       name: gettext("Workflow steps"),
-      proves: gettext("Its AI steps still give a good answer, from its start to its end.")
+      proves: gettext("Its AI steps still give a good answer, from its start to its end."),
+      stops: :publish
     }
 
   @impl true
@@ -86,7 +89,14 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
   def checks, do: [%Expected{check: "rule.accepts", options: %{}, must: true}]
 
   @impl true
+  def reason("publish"), do: gettext("Before a publish")
+  def reason("baseline"), do: gettext("The live version, to compare a draft with")
+  def reason(_other), do: nil
+
+  @impl true
   def prepare(suite, asked) do
+    asked = if(is_map_key(asked, "case_ids"), do: Map.delete(asked, "draft"), else: asked)
+
     with {:ok, reader} <- reader(suite),
          {:ok, workflow} <- workflow(suite),
          {draft, tested} = Trial.tested(workflow, asked),
@@ -94,6 +104,7 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
          {:ok, steps} <- Worst.steps(definition, suite.site_id),
          {:ok, copy} <- copied(workflow, draft) do
       models = Worst.models(steps)
+      marks = Fingerprint.of(steps, workflow)
 
       {:ok,
        %{
@@ -108,9 +119,20 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
          version: {tested, models},
          reader_id: reader.id,
          model: models |> Enum.join(", ") |> String.slice(0, 200),
-         about: %{draft: match?({:draft, _draft}, tested), models: models}
+         about: %{
+           draft: match?({:draft, _draft}, tested),
+           models: models,
+           steps: marks,
+           mark: Comparison.key(marks)
+         }
        }}
     end
+  end
+
+  @impl true
+  def fingerprints(definition, workflow) do
+    with {:ok, steps} <- Worst.steps(definition, workflow.site_id),
+         do: {:ok, Fingerprint.of(steps, workflow)}
   end
 
   defp reader(%{reader_id: nil}),

@@ -1,0 +1,418 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Evals.Publish do
+  @moduledoc """
+  What the examples of a workflow say of its draft before it is published (#332).
+
+  A publish asks them only when something its models are sent changed: a step that asks one
+  (`c:MishkaAutomation.Evals.Subject.step_types/0`) with other settings, a new one, or one that is gone
+  (`changed/2`, with no query). Another delay, title or start changes none.
+
+    * `look/1` says where a workflow stands: nothing to try, no example yet, to try, being tried, or
+      tried, with the run of the draft as it is now. A run belongs to the draft by its `mark`, the
+      fingerprint of all its models are sent (`c:MishkaAutomation.Evals.Subject.fingerprints/2`), so a
+      draft that changed since is to try again, and one put back finds its run.
+    * `asking/1` is what "Try its examples" asks the suite (`MishkaAutomation.EvalSuite :ask` with
+      `draft`): the draft on every example, each beside its answer on the live version. An example that
+      passed through no changed step keeps that answer; one the live version was not asked yet is
+      asked on both (`MishkaAutomation.Evals.Runner`, "A publish").
+    * `verdict/2` reads the gates of that run (`MishkaAutomation.Evals.Gate`) as one answer.
+    * `refusal/3` is what a publish that must wait answers, and `kept/2` what its version keeps.
+
+  ## The answers
+
+  | Answer | When | A publish |
+  |---|---|---|
+  | `:open` | nothing got worse that is worth a look | goes on |
+  | `:warn` | it looks worse, or an example is unsteady | goes on, and says so |
+  | `:not_checked` | not tried, or too little came back to say | asks "Publish without the check?" |
+  | `:stop` | an example that must pass fails on every try, or a drop that is not luck | is refused; a master and the site's owner publish it with a reason |
+
+  A suite whose "A failure stops" is "Nothing, it warns" stops nothing: its `:stop` is a `:warn`. An
+  earlier version published again waits for no example, since it is the way back.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{EvalRun, EvalSuite, Plugins, Workflow}
+  alias MishkaAutomation.Evals.{Comparison, Provide}
+  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @least 6
+  @order [:stop, :not_checked, :warn, :open]
+
+  @typedoc "What a publish may do by the examples."
+  @type said :: :open | :warn | :stop | :not_checked
+
+  @typedoc "Where a workflow stands (`look/1`)."
+  @type t :: %{
+          state: :nothing | :no_example | :to_try | :waits | :running | :tried,
+          changed: [%{id: String.t(), name: String.t()}],
+          suite: EvalSuite.t() | nil,
+          mark: String.t() | nil,
+          run: EvalRun.t() | nil,
+          said: said(),
+          why: [String.t()]
+        }
+
+  @doc "The fewest examples both versions must have answered before a comparison is worth reading."
+  @spec least() :: pos_integer()
+  def least, do: @least
+
+  ## What changed
+
+  @doc """
+  The steps whose model is sent something else by `draft` than by `live` (built definitions as
+  `MishkaAutomation.Workflow.Definition.dump/1` gives them, `live` nil before the first publish), in the
+  draft's order, the ones that are gone last. None for a draft with no such step: it has no answer to
+  try. No query.
+  """
+  @spec changed(map(), map() | nil) :: [%{id: String.t(), name: String.t()}]
+  def changed(draft, live) do
+    types = Provide.step_types()
+
+    case asking_steps(draft, types) do
+      [] -> []
+      now -> changed_of(now, asking_steps(live, types))
+    end
+  end
+
+  defp changed_of(now, before) do
+    old = Map.new(before)
+
+    for {id, step} <- now ++ Enum.reject(before, &List.keymember?(now, elem(&1, 0), 0)),
+        same?(List.keyfind(now, id, 0), old[id]) == false,
+        do: %{id: id, name: step["name"] || id}
+  end
+
+  defp asking_steps(nil, _types), do: []
+
+  defp asking_steps(definition, types),
+    do: for(step <- definition["steps"] || [], step["type"] in types, do: {step["id"], step})
+
+  defp same?({_id, %{} = now}, %{} = before),
+    do: {now["type"], now["settings"]} == {before["type"], before["settings"]}
+
+  defp same?(_now, _before), do: false
+
+  @doc "Where `workflow` stands, read with its `live_version` (see the moduledoc). At most five queries, none when nothing its models are sent changed."
+  @spec look(Workflow.t()) :: t()
+  def look(workflow) do
+    case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
+      {:ok, definition} -> look(workflow, definition, live(workflow))
+      {:error, _errors} -> nothing([])
+    end
+  end
+
+  defp live(%{live_version: %{definition: definition}}), do: definition
+  defp live(_never_published), do: nil
+
+  @doc "Where `workflow` stands with the built `definition` of its draft, `live` the one that runs now."
+  @spec look(Workflow.t(), Definition.t(), map() | nil) :: t()
+  def look(workflow, definition, live) do
+    case definition |> Definition.dump() |> changed(live) do
+      [] -> nothing([])
+      changed -> stands(changed, suite(workflow), definition, workflow)
+    end
+  end
+
+  defp nothing(changed),
+    do: %{
+      state: :nothing,
+      changed: changed,
+      suite: nil,
+      mark: nil,
+      run: nil,
+      said: :open,
+      why: []
+    }
+
+  defp stands(changed, suite, _definition, _workflow)
+       when is_nil(suite) or suite.cases_count == 0,
+       do: %{nothing(changed) | state: :no_example, suite: suite}
+
+  defp stands(changed, suite, definition, workflow) do
+    base = %{nothing(changed) | state: :to_try, suite: suite, said: :not_checked}
+
+    case fingerprints(suite, definition, workflow) do
+      {:ok, steps} ->
+        mark = Comparison.key(steps)
+        run = run(suite, mark)
+        read(%{base | mark: mark, run: run, state: state(run, suite, mark)})
+
+      {:error, sentence} ->
+        %{base | why: [sentence]}
+    end
+  end
+
+  defp suite(workflow) do
+    EvalSuite
+    |> Ash.Query.filter(workflow_id == ^workflow.id and kind == :workflow)
+    |> Ash.Query.load([:cases_count])
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(tenant: workflow.site_id, authorize?: false)
+  end
+
+  @doc """
+  What the models of a workflow are sent by `definition`, a fingerprint a step, as the subject of
+  `suite` reads it; a sentence when one of them has no model to ask.
+  """
+  @spec fingerprints(EvalSuite.t(), Definition.t(), Workflow.t()) ::
+          {:ok, %{optional(String.t()) => String.t()}} | {:error, String.t()}
+  def fingerprints(suite, definition, workflow) do
+    with {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),
+         true <- function_exported?(subject, :fingerprints, 2) do
+      subject.fingerprints(definition, workflow)
+    else
+      _none -> {:ok, %{}}
+    end
+  end
+
+  @doc "The newest run of `suite` for a publish, whichever draft it tried; its state and how far it is."
+  @spec newest(EvalSuite.t()) :: EvalRun.t() | nil
+  def newest(suite) do
+    EvalRun
+    |> Ash.Query.filter(suite_id == ^suite.id and why in ["publish", "baseline"])
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.Query.select([:id, :state, :done])
+    |> Ash.read_one!(tenant: suite.site_id, authorize?: false)
+  end
+
+  # The newest run of this very draft: the draft's own, the one before it that asks the live version,
+  # or one that could not begin.
+  defp run(suite, mark) do
+    EvalRun
+    |> Ash.Query.filter(
+      suite_id == ^suite.id and
+        ((why == "publish" and
+            (fragment("?->>'mark' = ?", about, ^mark) or
+               (state == :failed and fragment("?->>'mark' = ?", asked_for, ^mark)))) or
+           (why == "baseline" and fragment("?->>'mark' = ?", asked_for, ^mark)))
+    )
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(tenant: suite.site_id, authorize?: false)
+  end
+
+  defp state(%{state: :running}, _suite, _mark), do: :running
+
+  defp state(run, %{asked_at: %DateTime{}, asked_why: "publish", asked_for: asked}, mark) do
+    if Map.get(asked || %{}, "mark") == mark, do: :waits, else: state(run, nil, mark)
+  end
+
+  defp state(%{why: "publish"}, _suite, _mark), do: :tried
+  defp state(%{why: "baseline", state: ended}, _suite, _mark) when ended != :apart, do: :tried
+  defp state(_none, _suite, _mark), do: :to_try
+
+  defp read(%{state: :tried, run: run, suite: suite} = look) do
+    {said, why} = verdict(run, suite)
+    %{look | said: said, why: why}
+  end
+
+  defp read(look), do: look
+
+  ## What the gates say
+
+  @doc """
+  The gates of `run` as one answer, the strongest first, with every sentence of that answer: a stop,
+  then what is not checked, then a warning. `suite` may have turned its stops into warnings.
+  """
+  @spec verdict(EvalRun.t(), EvalSuite.t()) :: {said(), [String.t()]}
+  def verdict(%{state: state} = run, _suite) when state in [:failed, :stopped],
+    do: {:not_checked, List.wrap(run.failure)}
+
+  def verdict(run, suite) do
+    answers =
+      for {_key, %{"said" => said, "why" => why}} <- Enum.sort(run.gates),
+          do: {lowered(said, suite), why}
+
+    said = Enum.find(@order, :not_checked, &List.keymember?(answers, &1, 0))
+    {said, for({^said, why} <- answers, why != "", do: why)}
+  end
+
+  defp lowered("stop", suite), do: if(stops?(suite), do: :stop, else: :warn)
+  defp lowered(said, _suite), do: Enum.find(@order, :not_checked, &(to_string(&1) == said))
+
+  @doc "Whether a failure of `suite` may stop a publish."
+  @spec stops?(EvalSuite.t()) :: boolean()
+  def stops?(%{stops: stops}), do: stops in [:publish, :everything]
+
+  @doc "Whether `actor` may publish what the examples stop, with a reason: a master, and the site's owner."
+  @spec may_anyway?(map() | nil) :: boolean()
+  def may_anyway?(nil), do: false
+
+  def may_anyway?(actor),
+    do: AdminSite.master?(actor) or AccessPermissions.match?(actor, %{}, permissions: @all)
+
+  @doc """
+  What a publish at `look` must be told first, nil when it may go on: `unchecked: true` publishes what
+  was not checked, and `anyway`, a reason, what is stopped.
+  """
+  @spec refusal(t(), map(), map() | nil) :: String.t() | nil
+  def refusal(%{state: state}, _given, _actor) when state in [:nothing, :no_example], do: nil
+  def refusal(%{said: said}, _given, _actor) when said in [:open, :warn], do: nil
+
+  def refusal(%{said: :not_checked} = look, given, actor) do
+    cond do
+      given[:unchecked] == true -> nil
+      reason?(given[:anyway]) and may_anyway?(actor) -> nil
+      true -> not_checked(look)
+    end
+  end
+
+  def refusal(%{said: :stop, why: why}, given, actor) do
+    case {reason?(given[:anyway]), may_anyway?(actor)} do
+      {true, true} ->
+        nil
+
+      {true, false} ->
+        gettext("Its examples stop it. Only the site's owner or a master publishes it anyway.")
+
+      _no_reason ->
+        gettext("Its examples stop it. {$why}", why: Enum.join(why, " "))
+    end
+  end
+
+  defp reason?(reason), do: is_binary(reason) and String.trim(reason) != ""
+
+  defp not_checked(%{state: state}) when state in [:waits, :running],
+    do: gettext("Its examples are being tried. Wait for them, or publish it without the check.")
+
+  defp not_checked(_to_try),
+    do:
+      gettext(
+        "Its examples did not check this draft yet. Try them, or publish it without the check."
+      )
+
+  @doc """
+  What the version published at `look` keeps of it, nil when it has no example or no step of it asks a
+  model: what the examples said, their counts, and the reason of who published it anyway.
+  """
+  @spec kept(t(), map()) :: map() | nil
+  def kept(%{state: :no_example}, _given), do: nil
+  def kept(%{state: :nothing}, _given), do: nil
+
+  def kept(look, given) do
+    %{
+      "said" => to_string(look.said),
+      "why" => look.why,
+      "run_id" => tried(look) && look.run.id,
+      "anyway" => if(look.said in [:stop, :not_checked], do: given[:anyway])
+    }
+    |> Map.merge(counts(tried(look) && look.run))
+    |> Map.reject(fn {_key, value} -> value in [nil, [], ""] end)
+  end
+
+  defp tried(%{state: :tried, run: %{state: :apart}}), do: true
+  defp tried(_look), do: false
+
+  defp counts(%EvalRun{} = run),
+    do: %{
+      "cases" => run.cases,
+      "passing" => run.passing,
+      "worse" => run.worse,
+      "better" => run.better,
+      "no_result" => run.no_result
+    }
+
+  defp counts(_not_tried), do: %{}
+
+  ## Asking
+
+  @doc """
+  What a run of `suite` that tries its workflow's draft before a publish is asked for, or the sentence
+  of why there is nothing to try.
+  """
+  @spec asking(EvalSuite.t()) :: {:ok, map()} | {:error, String.t()}
+  def asking(%{workflow_id: nil}),
+    do: {:error, gettext("Only the suite of a workflow tries a draft.")}
+
+  def asking(suite) do
+    workflow =
+      Ash.get!(Workflow, suite.workflow_id,
+        tenant: suite.site_id,
+        load: [:live_version],
+        authorize?: false
+      )
+
+    with {:ok, definition} <- definition(workflow),
+         %{state: state, changed: changed, mark: mark}
+         when state not in [:nothing, :no_example] and is_binary(mark) <-
+           look(workflow, definition, live(workflow)) do
+      {:ok,
+       %{
+         "draft" => true,
+         "mark" => mark,
+         "changed" => touched(changed, live(workflow)),
+         "live" => live_marks(suite, workflow)
+       }}
+    else
+      {:error, sentence} -> {:error, sentence}
+      %{state: :nothing} -> {:error, gettext("Nothing its models are sent changed.")}
+      %{state: :no_example} -> {:error, gettext("It has no example yet.")}
+      %{why: why} -> {:error, Enum.join(why, " ")}
+    end
+  end
+
+  # An example passes through a new step only on the draft, so with one every example is asked.
+  defp touched(changed, live) do
+    ids = Enum.map(changed, & &1.id)
+    known = for step <- (live || %{})["steps"] || [], do: step["id"]
+    if ids -- known == [], do: ids
+  end
+
+  defp definition(workflow) do
+    with {:error, _errors} <-
+           Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries),
+         do: {:error, gettext("The draft is not ready. Its open steps say what is missing.")}
+  end
+
+  # What the live version sends now: a result under other marks says nothing of today.
+  defp live_marks(suite, %{live_version: %{definition: stored}} = workflow) do
+    with {:ok, definition} <- Definition.builder(stored),
+         {:ok, steps} <- fingerprints(suite, definition, workflow) do
+      steps
+    else
+      _cannot_run -> nil
+    end
+  end
+
+  defp live_marks(_suite, _never_published), do: nil
+
+  @doc """
+  Whether `run` tested what `suite` tests now: false when its workflow, a model, a skill or a lesson
+  changed since, nil when nobody can say. Four queries at most.
+  """
+  @spec current?(EvalRun.t() | nil, EvalSuite.t()) :: boolean() | nil
+  def current?(%{about: %{"steps" => steps}}, %{workflow_id: id} = suite) when is_binary(id) do
+    workflow =
+      Ash.get!(Workflow, id,
+        tenant: suite.site_id,
+        load: [:live_version],
+        authorize?: false
+      )
+
+    now =
+      case workflow.live_version do
+        nil ->
+          with {:ok, definition} <- definition(workflow),
+               {:ok, marks} <- fingerprints(suite, definition, workflow),
+               do: marks
+
+        _version ->
+          live_marks(suite, workflow)
+      end
+
+    if is_map(now), do: now == steps
+  end
+
+  def current?(_run, _suite), do: nil
+end

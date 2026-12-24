@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @moduledoc """
   What the Automation pages draw where Automation keeps no record yet: the kind of a step the
   samples stand in for, what a workflow uses (tools, skills, models, knowledge), the checks on its
-  steps, the evals of a published version, the evidence for a higher level and the names of a version's checks. Each follows the design's own
+  steps, the evidence for a higher level and the names of a version's checks. Each follows the design's own
   rule from the workflow's lane (`MishkaAutomationWeb.Workflow.Page.lane/1`): a workflow with no
   AI step (`:ai` or `:agent`) uses no skill and no model. Where the design
   shows a number or a name that no record holds yet, the value is a sample worked out from the workflow, so the same workflow always shows the same, and every
@@ -270,23 +270,6 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @doc "What the \"Sample\" chip over the checks and the eval suite says makes them real."
   @spec why() :: String.t()
   def why, do: gettext("A sample until the checks on a step keep their results.")
-
-  @doc """
-  How the evals of a published version went, as the Versions tab's chip: a sample, "12 of 12 passed".
-  """
-  # TODO: read the eval result each version was published with once a publish runs them (#332)
-  @spec version_evals(map(), [map()], non_neg_integer()) :: String.t()
-  def version_evals(workflow, lane, index) do
-    case ai?(lane) do
-      false ->
-        gettext("no AI part")
-
-      true ->
-        total = 5 + rem(:erlang.phash2(workflow.id), 8)
-        passed = if(index == 2, do: total - 1, else: total)
-        gettext("{$passed} of {$total} passed", passed: passed, total: total)
-    end
-  end
 
   ## A draft's list
 

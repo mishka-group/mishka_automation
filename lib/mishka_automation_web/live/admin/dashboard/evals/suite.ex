@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   own the same way.
 
     * Who may change it reads what a run costs at most (`MishkaAutomation.Evals.at_most/1`), and the
-      suite of a workflow leads to it. `?case=` opens a case's drawer.
+      suite of a workflow leads to it. `?case=` opens a case's drawer, `?run=` a run's.
     * Add a case opens the form of the suite's subject (`MishkaAutomation.Evals.Subject`,
       `t:case_form/0`), and is pale, with why, for one that has none yet; a case's
       drawer (`MishkaAutomationWeb.Evals.CaseDrawer`) has Run it again, for that case alone, Edit (a case
@@ -85,7 +85,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     Workflow
   }
 
-  alias MishkaAutomation.Evals.{Candidates, FromTemplate, OfRun, Overview, Proposals}
+  alias MishkaAutomation.Evals.{Candidates, FromTemplate, OfRun, Overview, Proposals, Publish}
   alias MishkaAutomation.Evals.Page.{CheckForm, ImportForm, MarkForm, SettingsForm}
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.Features
@@ -126,13 +126,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(page_title: gettext("Eval suite"), at: id, person: user, reader: user, filters: %{})
     |> assign(evals?: AccessPermissions.match?(user, %{}, permissions: @evals))
     |> assign(window: nil, form_round: 0, opened: nil, drawer: nil, cases_state: nil)
-    |> assign(may_manage?: false, case_form: nil, at_most: nil)
+    |> assign(may_manage?: false, case_form: nil, at_most: nil, current?: nil)
     |> assign(waiting: 0, reading: @reading, proposals: [])
     |> Ask.attach()
     |> Windows.attach(start_over: :form_round)
     |> Toast.attach()
     |> load()
     |> priced()
+    |> dated()
     |> MishkaAutomationWeb.Live.tables(&Topics.eval/1, &heard/1, halt: false)
   end
 
@@ -144,7 +145,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     end
   end
 
-  defp heard(socket), do: load(socket)
+  defp heard(%{assigns: %{suite: %{last_run: %{id: before}}}} = socket) do
+    case load(socket) do
+      %{assigns: %{suite: %{last_run: %{id: ^before}}}} = same -> same
+      newer -> dated(newer)
+    end
+  end
+
+  defp heard(socket), do: socket |> load() |> dated()
 
   defp opened(socket, id) do
     case read_case(socket, id) do
@@ -163,11 +171,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   defp priced(socket), do: socket
 
+  # Whether its last run tested what runs now, off the paint too.
+  defp dated(%{assigns: %{suite: %EvalSuite{last_run: %EvalRun{} = run} = suite}} = socket) do
+    case connected?(socket) do
+      true ->
+        MishkaGervaz.Messages.start_async(socket, :current?, fn ->
+          Publish.current?(run, suite)
+        end)
+
+      false ->
+        socket
+    end
+  end
+
+  defp dated(socket), do: assign(socket, :current?, nil)
+
   @impl true
+  def handle_async(:current?, {:ok, current?}, socket),
+    do: {:noreply, assign(socket, :current?, current?)}
+
   def handle_async(:at_most, {:ok, at_most}, socket),
     do: {:noreply, assign(socket, :at_most, at_most)}
 
-  def handle_async(:at_most, {:exit, _reason}, socket), do: {:noreply, socket}
+  def handle_async(_read, {:exit, _reason}, socket), do: {:noreply, socket}
 
   defp load(%{assigns: %{at: at, person: user}} = socket) do
     case {@parts[at], Helpers.uuid(at), user.site_id} do
@@ -254,13 +280,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       |> assign(filters: filters)
       |> assign(cases_state: UrlNames.decode(Map.drop(filters, ["tab"]), uri, EvalCase, @cases))
       |> assign(tab: RecordPage.tab(socket.assigns.tabs, params))
-      |> pointed_at(params["case"])
+      |> pointed_at(params)
 
     {:noreply, new_socket}
   end
 
-  # An address that names a case opens its drawer (the workflow's own page links to one).
-  defp pointed_at(%{assigns: %{drawer: nil}} = socket, id) when is_binary(id) do
+  # An address that names a case or a run opens its drawer: a workflow's own page links to a case, its
+  # publish drawer to the run that tried the draft.
+  defp pointed_at(%{assigns: %{drawer: nil}} = socket, %{"run" => id}) when is_binary(id) do
+    case connected?(socket) and read_run(socket, id) do
+      %EvalRun{} = run ->
+        socket |> assign(drawer: {:run, run}) |> Windows.open(@run_drawer, :drawer)
+
+      _none ->
+        socket
+    end
+  end
+
+  defp pointed_at(%{assigns: %{drawer: nil}} = socket, %{"case" => id}) when is_binary(id) do
     case connected?(socket) and read_case(socket, id) do
       %EvalCase{} = kase ->
         socket |> assign(drawer: {:case, kase}) |> Windows.open(@case_drawer, :drawer)
@@ -270,7 +307,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     end
   end
 
-  defp pointed_at(socket, _id), do: socket
+  defp pointed_at(socket, _params), do: socket
 
   ## Presses
 
@@ -874,6 +911,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       >
         <:pill>
           <Components.pill entry={@pill} testid="eval-suite-pill" />
+          <Components.chip
+            :if={@current? == false}
+            title={
+              gettext("The workflow, a model, a skill or a lesson changed since its last full run.")
+            }
+            testid="eval-suite-out-of-date"
+          >
+            {gettext("Out of date")}
+          </Components.chip>
           <Components.chip testid="eval-suite-part">{Words.part(@suite.part)}</Components.chip>
           <Components.site_label :if={is_nil(@person.site_id)} name={@suite.site.name} />
           <Components.chip testid="eval-suite-cases-count">
@@ -1372,14 +1418,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         {gate}
       </p>
       <p
-        :if={@run.state != :done}
+        :if={@run.state not in [:done, :apart]}
         class="m-0 font-semibold text-[#17161a]"
         data-testid="eval-run-tried"
       >
         {@tried}
       </p>
       <dl
-        :if={@run.state == :done}
+        :if={@run.state in [:done, :apart]}
         class={[
           "m-0 grid gap-x-4 gap-y-1.5",
           (@unranked && "grid-cols-[1fr_auto_auto_auto]") || "grid-cols-[1fr_auto_auto]"

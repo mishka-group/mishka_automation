@@ -112,6 +112,7 @@ defmodule MishkaAutomation.EvalResult do
         :passed,
         :example_key,
         :checks_key,
+        :through,
         :verdicts,
         :tries,
         :reused_id,
@@ -201,6 +202,14 @@ defmodule MishkaAutomation.EvalResult do
       public? true
       constraints max_length: 64
       description "A fingerprint of its checks, their versions, options and which must pass."
+    end
+
+    attribute :through, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The steps of its workflow it passed through, so a publish asks only the examples of a step that changed."
     end
 
     attribute :verdicts, {:array, :map} do

@@ -515,6 +515,8 @@ defmodule MishkaAutomation.Workflow do
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :note, :string, constraints: [max_length: 500]
+      argument :unchecked, :boolean, default: false
+      argument :anyway, :string, constraints: [max_length: 500]
       change {Changes.Publish, source: :draft}
     end
 
@@ -525,6 +527,8 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       argument :note, :string, constraints: [max_length: 500]
+      argument :unchecked, :boolean, default: false
+      argument :anyway, :string, constraints: [max_length: 500]
       change {Changes.Publish, source: :draft}
     end
 

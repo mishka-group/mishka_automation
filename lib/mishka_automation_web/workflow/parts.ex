@@ -987,6 +987,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   and when all are done "Publish version <n>".
   """
   attr(:workflow, :map, required: true)
+  attr(:user, :map, required: true)
+  attr(:ready?, :boolean, default: true)
 
   def publish_drawer(assigns) do
     items = assigns.workflow.to_do || []
@@ -1044,6 +1046,15 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
               "Finish the open things from the box on its page. A workflow without a first try or someone who answers its cards cannot go live."
             )}
       </p>
+      <div :if={@open == 0} class="mt-3">
+        <.live_component
+          module={MishkaAutomationWeb.Evals.PublishCheck}
+          id="workflow-publish-check"
+          workflow_id={@workflow.id}
+          current_user={@user}
+          on_choice={fn choice -> send(self(), {:publish_choice, choice}) end}
+        />
+      </div>
       <:actions>
         <Components.action_button phx-click={Windows.ask_close(@id)} data-testid="publish-close">
           {gettext("Close")}
@@ -1052,6 +1063,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           :if={@open == 0}
           variant={:primary}
           phx-click="go_live"
+          disabled={!@ready?}
           data-testid="publish-go"
         >
           {Page.publish_label(@workflow)}

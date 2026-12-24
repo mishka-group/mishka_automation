@@ -686,8 +686,16 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   alias Phoenix.LiveView.JS
 
   @impl true
+  def update(%{choice: choice}, socket), do: {:ok, assign(socket, :choice, choice)}
+
   def update(%{saved: record}, socket) do
-    KindHost.publish(%{"note" => record.note})
+    given =
+      for {name, value} <- socket.assigns.choice,
+          name != :ready?,
+          into: %{},
+          do: {to_string(name), value}
+
+    KindHost.publish(Map.put(given, "note", record.note))
     {:ok, socket |> assign(:note, record.note) |> update(:press, &(&1 + 1))}
   end
 
@@ -699,6 +707,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       |> assign(assigns)
       |> assign_new(:note, fn -> nil end)
       |> assign_new(:press, fn -> 0 end)
+      |> assign_new(:choice, fn -> %{} end)
       |> assign_new(:read, fn -> Publishing.read(ctx) end)
       |> assign_new(:audit, fn -> audit(assigns.session, assigns.current_user) end)
 
@@ -859,6 +868,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
             </div>
           </div>
         </section>
+        <.live_component
+          module={MishkaAutomationWeb.Evals.PublishCheck}
+          id={"#{@id}-examples"}
+          workflow_id={@session.resource_id}
+          current_user={@current_user}
+          on_choice={fn choice -> send_update(__MODULE__, id: @id, choice: choice) end}
+        />
         <section class="mb-3" data-testid="publish-changes">
           <h3 :if={@stage.changed?} class="m-0 mb-1 text-[12px] font-bold text-(--pb-ink)">
             {(@stage.live && gettext("Since v{$n}", n: @stage.live)) ||

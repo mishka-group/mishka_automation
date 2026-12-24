@@ -185,6 +185,40 @@ defmodule MishkaAutomation.Evals.Sentences do
         broke: broke
       )
 
+  @doc """
+  What a draft did to the examples its live version answered too, from the counts of
+  `MishkaAutomation.Evals.Report.Publish`; nil when it has nothing beside it.
+
+      iex> %{"same" => 9, "better" => 3, "worse" => 0, "new" => 0, "compared" => 12}
+      ...> |> MishkaAutomation.Evals.Sentences.before_after()
+      ...> |> unmarked()
+      "9 answers are as good. 3 are better. It looks better, but 12 examples cannot prove it."
+  """
+  @spec before_after(map()) :: String.t() | nil
+  def before_after(%{"compared" => of, "worse" => worse, "better" => better} = kept)
+      when of > 0 do
+    [
+      as_good(kept["same"]),
+      if(better > 0, do: gettext("{$count} are better.", count: better)),
+      if(worse > 0, do: gettext("{$count} got worse.", count: worse)),
+      if(kept["new"] > 0, do: gettext("{$count} are new.", count: kept["new"])),
+      worse |> Numbers.compare(better, of) |> meaning(worse, of)
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  def before_after(_nothing_beside), do: nil
+
+  defp as_good(0), do: nil
+
+  defp as_good(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 answer is as good.}}\n* {{{$count} answers are as good.}}",
+        count: count
+      )
+
   @doc "What \"unlikely to be luck\" means, for the drawer of the number."
   @spec luck() :: String.t()
   def luck,

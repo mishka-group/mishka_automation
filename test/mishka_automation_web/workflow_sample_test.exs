@@ -34,10 +34,4 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
     assert [%{key: "sandbox"}, %{key: "checks", sample?: true}] =
              Sample.draft_items([%{kind: :ai}], own)
   end
-
-  test "a version's evals are a sample for a workflow with an AI step, and none without" do
-    workflow = %{id: "01a251d8-903e-753b-993e-d83805ff477a"}
-    assert unmarked(Sample.version_evals(workflow, [%{kind: :ai}], 0)) =~ ~r/^(\d+) of \1 passed$/
-    assert unmarked(Sample.version_evals(workflow, [%{kind: :auto}], 0)) == "no AI part"
-  end
 end

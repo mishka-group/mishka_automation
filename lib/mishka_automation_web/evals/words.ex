@@ -138,6 +138,9 @@ defmodule MishkaAutomationWeb.Evals.Words do
 
   def result(%{cases: cases, no_result: none}) when cases == none, do: gettext("No result")
 
+  def result(%{why: why, state: :apart} = run) when why in ["publish", "baseline"],
+    do: result(%{run | why: nil, state: :done})
+
   def result(%{state: :apart, unsteady: 1}), do: gettext("One case: unsteady")
   def result(%{state: :apart, passing: 1}), do: gettext("One case: it passes")
   def result(%{state: :apart}), do: gettext("One case: it does not pass")

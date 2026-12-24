@@ -1259,17 +1259,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(view, "[data-testid=version-2]", words("1 step changed"))
 
-      assert has_element?(
-               view,
-               "[data-testid=version-2] [data-testid=version-evals]",
-               words("evals:")
-             )
-
-      assert has_element?(
-               view,
-               "[data-testid=version-2] [data-testid=version-evals-sample]",
-               words("Sample")
-             )
+      # A version nothing asked an example for says nothing of its evals.
+      refute has_element?(view, "[data-testid=version-2] [data-testid=version-evals]")
 
       assert has_element?(
                view,

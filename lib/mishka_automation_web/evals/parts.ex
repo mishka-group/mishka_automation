@@ -948,10 +948,13 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       %{
         key: "publish",
         title: gettext("Before a publish"),
-        text: gettext("Comes with the cases of a workflow."),
+        text:
+          gettext(
+            "When what its models are sent changed, a workflow's cases are tried on the draft, beside the live version."
+          ),
         icon: "flow",
-        tone: :l,
-        how: :later
+        tone: :b,
+        how: :always
       },
       %{
         key: "model",

@@ -206,6 +206,27 @@ Ask its run with what to try: `MishkaAutomation.Evals.ask("outside_shop.search",
 %{"ranking" => "stock"})`. A run that a person stopped, that ended early or could not run never
 opens a gate: it is kept as not checked, with how far it came.
 
+A publish of a workflow asks its suite with `why: "publish"` (#332). Its report `publish` holds the counts
+of the draft beside the live version (`same`, `better`, `worse`, `new`, `compared`), so a gate of your own
+can hold a publish too, with `subjects: ["workflow.steps"]`:
+
+```elixir
+  def decide(%{why: "publish", report: %{"publish" => %{"worse" => worse}}}) when worse > 0,
+    do: {:warn, "Some product texts got worse."}
+
+  def decide(_run), do: :not_mine
+```
+
+The strongest answer counts: `:stop`, then `:not_checked`, then `:warn`, then `:open`. A publish that is
+stopped goes live only with a reason of a master or the site's owner.
+
+## A subject whose steps ask a model
+
+A subject that tests a workflow says what each step's model is sent with `fingerprints/2`, a map of a
+step's id to one string. A publish asks the examples only when one of them changed, and an answer counts
+as the live version's only while its fingerprints are still the same. Put in it all that changes an
+answer (the prompt, the model, a skill's version) and nothing that does not (a name, a delay).
+
 ## A suite in a test
 
 `MishkaAutomation.Test.Evals` makes a suite, writes its examples and runs them through the real job:

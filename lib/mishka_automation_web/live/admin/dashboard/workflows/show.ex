@@ -97,6 +97,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         header_parts: [],
         banners: [],
         params: %{},
+        publish: %{ready?: true},
         form_round: 0,
         run_sandbox: false,
         run_input: %{},
@@ -525,7 +526,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   defp go_live(%{assigns: %{workflow: workflow}} = socket) do
     opts = Actions.opts(socket, workflow)
 
-    case Scope.update(workflow, :go_live, %{}, opts[:actor]) do
+    choice = Map.delete(socket.assigns.publish, :ready?)
+
+    case Scope.update(workflow, :go_live, choice, opts[:actor]) do
       {:ok, live} ->
         number = Ash.load!(live, [live_version: [:number]], opts).live_version.number
 
@@ -554,6 +557,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
     {:noreply, new_socket}
   end
+
+  # What the examples say of the draft, and what the person decided (`MishkaAutomationWeb.Evals.PublishCheck`).
+  def handle_info({:publish_choice, choice}, socket),
+    do: {:noreply, assign(socket, :publish, choice)}
 
   def handle_info({:form_saved, :create, %SettingsForm{changed?: false}}, socket),
     do: {:noreply, Toast.push(socket, :info, gettext("Nothing changed."))}
@@ -820,6 +827,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       <Parts.publish_drawer
         :if={@may.publish and @workflow.shown_state == :draft}
         workflow={@workflow}
+        user={@current_user}
+        ready?={@publish.ready?}
       />
       <Parts.lower_window
         :if={@may.publish}

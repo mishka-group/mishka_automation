@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Evals.Report.Comparison do
 
   @impl true
   def measure(_results, %{run: %{against_id: nil}}), do: %{}
+  def measure(_results, %{run: %{why: "publish"}}), do: %{}
 
   def measure(results, _context) do
     counts = Enum.frequencies_by(results, & &1.change)

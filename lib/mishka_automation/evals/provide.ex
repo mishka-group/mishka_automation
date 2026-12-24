@@ -106,7 +106,7 @@ defmodule MishkaAutomation.Evals.Provide do
 
   defp made(subject, site_id, workflows) do
     values = Plugins.values(subject)
-    %{proves: proves} = subject.suite()
+    %{proves: proves} = first = subject.suite()
 
     %Ash.BulkResult{status: :success, records: suites} =
       workflows
@@ -116,6 +116,7 @@ defmodule MishkaAutomation.Evals.Provide do
           part: values.part,
           name: String.slice(&1.name, 0, 80),
           proves: proves,
+          stops: first[:stops] || :nothing,
           workflow_id: &1.id
         }
       )

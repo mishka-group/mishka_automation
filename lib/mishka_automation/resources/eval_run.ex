@@ -150,11 +150,18 @@ defmodule MishkaAutomation.EvalRun do
     end
 
     update :finish_apart do
-      description "Keeps the counts of a run of one example, which says nothing of its suite: the suite's run's own."
-      accept @numbers ++ [:done, :passed, :cost, :ms, :left_out]
+      description "Keeps the counts of a run that is not its suite's own result, of one example or of a draft before its publish: the suite's run's own."
+      accept @numbers ++ [:done, :passed, :report, :gates, :cost, :ms, :left_out]
       change filter(expr(state == :running))
       change set_attribute(:state, :apart)
       change set_attribute(:finished_at, &DateTime.utc_now/0)
+    end
+
+    update :published do
+      description "Makes the run of a draft its suite's own result, once that draft is the live version: a publish's own."
+      accept []
+      change filter(expr(state == :apart and why == "publish"))
+      change set_attribute(:state, :done)
     end
 
     update :fail do
@@ -193,7 +200,7 @@ defmodule MishkaAutomation.EvalRun do
   end
 
   policies do
-    policy action([:begin, :progress, :finish, :finish_apart, :fail, :halt]) do
+    policy action([:begin, :progress, :finish, :finish_apart, :published, :fail, :halt]) do
       forbid_if always()
     end
 

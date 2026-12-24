@@ -267,7 +267,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     create :provide_workflow do
       description "Makes the suite of a workflow with an AI step once, named after it; a second call keeps the first: the system's own."
-      accept [:subject, :part, :name, :proves, :workflow_id]
+      accept [:subject, :part, :name, :proves, :stops, :workflow_id]
       upsert? true
       upsert_identity :one_workflow
       upsert_fields []
@@ -333,19 +333,21 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     update :ask do
-      description "Asks a run of the suite of the person's own site now (Run it now), or of its one example `case_id` (Run it again); it reads as them when it reads as nobody yet."
+      description "Asks a run of the suite of the person's own site now (Run it now), of its one example `case_id` (Run it again), or of its workflow's draft before a publish (`draft`); it reads as them when it reads as nobody yet."
       require_atomic? false
       accept []
       argument :case_id, :uuid
+      argument :draft, :boolean, default: false
       validate {TenantContext, require_master: false}
       change Evals.Ask
     end
 
     update :master_ask do
-      description "Asks a run of a suite of any site now, or of its one example `case_id`: a master."
+      description "Asks a run of a suite of any site now, of its one example `case_id`, or of its workflow's draft (`draft`): a master."
       require_atomic? false
       accept []
       argument :case_id, :uuid
+      argument :draft, :boolean, default: false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
@@ -733,7 +735,7 @@ defmodule MishkaAutomation.EvalSuite do
       read_action :everywhere
       destination_attribute :suite_id
       from_many? true
-      filter expr(state == :apart)
+      filter expr(state == :apart and why == "case")
       sort finished_at: :desc
       description "The newest run of one example by itself, which is no result of the suite."
     end
@@ -743,7 +745,7 @@ defmodule MishkaAutomation.EvalSuite do
       read_action :everywhere
       destination_attribute :suite_id
       from_many? true
-      filter expr(state in [:done, :failed])
+      filter expr(state == :done or (state == :failed and why not in ["publish", "baseline"]))
       sort finished_at: :desc
       description "Its newest run that nobody stopped, whether it finished or could not run."
     end
@@ -752,7 +754,12 @@ defmodule MishkaAutomation.EvalSuite do
       public? true
       read_action :everywhere
       destination_attribute :suite_id
-      filter expr(state not in [:running, :apart])
+
+      filter expr(
+               state == :done or
+                 (state in [:failed, :stopped] and why not in ["publish", "baseline"])
+             )
+
       sort finished_at: :desc
       limit 14
       description "Its last fourteen runs that ended, newest first: the bars of its row."

@@ -222,6 +222,13 @@ defmodule MishkaAutomation.Evals.Subject do
         "The step types that give a workflow a suite of this subject; the subject has none of its own then.",
       optional: true
 
+    callback :fingerprints,
+             [definition :: struct(), workflow :: struct()],
+             {:ok, %{optional(String.t()) => String.t()}} | {:error, String.t()},
+             doc:
+               "What each step of a workflow's built `definition` that asks a model sends it, as a fingerprint a step: a publish tries its examples when one changed.",
+             optional: true
+
     callback :unready, [site_ids :: [String.t()]], %{optional(String.t()) => String.t()},
       doc:
         "The sites its examples cannot be checked on now, each with why in two or three words (\"no model\"), read for all of them at once.",

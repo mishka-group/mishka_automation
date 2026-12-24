@@ -171,6 +171,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :note, :string, constraints: [max_length: 500]
+      argument :unchecked, :boolean, default: false
+      argument :anyway, :string, constraints: [max_length: 500]
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
     end
@@ -182,6 +184,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       argument :note, :string, constraints: [max_length: 500]
+      argument :unchecked, :boolean, default: false
+      argument :anyway, :string, constraints: [max_length: 500]
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
     end

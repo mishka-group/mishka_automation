@@ -44,6 +44,15 @@ defmodule MishkaAutomation.Evals.Runner do
   example with the same input, the same checks and the same number of tries as in the last done run
   of the same version keeps that verdict (`reused_id`) and is not asked again.
 
+  ## A publish
+
+  A run asked for a draft before its publish (`why` is `publish`, `MishkaAutomation.Evals.Publish`) puts
+  each example beside its newest answer of the version that is live, wherever that was given, by the
+  fingerprint of what the models were sent. The ones that version was not asked yet are asked first, in
+  a run of their own (`baseline`), and the draft's run follows in the same job, with what is left of the
+  cap. An example that passed through no changed step keeps its answer. Neither run is its suite's own
+  result (`:apart`); a publish makes the draft's run that.
+
   ## What it may cost
 
   A suite with a `cap` asks a few examples at a time: only as many as the room left holds at their
@@ -77,6 +86,7 @@ defmodule MishkaAutomation.Evals.Runner do
   alias MishkaAutomation.{EvalCase, EvalResult, EvalRun, Evals, EvalSuite, Events, Plugins}
 
   alias MishkaAutomation.Evals.{
+    Beside,
     Comparison,
     Example,
     FullRuns,
@@ -152,7 +162,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
     %{
       why: why,
-      by_id: if(why in ["hand", "case"], do: suite.asked_by_id),
+      by_id: if(why in ["hand", "case", "publish"], do: suite.asked_by_id),
       for: suite.asked_for || %{},
       at: suite.asked_at,
       changes: if(why == "case", do: 0, else: suite.changes_since),
@@ -218,14 +228,43 @@ defmodule MishkaAutomation.Evals.Runner do
         {:ended, ended(run, suite, :fail, sentence)}
 
       {{:ok, prepared}, nil} ->
-        begun(subject, suite, ask, prepared, started)
+        subject |> begun(suite, ask, prepared, started) |> followed(suite)
 
       {{:ok, %{version: version} = prepared}, %{version: version}} ->
-        work(run, subject, suite, prepared, started)
+        run |> work(subject, suite, prepared, started) |> followed(suite)
 
       {{:ok, prepared}, run} ->
         ended(run, suite, :halt, said(gettext_noop("What it tests changed while it ran.")))
-        begun(subject, suite, ask, prepared, started)
+        subject |> begun(suite, ask, prepared, started) |> followed(suite)
+    end
+  end
+
+  # The live version's answers are in, so the draft is asked, in the same job.
+  defp followed({:ended, %{why: "baseline", state: :apart} = run}, suite) do
+    ask = %{
+      why: "publish",
+      by_id: run.by_id,
+      for: Map.delete(run.asked_for, "case_ids"),
+      at: nil,
+      changes: 0,
+      full_run_id: nil,
+      spent: run.cost || Decimal.new(0)
+    }
+
+    suite |> subject() |> slice(suite, nil, ask)
+  end
+
+  defp followed(answer, _suite), do: answer
+
+  defp begun(subject, suite, %{why: "publish"} = ask, prepared, started) do
+    case unasked_live(subject, suite, ask) do
+      [] ->
+        suite
+        |> begin(ask, prepared, count(suite, ask.for))
+        |> work(subject, suite, prepared, started)
+
+      ids ->
+        live(subject, suite, %{ask | why: "baseline", for: Map.put(ask.for, "case_ids", ids)})
     end
   end
 
@@ -236,6 +275,44 @@ defmodule MishkaAutomation.Evals.Runner do
     |> begin(ask, prepared, count(suite, ask.for))
     |> work(subject, suite, prepared, started)
   end
+
+  # What the live version is asked first. When it cannot run at all, the draft is asked alone.
+  defp live(subject, suite, ask) do
+    case prepared(subject, suite, ask) do
+      {:ok, prepared} ->
+        suite
+        |> begin(ask, prepared, count(suite, ask.for))
+        |> work(subject, suite, prepared, System.monotonic_time(:millisecond))
+
+      {:error, _sentence} ->
+        slice(subject, suite, nil, %{
+          ask
+          | why: "publish",
+            for: ask.for |> Map.drop(["case_ids", "live"])
+        })
+    end
+  end
+
+  # The examples the live version has no answer of that can be put beside the draft's.
+  defp unasked_live(_subject, _suite, %{spent: _asked_already}), do: []
+  defp unasked_live(_subject, _suite, %{for: for}) when not is_map_key(for, "live"), do: []
+  defp unasked_live(_subject, _suite, %{for: %{"live" => nil}}), do: []
+
+  defp unasked_live(subject, suite, ask) do
+    {_newest, before} = Beside.answers(suite, ask.for["live"])
+    tries = tries(suite, subject)
+
+    for item <- examples(suite, %{}, always(subject)),
+        not comparable?(item, before[item.example.id], tries),
+        do: item.example.id
+  end
+
+  defp comparable?(_item, nil, _tries), do: false
+
+  defp comparable?(item, before, tries),
+    do:
+      before.run_tries == tries and before.example_key == item.example_key and
+        before.checks_key == item.checks_key and before.state != :no_result
 
   defp prepared(nil, _suite, _ask),
     do: {:error, said(gettext_noop("What this suite tests is not installed now."))}
@@ -264,6 +341,9 @@ defmodule MishkaAutomation.Evals.Runner do
   defp cases(suite, %{"case_id" => id}),
     do: Ash.Query.filter(EvalCase, suite_id == ^suite.id and id == ^id)
 
+  defp cases(suite, %{"case_ids" => ids}),
+    do: Ash.Query.filter(EvalCase, suite_id == ^suite.id and id in ^ids)
+
   defp cases(suite, _asked_for), do: Ash.Query.filter(EvalCase, suite_id == ^suite.id)
 
   # The run and the ask it takes, in one transaction: a job that dies in between leaves the ask.
@@ -284,7 +364,7 @@ defmodule MishkaAutomation.Evals.Runner do
               model: prepared[:model],
               about: prepared[:about] || %{},
               asked_for: ask.for,
-              against_id: last_done(suite),
+              against_id: beside(suite, ask),
               tries: tries(suite, subject),
               bar: suite.bar,
               cap: cap(suite, ask),
@@ -322,7 +402,11 @@ defmodule MishkaAutomation.Evals.Runner do
   defp tries(_suite, nil), do: 1
   defp tries(_suite, subject), do: Plugins.values(subject).tries
 
-  # What one run of the suite may cost, and in the night what the night has left for it.
+  # What one run of the suite may cost, and in the night what the night has left for it. The two runs
+  # of a publish share one cap.
+  defp cap(%{cap: %Decimal{} = cap}, %{spent: %Decimal{} = spent}),
+    do: cap |> Decimal.sub(spent) |> Decimal.max(0)
+
   defp cap(suite, %{why: "night", full_run_id: id}) when is_binary(id) do
     spent =
       EvalRun
@@ -334,6 +418,13 @@ defmodule MishkaAutomation.Evals.Runner do
   end
 
   defp cap(suite, _ask), do: suite.cap
+
+  # The run it is compared with: a publish's is the newest of the version that is live.
+  defp beside(suite, %{why: "publish", for: %{"live" => %{} = live}}),
+    do: suite |> Beside.answers(live) |> elem(0)
+
+  defp beside(_suite, %{why: why}) when why in ["publish", "baseline"], do: nil
+  defp beside(suite, _ask), do: last_done(suite)
 
   defp last_done(suite) do
     EvalRun
@@ -349,7 +440,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   defp work(run, subject, suite, prepared, started) do
     values = Plugins.values(subject)
-    {against, before} = against(run)
+    {against, before} = against(run, suite)
     done = done(run)
 
     job = %{
@@ -359,10 +450,10 @@ defmodule MishkaAutomation.Evals.Runner do
       values: values,
       state: prepared.state,
       before: before,
-      same_tries?: against != nil and against.tries == run.tries,
       repeats?:
-        run.why != "case" and values.repeatable and against != nil and
+        run.why not in ["case", "publish", "baseline"] and values.repeatable and against != nil and
           against.version == run.version,
+      changed: changed(run),
       started: started
     }
 
@@ -383,10 +474,22 @@ defmodule MishkaAutomation.Evals.Runner do
     fresh |> affordable(job) |> Enum.reduce_while(progress, &gathered/2) |> over(job)
   end
 
-  # The run it is compared with, and each example's result there: light, without the outcomes.
-  defp against(%{against_id: nil}), do: {nil, %{}}
+  # The steps a publish changed, when its draft is still the one that was asked for: an example that
+  # passed through none of them keeps its answer.
+  defp changed(%{why: "publish", about: %{"mark" => mark}, asked_for: %{"mark" => mark} = for}),
+    do: for["changed"] && MapSet.new(for["changed"])
 
-  defp against(run) do
+  defp changed(_run), do: nil
+
+  # The run it is compared with, and each example's result there: light, without the outcomes.
+  defp against(%{against_id: nil}, _suite), do: {nil, %{}}
+
+  defp against(%{why: "publish"} = run, suite) do
+    {newest, before} = Beside.answers(suite, run.asked_for["live"])
+    {%{id: newest}, before}
+  end
+
+  defp against(run, _suite) do
     against =
       EvalRun
       |> Ash.Query.filter(id == ^run.against_id)
@@ -405,10 +508,11 @@ defmodule MishkaAutomation.Evals.Runner do
         :checks_key,
         :verdicts,
         :reused_id,
-        :asked_at
+        :asked_at,
+        :through
       ])
       |> Ash.read!(tenant: run.site_id, authorize?: false)
-      |> Map.new(&{&1.case_id, &1})
+      |> Map.new(&{&1.case_id, Map.put(&1, :run_tries, against.tries)})
 
     {against, before}
   end
@@ -900,6 +1004,7 @@ defmodule MishkaAutomation.Evals.Runner do
         passed: state == :pass,
         example_key: item.example_key,
         checks_key: item.checks_key,
+        through: tries |> Enum.flat_map(&walked/1) |> Enum.uniq() |> own(item.example),
         verdicts: Enum.flat_map(tries, fn try -> Enum.map(try.verdicts, &Verdict.dump/1) end),
         tries: Enum.map(tries, &kept_try/1),
         asked_at: DateTime.utc_now(),
@@ -909,6 +1014,14 @@ defmodule MishkaAutomation.Evals.Runner do
       job
     )
   end
+
+  # The steps of the outcome of a workflow, which a later publish reads to tell whom it touches.
+  defp walked(%{outcome: %{"steps" => %{} = steps}}), do: Map.keys(steps)
+  defp walked(_try), do: []
+
+  # A step the example answers itself is not one it depends on.
+  defp own(steps, %{input: %{"given" => %{} = given}}), do: steps -- Map.keys(given)
+  defp own(steps, _example), do: steps
 
   defp kept_try(try) do
     %{
@@ -921,21 +1034,25 @@ defmodule MishkaAutomation.Evals.Runner do
     }
   end
 
-  defp compared(row, %{run: %{against_id: nil}}), do: Map.put(row, :change, nil)
+  defp compared(row, %{run: %{against_id: nil, why: why}}) when why != "publish",
+    do: Map.put(row, :change, nil)
 
   defp compared(row, job) do
     before = Map.get(job.before, row.case_id)
-    Map.put(row, :change, Comparison.change(row, before, job.same_tries?))
+    same? = before != nil and before.run_tries == job.run.tries
+    Map.put(row, :change, Comparison.change(row, before, same?))
   end
 
-  defp reusable?(item, %{repeats?: true, same_tries?: true} = job) do
-    case Map.get(job.before, item.example.id) do
-      %{state: state} = before when state in [:pass, :fail] ->
-        before.example_key == item.example_key and before.checks_key == item.checks_key
+  defp reusable?(item, %{repeats?: true} = job) do
+    before = job.before[item.example.id]
+    comparable?(item, before, job.run.tries) and before.state in [:pass, :fail]
+  end
 
-      _none ->
-        false
-    end
+  defp reusable?(item, %{changed: %MapSet{} = changed} = job) do
+    before = job.before[item.example.id]
+
+    comparable?(item, before, job.run.tries) and before.through != [] and
+      MapSet.disjoint?(changed, MapSet.new(before.through))
   end
 
   defp reusable?(_item, _job), do: false
@@ -952,6 +1069,7 @@ defmodule MishkaAutomation.Evals.Runner do
         passed: before.passed,
         example_key: item.example_key,
         checks_key: item.checks_key,
+        through: before.through,
         verdicts: before.verdicts,
         tries: [],
         reused_id: before.reused_id || before.id,
@@ -1015,7 +1133,7 @@ defmodule MishkaAutomation.Evals.Runner do
     run |> moved(:finish_apart, kept) |> settled(suite)
   end
 
-  defp finished(run, suite, done, left) do
+  defp finished(%{why: why} = run, suite, done, left) do
     results = light(run)
     counts = Tally.counts(results)
     ran = struct(run, Map.merge(counts, %{state: :done, done: done, left_out: left}))
@@ -1032,7 +1150,8 @@ defmodule MishkaAutomation.Evals.Runner do
       })
       |> Map.merge(Tally.took(results, run))
 
-    run |> moved(:finish, kept) |> settled(suite)
+    action = if(why in ["publish", "baseline"], do: :finish_apart, else: :finish)
+    run |> moved(action, kept) |> settled(suite)
   end
 
   defp light(run) do

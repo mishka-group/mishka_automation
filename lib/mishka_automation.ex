@@ -634,6 +634,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.ImportForm
     resource MishkaAutomation.Evals.Page.MarkForm
     resource MishkaAutomation.Evals.Page.CheckForm
+    resource MishkaAutomation.Evals.Page.AnywayForm
     resource MishkaAutomation.Evals.Page.Search
     resource MishkaAutomation.Bots.Search
     resource MishkaAutomation.Knowledge.Page.EmbeddingForm

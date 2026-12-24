@@ -10,6 +10,10 @@ defmodule MishkaAutomation.Evals.Ask do
 
   With `case_id` (Run it again on a case) it asks a run of that one example, unless a run of the
   whole suite waits already, which tries it too. An example of another suite is refused.
+
+  With `draft` (Try its examples, in the publish drawer) it asks what a publish is to know first
+  (`MishkaAutomation.Evals.Publish.asking/1`), in place of an ask that waits; one of a full run keeps
+  its turn, and the draft is refused until then.
   """
 
   use Ash.Resource.Change
@@ -18,6 +22,7 @@ defmodule MishkaAutomation.Evals.Ask do
   require Ash.Query
 
   alias MishkaAutomation.EvalCase
+  alias MishkaAutomation.Evals.Publish
 
   @impl true
   def change(changeset, _opts, %{actor: actor}) do
@@ -27,7 +32,10 @@ defmodule MishkaAutomation.Evals.Ask do
       :asked_at,
       {:atomic, Ash.Expr.expr(if is_nil(asked_at), do: now(), else: asked_at)}
     )
-    |> asked(Ash.Changeset.get_argument(changeset, :case_id))
+    |> asked(
+      Ash.Changeset.get_argument(changeset, :draft) == true,
+      Ash.Changeset.get_argument(changeset, :case_id)
+    )
     |> Ash.Changeset.force_change_attribute(:asked_by_id, actor && actor.id)
     |> reader(actor)
     |> Ash.Changeset.after_transaction(fn
@@ -42,6 +50,27 @@ defmodule MishkaAutomation.Evals.Ask do
       _changeset, error ->
         error
     end)
+  end
+
+  defp draft(%{data: %{full_run_id: id, asked_at: %DateTime{}}} = changeset) when is_binary(id),
+    do:
+      Ash.Changeset.add_error(changeset,
+        field: :draft,
+        message:
+          dgettext(
+            "errors",
+            "Every suite is running and this one waits for its turn. Try again after it."
+          )
+      )
+
+  defp draft(%{data: suite} = changeset) do
+    case Publish.asking(suite) do
+      {:ok, asked} ->
+        Ash.Changeset.force_change_attributes(changeset, %{asked_why: "publish", asked_for: asked})
+
+      {:error, sentence} ->
+        Ash.Changeset.add_error(changeset, field: :draft, message: sentence)
+    end
   end
 
   defp own_case(%{data: suite} = changeset) do
@@ -64,20 +93,22 @@ defmodule MishkaAutomation.Evals.Ask do
         message: dgettext("errors", "This suite has no such case.")
       )
 
-  defp asked(changeset, nil) do
+  defp asked(changeset, true, _case_id), do: Ash.Changeset.before_action(changeset, &draft/1)
+
+  defp asked(changeset, _draft, nil) do
     changeset
     |> Ash.Changeset.force_change_attribute(:asked_why, "hand")
     |> Ash.Changeset.atomic_update(
       :asked_for,
-      {:atomic, Ash.Expr.expr(if asked_why == "case", do: nil, else: asked_for)}
+      {:atomic, Ash.Expr.expr(if asked_why in ["case", "publish"], do: nil, else: asked_for)}
     )
   end
 
-  defp asked(%{data: %{asked_at: %DateTime{}, asked_why: why}} = changeset, _case_id)
+  defp asked(%{data: %{asked_at: %DateTime{}, asked_why: why}} = changeset, _draft, _case_id)
        when why != "case",
        do: changeset
 
-  defp asked(changeset, case_id) do
+  defp asked(changeset, _draft, case_id) do
     changeset
     |> Ash.Changeset.force_change_attribute(:asked_why, "case")
     |> Ash.Changeset.force_change_attribute(:asked_for, %{"case_id" => case_id})

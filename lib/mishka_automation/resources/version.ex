@@ -78,7 +78,7 @@ defmodule MishkaAutomation.Version do
 
     create :create do
       description "Made only by a workflow's publish or restore."
-      accept [:workflow_id, :number, :definition, :note, :published_by_id]
+      accept [:workflow_id, :number, :definition, :note, :published_by_id, :evals]
       change Changes.VersionCounts
     end
 
@@ -140,6 +140,12 @@ defmodule MishkaAutomation.Version do
     attribute :step_count, :integer, allow_nil?: false, default: 0, public?: true
     attribute :ai_step_count, :integer, allow_nil?: false, default: 0, public?: true
     attribute :tool_count, :integer, allow_nil?: false, default: 0, public?: true
+
+    attribute :evals, :map do
+      public? true
+
+      description "What its examples said before it was published (`MishkaAutomation.Evals.Publish.kept/2`): `said`, `why`, the counts, the run, and the reason it was published anyway; nil when none was asked."
+    end
 
     attribute :needs, :map do
       description "What each of its starts surely needs, by the start's key, and the keys of the reasons that were asked (`MishkaAutomation.Engine.Needs.of_version/1`); nil until it was asked."

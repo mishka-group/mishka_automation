@@ -40,8 +40,8 @@ defmodule MishkaAutomation.Plugins do
   | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `workflow.runs`, `workflow.answers` |
   | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, the `rule.*` ones |
   | `:eval_cleaners` | `"automation:eval:clean"` | `MishkaAutomation.Evals.Cleaner` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.numbers`, `eval.phones`, `eval.names` |
-  | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `knowledge.ranks` |
-  | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space` |
+  | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `publish`, `knowledge.ranks` |
+  | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space`, `publish.must_pass`, `publish.proven_drop`, `publish.checked`, `publish.looks_worse` |
   | `:theme_parts` | `"automation:theme_parts"` | `MishkaAutomation.Theme.Part` | `stylesheets`, `js_hooks`, `components`, `layouts`, `error_pages`, `head_code`, `redirects`, `translations`, `pages` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
@@ -376,12 +376,12 @@ defmodule MishkaAutomation.Plugins do
     eval_reports: %{
       event: Events.eval_reports(),
       behaviour: Report,
-      core: [Report.Range, Report.Comparison, Eval.Ranks]
+      core: [Report.Range, Report.Comparison, Report.Publish, Eval.Ranks]
     },
     eval_gates: %{
       event: Events.eval_gates(),
       behaviour: Gate,
-      core: [Eval.SpaceGate]
+      core: [Eval.SpaceGate, Gate.MustPass, Gate.ProvenDrop, Gate.Checked, Gate.LooksWorse]
     },
     theme_parts: %{
       event: Events.theme_parts(),

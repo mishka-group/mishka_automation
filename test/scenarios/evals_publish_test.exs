@@ -1,0 +1,237 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.EvalsPublishTest do
+  @moduledoc """
+  A prompt is changed and published (#332), on a workflow that writes a title: its twelve examples are
+  asked on the draft and put beside the live version's answers. One that must pass gets worse, so the
+  publish stops; the prompt is mended, only the examples of the changed step are asked again, and it goes
+  live. The model is the stand-in, answered by the prompt it was sent.
+  """
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.{Evals, Factory}
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.{EvalRun, Version, Workflow}
+  alias MishkaAutomation.Evals.Publish
+  alias MishkaAutomation.Test.{AI, UrlToDraft}
+
+  require Ash.Query
+
+  setup :automation_site
+  setup :set_req_test_to_shared
+
+  setup ctx do
+    price = {"1", "5"}
+    prices = %{"stand-in-small" => price, "stand-in-large" => price}
+    ctx = Map.merge(ctx, UrlToDraft.models!(ctx.site, ctx.admin, prices))
+    project = create_project!(opts(ctx))
+
+    workflow =
+      published_workflow!(
+        [name: "Titles", project_id: project.id, draft: titles("Write a title")],
+        opts(ctx)
+      )
+
+    suite = workflow_suite!(workflow, ctx.admin, tries: 1)
+
+    for n <- 1..12 do
+      example!(suite, "Post #{n}",
+        input: %{"start" => %{"about" => "mug #{n}"}},
+        expect: [
+          {"rule.length", %{path: "steps.write.output.text", unit: "letters", most: 20},
+           must: true}
+        ]
+      )
+    end
+
+    Map.merge(ctx, %{workflow: workflow, suite: suite})
+  end
+
+  defp titles(prompt, more \\ []) do
+    %{
+      "meta" => %{"name" => "Titles"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main", "x" => 0, "y" => 0}],
+      "steps" =>
+        [
+          %{
+            "id" => "write",
+            "group" => "main",
+            "type" => "ai.generate",
+            "name" => "Write a title",
+            "settings" => %{"job" => "default", "prompt" => prompt <> " about {{input.about}}"}
+          }
+        ] ++ more
+    }
+  end
+
+  # The model writes a short title, and a long one for the examples of `long` once it is asked loosely.
+  defp answers!(ctx, count, long \\ []) do
+    for _call <- 1..count//1 do
+      AI.expect_call(
+        ctx.stand_in,
+        {:by,
+         fn body ->
+           asked = JSON.encode!(body)
+           loose? = asked =~ "Write freely" and Enum.any?(long, &(asked =~ ~r/mug #{&1}\b/))
+
+           {:text, if(loose?, do: String.duplicate("Mugs ", 8), else: "Mugs"),
+            usage: %{in: 100, out: 20}}
+         end}
+      )
+    end
+  end
+
+  defp draft!(ctx, draft) do
+    ctx.workflow
+    |> reread(ctx)
+    |> Ash.Changeset.for_update(:save_draft, %{draft: draft}, opts(ctx))
+    |> Ash.update!()
+  end
+
+  defp reread(workflow, ctx),
+    do: Ash.get!(Workflow, workflow.id, [load: [:live_version]] ++ opts(ctx))
+
+  defp try_draft!(ctx) do
+    ctx.suite
+    |> Ash.Changeset.for_update(:ask, %{draft: true}, opts(ctx))
+    |> Ash.update!()
+
+    tried!(ctx.suite)
+    ctx.workflow |> reread(ctx) |> Publish.look()
+  end
+
+  defp publish(ctx, given \\ %{}, actor \\ nil) do
+    ctx.workflow
+    |> reread(ctx)
+    |> Ash.Changeset.for_update(:publish, given, actor: actor || ctx.admin, tenant: ctx.site.id)
+    |> Ash.update()
+  end
+
+  defp newest_version(ctx) do
+    Version
+    |> Ash.Query.for_read(:for_workflow, %{workflow_id: ctx.workflow.id}, opts(ctx))
+    |> Ash.read!()
+    |> hd()
+  end
+
+  test "a prompt that breaks an example that must pass is stopped, mended, and goes live", ctx do
+    draft!(ctx, titles("Write freely"))
+    look = ctx.workflow |> reread(ctx) |> Publish.look()
+    assert %{state: :to_try, changed: [%{id: "write"}], said: :not_checked} = look
+    assert {:error, refused} = publish(ctx)
+    assert Exception.message(refused) =~ "without the check"
+
+    # The live version has no answer yet, so both are asked: twelve and twelve.
+    answers!(ctx, 24, [7])
+    assert %{state: :tried, said: :stop, why: why, run: run} = try_draft!(ctx)
+    assert Enum.join(why, " ") =~ ~r/Post 7.*40.*must pass/
+    assert %{state: :apart, cases: 12, passing: 11, worse: 1} = run
+    assert %{"same" => 11, "worse" => 1, "asked" => 12} = run.report["publish"]
+
+    assert {:error, refused} = publish(ctx)
+    assert Exception.message(refused) =~ "Post 7"
+
+    # Mended: the live answers are there already, so only the draft is asked.
+    draft!(ctx, titles("Write a short title"))
+    answers!(ctx, 12)
+
+    assert %{state: :tried, said: :open, run: %{passing: 12, reused: 0} = mended} =
+             try_draft!(ctx)
+
+    assert {:ok, _workflow} = publish(ctx)
+
+    # The version keeps what they said, and the run is its suite's own result from now on.
+    assert %{"said" => "open", "cases" => 12, "passing" => 12} = newest_version(ctx).evals
+    assert Ash.get!(EvalRun, mended.id, opts(ctx)).state == :done
+    assert Publish.current?(Ash.get!(EvalRun, mended.id, opts(ctx)), ctx.suite)
+  end
+
+  test "an example that depends on no changed step keeps its answer", ctx do
+    sum = %{
+      "id" => "sum",
+      "group" => "main",
+      "type" => "ai.generate",
+      "name" => "Sum it up",
+      "settings" => %{"job" => "default", "prompt" => "Sum up {{steps.write.output.text}}"}
+    }
+
+    draft!(ctx, titles("Write a title", [sum]))
+    answers!(ctx, 60)
+
+    # A new step: every example passes through it, so each is asked whole.
+    assert %{state: :tried, run: %{reused: 0}} = try_draft!(ctx)
+    assert {:ok, _workflow} = publish(ctx, %{unchecked: true})
+
+    example!(ctx.suite, "The sum alone",
+      input: %{
+        "start" => %{"about" => "mugs"},
+        "given" => %{"write" => %{"outcome" => "ok", "output" => %{"text" => "Mugs"}}}
+      },
+      expect: [{"rule.holds", %{path: "steps.sum.output.text", texts: ["mugs"]}}]
+    )
+
+    draft!(ctx, titles("Write a good title", [sum]))
+    answers!(ctx, 60)
+    assert %{state: :tried, run: %{reused: 1, cases: 13}} = try_draft!(ctx)
+  end
+
+  test "a changed delay asks nothing, and costs a publish no query more", ctx do
+    wait = %{
+      "id" => "wait",
+      "group" => "main",
+      "type" => "delay",
+      "name" => "Wait",
+      "settings" => %{"seconds" => 1}
+    }
+
+    draft!(ctx, titles("Write a title", [wait]))
+    assert %{state: :nothing} = ctx.workflow |> reread(ctx) |> Publish.look()
+
+    {{:ok, _workflow}, tables} = queries(fn -> publish(ctx) end)
+    refute Enum.any?(tables, &(to_string(&1) =~ "eval"))
+    assert newest_version(ctx).evals == nil
+  end
+
+  test "the owner publishes it anyway with a reason, an editor does not", ctx do
+    draft!(ctx, titles("Write freely"))
+    answers!(ctx, 24, [7])
+    assert %{said: :stop} = try_draft!(ctx)
+
+    publisher =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    {:ok, _member} =
+      MishkaAutomation.add_member(
+        %{project_id: ctx.workflow.project_id, user_id: publisher.id, role: :publisher},
+        opts(ctx)
+      )
+
+    assert {:error, refused} = publish(ctx, %{anyway: "I like it"}, publisher)
+    assert Exception.message(refused) =~ "owner or a master"
+
+    assert {:ok, _workflow} = publish(ctx, %{anyway: "The rule is old"})
+
+    assert %{"said" => "stop", "anyway" => "The rule is old", "worse" => 1} =
+             newest_version(ctx).evals
+  end
+
+  test "with no model it is not checked, and goes live only when a person says so", ctx do
+    draft!(ctx, titles("Write freely"))
+
+    MishkaAutomation.ModelJob
+    |> Ash.Query.filter(job == "default")
+    |> Ash.bulk_destroy!(:clear, %{}, tenant: ctx.site.id, authorize?: false)
+
+    assert %{state: :to_try, said: :not_checked, why: [why]} =
+             ctx.workflow |> reread(ctx) |> Publish.look()
+
+    assert why != ""
+    assert {:error, _refused} = publish(ctx)
+    assert {:ok, _workflow} = publish(ctx, %{unchecked: true})
+    assert %{"said" => "not_checked"} = newest_version(ctx).evals
+  end
+end

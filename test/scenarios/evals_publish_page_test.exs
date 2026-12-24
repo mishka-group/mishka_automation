@@ -1,0 +1,209 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
+  @moduledoc """
+  The person who publishes a changed prompt (#332): the builder's publish window says which step changed
+  and what its examples cost, tries them, shows the one that got worse with its answer before and now,
+  and lets the site's owner publish it anyway with a reason, which the version's row then names. The
+  drawer of a workflow that was never published asks the same. The model is the stand-in.
+
+  The page serves `localhost`, which the node caches, so this module runs on its own
+  (`MishkaAutomation.Test.KnowledgePageCase`).
+  """
+
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Evals, only: [workflow_suite!: 3, example!: 3, tried!: 1]
+  import MishkaAutomation.Test.UrlToDraft, only: [models!: 3]
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.Test.AI
+  alias MishkaAutomationWeb.Routes
+
+  setup :set_req_test_to_shared
+
+  setup ctx do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+    prices = %{"stand-in-small" => {"1", "5"}, "stand-in-large" => {"1", "5"}}
+    models = models!(ctx.site, admin, prices)
+    project = create_project!(actor: admin, tenant: ctx.site.id)
+
+    ctx
+    |> Map.merge(models)
+    |> Map.merge(%{admin: admin, project: project, conn: log_in(build_conn_for_host(), admin)})
+  end
+
+  defp titles(prompt) do
+    %{
+      "meta" => %{"name" => "Titles"},
+      "metadata" => %{"sandbox_first" => false},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main", "x" => 0, "y" => 0}],
+      "steps" => [
+        %{
+          "id" => "write",
+          "group" => "main",
+          "type" => "ai.generate",
+          "name" => "Write a title",
+          "settings" => %{"job" => "default", "prompt" => prompt <> " about {{input.about}}"}
+        }
+      ]
+    }
+  end
+
+  defp workflow!(ctx) do
+    input = [
+      name: "Titles",
+      project_id: ctx.project.id,
+      draft: titles("Write a title")
+    ]
+
+    workflow = create_workflow!(input ++ opts(ctx))
+    suite = workflow_suite!(workflow, ctx.admin, tries: 1)
+
+    for n <- 1..6 do
+      example!(suite, "Post #{n}",
+        input: %{"start" => %{"about" => "mug #{n}"}},
+        expect: [
+          {"rule.length", %{path: "steps.write.output.text", unit: "letters", most: 20},
+           must: true}
+        ]
+      )
+    end
+
+    {workflow, suite}
+  end
+
+  # "Write freely" makes the model write a long title for the third post, and short ones otherwise.
+  defp answers!(ctx, count) do
+    for _call <- 1..count//1 do
+      AI.expect_call(
+        ctx.stand_in,
+        {:by,
+         fn body ->
+           asked = JSON.encode!(body)
+           long? = asked =~ "Write freely" and asked =~ "mug 3"
+           text = if(long?, do: "All the mugs you can ever want", else: "Mugs")
+           {:text, text, usage: %{in: 100, out: 20}}
+         end}
+      )
+    end
+  end
+
+  defp open(conn, path) do
+    {:ok, view, _html} = live(conn, path)
+    _first = render_async(view)
+    view
+  end
+
+  defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()
+
+  defp text(view, testid) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=#{testid}]")
+    |> LazyHTML.text()
+    |> unmarked()
+    |> String.split()
+    |> Enum.join(" ")
+  end
+
+  test "the builder tries a changed prompt, shows what got worse, and the owner publishes it anyway",
+       ctx do
+    {workflow, suite} = workflow!(ctx)
+    MishkaAutomation.publish_workflow!(workflow, %{unchecked: true}, opts(ctx))
+
+    workflow.id
+    |> MishkaAutomation.get_workflow!(opts(ctx))
+    |> MishkaAutomation.save_draft!(titles("Write freely"), opts(ctx))
+
+    view = open(ctx.conn, Routes.builder_path(workflow.id))
+    render_click(view, "stage_publish", %{})
+
+    assert has_element?(view, "[data-testid=publish-examples][data-state=to_try]")
+
+    assert text(view, "publish-examples-line") =~
+             ~r/The step "Write a title" changed\. Its 6 examples/
+
+    # Not checked holds the publish, with the way on.
+    note = %{"form" => %{"note" => "Writes more freely"}}
+    view |> form("[data-testid=builder-publish-window] form", note) |> render_submit()
+    assert text(view, "publish-refused") =~ "without the check"
+
+    answers!(ctx, 12)
+    press(view, "publish-examples-try")
+    run = tried!(suite)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=publish-examples][data-said=stop]")
+    assert text(view, "publish-examples-line") =~ ~r/new version 6 of your examples.*1 got worse/
+    worse = text(view, "publish-examples-worse")
+    assert worse =~ ~r/Post 3 must pass.*Before ?Mugs ?Now ?All the mugs/
+    assert has_element?(view, "[data-testid=publish-examples-all][href*='run=#{run.id}']")
+
+    press(view, "publish-examples-anyway")
+
+    view
+    |> form("[data-testid=publish-examples-reason] form", %{
+      "form" => %{"reason" => "The rule is 30 letters now."}
+    })
+    |> render_submit()
+
+    assert text(view, "publish-examples-choice") =~ "The rule is 30 letters now."
+
+    view
+    |> form("[data-testid=builder-publish-window] form")
+    |> render_submit()
+
+    refute has_element?(view, "[data-testid=builder-publish-window]")
+
+    versions = open(ctx.conn, Routes.workflow_path(workflow.id, "versions"))
+
+    assert has_element?(
+             versions,
+             "[data-testid=version-2] [data-testid=version-evals][data-said=stop]"
+           )
+
+    assert text(versions, "version-evals") =~ "5 of 6 passed"
+
+    # The run's own page opens it, and the suite counts it as its own from now on.
+    page = open(ctx.conn, Routes.eval_suite_path(suite.id, "runs") <> "&run=#{run.id}")
+    assert text(page, "eval-run-said") =~ "1 got worse"
+    refute has_element?(page, "[data-testid=eval-suite-out-of-date]")
+
+    # Another prompt goes live with no check: what the suite says is of the one before.
+    workflow.id
+    |> MishkaAutomation.get_workflow!(opts(ctx))
+    |> MishkaAutomation.save_draft!(titles("Write briefly"), opts(ctx))
+    |> MishkaAutomation.publish_workflow!(%{unchecked: true}, opts(ctx))
+
+    later = open(ctx.conn, Routes.eval_suite_path(suite.id, "runs"))
+    assert has_element?(later, "[data-testid=eval-suite-out-of-date]")
+  end
+
+  test "a workflow never published tries its examples in its drawer first, or goes live without",
+       ctx do
+    {workflow, suite} = workflow!(ctx)
+    {:ok, view, _html} = live(ctx.conn, Routes.workflow_path(workflow.id))
+    press(view, "workflow-publish")
+
+    assert has_element?(view, "[data-testid=publish-examples][data-state=to_try]")
+    assert has_element?(view, "[data-testid=publish-go][disabled]")
+    press(view, "publish-examples-unchecked")
+    refute has_element?(view, "[data-testid=publish-go][disabled]")
+    press(view, "publish-examples-undo")
+    assert has_element?(view, "[data-testid=publish-go][disabled]")
+
+    answers!(ctx, 6)
+    press(view, "publish-examples-try")
+    tried!(suite)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=publish-examples][data-said=open]")
+    press(view, "publish-go")
+    assert unmarked(render(view)) =~ "is live as version 1."
+  end
+end

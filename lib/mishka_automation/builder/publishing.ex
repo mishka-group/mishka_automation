@@ -77,18 +77,23 @@ defmodule MishkaAutomation.Builder.Publishing do
     do: gettext("Rolled back: it is live again as v{$n}.", n: number)
 
   @doc """
-  Publishes the workflow the builder has open (`ctx.id`) with what changed (`params["note"]`):
+  Publishes the workflow the builder has open (`ctx.id`) with what changed (`params["note"]`) and what
+  the person decided about its examples (`unchecked`, `anyway`, `MishkaAutomation.Evals.Publish`):
   `:go_live` as the actor, once its to-do list is done. The builder saved the draft first. A draft
   that is the live version still (`stage/1`'s `changed?`) makes no second version of the same.
   """
   @spec publish(map(), map(), map()) :: {:ok, %{said: String.t()}} | {:error, String.t()}
   def publish(_document, params, %{id: id, actor: actor}) when is_binary(id) do
-    note = params["note"]
+    given = %{
+      note: params["note"],
+      unchecked: params["unchecked"] == true,
+      anyway: params["anyway"]
+    }
 
     with {:ok, workflow} <- workflow(id, actor, [:to_do, :live_version]),
          :ok <- something_new(workflow),
          :ok <- done(workflow.to_do),
-         {:ok, done} <- Scope.update(workflow, :go_live, %{note: note}, actor),
+         {:ok, done} <- Scope.update(workflow, :go_live, given, actor),
          {:ok, done} <- Ash.load(done, [:live_version], actor: actor, tenant: workflow.site_id) do
       number = done.live_version.number
 

@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Evals.Gate.Checked do
+  @moduledoc """
+  Says that a publish was not checked (`publish.checked`, #332) when its examples cannot tell: some gave
+  no result, some did not run since the cap was reached, or fewer than six of them could be put beside
+  the live version. A first version has nothing beside it: its examples only have to answer.
+  """
+
+  use MishkaAutomation.Evals.Gate,
+    key: "publish.checked",
+    label: "It was checked",
+    summary: "A publish asks a person when its examples could not tell.",
+    subjects: ["workflow.steps"]
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.Evals.Publish
+
+  @impl true
+  def decide(%{why: "publish", report: %{"publish" => %{"compared" => compared}}} = run) do
+    [no_result(run), capped(run), few(run, compared)]
+    |> Enum.reject(&is_nil/1)
+    |> case do
+      [] -> {:open, ""}
+      said -> {:not_checked, Enum.join(said, " ")}
+    end
+  end
+
+  def decide(_run), do: :not_mine
+
+  defp no_result(%{no_result: 0}), do: nil
+
+  defp no_result(%{no_result: count, cases: cases}),
+    do:
+      plain("default", gettext_noop("{$count} of {$cases} examples gave no result."),
+        count: count,
+        cases: cases
+      )
+
+  defp capped(%{left_out: 0}), do: nil
+
+  defp capped(%{left_out: left}),
+    do:
+      plain("default", gettext_noop("{$count} did not run: the cap of a run was reached."),
+        count: left
+      )
+
+  defp few(%{against_id: nil}, _compared), do: nil
+
+  defp few(_run, compared) do
+    if compared < Publish.least(),
+      do:
+        plain(
+          "default",
+          gettext_noop("Only {$count} could be compared, and it takes {$least} to tell."),
+          count: compared,
+          least: Publish.least()
+        )
+  end
+end

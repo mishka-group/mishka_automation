@@ -413,6 +413,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.ImportForm, "EvalCase :add and :edit, once a case"},
     {MishkaAutomation.Evals.Page.MarkForm, "EvalCandidate :keep"},
     {MishkaAutomation.Evals.Page.CheckForm, "EvalSuite :take_check"},
+    {MishkaAutomation.Evals.Page.AnywayForm, "Workflow :go_live with anyway"},
     {MishkaAutomation.Knowledge.Page.EmbeddingForm,
      "KnowledgeSpace :start, after Settings shows what it costs"},
     {MishkaAutomation.Knowledge.Page.RerankerForm,

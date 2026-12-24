@@ -160,6 +160,26 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
     |> Enum.map(&lesson/1)
   end
 
+  @doc """
+  The newest lessons a step of `workflow` that reads notes is given, `{note_id, version}` each: what a
+  result of it was made with. As the system reads them, with no text. One read.
+  """
+  @spec lessons_in_reach(map()) :: [{String.t(), pos_integer()}]
+  def lessons_in_reach(workflow) do
+    KnowledgeNoteVersion
+    |> Ash.Query.filter(
+      number == note.version_number and note.kind == :lesson and note.state == :fresh and
+        (note.scope == :site or
+           (note.scope == :workflow and note.workflow_id == ^workflow.id) or
+           (note.scope == :project and note.project_id == ^workflow.project_id))
+    )
+    |> Ash.Query.select([:note_id, :number])
+    |> Ash.Query.sort(note_id: :desc)
+    |> Ash.Query.limit(@lessons)
+    |> Ash.read!(authorize?: false, tenant: workflow.site_id)
+    |> Enum.map(&{&1.note_id, &1.number})
+  end
+
   defp lesson(version),
     do: %{
       "title" => version.calculations.title,

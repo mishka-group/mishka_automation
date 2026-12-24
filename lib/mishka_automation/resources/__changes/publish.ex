@@ -28,6 +28,12 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   step may not run in memory (`MishkaAutomation.Memory.Plan.findings/3`); a published one's plan
   is kept at once (`MishkaAutomation.Memory.Plan.put/1`).
 
+  A draft that sends its models something else than the live version does waits for its examples
+  (`MishkaAutomation.Evals.Publish`): one they stop, or one they did not check, is refused with a
+  sentence on `:examples`, unless `unchecked` says to publish it without the check or `anyway` gives the
+  reason of a master or the site's owner. The version keeps what they said (`evals`), and the run that
+  tried it becomes its suite's own result. An earlier version published again waits for none.
+
   The version is made with `authorize?: false` inside this change: the workflow action has already
   been authorized for the actor, and `MishkaAutomation.Version`'s own `:create` refuses every
   caller, so a version exists only through a publish or a restore. The lookup of the next number
@@ -48,6 +54,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   alias Ash.Changeset
   alias MishkaAutomation.Connection.Missing
+  alias MishkaAutomation.Evals.{Provide, Publish}
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.Resources.Changes.{Draft, Helpers}
@@ -74,8 +81,15 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   end
 
   defp run(changeset, source, context) do
-    case checked(changeset, source, context) do
-      {:ok, definition, note} -> publish(changeset, definition, note, context)
+    with {:ok, definition, note} <- checked(changeset, source, context),
+         newest = newest(changeset, definition),
+         {:ok, looked} <- examples(source, changeset, definition, newest, context) do
+      publish(
+        changeset,
+        %{definition: definition, note: note, newest: newest, looked: looked},
+        context
+      )
+    else
       {:error, refused} -> refused
     end
   end
@@ -267,8 +281,29 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   defp message(%{"message" => message}, _names), do: message
 
-  defp publish(changeset, definition, note, context) do
-    number = next_number(changeset)
+  # What its examples say of the draft, and the sentence that holds it when they do.
+  defp examples(:version, _changeset, _definition, _newest, _context), do: {:ok, nil}
+
+  defp examples(:draft, changeset, definition, newest, context) do
+    given = %{
+      unchecked: Changeset.get_argument(changeset, :unchecked),
+      anyway: Changeset.get_argument(changeset, :anyway)
+    }
+
+    looked = Publish.look(changeset.data, definition, live_steps(newest))
+
+    case Publish.refusal(looked, given, context.actor) do
+      nil -> {:ok, {looked, given}}
+      sentence -> {:error, Changeset.add_error(changeset, field: :examples, message: sentence)}
+    end
+  end
+
+  # Not read for a draft with no step that asks a model (`newest/2`).
+  defp live_steps(%{definition: %{"steps" => _steps} = definition}), do: definition
+  defp live_steps(_none), do: nil
+
+  defp publish(changeset, %{definition: definition, looked: looked} = made, context) do
+    number = if(made.newest, do: made.newest.number + 1, else: 1)
     stored = Definition.dump(definition)
 
     Version
@@ -278,15 +313,36 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
         workflow_id: changeset.data.id,
         number: number,
         definition: stored,
-        note: note,
-        published_by_id: actor_id(context)
+        note: made.note,
+        published_by_id: actor_id(context),
+        evals: kept(looked)
       },
       tenant: changeset.tenant,
       authorize?: false
     )
     |> Ash.create()
     |> live(changeset, definition)
+    |> own_result(looked)
   end
+
+  defp kept(nil), do: nil
+  defp kept({looked, given}), do: Publish.kept(looked, given)
+
+  # The run that tried the draft is what its suite says of the version that is live now.
+  defp own_result(
+         %{valid?: true} = changeset,
+         {%{run: %{state: :apart, why: "publish"} = run}, _given}
+       ) do
+    Changeset.after_action(changeset, fn _changeset, workflow ->
+      with {:ok, _run} <-
+             run
+             |> Changeset.for_update(:published, %{}, tenant: run.site_id, authorize?: false)
+             |> Ash.update(),
+           do: {:ok, workflow}
+    end)
+  end
+
+  defp own_result(changeset, _looked), do: changeset
 
   defp live({:ok, version}, changeset, definition) do
     mode = mode(definition)
@@ -321,14 +377,21 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   defp running(:draft), do: :active
   defp running(state), do: state
 
-  defp next_number(changeset) do
+  # The newest version, which is the live one: its number, and its steps when a model is asked.
+  defp newest(changeset, definition) do
+    fields = if(asks_model?(definition), do: [:number, :definition], else: [:number])
+
     Version
     |> Ash.Query.filter(workflow_id == ^changeset.data.id)
-    |> Ash.max(:number, tenant: changeset.tenant, authorize?: false)
-    |> case do
-      {:ok, nil} -> 1
-      {:ok, number} -> number + 1
-    end
+    |> Ash.Query.sort(number: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.Query.select([:id | fields])
+    |> Ash.read_one!(tenant: changeset.tenant, authorize?: false)
+  end
+
+  defp asks_model?(definition) do
+    types = Provide.step_types()
+    Enum.any?(definition.steps, &(&1.type in types))
   end
 
   defp actor_id(%{actor: %{id: id}}), do: id

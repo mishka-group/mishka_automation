@@ -74,7 +74,7 @@ defmodule MishkaAutomationWeb.Workflow.Proof do
   @doc "How `kase` of `suite` stands: its mark (`pass`, `fail`, `unsteady`, `running` or nil) and its word."
   @spec stands(EvalSuite.t(), EvalCase.t()) :: {String.t() | nil, String.t()}
   def stands(%{current_run: %EvalRun{id: id, why: why}}, %{last_result: result})
-      when why != "case" and (is_nil(result) or result.run_id != id),
+      when why not in ["case", "publish", "baseline"] and (is_nil(result) or result.run_id != id),
       do: {"running", gettext("running")}
 
   def stands(_suite, %{last_result: nil}), do: {nil, gettext("not run yet")}

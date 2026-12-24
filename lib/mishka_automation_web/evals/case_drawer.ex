@@ -73,7 +73,9 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
 
   defp history(kase, opts) do
     EvalResult
-    |> Ash.Query.filter(case_id == ^kase.id)
+    |> Ash.Query.filter(
+      case_id == ^kase.id and (run.why not in ["publish", "baseline"] or run.state == :done)
+    )
     |> Ash.Query.select([:id, :state])
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(@past)
