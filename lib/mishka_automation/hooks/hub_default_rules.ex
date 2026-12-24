@@ -64,8 +64,6 @@ defmodule MishkaAutomation.Hooks.HubDefaultRules do
     {"*:*:pay", gettext_noop("Payments")},
     {"automation:workflow:publish", gettext_noop("Publishing a workflow")},
     {"automation:wait:answer", gettext_noop("Answering a decision card")},
-    {"runtime:site:destroy", gettext_noop("Removing a site")},
-    {"runtime:site:permanent_destroy", gettext_noop("Removing a site")},
     {"accounts:user:destroy", gettext_noop("Removing a user")},
     {"accounts:user:tenant_destroy", gettext_noop("Removing a user")},
     {"accounts:user:table_destroy", gettext_noop("Removing a user")},

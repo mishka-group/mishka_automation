@@ -71,12 +71,7 @@ defmodule MishkaAutomation.Hub.DefaultRulesTest do
       end
     end
 
-    test "removing a site or a user is a person's, with its line", ctx do
-      assert %Rule{cap: :person, line: "Removing a site"} =
-               assert_capped(ctx.master_hub, "runtime:site:destroy", :person)
-
-      refute_listed(ctx.master_hub, "runtime:site:destroy")
-
+    test "removing a user is a person's, with its line", ctx do
       for hub <- [ctx.master_hub, ctx.admin_hub] do
         assert %Rule{line: "Removing a user"} =
                  assert_capped(hub, "accounts:user:tenant_destroy", :person)

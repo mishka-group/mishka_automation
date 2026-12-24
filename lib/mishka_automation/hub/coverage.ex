@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Hub.Coverage do
   derived map, a hand-written `"hub:tools"` tool or a Library operation) runs it, as the action a
   site user runs or as a master's twin; a derived map whose tool the catalogue dropped (its input
   schema did not build) is not reached. A skip's reason is the plugin's own
-  (`MishkaCmsCore.Agent.Actions.report/1`).
+  (`MishkaCmsCore.Agent.Actions.report/1`); an action above the one site a key works for
+  (`MishkaAutomation.Hub.Catalog.above_site?/1`) is skipped with that reason.
 
       Coverage.by_app()
       #=> %{mishka_automation: %{actions: 640, reached: 301, skipped: [{Run, :advance, "..."}, ...],
@@ -29,6 +30,8 @@ defmodule MishkaAutomation.Hub.Coverage do
   alias MishkaAutomation.Hub.Catalog
   alias MishkaCmsCore.Agent.Actions
   alias MishkaInstaller.Event.ModuleStateCompiler
+
+  @above "a master's, for every site: a key works for one"
 
   @type counts() :: %{
           domains: [module()],
@@ -61,10 +64,16 @@ defmodule MishkaAutomation.Hub.Coverage do
       |> Enum.flat_map(&[{&1.resource, &1.action}, {&1.resource, Map.get(&1, :master_action)}])
       |> MapSet.new()
 
+    above =
+      for %{action: action} = map when not is_nil(action) <- Actions.all(),
+          Catalog.above_site?(map),
+          into: %{},
+          do: {{map.resource, action}, @above}
+
     skipped =
       for plugin <- plugins,
           {resource, action, reason} <- Actions.report(plugin).skipped,
-          into: %{},
+          into: above,
           do: {{resource, action}, reason}
 
     domains
