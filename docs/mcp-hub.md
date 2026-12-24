@@ -29,6 +29,8 @@ A call that asks a person first answers `asked` with a call id, and its card wai
 Until someone answers, the agent that asked (the same key or sign-in of the same person) may:
 
 - **`decision_status`** `{"call": "…"}`: read how it stands; approved, the call runs then, once.
+  A no with a reason answers it (code `rejected`) each time it is read, so an agent that lost the
+  first answer still learns why.
   A yes belongs to the record as the card showed it. When the record changed while the card waited,
   the first yes answers nothing: the card is drawn again with what changed and the values of now, and
   the person reads it again. When it changed after the yes nothing runs (code `changed`, with the

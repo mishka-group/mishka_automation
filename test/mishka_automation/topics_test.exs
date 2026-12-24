@@ -68,8 +68,8 @@ defmodule MishkaAutomation.TopicsTest do
     end
   end
 
-  test "Evals alone of the AI parts is on, and one turns on or off in one place" do
-    assert Enum.filter(Features.all(), &Features.on?/1) == [:evals]
+  test "Evals and Checks alone of the AI parts are on, and one turns on or off in one place" do
+    assert Enum.filter(Features.all(), &Features.on?/1) == [:evals, :checks]
 
     Application.put_env(:mishka_automation, :features, spend: true, evals: false)
     on_exit(fn -> Application.delete_env(:mishka_automation, :features) end)

@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Settings.Features do
   |---|---|
   | `:spend` | cost and tokens, budgets and spend |
   | `:evals` | the Evals page (#329), one suite's page and every pill that leads there |
-  | `:checks` | Checks and learning (#41) and every link there |
+  | `:checks` | Checks and learning (#41); it opens by its address, and no link leads there until each of its sections is built |
   | `:chat` | chat triggers, where a card was answered in a chat |
   | `:knowledge` | tools, skills, models and knowledge chips |
 

@@ -182,8 +182,15 @@ defmodule MishkaAutomationWeb.HubCallKeyTest do
       assert %{"call" => call, "card" => card} = make(ctx.agent, "No", "k-1")
       decide(ctx, card, "rejected")
 
-      for _again <- 1..2, do: assert("rejected" == ctx.agent |> make("No", "k-1") |> code())
-      assert %{"status" => "done"} = fixed(ctx.agent, "decision_status", %{"call" => call})
+      for _again <- 1..2 do
+        assert "rejected" == ctx.agent |> make("No", "k-1") |> code()
+
+        assert %{"errors" => [%{"code" => "rejected", "message" => said}]} =
+                 fixed(ctx.agent, "decision_status", %{"call" => call})
+
+        assert said =~ "As planned"
+      end
+
       assert names(ctx.site) == []
       assert [_one] = Ash.read!(Wait, authorize?: false, tenant: ctx.site.id)
     end

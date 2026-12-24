@@ -65,7 +65,7 @@ defmodule MishkaAutomation.HubDoor do
     end
 
     action :decision_status, :map do
-      description "How a call that asked a person first stands, by the call id call_tool answered. Once it is approved, the call runs now and this answers its result."
+      description "How a call that asked a person first stands, by the call id call_tool answered. Once it is approved, the call runs now and this answers its result; asked again it answers done. A no answers refused with the person's reason, each time you ask: read it before you ask for the same again."
       argument :call, :string, allow_nil?: false
       run {Door, op: :status}
     end
