@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
   alias MishkaAutomation.Tools.Handed
 
   @written [:branch, :tree, :title, :body, :issue, :task]
+  @proposed [:branch, :base, :tree, :title, :body, :issue]
 
   defmodule Settings do
     @moduledoc "The connection, the repository, the pushed branch with the tree that was checked, and the words of the pull request."
@@ -289,8 +290,10 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.PullRequest do
          do: propose(client, asked)
   end
 
-  defp propose(client, asked),
-    do: Proposal.open(client, asked.repository, Map.put(asked, :draft?, asked.draft))
+  defp propose(client, %{draft: draft?} = asked) do
+    proposal = asked |> Map.take(@proposed) |> Map.put(:draft?, draft?)
+    Proposal.open(client, asked.repository, proposal)
+  end
 
   defp answered({:ok, false}, asked, task) do
     case Opening.wait(task, asked.hours) do
