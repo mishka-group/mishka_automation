@@ -1078,14 +1078,11 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
   end
 
   # Undo of an answer, for the person who gave it while it may still be taken back
-  # (`MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undo_seconds/0`): the request's id.
-  defp undo(%{decided_by_id: id, decided_at: %DateTime{} = at} = request, %{id: id})
-       when is_binary(id) do
-    seconds = MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undo_seconds()
-    DateTime.diff(DateTime.utc_now(), at) < seconds && request.id
+  # (`MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undoable?/2`): the request's id.
+  defp undo(request, actor) do
+    if MishkaAutomation.Resources.Changes.KnowledgeShareUndo.undoable?(request, actor),
+      do: request.id
   end
-
-  defp undo(_request, _actor), do: nil
 
   defp share_place(request), do: request |> Words.share_want() |> String.downcase()
 

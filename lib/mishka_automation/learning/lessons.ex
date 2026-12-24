@@ -27,13 +27,16 @@ defmodule MishkaAutomation.Learning.Lessons do
   require Ash.Query
 
   alias MishkaAutomation.Knowledge.{Share, ShareForms}
-  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeShareRequest, People}
+  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeNoteVersion}
+  alias MishkaAutomation.{KnowledgeShareRequest, People}
   alias MishkaAutomation.Learning.{Effect, Trial}
   alias MishkaAutomation.{Project, Scope, Wait, Workflow}
+  alias MishkaAutomation.Resources.Changes.KnowledgeShareUndo
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @tabs [:proposed, :active, :retired]
   @most 50
+  @name 60
   @judged 20
   @readers for area <- ~w(admin:dashboard admin:api),
                step <- ["", ":write", ":memory", ":share"],
@@ -180,6 +183,7 @@ defmodule MishkaAutomation.Learning.Lessons do
         by: names[approver(note)],
         since: note.active_since || note.inserted_at,
         read_by: note.runs_read,
+        undo: own_answer(note, actor),
         effect: effects[note.id]
       })
     end
@@ -198,11 +202,18 @@ defmodule MishkaAutomation.Learning.Lessons do
     end
   end
 
+  # The request whose approval `actor` may still take back.
+  defp own_answer(%{share_requests: [request | _older]}, actor),
+    do: if(KnowledgeShareUndo.undoable?(request, actor), do: request.id)
+
+  defp own_answer(_note, _actor), do: nil
+
   defp row(note) do
     workflow = note.about_workflow
 
     %{
       id: note.id,
+      site_id: note.site_id,
       text: note.current_version && note.current_version.text,
       source: note.source,
       workflow: workflow && workflow.name,
@@ -326,6 +337,28 @@ defmodule MishkaAutomation.Learning.Lessons do
   @doc "Brings the retired lesson `id` back: the next run reads it, and what it changes is counted anew."
   @spec bring_back(String.t(), map()) :: {:ok, map()} | {:error, term()}
   def bring_back(id, actor), do: step(id, :make_fresh, %{}, actor)
+
+  @doc "The words of the lesson a step or an answer was about (`t:Ash.Resource.record/0` of either), cut for a message."
+  @spec name(map()) :: String.t()
+  def name(%KnowledgeShareRequest{note_id: id, site_id: site_id}),
+    do: name(%{id: id, site_id: site_id})
+
+  def name(%{id: id, site_id: site_id}) do
+    KnowledgeNoteVersion
+    |> Ash.Query.filter(note_id == ^id)
+    |> Ash.Query.select([:id, :text])
+    |> Ash.Query.sort(number: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> then(&cut(&1.text))
+  end
+
+  defp cut(text) do
+    case String.slice(text, 0, @name) do
+      ^text -> text
+      cut -> String.trim_trailing(cut) <> "…"
+    end
+  end
 
   defp step(id, action, input, actor) do
     with {:ok, %{kind: :lesson} = note} <-

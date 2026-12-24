@@ -33,8 +33,8 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
   alias MishkaAutomation.Learning.{Effect, Lessons, Proposals}
   alias MishkaAutomation.Spend.Words, as: Spend
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaAutomationWeb.Trust.When
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
@@ -326,7 +326,12 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
         <span class="block text-[12.5px] font-semibold text-[#5c5a54] line-through">
           {@lesson.text}
         </span>
-        <span class="block text-[11px] font-medium text-[#6f6d68]">{retired_line(@lesson)}</span>
+        <span
+          class="block text-[11px] font-medium text-[#6f6d68]"
+          title={When.title(@lesson.at, @lesson.site_id)}
+        >
+          {retired_line(@lesson)}
+        </span>
       </span>
       <Components.chip class="max-w-[180px] bg-white" testid="lessons-reach">
         <span class="truncate">{@lesson.place}</span>
@@ -348,12 +353,17 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
 
   defp retired_line(%{at: nil}), do: gettext("Retired")
 
-  defp retired_line(%{at: at, by: nil}),
-    do: gettext("Retired {$when}, its end date", when: Words.day(at))
+  defp retired_line(%{site_id: site_id, at: at, by: nil}),
+    do: gettext("Retired {$when}, its end date", when: When.text(at, site_id))
 
-  defp retired_line(%{at: at, by: by, why: why}) when why in [nil, ""],
-    do: gettext("Retired {$when} by {$who}", when: Words.day(at), who: by)
+  defp retired_line(%{site_id: site_id, at: at, by: by, why: why}) when why in [nil, ""],
+    do: gettext("Retired {$when} by {$who}", when: When.text(at, site_id), who: by)
 
-  defp retired_line(%{at: at, by: by, why: why}),
-    do: gettext("Retired {$when} by {$who}: {$why}", when: Words.day(at), who: by, why: why)
+  defp retired_line(%{site_id: site_id, at: at, by: by, why: why}),
+    do:
+      gettext("Retired {$when} by {$who}: {$why}",
+        when: When.text(at, site_id),
+        who: by,
+        why: why
+      )
 end

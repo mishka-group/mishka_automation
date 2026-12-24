@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   `checks-lessons`, `checks-lessons-tabs`, `checks-lessons-sites`, `checks-lessons-role`,
   `checks-lessons-many`, `checks-lessons-drawer`, `checks-lessons-from`, `checks-lessons-effect`,
-  `checks-lessons-retire`, `checks-lessons-tried`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
+  `checks-lessons-retire`, `checks-lessons-undo`, `checks-lessons-tried`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
   """
 
   use Phoenix.LiveComponent
@@ -37,8 +37,8 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Refresh
-  alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.LessonRows
+  alias MishkaAutomationWeb.Trust.When
   alias MishkaCmsCoreWeb.Live.Admin.{UrlNames, Windows}
   alias MishkaGervaz.Toast
 
@@ -106,7 +106,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   defp heard(socket, {:answer, "dismiss", %{"id" => id} = params}) do
     decided(socket, Lessons.dismiss(id, words(params), actor(socket)), fn request ->
-      Toast.send_toast(:info, gettext("The lesson was dismissed."),
+      Toast.send_toast(:info, gettext("Dismissed: {$lesson}", lesson: Lessons.name(request)),
         undo: {:checks_lesson, :undo, request.id}
       )
     end)
@@ -116,7 +116,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     decided(socket, Lessons.retire(id, words(params), actor(socket)), fn note ->
       Section.window(:close, @drawer)
 
-      Toast.send_toast(:info, gettext("The lesson was retired."),
+      Toast.send_toast(:info, gettext("Retired: {$lesson}", lesson: Lessons.name(note)),
         undo: {:checks_lesson, :back, note.id}
       )
     end)
@@ -125,20 +125,36 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   defp heard(socket, _message), do: socket
 
   defp undo(socket, :undo, id) do
-    decided(socket, Lessons.undo(id, actor(socket)), fn _request ->
-      Toast.send_toast(:ok, gettext("The answer was taken back. The lesson waits again."))
+    decided(socket, Lessons.undo(id, actor(socket)), fn request ->
+      Section.window(:close, @drawer)
+
+      Toast.send_toast(
+        :ok,
+        gettext("The answer was taken back. It waits again: {$lesson}",
+          lesson: Lessons.name(request)
+        )
+      )
     end)
   end
 
   defp undo(socket, :back, id) do
-    decided(socket, Lessons.bring_back(id, actor(socket)), fn _note -> active_again() end)
+    decided(socket, Lessons.bring_back(id, actor(socket)), &active_again(&1, []))
   end
 
-  defp active_again,
+  defp undo(socket, :retire, {id, why}) do
+    decided(socket, Lessons.retire(id, why, actor(socket)), fn note ->
+      Toast.send_toast(:ok, gettext("Retired again: {$lesson}", lesson: Lessons.name(note)))
+    end)
+  end
+
+  defp active_again(note, opts),
     do:
       Toast.send_toast(
         :ok,
-        gettext("The lesson is active again. The next run in its reach reads it.")
+        gettext("Active again, and the next run in its reach reads it: {$lesson}",
+          lesson: Lessons.name(note)
+        ),
+        opts
       )
 
   defp words(params) do
@@ -229,12 +245,15 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
     {:noreply, Section.ask(socket, confirm, "retire", %{"id" => id})}
   end
 
+  # Its Undo retires it with the reason it had.
   def handle_event("back", %{"id" => id}, socket) do
-    new_socket =
-      decided(socket, Lessons.bring_back(id, actor(socket)), fn _note -> active_again() end)
-
-    {:noreply, new_socket}
+    actor = actor(socket)
+    why = actor |> Lessons.rows(:retired, ids: [id]) |> Enum.find_value(& &1.why)
+    undo = [undo: {:checks_lesson, :retire, {id, why}}]
+    {:noreply, decided(socket, Lessons.bring_back(id, actor), &active_again(&1, undo))}
   end
+
+  def handle_event("undo", %{"id" => id}, socket), do: {:noreply, undo(socket, :undo, id)}
 
   def handle_event("open", %{"id" => id}, %{assigns: %{tab: tab}} = socket) do
     actor = actor(socket)
@@ -258,9 +277,10 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   defp now, do: System.monotonic_time(:millisecond)
 
-  defp approved(%{decided_scope: scope}) do
-    gettext("Approved for {$place}. The next run there reads it.",
-      place: MishkaAutomation.Knowledge.Share.shared_with(scope)
+  defp approved(%{decided_scope: scope} = request) do
+    gettext("Approved for {$place}. The next run there reads it. {$lesson}",
+      place: MishkaAutomation.Knowledge.Share.shared_with(scope),
+      lesson: Lessons.name(request)
     )
   end
 
@@ -334,7 +354,10 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         <div :if={@lesson} class="flex flex-col gap-4" data-testid="checks-lessons-drawer">
           <.facts :if={@tab == :active} lesson={@lesson} />
           <Components.drawer_section title={gettext("The answers it comes from")}>
-            <Components.drawer_list :if={@judged != []} items={Enum.map(@judged, &said/1)} />
+            <Components.drawer_list
+              :if={@judged != []}
+              items={Enum.map(@judged, &said(&1, @lesson.site_id))}
+            />
             <p :if={@judged == []} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
               {gettext("Their cards are gone, or your role does not open them.")}
             </p>
@@ -373,6 +396,16 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
             {gettext("Close")}
           </Components.action_button>
           <Components.action_button
+            :if={@lesson && @lesson[:undo]}
+            phx-click="undo"
+            phx-value-id={@lesson.undo}
+            phx-target={@myself}
+            title={gettext("For ten minutes after you approved it")}
+            data-testid="checks-lessons-undo"
+          >
+            {gettext("Undo the approval")}
+          </Components.action_button>
+          <Components.action_button
             :if={@lesson && @tab == :active && Lessons.may_decide?(@context.actor)}
             variant={:danger}
             phx-click="retire"
@@ -404,7 +437,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         rows: [
           {gettext("Reaches"), assigns.lesson.place},
           {gettext("Approved by"), assigns.lesson.by || gettext("someone")},
-          {gettext("Active since"), Words.day(assigns.lesson.since)},
+          {gettext("Active since"), When.title(assigns.lesson.since, assigns.lesson.site_id)},
           {gettext("Read by"), read_by(assigns.lesson.read_by)}
         ]
       )
@@ -435,10 +468,10 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
         count: count
       )
 
-  defp said(answer),
+  defp said(answer, site_id),
     do: %{
       title: answer.note || gettext("No reason was given"),
-      note: "#{kind(answer.kind)} · #{Words.day(answer.at)}",
+      note: "#{kind(answer.kind)} · #{When.title(answer.at, site_id)}",
       tone: :danger
     }
 

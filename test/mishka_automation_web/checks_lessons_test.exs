@@ -266,6 +266,70 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     press(view, "lessons-back")
     assert %{state: :fresh} = again(ctx)
     assert has_element?(view, "[data-testid=lessons-empty]", "No lesson is retired")
+    assert view |> render() |> unmarked() =~ "reads it: #{@text}"
+
+    undo(view)
+    assert %{state: :old, old_reason: "It made them longer."} = again(ctx)
+  end
+
+  test "each approval keeps its own Undo in its drawer, its person's alone, and is named", ctx do
+    other = lesson!(ctx, ctx.workflow, "Name the version in the title.")
+
+    for text <- [@text, "Name the version in the title."] do
+      view = ctx.admin |> as() |> open()
+
+      view
+      |> element("[data-testid=lessons-row]:has([data-testid=lessons-open]) form", text)
+      |> render_submit(%{"to" => "project"})
+
+      settled(view)
+      assert view |> render() |> unmarked() =~ "The next run there reads it. #{text}"
+    end
+
+    pressed = fn view ->
+      view |> element("[data-testid=lessons-open]", @text) |> render_click()
+      settled(view)
+    end
+
+    theirs = ctx.master_conn |> open("active") |> then(pressed)
+    refute has_element?(theirs, "[data-testid=checks-lessons-undo]")
+
+    mine = ctx.admin |> as() |> open("active") |> then(pressed)
+    press(mine, "checks-lessons-undo")
+    assert %{state: :needs_approval} = again(ctx)
+    assert %{state: :approved} = approved(ctx, other)
+
+    late = DateTime.add(DateTime.utc_now(), -601, :second)
+    Ash.Seed.update!(approved(ctx, other), %{decided_at: late})
+    view = ctx.admin |> as() |> open("active")
+    press(view, "lessons-open")
+    refute has_element?(view, "[data-testid=checks-lessons-undo]")
+  end
+
+  defp approved(ctx, lesson),
+    do:
+      lesson
+      |> Ash.load!(:share_requests, tenant: ctx.site.id, authorize?: false)
+      |> Map.fetch!(:share_requests)
+      |> hd()
+
+  test "its times are the site's, with the zone named", ctx do
+    view = ctx.admin |> as() |> open()
+    approve(view, "project")
+
+    MishkaCmsCore.Settings.put("automation.triggers.timezone", "Europe/Berlin",
+      site_id: ctx.site.id
+    )
+
+    Ash.Seed.update!(again(ctx), %{active_since: ~U[2026-07-01 23:30:00.000000Z]})
+    view = ctx.admin |> as() |> open("active")
+    press(view, "lessons-open")
+
+    assert has_element?(
+             view,
+             "[data-testid=checks-lessons-drawer]",
+             "2 Jul 2026, 01:30 (Europe/Berlin)"
+           )
   end
 
   test "a second person's page follows what the first one answered", ctx do

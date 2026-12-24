@@ -45,6 +45,11 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeShareUndo do
   @spec undo_seconds() :: pos_integer()
   def undo_seconds, do: @undo_seconds
 
+  @doc "Whether `actor` may still take back the answer of `request`: their own, and for `undo_seconds/0`."
+  @spec undoable?(map(), map() | nil) :: boolean()
+  def undoable?(_request, nil), do: false
+  def undoable?(request, actor), do: refusal(request, actor, DateTime.utc_now()) == nil
+
   @impl true
   def change(changeset, opts, context) do
     step = Keyword.fetch!(opts, :step)
