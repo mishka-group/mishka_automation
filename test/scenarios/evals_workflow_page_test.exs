@@ -226,7 +226,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
 
     runs = open(ctx.conn, Routes.eval_suite_path(suite.id, "runs"))
     assert text(runs, "[data-testid=eval-run]") =~ "One case: it does not pass"
-    assert text(runs, "[data-testid=eval-run]") =~ ~r/1 of 1 pass .*<?\$0\.\d+/
+    assert text(runs, "[data-testid=eval-run]") =~ ~r/1 of 1 pass.*\$0\.\d+/
 
     tab = open(ctx.conn, Routes.workflow_path(ctx.workflow.id, "checks"))
     assert text(tab, "[data-testid=checks-suite-sub]") =~ "1 of 1 pass. Last run:"

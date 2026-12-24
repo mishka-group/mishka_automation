@@ -1971,6 +1971,17 @@ defmodule MishkaAutomation.CrossSiteTest do
          |> Ash.Changeset.for_create(:master_start, %{site_id: there.site.id}, actor: actor)
          |> Ash.create()
        end, only: :site, control: false},
+      {EvalFullRun, [:try_model, :master_try_model],
+       "tries a model on the eval suites of another site",
+       fn actor, home, there ->
+         Scope.create(
+           EvalFullRun,
+           :try_model,
+           %{suite_ids: [there.eval_suite.id], model: there.opus.id, cap: Decimal.new(1)},
+           actor,
+           home.site.id
+         )
+       end, only: :site, control: false},
       {EvalFullRun, [:stop], "stops the full run of another site",
        fn actor, _home, there ->
          Scope.update(running(there), :stop, actor)
