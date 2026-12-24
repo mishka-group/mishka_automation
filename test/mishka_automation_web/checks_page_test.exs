@@ -161,7 +161,7 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       for conn <- [ctx.master_conn, ctx |> person([@checks]) |> as()] do
         view = open(conn)
 
-        for name <- ~w(packs findings judge lessons versions),
+        for name <- ~w(judge lessons versions),
             do:
               assert(
                 has_element?(

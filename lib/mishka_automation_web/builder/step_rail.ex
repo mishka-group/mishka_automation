@@ -73,11 +73,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
+  alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.StepType
   alias MishkaAutomationWeb.Builder.AnswerShapePart
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaAutomationWeb.Builder.Values
   alias MishkaAutomationWeb.Design.Icons
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.{GraphCanvas, KindHost}
   alias Phoenix.LiveView.JS
@@ -1066,6 +1068,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         >
           {fails_line(@info)}
         </p>
+        <a
+          :if={Features.on?(:checks)}
+          href={Routes.checks_path()}
+          class="self-start text-[11.5px] font-bold text-(--pb-focus) no-underline hover:underline"
+          data-testid="step-checks-page"
+        >
+          {gettext("Check packs and findings")}
+        </a>
         <.live_component
           :if={AnswerShapePart.for?(@step)}
           module={AnswerShapePart}

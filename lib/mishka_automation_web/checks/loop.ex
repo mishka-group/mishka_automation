@@ -219,7 +219,9 @@ defmodule MishkaAutomationWeb.Checks.Loop do
     do: [href: to, "data-phx-link": kind, "data-phx-link-state": "push"]
 
   defp steps(numbers, may, context) do
-    numbers = numbers || %{steps: 0, rejected: 0, proposed: 0, waiting: 0, approved: 0}
+    numbers =
+      numbers || %{steps: 0, checked: 0, rejected: 0, proposed: 0, waiting: 0, approved: 0}
+
     decisions = "#{Routes.decisions_path()}?tab=answered"
 
     [
@@ -265,7 +267,14 @@ defmodule MishkaAutomationWeb.Checks.Loop do
     |> List.update_at(-1, &%{&1 | last?: true})
   end
 
-  defp recorded(_numbers), do: gettext("each one is recorded")
+  defp recorded(%{checked: 0}), do: gettext("each one is recorded")
+
+  defp recorded(%{checked: checked}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 was checked}}\n* {{{$count} were checked}}",
+        count: checked
+      )
 
   defp waiting(0), do: gettext("none waits for you")
 

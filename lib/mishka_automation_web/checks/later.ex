@@ -10,41 +10,13 @@ defmodule MishkaAutomationWeb.Checks.Later do
 
   ## Test ids
 
-  `checks-later-<packs|findings|judge|lessons|versions>`.
+  `checks-later-<judge|lessons|versions>`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Components
-
-  @doc "Check packs: what a kind of work is checked by."
-  def packs(assigns) do
-    ~H"""
-    <Components.later
-      icon="shield"
-      title={gettext("Check packs")}
-      text={gettext("The checks a kind of work passes before it goes on, and who wrote each.")}
-      why={
-        gettext("Not built yet. The checks of a step are in its Setup, those of a workflow on Evals.")
-      }
-      testid="checks-later-packs"
-    />
-    """
-  end
-
-  @doc "What the checks found."
-  def findings(assigns) do
-    ~H"""
-    <Components.later
-      icon="search"
-      title={gettext("Findings")}
-      text={gettext("What the checks found this week, the newest first.")}
-      why={gettext("Not built yet. A run's page says what its checks found.")}
-      testid="checks-later-findings"
-    />
-    """
-  end
 
   @doc "Whether the model that judges agrees with people."
   def judge(assigns) do

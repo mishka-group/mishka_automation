@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Learning.Week do
   The numbers of "The learning loop, this week" on Checks and learning (#41, #338), counted over the
   last seven days on the page's site, or on every site for a master on All sites:
 
-    * `steps`: the step runs of real runs, those of a sandbox try or an eval aside;
+    * `steps`: the step runs of real runs, those of a sandbox try or an eval aside, and `checked`,
+      those of them a check looked at (`MishkaAutomation.StepCheck`, #337);
     * `rejected`: the cards of real runs a person refused or sent back;
     * `proposed`: the lessons that came, and `waiting`, those that still wait for a person, whatever
       their age;
@@ -20,11 +21,12 @@ defmodule MishkaAutomation.Learning.Week do
 
   require Ash.Query
 
-  alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest, StepRun, Wait}
+  alias MishkaAutomation.{KnowledgeNote, KnowledgeShareRequest, StepCheck, StepRun, Wait}
 
   @typedoc "What `numbers/1` answers."
   @type t :: %{
           steps: non_neg_integer(),
+          checked: non_neg_integer(),
           rejected: non_neg_integer(),
           proposed: non_neg_integer(),
           waiting: non_neg_integer(),
@@ -48,18 +50,23 @@ defmodule MishkaAutomation.Learning.Week do
         opts
       )
 
-    Map.merge(lessons, %{
-      steps: steps(site_id, opts),
-      rejected: rejected(opts),
-      approved: approved(opts)
-    })
+    lessons
+    |> Map.merge(steps(site_id, opts))
+    |> Map.merge(%{rejected: rejected(opts), approved: approved(opts)})
   end
 
   defp steps(site_id, opts) do
     StepRun
     |> Ash.Query.for_read(if(site_id, do: :read, else: :every_site), %{}, opts)
     |> Ash.Query.filter(inserted_at > ago(7, :day) and not run.sandbox)
-    |> Ash.count!(opts)
+    |> Ash.aggregate!(
+      [
+        {:steps, :count},
+        {:checked, :count,
+         query: Ash.Query.filter(StepRun, exists(StepCheck, step_run_id == parent(id)))}
+      ],
+      opts
+    )
   end
 
   defp rejected(opts) do

@@ -414,6 +414,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Knowledge.Eval.CaseForm, "EvalCase :add and :edit"},
     {MishkaAutomation.Evals.Page.SettingsForm, "EvalSuite :configure"},
     {MishkaAutomation.Evals.Page.SuiteForm, "EvalSuite :make"},
+    {MishkaAutomation.Evals.Page.PackCheckForm, "CheckPack :add_check"},
+    {MishkaAutomation.Evals.Page.PackForm, "CheckPack :make"},
     {MishkaAutomation.Evals.Page.WhenForm, "the site's night of the evals (Evals.Night.put/3)"},
     {MishkaAutomation.Evals.Page.WorkflowCaseForm, "EvalCase :add and :edit"},
     {MishkaAutomation.Evals.Page.ImportForm, "EvalCase :add and :edit, once a case"},

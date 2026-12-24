@@ -23,7 +23,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
 
   ## Test ids
 
-  `automation-checks-page`, each `checks-section-<key>` and `checks-head-<key>`; the sections' own in
+  `automation-checks-page`, `checks-evals` (`MishkaAutomationWeb.Evals.Pill`), each `checks-section-<key>` and `checks-head-<key>`; the sections' own in
   their modules.
   """
 
@@ -40,6 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.Checks.Section
   alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
+  alias MishkaAutomationWeb.Evals.Pill
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
@@ -197,6 +198,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
           )}
         </:sub>
         <:actions>
+          <.live_component module={Pill} id="checks-evals" user={@current_user} view={:parts} />
           <Components.action_button
             :for={part <- @head}
             variant={(Map.get(part, :tone) == :secondary && :secondary) || :primary}

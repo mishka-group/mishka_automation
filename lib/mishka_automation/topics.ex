@@ -442,6 +442,13 @@ defmodule MishkaAutomation.Topics do
   def eval_runs(site_id), do: site(site_id, "automation:eval_run", ~w(changed))
 
   @doc """
+  What the checks found on the runs of a site (#337), new, marked or gone:
+  `automation:finding:<site>:changed`. `nil` is every site's.
+  """
+  @spec findings(String.t() | nil) :: [String.t()]
+  def findings(site_id), do: site(site_id, "automation:finding", ~w(changed))
+
+  @doc """
   The sources of a site that capture by themselves (#238):
   `automation:knowledge_source:<site>:changed`. `nil` is every site's.
   """

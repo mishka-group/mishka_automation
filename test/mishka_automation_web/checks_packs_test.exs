@@ -1,0 +1,282 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ChecksPacksTest do
+  @moduledoc """
+  "Check packs" and "Findings" on Checks and learning (#337) in a browser's shoes: a site's admin and
+  a master who picked the site add a check, make a pack and switch one off, mark a finding as known so
+  its run goes on, and a reader sees it all and changes nothing.
+  """
+  # A page test serves `localhost`, which the node caches.
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  alias MishkaAutomation.{CheckPack, Finding, Scope}
+  alias MishkaAutomation.Evals.Packs
+  alias MishkaAutomation.Evals.Page.PackCheckForm
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+
+  @bare ~s(<p>Mugs.</p><img src="/mug.webp">)
+
+  setup ctx do
+    admin = person(ctx, ["admin:dashboard:automation:*"])
+    %{admin: admin, project: create_project!(actor: admin, tenant: ctx.site.id)}
+  end
+
+  defp person(ctx, permissions),
+    do: create_user_with_permissions!(permissions, site_id: ctx.site.id)
+
+  defp as(user), do: log_in(build_conn_for_host(), user)
+
+  defp page(conn, query \\ %{}) do
+    {:ok, view, _html} = live(conn, Routes.checks_path(query))
+    settled(view)
+  end
+
+  # The sections' reads, then the table's inside one.
+  defp settled(view) do
+    _first = render_async(view)
+    _then = render_async(view)
+    view
+  end
+
+  defp press(view, testid) do
+    view |> element("[data-testid='#{testid}']") |> render_click()
+    settled(view)
+  end
+
+  defp yes(view, reason) do
+    render_submit(view, "question_confirm", %{"reason" => reason})
+    settled(view)
+  end
+
+  defp workflow!(ctx, checks, text \\ @bare) do
+    draft = %{
+      "meta" => %{"name" => "Write the news"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "write", "name" => "Write"}],
+      "steps" => [
+        %{
+          "id" => "write",
+          "group" => "write",
+          "type" => "data.transform",
+          "name" => "Write it",
+          "settings" => %{"set" => %{"text" => text}},
+          "checks" => checks
+        }
+      ]
+    }
+
+    published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+  end
+
+  defp run!(ctx, workflow) do
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    drain()
+    reload(ctx, run)
+  end
+
+  defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx))
+
+  defp pack(key), do: "[data-testid=checks-pack][data-key='#{key}']"
+
+  describe "the packs" do
+    test "each shows its checks, those on in the profile looked at, and its gates", ctx do
+      run!(ctx, workflow!(ctx, [Packs.ref("content", "light")]))
+      view = page(as(ctx.admin), profile: "light")
+
+      assert has_element?(view, pack("content") <> " [data-check='text.links'][data-on=true]")
+      assert has_element?(view, pack("content") <> " [data-check='text.spelling'][data-on=false]")
+      assert has_element?(view, pack("content") <> " [data-gate=fail]")
+
+      assert has_element?(
+               view,
+               pack("content") <> " [data-testid=checks-pack-rate]",
+               words("1 failed")
+             )
+
+      assert has_element?(view, pack("cms") <> " [data-testid=checks-pack-rate]", "no gate yet")
+
+      view |> element("[data-testid=checks-packs-profile-standard]") |> render_click()
+      assert has_element?(view, pack("content") <> " [data-check='text.spelling'][data-on=true]")
+    end
+
+    test "an admin and a master switch one off with a reason, and on again", ctx do
+      for conn <- [as(ctx.admin), ctx.master_conn] do
+        view = page(conn)
+        view |> element(pack("content") <> " button[phx-click=pack]") |> render_click()
+        view |> press("checks-pack-off") |> yes("The policy page moves this week")
+
+        assert has_element?(view, pack("content") <> "[data-off=true]")
+        assert has_element?(view, "[data-testid=checks-pack-off-why]", "The policy page moves")
+        press(view, "checks-pack-on")
+        assert has_element?(view, pack("content") <> "[data-off=false]")
+      end
+    end
+
+    test "a pack is made with the head button, and its check with the other", ctx do
+      view = page(as(ctx.admin))
+      press(view, "checks-head-automation.checks.new_pack")
+
+      new = form(view, "#checks-packs-form-1-form", %{"form" => %{"name" => "House rules"}})
+      render_submit(new)
+      settled(view)
+      assert Ash.read!(CheckPack, opts(ctx)) == []
+
+      render_submit(new, %{"form" => %{"first" => ["text.links"]}})
+      settled(view)
+      assert %{key: key} = Ash.read_one!(CheckPack, opts(ctx))
+      assert has_element?(view, pack(key), "House rules")
+      assert has_element?(view, pack(key) <> " [data-check='text.links']")
+
+      press(view, "checks-head-automation.checks.new_check")
+      form = "#checks-packs-form-2-form"
+
+      typed = %{"pack" => key, "name" => "Title length", "check" => "letters_most"}
+      view |> form(form, %{"form" => typed}) |> render_change()
+
+      view
+      |> form(form, %{"form" => Map.merge(typed, %{"path" => "output.title", "value" => "60"})})
+      |> render_submit()
+
+      settled(view)
+      assert has_element?(view, pack(key) <> " [data-testid=checks-pack-check]", "Title length")
+    end
+
+    # The form's keys, all of them, and what `check` is picked from: nothing typed is run.
+    test "New check picks an installed check, and nothing typed there runs as a command", ctx do
+      assert %{accept: accept} = Ash.Resource.Info.action(PackCheckForm, :save)
+
+      assert Enum.sort(accept) ==
+               [
+                 :check,
+                 :from,
+                 :kind,
+                 :name,
+                 :options,
+                 :pack,
+                 :path,
+                 :timeout,
+                 :value,
+                 :when_fails
+               ]
+
+      {:ok, row} = Packs.row("content", ctx.admin)
+
+      add =
+        &Scope.update(row, :add_check, %{check: %{"check" => &1, "options" => %{}}}, ctx.admin)
+
+      assert {:error, %Ash.Error.Invalid{}} = add.("make test")
+      assert {:ok, %CheckPack{checks: [%{"check" => "text.links"}]}} = add.("text.links")
+
+      view = page(as(ctx.admin))
+      press(view, "checks-head-automation.checks.new_check")
+      assert has_element?(view, "#checks-packs-form-1-form", "No judge can read a step yet")
+    end
+
+    test "on All sites it asks for a site, and nothing is changed", ctx do
+      AdminSite.keep(ctx.master, AdminSite.all())
+      view = page(ctx.master_conn)
+      assert has_element?(view, "[data-testid=checks-packs-all-sites]")
+      refute has_element?(view, "[data-testid=checks-pack]")
+
+      press(view, "checks-head-automation.checks.new_pack")
+      refute has_element?(view, "[data-testid=checks-new-pack-save]")
+    end
+
+    test "who only reads the page changes no pack", ctx do
+      view = ctx |> person(["admin:dashboard:automation:checks"]) |> as() |> page()
+      view |> element(pack("content") <> " button[phx-click=pack]") |> render_click()
+      assert has_element?(view, "[data-testid=checks-pack-drawer]")
+      refute has_element?(view, "[data-testid=checks-pack-off]")
+      refute has_element?(view, "[data-testid=checks-pack-add]")
+      assert has_element?(view, "[data-testid=checks-findings-closed]")
+    end
+  end
+
+  test "the loop counts the week's step runs a check looked at", ctx do
+    view = page(as(ctx.admin))
+    assert has_element?(view, "[data-testid=checks-loop-steps]", "each one is recorded")
+
+    run!(ctx, workflow!(ctx, [%{"check" => "text.alt_text"}, %{"check" => "text.links"}]))
+    view = page(as(ctx.admin))
+    assert has_element?(view, "[data-testid=checks-loop-steps]", words("1 was checked"))
+  end
+
+  describe "the findings" do
+    test "a new one keeps its run; marked as known by an admin or a master, the run goes on",
+         ctx do
+      workflow = workflow!(ctx, [%{"check" => "text.alt_text"}])
+
+      for conn <- [as(ctx.admin), ctx.master_conn] do
+        run = run!(ctx, workflow)
+        assert run.state == :waiting
+
+        view = page(conn)
+        assert has_element?(view, "[data-testid=checks-findings-gate][data-state=closed]")
+        row = "[data-testid=check-finding][data-seen=new]"
+        assert has_element?(view, row, "Image has no alt text")
+
+        view |> element(row) |> render_click()
+        view |> settled() |> press("checks-finding-know") |> yes("It is decoration.")
+
+        assert has_element?(view, "[data-testid=checks-findings-gate][data-state=open]")
+        drain()
+        assert reload(ctx, run).state == :succeeded
+      end
+    end
+
+    test "New, Known and one check are in the address; a new finding shows by itself", ctx do
+      workflow = workflow!(ctx, [%{"check" => "text.alt_text"}])
+      view = page(as(ctx.admin), findings: "new", check: "Every image has alt text")
+      assert has_element?(view, "[data-testid=checks-findings-check]", "Every image has alt text")
+      assert has_element?(view, "[data-testid=check-findings-empty]", "Nothing new")
+
+      ref = watch_telemetry([LivePage.settled_event()])
+      run!(ctx, workflow)
+      assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, _page}
+      settled(view)
+      assert has_element?(view, "[data-testid=check-finding]")
+
+      view |> element("[data-testid=checks-findings-view-known]") |> render_click()
+      settled(view)
+      refute has_element?(view, "[data-testid=check-finding]")
+
+      assert has_element?(
+               view,
+               "[data-testid=check-findings-empty]",
+               "Nothing is marked as known"
+             )
+    end
+
+    test "one of a security check asks a second person, who finds it in Decisions", ctx do
+      # Put together from parts, so nobody's scanner takes it for a real key.
+      key = "sk_" <> "live_" <> String.duplicate("a1B2", 6)
+      run!(ctx, workflow!(ctx, [%{"check" => "text.secrets"}], "Use #{key}."))
+
+      view = page(as(ctx.admin))
+      refute render(view) =~ key
+      view |> element("[data-testid=check-finding]") |> render_click()
+      settled(view)
+      refute has_element?(view, "[data-testid=checks-finding-know]")
+      view |> press("checks-finding-ask") |> yes("It is the sample key of our docs")
+
+      assert %{asked_why: "It is the sample key of our docs", seen: :new} =
+               Ash.read_one!(Finding, opts(ctx))
+
+      assert has_element?(view, "[data-testid=checks-finding-note]", "asked a second person")
+      refute has_element?(view, "[data-testid=checks-finding-ask]")
+    end
+
+    test "a master on All sites sees every site's, each with its site", ctx do
+      run!(ctx, workflow!(ctx, [%{"check" => "text.alt_text"}]))
+      AdminSite.keep(ctx.master, AdminSite.all())
+      view = page(ctx.master_conn)
+      assert has_element?(view, "[data-testid=finding-site]", ctx.site.name)
+      view |> element("[data-testid=check-finding]") |> render_click()
+      assert view |> settled() |> has_element?("[data-testid=checks-finding-drawer]")
+    end
+  end
+end

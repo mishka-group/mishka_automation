@@ -36,7 +36,8 @@ defmodule MishkaAutomation.Finding do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
     fragments: [
-      MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies
+      MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies,
+      MishkaAutomation.Resources.Fragments.FindingAdmin
     ]
 
   alias MishkaAutomation.Resources.Changes.{AskKnown, KnowFinding}

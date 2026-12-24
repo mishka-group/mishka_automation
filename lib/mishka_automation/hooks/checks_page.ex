@@ -16,8 +16,11 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
 
     * `automation.checks.loop` (10, top): the learning loop, this week
       (`MishkaAutomationWeb.Checks.Loop`);
+    * `automation.checks.packs` (20, top): the packs of checks (`MishkaAutomationWeb.Checks.Packs`),
+      which opens the head buttons `automation.checks.new_check` and `automation.checks.new_pack`;
+    * `automation.checks.findings` (30, proof): what the checks found
+      (`MishkaAutomationWeb.Checks.Findings`);
     * pale until each is built (`MishkaAutomationWeb.Checks.Later`), in the board's order:
-      `automation.checks.packs` (20, proof), `automation.checks.findings` (30, proof),
       `automation.checks.judge` (40, proof), `automation.checks.lessons` (50, learning) and
       `automation.checks.versions` (60, learning).
 
@@ -36,13 +39,33 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Checks.{Later, Loop}
+  alias MishkaAutomationWeb.Checks.{Findings, Later, Loop, Packs}
 
   @page MishkaAutomation.Events.checks_page()
 
   @impl true
   def call(%{page: @page, kind: :panel} = data), do: Plugins.append(data, :parts, sections())
+  def call(%{page: @page, kind: :header_action} = data), do: Plugins.append(data, :parts, head())
   def call(data), do: {:reply, data}
+
+  @doc "The page's own head buttons, which `MishkaAutomationWeb.Checks.Packs` opens."
+  @spec head() :: [map()]
+  def head,
+    do: [
+      %{
+        key: "automation.checks.new_check",
+        label: gettext_noop("New check"),
+        order: 10,
+        icon: "plus",
+        tone: :secondary
+      },
+      %{
+        key: "automation.checks.new_pack",
+        label: gettext_noop("New pack"),
+        order: 20,
+        icon: "plus"
+      }
+    ]
 
   @doc "The page's own sections, in the shape `PageParts.Part` takes."
   @spec sections() :: [map()]
@@ -55,8 +78,20 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         area: "top",
         component: Loop
       },
-      later(:packs, gettext_noop("Check packs"), 20, "proof"),
-      later(:findings, gettext_noop("Findings"), 30, "proof"),
+      %{
+        key: "automation.checks.packs",
+        label: gettext_noop("Check packs"),
+        order: 20,
+        area: "top",
+        component: Packs
+      },
+      %{
+        key: "automation.checks.findings",
+        label: gettext_noop("Findings"),
+        order: 30,
+        area: "proof",
+        component: Findings
+      },
       later(:judge, gettext_noop("The judge"), 40, "proof"),
       later(:lessons, gettext_noop("Lessons"), 50, "learning"),
       later(:versions, gettext_noop("Prompt versions"), 60, "learning")

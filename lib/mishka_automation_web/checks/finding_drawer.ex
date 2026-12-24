@@ -1,0 +1,207 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Checks.FindingDrawer do
+  @moduledoc """
+  The drawer of one finding on Checks and learning (#337): what the check said and where, whether it
+  keeps its run from going on, who called it known and why, and what may be done about it
+  (`MishkaAutomationWeb.Checks.Findings` answers the presses). `know/0` and `ask/0` are the questions
+  asked first, each with a reason that is kept with the finding.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [unmark: 1]
+
+  alias MishkaAutomation.Finding
+  alias MishkaAutomationWeb.Checks.Words
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
+
+  @doc "Asks before a finding is marked as known."
+  @spec know() :: keyword()
+  def know,
+    do: [
+      title: gettext("Mark this finding as known?"),
+      body:
+        gettext(
+          "It stops blocking. Its run goes on if nothing else is new. It blocks again only if it gets worse."
+        ),
+      confirm_label: gettext("Mark as known"),
+      reason: [
+        label: gettext("Why is it fine? (kept with the finding)"),
+        placeholder: gettext("The page it links to goes live with the release"),
+        required: true
+      ]
+    ]
+
+  @doc "Asks before a second person is asked about a finding of a security check."
+  @spec ask() :: keyword()
+  def ask,
+    do: [
+      title: gettext("Ask a second person to mark this as known?"),
+      body:
+        gettext(
+          "A finding of a security check needs two people. Your reason goes to the owner of the workflow as a card in Decisions. Until they agree it keeps blocking."
+        ),
+      confirm_label: gettext("Ask"),
+      reason: [
+        label: gettext("Why is it fine? (kept with the finding)"),
+        placeholder: gettext("It is the sample key of our public docs"),
+        required: true
+      ]
+    ]
+
+  attr(:id, :string, required: true)
+  attr(:finding, :any, required: true, doc: "the finding, nil while it is read, or `:gone`")
+  attr(:may?, :boolean, required: true)
+  attr(:myself, :any, required: true)
+
+  @doc "The drawer, see the moduledoc."
+  def drawer(assigns) do
+    ~H"""
+    <Windows.drawer
+      id={@id}
+      title={(is_map(@finding) && @finding.said) || gettext("A finding")}
+      sub={is_map(@finding) && "#{@finding.check_name} · #{Words.kind(@finding.kind)}"}
+      icon="shield"
+      ui={UIAdapter}
+    >
+      <div :if={is_nil(@finding)} class="mk-late flex flex-col gap-3">
+        <span :for={_ <- 1..3} class="mk-skel h-12 rounded-lg"></span>
+      </div>
+      <p
+        :if={@finding == :gone}
+        class="m-0 text-[13px] font-medium text-[#5c5a54]"
+        data-testid="checks-finding-gone"
+      >
+        {gettext("It is over: its work does not have it any more, or a person answered its run.")}
+      </p>
+      <.body :if={is_struct(@finding, Finding)} finding={@finding} may?={@may?} myself={@myself} />
+    </Windows.drawer>
+    """
+  end
+
+  attr(:finding, :map, required: true)
+  attr(:may?, :boolean, required: true)
+  attr(:myself, :any, required: true)
+
+  defp body(assigns) do
+    assigns =
+      assign(assigns,
+        verdict: Words.verdict(assigns.finding.verdict),
+        names: assigns.finding.__metadata__.names
+      )
+
+    ~H"""
+    <div class="flex flex-col gap-4" data-testid="checks-finding-drawer" data-seen={@finding.seen}>
+      <div class="flex flex-wrap gap-1.5">
+        <span class={["rounded-full px-2.5 py-1 text-[11px] font-bold", @verdict.class]}>
+          {@verdict.text}
+        </span>
+        <Components.chip testid="checks-finding-seen">{seen(@finding)}</Components.chip>
+        <Components.chip :if={@finding.security}>{gettext("Security: two people")}</Components.chip>
+      </div>
+      <Components.drawer_section title={gettext("The finding")}>
+        <Components.drawer_rows rows={rows(@finding)} />
+      </Components.drawer_section>
+      <Components.drawer_section :if={@finding.seen == :known} title={gettext("Why it is known")}>
+        <p class="m-0 text-[13px] font-medium text-[#3a382f]" data-testid="checks-finding-why">
+          {@finding.known_why && unmark(@finding.known_why)}
+        </p>
+        <p :if={@names.known_by} class="m-0 mt-1 text-xs font-medium text-[#6f6d68]">
+          {gettext("{$person}, {$when}",
+            person: @names.known_by,
+            when: WorkflowParts.ago(@finding.known_at)
+          )}
+        </p>
+      </Components.drawer_section>
+      <Components.drawer_note tone={tone(@finding)} testid="checks-finding-note">
+        {note(@finding, @names)}
+      </Components.drawer_note>
+      <div class="flex flex-wrap gap-2">
+        <Components.action_button
+          :if={@finding.last_run}
+          variant={:primary}
+          navigate={Routes.run_path(@finding.last_run_id, step: @finding.step_id)}
+          data-testid="checks-finding-run"
+        >
+          {gettext("Open the run")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@may? and @finding.seen == :new and !@finding.security}
+          phx-click="know"
+          phx-target={@myself}
+          data-testid="checks-finding-know"
+        >
+          {gettext("Mark as known")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@may? and @finding.seen == :new and @finding.security and is_nil(@finding.asked_why)}
+          phx-click="ask"
+          phx-target={@myself}
+          data-testid="checks-finding-ask"
+        >
+          {gettext("Ask to mark it as known")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@may? and @finding.seen == :known}
+          phx-click="block"
+          phx-target={@myself}
+          data-testid="checks-finding-block"
+        >
+          {gettext("Make it block again")}
+        </Components.action_button>
+      </div>
+    </div>
+    """
+  end
+
+  defp seen(%{seen: :known}), do: gettext("Known: it blocks nothing")
+  defp seen(%{when_fails: :note}), do: gettext("New: only written down")
+  defp seen(_new), do: gettext("New: it blocks")
+
+  defp rows(finding) do
+    [
+      {gettext("Check"), finding.check_name},
+      finding.workflow && {gettext("Workflow"), finding.workflow.name},
+      {gettext("Step"), finding.step_name || finding.step_id},
+      finding.about && {gettext("Record"), finding.about},
+      finding.place && {gettext("Where"), finding.place},
+      finding.times > 1 && {gettext("Times"), to_string(finding.times)},
+      {gettext("First seen"), WorkflowParts.ago(finding.inserted_at)},
+      {gettext("Last seen"), WorkflowParts.ago(finding.last_at)},
+      finding.last_run && {gettext("Run"), "##{finding.last_run.number}"}
+    ]
+    |> Enum.filter(& &1)
+  end
+
+  defp tone(%{seen: :known}), do: :mute
+  defp tone(%{keeps: true}), do: :danger
+  defp tone(_new), do: :warn
+
+  defp note(%{seen: :known}, _names),
+    do:
+      gettext(
+        "It blocks again by itself if it gets worse: more of it in the same place, or a worse number."
+      )
+
+  defp note(%{asked_why: "" <> _why = why}, names),
+    do:
+      gettext("{$person} asked a second person: {$why}",
+        person: names.asked_by || gettext("Somebody"),
+        why: why
+      )
+
+  defp note(%{keeps: true}, _names),
+    do:
+      gettext("Its run waits for this: fix the work, mark it as known, or answer the run's card.")
+
+  defp note(%{when_fails: :note}, _names),
+    do: gettext("Its check only writes down what it finds.")
+
+  defp note(_new, _names), do: gettext("The next run that meets it does not go on by itself.")
+end

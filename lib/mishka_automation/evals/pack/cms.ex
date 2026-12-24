@@ -9,5 +9,5 @@ defmodule MishkaAutomation.Evals.Pack.Cms do
     key: "cms",
     label: "CMS records",
     summary: "That what a step changed in the CMS is there and is seen.",
-    icon: "db"
+    icon: "data"
 end
