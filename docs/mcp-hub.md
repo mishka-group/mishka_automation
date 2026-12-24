@@ -168,7 +168,7 @@ npx @modelcontextprotocol/inspector --cli https://<site>/mcp/content --transport
   --method tools/list --header "Authorization: Bearer $KEY"
 
 npx @modelcontextprotocol/inspector --cli https://<site>/mcp/content --transport http \
-  --method tools/call --tool-name find_tools --tool-arg 'input={"query":"posts"}' \
+  --method tools/call --tool-name find_tools --tool-arg 'input={"text":"posts"}' \
   --header "Authorization: Bearer $KEY"
 ```
 

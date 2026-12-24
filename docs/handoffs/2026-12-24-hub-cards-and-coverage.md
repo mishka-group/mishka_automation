@@ -20,6 +20,11 @@ with its test.
 - **A script's call** keeps its script, sealed, and the drawer opens it with the calls it made
   (`HubCall.script`, `script_id`).
 - **A server that cannot be read** ends unreachable with the reason; an address not found is named.
+- **A key its door would refuse is never made**: a person an MCP does not let in, built in too, is
+  refused under "It acts as" with the way out (`Validations.HubGroup`).
+- **A paused server's tool** says it is paused and who turns it on, only to a caller who has the tool
+  (`Catalog.paused/3`); a server's page says how many answers failed and at which one it stops.
+- **From a terminal** (`docs/mcp-hub.md`): each command was run once against a local site.
 - **Every page of the sidebar has its tools** (#205): `coverage_test` holds one line for each menu
   key.
 - **An extension on one page** (#356): `docs/plugin-in-one-page.md`, the code of `OutsideShop`.
