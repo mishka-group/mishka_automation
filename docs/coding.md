@@ -95,6 +95,9 @@ Pair a machine ▶ a code, shown once ▶ the agent calls machines.pair   ▶ pa
                                     ▶ the runner posts it to its door ▶ paired: the answer holds its own key
 ```
 
+The agent's hub key must be one that may change things: a key that only reads finds neither `machines.pair`
+nor `tasks.claim`, and `tasks.list` tells it so.
+
 A code works once, for ten minutes, on its site and for its kind; a person's machine is paired only by that
 person's own agent. Only a hash is kept, of the code and of a runner's key. A wrong, used or late code gets one
 answer, and wrong ones are counted (`Coding.Machines`).
@@ -123,8 +126,9 @@ A master changes any site's machine on that site; its owner may unpair it withou
 
 ## Tasks
 
-A task (`MishkaAutomation.CodingTask`) is one piece of work in one repository, on a branch the site names when
-the task is made. A person makes it; a machine takes it.
+A task (`MishkaAutomation.CodingTask`) is one piece of work, in one repository on a branch the site names when
+the task is made, or with no repository: something to write, look up or turn into a file. A person makes it; a
+machine takes it.
 
 ```text
 ready ▶ claimed ▶ planning ▶ writing ▶ checking ▶ waiting ▶ opening ▶ done
@@ -144,14 +148,25 @@ In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.A
 |---|---|
 | `tasks.list` | the tasks it may take, those it has, and why it may take none now |
 | `tasks.claim` | takes one; a second claim is refused |
-| `tasks.context` | what is wrong, the repository, the branch, the checks, how to work |
+| `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch and checks |
 | `tasks.progress` | writes one numbered line to the log of the task |
-| `tasks.ask` | opens one card in Decisions and waits up to 25 seconds; the same words are the same card, and a yes is for once |
-| `tasks.submit` | hands the work in. Until a site has a place to run checks it answers `no_result`, and the task stays where it is |
+| `tasks.ask` | opens one card in Decisions, for a yes or, with `wants: words`, for a person's own words, and waits up to 25 seconds; the same words are the same card, and an answer is for once |
+| `tasks.submit` | hands the work in: `summary`, `answer`, `output`, `files` |
 
 Each call notes the time and brings what people wrote to the agent since the last one (`CodingMessage`). After
 Stop, every call about the task answers who stopped it and why. What an agent writes is kept with its keys
 hidden.
+
+### What an agent hands in
+
+One shape for every way of working (`Coding.HandIn`): `answer`, its final words; `output`, the values that
+`output_shape` names (`MishkaAutomation.Schema`); and, with no repository, `files` of text (`CodingFile`).
+
+| `result` | When |
+|---|---|
+| `wrong` | the output does not fit its shape, or a file is refused: `wrong` says each reason, and the agent hands in again |
+| `done` | a task with no repository: nothing is left to check |
+| `no_result` | a task with a repository, until a site has a place to run checks. The task stays with its agent |
 
 ### Who answers `tasks.ask`
 

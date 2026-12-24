@@ -115,11 +115,11 @@ defmodule MishkaAutomation.Hub.AskedCard do
          {:drawn, true} <- {:drawn, drawn(now) == drawn(card)},
          {:ok, %HubCall{} = call} <- waiting_call(now),
          {:ok, caller} <- asker(call, now),
-         {:changed, told, writes, seen} <- Call.look_again(caller, call) do
+         {:changed, told, shown, seen} <- Call.look_again(caller, call) do
       now
       |> Ash.Changeset.for_update(
         :draw_again,
-        %{shown: again(writes, told), call: call, seen: seen},
+        %{shown: again(shown, told), call: call, seen: seen},
         authorize?: false,
         tenant: site_id
       )
@@ -132,8 +132,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
     end
   end
 
-  defp again(writes, told),
-    do: writes |> Call.shown() |> Map.update!("body", &(told <> "\n" <> &1))
+  defp again(shown, told), do: Map.update!(shown, "body", &(told <> "\n" <> &1))
 
   defp read_again,
     do:

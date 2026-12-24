@@ -331,7 +331,6 @@ defmodule MishkaAutomation.CodingMachine do
 
       argument :pairing_token, :string,
         allow_nil?: false,
-        sensitive?: true,
         constraints: [min_length: 6, max_length: 20],
         description: "The code of the page, such as 7K2-94Q."
 

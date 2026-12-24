@@ -36,18 +36,20 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
   alias MishkaAutomation.{KnowledgeCapture, KnowledgeRead, KnowledgeSearch}
   alias MishkaAutomation.{LedgerExport, LogExport, RunExport}
   alias MishkaAutomation.Resources.Checks.OwnRow
-  alias MishkaAutomation.{Run, Scope, Version}
+  alias MishkaAutomation.{Run, Scope, ThemeImport, Version}
   alias MishkaAutomation.Test.Hub
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Notify.Notification
 
-  @area ["admin:dashboard:automation:*"]
+  # An area of the theme too: who may write none of a theme reads no import, not even their own.
+  @area ["admin:dashboard:automation:*", "admin:dashboard:runtime:layout"]
 
   # Everything of Automation but the hub's settings.
   @keyholder [
     "admin:dashboard:automation:workflow:*",
     "admin:dashboard:automation:run:*",
-    "admin:dashboard:automation:hub:keys"
+    "admin:dashboard:automation:hub:keys",
+    "admin:dashboard:runtime:layout"
   ]
 
   # Rows a policy opens to a person by their id that others of the site or the project read too.
@@ -145,7 +147,15 @@ defmodule MishkaAutomation.RunReadsOwnRowsTest do
       BulkRow => row.id,
       RunExport => Ash.Seed.seed!(RunExport, mine).id,
       LogExport => Ash.Seed.seed!(LogExport, mine).id,
-      LedgerExport => Ash.Seed.seed!(LedgerExport, mine).id
+      LedgerExport => Ash.Seed.seed!(LedgerExport, mine).id,
+      ThemeImport =>
+        Ash.Seed.seed!(ThemeImport, %{
+          site_id: ctx.site.id,
+          user_id: person.id,
+          from: "Shop",
+          bundle: %{},
+          items: []
+        }).id
     }
   end
 

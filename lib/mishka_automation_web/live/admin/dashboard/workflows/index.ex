@@ -110,7 +110,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:url_state, nil)
       |> assign(:form_round, 0)
       |> assign(:new_step, %{})
-      |> assign(run_workflow: nil, run_refusal: nil)
+      |> assign(run_workflow: nil, run_off: nil, run_refusal: nil)
       |> assign(:picked, nil)
       |> assign(:choices, %{projects: [], counts: %{}, loaded?: false})
       |> assign(:site_count, length(SiteState.get_active_sites()))
@@ -247,6 +247,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         socket
         |> assign(
           run_workflow: workflow,
+          run_off: Actions.off_note(workflow, socket.assigns.current_user),
           run_refusal: Actions.start_refusal(workflow, socket.assigns.current_user)
         )
         |> update(:form_round, &(&1 + 1))
@@ -740,6 +741,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   # as it was until the answer comes, and rows that left meanwhile would be put back.
   defp unpick(socket),
     do: Helpers.exec_js(socket, @unpick, JS.push("clear_selection", target: "##{@table}"))
+
+  ## The filters on a phone
+
+  @more_filters ~w(project owner level trigger)
+
+  attr(:params, :map, required: true)
+  slot(:inner_block, required: true)
+
+  # A phone shows the search and the state chips; the other filters open under one button, which
+  # says how many of them are on (board "Mobile"). Wider they stand in the row as before.
+  defp more_filters(assigns) do
+    on = assigns.params |> Map.take(@more_filters) |> Enum.count(&(not blank?(&1)))
+    assigns = assign(assigns, :on, on)
+
+    ~H"""
+    <button
+      type="button"
+      id="workflows-more-filters-toggle"
+      phx-click={
+        JS.toggle_class("max-[640px]:hidden", to: "#workflows-more-filters")
+        |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+      }
+      aria-expanded="false"
+      aria-controls="workflows-more-filters"
+      class="hidden h-11 cursor-pointer items-center justify-between gap-2 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[13px] font-bold text-[#3a382f] max-[640px]:flex"
+      data-testid="workflows-more-filters"
+    >
+      {gettext("More filters")}
+      <span
+        :if={@on > 0}
+        class="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f2f1fc] px-1.5 text-[11px] font-extrabold text-[#4f4bcc]"
+        data-testid="workflows-more-filters-on"
+      >
+        {@on}
+      </span>
+    </button>
+    <div id="workflows-more-filters" class="contents max-[640px]:hidden [&>div>div]:min-w-0">
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
 
   ## What the filters and forms offer
 

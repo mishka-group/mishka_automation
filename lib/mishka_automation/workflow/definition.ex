@@ -1291,7 +1291,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     for {%{type: "event", settings: %{event: event, only_when: only_when}}, n} <-
           Enum.with_index(triggers, 1),
         is_binary(event),
-        {:ok, %{path: field, value: value}} <- [OnlyWhen.parse(only_when)],
+        {:ok, rules} <- [OnlyWhen.parse(only_when)],
+        %{path: field, value: value} <- rules,
         [_one | _more] = values <- [Events.field_values(event, field)],
         value not in values do
       message =

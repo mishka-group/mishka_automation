@@ -37,6 +37,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     Bot,
     BotItem,
     Branch,
+    CodingFile,
     CodingLine,
     CodingMachine,
     CodingMessage,
@@ -86,7 +87,12 @@ defmodule MishkaAutomation.CrossSiteTest do
     WorkflowDraft
   }
 
-  @all ["admin:dashboard:automation:*", "admin:dashboard:agent:receipts"]
+  # The last one is an area a theme writes, which reading an import takes.
+  @all [
+    "admin:dashboard:automation:*",
+    "admin:dashboard:agent:receipts",
+    "admin:dashboard:code"
+  ]
   @engine %{private: %{ash_oban?: true}}
 
   # A file or a bulk action a person asked for, and a capture, is read by that person only, a master
@@ -599,6 +605,15 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     {:ok, _featured} = MishkaAutomation.feature_template("check_addresses", opts)
 
+    # A theme that waits for its yes, as `MishkaAutomation.Theme` holds it.
+    MishkaAutomation.ThemeImport
+    |> Ash.Changeset.for_create(:hold, %{from: "Another site"},
+      actor: admin,
+      tenant: site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+
     # Knowledge: the Site memory, the project's memory its create made, a note with its version,
     # and the note's item and pieces once its index job ran.
     {:ok, site_memory} = MishkaAutomation.Knowledge.site_memory(site.id)
@@ -726,6 +741,17 @@ defmodule MishkaAutomation.CrossSiteTest do
         paired.__metadata__.code,
         hello
       )
+
+    # A task with no repository, handed in with a file.
+    aside =
+      [project_id: project.id, repository: nil]
+      |> Keyword.merge(opts)
+      |> Generator.coding_task()
+      |> Generator.generate()
+
+    {:ok, aside} = MishkaAutomation.Coding.Tasks.claim(machine, aside.id)
+    work = %{answer: "Done", output: %{}, files: [%{name: "report.md", text: "A report"}]}
+    {:ok, %{state: :done}} = MishkaAutomation.Coding.Tasks.hand_in(aside, work, "Handed in")
 
     # A task that machine took, with the line of it and a word for its agent.
     ready = [project_id: project.id] |> Keyword.merge(opts) |> Generator.coding_task()
@@ -2012,6 +2038,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Signal, :refused},
     {LogExport, :build},
     {LogExport, :fail},
+    {MishkaAutomation.ThemeImport, :published},
+    {MishkaAutomation.ThemeImport, :undone},
     {MishkaAutomation.Receipt, :save},
     # What a call spent is the engine's (`MishkaAutomation.Spend.record/1`); its day line is
     # written only by the usage row's own write.
@@ -2034,6 +2062,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {HubClient, :sign_in},
     {CodingMachine, :bind},
     # A task's lines, hints and requests are the site's and its agent's own.
+    {CodingFile, :write},
     {CodingLine, :write},
     {CodingMessage, :hint},
     {CodingMessage, :ask},

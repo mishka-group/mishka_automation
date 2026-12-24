@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.CodingTask do
   @moduledoc """
-  One piece of coding work of a site (#40, #70, ADR 0059), on its own branch: an issue to solve, or
-  a workflow's step that waits for a person's own agent (`kind`). Agents take tasks through the
+  One piece of work for a coding agent of a site (#40, #70, ADR 0059): an issue to solve on its own
+  branch, or a workflow's step that waits for an agent (`kind`). Agents take tasks through the
   hub's `tasks.*` tools (`MishkaAutomation.Coding.Tasks.Agent`); a person makes, gives, stops and
   restarts them.
 
@@ -33,6 +33,14 @@ defmodule MishkaAutomation.CodingTask do
   agent chooses where it pushes. An `outside` task goes only to a machine with a strict box
   (`MishkaAutomation.Coding.Box`).
 
+  ## What goes in and comes out
+
+  A task may have no repository: something to write, to look up or to turn into a file. It has no branch
+  and nothing to check, so it is done when its agent hands it in. Any task may carry `input`, the named
+  values it works with, and `output_shape`, a `MishkaAutomation.Schema` its answer must fit. What an
+  agent hands in is always `MishkaAutomation.Coding.HandIn`: its `answer`, its `output` and, with no
+  repository, its `files` (`MishkaAutomation.CodingFile`).
+
   ## Who
 
   `automation:agents` reads the tasks of a site, `automation:agents:write` makes and changes them. A
@@ -56,7 +64,7 @@ defmodule MishkaAutomation.CodingTask do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Tasks.{Branch, LetGo, Log, Trim}
+  alias MishkaAutomation.Coding.Tasks.{Branch, LetGo, Log, Shape, Trim}
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -81,9 +89,11 @@ defmodule MishkaAutomation.CodingTask do
     :outside,
     :rounds,
     :budget,
-    :checks
+    :checks,
+    :input,
+    :output_shape
   ]
-  @agents_own [:claim, :progress, :ask, :answered, :hear, :let_go]
+  @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :let_go]
   @system @agents_own ++ [:quiet, :trim, :trimmed, :engine_read]
 
   postgres do
@@ -174,6 +184,7 @@ defmodule MishkaAutomation.CodingTask do
       accept @given
       validate {TenantContext, require_master: false}
       validate present(:project_id)
+      validate Shape
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
       change relate_actor(:made_by, allow_nil?: true)
       change Branch
@@ -183,6 +194,7 @@ defmodule MishkaAutomation.CodingTask do
       description "Makes a task of the site a master picks, ready for an agent, and names its branch."
       accept [:site_id | @given]
       validate present([:site_id, :project_id])
+      validate Shape
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
@@ -267,6 +279,26 @@ defmodule MishkaAutomation.CodingTask do
       argument :text, :string, allow_nil?: false
       change filter(expr(state in ^@held))
       change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change {Log, tag: :turn, say: :text}
+    end
+
+    update :hand_in do
+      description "The agent hands its work in. A task with no repository is done with it; the work of any other is kept for the checks."
+      require_atomic? false
+      accept [:answer, :output]
+      argument :text, :string, allow_nil?: false
+      argument :files, {:array, :map}, allow_nil?: false, default: []
+      change filter(expr(state in ^@held))
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change {LetGo, to: :handed}
+
+      change manage_relationship(:files,
+               on_lookup: :ignore,
+               on_no_match: :create,
+               on_match: :destroy,
+               on_missing: :destroy
+             )
+
       change {Log, tag: :turn, say: :text}
     end
 
@@ -382,10 +414,10 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     attribute :repository, :string do
-      allow_nil? false
       public? true
       constraints max_length: 200, match: ~r/\A[\w.-]+(\/[\w.-]+)*\z/
-      description "The repository, by the key its host names it with, such as `owner/name`."
+
+      description "The repository, by the key its host names it with, such as `owner/name`; none for a task that changes no code."
     end
 
     attribute :source, :string do
@@ -416,10 +448,9 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     attribute :branch, :string do
-      allow_nil? false
       public? true
       constraints max_length: 120
-      description "The branch the site named for it."
+      description "The branch the site named for it; none without a repository."
     end
 
     attribute :agent, :string do
@@ -504,6 +535,30 @@ defmodule MishkaAutomation.CodingTask do
       description "The checks it must pass, by key; every check of the site when none is named."
     end
 
+    attribute :input, :map do
+      allow_nil? false
+      public? true
+      default %{}
+      description "The named values its agent works with, such as what an earlier step gave."
+    end
+
+    attribute :output_shape, :map do
+      public? true
+
+      description "The shape its `output` must fit (`MishkaAutomation.Schema`); any when none is given."
+    end
+
+    attribute :answer, :string do
+      public? true
+      constraints max_length: 100_000, trim?: false
+      description "The agent's final words."
+    end
+
+    attribute :output, :map do
+      public? true
+      description "The values its agent handed in, as `output_shape` names them."
+    end
+
     attribute :step_id, :string, public?: true, constraints: [max_length: 200]
     attribute :visit, :integer, public?: true
 
@@ -537,6 +592,11 @@ defmodule MishkaAutomation.CodingTask do
     belongs_to :project, MishkaAutomation.Project, public?: true
     belongs_to :machine, CodingMachine, public?: true
     belongs_to :run, MishkaAutomation.Run, public?: true
+
+    has_many :files, MishkaAutomation.CodingFile do
+      destination_attribute :task_id
+      public? true
+    end
 
     belongs_to :made_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts

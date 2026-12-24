@@ -164,7 +164,7 @@ defmodule MishkaAutomation.Hub.DefaultRulesTest do
       own =
         Enum.filter(
           Catalog.tools(),
-          &(&1.source == "Mishka Automation" and &1.group != "knowledge")
+          &(&1.source == "Mishka Automation" and &1.group not in ["knowledge", "content"])
         )
 
       mine = own |> Catalog.offered_on(nil) |> Enum.take(2)

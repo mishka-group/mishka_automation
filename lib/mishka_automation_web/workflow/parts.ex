@@ -863,6 +863,58 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   end
 
   @doc """
+  What a person reads over a "Run now" form before they press: while Automation is off for the site
+  only that (`MishkaAutomationWeb.Workflow.Actions.off_note/2`), since nothing starts then, a sandbox
+  run included; else why they may not start it, what the run will wait for and which steps cost money.
+  """
+  attr(:workflow, :map, required: true)
+  attr(:off, :string, default: nil)
+  attr(:refusal, :string, default: nil)
+
+  def run_notes(%{off: nil} = assigns) do
+    ~H"""
+    <.start_refusal refusal={@refusal} />
+    <.needs_note workflow={@workflow} />
+    <.models_note workflow={@workflow} />
+    """
+  end
+
+  def run_notes(assigns) do
+    ~H"""
+    <p
+      class="m-0 mb-3 rounded-[10px] border border-[#e8c674] bg-[#fdf8ec] px-3 py-2 text-[12px] font-semibold text-[#8a5a00] [overflow-wrap:anywhere]"
+      role="status"
+      data-testid="run-off-note"
+    >
+      {@off}
+    </p>
+    """
+  end
+
+  @doc "The button that starts the run of the form `form`; pale, and not to be pressed, while Automation is `off`."
+  attr(:form, :string, required: true)
+  attr(:off, :string, default: nil)
+
+  def run_start(assigns) do
+    ~H"""
+    <button
+      type="submit"
+      form={@form}
+      disabled={@off != nil}
+      data-testid="run-start"
+      class={[
+        "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 disabled:shadow-none",
+        Tailwind.working_class()
+      ]}
+    >
+      <Tailwind.working label={gettext("Starting…")}>
+        {gettext("Start the run")}
+      </Tailwind.working>
+    </button>
+    """
+  end
+
+  @doc """
   The "Run now" window (#56): the run form of `MishkaAutomation.Run` (its input, the sandbox and
   why), opened with the sandbox on for a draft and from "Try it", with the values of the run shown
   (`input`) from "Run it again", then with what to set up before a
@@ -872,6 +924,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   attr(:workflow, :map, default: nil)
   attr(:sandbox, :boolean, default: false)
   attr(:input, :map, default: %{}, doc: "an earlier run's input, to fill the boxes with")
+  attr(:off, :string, default: nil)
   attr(:refusal, :string, default: nil)
   attr(:form_id, :string, required: true)
   attr(:user, :map, required: true)
@@ -893,9 +946,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           :if={@sandbox or @workflow.state == :draft}
           lines={Actions.ready(@workflow)}
         />
-        <.start_refusal refusal={@refusal} />
-        <.needs_note workflow={@workflow} />
-        <.models_note workflow={@workflow} />
+        <.run_notes workflow={@workflow} off={@off} refusal={@refusal} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}
@@ -923,20 +974,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         >
           {gettext("Cancel")}
         </button>
-        <button
-          :if={@workflow}
-          type="submit"
-          form={@form_id <> "-form"}
-          data-testid="run-start"
-          class={[
-            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
-            Tailwind.working_class()
-          ]}
-        >
-          <Tailwind.working label={gettext("Starting…")}>
-            {gettext("Start the run")}
-          </Tailwind.working>
-        </button>
+        <.run_start :if={@workflow} form={@form_id <> "-form"} off={@off} />
       </:footer>
     </UIAdapter.window>
     """

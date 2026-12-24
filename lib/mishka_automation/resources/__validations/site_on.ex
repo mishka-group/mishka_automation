@@ -20,11 +20,15 @@ defmodule MishkaAutomation.Resources.Validations.SiteOn do
         :ok
 
       false ->
-        {:error,
-         message:
-           gettext(
-             "Automation is switched off on this site, so nothing starts. Turn it on again in Automation's settings."
-           )}
+        {:error, message: refusal()}
     end
   end
+
+  @doc "The sentence of the refusal, which a page also says before the press."
+  @spec refusal() :: String.t()
+  def refusal,
+    do:
+      gettext(
+        "Automation is switched off on this site, so nothing starts. Turn it on again in Automation's settings."
+      )
 end

@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   @person_part "automation.person.agent_access"
 
   @dots %{
-    connected: "bg-[#2fa36b] animate-[mk-pulse_2s_infinite]",
+    connected: "bg-[#2fa36b] mk-pulse-g",
     idle: "bg-[#cfcdc6]",
     revoked: "bg-[#c4566f]",
     ended: "bg-[#c4566f]"

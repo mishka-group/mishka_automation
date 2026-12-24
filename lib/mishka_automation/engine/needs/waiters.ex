@@ -62,8 +62,8 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
   defp with_waiting(%{waiting: 0} = found, _need, _opts), do: found
 
   defp with_waiting(found, need, opts) do
-    starts = Ash.Query.filter(Run, ^held(need))
-    runs = Ash.Query.filter(Run, ^stopped(need))
+    starts = Ash.Query.filter(Run, workflow.state != :archived and ^held(need))
+    runs = Ash.Query.filter(Run, workflow.state != :archived and ^stopped(need))
 
     %{
       found
@@ -98,8 +98,13 @@ defmodule MishkaAutomation.Engine.Needs.Waiters do
     )
   end
 
-  defp waiting(need),
-    do: Ash.Query.filter(Workflow, fragment("? @> ARRAY[?::text]", waits_for, ^need))
+  # An archived workflow keeps what it waited for, and runs nothing.
+  defp waiting(need) do
+    Ash.Query.filter(
+      Workflow,
+      state != :archived and fragment("? @> ARRAY[?::text]", waits_for, ^need)
+    )
+  end
 
   defp held(need) do
     Ash.Expr.expr(

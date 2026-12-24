@@ -13,6 +13,7 @@ in ADR 0021.
 | `"hub:groups"` | a tool group with its own address | `MishkaAutomation.Hub.Group` |
 | `"hub:rules"` | what an agent may do with a tool: ask first, read only, only a person, never | `MishkaAutomation.Hub.Rule` |
 | `"hub:checks"` | a rule that may refuse a call before it runs, or send it to a card | `MishkaAutomation.Hub.Call` |
+| `"hub:card"` | what the decision card of an Ask first call says it does (#215) | `MishkaAutomation.Hub.Call` |
 | `"hub:call_sinks"` | somewhere else each written call goes | `MishkaAutomation.Hub.Call` |
 | `"hub:sign_ins"` | another way an agent signs in | `MishkaAutomation.Hub.Auth` |
 | `"hub:server_kinds"` | a kind of outside server, or a way to sign in there | `MishkaAutomation.Hub.ServerKind`, `MishkaAutomation.Hub.ServerAuth` |
@@ -380,6 +381,29 @@ defmodule MyShop.HubRulesTest do
   end
 end
 ```
+
+## What a card says
+
+The card of an Ask first call shows the call's own arguments. When they say too little for a person
+to decide by, such as one id, a plugin of `"hub:card"` writes the body. It is handed
+`%{tool: name, args: args, site_id: id, user: person, body: nil}` and answers it with `body` set to
+plain text, in the site's default language. Leave a `body` another plugin set alone.
+
+```elixir
+defmodule MyShop.Hub.RefundCard do
+  use MishkaInstaller.Event.Hook, event: "hub:card", initial: %{priority: 50}
+
+  @impl true
+  def call(%{tool: "shop.refund", args: %{"input" => %{"order_id" => id}}, body: nil} = data),
+    do: {:reply, %{data | body: MyShop.Orders.told(id, data.user)}}
+
+  def call(data), do: {:reply, data}
+end
+```
+
+Read as `user`, so a card never shows what the person the agent acts for may not read. A plugin that
+raises refuses the call: nobody approves what they were not told. `MishkaAutomation.Hooks.ThemeCards`
+is the one that ships.
 
 ## A call sink
 

@@ -1047,7 +1047,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         >
           <span class={[
             "size-1.5 rounded-full",
-            (@held? && "bg-[#8a5a00]") || "bg-[#177a53] [animation:mk-pulse_2s_infinite]"
+            (@held? && "bg-[#8a5a00]") || "bg-[#177a53] mk-pulse-g"
           ]}></span>
           {reads_text(@reads)}
         </span>

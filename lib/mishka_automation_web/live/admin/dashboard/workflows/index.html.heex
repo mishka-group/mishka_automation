@@ -114,10 +114,12 @@ SPDX-License-Identifier: Apache-2.0
           data-testid="workflows-filters"
         >
           <PageFilters.filter table={table} name={:q} testid="workflows-filter-q" />
-          <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
-          <PageFilters.filter table={table} name={:owner} testid="workflows-filter-owner" />
-          <PageFilters.filter table={table} name={:level} testid="workflows-filter-level" />
-          <PageFilters.filter table={table} name={:trigger} testid="workflows-filter-trigger" />
+          <.more_filters params={@params}>
+            <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
+            <PageFilters.filter table={table} name={:owner} testid="workflows-filter-owner" />
+            <PageFilters.filter table={table} name={:level} testid="workflows-filter-level" />
+            <PageFilters.filter table={table} name={:trigger} testid="workflows-filter-trigger" />
+          </.more_filters>
         </div>
       </PageFilters.form>
     </:filter_actions>
@@ -189,9 +191,11 @@ SPDX-License-Identifier: Apache-2.0
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
     <div :if={@run_workflow}>
-      <MishkaAutomationWeb.Workflow.Parts.start_refusal refusal={@run_refusal} />
-      <MishkaAutomationWeb.Workflow.Parts.needs_note workflow={@run_workflow} />
-      <MishkaAutomationWeb.Workflow.Parts.models_note workflow={@run_workflow} />
+      <MishkaAutomationWeb.Workflow.Parts.run_notes
+        workflow={@run_workflow}
+        off={@run_off}
+        refusal={@run_refusal}
+      />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={run_form_id(assigns)}
@@ -219,20 +223,11 @@ SPDX-License-Identifier: Apache-2.0
       >
         {gettext("Cancel")}
       </button>
-      <button
+      <MishkaAutomationWeb.Workflow.Parts.run_start
         :if={@run_workflow}
-        type="submit"
         form={run_form_id(assigns) <> "-form"}
-        data-testid="run-start"
-        class={[
-          "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
-          Tailwind.working_class()
-        ]}
-      >
-        <Tailwind.working label={gettext("Starting…")}>
-          {gettext("Start the run")}
-        </Tailwind.working>
-      </button>
+        off={@run_off}
+      />
     </:footer>
   </UIAdapter.window>
 

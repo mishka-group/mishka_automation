@@ -54,6 +54,8 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.BuilderEditCheck,
     MishkaAutomation.Hooks.AgentActions,
     MishkaAutomation.Hooks.KnowledgePrechecks,
+    MishkaAutomation.Hooks.ThemePrechecks,
+    MishkaAutomation.Hooks.ThemeCards,
     MishkaAutomation.Hooks.KnowledgeLessons,
     MishkaAutomation.Hooks.HubDefaultRules
   ]
@@ -170,7 +172,8 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Activity.ToolChanges,
     MishkaAutomation.Activity.MemoryActions,
     MishkaAutomation.Activity.TriggerChanges,
-    MishkaAutomation.Activity.ScriptSitesChanges
+    MishkaAutomation.Activity.ScriptSitesChanges,
+    MishkaAutomation.Activity.ThemeImports
   ]
 
   # What the mail provider answered to a "Send an email" step (`mail:delivered`, `mail:failed`,

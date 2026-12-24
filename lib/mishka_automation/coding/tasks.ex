@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Coding.Tasks do
 
   alias Ash.Changeset
   alias MishkaAutomation.{Coding, CodingMachine, CodingMessage, CodingTask, Plugins}
-  alias MishkaAutomation.Coding.Machines
+  alias MishkaAutomation.Coding.{HandIn, Machines}
   alias MishkaAutomation.Coding.Tasks.Stage
   alias MishkaAutomation.Triggers.Defaults
 
@@ -281,6 +281,14 @@ defmodule MishkaAutomation.Coding.Tasks do
   end
 
   def progress(task, text, _doing), do: act(task, :progress, %{text: text})
+
+  @doc "Keeps what the agent of `task` handed in, with `line` in the log."
+  @spec hand_in(CodingTask.t(), HandIn.t(), String.t()) ::
+          {:ok, CodingTask.t()} | {:error, String.t()}
+  def hand_in(task, work, line) do
+    files = Enum.map(work.files, &Map.take(&1, [:name, :text]))
+    act(task, :hand_in, %{answer: work.answer, output: work.output, files: files, text: line})
+  end
 
   defp stage(:planning, _stage), do: :reproduce
   defp stage(:writing, _stage), do: :fix

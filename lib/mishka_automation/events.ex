@@ -90,6 +90,7 @@ defmodule MishkaAutomation.Events do
   | `hub_call_sinks/0` | `"hub:call_sinks"` | `MishkaAutomation.Hub.Call` |
   | `hub_sections/0` | `"hub:sections"` | the hub's pages (stages 11 and 12, #181, #182) |
   | `hub_connect/0` | `"hub:connect"` | `MishkaAutomation.Hub.Connect`: the agents the Connect lines are written for (#188) |
+  | `hub_card/0` | `"hub:card"` | `MishkaAutomation.Hub.Call`: what the decision card of an Ask first call says it does (#215) |
   | `hub_open_gate/0` | `"hub:open_gate"` | `MishkaAutomation.Resources.Validations.HubMcpOpen`: whether a site may save an MCP open to anyone (ADR 0032) |
   | `hub_person_actions/0` | `"hub:person_actions"` | `MishkaAutomationWeb.Hub.PersonAccess`: the buttons of "MCPs they may use" on a person's Agent access (ADR 0033) |
 
@@ -122,6 +123,7 @@ defmodule MishkaAutomation.Events do
   | `checks/0` | `"automation:checks"` | `MishkaAutomation.Plugins`: the `:checks` kind, what reads an outcome |
   | `eval_reports/0` | `"automation:eval:reports"` | `MishkaAutomation.Plugins`: the `:eval_reports` kind, what is said of a run |
   | `eval_gates/0` | `"automation:eval:gates"` | `MishkaAutomation.Plugins`: the `:eval_gates` kind, what a run means for the change that waits for it |
+  | `theme_parts/0` | `"automation:theme_parts"` | `MishkaAutomation.Plugins`: the `:theme_parts` kind, the rows a site's theme is made of (#215) |
   | `knowledge_eval_cases/0` | `"knowledge:eval:cases"` | `MishkaAutomation.Knowledge.Eval.Source`: the cases a plugin ships for the Knowledge suite; held back, never edited (#242) |
 
   ## Page keys
@@ -446,6 +448,10 @@ defmodule MishkaAutomation.Events do
   @spec hub_checks() :: String.t()
   def hub_checks, do: "hub:checks"
 
+  @doc ~s(What the decision card of an Ask first call says: `"hub:card"`.)
+  @spec hub_card() :: String.t()
+  def hub_card, do: "hub:card"
+
   @doc ~s(What an agent may not do with some tools, as plain maps of `MishkaAutomation.Hub.Rule`: `"hub:rules"`.)
   @spec hub_rules() :: String.t()
   def hub_rules, do: "hub:rules"
@@ -597,6 +603,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:coding_hosts` kind: `"automation:coding:hosts"`.)
   @spec coding_hosts() :: String.t()
   def coding_hosts, do: "automation:coding:hosts"
+
+  @doc ~s(The event of the `:theme_parts` kind: `"automation:theme_parts"`.)
+  @spec theme_parts() :: String.t()
+  def theme_parts, do: "automation:theme_parts"
 
   @doc ~s(The event of the `:eval_gates` kind: `"automation:eval:gates"`.)
   @spec eval_gates() :: String.t()
