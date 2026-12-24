@@ -85,6 +85,17 @@ defmodule MishkaAutomation.Hub.SeenTest do
     assert {:ok, %{"name" => "Store"}} = Call.status(agent(ctx), again)
   end
 
+  test "of two cards on one record the second yes writes nothing over the first", ctx do
+    {older, older_card} = ask!(ctx, @project, renames(ctx, "Older"))
+    {newer, newer_card} = ask!(ctx, @project, renames(ctx, "Newer"))
+    yes!(newer_card, ctx.admin)
+    yes!(older_card, ctx.admin)
+
+    assert {:ok, %{"name" => "Newer"}} = Call.status(agent(ctx), newer)
+    assert {:refused, {:changed, _sentence}} = Call.status(agent(ctx), older)
+    assert name_of(ctx) == "Newer"
+  end
+
   test "a change of what the call does not write counts too, for a master as well", ctx do
     page = create_page!(site_id: ctx.site.id, name: "Home", template: "<p>One</p>")
     args = %{"id" => page.id, "input" => %{"name" => "Start"}}

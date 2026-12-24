@@ -197,7 +197,7 @@ defmodule MishkaAutomation.Hub.Seen do
   Runs `tool` (an Ash AI tool) with `args`, as `AshAi.Tools.execute/4` does. A change or a removal
   whose record is marked by `seen` runs only on that record as it was seen.
   """
-  @spec run(AshAi.Tool.t(), map(), map(), t() | nil) ::
+  @spec run(struct(), map(), map(), t() | nil) ::
           {:ok, term(), term()} | {:error, term()}
   def run(%AshAi.Tool{action: %{type: type}} = tool, args, context, %{} = seen)
       when type in [:update, :destroy],
