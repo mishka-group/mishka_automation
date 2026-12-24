@@ -566,6 +566,10 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{node: "tell", group: "People", message: nobody}] = ruled(wrong, "no_role")
     assert unmarked(nobody) =~ "The roles are: viewer, runner, editor, publisher."
 
+    second = found.(~s(name is "Logo" and type is "video"), "editor")
+    assert [%{message: never}] = ruled(second, "trigger_value")
+    assert unmarked(never) =~ ~s(compares type with "video")
+
     right = found.(~s(type is not "videos"), "editor")
     assert ruled(right, "trigger_value") ++ ruled(right, "no_role") == []
     assert ruled(found.(~s(name is "image"), "editor"), "trigger_value") == []
