@@ -18,16 +18,22 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   alias MishkaAutomationWeb.Workflow.Tabs.Settings
   alias MishkaCmsCore.Localized
 
+  @places ~w(manual schedule event webhook chat signal)
+
   @doc """
   Every installed trigger type a page shows (a chat trigger only while the `:chat` feature is on).
   A kind no plugin adds is never shown.
   """
   @spec kinds() :: [map()]
   def kinds do
-    for info <- Plugins.infos(:trigger_types),
-        info.key != "chat" or Features.on?(:chat),
-        do: Map.merge(info, Map.take(info.module.info(), [:icon, :example]))
+    Plugins.infos(:trigger_types)
+    |> Enum.filter(&(&1.key != "chat" or Features.on?(:chat)))
+    |> Enum.map(&Map.merge(&1, Map.take(&1.module.info(), [:icon, :example])))
+    |> Enum.sort_by(&place(&1.key))
   end
+
+  # The design's order; a kind a plugin adds stands after them, in the order it came.
+  defp place(key), do: Enum.find_index(@places, &(&1 == key)) || length(@places)
 
   @doc """
   The "Starts from" filter's options of the Workflows list, `{label, stored value}` for each
