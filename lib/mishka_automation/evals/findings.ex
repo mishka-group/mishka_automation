@@ -313,7 +313,8 @@ defmodule MishkaAutomation.Evals.Findings do
   ## What is over
 
   # Looked for only where something may stand: the step had something open in this run, or its work
-  # lasts. A check with no answer says nothing of what it found before.
+  # lasts. A check with no answer says nothing of what it found before, and what a person marked as
+  # known of a run's own work stays in the list.
   defp over(state, %{"id" => id}, read, marks, records) do
     open = get_in(state.data, ["checked", id, "open"]) || 0
 
@@ -324,6 +325,7 @@ defmodule MishkaAutomation.Evals.Findings do
         state.run.workflow_id
         |> open_of(id)
         |> Ash.Query.filter(subject in ^subjects and check in ^checks and mark not in ^marks)
+        |> Ash.Query.filter(lasting or is_nil(known_at))
         |> ended(:fixed, state.opts)
 
       _nothing ->

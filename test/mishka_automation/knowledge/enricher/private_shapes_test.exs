@@ -28,6 +28,18 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapesTest do
            ) == [:key]
   end
 
+  test "finds a private key's block, whole or cut short, and leaves a public one" do
+    [head, foot] = for side <- ["BEGIN", "END"], do: "-----#{side} RSA " <> "PRIVATE KEY-----"
+    body = String.duplicate("a1B2", 12) <> "\n"
+
+    assert PrivateShapes.shapes(head <> "\n" <> body) == [:key]
+
+    text = "Ours:\n#{head}\n#{body}#{body}#{foot}\nKeep it."
+    assert PrivateShapes.without_keys(text) == "Ours:\n[key]\nKeep it."
+    assert [_one] = PrivateShapes.keys(text)
+    assert PrivateShapes.shapes("-----BEGIN PUBLIC KEY-----\n#{body}") == []
+  end
+
   test "finds an email address and a phone number written the common ways" do
     assert PrivateShapes.shapes("Write to desk@shop.co") == [:email]
     assert PrivateShapes.shapes("Call +971 4 123 4567 after nine") == [:phone]

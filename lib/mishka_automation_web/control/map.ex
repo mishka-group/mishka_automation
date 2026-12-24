@@ -656,7 +656,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   defp checks_numbers(%{new: new, known: known, keep: keep, runs: runs}) do
     %{
-      n: OverviewParts.number(new + known),
+      n: OverviewParts.number(new),
       sub:
         gettext(
           ".input {$count :number}\n.match $count\none {{1 new finding}}\n* {{{$count} new findings}}",

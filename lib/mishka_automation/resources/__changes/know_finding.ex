@@ -12,13 +12,15 @@ defmodule MishkaAutomation.Resources.Changes.KnowFinding do
 
   Once it is known, and nothing else new keeps the same step, the run it kept goes on
   (`MishkaAutomation.Evals.Findings.release/2`), after the finding's own transaction. The record says
-  how that went in its metadata, `:released` (`:released`, `:waits`, `:nothing`).
+  how that went in its metadata, `:released` (`:released`, `:waits`, `:nothing`). The journal of the
+  run that met it last says who marked what as known, and why (`MishkaAutomation.Engine.Lines`).
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Evals.Findings
 
   @impl true
@@ -78,6 +80,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowFinding do
     })
     |> Changeset.after_transaction(fn
       _changeset, {:ok, known} ->
+        :ok = Lines.finding_known(known, actor)
         {:ok, Ash.Resource.put_metadata(known, :released, Findings.release(known, actor))}
 
       _changeset, error ->

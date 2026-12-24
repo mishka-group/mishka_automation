@@ -25,4 +25,18 @@ defmodule MishkaAutomation.Evals.Check.SecretsTest do
     assert %{"problems" => [%{"where" => "code, sample"}]} = verdict.evidence
     refute inspect(verdict) =~ key
   end
+
+  test "one key is one finding with every field it stands in, another key another one" do
+    [first, second] = for letters <- ["a1B2", "c3D4"], do: "ghp_" <> String.duplicate(letters, 9)
+
+    output = %{
+      "title" => "Bearer #{first}",
+      "text" => "It is #{first}, or #{first}.",
+      "code" => "k = '#{second}'"
+    }
+
+    verdict = Secrets.grade(%{data: %{"output" => output}}, %{path: "output"}, %{})
+    assert %{measure: 2, evidence: %{"problems" => problems}} = verdict
+    assert Enum.map(problems, & &1["where"]) == ["code", "text · title"]
+  end
 end

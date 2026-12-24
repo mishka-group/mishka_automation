@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `step_started` | a piece is about to run | "{step}: started" ("try {n}" from the second attempt) |
   | `step_done` | a step answered | "{step}: done", or "{step}: ended: no tools" on an outcome that did not go well; a person's step says the answer ("{step}: approved", "rejected", "answered", "changes asked") or "{step}: the card ended with no answer. {what followed}" (`MishkaAutomation.Decisions.Card.expired_text/1`); in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
   | `step_done` | a step's checks kept it | "{step}: held by its checks, it is asked to fix this, round {n}", or "a person decides" |
+  | `check_known` | a person marked what a check found as known | "{step}: {who} marked "{finding}" as known: {why}" |
   | `check_info`, `check_warn` | the checks of a step answered | "{step}: 2 checks passed", "{step}: {what one found}" |
   | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Try {n} starts in {s} seconds." |
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
@@ -624,6 +625,51 @@ defmodule MishkaAutomation.Engine.Lines do
       "card_passed:#{wait.id}:#{person.id}"
     )
   end
+
+  @doc """
+  `person` marked `finding` as known, with why; of a security check, as the second one who agreed. In
+  the journal of the run that met it last, if it is still there.
+  """
+  @spec finding_known(map(), map() | nil) :: :ok
+  def finding_known(%{last_run_id: nil}, _person), do: :ok
+
+  def finding_known(finding, person) do
+    who = known_who(person)
+
+    message =
+      plain("default", known_words(finding),
+        step: finding.step_name || finding.step_id,
+        who: who,
+        said: String.trim_trailing(finding.said, "."),
+        why: finding.known_why
+      )
+
+    meta =
+      %{
+        "step_id" => finding.step_id,
+        "finding_id" => finding.id,
+        "known_by" => finding.known_by_id
+      }
+      |> Map.merge(unnamed(who, People.a_master()))
+
+    write(
+      %{id: finding.last_run_id, site_id: finding.site_id},
+      "check_known",
+      message,
+      nil,
+      meta,
+      "check_known:#{finding.id}:#{DateTime.to_unix(finding.known_at, :microsecond)}"
+    )
+  end
+
+  defp known_who(nil), do: plain("default", gettext_noop("A person"), [])
+  defp known_who(person), do: People.kept(person)
+
+  defp known_words(%{security: true}),
+    do: gettext_noop("{$step}: {$who} agreed that \"{$said}\" is known: {$why}")
+
+  defp known_words(_finding),
+    do: gettext_noop("{$step}: {$who} marked \"{$said}\" as known: {$why}")
 
   @doc "A person refused a step and nothing follows that answer: the run was stopped, why."
   @spec run_stopped(map(), String.t()) :: :ok
