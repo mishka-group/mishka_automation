@@ -193,7 +193,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       Settings page's switches (`Settings.Switches`): Automation on or off for the site, a
       plugin, a provider or a model on or off, and the order of the hooks around a step.
 
-  A try in the sandbox reaches nothing outside: `workflows.dry_run` runs it alone, and the derived
+  A try in the sandbox reaches nothing outside: `workflows.dry_run` and `workflows.try` run it alone, and the derived
   `Trigger :send_test` and `Workflow :create_step_type_try` run as the site sets them. Everything
   else is a read, a draft, or a change that only narrows what runs (`Workflow :lower_level`,
   `BlockRule :create`), and runs as the site sets it. A new or copied workflow and a lowered

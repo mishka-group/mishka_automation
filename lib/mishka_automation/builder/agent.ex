@@ -6,9 +6,9 @@ defmodule MishkaAutomation.Builder.Agent do
   @moduledoc """
   An agent in the workflow builder (#204, ADR 0031): it reads a workflow's draft as the builder
   holds it, changes it step by step, tries a change first, takes one of its own changes back,
-  lists what stops a publish, and keeps a whole new draft. Five generic actions, the hub's
-  `workflows.read_graph`, `workflows.apply`, `workflows.undo`, `workflows.check` and
-  `workflows.draft` (`MishkaAutomation.Hooks.HubTools`).
+  lists what stops a publish, keeps a whole new draft and tries the draft. Six generic actions, the hub's
+  `workflows.read_graph`, `workflows.apply`, `workflows.undo`, `workflows.check`,
+  `workflows.draft` and `workflows.try` (`MishkaAutomation.Hooks.HubTools`).
 
   | Action | Tool | Runs |
   |---|---|---|
@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Builder.Agent do
   | `:undo` | `workflows.undo` | `:undo` |
   | `:read_problems` | `workflows.check` | `:check` |
   | `:draft` | `workflows.draft` | one `replace` through `:apply_ops`, after the stamp |
+  | `:try` | `workflows.try` | `MishkaAutomation.Builder.Trial.run/4`: one run in the sandbox, and its end |
 
   ## The builder's own session
 
@@ -91,6 +92,14 @@ defmodule MishkaAutomation.Builder.Agent do
 
       argument :id, :uuid, allow_nil?: false
       run {Run, step: :check}
+    end
+
+    action :try, :map do
+      description "Tries a workflow's draft in the sandbox with input and waits for its end: state, and each step's state (done, written: written down and not done, answered: by the sandbox in a person's place, failed, waits, skipped: not reached) with its detail. Nothing reaches anyone outside and no model is asked. A draft with a step set to run for real is tried by a person only."
+
+      argument :id, :uuid, allow_nil?: false
+      argument :input, :map, allow_nil?: false, default: %{}
+      run {Run, step: :try}
     end
 
     action :draft, :map do

@@ -25,7 +25,10 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
   @why "A person does this."
 
   # Names of a shared action that are an act of their own.
-  @apart %{"workflows.dry_run" => "a try in the sandbox, not a start"}
+  @apart %{
+    "workflows.dry_run" => "a try in the sandbox, not a start",
+    "workflows.try" => "a try in the sandbox, not a start"
+  }
 
   # What a step type does that no tool of the hub does.
   @own_steps %{
@@ -125,7 +128,8 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
 
       assert named() -- there == []
       assert Enum.uniq(named()) == named()
-      assert Enum.all?(Map.keys(@apart), &(&1 in there and Names.of(&1) == [&1]))
+      apart = Map.keys(@apart)
+      assert Enum.all?(apart, &(&1 in there and Names.of(&1) -- apart == []))
     end
   end
 

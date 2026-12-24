@@ -29,7 +29,8 @@ defmodule MishkaAutomation.Hub.Rules.Names do
 
   Left apart on purpose:
 
-    * `workflows.dry_run` runs `Run :start` too, always in the sandbox: a try, not a start;
+    * `workflows.dry_run` and `workflows.try` run `Run :start` too, always in the sandbox: a try,
+      not a start;
     * `automation:run:start_from` runs a failed run again from the step it failed at, which is its
       own action, and always asks a person.
   """
@@ -42,6 +43,7 @@ defmodule MishkaAutomation.Hub.Rules.Names do
       "automation:workflow:read",
       "automation.workflows.list"
     ],
+    ["workflows.dry_run", "workflows.try"],
     ["runs.read", "automation:run:list", "automation.runs.list"],
     [
       "runtime:media:read",

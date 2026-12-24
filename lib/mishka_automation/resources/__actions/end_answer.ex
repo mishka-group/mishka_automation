@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   | The run | The answer |
   |---|---|
   | its step ended `ok` | `done`, or `asks` when nothing landed: it is the person's turn. Only a question of theirs answered with no change is `done` |
+  | its step ended `ok` after a try of the draft | `done`, or `asks` when it ends in a question and changed nothing |
   | its step ended `capped` | `stopped`, with the limit it reached |
   | its step ended `refused` or `no_tools`, or it failed | `failed`, with why |
   | a person stopped it | `stopped` |
@@ -175,11 +176,19 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   # is answered, unless it was a wish said as one ("Can you take care of the comments?"): the answer
   # ends with a question back, or the model looked for steps to build it from and the draft had none
   # the question could be about.
+  # A try of the draft was asked for and told; a fix it proposes is a question back.
+  defp answered(_run, %{trial: %{}} = message, text) do
+    case {message.changed, ends_asking?(text)} do
+      {[], true} -> %{state: :asks}
+      _told -> %{state: :done}
+    end
+  end
+
   defp answered(%{input: %{"text" => asked}} = run, %{changed: []} = message, text) do
     cond do
       not asks?(asked) or ends_asking?(text) -> %{state: :asks}
       not built?(run) -> %{state: :done}
-      steps?(message) -> %{state: :done, next: said(next(:answered))}
+      steps?(message) -> %{state: :done, next: said(next(:as_it_was))}
       true -> %{state: :asks}
     end
   end
@@ -213,8 +222,13 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   # What it tried, and what the person can say or do now, unless it ended as they asked.
   defp led_on(%{state: :done} = ended, _run, _message, _to_do), do: ended
 
-  defp led_on(%{state: :asks, text: text} = ended, _run, _message, _to_do),
-    do: if(asks?(text), do: ended, else: Map.put(ended, :next, said(next(:asks))))
+  defp led_on(%{state: :asks, text: text} = ended, _run, message, _to_do) do
+    cond do
+      asks?(text) -> ended
+      steps?(message) -> Map.put(ended, :next, said(next(:as_it_was)))
+      true -> Map.put(ended, :next, said(next(:empty)))
+    end
+  end
 
   defp led_on(ended, run, message, to_do),
     do:
@@ -232,13 +246,13 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   defp tried(_asked?, %{tried: tried}), do: tried
 
-  defp next(:asks),
+  defp next(:empty),
     do:
       gettext_noop(
         "Nothing was changed. What should the workflow do first, and when should it start?"
       )
 
-  defp next(:answered),
+  defp next(:as_it_was),
     do: gettext_noop("The draft is as it was. If you want something changed in it, say what.")
 
   defp next(_state, %{changed: [_landed | _more]}, to_do) do

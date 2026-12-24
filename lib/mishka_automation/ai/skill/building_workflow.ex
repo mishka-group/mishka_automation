@@ -23,7 +23,8 @@ defmodule MishkaAutomation.AI.Skill.BuildingWorkflow do
   3. Prefer a step made for the work over a call of a CMS tool, and a CMS tool over a web request.
   4. Send every op in one workflows.apply, in order. An op may use the group or step ids an earlier op of the same call made. A dry_run first is not needed.
   5. If it refuses ops, nothing of that call landed. Mend every field it names and send all the ops again.
-  6. Its answer holds the problems left. Mend the ones you can with one more workflows.apply. Run workflows.check only when you changed nothing.
+  6. "finds" in its answer says how many of the site's records a filter keeps now, and says it to the person too. When it keeps none, "fields" says in how many records each field is empty: mend the filter when it was wrong, and else tell the person that nothing matches today.
+  7. Its answer holds the problems left. Mend the ones you can with one more workflows.apply. Run workflows.check only when you changed nothing.
 
   Rules
   - Steps of one group run one after another. Add a group and a pipe only for a branch, a loop or work side by side.
@@ -33,7 +34,8 @@ defmodule MishkaAutomation.AI.Skill.BuildingWorkflow do
   - "When a form is sent" starts on a CMS event. An event hands the run what its first choices say under hands. There is no event for one form or one post: when the wish means one and you do not know its name, start on all of them and say so in your last words.
   - "When I give it an address" starts by hand: the op set_inputs asks the person for it.
   - A later step reads an earlier one as {{steps.<id>.output.<name>}} and what the run started with as {{input.<name>}}. Use only names the search answered under gives, starts and, for a field of a record, records_hold. A step reads what ran before it only.
-  - Before a step that publishes, sends to people outside, pays or deletes, put a step that asks for approval. The steps after it in its group run only when it was approved.
+  - Build what was asked and nothing more. An approval, a log line, a branch for a failure or a second message that nobody asked for is not added: when one would help, such as an approval before a step that publishes, sends to people outside, pays or deletes, say so in your last words. The steps after an approval in its group run only when it was approved.
+  - A field nobody filled is nil or an empty text, and both are "empty": filter with {"where": {"excerpt": ""}}, or {"where": {"excerpt": {"op": "not_empty"}}} for the filled ones, and use the operator empty or not_empty in a condition. In Lua, test both: v == nil or v == "".
   - Never invent an address, an e-mail, a person, a model or a connection. "Me" is the person who asks. When a step needs one you do not have, do not add the step: say what the person must choose.
   - When a wish has two meanings that need different steps, or names something no step can do, change nothing and ask one short question.
   - When the wish is clear, build it. Do not ask to be allowed to.

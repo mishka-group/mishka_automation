@@ -100,7 +100,7 @@ defmodule MishkaAutomation.Run.Answer do
 
   @doc "What the run `run_id` of `site_id` answers now; `:error` when the site has no such run. Two queries, one more for a run that waits."
   @spec now(String.t(), String.t()) :: {:ok, t()} | :error
-  def now(site_id, run_id), do: site_id |> read(run_id) |> told(site_id, 0)
+  def now(site_id, run_id), do: site_id |> read(run_id, :told) |> told(site_id, 0)
 
   @doc """
   What the run `run_id` answers `actor` within `ms` milliseconds: read as `actor`, so `:error` for a
@@ -120,22 +120,31 @@ defmodule MishkaAutomation.Run.Answer do
 
   def for_actor(_no_site, _actor, _run_id, _ms), do: :error
 
-  @doc "What it answers within `ms` milliseconds, see the moduledoc."
-  @spec wait(String.t(), String.t(), non_neg_integer()) :: {:ok, t()} | :error
-  def wait(site_id, run_id, ms) when is_integer(ms) and ms <= 0, do: now(site_id, run_id)
+  @doc """
+  What it answers within `ms` milliseconds, see the moduledoc. With `:ended` it waits past an Answer
+  step for the end of the run, for a person it waits for, for a step that failed and is run again
+  later or for a time further away than the longest wait, and hands out no `answer`.
+  """
+  @spec wait(String.t(), String.t(), non_neg_integer(), :told | :ended) :: {:ok, t()} | :error
+  def wait(site_id, run_id, ms, until \\ :told)
+
+  def wait(site_id, run_id, ms, until) when is_integer(ms) and ms <= 0,
+    do: site_id |> read(run_id, until) |> told(site_id, 0)
 
   # In a process of its own, so the run's messages never reach the caller's.
-  def wait(site_id, run_id, ms) when is_integer(ms) do
+  def wait(site_id, run_id, ms, until) when is_integer(ms) do
     tasks()
-    |> Task.Supervisor.async(fn -> kept_waiting(site_id, run_id, min(ms, most())) end)
+    |> Task.Supervisor.async(fn -> kept_waiting(site_id, run_id, min(ms, most()), until) end)
     |> Task.await(:infinity)
   end
 
-  defp kept_waiting(site_id, run_id, ms) do
+  defp kept_waiting(site_id, run_id, ms, until) do
     started = System.monotonic_time(:millisecond)
 
     said =
-      if place?(site_id), do: listen(site_id, run_id, started + ms), else: read(site_id, run_id)
+      if place?(site_id),
+        do: listen(site_id, {run_id, until}, started + ms),
+        else: read(site_id, run_id, until)
 
     told(said, site_id, System.monotonic_time(:millisecond) - started)
   end
@@ -147,31 +156,31 @@ defmodule MishkaAutomation.Run.Answer do
   end
 
   # It listens before it reads, so what changes in between is heard.
-  defp listen(site_id, run_id, until) do
+  defp listen(site_id, {run_id, until} = run, late_at) do
     Enum.each(Topics.run(run_id), &endpoint().subscribe(&1))
-    said = read(site_id, run_id)
+    said = read(site_id, run_id, until)
     :telemetry.execute(@waiting, %{}, %{site_id: site_id, run_id: run_id})
-    until_told(said, site_id, run_id, until)
+    until_told(said, site_id, run, late_at)
   end
 
-  defp until_told({:ok, %{later?: true}}, site_id, run_id, until) do
-    heard = news(until)
-    said = read(site_id, run_id)
-    if heard == :news, do: until_told(said, site_id, run_id, until), else: said
+  defp until_told({:ok, %{later?: true}}, site_id, {run_id, until} = run, late_at) do
+    heard = news(late_at)
+    said = read(site_id, run_id, until)
+    if heard == :news, do: until_told(said, site_id, run, late_at), else: said
   end
 
-  defp until_told(said, _site_id, _run_id, _until), do: said
+  defp until_told(said, _site_id, _run, _late_at), do: said
 
   # `:news` when a message says that the word may have changed, `:late` once the wait is over.
-  defp news(until) do
+  defp news(late_at) do
     receive do
       %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{data: data}} ->
-        if news?(data), do: :news, else: news(until)
+        if news?(data), do: :news, else: news(late_at)
 
       _another_message ->
-        news(until)
+        news(late_at)
     after
-      max(until - System.monotonic_time(:millisecond), 0) -> :late
+      max(late_at - System.monotonic_time(:millisecond), 0) -> :late
     end
   end
 
@@ -181,7 +190,21 @@ defmodule MishkaAutomation.Run.Answer do
 
   ## The run
 
-  defp read(site_id, run_id) do
+  defp read(site_id, run_id, until) do
+    Run
+    |> Ash.Query.filter(id == ^run_id)
+    |> Ash.Query.select([:id, :number, :state])
+    |> Ash.Query.load(answers(until))
+    |> Ash.read_one(tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, %Run{} = run} -> {:ok, said(run, site_id, until)}
+      _none -> :error
+    end
+  end
+
+  defp answers(:ended), do: []
+
+  defp answers(:told) do
     answers =
       StepRun
       |> Ash.Query.filter(type == @step and state == :succeeded)
@@ -189,37 +212,42 @@ defmodule MishkaAutomation.Run.Answer do
       |> Ash.Query.select([:id, :run_id, :output])
       |> Ash.Query.limit(1)
 
-    Run
-    |> Ash.Query.filter(id == ^run_id)
-    |> Ash.Query.select([:id, :number, :state])
-    |> Ash.Query.load(step_runs: answers)
-    |> Ash.read_one(tenant: site_id, authorize?: false)
-    |> case do
-      {:ok, %Run{} = run} -> {:ok, said(run, site_id)}
-      _none -> :error
-    end
+    [step_runs: answers]
   end
 
-  defp said(%{step_runs: [%{output: %{"answer" => answer}} | _]} = run, _site_id),
+  defp said(%{step_runs: [%{output: %{"answer" => answer}} | _]} = run, _site_id, _until),
     do: said(run, :answered, answer, false)
 
-  defp said(%{state: state} = run, _site_id) when state in [:held, :queued, :running],
+  defp said(%{state: state} = run, _site_id, _until) when state in [:held, :queued, :running],
     do: said(run, :running, nil, true)
 
-  defp said(%{state: :waiting} = run, site_id),
-    do: said(run, :waiting, nil, not asks_person?(run.id, site_id))
+  defp said(%{state: :waiting} = run, site_id, until),
+    do: said(run, :waiting, nil, not held_up?(run.id, site_id, until))
 
-  defp said(%{state: :succeeded} = run, _site_id), do: said(run, :ended, nil, false)
-  defp said(%{state: :failed} = run, _site_id), do: said(run, :failed, nil, false)
-  defp said(run, _site_id), do: said(run, :stopped, nil, false)
+  defp said(%{state: :succeeded} = run, _site_id, _until), do: said(run, :ended, nil, false)
+  defp said(%{state: :failed} = run, _site_id, _until), do: said(run, :failed, nil, false)
+  defp said(run, _site_id, _until), do: said(run, :stopped, nil, false)
 
   defp said(run, result, answer, later?),
     do: %{result: result, answer: answer, run_id: run.id, number: run.number, later?: later?}
 
-  defp asks_person?(run_id, site_id) do
+  # What no caller's wait lasts for.
+  defp held_up?(run_id, site_id, until) do
     Wait
-    |> Ash.Query.filter(run_id == ^run_id and state == :open and kind == :decision)
+    |> Ash.Query.filter(run_id == ^run_id and state == :open)
+    |> holding(until)
     |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
+  defp holding(waits, :told), do: Ash.Query.filter(waits, kind == :decision)
+
+  defp holding(waits, :ended) do
+    late = DateTime.add(DateTime.utc_now(), most(), :millisecond)
+
+    Ash.Query.filter(
+      waits,
+      kind == :decision or purpose == :retry or (kind == :timer and until > ^late)
+    )
   end
 
   defp told(:error, _site_id, _waited), do: :error

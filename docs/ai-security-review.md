@@ -193,8 +193,8 @@ What was tried against a rule under "Never allowed, at any level", in the code a
 
 **What a rule does not hold, by design or not yet:**
 
-- **Two acts that share an action and are left apart.** `workflows.dry_run` only tries a workflow in
-  the sandbox, and `automation:run:start_from` runs a failed run again from its step. A rule on
+- **Two acts that share an action and are left apart.** `workflows.dry_run` and `workflows.try`
+  only try a workflow in the sandbox, and `automation:run:start_from` runs a failed run again from its step. A rule on
   `runs.start` leaves both; each takes a rule of its own.
 - **Another step type or tool that does the same**, such as `cms.send_email` beside a mail tool, or a
   "Call a web address" step on a site's API with a key of its own. A rule names a step or a tool,

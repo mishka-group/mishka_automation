@@ -359,7 +359,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
       %{body: body} = AI.assert_asked(ctx.stand_in)
 
       assert body["tools"] |> Enum.map(& &1["name"]) |> Enum.sort() ==
-               ~w(workflows-apply workflows-check workflows-read_graph workflows-step_types)
+               ~w(workflows-apply workflows-check workflows-read_graph workflows-step_types workflows-try)
 
       sent = inspect(body["messages"], printable_limit: :infinity)
       assert sent =~ "Person: First wish"

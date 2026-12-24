@@ -349,6 +349,22 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     end
   end
 
+  # The chip under an answer says it as the person: the assistant tries, and tells what each step did.
+  def handle_event("try", _params, socket),
+    do: {:noreply, asked(socket, gettext("Try it in the sandbox."), nil)}
+
+  # The message an answer that did nothing was for, said again as it was.
+  def handle_event("ask_again", %{"id" => id}, %{assigns: %{messages: messages}} = socket) do
+    messages
+    |> Enum.take_while(&(&1.id != id))
+    |> Enum.reverse()
+    |> Enum.find(&(&1.role == :person))
+    |> case do
+      nil -> {:noreply, socket}
+      said -> {:noreply, asked(socket, said.text, said.about)}
+    end
+  end
+
   def handle_event("undo", %{"id" => id}, socket) do
     case after_it(socket.assigns, id) do
       0 -> {:noreply, undone(socket, id)}
@@ -376,6 +392,16 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
 
   def handle_event("whole", %{"step" => step}, socket),
     do: {:noreply, socket |> assign(:whole, step) |> update(:round, &(&1 + 1))}
+
+  defp asked(%{assigns: %{session: session, current_user: me}} = socket, text, about) do
+    case Assistant.ask(document(session), text, me, about: about) do
+      {:ok, _answer} -> socket
+      {:error, :not_available} -> Parts.say(socket, :error, no_model())
+      {:error, sentence} -> Parts.say(socket, :error, sentence)
+    end
+  end
+
+  defp no_model, do: gettext("The assistant can't answer on this site now.")
 
   defp shown(%{assigns: %{session: session}} = socket, part, id) do
     type = %{"step" => :node, "group" => :container, "pipe" => :edge}[part]
@@ -487,6 +513,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
             newest?={message.id == @newest}
             undo={undo(message, @session)}
             may_undo?={@editable? != false}
+            may_ask?={@form?}
             sure={@sure}
             budget={@budgets[message.id]}
             turns={@turns}
