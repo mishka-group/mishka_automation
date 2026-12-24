@@ -21,6 +21,9 @@
 - Evals has "MCP hub", twelve examples that ask no model: words find the right tool, a key that only reads is offered
   nothing that changes, a customer and a person of another site get no tool of the staff, and what is kept for a
   person stays so.
+- Evals has "Builder assistant", eight wishes told to the real assistant on a hidden draft: the draft holds what was
+  asked and nothing else changed, nothing stops its publish, and Undo gives the draft before back. A question and a
+  wish the site cannot do change nothing. It asks a model when a person runs it.
 - A search of the hub's tools puts one written for agents before an equally good one made from an Ash action, so
   "search the notes" finds the search of the notes first.
 - A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by

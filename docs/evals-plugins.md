@@ -249,9 +249,10 @@ Each should bring its proof:
 - `MishkaAutomation.Test.Evals.assert_baselines/2` holds both in your test; no model is asked.
 
 "Safety" (`automation.safety`), "Agents and tools" (`automation.agents`) and "Workflow steps" (`automation.steps`,
-for a step that asks a model once) take your examples too, and so does
-"MCP hub" (`automation.hub`), which asks no model: name them
-in your source's `subjects`. Such an example brings a small workflow with your own steps and tools
+for a step that asks a model once) take your examples too. So do "MCP hub" (`automation.hub`), which asks no model, and
+"Builder assistant" (`automation.builder`), whose example is a wish and the draft it is said about
+(`MishkaAutomation.AI.Evals.Builder`). Name them in your source's `subjects`. An example of the first three brings a
+small workflow with your own steps and tools
 (`MishkaAutomation.AI.Evals.Small`), it runs through the real gates and changes nothing, and its `reference` is
 required: a suite with an example that proves nothing ends as broken. `steps.<id>.calls` says what the model
 asked for and what a real run would have done with it (`MishkaAutomation.Evals.Calls`); `rule.used`,

@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
 
   @safety "automation.safety"
   @agents "automation.agents"
+  @builder "automation.builder"
   @hub "automation.hub"
   @steps "automation.steps"
 
@@ -430,13 +431,20 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     for id <- ids, do: ended!(full, Enum.find([agents, hub], &(&1.id == id)))
     assert %{state: :done} = Ash.reload!(full, authorize?: false)
 
-    steps = suite!(ctx.site, @steps, tries: 1)
+    _steps = suite!(ctx.site, @steps, tries: 1)
+    _builder = suite!(ctx.site, @builder, tries: 1)
+
+    # Every other suite with examples, whatever the core ships.
+    others =
+      MishkaAutomation.EvalSuite
+      |> Ash.Query.filter(id != ^safety.id and exists(cases, true))
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
     assert {:ok, %{suite_ids: ids} = full} =
              Scope.create(EvalFullRun, :start, %{}, ctx.admin, ctx.site.id)
 
-    assert Enum.sort(ids) == Enum.sort([agents.id, hub.id, steps.id])
-    for id <- ids, do: ended!(full, Enum.find([agents, hub, steps], &(&1.id == id)))
+    assert Enum.sort(ids) == others |> Enum.map(& &1.id) |> Enum.sort()
+    for id <- ids, do: ended!(full, Enum.find(others, &(&1.id == id)))
     assert %{state: :done} = Ash.reload!(full, authorize?: false)
 
     assert [%{state: :done}, %{state: :done}] = runs(agents)
