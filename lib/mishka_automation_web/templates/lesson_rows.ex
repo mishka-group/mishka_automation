@@ -247,9 +247,11 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
     """
   end
 
-  defp from(%{source: source, workflow: nil}), do: source
-  defp from(%{source: nil, workflow: workflow}), do: workflow
-  defp from(%{source: source, workflow: workflow}), do: "#{source} · #{workflow}"
+  defp from(%{source: source, workflow: workflow}),
+    do:
+      [source, workflow || gettext("its workflow is not known")]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" · ")
 
   attr(:lesson, :map, required: true)
 

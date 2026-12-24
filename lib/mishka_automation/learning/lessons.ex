@@ -90,6 +90,7 @@ defmodule MishkaAutomation.Learning.Lessons do
     |> Ash.Query.limit(opts[:limit] || @most)
     |> Ash.Query.load(loads(tab))
     |> Ash.read!()
+    |> older(actor)
     |> shaped(tab, actor)
   end
 
@@ -110,9 +111,28 @@ defmodule MishkaAutomation.Learning.Lessons do
   defp loads(tab) do
     [
       project: Ash.Query.select(Project, [:id, :name]),
-      about_workflow: Ash.Query.select(Workflow, [:id, :name, :draft]),
+      about_workflow: workflow(),
       current_version: [:text]
     ] ++ loads_of(tab)
+  end
+
+  defp workflow, do: Ash.Query.select(Workflow, [:id, :name, :draft])
+
+  # A lesson kept before `about_workflow_id` was has its workflow as its own place, or by the run whose
+  # draft was judged. Read only when a page holds one.
+  defp older(notes, actor) do
+    case Enum.filter(notes, &is_nil(&1.about_workflow_id)) do
+      [] ->
+        notes
+
+      older ->
+        found =
+          older
+          |> Ash.load!([workflow: workflow(), added_in_run: [workflow: workflow()]], actor: actor)
+          |> Map.new(&{&1.id, &1.workflow || (&1.added_in_run && &1.added_in_run.workflow)})
+
+        Enum.map(notes, &%{&1 | about_workflow: found[&1.id] || &1.about_workflow})
+    end
   end
 
   defp loads_of(:proposed),

@@ -158,6 +158,30 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     assert has_element?(view, "[data-testid=lessons-open]", @text)
   end
 
+  test "a lesson kept before its workflow was written with it still names it, or says it is not known",
+       ctx do
+    text = "Say who sells the mug."
+
+    older =
+      KnowledgeNote
+      |> Ash.Changeset.for_create(
+        :learn,
+        %{memory_id: memory!(ctx.site).id, workflow_id: ctx.workflow.id, title: text, text: text},
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.create!()
+
+    row = "[data-testid=lessons-row]:has([value='#{share_request(older).id}'])"
+    view = ctx.admin |> as() |> open()
+    assert has_element?(view, "#{row} [data-testid=lessons-open]", "Release post")
+    assert has_element?(view, "#{row} label:has([value=workflow])", "Release post")
+
+    Ash.Seed.update!(older, %{workflow_id: nil})
+    view = ctx.admin |> as() |> open()
+    assert has_element?(view, "#{row} [data-testid=lessons-open]", "its workflow is not known")
+  end
+
   defp undo(view) do
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     settled(view)
