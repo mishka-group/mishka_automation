@@ -28,6 +28,8 @@ defmodule MishkaAutomation.Hub.Caller do
       (`MishkaAutomation.Engine.Origin`); nil for an agent outside. Every call carries it as
       `context.shared.automation_origin`, so a run it starts keeps its place in the chain and
       the loop guard holds (`MishkaAutomation.Resources.Changes.HubStart`);
+    * `script`: the script a call comes from, when a code-mode script made it
+      (`MishkaAutomation.Hub.Lua`): the mark its rows of the call log share;
     * `rules`: the rules kept on its key or sign-in (`MishkaAutomation.Hub.Rule`, kept as
       `MishkaAutomation.HubRule` rows and read from memory, `MishkaAutomation.Hub.Rules.Kept.of_row/1`), which `MishkaAutomation.Hub.Rules.verdict/4` adds to the site's
       with the source `:key`.
@@ -50,6 +52,7 @@ defmodule MishkaAutomation.Hub.Caller do
     field :read_only, boolean(), default: true, derives: "validate(boolean)"
     field :calls_a_minute, integer(), default: 60, derives: "validate(integer, min_len=1)"
     field :origin, map(), derives: "validate(optional=[map])"
+    field :script, String.t(), derives: "validate(optional=[string, uuid])"
     field :rules, list(struct()), default: [], derives: "validate(list)"
   end
 

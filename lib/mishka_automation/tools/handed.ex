@@ -6,8 +6,10 @@ defmodule MishkaAutomation.Tools.Handed do
   @moduledoc """
   What a step hands on, as a decision card says it (#308, #310): the card of a "Use a CMS tool"
   step (`MishkaAutomation.StepType.ToolCall`), of a message, an email, a notification and a call to
-  a web address, the one of an agent's tools and the one of a call of the MCP hub all read it here. The values are a map, or a list of `{name, value}` in the
-  order they are said.
+  a web address, the one of an agent's tools and the one of a call of the MCP hub all read it here.
+  The values are a map, or a list of `{name, value}` in the order they are said. A value that
+  stands beside another one, the new one and the one the record has now, is `{name, value, other}`:
+  of two long ones the line shows the part where they differ.
 
     * `lines/3`: the values in words, one line each: "Title: Autumn news". A person says yes or no
       on them, so each value stands on one line (none can pass for another line of the card), with
@@ -19,7 +21,8 @@ defmodule MishkaAutomation.Tools.Handed do
     * `seal/1`: a mark of the whole, secrets included, so a step can tell after the yes whether it
       still hands on what the card showed.
 
-  A value under a name that reads like a secret is hidden in the words and in the whole, by the one
+  A value under a name that reads like a secret is hidden in the words and in the whole, and a line
+  of the card names it and says why, by the one
   rule of every place that shows a run's data (`MishkaAutomation.Engine.Lines.received/1`, and
   `received_text/1` inside a text). The mark cannot be read back, nor guessed without the server's
   own key.
@@ -35,6 +38,7 @@ defmodule MishkaAutomation.Tools.Handed do
   @most_look 20_000
   @most_lines 8
   @most_value 300
+  @around 40
   @first ["title", "name", "label", "subject", "to", "slug", "id", "text", "body"]
   @unseen ~r/[\p{Cc}\p{Zs}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]+/u
   @line_end ~r/\r\n?|[\x{85}\x{2028}\x{2029}]/u
@@ -48,13 +52,47 @@ defmodule MishkaAutomation.Tools.Handed do
   """
   @spec lines(term(), String.t(), pos_integer()) :: [String.t()]
   def lines(arguments, place, most \\ @most_value) do
-    {shown, rest} = arguments |> arguments() |> Enum.split(@most_lines)
+    pairs = arguments(arguments)
+    {shown, rest} = Enum.split(pairs, @most_lines)
 
     shown
-    |> Enum.map(fn {name, value} -> line(said_name(name), value, place, most) end)
+    |> Enum.map(fn
+      {name, value} -> line(said_name(name), value, place, most)
+      {name, value, other} -> said_name(name) <> ": " <> differing(value, other, place, most)
+    end)
     |> Kernel.++(nothing(shown))
     |> Kernel.++(more(length(rest), place))
+    |> Kernel.++(unshown(pairs))
   end
+
+  # Which values the card hides, and why: a yes hands them on whole all the same.
+  defp unshown(pairs) do
+    case for pair <- pairs, pair |> elem(1) |> hidden?(), do: pair |> elem(0) |> said_name() do
+      [] ->
+        []
+
+      names ->
+        [
+          plain(
+            "default",
+            gettext_noop(
+              "Hidden here: {$names}. Such a value is a password or a key, or stands under a name that reads like one. A yes hands it on whole."
+            ),
+            names: names |> Enum.uniq() |> Enum.join(", ")
+          )
+        ]
+    end
+  end
+
+  defp hidden?(value) when is_binary(value),
+    do: value |> Lines.received_text() |> String.contains?("[hidden]")
+
+  defp hidden?(value) when is_list(value), do: Enum.any?(value, &hidden?/1)
+
+  defp hidden?(value) when is_map(value) and not is_struct(value),
+    do: Enum.any?(value, fn {_name, held} -> hidden?(held) end)
+
+  defp hidden?(_value), do: false
 
   @doc "One line of a card: `label`, and `value` in words, `most` letters of it at most."
   @spec line(String.t(), term(), String.t(), pos_integer()) :: String.t()
@@ -80,11 +118,13 @@ defmodule MishkaAutomation.Tools.Handed do
     {rows, left} =
       arguments
       |> arguments()
-      |> Enum.map_reduce(most, fn {name, value}, left ->
-        text = whole(value)
+      |> Enum.map_reduce(most, fn pair, left ->
+        text = pair |> elem(1) |> whole()
 
-        {%{"name" => said_name(name), "value" => String.slice(text, 0, max(left, 0))},
-         left - String.length(text)}
+        {%{
+           "name" => pair |> elem(0) |> said_name(),
+           "value" => String.slice(text, 0, max(left, 0))
+         }, left - String.length(text)}
       end)
 
     %{"label" => place, "rows" => rows} |> cut_look(-left)
@@ -169,10 +209,13 @@ defmodule MishkaAutomation.Tools.Handed do
 
   defp numbers(value), do: value
 
-  defp arguments([{_name, _value} | _more] = pairs) do
-    for {name, value} <- pairs,
-        {_name, kept} <- %{name => value} |> Lines.received() |> Enum.to_list(),
-        do: {name, kept}
+  defp arguments([pair | _more] = pairs) when is_tuple(pair) do
+    for pair <- pairs do
+      case pair do
+        {name, value} -> {name, kept(name, value)}
+        {name, value, other} -> {name, kept(name, value), kept(name, other)}
+      end
+    end
   end
 
   defp arguments(%{} = arguments) do
@@ -189,6 +232,9 @@ defmodule MishkaAutomation.Tools.Handed do
 
   defp arguments(none) when none in [nil, []], do: []
   defp arguments(other), do: [{"input", Lines.received(other)}]
+
+  # A value as every place that shows a run's data says it, by its name.
+  defp kept(name, value), do: %{name => value} |> Lines.received() |> Map.fetch!(name)
 
   @doc "`values` (a map, or its pairs) in the order a card says them: those a person knows a record by first."
   @spec ordered(Enumerable.t({String.t(), term()})) :: [{String.t(), term()}]
@@ -238,6 +284,49 @@ defmodule MishkaAutomation.Tools.Handed do
   defp inner(value) when is_map(value) and value != %{}, do: "(" <> words(value) <> ")"
   defp inner([_one | _more] = value), do: "(" <> words(value) <> ")"
   defp inner(value), do: words(value)
+
+  # Of two long texts that begin alike, the part where they differ, with a little around it: cut at
+  # the same place both would read the same.
+  defp differing(value, other, place, most) do
+    {text, other} = {words(value), words(other)}
+    alike = :binary.longest_common_prefix([text, other])
+    before = whole_letters(text, alike)
+
+    case String.length(before) > @around and
+           max(String.length(text), String.length(other)) > most do
+      true ->
+        left = binary_part(text, byte_size(before), byte_size(text) - byte_size(before))
+
+        plain(
+          "default",
+          gettext_noop("…{$text} (where the two differ; the whole is in \"{$place}\")"),
+          text: String.slice(before, -@around, @around) <> until_alike(left, other, before, most),
+          place: place
+        )
+
+      false ->
+        cut(text, place, most)
+    end
+  end
+
+  # What follows the part they share, up to where they are alike again.
+  defp until_alike(left, other, before, most) do
+    rest = binary_part(other, byte_size(before), byte_size(other) - byte_size(before))
+    same = :binary.longest_common_suffix([left, rest])
+    own = left |> whole_letters(byte_size(left) - same) |> String.length()
+    shown = min(own + @around, most - @around)
+
+    case String.length(left) > shown do
+      true -> String.slice(left, 0, shown) <> "…"
+      false -> left
+    end
+  end
+
+  # The first `size` bytes of `text`, without the half of a letter at their end.
+  defp whole_letters(text, size) do
+    part = binary_part(text, 0, size)
+    if String.valid?(part), do: part, else: whole_letters(text, size - 1)
+  end
 
   defp cut(text, place, most) do
     case String.length(text) - most do

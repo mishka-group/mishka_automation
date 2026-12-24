@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Hub.Error do
   | `{:person, line}`, `{:never, sentence}`, `{:blocked, sentence}`, `{:check, sentence}`, `{:uncertain, sentence}` | `forbidden` | `person`, `never`, `blocked`, `check`, `uncertain` | |
   | `:site` | `forbidden` | `site` | `site` |
   | `:rejected`, `:expired`, `:taken_back`, `:server_removed`, `:window_closed` | `forbidden` | the reason | |
+  | `{:too_many_waiting, sentence}` | `forbidden` | `too_many_waiting` | |
   | `{:lapsed, sentence}`, `{:changed, sentence}` | `forbidden` | `lapsed`, `changed` | |
   | `{:not_waiting, sentence}` | `forbidden` | `not_waiting` | |
   | `{:invalid, sentence, table}` | `invalid` | as the door's check named it | the keys |
@@ -138,6 +139,10 @@ defmodule MishkaAutomation.Hub.Error do
     do: table("forbidden", [entry("not_waiting", sentence)])
 
   def of({:refused, {:lapsed, sentence}}), do: table("forbidden", [entry("lapsed", sentence)])
+
+  def of({:refused, {:too_many_waiting, sentence}}),
+    do: table("forbidden", [entry("too_many_waiting", sentence)])
+
   def of({:refused, {:changed, sentence}}), do: table("forbidden", [entry("changed", sentence)])
 
   def of({:refused, {:uncertain, sentence}}),

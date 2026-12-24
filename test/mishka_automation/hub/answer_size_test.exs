@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Hub.AnswerSizeTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias MishkaAutomation.Hub.{AnswerSize, Call}
+  alias MishkaAutomation.{Scope, Tools, Wait}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.HubLedgerActions
   alias MishkaAutomation.Test.HubLedger.{Book, Entry}
   alias MishkaCmsCore.Agent.Actions
@@ -53,6 +55,23 @@ defmodule MishkaAutomation.Hub.AnswerSizeTest do
     ids = read_on(ctx.caller, record_ids(first))
     assert length(ids) == 6
     assert ids == Enum.uniq(ids)
+  end
+
+  test "a read a person said yes to is held to the same size", ctx do
+    {:ok, _} = StandIns.set_tool_policy(ctx.master, ctx.site.id, Tools.of(@entries), :ask)
+    assert {:asked, %{call: call, card: card}} = call_tool(ctx.caller, @entries)
+
+    {:ok, _} =
+      Wait
+      |> Ash.get!(card, authorize?: false, tenant: ctx.site.id)
+      |> Scope.update(:answer, %{answer: %{"answer" => "approved"}}, ctx.master)
+
+    put_caps(bytes: 2_000)
+    answer = ctx.caller |> Call.status(call) |> assert_allowed()
+
+    assert %{"records" => [_one | _more] = shown, "more" => true, "note" => note} = answer
+    assert length(shown) < 6
+    assert unmarked(note) =~ "the first #{length(shown)} of 6 records"
   end
 
   test "an answer under the caps says nothing and is as the action answered it", ctx do

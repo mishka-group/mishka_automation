@@ -925,6 +925,11 @@ defmodule MishkaAutomation.Decisions.Card do
     )
   end
 
+  @doc "The site a card is about: where the call it asks for happens, else the site it was asked on."
+  @spec site_of(map()) :: String.t() | nil
+  def site_of(%{decision: %{"acts_on" => "" <> site_id}}), do: site_id
+  def site_of(%{site_id: site_id}), do: site_id
+
   @doc "The lines the agent that asked added under its request, oldest first, each with its writer and time."
   @spec added_lines(map() | nil) :: [%{text: String.t(), by: String.t(), at: DateTime.t() | nil}]
   def added_lines(%{"lines" => lines}) when is_list(lines),

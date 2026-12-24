@@ -17,7 +17,8 @@ defmodule MishkaAutomation.HubCall do
       `rejected`, `expired`, `taken_back` (the agent took its question back), `server_removed`
       (its outside server was removed while its card waited), `window_closed` (a person tried it
       and closed the window before its card was answered), `changed` (the record was no longer as
-      the card showed it), `lapsed` (the yes was older than it lasts), `not_waiting` (it
+      the card showed it), `lapsed` (the yes was older than it lasts),
+      `too_many_waiting` (its key's or its person's questions that wait were at their most), `not_waiting` (it
       wrote on a question that waits no more), `invalid` (it sent input the tool does not take), and of a keyed call
       (#273) `uncertain` (it was started before and may have run) or `key_reused`; and, for a known
       key or sign-in the door refused before any tool, `revoked`, `ended`, `not_allowed`, once a
@@ -40,6 +41,10 @@ defmodule MishkaAutomation.HubCall do
     * `tool_step`: a "Use a CMS tool" step made it. That step's own run is the call too, so a
       tool's numbers and calls (`MishkaAutomation.Tools.Use`) count it there and leave this row out
       (`counted?`), as they do the row of a run's call answered from before (`same_key`).
+    * `script_id`: the code-mode script (`lua_eval`, `MishkaAutomation.Hub.Lua`) the row belongs to:
+      the script's own row and each call it made hold the same one, and only the script's own holds
+      `script`, its text sealed (`script_text/1`), with keys and addresses written over. It is
+      private and never sent on a PubSub message; the call's drawer shows it.
     * `asked_first`: a person was asked for it on a card of the run, before the door (an agent
       step's "Tool review"). One they refused is a row too (`rejected`, `expired` when nobody
       answered): the tool did not run.
@@ -70,14 +75,17 @@ defmodule MishkaAutomation.HubCall do
     # The MCP hub pages: the call log table and its reads (#181, #67).
     fragments: [MishkaAutomation.Resources.Fragments.HubCallAdmin]
 
+  alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomation.Resources.Checks.OwnRow
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Settings
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @outcomes [:ok, :asked, :refused, :failed]
   @system [:log, :claim, :settle, :engine_read, :forget, :flush_open]
   @keep_days 30
   @refusal_kinds [:unknown, :value, :long]
+  @script_salt "mishka_automation hub call script"
 
   postgres do
     table "mishka_automation_hub_calls"
@@ -97,6 +105,7 @@ defmodule MishkaAutomation.HubCall do
       index [:site_id], all_tenants?: true
       index [:user_id], where: "user_id IS NOT NULL", all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
+      index [:script_id], where: "script_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -150,6 +159,8 @@ defmodule MishkaAutomation.HubCall do
         :card_id,
         :pending,
         :run_id,
+        :script_id,
+        :script,
         :tool_step,
         :asked_first
       ]
@@ -242,6 +253,15 @@ defmodule MishkaAutomation.HubCall do
     attribute :run_id, :uuid do
       public? true
       description "The run that made the call; nil for an agent or a page."
+    end
+
+    attribute :script_id, :uuid do
+      description "The code-mode script the row belongs to: its own row and each call it made."
+    end
+
+    attribute :script, :string do
+      sensitive? true
+      description "The text of a code-mode script, sealed (`script_text/1`)."
     end
 
     attribute :tool_step, :boolean do
@@ -371,7 +391,25 @@ defmodule MishkaAutomation.HubCall do
   @doc "The PubSub message of a call: its notification with the clear arguments taken out."
   @spec message(Ash.Notifier.Notification.t()) :: Ash.Notifier.Notification.t()
   def message(%{data: %__MODULE__{} = call} = notification),
-    do: %{notification | data: %{call | pending: nil}, changeset: nil}
+    do: %{notification | data: %{call | pending: nil, script: nil}, changeset: nil}
+
+  @doc """
+  The script `code` as its row keeps it: sealed, with what looks like a key or an address written
+  over (`MishkaAutomation.Knowledge.Enricher.PrivateShapes.written_over/1`). nil for a call that
+  ran none.
+  """
+  @spec sealed_script(String.t() | nil) :: String.t() | nil
+  def sealed_script(nil), do: nil
+
+  def sealed_script(code),
+    do: code |> PrivateShapes.written_over() |> Settings.seal(@script_salt)
+
+  @doc "The script a `lua_eval` row ran, as text, or nil for any other row."
+  @spec script_text(map()) :: String.t() | nil
+  def script_text(%{script: sealed}) when is_binary(sealed),
+    do: Settings.open(sealed, @script_salt)
+
+  def script_text(_call), do: nil
 
   @doc """
   How many days a call stays in the log: the `:forget` trigger forgets an older one each night,

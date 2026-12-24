@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Hub.ClientApp do
 
   alias MishkaAutomation.Hub.{Caller, Connect}
   alias MishkaAutomation.HubClient
+  alias MishkaAutomation.Tools.Handed
 
   @meta "io.modelcontextprotocol/clientInfo"
 
@@ -61,8 +62,9 @@ defmodule MishkaAutomation.Hub.ClientApp do
 
   def label(_info), do: nil
 
-  defp own(%{"title" => "" <> title}) when title != "", do: title
-  defp own(%{"name" => name}), do: name
+  # The client's own words: on one line, with no letter nobody sees.
+  defp own(%{"title" => "" <> title}) when title != "", do: Handed.clean(title)
+  defp own(%{"name" => name}), do: Handed.clean(name)
 
   defp info(%{"method" => "initialize", "params" => %{"clientInfo" => info}}), do: info
   defp info(%{"params" => %{"_meta" => %{@meta => info}}}), do: info

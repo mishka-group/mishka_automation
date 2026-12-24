@@ -136,4 +136,63 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
     assert unmarked(archive.title) =~ "the workflow “Weekly digest”"
     assert archive.decision["about"]["link"] =~ workflow.id
   end
+
+  test "a change far down a long text shows the part that differs, on both lines", ctx do
+    asks!(ctx, [@page])
+    same = String.duplicate("<p>Same words</p>", 60)
+
+    page =
+      create_page!(site_id: ctx.site.id, name: "Home", template: same <> "<b>Old</b>" <> same)
+
+    input = %{"template" => same <> "<b>New</b>" <> same}
+    card = ask!(ctx.admin, ctx.site, @page, %{"id" => page.id, "input" => input})
+
+    [new, now] = Enum.filter(lines(card), &String.starts_with?(&1, "Template"))
+    assert new =~ "<b>New</b>"
+    assert now =~ "Template, as it is now: "
+    assert now =~ "<b>Old</b>"
+  end
+
+  test "a new workflow is said as a person reads it: its start, its steps, its tools, its problems",
+       ctx do
+    name = "automation:workflow:create"
+    asks!(ctx, [name])
+
+    draft = %{
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "read",
+          "name" => "Read the page",
+          "type" => "cms.tool_call",
+          "group" => "main",
+          "settings" => %{"tool" => "runtime:page:read"}
+        }
+      ]
+    }
+
+    card = ask!(ctx.admin, ctx.site, name, %{"input" => %{"name" => "Digest", "draft" => draft}})
+    said = lines(card)
+
+    assert "Name: Digest" in said
+    assert Enum.any?(said, &String.starts_with?(&1, "Starts: "))
+    assert Enum.any?(said, &(&1 =~ "Steps: Read the page ("))
+    assert "Tools it uses: runtime:page:read" in said
+    text = JSON.encode!(card.decision["body"]) <> JSON.encode!(card.decision["look"])
+    refute text =~ "Draft"
+    refute text =~ "Created by"
+    refute text =~ "Owner id"
+    refute text =~ ctx.admin.id
+  end
+
+  test "a master's call on another site stands under that site's name", ctx do
+    {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :ask)
+    args = on_site(%{"input" => %{"title" => "New"}}, ctx.other)
+    card = ask!(ctx.master, ctx.site, @create, args)
+
+    assert MishkaAutomation.Decisions.Card.site_of(card) == ctx.other.id
+    here = ask!(ctx.master, ctx.site, @create, %{"input" => %{"title" => "Here"}})
+    assert MishkaAutomation.Decisions.Card.site_of(here) == ctx.site.id
+  end
 end

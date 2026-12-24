@@ -275,12 +275,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     }
   end
 
-  # The name of each card's site, for a master (who always sees whose a card is), from the
+  # The name of the site each card is about, for a master (who always sees whose a card is), from the
   # sites the node keeps in memory (`SiteState`): no query.
   defp sites(user, cards) do
     case AdminSite.master?(user) do
       true ->
-        for site_id <- cards |> Enum.map(& &1.site_id) |> Enum.uniq(),
+        for site_id <- cards |> Enum.map(&Card.site_of/1) |> Enum.uniq(),
             {:ok, %{name: name}} <- [SiteState.get(site_id)],
             into: %{},
             do: {site_id, name}

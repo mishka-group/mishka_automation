@@ -49,10 +49,15 @@ defmodule MishkaAutomation.Hub.DryRun do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  require Ash.Expr
+  require Ash.Query
+
   alias Ash.Resource.Info
   alias MishkaAutomation.Hub.{Error, Limits, Reach, Tool}
   alias MishkaAutomation.Resources.Changes.Helpers, as: Changes
   alias MishkaAutomation.Tools.Handed
+  alias MishkaAutomation.Workflow
+  alias MishkaAutomation.Workflow.InWords
 
   @hidden "•••"
   @hidden_value "[hidden]"
@@ -61,7 +66,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   @type answer :: {:ok, map()} | {:invalid, String.t()} | {:refused, :forbidden}
   @typep built :: {map(), Ash.Changeset.t() | Ash.Query.t() | Ash.ActionInput.t(), struct() | nil}
   @type writes :: %{
-          values: [{String.t(), term()}],
+          values: [{String.t(), term()} | {String.t(), term(), term()}],
           record: %{resource: module(), name: String.t() | nil} | nil
         }
 
@@ -157,11 +162,12 @@ defmodule MishkaAutomation.Hub.DryRun do
     * the record's name first, for a change or a removal;
     * each input the call sends, as the action saves it, and what the action sets by itself. Beside
       a value the record already holds stands the one it has now ("Title", "Title, as it is now");
-    * an input that names another record by its id (a run's `workflow_id`) with that record's name;
+    * an input that names other records by their ids (a run's `workflow_id`, a user's
+      `permission_ids`) with each record's name;
     * the call's own options, its `id` too.
 
   A sensitive input reads "[hidden]", at any depth, and so does what the record holds of it. One read
-  for each other record the call names, as the caller: `opts` are its `:actor` and the call's site.
+  for each input that names other records, as the caller: `opts` are its `:actor` and the call's site.
   """
   @spec writes(Tool.t(), map(), built() | nil, keyword()) :: writes()
   def writes(_tool, args, nil, _opts), do: %{values: Handed.ordered(args), record: nil}
@@ -186,7 +192,8 @@ defmodule MishkaAutomation.Hub.DryRun do
   end
 
   # What the action's own changes set beside the inputs sent: public fields only, not the site's own
-  # field, not a default, and for a change only what differs.
+  # field, not a default, and for a change only what differs. An id or data nobody sent says nothing
+  # to a person, so neither is said; a workflow's draft is, in words (`beside/4`).
   defp set(%{type: type}, changeset, record, input) when type in [:create, :update, :destroy] do
     site = Info.multitenancy_attribute(changeset.resource)
 
@@ -194,12 +201,31 @@ defmodule MishkaAutomation.Hub.DryRun do
         attribute = Info.attribute(changeset.resource, name),
         attribute.public? and name != site and name not in changeset.defaults,
         key = to_string(name),
+        said_alone?(attribute, changeset.resource),
         not is_map_key(input, key) and (is_nil(record) or Map.get(record, name) != value),
         into: %{},
         do: {key, value}
   end
 
   defp set(_action, _subject, _record, _input), do: %{}
+
+  defp said_alone?(%{name: :draft}, Workflow), do: true
+
+  defp said_alone?(%{type: type}, _resource),
+    do: type not in [Ash.Type.UUID, Ash.Type.UUIDv7, Ash.Type.Map, {:array, Ash.Type.Map}]
+
+  defp as_it_is_now(name),
+    do: plain("default", gettext_noop("{$name}, as it is now"), name: name)
+
+  # A workflow's draft is said as a person reads it, not as the data it is.
+  defp beside("draft", %{} = draft, {Workflow, _action, _subject, record}, opts) do
+    now =
+      if record, do: record.draft |> Kernel.||(%{}) |> InWords.pairs(opts[:tenant]) |> Map.new()
+
+    for {name, said} <- InWords.pairs(draft, opts[:tenant]),
+        pair <- against(name, said, now),
+        do: pair
+  end
 
   # A value and, when the record holds another one, the one it holds now.
   defp beside(key, given, {resource, action, subject, record}, opts) do
@@ -209,15 +235,20 @@ defmodule MishkaAutomation.Hub.DryRun do
     case held(record, attribute, key, resource, action) do
       {:ok, now} when now != value ->
         [
-          {key, with_name(value, attribute, resource, opts)},
-          {plain("default", gettext_noop("{$name}, as it is now"), name: key),
-           with_name(now, attribute, resource, opts)}
+          {key, with_name(value, key, {resource, action}, opts), now},
+          {as_it_is_now(key), with_name(now, key, {resource, action}, opts), value}
         ]
 
       _new_or_same ->
-        [{key, with_name(value, attribute, resource, opts)}]
+        [{key, with_name(value, key, {resource, action}, opts)}]
     end
   end
+
+  defp against(name, said, now) when is_nil(now) when :erlang.map_get(name, now) == said,
+    do: [{name, said}]
+
+  defp against(name, said, now),
+    do: [{name, said, now[name]}, {as_it_is_now(name), now[name], said}]
 
   defp saved(_given, %{name: name} = attribute, %{accept: accept}, %Ash.Changeset{} = changeset)
        when is_list(accept) do
@@ -281,20 +312,62 @@ defmodule MishkaAutomation.Hub.DryRun do
   defp said(%{} = value), do: Map.new(value, fn {key, held} -> {to_string(key), said(held)} end)
   defp said(value), do: inspect(value)
 
-  # The id of another record the input names (`workflow_id`), with that record's name.
-  defp with_name(id, %{name: name}, resource, opts) when is_binary(id) do
-    with %{type: :belongs_to, destination: destination} <-
-           Enum.find(Info.relationships(resource), &(&1.source_attribute == name)),
+  # The ids of other records the input names (`workflow_id`, `permission_ids`), each with its record's
+  # name: in one read, as the caller. An id that is no record of theirs stays an id.
+  defp with_name(value, key, {resource, action}, opts) do
+    ids = value |> List.wrap() |> Enum.filter(&uuid?/1)
+
+    with [_id | _more] <- ids,
+         destination when not is_nil(destination) <- named_by(key, resource, action),
+         [id_name] <- Info.primary_key(destination),
          %{} <- Info.primary_action(destination, :read),
-         {:ok, %{} = other} <- Ash.get(destination, id, opts),
-         called when is_binary(called) <- named(other) do
-      "#{called} (#{id})"
+         {:ok, records} <-
+           destination
+           |> Ash.Query.filter(^Ash.Expr.ref(id_name) in ^ids)
+           |> Ash.read(Keyword.put(opts, :page, false)) do
+      called(value, Map.new(records, &{to_string(Map.get(&1, id_name)), named(&1)}))
     else
-      _no_name -> id
+      _no_name -> value
     end
   end
 
-  defp with_name(value, _attribute, _resource, _opts), do: value
+  defp uuid?(id), do: is_binary(id) and match?({:ok, _id}, Ecto.UUID.cast(id))
+
+  defp called(ids, names) when is_list(ids), do: Enum.map(ids, &called(&1, names))
+
+  defp called(id, names) do
+    case names[id] do
+      nil -> id
+      name -> "#{name} (#{id})"
+    end
+  end
+
+  # The resource an input names by id: through its own `belongs_to`, or the relationship an argument
+  # of the action manages.
+  defp named_by(key, resource, action) do
+    own = Enum.find(Info.relationships(resource), &(to_string(source(&1)) == key))
+    if own, do: own.destination, else: managed(key, resource, action)
+  end
+
+  defp source(%{type: :belongs_to, source_attribute: name}), do: name
+  defp source(_other), do: nil
+
+  defp managed(key, resource, action) do
+    with %{changes: changes} <- action,
+         {_change, opts} <-
+           Enum.find_value(changes, fn
+             %{change: {Ash.Resource.Change.ManageRelationship, opts} = change} ->
+               to_string(opts[:argument]) == key and change
+
+             _other ->
+               nil
+           end),
+         %{destination: destination} <- Info.relationship(resource, opts[:relationship]) do
+      destination
+    else
+      _none -> nil
+    end
+  end
 
   # What a person calls `record`: the first of its own words it has.
   defp named(%resource{} = record) do

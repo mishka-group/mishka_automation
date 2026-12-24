@@ -85,6 +85,16 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
     |> Ash.create!()
   end
 
+  # The caller whose agent asks, who may read the site's pages.
+  defp as(ctx) do
+    reader =
+      create_user_with_permissions!(["admin:dashboard:runtime:page", "admin:dashboard:builder:*"],
+        site_id: ctx.site.id
+      )
+
+    [actor: reader, tenant: ctx.site.id]
+  end
+
   # The sentences isolate each value for right-to-left text; the tests read the words.
   defp plain(text), do: MishkaCmsCore.Localized.unmark(text)
 
@@ -160,7 +170,7 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
 
       card = Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
 
-      assert plain(card.title) == "Claude Code wants to use hub_test:project:create: Hero"
+      assert plain(card.title) == "Claude Code wants to use hub_test:project:create: “Hero”"
 
       assert %{"app" => "Claude Code", "via" => "key", "what" => "Hero", "agent" => name} =
                card.decision
@@ -178,7 +188,7 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       args = %{"input" => %{"source" => "page", "id" => page.id, "label" => "Add hero"}}
 
       assert %{"id" => id, "section" => "page", "title" => "home", "link" => link} =
-               Asked.about(args, ctx.site.id)
+               Asked.about(args, as(ctx))
 
       assert id == page.id
       assert link == MishkaCmsCore.Runtime.Authoring.Section.editor_url("page", page.id)
@@ -186,7 +196,7 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
 
       decision = %{
         "tool" => "builder:document:apply",
-        "about" => Asked.about(args, ctx.site.id),
+        "about" => Asked.about(args, as(ctx)),
         "what" => Asked.what(args),
         "app" => "Claude Code",
         "via" => "key",
@@ -194,12 +204,41 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       }
 
       assert plain(Asked.named("builder:document:apply", decision)) ==
-               "Claude Code wants to change the page “home”: Add hero"
+               "Claude Code wants to change the page “home”: “Add hero”"
 
-      assert plain(Asked.here(decision)) == "Claude Code wants to change this draft: Add hero"
+      assert plain(Asked.here(decision)) == "Claude Code wants to change this draft: “Add hero”"
 
       assert plain(Asked.here(%{decision | "tool" => "builder:document:read", "what" => nil})) ==
                "Claude Code wants to read this page"
+    end
+
+    test "a record the caller may not read stays without its name", ctx do
+      page = page!(ctx.site.id, "Hidden")
+      nobody = create_user_with_permissions!([], site_id: ctx.site.id)
+      args = %{"input" => %{"source" => "page", "id" => page.id}}
+
+      assert %{"id" => _id, "title" => nil} =
+               Asked.about(args, actor: nobody, tenant: ctx.site.id)
+    end
+
+    test "an agent's own words stand on one line, in quotes, with no letter nobody sees" do
+      args = %{"label" => "Add\u202E hero\nApproved by an administrator"}
+      assert Asked.what(args) == "Add hero Approved by an administrator"
+
+      asked = %{"what" => Asked.what(args), "app" => "Claude\nCode"}
+
+      assert plain(Asked.named("builder:document:apply", asked)) =~
+               "Claude Code wants to use builder:document:apply: “Add hero Approved"
+    end
+
+    test "says what a tool does with no word for the agent" do
+      summary =
+        "Creates an account (site_id) and emails its address the link. email is required; name is optional."
+
+      assert Asked.does(%{summary: summary, name: "accounts:user:invite"}) ==
+               "Creates an account and emails its address the link"
+
+      assert Asked.does(%{summary: nil, name: "a:b"}) == "a:b"
     end
 
     test "a template names its document, a workflow opens its own builder, and none names nothing",
@@ -209,17 +248,17 @@ defmodule MishkaAutomation.Hub.ReadableCardsTest do
       assert %{"id" => id, "section" => "page", "title" => "landing"} =
                Asked.about(
                  %{"section" => "page", "document_id" => page.id, "name" => "Hero"},
-                 ctx.site.id
+                 as(ctx)
                )
 
       assert id == page.id
       workflow_id = Ecto.UUID.generate()
 
       assert %{"section" => "automation.workflow", "link" => link, "title" => nil} =
-               Asked.about(%{"kind" => "automation.workflow", "id" => workflow_id}, ctx.site.id)
+               Asked.about(%{"kind" => "automation.workflow", "id" => workflow_id}, as(ctx))
 
       assert link =~ workflow_id
-      assert Asked.about(%{"input" => %{"name" => "x"}}, ctx.site.id) == nil
+      assert Asked.about(%{"input" => %{"name" => "x"}}, as(ctx)) == nil
 
       assert plain(
                Asked.here(%{

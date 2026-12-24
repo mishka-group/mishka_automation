@@ -30,6 +30,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Keep eval results for | `automation.evals.keep_days` | days | `MishkaAutomation.EvalResult`'s nightly purge |
   | Keep a removed eval case for | `automation.evals.case_keep_days` | days | still to come |
   | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | a hub call as it passes the door (`MishkaAutomation.Hub.Call`); a key's own limit may be lower |
+  | Questions of one access key that wait | `automation.hub.waiting_per_key` | cards | a hub call that asks a person first, before its card opens |
+  | Questions of one person's agents that wait | `automation.hub.waiting_per_person` | cards | the same |
   | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
   | Count time waiting for a person | `automation.runs.count_waiting` | on or off | a run as it starts |
   | Run Lua scripts | `automation.scripts.enabled` | on or off | a Run a Lua script step as it runs (`MishkaAutomation.Script`) |
@@ -104,6 +106,11 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @case_days "automation.evals.case_keep_days"
   @hub_calls "automation.hub.calls_per_minute"
   @hub_calls_shipped 120
+  @hub_waiting %{
+    key: "automation.hub.waiting_per_key",
+    person: "automation.hub.waiting_per_person"
+  }
+  @hub_waiting_shipped %{key: 20, person: 50}
   @ef_search "automation.knowledge.ef_search"
   @ef_search_shipped 100
   @candidates "automation.knowledge.candidates"
@@ -230,6 +237,20 @@ defmodule MishkaAutomation.Settings.SiteLimits do
       calls when is_integer(calls) and calls > 0 -> calls
       _unset -> @hub_calls_shipped
     end
+  end
+
+  @doc """
+  How many questions of `site_id`'s MCP hub may wait for a person at once, for one key and for one
+  person (`MishkaAutomation.Hub.Call`).
+  """
+  @spec hub_waiting(String.t() | nil) :: %{key: pos_integer(), person: pos_integer()}
+  def hub_waiting(site_id) do
+    Map.new(@hub_waiting, fn {of, key} ->
+      case Settings.get(key, nil, site_id) do
+        most when is_integer(most) and most > 0 -> {of, most}
+        _unset -> {of, @hub_waiting_shipped[of]}
+      end
+    end)
   end
 
   @doc """
@@ -560,6 +581,33 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 6000,
         default: @hub_calls_shipped,
         order: 100
+      },
+      %Row{
+        name: "hub_waiting_key",
+        key: @hub_waiting.key,
+        type: :integer,
+        label: gettext_noop("Questions of one access key that wait"),
+        note:
+          gettext_noop(
+            "cards its agent opened and nobody answered; one more is refused, and none is dropped"
+          ),
+        unit: gettext_noop("cards"),
+        min: 1,
+        max: 500,
+        default: @hub_waiting_shipped.key,
+        order: 102
+      },
+      %Row{
+        name: "hub_waiting_person",
+        key: @hub_waiting.person,
+        type: :integer,
+        label: gettext_noop("Questions of one person's agents that wait"),
+        note: gettext_noop("over all the access keys and sign-ins that act as them"),
+        unit: gettext_noop("cards"),
+        min: 1,
+        max: 1000,
+        default: @hub_waiting_shipped.person,
+        order: 104
       },
       %Row{
         name: "starts",

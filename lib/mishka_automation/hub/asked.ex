@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Hub.Asked do
     * `"app"` and `"via"`: the app the agent said it is (`MishkaAutomation.Hub.ClientApp`) and
       whether it came with a key (`"key"`) or a browser sign-in (`"agent"`);
     * `"title"`: `named/2`, the sentence with the record's title, "Claude Code wants to change the
-      page "Home": Add hero".
+      page “Home”: “Add hero”".
 
   The builder's editor shows `here/1` instead, "Claude Code wants to change this draft", since the
   person is on that record already. `who/1` is the line under it, "Claude Code · key
@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Hub.Asked do
 
   require Ash.Query
 
+  alias MishkaAutomation.Tools.Handed
   alias MishkaCmsCore.Runtime.Authoring.Section
 
   @workflow "automation.workflow"
@@ -44,12 +45,13 @@ defmodule MishkaAutomation.Hub.Asked do
   @doc """
   The record a call's arguments name (under `"input"` or at the top level), as the moduledoc
   says; nil when they name none. `record` is what the door already read of it
-  (`MishkaAutomation.Hub.DryRun.writes/4`): its name is the title, with no read.
+  (`MishkaAutomation.Hub.DryRun.writes/4`): its name is the title, with no read; else one read as the
+  caller, `opts`'s `:actor` in its `:tenant`, so the card names no record its agent may not read.
   """
-  @spec about(map(), String.t(), map() | nil) :: map() | nil
-  def about(args, site_id, record \\ nil)
+  @spec about(map(), keyword(), map() | nil) :: map() | nil
+  def about(args, opts, record \\ nil)
 
-  def about(args, site_id, record) when is_map(args) do
+  def about(args, opts, record) when is_map(args) do
     args
     |> own()
     |> named_record()
@@ -59,14 +61,28 @@ defmodule MishkaAutomation.Hub.Asked do
         nil
 
       {id, section, status} ->
-        described({id, section || section_of(record), status}, site_id, record)
+        described({id, section || section_of(record), status}, opts, record)
     end
   end
 
-  def about(_args, _site_id, _record), do: nil
+  def about(_args, _opts, _record), do: nil
 
   defp section_of(%{resource: MishkaAutomation.Workflow}), do: @workflow
   defp section_of(_record), do: nil
+
+  @doc """
+  What `tool` does, for the person who decides: the first sentence of its summary, with no field's
+  name in brackets. What follows tells an agent which inputs to send.
+  """
+  @spec does(map()) :: String.t()
+  def does(%{summary: summary}) when is_binary(summary) and summary != "" do
+    summary
+    |> String.split(~r/[.!?]\s/, parts: 2)
+    |> hd()
+    |> String.replace(~r/ \([^()]*_[^()]*\)/u, "")
+  end
+
+  def does(%{name: name}), do: name
 
   @doc "The name a call gives its change: its `label`, else its `name` argument; nil for none."
   @spec what(map()) :: String.t() | nil
@@ -77,7 +93,7 @@ defmodule MishkaAutomation.Hub.Asked do
     |> Enum.find(&(is_binary(&1) and String.trim(&1) != ""))
     |> case do
       nil -> nil
-      what -> what |> String.trim() |> String.slice(0, 120)
+      what -> what |> Handed.clean() |> String.slice(0, 120)
     end
   end
 
@@ -95,7 +111,7 @@ defmodule MishkaAutomation.Hub.Asked do
 
   @doc """
   The sentence a card opens with in the editor open on its record, in the person's language:
-  "Claude Code wants to change this draft: Add hero".
+  "Claude Code wants to change this draft: “Add hero”".
   """
   @spec here(map()) :: String.t()
   def here(%{"tool" => tool} = decision) when is_binary(tool) do
@@ -123,8 +139,11 @@ defmodule MishkaAutomation.Hub.Asked do
   def who(%{"agent" => "" <> name}), do: name
   def who(_decision), do: nil
 
-  defp agent_label(%{"app" => "" <> app}) when app != "", do: app
-  defp agent_label(%{"via" => "agent", "agent" => "" <> name}) when name != "", do: name
+  defp agent_label(%{"app" => "" <> app}) when app != "", do: Handed.clean(app)
+
+  defp agent_label(%{"via" => "agent", "agent" => "" <> name}) when name != "",
+    do: Handed.clean(name)
+
   defp agent_label(_decision), do: nil
 
   # The stored sentence, in the site's default language (`plain/3`).
@@ -163,7 +182,8 @@ defmodule MishkaAutomation.Hub.Asked do
     put.(message, agent: agent, target: target, tool: tool)
   end
 
-  defp with_what(sentence, "" <> what) when what != "", do: sentence <> ": " <> what
+  # The agent's own words, in quotes, so none passes for the hub's.
+  defp with_what(sentence, "" <> what) when what != "", do: sentence <> ": “" <> what <> "”"
   defp with_what(sentence, _none), do: sentence
 
   defp verb(tool) do
@@ -236,14 +256,14 @@ defmodule MishkaAutomation.Hub.Asked do
   defp named_record(%{"id" => "" <> id}), do: {id, nil, nil}
   defp named_record(_args), do: nil
 
-  defp described({id, section, status}, site_id, record) do
+  defp described({id, section, status}, opts, record) do
     status = if is_integer(status), do: status, else: nil
 
     %{
       "id" => id,
       "section" => section,
       "status" => status,
-      "title" => (record && record.name) || title(section, id, site_id),
+      "title" => (record && record.name) || title(section, id, opts),
       "link" => link(section, id, status)
     }
   end
@@ -255,27 +275,25 @@ defmodule MishkaAutomation.Hub.Asked do
 
   defp link(section, id, status), do: Section.editor_url(section, id, status)
 
-  defp title(@workflow, id, site_id), do: name_of(MishkaAutomation.Workflow, id, site_id)
+  defp title(@workflow, id, opts), do: name_of(MishkaAutomation.Workflow, id, opts)
 
-  defp title(section, id, site_id) when is_binary(section) do
+  defp title(section, id, opts) when is_binary(section) do
     case Section.known?(section) do
-      true -> section |> Section.resource() |> name_of(id, site_id)
+      true -> section |> Section.resource() |> name_of(id, opts)
       false -> nil
     end
   end
 
-  defp title(_section, _id, _site_id), do: nil
+  defp title(_section, _id, _opts), do: nil
 
-  # One read of the record's `name`, as the system: the card only shows it to people the card is
-  # for, and the agent's own call is checked on its own.
-  defp name_of(resource, id, site_id) do
+  defp name_of(resource, id, opts) do
     with true <- uuid?(id),
          {:ok, %{name: "" <> name}} <-
            resource
            |> Ash.Query.filter(id == ^id)
            |> Ash.Query.select([:name])
-           |> Ash.read_one(tenant: site_id, authorize?: false) do
-      String.slice(name, 0, 120)
+           |> Ash.read_one(opts) do
+      name |> Handed.clean() |> String.slice(0, 120)
     else
       _none -> nil
     end

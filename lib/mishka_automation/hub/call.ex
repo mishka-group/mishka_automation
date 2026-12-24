@@ -306,6 +306,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :server_removed
           | :window_closed
           | {:lapsed, String.t()}
+          | {:too_many_waiting, String.t()}
           | {:changed, String.t()}
           | {:not_waiting, String.t()}
           | :call_not_found
@@ -853,35 +854,68 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   # The same call of the same key and person while its card still waits: that card's call, so an
-  # agent that asks again in a loop opens no other card. One read of the caller's newest asked
-  # calls of the tool that have not run, and one of the card when their arguments match.
+  # agent that asks again in a loop opens no other card. One read, by the mark of the call.
   defp waiting(caller, name, args) do
-    same = args |> JSON.encode!() |> JSON.decode!()
+    mark = marked(name, args)
 
-    HubCall
-    |> Ash.Query.filter(
-      tool == ^name and outcome == :asked and is_nil(ran_at) and not is_nil(card_id) and
-        not is_nil(pending) and user_id == ^Caller.user_id(caller)
-    )
+    caller
+    |> asked_by()
     |> of_client(caller.client_id)
+    |> Ash.Query.filter(tool == ^name and fragment("?->>'mark' = ?", pending, ^mark))
     |> Ash.Query.sort(inserted_at: :desc)
-    |> Ash.Query.limit(@limit)
-    |> Ash.read!(authorize?: false, tenant: caller.site_id)
-    |> Enum.find(&(opened(&1.pending) == same))
-    |> open_card(caller)
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(authorize?: false, tenant: caller.site_id)
+  end
+
+  defp marked(name, args), do: Handed.seal([name, args])
+
+  # The calls of the caller's person whose card still waits.
+  defp asked_by(caller) do
+    Ash.Query.filter(
+      HubCall,
+      outcome == :asked and is_nil(ran_at) and not is_nil(card_id) and
+        user_id == ^Caller.user_id(caller) and
+        exists(MishkaAutomation.Wait, id == parent(card_id) and state == :open)
+    )
+  end
+
+  # How many cards may wait for one key and for one person at once. One more is refused in words, so
+  # an older one never makes room by itself.
+  defp room_for_card(caller, name) do
+    %{key: most_key, person: most_person} = SiteLimits.hub_waiting(caller.site_id)
+
+    counts =
+      caller
+      |> asked_by()
+      |> Ash.aggregate!(
+        [{:person, :count}, {:key, :count, query: of_client(HubCall, caller.client_id)}],
+        authorize?: false,
+        tenant: caller.site_id
+      )
+
+    cond do
+      counts.key >= most_key -> too_many(caller, name, counts.key)
+      counts.person >= most_person -> too_many(caller, name, counts.person)
+      true -> :ok
+    end
+  end
+
+  defp too_many(caller, name, count) do
+    log(caller, name, :refused, %{reason: "too_many_waiting", args: %{}})
+
+    {:refused,
+     {:too_many_waiting,
+      plain(
+        "default",
+        gettext_noop(
+          "{$count} questions wait for a person already, the most there may be here, so this one was not asked. Wait for an answer, or end one that is no longer needed with decision_take_back."
+        ),
+        count: Integer.to_string(count)
+      )}}
   end
 
   defp of_client(query, nil), do: Ash.Query.filter(query, is_nil(client_id))
   defp of_client(query, client_id), do: Ash.Query.filter(query, client_id == ^client_id)
-
-  defp open_card(nil, _caller), do: nil
-
-  defp open_card(call, caller) do
-    case Ash.get(MishkaAutomation.Wait, call.card_id, authorize?: false, tenant: caller.site_id) do
-      {:ok, %{state: :open}} -> call
-      _answered_or_gone -> nil
-    end
-  end
 
   # Logged as asked, with no card of its own and no arguments to run, so only the first call's
   # id ever runs.
@@ -893,9 +927,11 @@ defmodule MishkaAutomation.Hub.Call do
   defp asked_anew(caller, tool, args, {verdict, site_id, built}, opts) do
     asking = asking(caller, tool, verdict)
     writes = DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id)
-    pending = %{args: args, seen: seen(tool, args, built)}
+    pending = %{args: args, seen: seen(tool, args, built), mark: marked(tool.name, args)}
 
-    with {:ok, card} <- card(caller, tool, args, writes, {asking, opts[:tried_on]}),
+    with :ok <- room_for_card(caller, tool.name),
+         {:ok, card} <-
+           card(caller, tool, args, Map.put(writes, :site_id, site_id), {asking, opts[:tried_on]}),
          {:ok, call} <-
            log(caller, tool.name, :asked, %{
              args: args,
@@ -905,6 +941,7 @@ defmodule MishkaAutomation.Hub.Call do
            }) do
       {:asked, %{call: call.id, card: card.id, status: "waiting"}}
     else
+      {:refused, _too_many} = refused -> refused
       _failed -> {:failed, gettext("The decision card could not be opened.")}
     end
   end
@@ -990,6 +1027,9 @@ defmodule MishkaAutomation.Hub.Call do
   # The most letters of a call's values its card keeps for its drawer, `MishkaAutomation.Tools.Handed`.
   @most_shown 200_000
 
+  defp on_its_site(%{site_id: site_id} = caller),
+    do: [actor: actor(caller, site_id), tenant: site_id]
+
   defp card(caller, tool, args, writes, {asking, tried_on}) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
@@ -998,8 +1038,9 @@ defmodule MishkaAutomation.Hub.Call do
 
     asked = %{
       "tool" => tool.name,
-      "about" => Asked.about(args, caller.site_id, writes.record),
+      "about" => Asked.about(args, on_its_site(caller), writes.record),
       "what" => Asked.what(args),
+      "acts_on" => if(writes.site_id != caller.site_id, do: writes.site_id),
       "agent" => caller.client_name,
       "app" => caller.client_app,
       "via" => caller.client_kind && Atom.to_string(caller.client_kind)
@@ -1013,7 +1054,7 @@ defmodule MishkaAutomation.Hub.Call do
             name: tool.name
           ),
         "title" => tool.name |> Asked.named(asked) |> String.slice(0, 160),
-        "subject" => tool.summary || tool.name,
+        "subject" => Asked.does(tool),
         "chips" => [gettext("MCP hub"), caller.group],
         "next" => [],
         "back_to" => [],
@@ -2278,6 +2319,8 @@ defmodule MishkaAutomation.Hub.Call do
       card_id: Map.get(facts, :card_id),
       pending: sealed(Map.get(facts, :pending)),
       run_id: run_of(caller.origin),
+      script_id: caller.script,
+      script: HubCall.sealed_script(Map.get(facts, :script)),
       tool_step: Map.get(facts, :tool_step, false),
       asked_first: Map.get(facts, :asked_first, false)
     })
@@ -2352,7 +2395,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp run_of(_no_run), do: nil
 
   defp sunk({:ok, call} = written) do
-    Hook.call(Events.hub_call_sinks(), %{call: %{call | pending: nil}})
+    Hook.call(Events.hub_call_sinks(), %{call: %{call | pending: nil, script: nil}})
     written
   end
 
@@ -2377,8 +2420,10 @@ defmodule MishkaAutomation.Hub.Call do
 
   # The clear arguments of an asked call wait sealed (`MishkaCmsCore.Settings.seal/2`), so a copy
   # of the database holds none of them; they are opened once, when the approved call runs.
-  defp sealed(%{args: args, seen: seen}),
-    do: %{"sealed" => args |> JSON.encode!() |> Settings.seal(@pending_salt), "seen" => seen}
+  defp sealed(%{args: args, seen: seen, mark: mark}) do
+    sealed = args |> JSON.encode!() |> Settings.seal(@pending_salt)
+    %{"sealed" => sealed, "seen" => seen, "mark" => mark}
+  end
 
   defp sealed(_none), do: nil
 
@@ -2418,6 +2463,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp reason({:blocked, _sentence}), do: "rule:blocked"
   defp reason({:invalid, _sentence, _table}), do: "invalid"
   defp reason({:lapsed, _sentence}), do: "lapsed"
+  defp reason({:too_many_waiting, _sentence}), do: "too_many_waiting"
   defp reason({:changed, _sentence}), do: "changed"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
 

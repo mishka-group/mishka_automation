@@ -391,6 +391,40 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     assert Enum.any?(agents(ctx.site.id), &(&1.user_id == master.id and not &1.read_only))
   end
 
+  test "a token of the same sign-in that only reads changes nothing", ctx do
+    client = oauth_client!(ctx.site.id)
+
+    {params, verifier} =
+      authorize_params(client, ctx.site.id, %{"scope" => "mcp:dev mcp:dev:write"})
+
+    %{"code" => code} = back_query(answered(ctx.staff, params, "approve"))
+
+    %{"access_token" => access, "refresh_token" => refresh} =
+      code |> tokens(verifier, client, ctx.site.id) |> json_response(200)
+
+    assert %{read_only: false} = signed_in_as(access, ctx.site)
+
+    %{"access_token" => narrow} =
+      "localhost"
+      |> build_conn_for_host()
+      |> post("/oauth/token", %{
+        "grant_type" => "refresh_token",
+        "refresh_token" => refresh,
+        "client_id" => client_id(client),
+        "scope" => "mcp:dev"
+      })
+      |> json_response(200)
+
+    assert %{read_only: true} = signed_in_as(narrow, ctx.site)
+  end
+
+  defp signed_in_as(token, site) do
+    group = MishkaAutomation.Hub.Catalog.group(site.id, "dev")
+    data = %{token: token, site_id: site.id, group: group, client: nil}
+    {:reply, :halt, %{client: client}} = MishkaAutomation.Hooks.HubOAuthSignIn.call(data)
+    client
+  end
+
   test "a site user's agent only ever reads: a write scope is refused, a read one is asked",
        ctx do
     :ok = open_to_site_users!(ctx.site.id)

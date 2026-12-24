@@ -51,10 +51,33 @@ defmodule MishkaAutomation.Tools.HandedTest do
     test "hides a secret by its name, and one written inside a text" do
       args = %{"api_key" => "s3cr3t", "text" => "sent with token=s3cr3t"}
 
-      assert Handed.lines(args, @place) == [
-               "Text: sent with token=[hidden]",
-               "Api key: [hidden]"
-             ]
+      assert ["Text: sent with token=[hidden]", "Api key: [hidden]", why] =
+               Handed.lines(args, @place)
+
+      assert why =~ "Hidden here: Text, Api key."
+      assert why =~ "hands it on whole"
+    end
+
+    test "of two long texts that begin alike, says the part where they differ" do
+      same = String.duplicate("The same words. ", 40)
+      new = same <> "Now à la carte. " <> same
+      old = same <> "Before. " <> same
+
+      assert ["Text: " <> shown, "Text now: " <> now] =
+               Handed.lines([{"text", new, old}, {"text now", old, new}], @place)
+
+      assert shown =~ "same words. Now à la carte. The same"
+      assert now =~ "same words. Before. The same"
+      assert shown =~ ~s(the whole is in "The whole")
+      assert String.length(shown) < 400
+    end
+
+    test "a text that differs from its start on, or is short, is said as any other" do
+      long = String.duplicate("a", 400)
+      assert Handed.lines([{"text", "One", "Two"}], @place) == ["Text: One"]
+
+      assert Handed.lines([{"text", long, "b"}], @place) ==
+               Handed.lines(%{"text" => long}, @place)
     end
   end
 

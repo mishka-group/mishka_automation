@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Hooks.HubOAuthSignIn do
       another (read before the signature, so an unknown site is never looked up);
     * its signature, issuer (`https://<site host>`), audience (`https://<site host>/mcp`) and
       expiry hold (`AshAuthentication.Oauth2Server.Jwt.verify/3`);
-    * its scope names the address's group (`mcp:<group>`, `MishkaAutomation.Hub.OAuth.grants/2`).
+    * its scope names the address's group (`mcp:<group>`, `MishkaAutomation.Hub.OAuth.grants/2`); a
+      token whose scope only reads makes its calls read only, whatever the sign-in's first one held.
 
   Then the agent's `MishkaAutomation.HubClient` is its sign-in's row (`:by_sign_in`, one read
   with its person and their permissions), made on its first call (`:sign_in`, named after the
@@ -29,6 +30,7 @@ defmodule MishkaAutomation.Hooks.HubOAuthSignIn do
   alias AshAuthentication.Oauth2Server.Jwt
   alias MishkaAutomation.Hub.{Auth, Group, OAuth}
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubOAuthToken}
+  alias MishkaAutomation.Tools.Handed
 
   @context %{private: %{ash_authentication?: true}}
 
@@ -62,13 +64,17 @@ defmodule MishkaAutomation.Hooks.HubOAuthSignIn do
     sign_in = claims["chain_id"] || claims["jti"]
 
     case read(sign_in, site_id) do
-      {:ok, %HubClient{kind: :agent, user_id: ^user_id} = client} -> {:ok, client}
+      {:ok, %HubClient{kind: :agent, user_id: ^user_id} = client} -> {:ok, held(client, given)}
       {:ok, nil} -> made(claims, sign_in, site_id, group, given)
       _other -> :error
     end
   end
 
   defp found(_claims, _site_id, _group, _given), do: :error
+
+  # A token of the same sign-in may carry less than its first one: a token that reads only reads.
+  defp held(client, :read), do: %{client | read_only: true}
+  defp held(client, :write), do: client
 
   defp read(sign_in, site_id) do
     HubClient
@@ -79,7 +85,7 @@ defmodule MishkaAutomation.Hooks.HubOAuthSignIn do
 
   defp made(claims, sign_in, site_id, group, given) do
     input = %{
-      name: name(claims["client_id"], site_id),
+      name: claims["client_id"] |> name(site_id) |> Handed.clean(),
       group: group.key,
       read_only: given != :write,
       sign_in: sign_in,
