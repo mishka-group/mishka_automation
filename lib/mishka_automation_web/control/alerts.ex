@@ -291,9 +291,12 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     cond do
       entry.alert.muted -> gettext("muted")
       quiet?(entry.alert) -> gettext("snoozed")
+      is_nil(entry.count) -> gettext("not shown to you")
       true -> gettext("{$count} now", count: entry.count)
     end
   end
+
+  defp chip_title(%{count: nil}), do: unread_text()
 
   defp chip_title(entry) do
     gettext("{$count} matching events in the last {$minutes} min; it tells at more than {$line}",
@@ -353,13 +356,13 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   @spec head(map() | nil, map()) :: map()
   def head(nil, _user), do: %{title: "", sub: nil, icon: "bell", tone: :info, chips: []}
 
-  def head(%{alert: alert, hot?: hot?}, user) do
+  def head(%{alert: alert, hot?: hot?} = entry, user) do
     %{
       title: alert.name,
       sub: sub(alert),
       icon: "bell",
       tone: if(hot?, do: :danger, else: :info),
-      chips: [state_chip(alert, hot?), maker_chip(alert, user)]
+      chips: [state_chip(entry), maker_chip(alert, user)]
     }
   end
 
@@ -370,10 +373,17 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     end
   end
 
-  defp state_chip(alert, hot?) do
+  defp unread_text,
+    do:
+      gettext("It counts receipts, which you may not read. The permission \"{$name}\" lets you.",
+        name: OnReceipts.permission()
+      )
+
+  defp state_chip(%{alert: alert, hot?: hot?, count: count}) do
     cond do
       alert.muted -> {:mute, gettext("Muted")}
       quiet?(alert) -> {:mute, gettext("Snoozed")}
+      is_nil(count) -> {:mute, gettext("Not shown to you")}
       hot? -> {:danger, gettext("Over its line now")}
       true -> {:ok, gettext("Quiet")}
     end
@@ -385,6 +395,15 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     do: {:mute, gettext("Made by {$name}", name: maker.name || to_string(maker.email))}
 
   defp maker_chip(_alert, _user), do: {:mute, gettext("Made by someone who left")}
+
+  defp now_rows(%{count: nil}), do: [{gettext("Matching events"), unread_text()}]
+
+  defp now_rows(%{count: count, alert: alert, hot?: hot?}),
+    do: [
+      {gettext("Matching events"),
+       gettext("{$count} in the last {$minutes} min", count: count, minutes: alert.within)},
+      {gettext("State"), (hot? && gettext("Over its line")) || gettext("Under its line")}
+    ]
 
   @doc "The drawer's body of `entry`: its rule, what it matches right now, Mute and Snooze."
   attr(:entry, :map, default: nil)
@@ -417,12 +436,9 @@ defmodule MishkaAutomationWeb.Control.Alerts do
         } />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Right now")}>
-        <Components.drawer_rows rows={[
-          {gettext("Matching events"),
-           gettext("{$count} in the last {$minutes} min", count: @entry.count, minutes: @alert.within)},
-          {gettext("State"), (@entry.hot? && gettext("Over its line")) || gettext("Under its line")},
-          {gettext("Last told"), told(@alert.told_at, @zone)}
-        ]} />
+        <Components.drawer_rows rows={
+          now_rows(@entry) ++ [{gettext("Last told"), told(@alert.told_at, @zone)}]
+        } />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Tell them")}>
         <p class="m-0 text-[12.5px] font-medium text-[#5c5a54]" data-testid="control-alert-wakes">

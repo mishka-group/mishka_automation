@@ -59,6 +59,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{Receipt, RunEvent, Scope, StepRun, Wait, Workflow}
+  alias MishkaAutomation.Resources.Checks.ReceiptReader
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Settings.Providers
@@ -706,7 +707,8 @@ defmodule MishkaAutomationWeb.Control.Page do
   hot?:}`, `count` the lines it matches in its window now (`MishkaAutomation.Alert.Watch`) and
   `hot?` whether that is over its line. Their read (with who made them, and on All sites their
   sites) and one aggregate of every count, and one more of the receipts' when an alert counts those
-  (`MishkaAutomation.Alert.OnReceipts`), as `user` may read them; none when there is no alert.
+  (`MishkaAutomation.Alert.OnReceipts`), as `user` may read them; none when there is no alert. The
+  `count` of an alert on receipts is nil for a `user` who may not read receipts.
   """
   @spec alerts(map(), DateTime.t()) :: [map()]
   def alerts(user, now \\ DateTime.utc_now()) do
@@ -733,14 +735,21 @@ defmodule MishkaAutomationWeb.Control.Page do
 
     lines = matches(of_lines, &log_query(user, &1), &Watch.matching/2, user, now)
 
-    receipts =
-      matches(of_receipts, &receipt_query(user, &1), &OnReceipts.matching/2, user, now)
+    reads? = ReceiptReader.reads?(user)
+    asked = if reads?, do: of_receipts, else: []
+    receipts = matches(asked, &receipt_query(user, &1), &OnReceipts.matching/2, user, now)
 
     counts = Map.merge(lines, receipts)
 
     for {alert, index} <- numbered do
-      count = Map.get(counts, Reads.key(:alert, index)) || 0
-      %{alert: alert, count: count, hot?: count > alert.more_than}
+      case reads? or not OnReceipts.on?(alert) do
+        true ->
+          count = Map.get(counts, Reads.key(:alert, index)) || 0
+          %{alert: alert, count: count, hot?: count > alert.more_than}
+
+        false ->
+          %{alert: alert, count: nil, hot?: false}
+      end
     end
   end
 

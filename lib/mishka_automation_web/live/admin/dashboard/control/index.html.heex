@@ -178,11 +178,16 @@ SPDX-License-Identifier: Apache-2.0
       values={filter_values(@filters)}
     />
     <Parts.log_sources
-      sources={sources(shown_counts(@log, @log_failed?), @filters[:source] || [])}
+      sources={
+        sources(shown_counts(@log, @log_failed?), @filters[:source] || [], @reads_receipts?)
+      }
       events_label={@view && @view.box_label}
     />
     <ReceiptParts.receipt_filters
-      :if={:receipt in (@filters[:source] || []) && @log && @log.counts[:receipts]}
+      :if={
+        @reads_receipts? && :receipt in (@filters[:source] || []) && @log &&
+          @log.counts[:receipts]
+      }
       counts={@log.counts.receipts}
       filters={@filters}
     />
@@ -235,7 +240,7 @@ SPDX-License-Identifier: Apache-2.0
         </div>
         <Parts.log_empty
           :if={@log && @log.shown == 0}
-          text={empty_text(@filters, quiet?(@log, @args))}
+          text={empty_text(@filters, quiet?(@log, @args), @reads_receipts?)}
           quiet?={quiet?(@log, @args)}
         />
       </div>

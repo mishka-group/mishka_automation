@@ -424,8 +424,20 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert text(view, "label:has(input[value=filters])") =~ "0 events now"
   end
 
-  test "a reader who may not read receipts sees neither their rows nor their count", ctx do
+  test "a reader who may not read receipts is shown none, and never that there are none", ctx do
     seed!(ctx.site)
+
+    MishkaAutomation.create_alert!(
+      %{
+        name: "Broken changes",
+        source: "receipt",
+        more_than: 0,
+        within: 5,
+        people: [ctx.reader.id]
+      },
+      actor: ctx.reader,
+      tenant: ctx.site.id
+    )
 
     stranger =
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
@@ -433,7 +445,24 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     view = open(stranger, @path <> "?level=debug")
 
     assert receipts(view) == []
-    assert text(view, "[data-testid=control-source-receipt] [data-role=count]") == "0"
+    refute has_element?(view, "[data-testid=control-source-receipt]")
+    assert has_element?(view, "[data-testid=control-source-step]")
+    assert text(view, "[data-testid=control-alert-chip] [data-role=count]") == "not shown to you"
+    view |> element("[data-testid=control-alert-chip]") |> render_click()
+
+    assert text(view, "[data-testid=control-alert-drawer-body]") =~
+             "It counts receipts, which you may not read."
+
+    view = open(stranger, @path <> "?level=debug&source=receipt")
+    refute has_element?(view, "[data-testid=control-source-receipt] [data-role=count]")
+
+    assert unmarked(text(view, "[data-testid=control-log-empty]")) =~
+             "You may not read receipts, so none is shown. The permission \"admin:dashboard:agent:receipts\" lets you read them."
+
+    all = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+    view = open(all, @path <> "?level=debug&source=receipt")
+    assert text(view, "[data-testid=control-source-receipt] [data-role=count]") == "5"
+    refute text(view, "[data-testid=control-alert-chip] [data-role=count]") == "not shown to you"
 
     hidden = Fixture.save!(ctx.site.id, visibility: ["admin:dashboard:shop:order"])
     view = open(ctx.reader, @path <> "?level=debug&source=receipt")
