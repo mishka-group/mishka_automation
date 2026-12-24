@@ -59,7 +59,8 @@ defmodule MishkaAutomation.CodingTask do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshOban, GuardedStruct.AshResource]
+    extensions: [AshOban, GuardedStruct.AshResource],
+    fragments: [MishkaAutomation.Resources.Fragments.CodingTaskAdmin]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

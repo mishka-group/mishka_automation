@@ -28,8 +28,8 @@ defmodule MishkaAutomationWeb.Hub.Calls do
 
   ## Test ids
 
-  `hub-call-drawer`, `hub-drawer-call`, `hub-call-refusal`, `hub-call-key`, `hub-call-run`,
-  `hub-call-card`, and on the rows `hub-call-who`, `hub-call-site`, `hub-call-reason`,
+  `hub-call-drawer`, `hub-drawer-call`, `hub-call-refusal`, `hub-call-refused-note`, `hub-call-key`,
+  `hub-call-run`, `hub-call-card`, and on the rows `hub-call-who`, `hub-call-site`, `hub-call-reason`,
   `hub-call-id`.
   """
 
@@ -123,6 +123,11 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   @doc "The call drawer, drawn once by each page that lists calls (see the moduledoc)."
   attr(:call, :any, default: nil)
 
+  attr(:refused_note, :string,
+    default: nil,
+    doc: "what the page adds to a call the hub refused, such as who decides that"
+  )
+
   def drawer(assigns) do
     ~H"""
     <Windows.drawer
@@ -131,7 +136,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
       icon="data"
       ui={UIAdapter}
     >
-      <.body :if={@call} call={@call} />
+      <.body :if={@call} call={@call} refused_note={@refused_note} />
       <:actions>
         <Components.action_button variant={:primary} phx-click={Windows.ask_close(id())}>
           {gettext("Close")}
@@ -142,6 +147,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   end
 
   attr(:call, HubCall, required: true)
+  attr(:refused_note, :string, required: true)
 
   defp body(assigns) do
     ~H"""
@@ -158,6 +164,13 @@ defmodule MishkaAutomationWeb.Hub.Calls do
           {HubCall.refusal(@call)}
         </p>
       </Components.drawer_section>
+      <Components.drawer_note
+        :if={@refused_note && @call.outcome == :refused}
+        tone={:danger}
+        testid="hub-call-refused-note"
+      >
+        {@refused_note}
+      </Components.drawer_note>
       <Components.drawer_section
         :if={key?(@call)}
         title={gettext("Which key")}

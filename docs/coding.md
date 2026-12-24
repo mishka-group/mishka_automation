@@ -244,7 +244,7 @@ Ed25519 over exactly its bytes.
 |---|---|---|
 | `/agents` | Coding agents (#40) | `automation:agents` |
 | `/agents/jobs/:id` | One task (#70): its stages, its changes and its checks | `automation:agents` |
-| `/agents/machines/:id` | One machine (#71) | `automation:agents` |
+| `/agents/machines/:id` | One machine (#71): what is on it now, the tasks it took, its calls and its settings | `automation:agents` |
 
 The list reads the floor once and splits it in memory (`Coding.Floor`): the tasks, who works now with the last
 lines, and what the agents ask. An answer given there answers the card of Decisions.

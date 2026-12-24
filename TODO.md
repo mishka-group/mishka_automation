@@ -98,7 +98,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
-- [ ] **What a machine does** is pale on its page until tasks and steps reach it: its tasks (they are real, and their lists are not drawn yet), the steps set to run on it, their two counts and the cost of a server runner, and "Restart the runner". Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
+- [ ] **The steps set to run on a machine** are pale on its page with their number, and so is "Restart the runner": they come with the steps an own agent does and with a runner that starts agents. Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
 - [ ] **A coding task has half a page:** its stages, changes and checks are real; its overview, conversation, approvals and buttons are not there. Issue: [#70](https://github.com/mishka-group/mishka_automation/issues/70). `live/admin/dashboard/agents/job.ex`
 - [ ] **A runner starts no agent yet:** it checks what an agent handed in, and Codex and OpenCode say that a person starts them. Its adapters are there and not proven. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/`, `coding/agent/`
 - [ ] **"New task" takes a repository as typed text,** and neither reads the issue nor the link it is given: its agent does. The picker, the issue's title and its words come with a code host. Issues: [#24](https://github.com/mishka-group/mishka_automation/issues/24), [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/tasks/task_form.ex`

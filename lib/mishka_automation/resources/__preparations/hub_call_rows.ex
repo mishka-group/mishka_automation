@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
   The reads of the hub's call log (`MishkaAutomation.Resources.Fragments.HubCallAdmin`): the
   newest first, kept to one client (`client_id`), one tool (`tool`; a name ending in `:` keeps
   every tool it starts, `outside:<prefix>:` one outside server's) or one outcome (`outcome`,
-  one of `MishkaAutomation.HubCall.outcomes/0`; another word reads nothing) when given, and what a
+  one of `MishkaAutomation.HubCall.outcomes/0`, or `not_done` for what was refused or failed; another
+  word reads nothing) when given, and what a
   line draws: its client's name and whom it acted as, in one site as the reader may see them
   (`user_text`), on All sites the account itself and the client by `HubClient :master_of_calls`.
   """
@@ -44,6 +45,7 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
   end
 
   defp outcome(query, nil), do: query
+  defp outcome(query, "not_done"), do: Ash.Query.filter(query, outcome in [:refused, :failed])
 
   defp outcome(query, word) do
     case Enum.find(HubCall.outcomes(), &(Atom.to_string(&1) == word)) do

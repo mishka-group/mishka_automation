@@ -8,13 +8,15 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
   (`MishkaAutomation.Hooks.MachinePage`), given the machine as `record`.
 
   Real: its facts, what it may do, the calls its agent made through the hub (the hub's own log kept
-  to its client, `MishkaAutomation.HubCall`) and its settings. The tasks it took and the steps set to
-  run on it are pale with what they wait for.
+  to its client, `MishkaAutomation.HubCall`), the tasks it took and the ones on it now
+  (`MishkaAutomation.Coding.Machines.Work`), and its settings. The steps set to run on it are pale with
+  what they wait for.
 
   ## Test ids
 
   `machine-facts`, `machine-owner`, `machine-hub`, `machine-add-runner`, `machine-rules`,
-  `machine-now`, `machine-later-tasks`, `machine-later-steps`, `machine-activity`,
+  `machine-now`, `machine-now-task` (with `data-task`), `machine-now-none`, `machine-tasks`,
+  `machine-tasks-kind-all|factory|step`, `machine-later-steps`, `machine-activity`,
   `machine-log-all`, `machine-log-refused`, `machine-no-log`, `machine-settings`,
   `machine-settings-dirty`, `machine-settings-discard`, `machine-settings-save`,
   `machine-new-key`, `machine-danger-unpair`, `machine-open-plugin`.
@@ -25,8 +27,8 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Machines.EditForm
-  alias MishkaAutomation.HubCall
-  alias MishkaAutomationWeb.Coding.{MachineChoices, MachineWords}
+  alias MishkaAutomation.{CodingTask, HubCall}
+  alias MishkaAutomationWeb.Coding.{MachineChoices, MachineWords, TaskWords}
   alias MishkaAutomationWeb.{Components, Design, Routes}
 
   @form "machine-settings-"
@@ -90,7 +92,40 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
         testid="machine-now"
       >
         <:actions><Components.pill entry={live(@record)} /></:actions>
-        <div class="flex flex-col items-center gap-1.5 border-t border-[#f0efea] px-5 py-[30px] text-center">
+        <.link
+          :for={task <- @context.work.now}
+          navigate={Routes.coding_job_path(task.id)}
+          class="mk-row flex items-center gap-3 border-t border-[#f0efea] px-5 py-3 text-inherit no-underline"
+          data-testid="machine-now-task"
+          data-task={task.id}
+        >
+          <span class="flex h-8 w-8 flex-none items-center justify-center rounded-[10px] bg-[#eeedfb] text-[#4f4bcc]">
+            <Components.glyph name="git" size={15} />
+          </span>
+          <span class="min-w-0 flex-auto">
+            <span class="block text-[13px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
+              {task.title}
+            </span>
+            <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+              {MachineWords.from(task)}
+            </span>
+            <span
+              class="mt-[7px] block h-1 overflow-hidden rounded-[3px] bg-[#e4e2f7]"
+              aria-hidden="true"
+            >
+              <span
+                class="mk-stripes block h-full rounded-[3px] bg-[#6d69e6] transition-[width] duration-900"
+                style={"width: #{MachineWords.width(task)}%"}
+              ></span>
+            </span>
+          </span>
+          <Components.pill entry={TaskWords.state(task)} />
+        </.link>
+        <div
+          :if={@context.work.now == []}
+          class="flex flex-col items-center gap-1.5 border-t border-[#f0efea] px-5 py-[30px] text-center"
+          data-testid="machine-now-none"
+        >
           <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
             <Components.glyph name="pause" size={18} />
           </span>
@@ -112,6 +147,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   defp unpair_text(_machine), do: gettext("Its key stops at once and it leaves the list.")
 
+  defp now_sub(%{state: :connected, kind: :server}), do: gettext("The checks that run on it now.")
   defp now_sub(%{state: :connected}), do: gettext("What its agent holds right now.")
   defp now_sub(_machine), do: gettext("Nothing moves on it right now.")
 
@@ -119,6 +155,11 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
     do: :ok |> Design.tone() |> Map.merge(%{label: gettext("Live"), pulse: "mk-pulse-g"})
 
   defp live(_machine), do: Map.put(Design.tone(:mute), :label, gettext("Not connected"))
+
+  defp now(%{state: :connected, kind: :server}),
+    do:
+      {gettext("It holds nothing right now"),
+       gettext("A task shows here while the runner checks what an agent handed in.")}
 
   defp now(%{state: :connected}),
     do:
@@ -141,18 +182,59 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
       {gettext("Its runner does not answer"),
        gettext("Work shows here when the runner calls again.")}
 
-  @doc "The Tasks tab: pale until a site can make tasks."
+  @doc "The Tasks tab: the tasks it took, all or of one kind."
   def tasks(assigns) do
+    %{work: work, kind: kind} = assigns.context
+
+    # One that took nothing says so, whatever kind the address names.
+    assigns =
+      assign(assigns,
+        resource: CodingTask,
+        kind: if(work.all == 0, do: "all", else: kind),
+        kinds: [
+          {"all", gettext("All"), work.all},
+          {"factory", gettext("Factory tasks"), work.factory},
+          {"step", gettext("Workflow steps"), work.step}
+        ]
+      )
+
     ~H"""
-    <Components.later
-      icon="git"
+    <Components.block
       title={gettext("Tasks it took")}
-      text={gettext("Only the server's checks pass a task, whoever did the work.")}
-      why={gettext("Not built yet. It comes with the tasks.")}
-      testid="machine-later-tasks"
-    />
+      sub={
+        gettext("Only the server's checks pass a task, whoever did the work. Press a row to open it.")
+      }
+      testid="machine-tasks"
+    >
+      <:actions>
+        <Components.segmented
+          label={gettext("Which tasks")}
+          value={@kind}
+          options={
+            for {key, label, count} <- @kinds,
+                do: %{
+                  value: key,
+                  label: label,
+                  count: count,
+                  patch: Routes.machine_path(@record.id, "tasks") <> kind_query(key)
+                }
+          }
+          testid="machine-tasks-kind"
+        />
+      </:actions>
+      <.live_component
+        module={MishkaGervaz.Table.Web.Live}
+        id={"machine-tasks-" <> @kind}
+        resource={@resource}
+        current_user={@context.actor}
+        fixed_filters={%{machine: @record.id, kind: @kind}}
+      />
+    </Components.block>
     """
   end
+
+  defp kind_query("all"), do: ""
+  defp kind_query(kind), do: "&kind=" <> kind
 
   @doc "The Steps here tab: pale until a step can name a machine."
   def steps(assigns) do
@@ -184,7 +266,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
             :for={
               {key, label, on?} <- [
                 {"all", gettext("All"), !@refused?},
-                {"refused", gettext("Refused"), @refused?}
+                {"refused", gettext("Refused or sent back"), @refused?}
               ]
             }
             patch={Routes.machine_path(@record.id, "activity") <> log_query(key)}
@@ -214,7 +296,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
           fixed_filters={
             Map.merge(
               %{client: @record.hub_client_id, since: DateTime.to_iso8601(@record.paired_at)},
-              (@refused? && %{outcome: "refused"}) || %{}
+              (@refused? && %{outcome: "not_done"}) || %{}
             )
           }
         />

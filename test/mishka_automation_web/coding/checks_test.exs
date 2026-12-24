@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
     %{"key" => key, "public_key" => public} =
       ctx |> door("pair", JSON.encode!(hello)) |> json_response(200)
 
-    %{key: key, public: Base.decode64!(public)}
+    %{key: key, public: Base.decode64!(public), machine: machine}
   end
 
   defp hello(checks \\ []) do
@@ -208,6 +208,13 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
     view
   end
 
+  defp on_machine(ctx, runner, tab) do
+    conn = log_in(build_conn_for_host(), ctx.admin)
+    {:ok, view, _html} = live(conn, Routes.machine_path(runner.machine.id, tab))
+    _read = render_async(view)
+    view
+  end
+
   defp states(view) do
     view
     |> render()
@@ -258,6 +265,23 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       view = open(ctx, task, "checks")
       assert states(view) == List.duplicate("passed", 5)
       assert has_element?(view, "[data-testid=job-evidence]", "The failing test came first")
+    end
+
+    test "the page of the server runner shows what it checks now, and then what it checked",
+         ctx do
+      runner = runner!(ctx)
+      task = claimed!(ctx)
+      _arrived = handed_in!(ctx, task)
+      {[work], _orders} = poll(ctx, runner)
+
+      now = on_machine(ctx, runner, "overview")
+      assert has_element?(now, "[data-testid=machine-now-task][data-task='#{task.id}']")
+
+      asked(ctx, runner, "checked", all_passed(ctx, work))
+      over = on_machine(ctx, runner, "overview")
+      assert has_element?(over, "[data-testid=machine-now-none]")
+      took = on_machine(ctx, runner, "tasks")
+      assert has_element?(took, "[data-testid=machine-task][data-task='#{task.id}']")
     end
 
     test "what the runner told so far is on the page", ctx do
