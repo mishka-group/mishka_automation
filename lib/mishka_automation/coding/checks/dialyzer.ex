@@ -23,4 +23,10 @@ defmodule MishkaAutomation.Coding.Checks.Dialyzer do
   @impl true
   def found(lines),
     do: Found.read(lines, ~r/^(?<file>[^\s:]+):(?<line>\d+)(?::\d+)?:\w+ (?<said>.+)$/)
+
+  @impl true
+  def skip?(file, line) do
+    (Path.basename(file) == ".dialyzer_ignore.exs" and line =~ ~r/\w/) or
+      (MishkaAutomation.Coding.Checks.Elixir.code?(file) and line =~ ~r/@dialyzer\b/)
+  end
 end

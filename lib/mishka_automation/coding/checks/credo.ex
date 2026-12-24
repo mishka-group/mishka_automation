@@ -23,4 +23,8 @@ defmodule MishkaAutomation.Coding.Checks.Credo do
   @impl true
   def found(lines),
     do: Found.read(lines, ~r/^(?<file>[^\s:]+):(?<line>\d+)(?::\d+)?: \w: (?<said>.+)$/)
+
+  @impl true
+  def skip?(file, line),
+    do: MishkaAutomation.Coding.Checks.Elixir.code?(file) and line =~ ~r/#\s*credo:disable-for-/
 end

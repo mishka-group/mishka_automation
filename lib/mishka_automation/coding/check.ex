@@ -32,6 +32,12 @@ defmodule MishkaAutomation.Coding.Check do
   `found/1` reads the lines the tool printed into places: the file, the line and what is wrong there. A
   check without it tells its lines and nothing more (`MishkaAutomation.Coding.Checks.Found.read/2`
   reads most of them).
+
+  ## What switches it off
+
+  Many tools pass over code under a comment such as `# sobelow_skip`. `skip?/2` knows such a line. One that the
+  agent's change adds is found like a mistake, and the check does not pass
+  (`MishkaAutomation.Coding.Checks.Skips`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -110,6 +116,12 @@ defmodule MishkaAutomation.Coding.Check do
              [found()],
              optional: true,
              doc: "The places the last `lines` name, in their order."
+
+    callback :skip?,
+             [file :: String.t(), line :: String.t()],
+             boolean(),
+             optional: true,
+             doc: "Whether `line` of `file` switches the check off for some of the code."
   end
 
   @typedoc "A place a check found: the file, the line when the tool says it, and what is wrong there."

@@ -27,4 +27,11 @@ defmodule MishkaAutomation.Coding.Checks.Sobelow do
 
   @impl true
   def found(lines), do: Found.read(lines, ~r/^(?<file>[^\s:]+):(?<line>\d+): (?<said>.+)$/)
+
+  # `mix sobelow --mark-skip-all` writes what it passes over into a file of its own.
+  @impl true
+  def skip?(file, line) do
+    (Path.basename(file) == ".sobelow-skips" and line =~ ~r/\w/) or
+      (MishkaAutomation.Coding.Checks.Elixir.code?(file) and line =~ ~r/[#@]\s*sobelow_skip\b/)
+  end
 end

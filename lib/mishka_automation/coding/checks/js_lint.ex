@@ -44,4 +44,8 @@ defmodule MishkaAutomation.Coding.Checks.JsLint do
         {file, found}
     end
   end
+
+  @impl true
+  def skip?(file, line),
+    do: Js.code?(file) and line =~ ~r/biome-ignore(?:-\w+)?\s+lint|eslint-disable/
 end

@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
     * `repository`: the code it works on, with the `connection` that reaches it. The site names a branch
       for the task, the agent hands its commits in, and the site's server runner checks them
       (`MishkaAutomation.Coding.Checks`): the work is done when every check of `checks` passed, or every
-      one of the site when none is named. Nothing is pushed. The step hands on the branch, the tree the
+      one that needs no picking when none is named. Nothing is pushed. The step hands on the branch, the tree the
       checks ran on, the change as text and the evidence.
 
   | Outcome | When |
@@ -132,7 +132,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
         default: [],
         derives: "validate(list, max_len=20, each=[string, max_len=80])",
         doc:
-          "The checks its commits must pass, by key; every check of the site when none is named."
+          "The checks its commits must pass, by key; every one that needs no picking when none is named."
 
       field :agent, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=80])",

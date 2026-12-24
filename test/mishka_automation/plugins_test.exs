@@ -116,6 +116,12 @@ defmodule MishkaAutomation.PluginsTest do
     end
   end
 
+  test "every core module of every kind is one, or it would be left out in silence" do
+    for kind <- Plugins.kinds(),
+        module <- Plugins.core(kind),
+        do: assert(Plugins.kind?(kind, module), "#{inspect(module)} is no module of #{kind}")
+  end
+
   describe "pipe kinds" do
     test "the core's seven come first, each answering its contract" do
       assert Enum.map(Plugins.infos(:pipe_kinds), & &1.key) ==

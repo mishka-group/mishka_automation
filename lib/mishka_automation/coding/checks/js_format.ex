@@ -33,4 +33,8 @@ defmodule MishkaAutomation.Coding.Checks.JsFormat do
     for one <- Found.read(lines, ~r/^\[warn\] (?<file>\S+\.\w+)$/),
         do: %{one | said: "It is not formatted."}
   end
+
+  @impl true
+  def skip?(file, line),
+    do: Js.code?(file) and line =~ ~r/biome-ignore(?:-\w+)?\s+format|prettier-ignore/
 end

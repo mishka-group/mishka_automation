@@ -32,6 +32,11 @@ defmodule MishkaAutomation.Coding.Checks.Js do
   @spec has([String.t()]) :: String.t()
   def has(programs), do: Enum.map_join(programs, " || ", &"test -x node_modules/.bin/#{&1}")
 
+  @doc "Whether `file` holds JavaScript or TypeScript."
+  @spec code?(String.t()) :: boolean()
+  def code?(file),
+    do: Path.extname(file) in ~w(.js .jsx .mjs .cjs .ts .tsx .mts .cts .vue .svelte .astro)
+
   @doc "A line that fails when `package.json` has no script `name`."
   @spec script(String.t()) :: String.t()
   def script(name),

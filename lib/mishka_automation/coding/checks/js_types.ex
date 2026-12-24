@@ -27,4 +27,8 @@ defmodule MishkaAutomation.Coding.Checks.JsTypes do
   @impl true
   def found(lines),
     do: Found.read(lines, ~r/^(?<file>.+)\((?<line>\d+),\d+\): error (?<said>.+)$/)
+
+  @impl true
+  def skip?(file, line),
+    do: Js.code?(file) and line =~ ~r/@ts-(?:ignore|expect-error|nocheck)\b/
 end

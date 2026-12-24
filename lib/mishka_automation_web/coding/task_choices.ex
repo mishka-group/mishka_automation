@@ -120,18 +120,18 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
 
   @doc "The checks of this installation, the small ones first."
   @spec checks() :: [{String.t(), String.t()}]
-  def checks, do: Enum.map(Checks.all(), &{&1.label, &1.key})
+  defdelegate checks, to: Checks, as: :offered
 
-  @doc "The ones that are ticked when the form opens: every check."
-  @spec every_check() :: [String.t()]
-  def every_check, do: Enum.map(checks(), &elem(&1, 1))
+  @doc "The ones that are ticked when the form opens: every check that needs no picking."
+  @spec usual_checks() :: [String.t()]
+  def usual_checks, do: Enum.map(Checks.wanted(%{checks: []}), & &1.key)
 
   @doc """
-  The ticked checks as a task keeps them: none named when all are ticked, so a check that comes to
-  the installation later counts too.
+  The ticked checks as a task keeps them: none named when they are the usual ones, so a check that
+  joins them later counts too.
   """
   @spec only([String.t()]) :: [String.t()]
-  def only(ticked), do: if(every_check() -- ticked == [], do: [], else: ticked)
+  def only(ticked), do: if(Enum.sort(usual_checks()) == Enum.sort(ticked), do: [], else: ticked)
 
   @doc "The paired machines of the form's site that run the picked agent, by name."
   @spec machines(Ash.Query.t(), map()) :: Ash.Query.t()

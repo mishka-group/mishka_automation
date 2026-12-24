@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
 
   # A master on All sites picks the site first, so nothing of one is offered.
   defp defaults(%{site_id: nil}),
-    do: %{rounds: Coding.settings(nil).rounds, checks: TaskChoices.every_check()}
+    do: %{rounds: Coding.settings(nil).rounds, checks: TaskChoices.usual_checks()}
 
   defp defaults(%{site_id: site_id} = user) do
     project = Pickers.default_project(user, site_id)
@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
       project_id: project && project.id,
       workflow_id: newest(user),
       rounds: Coding.settings(site_id).rounds,
-      checks: TaskChoices.every_check()
+      checks: TaskChoices.usual_checks()
     }
   end
 

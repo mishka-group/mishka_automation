@@ -33,6 +33,9 @@
   person lets the change through, a new version is published, or the service, asked again every 15 minutes
   when the step only reads, answers as before.
 - The step "Use a CMS tool" lets you search the site's tools by name and pick one, in place of typing its key.
+- The work of a coding agent can be checked with Sobelow and, for JavaScript and TypeScript, with the project's own
+  formatter, types, tests, linter and the size of its bundle. A line the change adds to switch a check off, such as
+  `# sobelow_skip`, does not let it pass.
 - A workflow can give a task to a coding agent on a paired machine: the step "Coding agent" waits for it and
   hands on its answer, the values it was asked for and its files. An answer that does not fit goes back to
   the agent.

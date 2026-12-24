@@ -291,6 +291,10 @@ rule or runs something real:
   sets one yet, so each runs with its start value (#340).
 - **What a tool printed** is read into places, each with its file, line and sentence (`Coding.Checks.Found`).
 
+**A line that switches a check off**, such as `# sobelow_skip`, `credo:disable-for-next-line`, `eslint-disable` or
+`@ts-ignore`, fails that check when the agent's change adds it, and the agent hears where the line stands. What stood
+in the file before does not count. A check of your own names its lines with `skip?/2`.
+
 **The evidence.** The tests also run on the agent's first commit alone. They must fail there and pass on the
 branch: that is how a person sees that the failing test came before the fix.
 
