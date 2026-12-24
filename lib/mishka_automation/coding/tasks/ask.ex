@@ -106,8 +106,16 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
   defp fields(:yes), do: []
 
   defp fields(:words) do
-    label = gettext("Your answer")
-    [%{name: "words", type: "text", label: label, required: true, max: @most_words}]
+    [
+      %{
+        name: "words",
+        type: "text",
+        label: gettext("Your answer"),
+        help: gettext("In your words, at most {$count} characters.", count: @most_words),
+        required: true,
+        max: @most_words
+      }
+    ]
   end
 
   ## The wait

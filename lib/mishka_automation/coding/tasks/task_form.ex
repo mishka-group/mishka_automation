@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         end
 
         group :rules do
-          fields [:level, :rounds, :budget]
+          fields [:level, :checks, :rounds, :budget]
 
           ui do
             columns 2
@@ -98,6 +98,18 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Rules") end
+          end
+        end
+
+        notice :factory do
+          position {:after_group, :work}
+          type :info
+
+          content fn ->
+            dgettext(
+              "mishka_gervaz",
+              "Its agent does the whole task for now. The factory workflows, such as \"Issue to pull request\", are not built yet."
+            )
           end
         end
 
@@ -358,6 +370,22 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           end
         end
 
+        field :checks, :multi_select do
+          options &Choices.checks/0
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Checks the server runs") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "At least one. All of them are ticked unless you take one away."
+              )
+            end
+          end
+        end
+
         field :rounds, :number do
           required true
 
@@ -413,6 +441,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
         :agent,
         :machine_id,
         :level,
+        :checks,
         :rounds,
         :budget
       ]
@@ -422,19 +451,33 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       validate match(:repository, ~r/\A[\w.-]+(\/[\w.-]+)*\z/),
         message: gettext_noop("A repository, like owner/name.")
 
-      validate present(:issue), where: [attribute_equals(:from, :issue)]
+      validate present(:issue),
+        where: [attribute_equals(:from, :issue)],
+        message: gettext_noop("Write the number of the issue, like 219.")
 
       validate match(:issue, ~r/\A#?[1-9]\d{0,8}\z/),
         where: [attribute_equals(:from, :issue), present(:issue)],
         message: gettext_noop("An issue number, like 219.")
 
-      validate present(:link), where: [attribute_equals(:from, :link)]
+      validate present(:link),
+        where: [attribute_equals(:from, :link)],
+        message: gettext_noop("Paste the link to the work.")
 
       validate match(:link, ~r/\Ahttps:\/\/\S+\z/),
         where: [attribute_equals(:from, :link), present(:link)],
-        message: gettext_noop("A link that starts with https://")
+        message: gettext_noop("A link starts with https:// and has no spaces.")
 
-      validate present([:title, :body]), where: [attribute_equals(:from, :text)]
+      validate present(:title),
+        where: [attribute_equals(:from, :text)],
+        message: gettext_noop("Give the work a title.")
+
+      validate present(:body),
+        where: [attribute_equals(:from, :text)],
+        message: gettext_noop("Say what is wrong, and how to see it.")
+
+      validate attribute_does_not_equal(:checks, []),
+        message: gettext_noop("A task needs at least one check on the server.")
+
       manual Save
     end
   end
@@ -471,6 +514,12 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       public?: true,
       constraints: [min: 1, max: 2]
 
+    attribute :checks, {:array, :string},
+      default: [],
+      allow_nil?: false,
+      public?: true,
+      constraints: [max_length: 20, items: [max_length: 80]]
+
     attribute :rounds, :integer,
       default: 2,
       allow_nil?: false,
@@ -504,7 +553,13 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     {:ok, form} = Ash.Changeset.apply_attributes(changeset)
-    params = form |> Map.take(@kept) |> Map.merge(worker(form)) |> Map.merge(work(form))
+
+    params =
+      form
+      |> Map.take(@kept)
+      |> Map.put(:checks, TaskChoices.only(form.checks))
+      |> Map.merge(worker(form))
+      |> Map.merge(work(form))
 
     with {:ok, task} <-
            Scope.create(CodingTask, :add, params, actor, actor.site_id || form.site_id),

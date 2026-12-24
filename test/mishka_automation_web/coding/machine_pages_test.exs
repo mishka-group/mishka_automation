@@ -118,8 +118,74 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
 
     values = %{"form" => %{"name" => "desk", "at_once" => "9"}}
     html = view |> form("#coding-pair-window form", values) |> render_submit()
-    assert html =~ "whole number between"
+    assert html =~ "A whole number between 1 and"
     assert [_one] = reads(ctx)
+  end
+
+  test "how many tasks at once is said once, whatever is typed and wherever", ctx do
+    machine = paired!(ctx)
+
+    for {path, opens, form} <- [
+          {Routes.agents_path(), "agents-pair", "#coding-pair-window form"},
+          {Routes.machine_path(machine.id, "settings"), nil,
+           "[data-testid=machine-settings] form"}
+        ],
+        typed <- ["0", "9", "33"] do
+      view = open(ctx.conn, path)
+      if opens, do: press(view, opens)
+
+      html =
+        view
+        |> form(form, %{"form" => %{"name" => "Other", "at_once" => typed}})
+        |> render_submit()
+
+      # Once under the field from the start, and once more as what is wrong.
+      assert [_before, _hint, _wrong | _more] =
+               String.split(html, "A whole number between 1 and")
+
+      refute html =~ ~r/must be (less|more|greater)|or (less|more)\b/
+    end
+
+    assert [%{at_once: 1}] = reads(ctx)
+  end
+
+  test "it belongs to nobody who may not use the coding agents", ctx do
+    coder = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+    outside = create_user_with_permissions!(["admin:dashboard:blog"], site_id: ctx.site.id)
+    state = %{current_user: ctx.admin, defaults: %{site_id: ctx.site.id}}
+
+    offered = fn state ->
+      MishkaCmsCore.Accounts.User
+      |> Ash.Query.for_read(:picker_read)
+      |> MishkaAutomationWeb.Pickers.coders(state)
+      |> Ash.read!(authorize?: false, page: false)
+      |> Enum.map(& &1.id)
+    end
+
+    assert Enum.sort(offered.(state)) == Enum.sort([ctx.admin.id, coder.id])
+    # The owner a machine has already stays to be seen.
+    assert outside.id in offered.(put_in(state, [:defaults, :owner_id], outside.id))
+  end
+
+  test "a paused machine whose agent is open says so", ctx do
+    machine = paired!(ctx)
+    {:ok, _paused} = CodingMachine.change(machine, :pause, %{}, ctx.admin)
+    view = open(ctx.conn, Routes.machine_path(machine.id))
+
+    assert has_element?(view, "[data-testid=machine-pill]", "Paused")
+    assert has_element?(view, "[data-testid=machine-stat-seen]", "the agent is open")
+    assert has_element?(view, "[data-testid=machine-now]", "Live")
+    assert has_element?(view, "[data-testid=machine-back][href='#{Routes.agents_path()}']")
+  end
+
+  test "no card of its page asks for twelve columns in a grid that has two", ctx do
+    machine = paired!(ctx)
+
+    for tab <- ["overview", "settings"] do
+      view = open(ctx.conn, Routes.machine_path(machine.id, tab))
+      assert has_element?(view, "[data-testid^=machine-]")
+      refute has_element?(view, "div[class*='grid-cols-[minmax'] > .col-span-12")
+    end
   end
 
   test "the list follows a pairing, finds by name and keeps its pages", ctx do
@@ -177,7 +243,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   # The sentence without the marks that keep a value's own writing direction.
   defp key_ends(view) do
     view
-    |> element("[data-testid=machine-key-ends]")
+    |> element("#machine-unpair-window form")
     |> render()
     |> String.replace(["\u2068", "\u2069"], "")
     |> String.replace("&quot;", "\"")
@@ -202,6 +268,14 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     view = open(ctx.conn, Routes.machine_path(machine.id))
     press(view, "machine-unpair")
     assert key_ends(view) =~ "made 2 other calls"
+
+    # With the key kept, the window no longer says that it stops.
+    view
+    |> form("#machine-unpair-window form", %{"form" => %{"keep_key" => "true"}})
+    |> render_change()
+
+    refute key_ends(view) =~ "stops at once"
+    assert key_ends(view) =~ ~s("#{key.name}" goes on everywhere else)
 
     assert unpair(view, %{"why" => "", "keep_key" => "true"}) =~ "is required"
     unpair(view, %{"why" => "Only the machine", "keep_key" => "true"})

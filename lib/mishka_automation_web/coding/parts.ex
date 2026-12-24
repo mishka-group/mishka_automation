@@ -49,6 +49,22 @@ defmodule MishkaAutomationWeb.Coding.Parts do
     """
   end
 
+  attr(:testid, :string, required: true)
+
+  @doc "The way back to the page Coding agents on a phone, where the trail above the title is easy to miss."
+  def back(assigns) do
+    ~H"""
+    <Components.action_button
+      icon="back"
+      class="min-[641px]:hidden!"
+      navigate={Routes.agents_path()}
+      data-testid={@testid}
+    >
+      {gettext("Back to Coding agents")}
+    </Components.action_button>
+    """
+  end
+
   @doc "Every coding agent of this installation, with what it is good at and whether a runner starts it."
   def agents(assigns) do
     assigns = assign(assigns, :agents, Enum.map(Plugins.all(:coding_agents), & &1.info()))

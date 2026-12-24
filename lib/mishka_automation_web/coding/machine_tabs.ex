@@ -39,9 +39,11 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   @doc "The Overview tab."
   def overview(assigns) do
+    assigns = assign(assigns, :open?, MachineWords.open?(assigns.record))
+
     ~H"""
     <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] items-start gap-4 max-[980px]:grid-cols-1">
-      <div class="flex flex-col gap-4">
+      <div class="flex min-w-0 flex-col gap-4">
         <Components.block title={gettext("Facts")} testid="machine-facts">
           <Components.facts rows={MachineWords.facts(@record)} />
           <div class="flex flex-wrap gap-2 px-5 pb-5">
@@ -86,55 +88,57 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
           </div>
         </Components.block>
       </div>
-      <Components.block
-        title={gettext("On it now")}
-        sub={now_sub(@record)}
-        testid="machine-now"
-      >
-        <:actions><Components.pill entry={live(@record)} /></:actions>
-        <.link
-          :for={task <- @context.work.now}
-          navigate={Routes.coding_job_path(task.id)}
-          class="mk-row flex items-center gap-3 border-t border-[#f0efea] px-5 py-3 text-inherit no-underline"
-          data-testid="machine-now-task"
-          data-task={task.id}
+      <div class="min-w-0">
+        <Components.block
+          title={gettext("On it now")}
+          sub={now_sub(@record, @open?)}
+          testid="machine-now"
         >
-          <span class="flex h-8 w-8 flex-none items-center justify-center rounded-[10px] bg-[#eeedfb] text-[#4f4bcc]">
-            <Components.glyph name="git" size={15} />
-          </span>
-          <span class="min-w-0 flex-auto">
-            <span class="block text-[13px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
-              {task.title}
+          <:actions><Components.pill entry={live(@open?)} /></:actions>
+          <.link
+            :for={task <- @context.work.now}
+            navigate={Routes.coding_job_path(task.id)}
+            class="mk-row flex items-center gap-3 border-t border-[#f0efea] px-5 py-3 text-inherit no-underline"
+            data-testid="machine-now-task"
+            data-task={task.id}
+          >
+            <span class="flex h-8 w-8 flex-none items-center justify-center rounded-[10px] bg-[#eeedfb] text-[#4f4bcc]">
+              <Components.glyph name="git" size={15} />
             </span>
-            <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
-              {MachineWords.from(task)}
-            </span>
-            <span
-              class="mt-[7px] block h-1 overflow-hidden rounded-[3px] bg-[#e4e2f7]"
-              aria-hidden="true"
-            >
+            <span class="min-w-0 flex-auto">
+              <span class="block text-[13px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
+                {task.title}
+              </span>
+              <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+                {MachineWords.from(task)}
+              </span>
               <span
-                class="mk-stripes block h-full rounded-[3px] bg-[#6d69e6] transition-[width] duration-900"
-                style={"width: #{MachineWords.width(task)}%"}
-              ></span>
+                class="mt-[7px] block h-1 overflow-hidden rounded-[3px] bg-[#e4e2f7]"
+                aria-hidden="true"
+              >
+                <span
+                  class="mk-stripes block h-full rounded-[3px] bg-[#6d69e6] transition-[width] duration-900"
+                  style={"width: #{MachineWords.width(task)}%"}
+                ></span>
+              </span>
             </span>
-          </span>
-          <Components.pill entry={TaskWords.state(task)} />
-        </.link>
-        <div
-          :if={@context.work.now == []}
-          class="flex flex-col items-center gap-1.5 border-t border-[#f0efea] px-5 py-[30px] text-center"
-          data-testid="machine-now-none"
-        >
-          <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
-            <Components.glyph name="pause" size={18} />
-          </span>
-          <p class="m-0 text-sm font-bold text-[#17161a]">{elem(now(@record), 0)}</p>
-          <p class="m-0 max-w-[380px] text-xs font-medium text-[#6f6d68]">
-            {elem(now(@record), 1)}
-          </p>
-        </div>
-      </Components.block>
+            <Components.pill entry={TaskWords.state(task)} />
+          </.link>
+          <div
+            :if={@context.work.now == []}
+            class="flex flex-col items-center gap-1.5 border-t border-[#f0efea] px-5 py-[30px] text-center"
+            data-testid="machine-now-none"
+          >
+            <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#f2f1ec] text-[#5c5a54]">
+              <Components.glyph name="pause" size={18} />
+            </span>
+            <p class="m-0 text-sm font-bold text-[#17161a]">{elem(now(@record), 0)}</p>
+            <p class="m-0 max-w-[380px] text-xs font-medium text-[#6f6d68]">
+              {elem(now(@record), 1)}
+            </p>
+          </div>
+        </Components.block>
+      </div>
     </div>
     """
   end
@@ -147,14 +151,14 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
   defp unpair_text(_machine), do: gettext("Its key stops at once and it leaves the list.")
 
-  defp now_sub(%{state: :connected, kind: :server}), do: gettext("The checks that run on it now.")
-  defp now_sub(%{state: :connected}), do: gettext("What its agent holds right now.")
-  defp now_sub(_machine), do: gettext("Nothing moves on it right now.")
+  defp now_sub(%{kind: :server}, true), do: gettext("The checks that run on it now.")
+  defp now_sub(_machine, true), do: gettext("What its agent holds right now.")
+  defp now_sub(_machine, false), do: gettext("Nothing moves on it right now.")
 
-  defp live(%{state: :connected}),
+  defp live(true),
     do: :ok |> Design.tone() |> Map.merge(%{label: gettext("Live"), pulse: "mk-pulse-g"})
 
-  defp live(_machine), do: Map.put(Design.tone(:mute), :label, gettext("Not connected"))
+  defp live(false), do: Map.put(Design.tone(:mute), :label, gettext("Not connected"))
 
   defp now(%{state: :connected, kind: :server}),
     do:
@@ -324,99 +328,105 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
 
     ~H"""
     <div class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
-      <Components.block
-        title={gettext("Settings of this machine")}
-        sub={gettext("They are kept on the server. The machine itself holds only its key.")}
-        testid="machine-settings"
-      >
-        <:actions>
-          <span
-            :if={@context.dirty?}
-            class="mk-in rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
-            data-testid="machine-settings-dirty"
-          >
-            {gettext("Changes not saved")}
-          </span>
-        </:actions>
-        <div class="px-5 pb-5">
-          <.live_component
-            module={MishkaGervaz.Form.Web.Live}
-            id={@form_id}
-            resource={@form}
-            current_user={@context.actor}
-            submit={:external}
-            notify_dirty
-            defaults={form_values(@record, "all")}
-          />
-          <div class="mt-[18px] flex justify-end gap-2">
-            <Components.action_button
-              class="h-10!"
-              phx-click="machine_discard"
-              data-testid="machine-settings-discard"
+      <div class="min-w-0">
+        <Components.block
+          title={gettext("Settings of this machine")}
+          sub={gettext("They are kept on the server. The machine itself holds only its key.")}
+          testid="machine-settings"
+        >
+          <:actions>
+            <span
+              :if={@context.dirty?}
+              class="mk-in rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
+              data-testid="machine-settings-dirty"
             >
-              {gettext("Discard")}
-            </Components.action_button>
-            <Components.action_button
-              variant={:primary}
-              type="submit"
-              form={@form_id <> "-form"}
-              phx-disable-with={gettext("Saving…")}
-              data-testid="machine-settings-save"
-            >
-              {gettext("Save changes")}
-            </Components.action_button>
+              {gettext("Changes not saved")}
+            </span>
+          </:actions>
+          <div class="px-5 pb-5">
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={@form_id}
+              resource={@form}
+              current_user={@context.actor}
+              submit={:external}
+              notify_dirty
+              defaults={form_values(@record, "all")}
+            />
+            <div class="mt-[18px] flex justify-end gap-2">
+              <Components.action_button
+                class="h-10!"
+                phx-click="machine_discard"
+                data-testid="machine-settings-discard"
+              >
+                {gettext("Discard")}
+              </Components.action_button>
+              <Components.action_button
+                variant={:primary}
+                type="submit"
+                form={@form_id <> "-form"}
+                phx-disable-with={gettext("Saving…")}
+                data-testid="machine-settings-save"
+              >
+                {gettext("Save changes")}
+              </Components.action_button>
+            </div>
           </div>
-        </div>
-      </Components.block>
-      <Components.block title={gettext("Danger zone")} testid="machine-danger">
-        <div class="flex flex-col gap-2.5 px-5 pb-5">
-          <.danger
-            title={gettext("Make a new key")}
-            text={
-              gettext("The old key stops at once. The machine must be paired again with a new code.")
-            }
-          >
-            <Components.action_button
-              class="border-[#f0d5dc]! text-[#a23a52]!"
-              phx-click="machine_new_key"
-              disabled={@record.state == :unpaired}
-              data-testid="machine-new-key"
+        </Components.block>
+      </div>
+      <div class="min-w-0">
+        <Components.block title={gettext("Danger zone")} testid="machine-danger">
+          <div class="flex flex-col gap-2.5 px-5 pb-5">
+            <.danger
+              title={gettext("Make a new key")}
+              text={
+                gettext(
+                  "The old key stops at once. The machine must be paired again with a new code."
+                )
+              }
             >
-              {gettext("New key")}
-            </Components.action_button>
-          </.danger>
-          <.danger
-            :if={@record.kind != :server}
-            title={gettext("Unpair this machine")}
-            text={unpair_text(@record)}
-          >
-            <Components.action_button
-              class="border-[#f0d5dc]! text-[#a23a52]!"
-              phx-click="machine_unpair"
-              disabled={@record.state == :unpaired}
-              data-testid="machine-danger-unpair"
+              <Components.action_button
+                class="border-[#f0d5dc]! text-[#a23a52]!"
+                phx-click="machine_new_key"
+                disabled={@record.state == :unpaired}
+                data-testid="machine-new-key"
+              >
+                {gettext("New key")}
+              </Components.action_button>
+            </.danger>
+            <.danger
+              :if={@record.kind != :server}
+              title={gettext("Unpair this machine")}
+              text={unpair_text(@record)}
             >
-              {gettext("Unpair")}
-            </Components.action_button>
-          </.danger>
-          <.danger
-            :if={@record.kind == :server}
-            title={gettext("The server runner cannot be unpaired")}
-            text={
-              gettext(
-                "It is part of this install. Turn off the plugin \"Coding agents\" in Settings to stop it."
-              )
-            }
-          >
-            <Components.action_button
-              navigate={Routes.plugin_path(Coding.plugin())}
-              data-testid="machine-open-plugin"
+              <Components.action_button
+                class="border-[#f0d5dc]! text-[#a23a52]!"
+                phx-click="machine_unpair"
+                disabled={@record.state == :unpaired}
+                data-testid="machine-danger-unpair"
+              >
+                {gettext("Unpair")}
+              </Components.action_button>
+            </.danger>
+            <.danger
+              :if={@record.kind == :server}
+              title={gettext("The server runner cannot be unpaired")}
+              text={
+                gettext(
+                  "It is part of this install. Turn off the plugin \"Coding agents\" in Settings to stop it."
+                )
+              }
             >
-              {gettext("Open the plugin")}
-            </Components.action_button>
-          </.danger>
-        </div>
-      </Components.block>
+              <Components.action_button
+                navigate={Routes.plugin_path(Coding.plugin())}
+                data-testid="machine-open-plugin"
+              >
+                {gettext("Open the plugin")}
+              </Components.action_button>
+            </.danger>
+          </div>
+        </Components.block>
+      </div>
     </div>
     """
   end

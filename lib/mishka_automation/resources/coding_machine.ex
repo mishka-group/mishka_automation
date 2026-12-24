@@ -430,8 +430,8 @@ defmodule MishkaAutomation.CodingMachine do
       allow_nil? false
       public? true
       default 1
-      constraints min: 1, max: 32
-      description "How many tasks it takes at once: at most 8, 32 on the server runner."
+
+      description "How many tasks it takes at once: 1 to 8, on the server runner 1 to 32 (`MishkaAutomation.Coding.Machines.Fits`)."
     end
 
     attribute :hours, :atom do

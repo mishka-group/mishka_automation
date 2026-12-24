@@ -527,6 +527,7 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
       _arrived = handed_in!(ctx, task)
       view = open(ctx, task, "changes")
       assert has_element?(view, "[data-testid=job-files]", "2")
+      refute has_element?(view, "div[class*='grid-cols-[minmax'] > .col-span-12")
       assert has_element?(view, "[data-testid=job-file][aria-current]", "test/feed_test.exs")
 
       view |> element("[data-testid=job-file]", "lib/feed.ex") |> render_click()

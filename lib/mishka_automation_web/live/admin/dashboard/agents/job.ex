@@ -255,6 +255,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
           {TaskWords.meta(@task)}. {gettext("Only checks on the server can pass it.")}
         </:sub>
         <:actions>
+          <Parts.back testid="job-back" />
           <JobHead.actions task={@task} ask={@job.ask} may_write?={@may_write?} />
         </:actions>
 

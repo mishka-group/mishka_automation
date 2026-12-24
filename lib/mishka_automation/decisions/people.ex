@@ -142,6 +142,18 @@ defmodule MishkaAutomation.Decisions.People do
     do:
       plain("default", gettext_noop("Anyone in the project who is at least {$role}"), role: role)
 
+  defp name("permission:admin:dashboard:automation:agents:write"),
+    do: gettext("Anyone who may change the coding agents")
+
+  defp name("permission:admin:dashboard:automation:decision"),
+    do: gettext("Anyone who may answer decisions")
+
+  defp name("permission:admin:dashboard:automation:workflow"),
+    do: gettext("Anyone who may change workflows")
+
+  defp name("permission:admin:dashboard:automation:knowledge:share"),
+    do: gettext("Anyone who may share knowledge")
+
   defp name("permission:" <> permission),
     do: plain("default", gettext_noop("Anyone with {$permission}"), permission: permission)
 

@@ -70,15 +70,17 @@ defmodule MishkaAutomation.Coding.Machines.Fits do
   def most(:server), do: 32
   def most(_kind), do: 8
 
+  @doc "The one sentence that says how many tasks a machine may take at once, at most `most`."
+  @spec at_once_text(pos_integer() | String.t()) :: String.t()
+  def at_once_text(most), do: gettext("A whole number between 1 and {$most}.", most: most)
+
   defp at_once(count, kind) do
-    case is_integer(count) and count <= most(kind) do
+    case is_integer(count) and count in 1..most(kind)//1 do
       true ->
         :ok
 
       false ->
-        {:error,
-         field: :at_once,
-         message: gettext("A whole number between 1 and {$most}.", most: most(kind))}
+        {:error, field: :at_once, message: at_once_text(most(kind))}
     end
   end
 

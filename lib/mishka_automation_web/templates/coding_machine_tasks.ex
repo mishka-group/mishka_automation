@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Templates.CodingMachineTasks do
           <span>{gettext("From")}</span>
           <span>{gettext("Kind")}</span>
           <span>{gettext("When")}</span>
-          <span>{gettext("Server checks")}</span>
+          <span>{gettext("State")}</span>
         </div>
         <Components.list_state
           :if={@loading? and @shown == 0}
@@ -171,7 +171,7 @@ defmodule MishkaAutomationWeb.Templates.CodingMachineTasks do
         {RunRows.ago(@record.last_call_at || @record.inserted_at)}
       </span>
       <span class={Components.card_mode(:cell)}>
-        <Components.card_label>{gettext("Server checks")}</Components.card_label>
+        <Components.card_label>{gettext("State")}</Components.card_label>
         <Components.pill entry={@entry} />
       </span>
     </.link>

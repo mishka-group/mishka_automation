@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
 
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Tasks.TaskForm
-  alias MishkaAutomationWeb.Coding.Pairing
+  alias MishkaAutomationWeb.Coding.{Pairing, TaskChoices}
   alias MishkaAutomationWeb.{Components, Pickers, Routes, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
@@ -42,7 +42,8 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
   def press(_event, _params, _socket), do: nil
 
   # A master on All sites picks the site first, so nothing of one is offered.
-  defp defaults(%{site_id: nil}), do: %{rounds: Coding.settings(nil).rounds}
+  defp defaults(%{site_id: nil}),
+    do: %{rounds: Coding.settings(nil).rounds, checks: TaskChoices.every_check()}
 
   defp defaults(%{site_id: site_id} = user) do
     project = Pickers.default_project(user, site_id)
@@ -50,7 +51,8 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
     %{
       site_id: site_id,
       project_id: project && project.id,
-      rounds: Coding.settings(site_id).rounds
+      rounds: Coding.settings(site_id).rounds,
+      checks: TaskChoices.every_check()
     }
   end
 
@@ -89,6 +91,7 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
       }
       request_close={Windows.ask_close("coding-task-window")}
       class="sm:w-[min(800px,calc(100vw-48px))]"
+      steady
     >
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
@@ -100,7 +103,7 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
         notify_dirty
       />
       <:footer>
-        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+        <span class="min-w-0 flex-1 basis-[220px] text-[11.5px] font-medium text-[#6f6d68]">
           {gettext(
             "Nothing is pushed or merged without a person. The task shows on the floor at once."
           )}

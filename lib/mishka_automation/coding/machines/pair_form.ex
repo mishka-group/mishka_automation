@@ -135,12 +135,19 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
           search_field :email
           mode :search
           load_action :picker_read
-          load &Pickers.people/2
+          load &Pickers.coders/2
           depends_on :site_id
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Whose machine is it") end
             placeholder fn -> dgettext("mishka_gervaz", "Nobody: a shared machine") end
+
+            empty_text fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Nobody who may use the coding agents of this site matches"
+              )
+            end
 
             description fn ->
               dgettext("mishka_gervaz", "The owner may unpair it and sees its tasks first.")
@@ -176,6 +183,7 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tasks at once") end
+            description &Choices.most_text/1
           end
         end
 
@@ -279,8 +287,7 @@ defmodule MishkaAutomation.Coding.Machines.PairForm do
     attribute :at_once, :integer,
       default: 1,
       allow_nil?: false,
-      public?: true,
-      constraints: [min: 1, max: 32]
+      public?: true
 
     attribute :hours, :atom,
       default: :any,

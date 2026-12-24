@@ -6,8 +6,9 @@ defmodule MishkaAutomation.Coding.Machines.UnpairForm do
   @moduledoc """
   "Unpair a machine" (#71): why, and for a machine whose agent signs in with a key of the hub,
   whether that key goes on for its other uses. Saved through `MishkaAutomation.CodingMachine`'s
-  `:unpair` as the person on the page. `keyed`, from the page's defaults, says whether there is such
-  a key.
+  `:unpair` as the person on the page. From the page's defaults, `keyed` says whether there is such
+  a key, `ends` what stops when it ends and `goes_on` what does not when it is kept: the form says the
+  one that fits the switch.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -34,6 +35,22 @@ defmodule MishkaAutomation.Coding.Machines.UnpairForm do
       groups do
         group :machine do
           fields [:machine_id, :keyed, :why, :keep_key]
+        end
+      end
+
+      layout do
+        notice :ends do
+          position {:before_group, :machine}
+          type :error
+          show_when &(not Choices.kept?(&1))
+          content fn state -> state.defaults[:ends] end
+        end
+
+        notice :goes_on do
+          position {:before_group, :machine}
+          type :info
+          show_when &Choices.kept?/1
+          content fn state -> state.defaults[:goes_on] end
         end
       end
 

@@ -199,6 +199,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       }
       request_close={Windows.ask_close("coding-pair-window")}
       class="sm:w-[min(760px,calc(100vw-48px))]"
+      steady
     >
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
@@ -210,7 +211,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         notify_dirty
       />
       <:footer>
-        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+        <span class="min-w-0 flex-1 basis-[220px] text-[11.5px] font-medium text-[#6f6d68]">
           {gettext(
             "The code ends in 10 minutes. Nothing runs on the machine until its agent or runner has used it."
           )}
@@ -272,7 +273,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         </Components.drawer_section>
         <Components.drawer_note>
           {gettext(
-            "Until then it shows as \"Waiting for its first call\". A code that was not used in time makes no machine."
+            "Until then it shows as \"Waiting for its first call\". If nobody uses the code in time, it shows as \"Not paired yet\" for a day, where you can make a new code. Then it is gone."
           )}
         </Components.drawer_note>
       </div>

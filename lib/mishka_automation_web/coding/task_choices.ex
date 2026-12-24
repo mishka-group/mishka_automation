@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
 
   require Ash.Query
 
+  alias MishkaAutomation.Coding.Checks
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.{Design, FormState, Pickers}
 
@@ -94,6 +95,21 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
       ]
     end
   end
+
+  @doc "The checks of this installation, the small ones first."
+  @spec checks() :: [{String.t(), String.t()}]
+  def checks, do: Enum.map(Checks.all(), &{&1.label, &1.key})
+
+  @doc "The ones that are ticked when the form opens: every check."
+  @spec every_check() :: [String.t()]
+  def every_check, do: Enum.map(checks(), &elem(&1, 1))
+
+  @doc """
+  The ticked checks as a task keeps them: none named when all are ticked, so a check that comes to
+  the installation later counts too.
+  """
+  @spec only([String.t()]) :: [String.t()]
+  def only(ticked), do: if(every_check() -- ticked == [], do: [], else: ticked)
 
   @doc "The paired machines of the form's site that run the picked agent, by name."
   @spec machines(Ash.Query.t(), map()) :: Ash.Query.t()

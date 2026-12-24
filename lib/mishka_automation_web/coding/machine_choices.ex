@@ -84,6 +84,10 @@ defmodule MishkaAutomationWeb.Coding.MachineChoices do
   @spec keyed?(map()) :: boolean()
   def keyed?(state), do: value(state, :keyed, "") == "true"
 
+  @doc "Whether the unpair form leaves the key as it is."
+  @spec kept?(map()) :: boolean()
+  def kept?(state), do: keyed?(state) and value(state, :keep_key, "false") == "true"
+
   @doc "Whether the edit form draws the limits."
   @spec limited?(map()) :: boolean()
   def limited?(state), do: part(state) in ["limits", "all"]
@@ -92,9 +96,12 @@ defmodule MishkaAutomationWeb.Coding.MachineChoices do
   @spec whole?(map()) :: boolean()
   def whole?(state), do: part(state) == "all"
 
-  @doc "The line under Tasks at once: the most this machine takes."
+  @doc "The line under Tasks at once: the most this machine takes, or one of the picked kind."
   @spec most_text(map()) :: String.t()
-  def most_text(state), do: gettext("Between 1 and {$most}.", most: value(state, :most, "8"))
+  def most_text(state),
+    do: state |> value(:most, most(%{kind: picked(state)})) |> Fits.at_once_text()
+
+  defp picked(state), do: if(kind_asked?(state), do: :mcp, else: :server)
 
   @doc "The most tasks `machine` takes at once, as the form keeps it."
   @spec most(map()) :: String.t()

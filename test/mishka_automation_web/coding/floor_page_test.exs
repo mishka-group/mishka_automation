@@ -128,6 +128,56 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       assert tasks(ctx) == []
     end
 
+    test "asks for each part in a sentence of its own", ctx do
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+
+      send_form = fn values ->
+        view |> form("#coding-task-window form", %{"form" => values}) |> render_submit()
+      end
+
+      pick = fn from ->
+        view
+        |> form("#coding-task-window form", %{
+          "form" => %{"repository" => "mishka-group/shop", "from" => from}
+        })
+        |> render_change()
+      end
+
+      _picked = pick.("text")
+      html = send_form.(%{"title" => "The feed has no language", "body" => ""})
+      assert html =~ "Say what is wrong, and how to see it."
+      refute html =~ "Give the work a title."
+      refute html =~ "must be present"
+
+      html = pick.("link")
+      refute html =~ "must be present"
+      html = send_form.(%{"link" => "code.test/1"})
+      assert html =~ "A link starts with https:// and has no spaces."
+      refute html =~ "Link A link"
+      assert tasks(ctx) == []
+    end
+
+    test "keeps the checks that stayed ticked, and names none when all did", ctx do
+      [{_first, one} | _others] = MishkaAutomationWeb.Coding.TaskChoices.checks()
+      work = %{"repository" => "mishka-group/shop", "issue" => "1"}
+
+      _html = fill(open(ctx.conn), work)
+      assert [%{checks: []}] = tasks(ctx)
+
+      _html = fill(open(ctx.conn), Map.merge(work, %{"issue" => "2", "checks" => [one]}))
+      assert [[^one]] = for(%{number: 2, checks: checks} <- tasks(ctx), do: checks)
+
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+
+      # Nothing ticked is one empty value, as a browser sends it.
+      none = %{"form" => Map.merge(work, %{"issue" => "3", "checks" => [""]})}
+      html = view |> element("#coding-task-window form") |> render_submit(none)
+      assert html =~ "at least one check"
+      assert has_element?(view, "#coding-task-window", "are not built yet")
+    end
+
     test "is not a reader's to make", ctx do
       reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
       view = open(log_in(build_conn_for_host(), reader))
@@ -369,6 +419,17 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
 
       assert Ask.decide(id, :approved, ctx.admin) == :none
       assert Ask.decide(id, {:rejected, "No"}, ctx.admin) == :none
+
+      # The card says how long an answer may be, before it is typed and when it was too long.
+      {:ok, page, _html} = live(ctx.conn, Routes.decisions_path(card.id))
+      _read = render_async(page)
+      assert render(page) =~ "In your words, at most"
+      form = "[id^=question-] form, form[id^=question-]"
+      long = %{"form" => %{"answer" => %{"words" => String.duplicate("a", 2001)}}}
+      html = page |> form(form, long) |> render_submit()
+      assert html =~ "Your answer"
+      assert html =~ "characters."
+      refute html =~ "__value__"
     end
 
     test "is shown to a reader, who answers nothing", ctx do

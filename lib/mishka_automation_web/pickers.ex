@@ -50,11 +50,13 @@ defmodule MishkaAutomationWeb.Pickers do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  require Ash.Expr
+  import Ash.Expr, only: [expr: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.Bots.Account
-  alias MishkaAutomation.ProjectMember
+  alias MishkaAutomation.{CodingMachine, ProjectMember}
+  alias MishkaAutomation.Decisions.Audience
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
@@ -99,6 +101,27 @@ defmodule MishkaAutomationWeb.Pickers do
       end
 
     Ash.Query.sort(filtered, email: :asc, id: :asc)
+  end
+
+  @doc """
+  A picker of who a coding machine may belong to: of `people/2`, the masters and who may open the
+  page Coding agents or use it through the hub, and the owner the machine has now (`defaults`,
+  `owner_id`).
+  """
+  @spec coders(Ash.Query.t(), map()) :: Ash.Query.t()
+  def coders(query, state) do
+    owner = state |> Map.get(:defaults, %{}) |> value(:owner_id)
+
+    allowed =
+      CodingMachine.readers()
+      |> Enum.map(&Audience.covers(expr(name), &1))
+      |> Enum.reduce(&expr(^&2 or ^&1))
+
+    query
+    |> people(state)
+    |> Ash.Query.filter(
+      is_nil(site_id) or id in ^List.wrap(owner) or exists(permissions, ^allowed)
+    )
   end
 
   @doc """

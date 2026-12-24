@@ -1292,10 +1292,18 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     end
 
     test "a long permission name wraps under Who may answer", ctx do
-      name = "admin:dashboard:automation:knowledge:share"
-      run!(ctx, "Shared", [asked("one", "For the sharers", ["permission:" <> name])])
+      name = "admin:dashboard:my_shop:refunds:approve_without_a_second_look"
+      run!(ctx, "Shared", [asked("one", "For the shop", ["permission:" <> name])])
       wrapped = "[data-testid=chosen-who].\\[overflow-wrap\\:anywhere\\]"
       assert ctx.conn |> open() |> has_element?(wrapped, name)
+    end
+
+    test "a permission of Automation is said in words", ctx do
+      name = "admin:dashboard:automation:agents:write"
+      run!(ctx, "Coding", [asked("one", "For the coders", ["permission:" <> name])])
+      view = open(ctx.conn)
+      assert has_element?(view, "[data-testid=chosen-who]", "who may change the coding agents")
+      refute has_element?(view, "[data-testid=chosen-who]", name)
     end
 
     test "a person named by user:, role: or permission: sees and answers only their own card",

@@ -87,13 +87,10 @@ defmodule MishkaAutomationWeb.Coding.WorkspaceCard do
   defp pressed("host_add", _params, socket),
     do: socket |> assign(:hosting?, true) |> Windows.open(@window)
 
-  defp pressed("host_remove", %{"host" => host}, socket) do
+  defp pressed("host_remove", %{"host" => host}, %{assigns: %{current_user: user}} = socket) do
     confirm = [
       title: gettext("Remove {$host} from the list?", host: host),
-      body:
-        gettext(
-          "A run that needs it will fail at that call. Runs that are going now keep the old list until they end."
-        ),
+      body: remove_body(user),
       tone: :danger,
       confirm_label: gettext("Remove it")
     ]
@@ -116,6 +113,18 @@ defmodule MishkaAutomationWeb.Coding.WorkspaceCard do
   end
 
   defp pressed(_other, _params, socket), do: socket
+
+  defp remove_body(%{site_id: nil}),
+    do:
+      gettext(
+        "It goes from the list of every site that did not add it itself. A run that needs it will fail at that call. Runs that are going now keep the old list until they end."
+      )
+
+  defp remove_body(_user),
+    do:
+      gettext(
+        "A run that needs it will fail at that call. Runs that are going now keep the old list until they end."
+      )
 
   @doc "Undo of a removed host: it is on the list again, which the activity log says too."
   @spec back(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
@@ -169,11 +178,7 @@ defmodule MishkaAutomationWeb.Coding.WorkspaceCard do
       :if={@rules}
       icon="shield"
       title={gettext("Workspace rules")}
-      sub={
-        gettext(
-          "A branch for each run, in a box it cannot leave. These are the defaults of this site."
-        )
-      }
+      sub={card_sub(@user)}
       testid="agents-rules"
     >
       <h3 class="m-0 mb-1.5 text-[12px] font-bold text-[#17161a]">
@@ -266,6 +271,18 @@ defmodule MishkaAutomationWeb.Coding.WorkspaceCard do
     """
   end
 
+  defp card_sub(%{site_id: nil}),
+    do:
+      gettext(
+        "A branch for each run, in a box it cannot leave. What you change here holds for every site that did not change it itself."
+      )
+
+  defp card_sub(_user),
+    do:
+      gettext(
+        "A branch for each run, in a box it cannot leave. These are the defaults of this site."
+      )
+
   defp fixed(rounds) do
     [
       %{
@@ -294,6 +311,15 @@ defmodule MishkaAutomationWeb.Coding.WorkspaceCard do
     ]
   end
 
+  defp window_sub(%{site_id: nil}),
+    do:
+      gettext(
+        "You are on All sites: the box of every site may reach it, except where a site removed it. Everything that is not on the list is refused from inside the box."
+      )
+
+  defp window_sub(_user),
+    do: gettext("Everything that is not on this list is refused from inside the box.")
+
   attr(:hosting?, :boolean, required: true)
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
@@ -308,7 +334,7 @@ defmodule MishkaAutomationWeb.Coding.WorkspaceCard do
       id="coding-host-window"
       icon="globe"
       title={gettext("Add a host the box may reach")}
-      sub={gettext("Everything that is not on this list is refused from inside the box.")}
+      sub={window_sub(@user)}
       request_close={Windows.ask_close("coding-host-window")}
       class="sm:w-[min(560px,calc(100vw-48px))]"
     >
