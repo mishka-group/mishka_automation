@@ -92,6 +92,26 @@ defmodule MishkaAutomation.Hub.EveryReadTest do
     assert crashed(ctx, fn _tool -> [%{}] end) == []
   end
 
+  # No query is built for it: the read's own code would compare a field with nothing.
+  test "a read that needs an argument says which one is missing", ctx do
+    hub = caller(ctx.admin, ctx.site.id, group: "all")
+
+    needs =
+      for %{risk: :read, server_id: nil} = tool <- Catalog.for(hub, "all"),
+          %{type: :read} = action <- [Info.action(tool.resource, tool.action)],
+          names = for(%{allow_nil?: false, default: nil} = arg <- action.arguments, do: arg.name),
+          names != [],
+          do: {tool.name, Enum.map(names, &to_string/1)}
+
+    assert needs != []
+
+    for {name, names} <- needs do
+      %{"errors" => errors} = hub |> another() |> call_tool(name, %{}) |> Error.of()
+      assert Enum.map(errors, & &1["code"]) == Enum.map(names, fn _name -> "required" end), name
+      assert Enum.flat_map(errors, & &1["fields"]) == names, name
+    end
+  end
+
   test "with every field, and with one field beside each related record", ctx do
     assert crashed(ctx, fn tool ->
              names = for name <- Tool.field_names(tool), plain?(tool, name), do: to_string(name)

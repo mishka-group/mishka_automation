@@ -238,7 +238,9 @@ defmodule MishkaAutomation.Hub.Call do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias Ash.Error.Query.Required
   alias Ash.Resource.Info
+  alias AshAi.Tool.Errors
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   alias MishkaAutomation.Helpers.Chain
@@ -1636,8 +1638,12 @@ defmodule MishkaAutomation.Hub.Call do
 
   # A read has nothing to prove. A change of a tool an extension declares as an operation leaves a
   # receipt where the CMS keeps them (`MishkaAutomation.Receipts.ToolReceipt`).
-  defp with_receipt(ash_tool, _tool, %{type: :read}, args, context, _site_id, _how),
-    do: {execute(ash_tool, args, context, nil), nil}
+  defp with_receipt(ash_tool, tool, %{type: :read} = action, args, context, _site_id, _how) do
+    case missing(tool.resource, action, args["input"] || %{}) do
+      [] -> {execute(ash_tool, args, context, nil), nil}
+      missing -> {{:error, Errors.format(missing)}, nil}
+    end
+  end
 
   defp with_receipt(ash_tool, tool, _change, args, %{context: given} = context, site_id, how) do
     ToolReceipt.track(
@@ -1658,6 +1664,16 @@ defmodule MishkaAutomation.Hub.Call do
       &evidence/1
     )
   end
+
+  # The arguments a read can't do without that the call leaves out, as Ash names them. Ash would name
+  # them only after the read's own preparations built their query with no value.
+  defp missing(resource, action, %{} = input) do
+    for %{allow_nil?: false, default: nil, name: name} <- action.arguments,
+        is_nil(input[Atom.to_string(name)]),
+        do: Required.exception(resource: resource, field: name, type: :argument)
+  end
+
+  defp missing(_resource, _action, _no_map), do: []
 
   # Ash AI's answer, made JSON here (`MishkaAutomation.Hub.AnswerData`): its own encoder fails on a
   # value no JSON has.
