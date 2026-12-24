@@ -407,6 +407,13 @@ defmodule MishkaAutomation.Connection do
       end
     end
 
+    read :pick do
+      description "The connections a form may name, a page at a time (`MishkaAutomationWeb.Coding.TaskChoices.connections/2` scopes it to one site)."
+      multitenancy :bypass
+      pagination offset?: true, required?: false
+      prepare build(sort: [name: :asc, id: :asc], select: [:name])
+    end
+
     update :test do
       description "Tests a connection of the person's own site: one signed GET to its address, or its secret opened; the result is kept."
       require_atomic? false

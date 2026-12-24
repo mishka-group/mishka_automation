@@ -86,4 +86,15 @@ defmodule MishkaAutomationWeb.Coding.Parts do
     </Components.card>
     """
   end
+
+  @doc "What a tab of a task says when the task has no repository, so nothing of it is there."
+  def no_repository(assigns) do
+    ~H"""
+    <Components.block title={gettext("This job has no repository.")} testid="job-no-repository">
+      <p class="m-0 px-5 pb-5 text-xs font-medium leading-[1.5] text-[#6f6d68]">
+        {gettext("It ends with the answer of its agent and its files. There is no code to check.")}
+      </p>
+    </Components.block>
+    """
+  end
 end

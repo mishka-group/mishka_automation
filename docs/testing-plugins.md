@@ -573,6 +573,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:channel:platforms"` | `%{modules: [...]}` | `MishkaAutomation.Channels.Platform` modules, the chat platforms a site connects an account on ("A chat platform that hears") | `channels_test.exs` |
 | `"automation:coding:agents"` | `%{modules: [...]}` | `MishkaAutomation.Coding.Agent` modules, the coding agents a site gives work to ([coding.md](coding.md)); `PluginCase` with `kind: :coding_agents` | `coding/seam_test.exs` |
 | `"automation:coding:boxes"` | `%{modules: [...]}` | `MishkaAutomation.Coding.Box` modules, the boxes a runner may put an agent in; `PluginCase` with `kind: :coding_boxes` | `coding/seam_test.exs` |
+| `"automation:coding:checks"` | `%{modules: [...]}` | `MishkaAutomation.Coding.Check` modules, what the server runner runs on a hand-in: a command, its time and what it needs ([coding.md](coding.md)) | `coding/seam_test.exs` |
 | `"automation:coding:hosts"` | `%{modules: [...]}` | `MishkaAutomation.Coding.Host` modules, where repositories, issues and pull requests are | `coding/seam_test.exs` |
 | `"automation:channel:heard"` | `%{heard:, outcome: nil}` | `outcome: %{by:, note:}` when the hook takes what a chat told; one that finds an outcome leaves it (`MishkaAutomation.Channels`) | `channels_test.exs` |
 | `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |

@@ -1,0 +1,25 @@
+{
+  "kind": "check",
+  "machine": "3f0c4a52-6f0e-4d0c-9d6b-0a4f2f1f7a11",
+  "task": "8c2b7c0e-1a5d-4b77-8f0e-5d1e2a3b4c5d",
+  "attempt": 1,
+  "round": 1,
+  "box": "container",
+  "repository": "https://code.test/shop/catalog",
+  "base": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "patch": {
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 1834
+  },
+  "setup": ["mix deps.get"],
+  "checks": [
+    { "key": "test", "run": "mix test", "needs": null, "seconds": 600 },
+    { "key": "format", "run": "mix format --check-formatted", "needs": null, "seconds": 120 },
+    { "key": "credo", "run": "mix credo --strict", "needs": "mix help credo", "seconds": 300 }
+  ],
+  "first": "test",
+  "minutes": 30,
+  "hosts": ["hex.pm", "repo.hex.pm"],
+  "number": "b1b0c6a5e2f84e1d9d7a",
+  "ends": 1766534520
+}

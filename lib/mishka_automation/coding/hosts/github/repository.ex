@@ -49,6 +49,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Repository do
   @spec piece(String.t()) :: String.t()
   def piece(part), do: URI.encode(part, &URI.char_unreserved?/1)
 
+  @doc "The address git clones the repository `key` from, on the connection's own GitHub."
+  @spec address(map(), String.t()) :: {:ok, String.t()} | {:error, Api.failure()}
+  def address(connection, key) do
+    with {:ok, _path} <- path(key),
+         do: {:ok, "https://" <> web_host(connection) <> "/" <> key <> ".git"}
+  end
+
   ## The repositories of a token
 
   @doc "The keys of the `count` repositories pushed to last, and whether the answer shows a token that may push."
@@ -214,9 +221,13 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub.Repository do
     end
   end
 
-  @doc "The commit a branch or a whole hash names, and its tree."
-  @spec commit(Api.client(), String.t(), String.t()) ::
+  @doc "The commit a branch or a whole hash names, and its tree; the last one of the first branch for nil."
+  @spec commit(Api.client(), String.t(), String.t() | nil) ::
           {:ok, %{sha: String.t(), tree: String.t()}} | {:error, Api.failure()}
+  def commit(client, key, nil) do
+    with {:ok, %{branch: branch}} <- facts(client, key), do: commit(client, key, branch)
+  end
+
   def commit(client, key, ref) do
     case hash?(ref) do
       true ->

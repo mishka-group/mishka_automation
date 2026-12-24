@@ -36,6 +36,7 @@ defmodule MishkaAutomation.Events do
   | `channel_platforms/0` | `"automation:channel:platforms"` (the chat platforms) |
   | `coding_agents/0` | `"automation:coding:agents"` (the coding agents) |
   | `coding_boxes/0` | `"automation:coding:boxes"` (the boxes a runner puts an agent in) |
+  | `coding_checks/0` | `"automation:coding:checks"` (the checks of what an agent hands in) |
   | `coding_hosts/0` | `"automation:coding:hosts"` (where repositories and their issues are) |
 
   ## Other events
@@ -156,6 +157,7 @@ defmodule MishkaAutomation.Events do
   | `knowledge_page/0` | `"automation.knowledge"` | Knowledge |
   | `knowledge_note_page/0` | `"automation.knowledge.note"` | One note of Knowledge |
   | `eval_suite_page/0` | `"automation.eval_suite"` | One eval suite: its tabs (#69, #242) |
+  | `job_page/0` | `"automation.agents.job"` | One task of a coding agent: its tabs (#70) |
   | `machine_page/0` | `"automation.agents.machine"` | One machine of the coding agents: its tabs (#71) |
 
   A function here is read where the name is needed, and in a module attribute where a pattern
@@ -493,6 +495,10 @@ defmodule MishkaAutomation.Events do
   @spec eval_suite_page() :: String.t()
   def eval_suite_page, do: "automation.eval_suite"
 
+  @doc ~s(The page key of one task of a coding agent: `"automation.agents.job"`.)
+  @spec job_page() :: String.t()
+  def job_page, do: "automation.agents.job"
+
   @doc ~s(The page key of one machine of the coding agents: `"automation.agents.machine"`.)
   @spec machine_page() :: String.t()
   def machine_page, do: "automation.agents.machine"
@@ -608,6 +614,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:coding_boxes` kind: `"automation:coding:boxes"`.)
   @spec coding_boxes() :: String.t()
   def coding_boxes, do: "automation:coding:boxes"
+
+  @doc ~s(The event of the `:coding_checks` kind: `"automation:coding:checks"`.)
+  @spec coding_checks() :: String.t()
+  def coding_checks, do: "automation:coding:checks"
 
   @doc ~s(The event of the `:coding_hosts` kind: `"automation:coding:hosts"`.)
   @spec coding_hosts() :: String.t()

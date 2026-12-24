@@ -232,9 +232,6 @@ defmodule MishkaAutomationWeb.Coding.PullCard do
             {gettext("Gives"), @verb.gives}
           ]} />
         </Components.drawer_section>
-        <Components.drawer_note :if={@verb[:later]} tone={:warn} testid="coding-verb-later">
-          {@verb.later}
-        </Components.drawer_note>
         <Components.drawer_note>
           {gettext(
             "Every call goes through the hub: the tool policy, the rate limit and the log are the same as for any other caller."
@@ -325,9 +322,7 @@ defmodule MishkaAutomationWeb.Coding.PullCard do
             "Hands the work in. The server runs its checks. The agent cannot pass its own work."
           ),
         takes: gettext("the task id and a summary"),
-        gives: gettext("the result of the server checks"),
-        later:
-          gettext("This site has no place to run the checks yet, so no work can pass for now.")
+        gives: gettext("the result of the server checks")
       }
     ]
 end

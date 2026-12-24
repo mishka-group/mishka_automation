@@ -222,6 +222,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.CodingLine
     resource MishkaAutomation.CodingFile
     resource MishkaAutomation.CodingMessage
+    resource MishkaAutomation.CodingSubmit
     resource MishkaAutomation.Coding.Tasks.Agent
     resource MishkaAutomation.Coding.Machines.PairForm
     resource MishkaAutomation.Coding.Machines.EditForm

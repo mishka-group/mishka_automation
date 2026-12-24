@@ -4,8 +4,8 @@ Claude Code, Codex and OpenCode take work from a site and do it on a machine tha
 (`MishkaAutomation.Coding`, [ADR 0059](adr/0059-the-site-decides-and-a-machine-only-works.md)).
 **Built today:** the three kinds of plugin, the plugin with its switch and settings, the two shapes, the
 machines with their pairing and pages, the tasks with the six tools of an agent, GitHub as a code host, the
-runner with its three agents, its container and its checks, and the page Coding agents with its factory floor.
-**Not built yet:** the page of one task, work sent to a runner and the checks' page (#24).
+runner with its three agents, its container and its checks, the page Coding agents with its factory floor, and
+what a site makes of the checks, with the page of a task. **Not built yet:** work sent to a runner (#24).
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -26,6 +26,7 @@ the site ◀── a report: lines, turn, cost ── the machine
 |---|---|---|
 | `:coding_agents`, `"automation:coding:agents"` | `Coding.Agent`: the ways work reaches it, `:pull` and `:push`, and the lines that add the hub to it | Claude Code (both ways), Codex and OpenCode (`:pull`) |
 | `:coding_boxes`, `"automation:coding:boxes"` | `Coding.Box`: whether untrusted work may run in it, and what is missing while no runner has it | container, gVisor, microVM |
+| `:coding_checks`, `"automation:coding:checks"` | `Coding.Check`: the command, its time, what it needs, and a hint for the agent when it fails | format, compile, tests, Credo, Dialyzer |
 | `:coding_hosts`, `"automation:coding:hosts"` | `Coding.Host`: repositories, the work of an issue, a commit's tree, a pull request, its checks | GitHub |
 
 The program that starts an agent or a box is the runner's, never the site's.
@@ -124,7 +125,9 @@ A master changes any site's machine on that site; its owner may unpair it withou
 | Call | Sends | Gets |
 |---|---|---|
 | `POST /automation/runner/pair` | `Hello` and the code | the machine's id and name, its key, the public key its work is signed with, the hub's address |
-| `POST /automation/runner/poll` | `Hello`, with the key as a bearer | whether it is paused, its limit, its work and orders (both empty until the site sends work), when to call again |
+| `POST /automation/runner/poll` | `Hello`, with the key as a bearer | whether it is paused, its limit, its work and orders, when to call again |
+| `POST /automation/runner/patch` | which round | the bytes an agent handed in, for the server runner that checks them |
+| `POST /automation/runner/checked` | `Coding.Checks.Told`: what each check said so far | an order to stop when nobody waits for the round |
 
 `401` is a key that no longer works, `404` a code that is not valid or a site that switched the plugin off,
 `429` too many calls, with `retry-after`.
@@ -171,7 +174,42 @@ One shape for every way of working (`Coding.HandIn`): `answer`, its final words;
 |---|---|
 | `wrong` | the output does not fit its shape, or a file is refused: `wrong` says each reason, and the agent hands in again |
 | `done` | a task with no repository: nothing is left to check |
-| `no_result` | a task with a repository, until a site has a place to run checks. The task stays with its agent |
+| `send` | a task with a repository: `command` sends the commits to the check place |
+| `checking`, `passed`, `failed` | what the checks say (below); `failed` brings the last lines and the fix rounds left |
+| `no_result` | nobody can check it, with `why`. A person has to change something |
+
+## The checks
+
+An agent never passes its own work. What it hands in is checked by the site's server runner, on a clean copy
+of the repository, in a box (`Coding.Checks`):
+
+```text
+tasks.submit ▶ an address ▶ git format-patch | curl ▶ the server runner checks ▶ the site decides
+     ▲                                                                              │
+     └── tasks.submit again: passed, or the failing lines and one more fix round ◀──┘
+```
+
+- **The address** works once, for ten minutes, for this claim of this task. It takes 2 MB of what
+  `git format-patch` writes, and nothing else; what it refuses, it says in one sentence.
+- **The commit the work starts from** is the last one of the repository's first branch when the task names
+  none. The site asks its code host for it once.
+- **A round** is a row (`CodingSubmit`): what was handed in, what each check said, the tree that was checked.
+  "Run the checks again" makes a new round over the same commits, so an answer is never rewritten.
+
+| The round | Means | Then |
+|---|---|---|
+| `:passed` | every check of the task passed, on all commits | its stage is the review |
+| `:failed` | a check failed, or the commits do not fit | a fix round, and after the last one a person |
+| `:no_result` | something could not be said: a tool is missing, the time was up, the runner went away | a person, and no fix round is spent |
+| `:closed` | the task was stopped or freed | nothing: its runner is told to stop |
+
+A task names its checks, or must pass all of the site's. A repository without Credo or Dialyzer needs a task
+that names the others, since no result never counts as passed.
+
+**The evidence.** The tests also run on the agent's first commit alone. They must fail there and pass on the
+branch: that is how a person sees that the failing test came before the fix.
+
+A check of your own is a module behind `"automation:coding:checks"` (the example is in `Coding.Check`).
 
 ### Who answers `tasks.ask`
 
@@ -194,7 +232,7 @@ Ed25519 over exactly its bytes.
 | Address, under `/admin/dashboard/automation` | Page | Opens with |
 |---|---|---|
 | `/agents` | Coding agents (#40) | `automation:agents` |
-| `/agents/jobs/:id` | One task (#70) | `automation:agents` |
+| `/agents/jobs/:id` | One task (#70): its stages, its changes and its checks | `automation:agents` |
 | `/agents/machines/:id` | One machine (#71) | `automation:agents` |
 
 The list reads the floor once and splits it in memory (`Coding.Floor`): the tasks, who works now with the last

@@ -78,6 +78,7 @@ defmodule MishkaAutomation.CodingTask do
   @quiet_minutes 30
   @given [
     :project_id,
+    :connection_id,
     :repository,
     :source,
     :number,
@@ -95,7 +96,8 @@ defmodule MishkaAutomation.CodingTask do
     :output_shape
   ]
   @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :let_go]
-  @system @agents_own ++ [:quiet, :trim, :trimmed, :engine_read]
+  @checks_own [:start_from, :check, :judge]
+  @system @agents_own ++ @checks_own ++ [:quiet, :trim, :trimmed, :engine_read]
 
   postgres do
     table "mishka_automation_coding_tasks"
@@ -105,6 +107,7 @@ defmodule MishkaAutomation.CodingTask do
       reference :site, on_delete: :delete
       reference :project, on_delete: :delete
       reference :machine, on_delete: :nilify
+      reference :connection, on_delete: :nilify
       reference :made_by, on_delete: :nilify
       reference :stopped_by, on_delete: :nilify
       reference :run, on_delete: :nilify
@@ -114,6 +117,7 @@ defmodule MishkaAutomation.CodingTask do
       index [:state, :id]
       index [:project_id], all_tenants?: true
       index [:machine_id], where: "machine_id IS NOT NULL", all_tenants?: true
+      index [:connection_id], where: "connection_id IS NOT NULL", all_tenants?: true
       index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
       index [:stopped_by_id], where: "stopped_by_id IS NOT NULL", all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
@@ -194,6 +198,10 @@ defmodule MishkaAutomation.CodingTask do
       validate Shape
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
       validate ForMachine
+
+      validate {TenantIsolation,
+                field: :connection_id, resource: MishkaAutomation.Connection, optional: true}
+
       change relate_actor(:made_by, allow_nil?: true)
       change Branch
     end
@@ -207,6 +215,10 @@ defmodule MishkaAutomation.CodingTask do
       change TenantFromSite
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
       validate ForMachine
+
+      validate {TenantIsolation,
+                field: :connection_id, resource: MishkaAutomation.Connection, optional: true}
+
       change relate_actor(:made_by, allow_nil?: true)
       change Branch
     end
@@ -266,6 +278,48 @@ defmodule MishkaAutomation.CodingTask do
       change LetGo
       change {Log, tag: :ready, say: :again}
       change MishkaAutomation.Coding.Tasks.Hint
+    end
+
+    update :check_again do
+      description "\"Run the checks again\": the commits that were handed in last are checked once more."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change filter(expr(state in ^[:checking, :waiting, :opening, :done, :failed]))
+      change {Log, tag: :server, say: :check_again}
+      change MishkaAutomation.Coding.Checks.Reopen
+    end
+
+    update :start_from do
+      description "The commit its branch starts from, read once from its code host."
+      accept [:base]
+      change filter(expr(is_nil(base)))
+    end
+
+    update :check do
+      description "Its agent handed its commits in, and the site checks them."
+      require_atomic? false
+      accept []
+      argument :text, :string, allow_nil?: false
+      change filter(expr(state in ^@working))
+      change set_attribute(:state, :checking)
+      change set_attribute(:stage, :checks)
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+      change {Log, tag: :git, say: :text}
+    end
+
+    update :judge do
+      description "The checks are over (`MishkaAutomation.Coding.Checks.Outcome`): it goes on, back to its agent, or to a person."
+      require_atomic? false
+      accept [:state, :stage, :fix_round]
+      argument :text, :string, allow_nil?: false
+      change filter(expr(state == :checking))
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+
+      change set_attribute(:ended_at, &DateTime.utc_now/0),
+        where: [attribute_equals(:state, :failed)]
+
+      change {Log, tag: :server, say: :text}
     end
 
     update :claim do
@@ -381,7 +435,7 @@ defmodule MishkaAutomation.CodingTask do
       authorize_if {AccessPermissions, permissions: CodingMachine.readers()}
     end
 
-    policy action([:add, :master_add, :free, :stop, :take_over, :undo_stop, :again]) do
+    policy action([:add, :master_add, :free, :stop, :take_over, :undo_stop, :again, :check_again]) do
       authorize_if {AccessPermissions, permissions: CodingMachine.writers()}
     end
 
@@ -601,6 +655,12 @@ defmodule MishkaAutomation.CodingTask do
     belongs_to :project, MishkaAutomation.Project, public?: true
     belongs_to :machine, CodingMachine, public?: true
     belongs_to :run, MishkaAutomation.Run, public?: true
+
+    belongs_to :connection, MishkaAutomation.Connection do
+      public? true
+
+      description "The site's connection to the code host of its repository; the only one the site has when none is named."
+    end
 
     has_many :files, MishkaAutomation.CodingFile do
       destination_attribute :task_id

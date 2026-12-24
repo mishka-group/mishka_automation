@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Coding.Machines.Hello do
   @moduledoc """
   What a runner says of its machine when it pairs and at every call of its door: its `version`, the
   `agents` it found and the `boxes` it can start, and the `sessions` it has open (`task` and
-  `attempt`). It comes from outside, so a key nobody named is refused and every list has a size.
+  `attempt`), and with `checks` the rounds of checks it runs. It comes from outside, so a key nobody named is refused and every list has a size.
   """
 
   use GuardedStruct
@@ -31,6 +31,16 @@ defmodule MishkaAutomation.Coding.Machines.Hello do
       derives: "validate(list, max_len=32)" do
       field :task, String.t(), enforce: true, derives: "validate(uuid)"
       field :attempt, pos_integer(), enforce: true, derives: "validate(integer, min_len=1)"
+    end
+
+    sub_field :checks, list(struct()),
+      structs: true,
+      default: [],
+      authorized_fields: true,
+      derives: "validate(list, max_len=32)" do
+      field :task, String.t(), enforce: true, derives: "validate(uuid)"
+      field :attempt, pos_integer(), enforce: true, derives: "validate(integer, min_len=1)"
+      field :round, pos_integer(), enforce: true, derives: "validate(integer, min_len=1)"
     end
   end
 end

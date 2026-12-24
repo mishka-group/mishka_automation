@@ -5,7 +5,8 @@
 for {name, kind, module} <- [
       {ScriptAgent, :coding_agents, MishkaAutomation.CodingSeamTest.Agent},
       {JailBox, :coding_boxes, MishkaAutomation.CodingSeamTest.Box},
-      {CodeShelf, :coding_hosts, MishkaAutomation.CodingSeamTest.Host}
+      {CodeShelf, :coding_hosts, MishkaAutomation.CodingSeamTest.Host},
+      {LintCheck, :coding_checks, MishkaAutomation.CodingSeamTest.Check}
     ] do
   defmodule Module.concat(MishkaAutomation.Test.Hooks, name) do
     @moduledoc "Adds one plugin of the coding agents, as an extension's hook would."
@@ -22,7 +23,7 @@ end
 
 defmodule MishkaAutomation.CodingSeamTest do
   @moduledoc """
-  What every part of the coding agents stands on (ADR 0059): the three kinds of plugin, the plugin a
+  What every part of the coding agents stands on (ADR 0059): the four kinds of plugin, the plugin a
   site switches with its three settings, and the two shapes that pass between a site and a machine.
   """
 
@@ -30,9 +31,10 @@ defmodule MishkaAutomation.CodingSeamTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.{Coding, Plugins}
+  alias MishkaAutomation.Coding.Checks.{Told, Work}
   alias MishkaAutomation.Coding.{Envelope, Report}
   alias MishkaAutomation.Settings.Installed
-  alias MishkaAutomation.Test.Hooks.{CodeShelf, JailBox, ScriptAgent}
+  alias MishkaAutomation.Test.Hooks.{CodeShelf, JailBox, LintCheck, ScriptAgent}
 
   defmodule Agent do
     use MishkaAutomation.Coding.Agent,
@@ -57,6 +59,14 @@ defmodule MishkaAutomation.CodingSeamTest do
     def needs, do: "This needs a runner that has jails."
   end
 
+  defmodule Check do
+    use MishkaAutomation.Coding.Check,
+      key: "probe.assets",
+      label: "Assets build",
+      summary: "The front end still builds.",
+      run: "mix assets.build"
+  end
+
   defmodule Host do
     use MishkaAutomation.Coding.Host,
       key: "probe.shelf",
@@ -66,6 +76,8 @@ defmodule MishkaAutomation.CodingSeamTest do
 
     @impl true
     def repositories(_connection, _search, _page), do: {:ok, %{repositories: [], more?: false}}
+    @impl true
+    def address(_connection, repository), do: {:ok, "https://shelf.test/" <> repository}
     @impl true
     def work(_connection, _repository, _reference), do: {:error, "The shelf has no such issue."}
     @impl true
@@ -83,13 +95,15 @@ defmodule MishkaAutomation.CodingSeamTest do
   defp fields({:error, errors}), do: errors |> List.wrap() |> Enum.map(& &1.field)
 
   describe "plugins" do
-    test "an extension adds an agent, a box and a code host beside the core's" do
+    test "an extension adds an agent, a box, a check and a code host beside the core's" do
       :ok = plug_in(:coding_agents, ScriptAgent)
       :ok = plug_in(:coding_boxes, JailBox)
+      :ok = plug_in(:coding_checks, LintCheck)
       :ok = plug_in(:coding_hosts, CodeShelf)
 
       assert keys(:coding_agents) == ~w(claude_code codex opencode probe.agent)
       assert keys(:coding_boxes) == ~w(container gvisor microvm probe.jail)
+      assert keys(:coding_checks) == ~w(format compile test credo dialyzer probe.assets)
       assert keys(:coding_hosts) == ~w(github probe.shelf)
       assert {:ok, Host} = Plugins.fetch(:coding_hosts, "probe.shelf")
     end
@@ -170,6 +184,29 @@ defmodule MishkaAutomation.CodingSeamTest do
         Base.decode64!(key),
         :ed25519
       ])
+    end
+  end
+
+  describe "a round of checks" do
+    test "of the fixture is one the site makes, with no other command, host or size" do
+      work = fixture("check")
+      assert {:ok, %Work{first: "test", checks: [_test, _format, _credo]}} = Work.builder(work)
+
+      assert {:error, _unknown} = work |> Map.put("token", "x") |> Work.builder()
+      assert {:error, _host} = work |> Map.put("hosts", ["https://hex.pm/x"]) |> Work.builder()
+      assert {:error, _base} = work |> Map.put("base", "main") |> Work.builder()
+      assert {:error, _patch} = work |> Map.put("patch", "x") |> Work.builder()
+    end
+
+    test "of the fixture is read as its runner tells it, and nothing it may not say" do
+      told = fixture("checked")
+
+      assert {:ok, %Told{ended: nil, commits: 2, fits: true, checks: checks}} = Told.builder(told)
+      assert Enum.map(checks, & &1.state) == ~w(failed passed no_result)
+
+      assert {:error, _unknown} = told |> Map.put("passed", true) |> Told.builder()
+      assert {:error, _ended} = told |> Map.put("ended", "won") |> Told.builder()
+      assert {:error, _tree} = told |> Map.put("tree", "main") |> Told.builder()
     end
   end
 

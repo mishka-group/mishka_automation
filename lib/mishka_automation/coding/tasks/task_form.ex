@@ -42,6 +42,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
             :site_id,
             :project_id,
             :repository,
+            :connection_id,
             :from,
             :issue,
             :link,
@@ -120,7 +121,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
           content fn ->
             dgettext(
               "mishka_gervaz",
-              "The agent cannot pass its own work. Only the checks of this site can, and it has no place to run them yet: a task made now is worked on and can't be passed."
+              "The agent cannot pass its own work. Only the checks of this site can, and they run on its server runner."
             )
           end
         end
@@ -174,6 +175,33 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
               dgettext(
                 "mishka_gervaz",
                 "As its host names it. The agent must be able to reach it."
+              )
+            end
+          end
+        end
+
+        field :connection_id, :relation do
+          resource MishkaAutomation.Connection
+          display_field :name
+          search_field :name
+          mode :search
+          load_action :pick
+          load &Choices.connections/2
+          depends_on :project_id
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Connection") end
+            placeholder fn -> dgettext("mishka_gervaz", "The only one of this site") end
+
+            empty_text fn ->
+              dgettext("mishka_gervaz", "No connection for this project matches")
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Pick one when this site has more than one connection to the place its code is kept."
               )
             end
           end
@@ -421,6 +449,8 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm do
       public?: true,
       constraints: [max_length: 200]
 
+    attribute :connection_id, :uuid, public?: true
+
     attribute :from, :atom,
       default: :issue,
       allow_nil?: false,
@@ -469,7 +499,7 @@ defmodule MishkaAutomation.Coding.Tasks.TaskForm.Save do
   alias MishkaAutomation.{CodingTask, Scope}
   alias MishkaAutomationWeb.Coding.TaskChoices
 
-  @kept [:project_id, :repository, :level, :rounds, :budget]
+  @kept [:project_id, :repository, :connection_id, :level, :rounds, :budget]
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do

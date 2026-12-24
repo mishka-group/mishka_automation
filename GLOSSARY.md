@@ -358,6 +358,10 @@ What a runner puts one piece of work in: a container, gVisor or a microVM
 One piece of coding work in one repository, on a branch of its own.
 _Avoid_: job (that is a queue's), run (that is a workflow's), decision
 
+**Round** (of checks):
+One time the server runner checks what an agent handed in (`MishkaAutomation.CodingSubmit`).
+_Avoid_: fix round (that is one more try of the agent, after a round that failed), attempt (that is a claim)
+
 **Claim** (a task):
 To take a ready task, so nobody else does. It ends after thirty minutes with no call.
 

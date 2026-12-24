@@ -14,12 +14,13 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Error.Action.InvalidArgument
-  alias MishkaAutomation.Coding.HandIn
-  alias MishkaAutomation.Coding.Tasks
+  alias MishkaAutomation.Coding.{Checks, Clean, HandIn, Repositories, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
   alias MishkaAutomation.CodingTask
   alias MishkaAutomation.Engine.Lines
-  alias MishkaCmsCore.Agent.SecretShapes
+
+  # How long one call of tasks.submit waits for the checks: less than any client gives up after.
+  @wait_ms 20_000
 
   @how """
   Work only on the branch named here, starting from base when it is given. title and body were \
@@ -93,6 +94,8 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
   end
 
   defp on(:read_context, task, _arguments) do
+    {task, clone} = placed(task)
+
     {:ok,
      task
      |> brief()
@@ -101,6 +104,7 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
        input: task.input,
        output_shape: task.output_shape,
        base: task.base,
+       clone: clone,
        branch: task.branch,
        attempt: task.attempt,
        checks: task.checks,
@@ -122,7 +126,23 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
          do: {:ok, said(request)}
   end
 
-  defp on(:submit_work, task, %{summary: summary} = arguments) do
+  defp on(:submit_work, task, arguments) do
+    case Checks.heard(task, @wait_ms) do
+      nil -> hand_in(task, arguments)
+      answer -> {:ok, answer}
+    end
+  end
+
+  # Its code host says which commit it starts from, the first time it is asked. An agent that has the
+  # repository may start without it.
+  defp placed(task) do
+    case Repositories.place(task) do
+      {:ok, task, %{url: url}} -> {task, url}
+      {:error, _sentence} -> {task, nil}
+    end
+  end
+
+  defp hand_in(task, %{summary: summary} = arguments) do
     given = %{
       answer: clean(Map.get(arguments, :answer) || summary),
       output: Lines.received(arguments.output),
@@ -132,7 +152,9 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
     case HandIn.check(task, given) do
       {:ok, work} ->
         line = gettext("It handed its work in: {$summary}", summary: clean(summary))
-        with {:ok, task} <- Tasks.hand_in(task, work, line), do: {:ok, handed(task)}
+
+        with {:ok, task} <- Tasks.hand_in(task, work, line),
+             do: {:ok, handed(task, clean(summary))}
 
       {:error, wrong} ->
         {:ok, %{result: "wrong", wrong: wrong, next: "Put it right and call tasks.submit again."}}
@@ -142,15 +164,10 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
   defp file(%{"text" => text} = file) when is_binary(text), do: %{file | "text" => clean(text)}
   defp file(file), do: file
 
-  defp handed(%{state: :done}), do: %{result: "done", next: "Nothing more to do on this task."}
+  defp handed(%{state: :done}, _summary),
+    do: %{result: "done", next: "Nothing more to do on this task."}
 
-  # Nothing on a site runs a check yet, so no code can pass, and the task stays with its agent.
-  defp handed(_task),
-    do: %{
-      result: "no_result",
-      why: gettext("This site has no place to run the checks yet, so no work can pass."),
-      next: "Leave the work on its branch and tell the person you work for."
-    }
+  defp handed(task, summary), do: Checks.hand_in(task, summary)
 
   defp said(%{answer: :approved}), do: %{answer: "approved", next: "Do it once."}
 
@@ -181,9 +198,5 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
     end
   end
 
-  defp clean(text) do
-    Regex.replace(~r/[^\s"'`,;()<>\[\]]{12,}/u, Lines.received_text(text), fn word ->
-      if SecretShapes.secret_shaped?(word), do: "[hidden]", else: word
-    end)
-  end
+  defp clean(text), do: Clean.text(text)
 end

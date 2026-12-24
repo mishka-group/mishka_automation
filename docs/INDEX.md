@@ -29,7 +29,7 @@ whether it is current.
 | [knowledge-board-check.md](knowledge-board-check.md) | every element of the Knowledge and Note boards, its state before the check of 2026-12-20, what was built and the test that proves it; what waits on a later stage | current |
 | [knowledge-plugins.md](knowledge-plugins.md) | for a plugin's author: extending Knowledge (linked and capturing sources, parsers, cut rules, enrichers, embedders, search arms, rerankers, memory systems, eval cases, the moments) with a tested hook each, its telemetry and the test kit that proves it | current |
 | [evals-plugins.md](evals-plugins.md) | for a plugin's author: an eval suite of a part of your own, a check, a report and a gate, each with a tested example and the test kit that proves it | current |
-| [coding.md](coding.md) | coding agents: who does what, the three kinds of plugin, the settings, what passes between a site and a machine, the pages, what is built and what is not | current |
+| [coding.md](coding.md) | coding agents: who does what, the four kinds of plugin, the settings, the checks of what an agent hands in, what passes between a site and a machine, the pages, what is built and what is not | current |
 | [bots.md](bots.md) | bots: from a message to an answer with its sources, who does what, permissions, what is not built | current |
 | [channels.md](channels.md) | chats: how a chat platform joins Automation, who does what, its callbacks, the pages' addresses and permissions, what is built and what is not | current |
 | [receipts.md](receipts.md) | receipts: what the CMS itself verified of a change, how to read one, act on one (alert, workflow, check), show its record and assert it in a test; every event and telemetry | current |

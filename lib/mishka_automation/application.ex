@@ -204,13 +204,14 @@ defmodule MishkaAutomation.Application do
 
   # The coding agents: their three settings (`automation:plugin:settings`), the hub tools an agent
   # works with (`hub:tools`), what a runner's key starts with (`agent:secret_shapes`), a person's
-  # answer to an agent (`automation:decision:answered`) and the tabs of a machine's page
+  # answer to an agent (`automation:decision:answered`) and the tabs of a task's and a machine's page
   # (`dashboard:page_parts`).
   @coding [
     MishkaAutomation.Coding.Settings,
     MishkaAutomation.Hooks.CodingTools,
     MishkaAutomation.Hooks.CodingSecretShapes,
     MishkaAutomation.Hooks.CodingAnswered,
+    MishkaAutomation.Hooks.JobPage,
     MishkaAutomation.Hooks.MachinePage
   ]
 
