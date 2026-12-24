@@ -417,7 +417,7 @@ defmodule MishkaAutomation.Evals.Runner do
               asked_for: ask.for,
               against_id: beside(suite, ask),
               tries: tries(suite, subject),
-              bar: suite.bar,
+              bar: Evals.bar(suite),
               cap: cap,
               cases: count,
               full_run_id: ask.full_run_id

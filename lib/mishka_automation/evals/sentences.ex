@@ -122,6 +122,7 @@ defmodule MishkaAutomation.Evals.Sentences do
 
     cond do
       passing * 100 >= bar * of -> reached(div(passing * 100, of), bar)
+      bar == 100 -> not_every(of - passing)
       high * 100 < bar -> gettext("It is under its bar of {$bar}%.", bar: bar)
       true -> under(of, bar)
     end
@@ -129,6 +130,13 @@ defmodule MishkaAutomation.Evals.Sentences do
 
   defp reached(share, bar),
     do: gettext("{$share}% passed here, and the bar is {$bar}%.", share: share, bar: bar)
+
+  defp not_every(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Every case must pass, and 1 did not.}}\n* {{Every case must pass, and {$count} did not.}}",
+        count: count
+      )
 
   defp under(1, bar),
     do: gettext("It is under its bar of {$bar}%, but 1 example cannot prove it.", bar: bar)

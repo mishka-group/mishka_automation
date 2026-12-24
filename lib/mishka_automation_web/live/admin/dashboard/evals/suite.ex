@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaAutomationWeb.Evals.{BesideLive, CandidateDrawer, CaseDrawer, SuiteTabs, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Run.Words, as: RunWords
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
   alias MishkaGervaz.Toast
@@ -235,8 +236,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(suite: suite, missing: nil, page_title: suite.shown_name, context: context)
     |> assign(reader: user, may_manage?: may_manage?(suite, user), case_form: case_form(suite))
     |> assign(tabs: PageParts.all(@page, :tab, context), remedy: remedy(suite))
+    |> assign(:trial, trial(suite, user))
     |> waiting()
   end
+
+  # A suite that never ran on the models in use may have been tried on another one.
+  defp trial(%{last_run: %EvalRun{}}, _user), do: nil
+  defp trial(suite, user), do: if(OnModel.tries?(suite), do: OnModel.newest_trial(suite, user))
 
   # How many runs wait to be read, for who may say what they are.
   defp waiting(%{assigns: %{suite: %{kind: :workflow} = suite, may_manage?: true}} = socket),
@@ -845,7 +851,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
     [
       gettext("{$passing} of {$of} cases pass on it.", passing: run.passing, of: of),
-      Sentences.bar(run.passing, of, suite.bar)
+      Sentences.bar(run.passing, of, Evals.bar(suite))
     ]
     |> Enum.reject(&is_nil/1)
     |> Enum.join(" ")
@@ -1041,7 +1047,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       assigns
       |> assign(:last, last)
       |> assign(:running, loaded(suite.current_run))
-      |> assign(:pill, pill(suite, last))
+      |> assign(:pill, pill(suite, last, assigns.trial))
       |> assign(:cannot, cannot(suite))
       |> assign(
         :tab_links,
@@ -1179,6 +1185,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         <.banner
           suite={@suite}
           last={@last}
+          trial={@trial}
           running={@running}
           remedy={@remedy}
           may?={@may_manage?}
@@ -1265,11 +1272,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   defp loaded(%Ash.NotLoaded{}), do: nil
   defp loaded(value), do: value
 
-  defp pill(suite, last) do
+  defp pill(suite, last, trial) do
     {tone, label} =
       cond do
         suite.current_run not in [nil, %Ash.NotLoaded{}] -> {:info, gettext("Running…")}
         is_map(suite.unready) or is_binary(suite.could_not) -> {:mute, gettext("Not checked")}
+        is_nil(last) and is_map(trial) -> {:mute, gettext("Model in use not tried")}
         is_nil(last) -> {:mute, gettext("Not run yet")}
         true -> {Words.tone(last), Words.result(last)}
       end
@@ -1287,6 +1295,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   attr(:suite, :map, required: true)
   attr(:last, :map, default: nil)
+  attr(:trial, :map, default: nil)
   attr(:running, :map, default: nil)
   attr(:remedy, :map, default: nil)
   attr(:may?, :boolean, default: false)
@@ -1370,6 +1379,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     <Components.banner tone={:mute} icon="info" testid="eval-suite-banner-fresh">
       {gettext(
         "No case yet, so nothing is checked. A case is one example: something you ask, and what a good answer has. Add a few, then run them."
+      )}
+    </Components.banner>
+    """
+  end
+
+  defp banner(%{last: nil, trial: %EvalRun{}} = assigns) do
+    ~H"""
+    <Components.banner tone={:mute} icon="info" testid="eval-suite-banner-trial">
+      {gettext(
+        "The model in use has not been tried yet. {$model} was, {$when}: {$passing} of {$of} cases passed. Run it now to try the model in use.",
+        model: @trial.model,
+        when: WorkflowParts.ago(@trial.finished_at),
+        passing: @trial.passing,
+        of: @trial.cases - @trial.no_result
       )}
     </Components.banner>
     """

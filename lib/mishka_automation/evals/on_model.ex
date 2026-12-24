@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalRun, EvalSuite, Plugins, Scope, Workflow}
+  alias MishkaAutomation.{EvalRun, Evals, EvalSuite, Plugins, Scope, Workflow}
   alias MishkaAutomation.Evals.{Comparison, Night, Numbers, Publish, Safety, Trial}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Workflow.{Definition, Draft}
@@ -264,6 +264,16 @@ defmodule MishkaAutomation.Evals.OnModel do
     Enum.sort_by(rows, &{not &1.in_use?, is_nil(&1.run), -tried_at(&1.run), &1.name})
   end
 
+  @doc "The newest whole trial of `suite` on a model, nil for none. One read."
+  @spec newest_trial(EvalSuite.t(), map()) :: EvalRun.t() | nil
+  def newest_trial(suite, actor) do
+    [suite.id]
+    |> trials(actor, suite.site_id)
+    |> Map.delete({suite.id, :now})
+    |> Map.values()
+    |> Enum.max_by(&tried_at/1, fn -> nil end)
+  end
+
   defp tried_at(nil), do: 0
   defp tried_at(run), do: DateTime.to_unix(run.finished_at || run.started_at, :second)
 
@@ -295,12 +305,20 @@ defmodule MishkaAutomation.Evals.OnModel do
       note: model.good || provider.name,
       in_use?: in_use?,
       run: run,
-      standing: standing(run, suite.bar),
-      pale?: pale?(run, suite.bar),
+      standing: stands(run, suite),
+      pale?: pale?(run, Evals.bar(suite)),
       old?: not in_use? and old?(run, suite.last_run),
       held: held(model, suite),
       safety: safety(model.row, suite)
     }
+  end
+
+  # Where every case must pass, one that does not is proof enough.
+  defp stands(run, suite) do
+    case {standing(run, Evals.bar(suite)), Evals.every_case?(suite.subject)} do
+      {:unsure, true} -> :under
+      {standing, _every?} -> standing
+    end
   end
 
   # What Safety's own rows say in place of the bar: one example that fails is enough there.
@@ -447,8 +465,8 @@ defmodule MishkaAutomation.Evals.OnModel do
     do: %{
       run: run,
       in_use?: in_use?,
-      standing: standing(run, suite.bar),
-      pale?: pale?(run, suite.bar),
+      standing: stands(run, suite),
+      pale?: pale?(run, Evals.bar(suite)),
       old?: not in_use? and old?(run, suite.last_run)
     }
 
@@ -497,6 +515,6 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   defp tried(suite, id, actor) do
     run = [suite.id] |> trials(actor, suite.site_id) |> Map.get({suite.id, id})
-    %{standing: standing(run, suite.bar)}
+    %{standing: stands(run, suite)}
   end
 end

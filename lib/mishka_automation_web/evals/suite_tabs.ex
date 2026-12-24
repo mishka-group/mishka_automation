@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Evals
   alias MishkaAutomation.Evals.Page.SettingsForm
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.SiteLimits
@@ -202,6 +203,13 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
       <p class="m-0 mb-3 text-[12.5px] font-medium text-[#6f6d68]">
         {reads_as(@record, @context.actor)}
       </p>
+      <p
+        :if={Evals.every_case?(@record.subject)}
+        class="m-0 mb-3 text-[12.5px] font-semibold text-[#17161a]"
+        data-testid="eval-settings-every-case"
+      >
+        {gettext("It passes when every case passes. That cannot be changed.")}
+      </p>
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={@form_id}
@@ -280,7 +288,7 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
     <section class="rounded-2xl border border-[#ecebe6] bg-white p-4" data-testid="eval-settings-read">
       <dl class="m-0 grid grid-cols-[180px_1fr] gap-x-4 gap-y-2 text-[12.5px] max-[640px]:grid-cols-1">
         <dt class="font-medium text-[#6f6d68]">{gettext("It passes when")}</dt>
-        <dd class="m-0 font-semibold">{gettext("{$bar}% of its cases pass", bar: @record.bar)}</dd>
+        <dd class="m-0 font-semibold">{passes_when(@record)}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("A failure stops")}</dt>
         <dd class="m-0 font-semibold">{Words.stops(@record.stops)}</dd>
         <dt class="font-medium text-[#6f6d68]">{gettext("It runs")}</dt>
@@ -347,5 +355,12 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
       end)
 
     Routes.eval_suite_path(at) <> "?" <> URI.encode_query(Enum.sort(query))
+  end
+
+  defp passes_when(suite) do
+    case Evals.bar(suite) do
+      100 -> gettext("Every case passes")
+      bar -> gettext("{$bar}% of its cases pass", bar: bar)
+    end
   end
 end

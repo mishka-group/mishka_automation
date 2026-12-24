@@ -881,7 +881,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     assigns = assign(assigns, :cannot, cannot_all(assigns))
 
     ~H"""
-    <span title={@cannot}>
+    <span title={@cannot || Words.by_hand()}>
       <Components.action_button
         variant={:primary}
         icon="play"

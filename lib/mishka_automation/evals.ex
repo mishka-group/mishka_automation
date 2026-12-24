@@ -99,6 +99,19 @@ defmodule MishkaAutomation.Evals do
   defp why("model"), do: gettext("On another model")
   defp why(_other), do: gettext("By the system")
 
+  @doc "Whether every case of a suite of `subject` must pass, whatever its bar: one that `stops: [:everything]`, as \"Safety\"."
+  @spec every_case?(String.t()) :: boolean()
+  def every_case?(subject) do
+    case Plugins.fetch(:eval_subjects, subject) do
+      {:ok, module} -> Plugins.values(module).stops == [:everything]
+      :error -> false
+    end
+  end
+
+  @doc "The share of its cases, in percent, `suite` passes at."
+  @spec bar(EvalSuite.t()) :: pos_integer()
+  def bar(suite), do: if(every_case?(suite.subject), do: 100, else: suite.bar)
+
   ## A suite and its asks
 
   @doc """
