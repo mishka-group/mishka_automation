@@ -118,6 +118,7 @@ defmodule MishkaAutomation.Events do
   | `knowledge_search_before/0` | `"knowledge:search:before"` | `MishkaAutomation.Knowledge.Search`: rewrite a question, lower its limit, or refuse it; a plugin that fails refuses the search, unless it exports `optional?/0` |
   | `knowledge_search_after/0` | `"knowledge:search:after"` | `MishkaAutomation.Knowledge.Search`: drop or annotate hits; an added one is read again as the reader; a plugin that fails refuses the search, unless it exports `optional?/0` |
   | `knowledge_sections/0` | `"knowledge:sections"` | the Knowledge page (#233): hide or reorder its sections, as `"hub:sections"` does the hub's |
+  | `checks_sections/0` | `"checks:sections"` | Checks and learning (#41): hide or reorder its sections, as `"knowledge:sections"` does Knowledge's |
   | `knowledge_share_asked/0` | `"knowledge:share:asked"` | `MishkaAutomation.Knowledge.Share`: a request to share a note wider was kept open; react, never change it (#235) |
   | `knowledge_share_decided/0` | `"knowledge:share:decided"` | `MishkaAutomation.Knowledge.Share`: a request was approved, kept narrow, taken back or undone; react, never change it (#235) |
   | `eval_subjects/0` | `"automation:eval:subjects"` | `MishkaAutomation.Plugins`: the `:eval_subjects` kind, what a suite tests |
@@ -157,6 +158,7 @@ defmodule MishkaAutomation.Events do
   | `trust_page/0` | `"automation.trust"` | Trust and budgets: blocks under Budgets (#267) |
   | `knowledge_page/0` | `"automation.knowledge"` | Knowledge |
   | `knowledge_note_page/0` | `"automation.knowledge.note"` | One note of Knowledge |
+  | `checks_page/0` | `"automation.checks"` | Checks and learning (#41) |
   | `eval_suite_page/0` | `"automation.eval_suite"` | One eval suite: its tabs (#69, #242) |
   | `job_page/0` | `"automation.agents.job"` | One task of a coding agent: its tabs (#70) |
   | `machine_page/0` | `"automation.agents.machine"` | One machine of the coding agents: its tabs (#71) |
@@ -487,6 +489,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The page key of Knowledge: `"automation.knowledge"`.)
   @spec knowledge_page() :: String.t()
   def knowledge_page, do: "automation.knowledge"
+
+  @doc ~s(The sections of Checks and learning to hide or reorder: `"checks:sections"`.)
+  @spec checks_sections() :: String.t()
+  def checks_sections, do: "checks:sections"
+
+  @doc ~s(The page key of Checks and learning: `"automation.checks"`.)
+  @spec checks_page() :: String.t()
+  def checks_page, do: "automation.checks"
 
   @doc ~s(The page key of one note of Knowledge: `"automation.knowledge.note"`.)
   @spec knowledge_note_page() :: String.t()

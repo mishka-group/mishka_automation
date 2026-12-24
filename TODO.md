@@ -63,6 +63,10 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
 
+## Checks and learning
+
+- [ ] **The page holds the learning loop alone.** The rest of its board comes as sections of `automation.checks`: the lessons ([#338](https://github.com/mishka-group/mishka_automation/issues/338)), check packs and findings ([#337](https://github.com/mishka-group/mishka_automation/issues/337)), the judge ([#333](https://github.com/mishka-group/mishka_automation/issues/333)) and prompt versions ([#339](https://github.com/mishka-group/mishka_automation/issues/339)). `hooks/checks_page.ex`
+
 ## Autonomy levels
 
 The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, this month's raises and drops, the site's rule), Requests with where they stand (ready, needs checks, needs runs, closing soon), their moves and their panel beside the list (what was measured, the checklist, Raise, Raise anyway, Refuse, each with Undo), History with the last 30 days, each kind's count, Search, its kind filter and Export, How levels work with this month's calls per kind, Never allowed, and Budgets (#267: This month with the site's spend, cap, projection and daily limit, the budget rows by kind with On track, Near limit and Held, Today, By model with its drawer, New budget and Budget of <name>, opened from Workflows, One workflow and One person too) read real data. Hidden until their parts exist (#168):

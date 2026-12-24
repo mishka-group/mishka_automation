@@ -38,6 +38,9 @@ defmodule MishkaAutomation.Provision do
     * `…:evals`: the Evals page with the eval suites of the parts one may read, a workflow's by
       its project role (`MishkaAutomation.Resources.Checks.EvalReach`). `…:evals:write` changes the suites of the
       parts one may read, their examples, and runs and stops them.
+    * `…:checks`: Checks and learning, the page of what a run's work is checked by and what the
+      site learned from its reviewers (#41). A lesson on it is read and approved with Knowledge's
+      own permissions.
     * `…:<permission>` of every other script language (`MishkaAutomation.ScriptLanguage`), such
       as `…:script_elixir`: writing code in that language, on top of `…:workflow`.
 
@@ -96,6 +99,8 @@ defmodule MishkaAutomation.Provision do
      "The Evals page with the eval suites of the parts one may read, on the dashboard."},
     {"admin:dashboard:automation:evals:write",
      "Changing, running and stopping the eval suites of the parts one may read, on the dashboard."},
+    {"admin:dashboard:automation:checks",
+     "Checks and learning on the dashboard: the checks a run passes and the site's lessons."},
     {"admin:dashboard:automation:bots",
      "The bots and the teams of a site, and what they do, on the dashboard."},
     {"admin:dashboard:automation:bots:write",
@@ -136,6 +141,8 @@ defmodule MishkaAutomation.Provision do
      "The eval suites of the parts one may read and how their runs went, over the admin API."},
     {"admin:api:automation:evals:write",
      "Changing, running and stopping the eval suites of the parts one may read, over the admin API."},
+    {"admin:api:automation:checks",
+     "The checks a run passes and what a site learned, over the admin API."},
     {"admin:api:automation:bots",
      "The bots and the teams of a site, and what they do, over the admin API."},
     {"admin:api:automation:bots:write",

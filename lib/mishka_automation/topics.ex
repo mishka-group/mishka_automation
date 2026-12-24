@@ -412,6 +412,19 @@ defmodule MishkaAutomation.Topics do
         site(site_id, "automation:eval_full_run", ~w(changed)) ++ workflows(site_id)
 
   @doc """
+  What Checks and learning follows by itself (#41): the site's runs, its cards and Knowledge's notes
+  and share requests, which its lessons are. Its other sections name their own
+  (`MishkaAutomation.Hooks.ChecksPage`).
+  """
+  @spec checks(String.t()) :: [String.t()]
+  def checks(site_id),
+    do:
+      runs(site_id) ++
+        cards(site_id) ++
+        site(site_id, "automation:knowledge_note", ~w(changed)) ++
+        site(site_id, "automation:knowledge_share", ~w(changed))
+
+  @doc """
   The eval runs of a site (#242), started, moved or ended: `automation:eval_run:<site>:changed`.
   What Knowledge's Evals button follows. `nil` is every site's.
   """

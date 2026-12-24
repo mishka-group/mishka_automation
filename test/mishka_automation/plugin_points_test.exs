@@ -274,6 +274,9 @@ defmodule MishkaAutomation.PluginPointsTest do
     knowledge_sections:
       {"test/mishka_automation_web/knowledge_page_plugin_test.exs",
        "plug_in(\"knowledge:sections\", MishkaAutomation.Test.Hooks.KnowledgeSectionsHidden)"},
+    checks_sections:
+      {"test/mishka_automation_web/checks_page_test.exs",
+       "plug_in(\"checks:sections\", ChecksSectionsHidden)"},
     knowledge_retrievers:
       {"test/mishka_automation/knowledge/search_plugins_test.exs",
        "plug_in(:knowledge_retrievers, TitlesToo)"},
@@ -302,7 +305,7 @@ defmodule MishkaAutomation.PluginPointsTest do
   defp events do
     for {name, 0} <- Events.__info__(:functions),
         event = apply(Events, name, []),
-        String.starts_with?(event, ["automation:", "knowledge:", "mishka_automation:"]),
+        String.starts_with?(event, ["automation:", "checks:", "knowledge:", "mishka_automation:"]),
         do: {name, event}
   end
 

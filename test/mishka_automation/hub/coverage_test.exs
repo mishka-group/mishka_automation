@@ -114,6 +114,7 @@ defmodule MishkaAutomation.Hub.CoverageTest do
     "automation.knowledge" => ["automation:knowledge_note:", "knowledge."],
     "automation.knowledge.note" => ["automation:knowledge_note:"],
     "automation.eval_suite" => ["automation:eval_suite:", "automation:eval_case:"],
+    "automation.checks" => ["automation:knowledge_note:", "automation:wait:"],
     "automation.evals" => ["automation:eval_suite:", "automation:eval_run:"],
     "automation.trust" => ["automation:level_change:", "automation:budget:"],
     "automation.people" => ["automation:project_member:"],

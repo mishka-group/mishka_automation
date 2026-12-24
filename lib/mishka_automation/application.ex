@@ -143,8 +143,8 @@ defmodule MishkaAutomation.Application do
   # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
   @projects_page [MishkaAutomation.Hooks.ProjectsPage]
 
-  # Knowledge's own sections, buttons, one note's tabs and its eval suite's tabs
-  # (`dashboard:page_parts`, #233, #234, #242),
+  # Knowledge's own sections, buttons, one note's tabs and its eval suite's tabs, and the
+  # sections of Checks and learning (`dashboard:page_parts`, #233, #234, #242, #41),
   # and its shelf of two step types, added as an extension adds its own
   # (`automation:step_families`, `automation:step_types`, #241), with its findings in the
   # workflow editor's Audit (`builder:audit:checks`), and its two hooks of the step pipeline
@@ -152,6 +152,7 @@ defmodule MishkaAutomation.Application do
   @knowledge_page [
     MishkaAutomation.Hooks.KnowledgePage,
     MishkaAutomation.Hooks.EvalSuitePage,
+    MishkaAutomation.Hooks.ChecksPage,
     MishkaAutomation.Hooks.KnowledgeStepFamilies,
     MishkaAutomation.Hooks.KnowledgeStepTypes,
     MishkaAutomation.Hooks.KnowledgeAuditChecks,

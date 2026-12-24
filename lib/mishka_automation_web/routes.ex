@@ -87,6 +87,8 @@ defmodule MishkaAutomationWeb.Routes do
        :show},
       {:live, "/automation/agents/machines/:id",
        MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine, :show},
+      {:live, "/automation/checks", MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index,
+       :index},
       {:live, "/automation/evals", MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index, :index},
       {:live, "/automation/evals/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite,
        :show},
@@ -435,6 +437,18 @@ defmodule MishkaAutomationWeb.Routes do
   @doc "The practice chat of a development site, where a person plays everybody in it."
   @spec practice_path() :: String.t()
   def practice_path, do: "/admin/dashboard/automation/bots/channels/practice/chat"
+
+  @doc """
+  The address of Checks and learning (#41), with its parameters in `query`: `lessons` (`proposed`,
+  `active`, `retired`), and those its other sections read.
+  """
+  @spec checks_path(map() | keyword()) :: String.t()
+  def checks_path(query \\ []) do
+    case query |> Enum.reject(fn {_name, value} -> value in [nil, ""] end) |> Enum.sort() do
+      [] -> "/admin/dashboard/automation/checks"
+      kept -> "/admin/dashboard/automation/checks?" <> URI.encode_query(kept)
+    end
+  end
 
   @doc "The Evals page (#43, #329), with its view (`filter`) and search (`q`) when given."
   @spec evals_path(keyword() | [{String.t(), String.t()}]) :: String.t()

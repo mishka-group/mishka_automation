@@ -12,16 +12,16 @@ defmodule MishkaAutomation.Settings.Features do
   |---|---|
   | `:spend` | cost and tokens, budgets and spend |
   | `:evals` | the Evals page (#329), one suite's page and every pill that leads there |
-  | `:checks` | checks and their results |
+  | `:checks` | Checks and learning (#41), its menu line and every link there |
   | `:chat` | chat triggers, where a card was answered in a chat |
   | `:assistant` | "Describe what you want" |
   | `:knowledge` | tools, skills, models and knowledge chips |
 
-  Evals is on, the others are off. An app says otherwise with
+  Evals and Checks are on, the others are off. An app says otherwise with
   `config :mishka_automation, features: [spend: true, evals: false]`.
   """
 
-  @on [:evals]
+  @on [:evals, :checks]
   @features [:spend, :evals, :checks, :chat, :assistant, :knowledge]
 
   @typedoc "A part of Automation that may be off."

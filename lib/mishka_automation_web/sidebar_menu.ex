@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   room under it (`automation.control_room`, gated by the run area), Workflows
   (`automation.workflows`, with the number of the site's workflows that are not archived,
   `MishkaAutomation.Resources.Notifiers.CountWorkflows`) with Runs and Templates under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Bots (with the number of bots, `MishkaAutomation.Resources.Notifiers.CountBots`; gated by the bots area or the channels area; One bot, One team, One chat platform and Connect keep it marked), Coding agents (gated by the agents area; One task and One machine keep it marked), Trust
-  and budgets, Evals (`MishkaAutomation.Settings.Features`, `:evals`, takes it out), People, Projects and Settings, last. The MCP hub (`automation.hub`, gated by the hub
+  and budgets, Checks and learning and Evals (`MishkaAutomation.Settings.Features`, `:checks` and `:evals`, take them out), People, Projects and Settings, last. The MCP hub (`automation.hub`, gated by the hub
   area) sits under the Library, and the list of its clients (`automation.hub.clients`) and One client of the hub (`automation.hub.client`) keep it marked. Each is gated by its own area and, but for Settings,
   the workflow area too; One workflow, One run, One step type and One person are `nav: false` pages that
   keep Workflows, Runs, Workflows and People marked, and a Connection, a Model provider and a Plugin keep
@@ -66,6 +66,11 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   @evals_area [
     "admin:dashboard:automation:evals",
     {:under, "admin:dashboard:automation:evals"}
+  ]
+
+  @checks_area [
+    "admin:dashboard:automation:checks",
+    {:under, "admin:dashboard:automation:checks"}
   ]
 
   @items Sidebar.items!([
@@ -385,6 +390,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            },
            %{
              extension: :mishka_automation,
+             key: "automation.checks",
+             label: gettext_noop("Checks and learning"),
+             icon: "hero-academic-cap",
+             path: "/admin/dashboard/automation/checks",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index,
+             parent: "automation",
+             order: 43,
+             permissions: @checks_area ++ @workflow_area
+           },
+           %{
+             extension: :mishka_automation,
              key: "automation.evals",
              label: gettext_noop("Evals"),
              icon: "hero-beaker",
@@ -518,15 +534,14 @@ defmodule MishkaAutomationWeb.SidebarMenu do
 
   @doc "This extension's sidebar entry plus every admin page it owns; one switched off is not in the menu."
   @spec items() :: [Item.t()]
-  def items do
-    case Features.on?(:evals) do
-      true -> @items
-      false -> Enum.map(@items, &off/1)
-    end
-  end
+  def items, do: Enum.map(@items, &shown/1)
 
-  defp off(%{key: "automation.evals"} = item), do: %{item | nav: false}
-  defp off(item), do: item
+  defp shown(%{key: "automation.evals"} = item), do: shown(item, Features.on?(:evals))
+  defp shown(%{key: "automation.checks"} = item), do: shown(item, Features.on?(:checks))
+  defp shown(item), do: item
+
+  defp shown(item, true), do: item
+  defp shown(item, false), do: %{item | nav: false}
 
   @doc "The permissions declared for one of this extension's pages. See `MishkaCmsCore.Sidebar.permissions/2`."
   @spec permissions(String.t()) :: [AccessPermissions.requirement()]

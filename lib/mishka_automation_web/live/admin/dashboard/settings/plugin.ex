@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @people_tiles Events.people_tiles()
   @event_write Events.event_write()
   @knowledge_sections Events.knowledge_sections()
+  @checks_sections Events.checks_sections()
   @knowledge_note_before_save Events.knowledge_note_before_save()
   @knowledge_item_before_index Events.knowledge_item_before_index()
   @knowledge_item_indexed Events.knowledge_item_indexed()
@@ -1360,6 +1361,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@knowledge_sections),
     do: gettext("hides or reorders the sections of the Knowledge page")
+
+  defp other_event_text(@checks_sections),
+    do: gettext("hides or reorders the sections of Checks and learning")
 
   defp other_event_text(@knowledge_note_before_save),
     do: gettext("holds a note for a person or refuses it before it is saved")

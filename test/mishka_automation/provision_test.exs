@@ -22,16 +22,16 @@ defmodule MishkaAutomation.ProvisionTest do
     |> Enum.sort()
   end
 
-  test "its manifest lists the permission names it ships, both wildcards, every area, the hub's, Knowledge's, the evals', the bots', the chats', the coding agents' and Elixir's" do
+  test "its manifest lists the permission names it ships, both wildcards, every area, the hub's, Knowledge's, the evals', the checks', the bots', the chats', the coding agents' and Elixir's" do
     names = Enum.map(Provision.manifest().permissions, &elem(&1, 0))
 
     assert Provision.manifest().app == :mishka_automation
     assert names == Enum.map(Provision.permissions(), &elem(&1, 0))
-    assert length(names) == 50
+    assert length(names) == 52
 
     for name <-
           ~w(hub hub:keys hub:manage knowledge knowledge:write knowledge:memory knowledge:share
-             evals evals:write bots bots:write channels channels:write
+             evals evals:write checks bots bots:write channels channels:write
              agents agents:write),
         surface <- ~w(dashboard api),
         do: assert("admin:#{surface}:automation:#{name}" in names)
