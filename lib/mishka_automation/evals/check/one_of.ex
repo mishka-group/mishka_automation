@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Evals.Check.OneOf do
     key: "rule.one_of",
     label: "One of a list",
     summary: "The value is one of those you name.",
+    runs_on: [:example, :step],
     settings: MishkaAutomation.Evals.Check.Holds.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext

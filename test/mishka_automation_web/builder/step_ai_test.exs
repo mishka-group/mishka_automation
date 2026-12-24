@@ -1005,10 +1005,45 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   end
 
   describe "Checks" do
-    test "is a sample", ctx do
-      view = ctx.conns.admin |> open(workflow!(ctx, "ai.generate")) |> chip("checks")
-      assert has_element?(view, "[data-testid=ai-step-checks] [data-role=sample]")
+    test "a set and a typed rule are saved with the step, and a set of a small list is pressed",
+         ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      view = ctx.conns.admin |> open(workflow) |> chip("checks")
+      refute has_element?(view, "[data-testid=step-checks] [aria-pressed=true]")
+
+      view |> element("#step-checks-set-standard") |> render_click()
+      render_async(view)
+      kept = checks(view, workflow)
+      assert "text.links" in Enum.map(kept, & &1["check"])
+      assert Enum.all?(kept, &(&1["when_fails"] in ["hold", "ask"]))
+      assert has_element?(view, "#step-checks-set-standard[aria-pressed=true]")
+
+      view |> element("#step-checks-set-light") |> render_click()
+      render_async(view)
+      assert length(checks(view, workflow)) < length(kept)
+      assert found(ctx, workflow, :error) == []
     end
+
+    test "a row that says too little is kept and the Audit names it", ctx do
+      workflow = workflow!(ctx, "ai.generate")
+      short = %{"check" => "rule.length", "options" => %{"path" => "output.text"}}
+      [step] = workflow.draft["steps"]
+      draft = %{workflow.draft | "steps" => [Map.put(step, "checks", [short])]}
+      saved = MishkaAutomation.save_draft!(workflow, draft, actor: ctx.admin, tenant: ctx.site.id)
+
+      assert [%{message: message} | _more] = found(ctx, saved, :error)
+      assert MishkaCmsCore.Localized.unmark(message) =~ "does not say enough yet"
+    end
+  end
+
+  # The checks of the saved step.
+  defp checks(view, workflow) do
+    _settings = settings(view, workflow)
+
+    {:ok, saved} =
+      Ash.get(MishkaAutomation.Workflow, workflow.id, action: :read_any, authorize?: false)
+
+    hd(saved.draft["steps"])["checks"]
   end
 
   describe "the models it compares" do

@@ -144,6 +144,7 @@ defmodule MishkaAutomation.Engine.Walk do
     Piece,
     PluginSettings,
     Step,
+    StepChecks,
     Subflow,
     Trial
   }
@@ -1237,6 +1238,20 @@ defmodule MishkaAutomation.Engine.Walk do
     }
 
     settled(state, piece, step_run, attributes, fn step_run ->
+      done = %{
+        outcome: outcome,
+        output: output,
+        recorded: recorded?,
+        receipt_id: Map.get(piece, :receipt_id)
+      }
+
+      woke = woke_by(piece, outcome, state)
+
+      {next, state, checked} =
+        state
+        |> put_step(piece.step["id"], outcome, output)
+        |> StepChecks.look(piece, step_run, done)
+
       Lines.step_done(
         state.run,
         piece.step,
@@ -1244,24 +1259,34 @@ defmodule MishkaAutomation.Engine.Walk do
         outcome,
         recorded?,
         Map.get(piece, :ran_ms),
-        woke_by(piece, outcome, state),
-        piece.log
+        woke,
+        piece.log ++ checked
       )
 
-      state = put_step(state, piece.step["id"], outcome, output)
-
-      case looks(state, piece.step) do
-        "result" -> look_at(state, piece, step_run, %{"on" => "result", "outcome" => outcome})
-        _none -> go_on(state, outcome, output)
-      end
+      after_checks(next, state, piece, step_run, done)
     end)
   end
+
+  # The step's checks said what comes next (`MishkaAutomation.Engine.StepChecks`): it goes on, does
+  # its work again with what they found, or a person decides, who then saw its result too.
+  defp after_checks(:go, state, piece, step_run, %{outcome: outcome, output: output}) do
+    case looks(state, piece.step) do
+      "result" -> look_at(state, piece, step_run, %{"on" => "result", "outcome" => outcome})
+      _none -> go_on(state, outcome, output)
+    end
+  end
+
+  defp after_checks({:again, back}, state, piece, _step_run, _done),
+    do: move(state, piece.step["id"], back)
+
+  defp after_checks({:ask, card}, state, piece, step_run, %{outcome: outcome}),
+    do: look_at(state, piece, step_run, %{"on" => "checks", "outcome" => outcome}, card)
 
   # "After" and "If it fails": the step is settled, and a person looks at it before the run goes
   # on. The card is a look's (`purpose: :review`, `review` on the card), under a key of its own; what
   # it waits on is kept in the cursor's data under `reviewing`, so the answer goes on from there
   # without running the step again (`reviewed/3`).
-  defp look_at(state, piece, step_run, review) do
+  defp look_at(state, piece, step_run, review, card \\ nil) do
     id = piece.step["id"]
     on = review["on"]
 
@@ -1269,7 +1294,7 @@ defmodule MishkaAutomation.Engine.Walk do
       kind: :decision,
       purpose: :review,
       until: nil,
-      decision: looked_at(on, piece.step, review),
+      decision: card || looked_at(on, piece.step, review),
       key: Piece.durable_id(piece) <> ":review_" <> on
     }
 
@@ -1340,10 +1365,10 @@ defmodule MishkaAutomation.Engine.Walk do
     step = state.steps[id]
 
     case {review["on"], answer} do
-      {"result", %{"answer" => "approved"}} ->
+      {on, %{"answer" => "approved"}} when on in ["result", "checks"] ->
         go_on(state, review["outcome"], get_in(state.data, ["steps", id, "output"]))
 
-      {"result", answer} ->
+      {on, answer} when on in ["result", "checks"] ->
         state.owner.stopped(state, not_let_on(step, answer))
 
       {"error", %{"answer" => "approved"}} ->
@@ -1589,8 +1614,9 @@ defmodule MishkaAutomation.Engine.Walk do
     })
   end
 
-  # `back`, the step that sent the cursor back to `to`, is kept while `to` runs that round, so the
-  # step reads why (`MishkaAutomation.Engine.Step.sent_back/2`); any other way in forgets it.
+  # `back`, the step that sent the cursor back to `to`, or what the checks of `to` found, is kept
+  # while `to` runs that round, so the step reads why (`MishkaAutomation.Engine.Step.sent_back/2`);
+  # any other way in forgets it.
   defp move(state, to, back \\ nil) do
     visit = (get_in(state.data, ["visits", to]) || 0) + 1
 
@@ -1612,6 +1638,9 @@ defmodule MishkaAutomation.Engine.Walk do
     do: update_in(state.data["back"], &Map.delete(&1, to))
 
   defp came_back(state, _to, nil), do: state
+
+  defp came_back(state, to, %{"found" => _found} = back),
+    do: put_in_data(state, ["back", to], back)
 
   defp came_back(state, to, from) do
     from = asked_back(state, from)

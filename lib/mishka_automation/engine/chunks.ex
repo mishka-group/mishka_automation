@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Engine.Chunks do
 
   alias Jido.Flow.Ref
   alias MishkaAutomation.Engine
-  alias MishkaAutomation.Engine.{Data, EndedOn, Hooks, Lines, Needs, Piece, Walk}
+  alias MishkaAutomation.Engine.{Data, EndedOn, Hooks, Lines, Needs, Piece, StepChecks, Walk}
 
   import MishkaAutomation.Engine.Helpers, only: [step_name: 2]
 
@@ -116,13 +116,16 @@ defmodule MishkaAutomation.Engine.Chunks do
           get_in(step, ["retry", "max_attempts"]) == 1 and
           StepType.repeat(step, state.run.site_id) != :unsafe and
           Walk.level_gate(state, step) not in [:ask, :blocked] and
-          Needs.of_step(step) == [] and
-          is_nil(Walk.review(step))
+          unheld?(step)
 
       :error ->
         false
     end
   end
+
+  # Nothing the step may wait on: no need, no check, no look of a person.
+  defp unheld?(step),
+    do: Needs.of_step(step) == [] and StepChecks.of(step) == [] and is_nil(Walk.review(step))
 
   @doc "The chunks of a for-each's items, as `{key, start, item}` for `Engine.Branches`."
   @spec starts([term()], String.t()) :: [map()]

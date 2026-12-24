@@ -340,6 +340,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     MishkaAutomation.Builder.EmailSetup,
     MishkaAutomation.Builder.KnowledgeSetup,
     MishkaAutomation.Builder.StepGuard,
+    MishkaAutomation.Builder.StepChecks,
     MishkaAutomation.Builder.StepSandbox,
     MishkaAutomation.Builder.RunLimit,
     MishkaAutomation.Builder.WorkflowInputs,

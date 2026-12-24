@@ -92,7 +92,7 @@ defmodule MishkaAutomation.Evals.Runner do
     FullRuns,
     Gate,
     Gates,
-    Grader,
+    Grading,
     Kept,
     Night,
     Shipped,
@@ -323,7 +323,7 @@ defmodule MishkaAutomation.Evals.Runner do
     case Chain.attempt(Events.eval_subjects(), subject, prepare, &prepared?/1) do
       {:ok, {:ok, prepared}} -> {:ok, %{prepared | version: version(prepared.version)}}
       {:ok, {:error, sentence}} -> {:error, sentence}
-      :failed -> {:error, broke(subject)}
+      :failed -> {:error, Grading.broke(subject)}
     end
   end
 
@@ -540,7 +540,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   # An example with its checks made ready once: their modules, options, versions and fingerprint.
   defp measured_by(example, always) do
-    checks = Enum.map(example.expect ++ always, &check/1)
+    checks = Enum.map(example.expect ++ always, &Grading.ready/1)
 
     %{
       example: example,
@@ -549,42 +549,6 @@ defmodule MishkaAutomation.Evals.Runner do
       checks_key: Comparison.checks_key(checks)
     }
   end
-
-  defp check(expected) do
-    check = %{
-      key: expected.check,
-      must: expected.must,
-      given: expected.options,
-      grader: nil,
-      version: "none",
-      options: nil
-    }
-
-    with {:ok, grader} <- Plugins.fetch(:checks, expected.check),
-         ready = fn -> ready(grader, expected.options) end,
-         {:ok, {:ok, options, version}} <-
-           Chain.attempt(Events.checks(), grader, ready, &ready?/1) do
-      %{check | grader: grader, options: options, version: version}
-    else
-      :error ->
-        Map.put(check, :said, gettext_noop("The check {$check} is not installed now."))
-
-      :failed ->
-        Map.put(check, :said, gettext_noop("The check {$check} failed."))
-
-      {:ok, {:error, _errors}} ->
-        Map.put(check, :said, gettext_noop("The check {$check} cannot read its options."))
-    end
-  end
-
-  defp ready(grader, given) do
-    with {:ok, options} <- Grader.options(grader, given),
-         do: {:ok, options, Grader.version(grader, options)}
-  end
-
-  defp ready?({:ok, _options, version}), do: is_binary(version) and version != ""
-  defp ready?({:error, _errors}), do: true
-  defp ready?(_other), do: false
 
   # Without a cap, or of a subject that costs nothing, every example is asked. With one, a wave at a
   # time that fits the room left even at its worst; `{:capped, count}` says how many are left when
@@ -744,7 +708,7 @@ defmodule MishkaAutomation.Evals.Runner do
   end
 
   defp answered({:exit, {{item, try}, _reason}}, job),
-    do: unasked(item, try, broke(job.subject), 0, job)
+    do: unasked(item, try, Grading.broke(job.subject), 0, job)
 
   defp attempt(item, try, job) do
     started = System.monotonic_time(:millisecond)
@@ -754,7 +718,7 @@ defmodule MishkaAutomation.Evals.Runner do
       {:ok, {:ok, outcome}} -> judged(item, try, outcome, started, job)
       {:ok, {:no_result, sentence}} -> unasked(item, try, sentence, since(started), job)
       {:ok, {:stop, sentence}} -> {:stop, sentence}
-      :failed -> unasked(item, try, broke(job.subject), since(started), job)
+      :failed -> unasked(item, try, Grading.broke(job.subject), since(started), job)
     end
   end
 
@@ -794,12 +758,7 @@ defmodule MishkaAutomation.Evals.Runner do
     }
   end
 
-  defp verdict(%{grader: nil} = check, _item, try, _outcome, _job),
-    do: stamped(Verdict.no_result(said(check.said, check: check.key)), check, try, :code, 0)
-
   defp verdict(check, item, try, outcome, job) do
-    started = System.monotonic_time(:millisecond)
-
     context = %{
       example: item.example,
       try: try,
@@ -808,34 +767,8 @@ defmodule MishkaAutomation.Evals.Runner do
       run_id: job.run.id
     }
 
-    grade = fn ->
-      check.grader.grade(%{data: outcome.data}, check.options, context)
-      |> Verdict.stamped(stamp(check, try, Grader.source(check.grader), since(started)))
-    end
-
-    case Chain.attempt(Events.checks(), check.grader, grade, &match?({:ok, _verdict}, &1)) do
-      {:ok, {:ok, verdict}} ->
-        verdict
-
-      :failed ->
-        stamped(Verdict.no_result(broke(check.grader)), check, try, :code, since(started))
-    end
+    Grading.verdict(check, outcome.data, context, try)
   end
-
-  defp stamped(answer, check, try, source, ms) do
-    {:ok, verdict} = Verdict.stamped(answer, stamp(check, try, source, ms))
-    verdict
-  end
-
-  defp stamp(check, try, source, ms),
-    do: %{
-      check: check.key,
-      check_version: check.version,
-      must: check.must,
-      source: source,
-      try: try,
-      ms: ms
-    }
 
   # A try with nothing to read: the subject says why, in a verdict of its own.
   defp unasked(item, try, sentence, ms, job) do
@@ -845,7 +778,7 @@ defmodule MishkaAutomation.Evals.Runner do
       item: item,
       try: try,
       status: :no_result,
-      verdicts: [stamped(Verdict.no_result(sentence), check, try, :code, ms)],
+      verdicts: [Grading.unanswered(check, sentence, try, ms)],
       outcome: nil,
       cut: false,
       cost: nil,
@@ -1221,8 +1154,6 @@ defmodule MishkaAutomation.Evals.Runner do
   ## Small things
 
   defp since(started), do: System.monotonic_time(:millisecond) - started
-
-  defp broke(module), do: said(gettext_noop("{$module} failed."), module: inspect(module))
 
   # Kept as data, so formatted with no bidi marks (`MishkaCmsCore.Localized.plain/3`).
   defp said(sentence, bindings \\ []), do: plain("default", sentence, bindings)

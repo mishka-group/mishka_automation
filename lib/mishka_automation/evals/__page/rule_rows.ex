@@ -93,6 +93,10 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
 
   defp would(_step, _name), do: []
 
+  @doc "The keys of the checks a row can say."
+  @spec ours() :: [String.t()]
+  def ours, do: @ours
+
   @doc "The rows of an example's `expect`, the checks a row can say."
   @spec rows([map()]) :: [map()]
   def rows(expect), do: Enum.flat_map(expect || [], &row/1)
@@ -117,18 +121,22 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
   defp said("rule.value", %{"op" => op} = options),
     do: [{op, %{"value" => text(options["value"])}}]
 
-  defp said("rule.shape", %{"step" => step}), do: [{"shape", %{"path" => "steps.#{step}"}}]
+  defp said("rule.shape", options),
+    do: [{"shape", %{"path" => options["step"] && "steps.#{options["step"]}"}}]
 
   defp said("rule.called", %{"step" => step} = options),
     do: [
       {if(options["called"] == false, do: "acts_not", else: "acts"), %{"path" => "steps.#{step}"}}
     ]
 
+  # A length with no number yet is still a row, of the bound it names.
   defp said("rule.length", options) do
+    named = for bound <- ["least", "most"], options[bound], do: bound
+
     for {rule, {unit, bound}} <- Enum.sort(@lengths),
         unit == (options["unit"] || "letters"),
-        value = options[bound],
-        do: {rule, %{"value" => to_string(value)}}
+        if(named == [], do: is_map_key(options, bound), else: bound in named),
+        do: {rule, %{"value" => text(options[bound])}}
   end
 
   defp said(check, options) do
@@ -162,6 +170,31 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
       error -> error
     end
   end
+
+  @doc """
+  The check a row says while it is still being filled: as `expect/1` keeps it, else with what it says
+  so far, which its own options refuse until it says enough.
+  """
+  @spec loose(map()) :: map()
+  def loose(row) do
+    case expected(row) do
+      {:ok, expected} -> Map.delete(expected, "must")
+      {:error, _why} -> started(row["rule"], row["path"], row["value"])
+    end
+  end
+
+  defp started(rule, path, _value) when is_map_key(@lists, rule),
+    do: %{"check" => @lists[rule], "options" => %{"path" => path, "texts" => []}}
+
+  defp started(rule, path, _value) when is_map_key(@lengths, rule) do
+    {unit, bound} = @lengths[rule]
+    %{"check" => "rule.length", "options" => %{"path" => path, "unit" => unit, bound => nil}}
+  end
+
+  defp started("shape", _path, _value), do: %{"check" => "rule.shape", "options" => %{}}
+
+  defp started(op, path, value),
+    do: %{"check" => "rule.value", "options" => %{"path" => path, "op" => op, "value" => value}}
 
   defp numbered(number, why),
     do: plain("default", gettext_noop("Rule {$n}: {$why}"), n: number, why: why)

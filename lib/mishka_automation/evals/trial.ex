@@ -290,7 +290,12 @@ defmodule MishkaAutomation.Evals.Trial do
       else: data
   end
 
-  defp step_read(step, name, written) do
+  @doc """
+  What a check reads of the step `step` (its `type`, `outcome` and `output`), named `name` and
+  `written` so in its workflow, of a trial and of a live step (`MishkaAutomation.Engine.StepChecks`).
+  """
+  @spec step_read(map(), String.t() | nil, map() | nil) :: map()
+  def step_read(step, name, written) do
     output = step.output || %{}
 
     %{

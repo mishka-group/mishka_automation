@@ -47,6 +47,7 @@ defmodule MishkaAutomation.Builder.Typed do
     PipeRule,
     PipeSetup,
     SetupForm,
+    StepChecks,
     WorkflowInputs,
     WorkflowKnowledge
   }
@@ -601,6 +602,9 @@ defmodule MishkaAutomation.Builder.Typed do
       put(id, ["retry", "max_attempts"], number(values["attempts"])) ++
       fallback(id, values) ++ review(id, values)
   end
+
+  def ops(StepChecks, id, values, defaults),
+    do: put(id, ["checks"], values["checks"] |> rows() |> StepChecks.kept(defaults[:had] || []))
 
   def ops(MishkaAutomation.Builder.StepSandbox, id, values, _defaults) do
     case {blank(values["mode"]), json_map(values["output"])} do

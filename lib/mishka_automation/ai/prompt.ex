@@ -178,6 +178,14 @@ defmodule MishkaAutomation.AI.Prompt do
 
   defp reads?(written, id), do: is_binary(written) and String.contains?(written, "steps.#{id}.")
 
+  # The step's own checks sent it back (`MishkaAutomation.Engine.StepChecks`).
+  defp found(%{from: "checks", said: %{"found" => found}}) do
+    [gettext_noop("Checks of your answer did not pass. Answer again so that they do.") | found]
+    |> Enum.join("\n")
+    |> Lines.received_text()
+    |> cut()
+  end
+
   defp found(%{name: name, outcome: outcome, said: said}) do
     ended =
       plain("default", gettext_noop("{$step} ended with {$outcome}."),

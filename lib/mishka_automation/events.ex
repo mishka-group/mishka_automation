@@ -126,6 +126,7 @@ defmodule MishkaAutomation.Events do
   | `eval_clean/0` | `"automation:eval:clean"` | `MishkaAutomation.Plugins`: the `:eval_cleaners` kind, what takes private details out of an example made from a run (#331) |
   | `eval_reports/0` | `"automation:eval:reports"` | `MishkaAutomation.Plugins`: the `:eval_reports` kind, what is said of a run |
   | `eval_gates/0` | `"automation:eval:gates"` | `MishkaAutomation.Plugins`: the `:eval_gates` kind, what a run means for the change that waits for it |
+  | `proofreaders/0` | `"automation:eval:proofreaders"` | `MishkaAutomation.Plugins`: the `:proofreaders` kind, who reads a text of a language for mistakes |
   | `theme_parts/0` | `"automation:theme_parts"` | `MishkaAutomation.Plugins`: the `:theme_parts` kind, the rows a site's theme is made of (#215) |
   | `knowledge_eval_cases/0` | `"knowledge:eval:cases"` | `MishkaAutomation.Knowledge.Eval.Source`: the cases a plugin ships for the Knowledge suite; held back, never edited (#242) |
 
@@ -631,6 +632,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:theme_parts` kind: `"automation:theme_parts"`.)
   @spec theme_parts() :: String.t()
   def theme_parts, do: "automation:theme_parts"
+
+  @doc ~s(The event of the `:proofreaders` kind: `"automation:eval:proofreaders"`.)
+  @spec proofreaders() :: String.t()
+  def proofreaders, do: "automation:eval:proofreaders"
 
   @doc ~s(The event of the `:eval_gates` kind: `"automation:eval:gates"`.)
   @spec eval_gates() :: String.t()

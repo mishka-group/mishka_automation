@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
-  alias MishkaAutomationWeb.Run.{Page, Parts, Words}
+  alias MishkaAutomationWeb.Run.{Page, Parts, StepVerdicts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
@@ -115,6 +115,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         params: %{},
         lane: [],
         receipts: %{},
+        verdicts: [],
+        verdicts_of: nil,
         step: nil,
         picked: false,
         tabs: [],
@@ -225,7 +227,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     |> read_budget(run)
     |> read_cost(run, step)
     |> read_named(run, step)
+    |> read_verdicts(run, step)
   end
+
+  # What the checks of the shown step said: read when the step has some and its attempts changed.
+  defp read_verdicts(%{assigns: %{verdicts_of: before}} = socket, run, %{id: id} = step) do
+    seen = {run.id, id, step.step_run && step.step_run.id, step.state}
+
+    case seen do
+      ^before ->
+        socket
+
+      _changed ->
+        read = StepVerdicts.read(run, definition(run, step), socket.assigns.current_user)
+        assign(socket, verdicts: read, verdicts_of: seen)
+    end
+  end
+
+  defp read_verdicts(socket, _run, _step), do: assign(socket, verdicts: [], verdicts_of: nil)
 
   # The names of the people the step's settings ask, read while its Config tab is open, once for
   # the same people.

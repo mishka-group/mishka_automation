@@ -41,7 +41,8 @@ defmodule MishkaAutomation.Decisions.Card do
       `handed` it is the step's own card too (#310): a no takes the step's `rejected` pipe, when it
       has one, else the run stops;
     * `review`: on a look's card (`purpose: :review`, a step's Guard "When a person looks at this
-      step"), `before`, `result` or `error`. A refusal of `before` or `result` stops the run (or
+      step"), `before`, `result` or `error`, or `checks` when the step's checks did not pass
+      (`MishkaAutomation.Engine.StepChecks`). A refusal of any but `error` stops the run (or
       only its branch, and the group decides); one of `error` lets the failure go on (`on_reject`
       `fail`: its error path, to `reject_to`, or the run fails). `look_name/1` names it;
     * `may_send_back`: whether the run may be sent back once more (`Engine.Walk.sent_back/2`
@@ -85,7 +86,7 @@ defmodule MishkaAutomation.Decisions.Card do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.CardClass
-  alias MishkaAutomation.Engine.Walk
+  alias MishkaAutomation.Engine.{StepChecks, Walk}
   alias MishkaAutomation.Knowledge.{NoteScope, Share}
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Trust.Gate
@@ -180,7 +181,7 @@ defmodule MishkaAutomation.Decisions.Card do
     field :level_gate, boolean(), default: false, derives: "validate(boolean)"
 
     field :review, String.t(),
-      derives: "validate(optional=[enum=String[before::result::error]])",
+      derives: "validate(optional=[enum=String[before::result::error::checks]])",
       doc: "On a look's card (`purpose: :review`), what its step's Guard asked for."
 
     field :on_reject, String.t(),
@@ -235,6 +236,7 @@ defmodule MishkaAutomation.Decisions.Card do
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
       )
       |> Map.merge(input)
+      |> Map.update("chips", passed(run.data, step_id), &(passed(run.data, step_id) ++ &1))
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
       |> Map.merge(%{
         "card_class" => class,
@@ -247,6 +249,19 @@ defmodule MishkaAutomation.Decisions.Card do
       {:error, errors} -> {:error, errors}
     end
   end
+
+  # What the steps before the card were held to and passed (`MishkaAutomation.Engine.StepChecks`),
+  # said once for all of them.
+  defp passed(%{"checked" => %{} = checked}, step_id) do
+    counts = for {id, %{"passed" => count}} <- checked, id != step_id, do: count
+
+    case Enum.sum(counts) do
+      0 -> []
+      count -> [StepChecks.passed_text(count)]
+    end
+  end
+
+  defp passed(_data, _step_id), do: []
 
   defp later(items, nil), do: items
   defp later(items, _finish), do: Enum.map(items, &Map.put(&1, "later", true))
@@ -649,12 +664,13 @@ defmodule MishkaAutomation.Decisions.Card do
   run stops, takes its path for a rejection, or only the branch ends and the group decides.
   """
   @spec reject_text(map() | nil) :: String.t()
-  def reject_text(%{"review" => review} = decision) when review in ["before", "result"] do
+  def reject_text(%{"review" => review} = decision)
+      when review in ["before", "result", "checks"] do
     case {on_reject(decision), review} do
       {{"stop", _to, _rule}, "before"} ->
         gettext("The run stops with your reason. The step never runs.")
 
-      {{"stop", _to, _rule}, "result"} ->
+      {{"stop", _to, _rule}, _ran} ->
         gettext("The run stops with your reason. Nothing after this step runs.")
 
       _branch ->
@@ -1073,6 +1089,7 @@ defmodule MishkaAutomation.Decisions.Card do
   def look_name(%{"review" => "before"}), do: gettext("Its Guard: a look before it runs")
   def look_name(%{"review" => "result"}), do: gettext("Its Guard: a look at its result")
   def look_name(%{"review" => "error"}), do: gettext("Its Guard: a look when it fails")
+  def look_name(%{"review" => "checks"}), do: gettext("Its checks did not pass")
   def look_name(_decision), do: nil
 
   defp rule_label(key) do

@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Evals.Check.Holds do
     key: "rule.holds",
     label: "It holds a text",
     summary: "The text holds every word or phrase you name.",
+    runs_on: [:example, :step],
     settings: MishkaAutomation.Evals.Check.Holds.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext

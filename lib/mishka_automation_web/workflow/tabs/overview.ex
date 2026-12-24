@@ -10,8 +10,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   proof. A phone shows one half at a time, the right one for `?view=facts`
   (`MishkaAutomationWeb.Workflow.Parts.tabs/1`). A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
-  What Automation keeps no record of yet (the checks on its steps) comes from `MishkaAutomationWeb.Workflow.Sample`; its tools, skills and models are
-  read from its steps, a "Use a CMS tool" step naming the Library tool it calls and an AI step the
+  Its tools, skills and models are read from its steps, a "Use a CMS tool" step naming the Library tool it calls and an AI step the
   skills it may load and the model that answers it.
   """
 
@@ -25,7 +24,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.{Page, Proof, Sample}
+  alias MishkaAutomationWeb.Workflow.{Page, Proof, Sample, StepChecks}
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel}
 
   @impl true
@@ -50,7 +49,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       |> assign(:models, {workflow.updated_at, models})
       |> assign(
         uses: Sample.uses(lane, reads, models),
-        check_count: Sample.check_count(lane)
+        check_count: StepChecks.count(workflow)
       )
       |> answerers(workflow)
       |> assign(
@@ -607,9 +606,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               </div>
             </div>
             <div class="rounded-xl bg-[#f2f1fc] px-3 py-2.5" data-testid="proof-step-checks">
-              <div class="flex items-center gap-1.5 text-[10.5px] font-bold text-[#4f4bcc]">
+              <div class="text-[10.5px] font-bold text-[#4f4bcc]">
                 {gettext("Checks on steps")}
-                <Components.sample_chip title={Sample.why()} testid="proof-sample" />
               </div>
               <div class={[
                 "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",

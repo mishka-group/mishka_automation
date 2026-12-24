@@ -1,0 +1,226 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.StepCheck do
+  @moduledoc """
+  What one check said of one attempt of a live step (#336): a verdict
+  (`MishkaAutomation.Evals.Verdict`) with the step it read, its place in the step's list and the fix
+  round it was read in. One run shows them on the step, the card after the last round says them, and
+  Checks counts them.
+
+  The engine writes them (`write/4`, `MishkaAutomation.Engine.StepChecks`), all of an attempt in one
+  insert, once by the step run and the place: a job that runs again finds them. Nobody else writes
+  one. Who may read the run reads them, and they go with it.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
+
+  alias MishkaAutomation.Evals.Verdict
+
+  @statuses [:pass, :fail, :no_result, :skipped]
+  @whens [:hold, :ask, :note]
+
+  postgres do
+    table "mishka_automation_step_checks"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :run, on_delete: :delete
+      reference :step_run, on_delete: :delete
+    end
+
+    custom_indexes do
+      index [:run_id, :step_id], all_tenants?: true
+      index [:site_id, :check, :inserted_at], all_tenants?: true
+    end
+  end
+
+  actions do
+    read :read do
+      description "What the checks of a run's steps said: one row for each check of each attempt, with its status, its sentence, the places it names and the fix round. Filter by `run_id`, and by `step_id` for one step."
+      primary? true
+
+      pagination keyset?: true,
+                 offset?: true,
+                 default_limit: 50,
+                 max_page_size: 200,
+                 required?: false
+    end
+
+    create :write do
+      description "The engine writes what a check said of an attempt, once by its place."
+      upsert? true
+      upsert_identity :one_per_place
+      upsert_fields []
+
+      accept [
+        :run_id,
+        :step_run_id,
+        :step_id,
+        :place,
+        :round,
+        :check,
+        :check_version,
+        :when_fails,
+        :status,
+        :reason,
+        :evidence,
+        :measure,
+        :source,
+        :cost,
+        :ms
+      ]
+    end
+  end
+
+  policies do
+    bypass [action(:write), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(:write) do
+      forbid_if always()
+    end
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :step_id, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 40
+    end
+
+    attribute :place, :integer do
+      allow_nil? false
+      public? true
+      constraints min: 1
+      description "Its place in the step's list, from 1."
+    end
+
+    attribute :round, :integer do
+      allow_nil? false
+      public? true
+      default 1
+      constraints min: 1
+      description "1 for the step's first output, one more for each time it was asked to fix it."
+    end
+
+    attribute :check, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 120
+    end
+
+    attribute :check_version, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 120
+    end
+
+    attribute :when_fails, :atom do
+      allow_nil? false
+      public? true
+      constraints one_of: @whens
+    end
+
+    attribute :status, :atom do
+      allow_nil? false
+      public? true
+      constraints one_of: @statuses
+    end
+
+    attribute :reason, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 500
+      description "One sentence a person reads, with no secret in it."
+    end
+
+    attribute :evidence, :map, allow_nil?: false, public?: true, default: %{}
+    attribute :measure, :float, public?: true
+
+    attribute :source, :atom do
+      allow_nil? false
+      public? true
+      default :code
+      constraints one_of: [:code, :judge, :person]
+    end
+
+    attribute :cost, :decimal, public?: true
+    attribute :ms, :integer, public?: true
+
+    create_timestamp :inserted_at, public?: true
+  end
+
+  relationships do
+    belongs_to :run, MishkaAutomation.Run, allow_nil?: false, public?: true
+    belongs_to :step_run, MishkaAutomation.StepRun, allow_nil?: false, public?: true
+
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+  end
+
+  identities do
+    identity :one_per_place, [:step_run_id, :place]
+  end
+
+  @doc """
+  Writes the verdicts of `read`, each check of a step with what it said, in one insert; `state` is the
+  engine's cursor.
+  """
+  @spec write(map(), struct(), [{map(), Verdict.t()}], pos_integer()) :: :ok
+  def write(state, step_run, read, round) do
+    rows =
+      for {{check, verdict}, place} <- Enum.with_index(read, 1) do
+        verdict
+        |> Map.take([
+          :check,
+          :check_version,
+          :status,
+          :reason,
+          :evidence,
+          :measure,
+          :source,
+          :cost,
+          :ms
+        ])
+        |> Map.merge(%{
+          run_id: step_run.run_id,
+          step_run_id: step_run.id,
+          step_id: step_run.step_id,
+          place: place,
+          round: round,
+          when_fails: check["when_fails"] || "hold"
+        })
+      end
+
+    %{status: :success} =
+      Ash.bulk_create(
+        rows,
+        __MODULE__,
+        :write,
+        [stop_on_error?: true, return_errors?: true] ++ state.opts
+      )
+
+    :ok
+  end
+end

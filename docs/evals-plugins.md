@@ -76,6 +76,20 @@ defmodule OutsideShop.Evals.InStockTest do
 end
 ```
 
+### On a live step
+
+`runs_on: [:example, :step]` offers the check on a step in the builder too (#336, ADR 0066): it reads
+the run as it stands right after its step, `data["output"]` the step's own output, and what it says
+keeps the run from going on, asks a person or is written down, as the step says.
+
+- `profiles: [:standard, :strict]` puts it into the sets a step can start from. Its options must build
+  with nothing given then.
+- It has the seconds the step gives it (30 when it gives none). No answer holds the step as "unknown".
+- `evidence: %{"problems" => [%{"said" => "...", "where" => "paragraph 2"}]}` is shown a line each, on
+  the card, in One run and to the model that is asked to fix it.
+- A language "Grammar and spelling" cannot read yet: a `MishkaAutomation.Evals.Proofreader` on
+  `"automation:eval:proofreaders"`.
+
 ## A subject
 
 A subject makes ready what a run needs (`prepare/2`) and answers one example at a time

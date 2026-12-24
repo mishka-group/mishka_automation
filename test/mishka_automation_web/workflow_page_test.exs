@@ -135,7 +135,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=lane-step-fetch]", words("Not tried yet"))
   end
 
-  test "a draft with an AI step: its month budget and evals are real, its checks are samples",
+  test "a draft with an AI step: its month budget, its evals and its checks are on its list",
        ctx do
     ask = %{
       "id" => "write",
@@ -155,9 +155,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     for actor <- [ctx.admin, master] do
       {:ok, read} = Page.read(workflow.id, actor)
       banner = Page.banner(read, actor)
-      real = Enum.reject(banner.items, &Map.get(&1, :sample?, false))
+      real = banner.items
 
-      assert length(banner.items) - length(real) == 1
+      assert %{done: false, label: "Every AI step has a check"} =
+               Enum.find(real, &(&1.key == "checks"))
+
       assert %{done: false} = Enum.find(real, &(&1.key == "budget"))
       assert %{done: false, label: label} = Enum.find(real, &(&1.key == "evals"))
       assert label =~ "Add an eval case"
@@ -171,7 +173,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-to-do-budget-action]", "Set it")
     refute has_element?(view, "[data-testid=workflow-to-do-budget] [data-role=sample]")
 
-    assert has_element?(view, "[data-testid=workflow-to-do-checks] [data-role=sample]")
+    assert has_element?(view, "[data-testid=workflow-to-do-checks-action]", "Add one")
     refute has_element?(view, "[data-testid=workflow-to-do-evals] [data-role=sample]")
 
     assert has_element?(
@@ -937,7 +939,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
 
       assert has_element?(view, "[data-testid=proof-evals]", words("none"))
-      assert has_element?(view, "[data-testid=proof-step-checks]", words("2"))
+      assert has_element?(view, "[data-testid=proof-step-checks]", "None")
 
       assert has_element?(
                view,
@@ -1760,7 +1762,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   end
 
   describe "the Checks and evals tab" do
-    test "the checks on its tool step, Add a check in the builder, and no eval suite without AI",
+    test "no check on its steps, Add a check in the builder, and no eval suite without AI",
          ctx do
       workflow = live!(ctx)
       view = open(ctx.conn, workflow, "?tab=checks")
@@ -1768,7 +1770,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=record-tabs-checks]", "Checks and evals")
       assert has_element?(view, "[data-testid=record-tabs-trust]", "Trust and budget")
       refute has_element?(view, "[data-testid=record-tabs-checks-count]")
-      assert has_element?(view, "[data-testid=checks-row]", "Fetch")
+      refute has_element?(view, "[data-testid=checks-row]")
+      assert has_element?(view, "[data-testid=checks-none]", "so nothing needs one")
       assert has_element?(view, "[data-testid=checks-add][href='#{@root}/#{workflow.id}/edit']")
       assert has_element?(view, "[data-testid=checks-no-suite]", "No eval suite")
     end
@@ -1791,11 +1794,20 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       refute has_element?(view, "[data-testid=record-tabs-checks-count]")
       render_async(view)
       assert has_element?(view, "[data-testid=proof-evals]", "no case yet")
-      assert has_element?(view, "[data-testid=proof-sample]")
+      assert has_element?(view, "[data-testid=proof-step-checks]", "None")
+      add = "[href='#{@root}/#{workflow.id}/edit?step=write']"
+      assert has_element?(view, add, "Add one")
 
       view = open(ctx.conn, workflow, "?tab=checks")
       render_async(view)
-      assert has_element?(view, "[data-testid=checks-sample][data-role=sample]")
+
+      assert has_element?(
+               view,
+               "[data-testid=checks-none]",
+               "What its AI steps make goes on unread"
+             )
+
+      assert has_element?(view, "[data-testid=checks-add]" <> add)
       refute has_element?(view, "[data-testid=suite-sample]")
       assert has_element?(view, "[data-testid=checks-suite-sub]", "No case yet")
       refute has_element?(view, "[data-testid=checks-run-suite]")

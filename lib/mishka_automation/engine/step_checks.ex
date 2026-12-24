@@ -1,0 +1,396 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.StepChecks do
+  @moduledoc """
+  The checks of a live step (#336): once the step made its output, and before any next step reads
+  it, each check of its list (`MishkaAutomation.Workflow.Step.Check`) reads the run as it stands and
+  answers one verdict (`MishkaAutomation.Evals.Verdict`), as it does for an example of a suite
+  (`MishkaAutomation.Evals.Grading`). `MishkaAutomation.Engine.Walk` asks `look/4` and does what
+  it answers:
+
+    * `:go`: every check passed, was not for this output, or only writes down what it found;
+    * `{:again, back}`: a check that holds the step failed, and the step is asked to fix it, with
+      what was found (`back`, `MishkaAutomation.Engine.Step.sent_back/2`): a step of a model that is safe to
+      run again, up to the site's "Fix rounds after a failed check"
+      (`MishkaAutomation.Settings.SiteLimits.fix_rounds/1`);
+    * `{:ask, card}`: a person decides: the fix rounds are used, the step cannot fix it, the check
+      asks a person, or it had no answer. A check with no result (it took too long, a site did not
+      answer) holds the step as a failed one does, and is told as "unknown".
+
+  A sandbox run fixes as a live one and is never held by a card: what was found is written down and
+  it goes on. A step it only wrote down has no output, so nothing is checked.
+
+  Every verdict is a row (`MishkaAutomation.StepCheck`), written in one insert, and a line of the
+  step's log when it did not pass. What the checks of a step came to is kept in the run's data
+  (`"checked"`), so a later card says "2 checks passed" with no query. A step without checks
+  costs nothing: no query, no line.
+
+  The checks run beside each other under the evals' task supervisor, each with its own time
+  (`timeout_seconds`), so one that hangs or breaks says so and stops no other.
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_step_checks, :done]`: `passed`, `failed`, `unknown`, `skipped` and `ms`,
+  with `site_id`, `run_id`, `step_id`, `round` and `went` (`:go`, `:again` or `:ask`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Evals.{Grader, Grading, Runner, Trial, Verdict}
+  alias MishkaAutomation.{Plugins, StepCheck, StepType}
+  alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaAutomation.Tools.Handed
+
+  @said 10
+  @models [:ai, :agent]
+
+  @typedoc "What the engine does next, and the lines the step's log gets."
+  @type answer :: {:go | {:again, map()} | {:ask, map()}, state :: map(), log :: [map()]}
+
+  @doc "The checks `step` (as a run reads it) has."
+  @spec of(map()) :: [map()]
+  def of(%{"checks" => [_one | _more] = checks}), do: checks
+  def of(_step), do: []
+
+  @doc """
+  Reads the output `done` (`outcome`, `output`, `recorded`) of `piece` with its step's checks; `state`
+  is the cursor's, the output already in its data.
+  """
+  @spec look(map(), map(), map(), map()) :: answer()
+  def look(state, %{step: step}, step_run, done) do
+    case of(step) do
+      [_one | _more] = checks when done.recorded == false ->
+        looked(checks, state, step, step_run, done)
+
+      _none ->
+        {:go, state, []}
+    end
+  end
+
+  defp looked(checks, state, step, step_run, done) do
+    started = System.monotonic_time(:millisecond)
+    round = round(state, step)
+    read = Enum.zip(checks, verdicts(checks, state, step, done, round))
+    :ok = StepCheck.write(state, step_run, read, round)
+    went = went(read, state, step, round)
+
+    told(read, state, step, %{
+      round: round,
+      went: went,
+      ms: System.monotonic_time(:millisecond) - started
+    })
+
+    {answer(went, read, step, done, round), kept(state, step, read, round, went),
+     lines(read, step, round, went)}
+  end
+
+  defp round(state, %{"id" => id}), do: get_in(state.data, ["fixing", id]) || 1
+
+  ## Asking them
+
+  defp verdicts(checks, state, step, done, round) do
+    data = data(state, step, done)
+
+    context = %{
+      step: step["id"],
+      site_id: state.run.site_id,
+      run_id: state.run.id,
+      workflow_id: state.run.workflow_id,
+      actor: Map.get(state, :run_actor),
+      example: nil,
+      try: round
+    }
+
+    checks
+    |> Enum.map(&start(&1, data, context, round))
+    |> Enum.map(&answered(&1, round))
+  end
+
+  defp start(check, data, context, round) do
+    ready =
+      Grading.ready(%{check: check["check"], options: options(check, context.step), must: true})
+
+    task =
+      Task.Supervisor.async_nolink(Runner.tasks(), fn ->
+        Grading.verdict(ready, data, context, round)
+      end)
+
+    {task, ready, System.monotonic_time(:millisecond), (check["timeout_seconds"] || 30) * 1_000}
+  end
+
+  defp options(%{"check" => key} = check, step_id) do
+    given = check["options"] || %{}
+
+    case Plugins.fetch(:checks, key) do
+      {:ok, grader} -> Grader.of_step(grader, given, step_id)
+      :error -> given
+    end
+  end
+
+  defp answered({task, ready, started, longest}, round) do
+    left = max(longest - since(started), 0)
+
+    case Task.yield(task, left) || Task.shutdown(task, :brutal_kill) do
+      {:ok, verdict} -> verdict
+      nil -> Grading.unanswered(ready, late(div(longest, 1_000)), round, since(started))
+      {:exit, _reason} -> Grading.unanswered(ready, stopped(), round, since(started))
+    end
+  end
+
+  defp since(started), do: System.monotonic_time(:millisecond) - started
+
+  defp late(seconds),
+    do:
+      plain("default", gettext_noop("It had no answer in its {$seconds} seconds."),
+        seconds: seconds
+      )
+
+  defp stopped, do: plain("default", gettext_noop("It stopped before it answered."), [])
+
+  # The run's data as the steps read it, with this step as a check of an example finds it, what it
+  # made under `output` and the receipt of what it changed.
+  defp data(state, %{"id" => id, "type" => type} = step, done) do
+    own =
+      Trial.step_read(
+        %{type: type, outcome: done.outcome, output: done.output},
+        step["name"],
+        step
+      )
+
+    state
+    |> state.owner.given()
+    |> put_in([Access.key("steps", %{}), id], own)
+    |> Map.merge(%{"output" => own["output"], "receipt" => done[:receipt_id]})
+  end
+
+  ## What comes next
+
+  defp went(read, state, step, round) do
+    held = for {check, verdict} <- read, open?(check, verdict), do: {check["when_fails"], verdict}
+
+    cond do
+      held == [] -> :go
+      fixes?(held, state, step, round) -> :again
+      state.run.sandbox -> :go
+      true -> :ask
+    end
+  end
+
+  # It fails, or nobody knows: either one keeps the step, unless it is only written down.
+  defp open?(%{"when_fails" => "note"}, _verdict), do: false
+  defp open?(_check, %{status: status}), do: status in [:fail, :no_result]
+
+  defp fixes?(held, state, %{"type" => type} = step, round) do
+    Enum.all?(held, &(elem(&1, 0) == "hold")) and
+      Enum.any?(held, &(elem(&1, 1).status == :fail)) and
+      model?(type) and StepType.repeat(step, state.run.site_id) != :unsafe and
+      round <= SiteLimits.fix_rounds(state.run.site_id)
+  end
+
+  defp model?(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind in @models
+      :error -> false
+    end
+  end
+
+  defp answer(:go, _read, _step, _done, _round), do: :go
+
+  defp answer(:again, read, step, _done, round),
+    do: {:again, %{"name" => step["name"], "found" => found(read), "round" => round + 1}}
+
+  defp answer(:ask, read, step, done, round),
+    do: {:ask, card(read, step, done, round)}
+
+  defp kept(state, %{"id" => id}, read, round, went) do
+    counts = Enum.frequencies_by(read, fn {_check, verdict} -> verdict.status end)
+
+    checked = %{
+      "passed" => Map.get(counts, :pass, 0),
+      "open" => Map.get(counts, :fail, 0) + Map.get(counts, :no_result, 0),
+      "round" => round
+    }
+
+    state = put(state, "checked", id, checked)
+    if went == :again, do: put(state, "fixing", id, round + 1), else: forget(state, id)
+  end
+
+  defp put(state, group, id, value) do
+    data = Map.update(state.data, group, %{id => value}, &Map.put(&1, id, value))
+    %{state | data: data}
+  end
+
+  # The next visit of the step (a loop) begins its fix rounds anew.
+  defp forget(%{data: %{"fixing" => fixing}} = state, id),
+    do: %{state | data: Map.put(state.data, "fixing", Map.delete(fixing, id))}
+
+  defp forget(state, _id), do: state
+
+  ## Its words
+
+  @doc """
+  What the checks that did not pass found, one line each, for a person or for the model that is
+  asked again: the check's name, its sentence, and the places it names.
+  """
+  @spec found([{map(), Verdict.t()}]) :: [String.t()]
+  def found(read) do
+    for {check, %{status: status} = verdict} <- read, status in [:fail, :no_result] do
+      [label(check), ": ", verdict.reason | places(verdict)] |> IO.iodata_to_binary()
+    end
+  end
+
+  # A check that names each place it found something says them, at most ten.
+  defp places(%{evidence: %{"problems" => [_one | _more] = problems}}) do
+    said = for %{"said" => said} = problem <- Enum.take(problems, @said), do: place(problem, said)
+    if said == [], do: [], else: [" ", Enum.join(said, "; ")]
+  end
+
+  defp places(_verdict), do: []
+
+  defp place(%{"where" => where}, said) when is_binary(where) and where != "",
+    do: "#{where}: #{said}"
+
+  defp place(_problem, said), do: said
+
+  @doc "The name of `check` as a person reads it: its grader's label, or its key once that is gone."
+  @spec label(map()) :: String.t()
+  def label(%{"check" => key}) do
+    case Plugins.fetch(:checks, key) do
+      {:ok, grader} -> grader.info().label
+      :error -> key
+    end
+  end
+
+  defp card(read, step, done, round) do
+    found = found(read)
+
+    %{
+      kind: "approval",
+      review: "checks",
+      outcome: done.outcome,
+      title:
+        plain("default", gettext_noop("Go on after \"{$step}\", though its checks did not pass?"),
+          step: step["name"]
+        ),
+      prompt: keeps(read),
+      body: Enum.join(tried(round) ++ found, "\n"),
+      look:
+        done.output
+        |> Lines.received()
+        |> written()
+        |> Handed.ordered()
+        |> Handed.listed(gettext("What the step made")),
+      why: gettext("A check of this step asks a person before the run goes on."),
+      answered_by: ["role:publisher"],
+      may_send_back: false,
+      expires_at: nil
+    }
+  end
+
+  defp written(%{} = output), do: Map.drop(output, ["card", "made", "usage"])
+  defp written(output), do: %{"output" => output}
+
+  defp tried(1), do: []
+
+  defp tried(round),
+    do: [
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{The step tried to fix it once.}}\n* {{The step tried to fix it {$count} times.}}"
+        ),
+        count: round - 1
+      )
+    ]
+
+  @doc """
+  How many checks keep the step, in one sentence: those that failed, and those nobody knows about.
+  """
+  @spec keeps([{map(), Verdict.t()}]) :: String.t()
+  def keeps(read) do
+    open = for {check, verdict} <- read, open?(check, verdict), do: verdict.status
+
+    case {Enum.count(open, &(&1 == :fail)), Enum.count(open, &(&1 == :no_result))} do
+      {0, unknown} ->
+        plain(
+          "default",
+          gettext_noop(
+            ".input {$count :number}\n.match $count\none {{1 check is unknown: it had no answer, so the step waits.}}\n* {{{$count} checks are unknown: they had no answer, so the step waits.}}"
+          ),
+          count: unknown
+        )
+
+      {failed, _unknown} ->
+        plain(
+          "default",
+          gettext_noop(
+            ".input {$count :number}\n.match $count\none {{1 check keeps this step from going on.}}\n* {{{$count} checks keep this step from going on.}}"
+          ),
+          count: failed
+        )
+    end
+  end
+
+  # One line for each check that did not pass, and one for all that did.
+  defp lines(read, step, round, went) do
+    passed = Enum.count(read, fn {_check, verdict} -> verdict.status == :pass end)
+    failed = for line <- found(read), do: %{level: "warn", message: line}
+
+    Enum.with_index(passed(passed) ++ failed ++ again(went, round), fn line, index ->
+      Map.merge(line, %{key: "check:#{step["id"]}:#{round}:#{index}"})
+    end)
+  end
+
+  defp passed(0), do: []
+  defp passed(count), do: [%{level: "info", message: passed_text(count)}]
+
+  @doc "\"2 checks passed\", as the log and a later card say it."
+  @spec passed_text(pos_integer()) :: String.t()
+  def passed_text(count),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{1 check passed}}\n* {{{$count} checks passed}}"
+        ),
+        count: count
+      )
+
+  defp again(:again, round),
+    do: [
+      %{
+        level: "info",
+        message:
+          plain("default", gettext_noop("It is asked to fix this, round {$round}."), round: round)
+      }
+    ]
+
+  defp again(_went, _round), do: []
+
+  defp told(read, state, step, %{round: round, went: went, ms: ms}) do
+    counts = Enum.frequencies_by(read, fn {_check, verdict} -> verdict.status end)
+
+    :telemetry.execute(
+      [:mishka_cms, :automation_step_checks, :done],
+      %{
+        passed: Map.get(counts, :pass, 0),
+        failed: Map.get(counts, :fail, 0),
+        unknown: Map.get(counts, :no_result, 0),
+        skipped: Map.get(counts, :skipped, 0),
+        ms: ms
+      },
+      %{
+        site_id: state.run.site_id,
+        run_id: state.run.id,
+        step_id: step["id"],
+        round: round,
+        went: went
+      }
+    )
+  end
+end

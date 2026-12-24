@@ -19,20 +19,17 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 ### Overview
 
 - [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. AI steps are real since #259 and say their own kind, so the AI stand-in goes once the dev samples use them; the other two when those step types exist. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#71, #336)
-- [ ] **Proof:** "Checks on steps" is a sample; its eval cases are real (#330). Needs recorded checks. `workflow/sample.ex` `step_checks` ([#41](https://github.com/mishka-group/mishka_automation/issues/41), [#336](https://github.com/mishka-group/mishka_automation/issues/336))
 - [ ] **Leaving a changed Settings tab by a link does not ask:** another tab asks first (the core's `Windows.inline_dirty?`), a link off the page drops what was typed. The page editor's guard is a hook of the builder (`PbLeaveGuard`); a form page of the CMS has none, in any extension, so it belongs to the core. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
 - [ ] **A picker's search box empties at a pick while its list stays filtered** (mishka_gervaz 0.0.16): fixed in gervaz after 0.0.16, for a form's picker and a table's filter; here with its next release. Issue: [#306](https://github.com/mishka-group/mishka_automation/issues/306).
 
 ### Checks and evals tab
 
-- [ ] **Checks on each step**, what happens when one fails, and the pass rate. Needs recorded checks. `workflow/sample.ex` `step_checks` ([#41](https://github.com/mishka-group/mishka_automation/issues/41))
 
 ### Versions tab
 
 
 ### Draft checklist
 
-- [ ] **Checks** item of a draft with an AI step (with the Sample chip, not counted). Needs recorded checks. Move it into `MishkaAutomation.Workflow.ToDo` then. `workflow/sample.ex` `draft_items` ([#41](https://github.com/mishka-group/mishka_automation/issues/41))
 
 ## Editor
 
@@ -48,7 +45,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Runs list and one run
 
-- [ ] **A check on a live step** (One run: a verdict on the step that made a change): `cms.receipt` (`receipts/check.ex`) reads a receipt in an example's outcome, and says it can run on a `:step`, but nothing runs a check on a live step yet; One run shows the step's receipt itself. Issue: [#330](https://github.com/mishka-group/mishka_automation/issues/330)
 - [ ] **A Durable piece Jido marks "uncertain" is never deleted:** `DurableCleanup` deletes finished pieces through `Jido.Durable.delete/2`, which refuses an unfinished one, so a run whose piece Jido left uncertain keeps it and logs one warning every 10-minute `:forget_pieces` sweep for good. Needs a way in the public Jido API to settle or drop an uncertain piece (upstream), then a test that such a run is marked after it (#187).
 
 - [ ] **A model call cut by a stop leaves no usage row:** the provider may charge for what it read and wrote so far, and nothing here counts it. Issue: [#320](https://github.com/mishka-group/mishka_automation/issues/320). `spend/in_flight.ex` `release_run/2`
@@ -79,7 +75,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **"Open the budget" stands on the limit the run passed** once gervaz with [mishka_gervaz#82](https://github.com/mishka-group/mishka_gervaz/pull/82) is released: the form ignores its `focus_field` before that and opens on Amount. Then `run_stopped_page_test.exs` reads the mark in the form. `trust/budgets/form.ex` ([#269](https://github.com/mishka-group/mishka_automation/issues/269))
 - [ ] **An empty focus mark in two forms** of the Provider page (Add a model, a model's prices) keeps their panel at its top, until gervaz with [mishka_gervaz#82](https://github.com/mishka-group/mishka_gervaz/pull/82) is released; then `focus_elsewhere/1` goes. `settings/provider.ex` ([#265](https://github.com/mishka-group/mishka_automation/issues/265))
 - [ ] **Revisit, owner's choice for now:** the Limits part keeps two rows the design does not show ("Starts in one workflow", "Count time waiting for a person"), because the engine obeys both.  Decide when the channels plugin and the design's limits are settled. `settings/site_limits.ex` (#31)
-- [ ] **Limit rows of the checks plugin** (fix rounds and removed cases): saved and checked, not yet obeyed. Real with checks on steps ([#336](https://github.com/mishka-group/mishka_automation/issues/336)) and the case history ([#334](https://github.com/mishka-group/mishka_automation/issues/334)). `settings/site_limits.ex`
+- [ ] **A limit row of the checks plugin** (removed cases): saved and checked, not yet obeyed. Real with the case history ([#334](https://github.com/mishka-group/mishka_automation/issues/334)). `settings/site_limits.ex`
 
 ## Bots
 
@@ -179,7 +175,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 ## The AI steps
 
 - [ ] **A skill goes live without its eval suites:** `Skill :go_live` asks `confirm` because no eval suite checks the steps and bots that use a skill yet. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `resources/__changes/skill_go_live.ex`
-- [ ] **The Checks chip of an AI step** in the Builder is a sample: no check runs on a step. Issue: [#41](https://github.com/mishka-group/mishka_automation/issues/41). `ai/step_inspector.ex`
 - [ ] **Versions and tests of a prompt:** drawn greyed on the Prompt chip, as a prompt keeps no versions and no test cases. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `ai/inspector/prompt_field.ex`
 - [ ] **My own agent and Server agent** under "Who does the work" are drawn and cannot be picked until coding agents exist. Issue: [#40](https://github.com/mishka-group/mishka_automation/issues/40). `ai/inspector/work_field.ex`
 - [ ] **The Coding agent step works without a repository only:** its Setup shows the repository pale, with the reason. Issue: [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/step/session_setup.ex`
