@@ -71,7 +71,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   The saved agent receipts (#82, `MishkaAutomation.Receipt`) are lines of the log beside the
   runs', source "Receipts", newest first by time (`MishkaAutomationWeb.Control.Receipts.merge/4`
   pages both). While the source is on, Status, Who and Operation narrow them (`rstatus=`,
-  `rsource=`, `op=`, `rnode=` in the address). A receipt's trace id opens its stages (`receipt=`), read
+  `rsource=`, `op=`, `rnode=` in the address). A receipt's trace id opens its stages (`receipt=`; a page
+  opened on one, as "Open the receipt" of a card does, goes to its trace), read
   again when the site's events topic (`MishkaAutomation.Topics.events/1`) says a receipt was
   saved, so a late stage shows by itself.
   """
@@ -140,7 +141,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def receipt_trace_event, do: @receipt_trace_event
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     user = socket.assigns.current_user
 
     new_socket =
@@ -153,6 +154,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
       |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil, rtrace: nil)
       |> assign(rdays: nil, rdays_of: nil)
+      |> assign(land: receipt_param(params["receipt"]))
       |> assign(download: nil, sheet: nil, map_zoom: "fit", map_fit: nil)
       |> assign(export_round: 0, export_defaults: nil, writing: nil)
       |> assign(alerting?: false, alert_round: 0, alert_open: nil)

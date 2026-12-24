@@ -109,6 +109,10 @@ defmodule MishkaAutomation.Hub.Asked do
     decision |> agent_label() |> sentence(tool, target) |> with_what(decision["what"])
   end
 
+  @doc "`named/2` as a card's title keeps it: 160 letters at most."
+  @spec title(String.t(), map()) :: String.t()
+  def title(tool, decision), do: tool |> named(decision) |> String.slice(0, 160)
+
   @doc """
   The sentence a card opens with in the editor open on its record, in the person's language:
   "Claude Code wants to change this draft: “Add hero”".

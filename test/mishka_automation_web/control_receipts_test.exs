@@ -117,6 +117,7 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     render_async(view)
 
     assert has_element?(view, "[data-testid=control-receipt-pill]", words("Failed"))
+    refute has_element?(view, "#control-receipt-trace[phx-mounted]")
 
     assert all(view, "[data-testid=control-receipt-stage]", "data-status") == [
              "verified",
@@ -136,7 +137,9 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert has_element?(view, "[data-testid=control-receipt-chips]", words("1 of 2 verified"))
     assert has_element?(view, "[data-testid=control-receipt-subject]", words(failed.subject_id))
 
+    # A link to a receipt goes to its trace, which stands far down the page.
     view = open(ctx.reader, @path <> "?level=debug&receipt=#{partial.receipt_id}&source=receipt")
+    assert has_element?(view, "#control-receipt-trace[tabindex='-1'][phx-mounted*=focus]")
 
     assert all(view, "[data-testid=control-receipt-stage]", "data-status") == [
              "verified",

@@ -467,6 +467,16 @@ defmodule MishkaAutomation.PluginPointsTest do
     assert MishkaAutomation.TriggerType.Event.title(%{"event" => key}) =~ "a parcel is shipped"
   end
 
+  test "an event stands for the raw ones its instead_of names, so a person picks one receipt event" do
+    keys = nil |> Triggers.Events.flat_options() |> Enum.map(&elem(&1, 1))
+
+    assert "mishka_automation:receipt:finished" in keys
+    refute "agent:receipt:finished" in keys
+
+    assert {:ok, %{covers: ["agent:receipt:finished"]}} =
+             Triggers.Events.fetch("agent:receipt:finished")
+  end
+
   test "a request to share a note wider is told on knowledge:share:asked, and taking it back on knowledge:share:decided" do
     Process.register(self(), :plugin_points_share)
     :ok = plug_in(Events.knowledge_share_asked(), MishkaAutomation.Test.Hooks.ProbeShareHeard)

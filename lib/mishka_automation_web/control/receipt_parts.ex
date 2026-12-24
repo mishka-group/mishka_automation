@@ -370,10 +370,18 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
   attr(:trace, :map, required: true)
   attr(:only?, :boolean, default: false)
 
+  attr(:land?, :boolean,
+    default: false,
+    doc: "the page was opened on this receipt, so it is gone to"
+  )
+
   def receipt_trace(assigns) do
     ~H"""
     <div
-      class="mk-in mx-5 mt-3.5 rounded-[14px] border border-[#ecebe6] bg-white px-4 py-3.5 max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:bottom-0 max-[640px]:z-40 max-[640px]:mx-0 max-[640px]:max-h-[85vh] max-[640px]:overflow-y-auto max-[640px]:rounded-b-none max-[640px]:pb-24 max-[640px]:shadow-[0_-8px_30px_rgba(0,0,0,0.18)]"
+      id="control-receipt-trace"
+      tabindex="-1"
+      phx-mounted={@land? && JS.focus()}
+      class="mk-in scroll-my-6 outline-none mx-5 mt-3.5 rounded-[14px] border border-[#ecebe6] bg-white px-4 py-3.5 max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:bottom-0 max-[640px]:z-40 max-[640px]:mx-0 max-[640px]:max-h-[85vh] max-[640px]:overflow-y-auto max-[640px]:rounded-b-none max-[640px]:pb-24 max-[640px]:shadow-[0_-8px_30px_rgba(0,0,0,0.18)]"
       role="region"
       aria-label={gettext("Trace of receipt {$id}", id: @trace.receipt_id)}
       data-testid="control-receipt-trace"
@@ -580,11 +588,16 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
   end
 
   @doc "A receipt the reader cannot read, or that is gone."
+  attr(:land?, :boolean, default: false)
+
   def receipt_gone(assigns) do
     ~H"""
     <div
+      id="control-receipt-gone"
+      tabindex="-1"
+      phx-mounted={@land? && JS.focus()}
       role="status"
-      class="mk-in mx-5 mt-3.5 flex flex-wrap items-center gap-2.5 rounded-[14px] border border-[#ecebe6] bg-[#faf9f6] px-4 py-3 max-[640px]:mx-3 max-[640px]:px-3"
+      class="scroll-my-6 outline-none mk-in mx-5 mt-3.5 flex flex-wrap items-center gap-2.5 rounded-[14px] border border-[#ecebe6] bg-[#faf9f6] px-4 py-3 max-[640px]:mx-3 max-[640px]:px-3"
       data-testid="control-receipt-gone"
     >
       <span class="text-[13px] font-semibold text-[#17161a]">{gettext("This receipt is not here")}</span>

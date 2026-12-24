@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
   as `:taken_back` with `"window_closed"` (`MishkaAutomation.Hub.TriedCard`).
 
   When the record it asks about changed while it waited, `say: :again` (`:draw_again`) puts the
-  values of now in place of the card's own and counts the drawing (`"drawn"`); its call keeps the marks
+  values of now, and the record's name of now in its title, in place of the card's own and counts the drawing (`"drawn"`); its call keeps the marks
   of the same look (`MishkaAutomation.HubCall :hold_to`), in one transaction, so a yes is never
   held to a record the card does not show.
 
@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidArgument
+  alias MishkaAutomation.Hub.Asked
 
   @most 5
 
@@ -97,13 +98,14 @@ defmodule MishkaAutomation.Resources.Changes.AgentOnCard do
     call = Changeset.get_argument(changeset, :call)
     seen = Changeset.get_argument(changeset, :seen)
 
+    now = Map.merge(decision, Changeset.get_argument(changeset, :shown))
+    title = Asked.title(now["tool"], now)
+
     changeset
-    |> Changeset.force_change_attribute(
-      :decision,
-      decision
-      |> Map.merge(Changeset.get_argument(changeset, :shown))
-      |> Map.put("drawn", (decision["drawn"] || 1) + 1)
-    )
+    |> Changeset.force_change_attributes(%{
+      title: title,
+      decision: Map.merge(now, %{"title" => title, "drawn" => (decision["drawn"] || 1) + 1})
+    })
     |> Changeset.after_action(fn _changeset, card ->
       call
       |> Changeset.for_update(:hold_to, %{pending: Map.put(call.pending, "seen", seen)},
