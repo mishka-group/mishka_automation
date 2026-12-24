@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Hub.InputRulesContractTest do
 
   @ways %{
     "ai/step_type/agent/tools.ex" => :agent_step,
-    "hub/call.ex" => :door,
+    "hub/seen.ex" => :door,
     "hub/lua/api.ex" => :lua,
     "resources/__actions/hub_door.ex" => :call_tool,
     "step_type/tool_call.ex" => :tool_step,
