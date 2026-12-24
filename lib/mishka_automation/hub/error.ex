@@ -103,6 +103,19 @@ defmodule MishkaAutomation.Hub.Error do
   def no_id(field), do: plain("default", @no_id, field: field)
 
   @doc "The error table of a door answer that did not run, see the moduledoc."
+  @doc """
+  The word of a refusal of the door (`t:MishkaAutomation.Hub.Call.refusal/0`), as a script's list of
+  its calls and the call log name it.
+
+      iex> MishkaAutomation.Hub.Error.code({:too_many_waiting, "20 questions wait already."})
+      "too_many_waiting"
+      iex> MishkaAutomation.Hub.Error.code(:not_found)
+      "not_found"
+  """
+  @spec code(MishkaAutomation.Hub.Call.refusal()) :: String.t()
+  def code(reason) when is_atom(reason), do: Atom.to_string(reason)
+  def code(reason) when is_tuple(reason), do: reason |> elem(0) |> Atom.to_string()
+
   @spec of({:refused, term()} | {:failed, String.t() | map()}) :: t()
   def of({:failed, %{"class" => class, "errors" => errors} = table})
       when is_binary(class) and is_list(errors),

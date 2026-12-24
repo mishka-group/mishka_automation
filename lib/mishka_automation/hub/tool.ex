@@ -2126,6 +2126,32 @@ defmodule MishkaAutomation.Hub.Tool do
 
     Map.put(args, "input", input)
   end
+  @doc """
+  The arranged `args` with an empty object an input of `tool` takes a list for as an empty list: a
+  Lua script writes `{}` for both.
+  """
+  @spec listed(t(), map()) :: map()
+  def listed(%__MODULE__{resource: resource} = tool, %{"input" => input} = args)
+      when not is_nil(resource) and is_map(input) do
+    case for {name, value} when value == %{} <- input, do: name do
+      [] ->
+        args
+
+      empty ->
+        action = Ash.Resource.Info.action(resource, tool.action)
+
+        lists =
+          for %{name: name, type: {:array, _type}} <-
+                action.arguments ++ Ash.Resource.Info.attributes(resource),
+              do: to_string(name)
+
+        emptied = Map.new(Enum.filter(empty, &(&1 in lists)), &{&1, []})
+        %{args | "input" => Map.merge(input, emptied)}
+    end
+  end
+
+  def listed(_tool, args), do: args
+
 
   @doc "The inputs `tool` fixes, by their names as a call sends them."
   @spec fixed(t()) :: %{String.t() => term()}

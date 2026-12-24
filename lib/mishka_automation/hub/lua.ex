@@ -66,6 +66,8 @@ defmodule MishkaAutomation.Hub.Lua do
   @event [:mishka_cms, :automation_hub, :lua]
   @name "lua_eval"
   @surface {__MODULE__, :surface}
+  # A call's wait of a second or more is worth a line in the script's log.
+  @waits_from 1_000
 
   @typedoc "One inner call, as the answer names it."
   @type told :: %{required(String.t()) => String.t()}
@@ -129,6 +131,7 @@ defmodule MishkaAutomation.Hub.Lua do
           site_id: caller.site_id,
           actor: caller.user,
           manifest: surface(),
+          waits_from: @waits_from,
           apis: [MishkaAutomation.Hub.Lua.Api],
           given: %{
             hub: %{caller: caller, to: self(), ref: ref, spaces: Docs.surface(caller).spaces}

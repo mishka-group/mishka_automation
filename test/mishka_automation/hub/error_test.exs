@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Hub.ErrorTest do
   alias MishkaAutomation.Hub.Error
   alias MishkaAutomation.Hub.Tool.Options
 
+  doctest MishkaAutomation.Hub.Error
+
   describe "an action's own failure" do
     test "a missing field is required, with the field and one sentence" do
       assert %{

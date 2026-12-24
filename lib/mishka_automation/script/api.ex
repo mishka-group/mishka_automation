@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Script.Api do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Script
+  alias MishkaAutomation.Script.Tables
 
   @doc """
   What each function does, for the Builder's help (`MishkaAutomation.Script.Help`): the function's
@@ -68,7 +69,7 @@ defmodule MishkaAutomation.Script.Api do
   end
 
   defp encoded(data, lua) do
-    {ref, lua} = Lua.encode!(lua, data)
+    {ref, lua} = Tables.encode(lua, data)
     {[ref], lua}
   end
 

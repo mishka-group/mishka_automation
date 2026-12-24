@@ -210,6 +210,8 @@ defmodule MishkaAutomation.Script do
     * `:dry`: `true` rolls back whatever the script wrote (a Test run, `test_run/2`);
     * `:wait_ms`: how long its host calls may wait outside its clock in all (`uncounted/2`), the
       app env's `wait_ms` (60 s) when not given;
+    * `:waits_from`: the shortest wait outside its clock, in ms, that gets a line in its log (every
+      one when not given);
     * `:manifest` and `:apis`: the actions and the `Lua.API` modules the script may call, when a
       caller hands it another surface than a script step's (`manifest/0`, `api_modules/1`), as
       the MCP hub's code mode does (`MishkaAutomation.Hub.Lua`);
@@ -299,7 +301,8 @@ defmodule MishkaAutomation.Script do
 
     {answered, waits} = awaited(task, clock, limits.ms, limits.wait, %{})
     flushed(clock)
-    {answered |> ended(limits) |> compiled(code) |> waited(waits), waits}
+    told = Map.filter(waits, fn {_call, {ms, _count}} -> ms >= (opts[:waits_from] || 0) end)
+    {answered |> ended(limits) |> compiled(code) |> waited(told), waits}
   end
 
   defp wait_ms,

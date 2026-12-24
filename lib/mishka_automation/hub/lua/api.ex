@@ -40,7 +40,13 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   Each call runs in a task of `MishkaAutomation.Script.Tasks` that the script waits for but does
   not own (not linked), so a script the sandbox stops in the middle of a call leaves that call to
   end: what its tool changed is kept and its call log row is written, as for `call_tool`. A call
-  whose task crashes answers `failed`.
+  whose task crashes answers `failed`. The script's own time stands still while a call runs
+  (`MishkaAutomation.Script.uncounted/2`): a tool that waits (`tasks.ask` with `wait_seconds`) or
+  works for some seconds does not end it, and all its calls together have the bound of
+  every host call's waits.
+
+  What a tool answered may be handed on as it is: a list that is empty in the answer is an empty
+  list again in the next call's arguments (`MishkaAutomation.Script.Tables`).
   """
 
   use Lua.API, scope: "hub"
@@ -48,6 +54,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
 
   alias MishkaAutomation.Hub.{AnswerSize, Call, Claims, Error}
   alias MishkaAutomation.Script
+  alias MishkaAutomation.Script.Tables
 
   @stopped {__MODULE__, :stopped}
   @key_letters 200
@@ -137,7 +144,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
         [most: AnswerSize.limits()[:script]] ++ opts
       ])
 
-    case Task.yield(task, :infinity) do
+    case Script.uncounted(fn -> Task.yield(task, :infinity) end, name) do
       {:ok, answer} -> answer
       {:exit, _reason} -> {:failed, gettext("The tool's call stopped before it answered.")}
     end
@@ -146,7 +153,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   defp arguments(nil, _lua), do: %{}
 
   defp arguments(args, lua) when is_table(args) do
-    case lua |> Lua.decode!(args) |> AshLua.Encoder.decode_input() do
+    case Tables.decode(lua, args) do
       %{} = map -> map
       _list -> %{}
     end
@@ -164,7 +171,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
 
   defp answered(not_run, lua), do: encoded([nil, Error.of(not_run)], lua)
 
-  defp encoded(values, lua), do: Enum.map_reduce(values, lua, &Lua.encode!(&2, &1))
+  defp encoded(values, lua), do: Enum.map_reduce(values, lua, &Tables.encode(&2, &1))
 
   # What the tool answered, for a script a limit stops before it returns anything.
   defp handed({:ok, result}), do: result
@@ -174,15 +181,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
     do: %{"tool" => name, "status" => "asked", "call" => call, "card" => card}
 
   defp told(name, {:refused, reason}),
-    do: %{"tool" => name, "status" => "refused", "reason" => reason(reason)}
+    do: %{"tool" => name, "status" => "refused", "reason" => Error.code(reason)}
 
   defp told(name, {outcome, _answer}), do: %{"tool" => name, "status" => to_string(outcome)}
-
-  defp reason({:slow_down, _ms}), do: "slow_down"
-  defp reason({:check, _sentence}), do: "check"
-  defp reason({:person, _sentence}), do: "person"
-  defp reason({:never, _sentence}), do: "never"
-  defp reason({:blocked, _sentence}), do: "blocked"
-  defp reason({:invalid, _sentence, _table}), do: "invalid"
-  defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
 end

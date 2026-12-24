@@ -1807,7 +1807,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp arranged_or_said(arranged, tool, schema) do
     case arranged do
       {:ok, arranged} ->
-        {:ok, arranged}
+        {:ok, Tool.listed(tool, arranged)}
 
       {:beside, keys} ->
         {:refused,
@@ -2509,11 +2509,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp reason({:person, _sentence}), do: "person"
   defp reason({:never, _sentence}), do: "never"
   defp reason({:blocked, _sentence}), do: "rule:blocked"
-  defp reason({:invalid, _sentence, _table}), do: "invalid"
-  defp reason({:lapsed, _sentence}), do: "lapsed"
-  defp reason({:paused, _sentence}), do: "paused"
-  defp reason({:changed, _sentence}), do: "changed"
-  defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp reason(reason), do: Error.code(reason)
 
   defp meta(caller, name),
     do: %{

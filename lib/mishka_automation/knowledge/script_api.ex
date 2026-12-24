@@ -50,6 +50,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
   alias MishkaAutomation.Knowledge
   alias MishkaAutomation.Knowledge.RunReaders
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Script}
+  alias MishkaAutomation.Script.Tables
   alias MishkaCmsCore.Accounts.AdminSite
 
   @widest %{
@@ -258,7 +259,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
   defp decoded(nil, _lua), do: %{}
 
   defp decoded(table, lua) when is_table(table) do
-    case lua |> Lua.decode!(table) |> AshLua.Encoder.decode_input() do
+    case Tables.decode(lua, table) do
       %{} = map -> map
       _list -> %{}
     end
@@ -267,7 +268,7 @@ defmodule MishkaAutomation.Knowledge.ScriptApi do
   defp decoded(_value, _lua), do: %{}
 
   defp answered({:ok, value}, lua),
-    do: Enum.map_reduce([AshLua.Encoder.encode_result(value)], lua, &Lua.encode!(&2, &1))
+    do: Enum.map_reduce([AshLua.Encoder.encode_result(value)], lua, &Tables.encode(&2, &1))
 
   defp answered({:error, sentence}, lua) when is_binary(sentence),
     do: Enum.map_reduce([nil, sentence], lua, &Lua.encode!(&2, &1))
