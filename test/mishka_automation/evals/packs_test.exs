@@ -33,13 +33,41 @@ defmodule MishkaAutomation.Evals.PacksTest do
   defp keys({checks, _off}), do: Enum.map(checks, & &1["check"])
 
   test "the core's packs are on by their profile, with no row", ctx do
-    assert ["content", "cms"] = ctx.site.id |> Packs.all() |> Enum.map(& &1.key)
+    assert ["content", "cms", "elixir", "js"] = ctx.site.id |> Packs.all() |> Enum.map(& &1.key)
 
     light = keys(Packs.expand([Packs.ref("content", "light")], ctx.site.id))
     assert "text.links" in light and "text.alt_text" in light and "text.secrets" in light
     refute "text.spelling" in light
 
     assert "text.spelling" in keys(Packs.expand([Packs.ref("content", "standard")], ctx.site.id))
+  end
+
+  test "a pack of code opens to nothing here: its checks are asked for where the code is", ctx do
+    refs = &[Packs.ref("elixir", &1), Packs.ref("content", "light")]
+    assert "format" not in keys(Packs.expand(refs.("strict"), ctx.site.id))
+
+    assert Packs.placed(refs.("light"), ctx.site.id) == ["format", "compile", "test"]
+    assert ["credo", "sobelow"] -- Packs.placed(refs.("standard"), ctx.site.id) == []
+    refute "dialyzer" in Packs.placed(refs.("standard"), ctx.site.id)
+    assert "dialyzer" in Packs.placed(refs.("strict"), ctx.site.id)
+
+    [%{checks: [check | _more]} = elixir] =
+      for %{key: "elixir"} = pack <- Packs.all(ctx.site.id), do: pack
+
+    assert Packs.of_code?(elixir)
+    assert %{runs: :place, kind: _kind, timeout_seconds: _its_cost} = check
+  end
+
+  test "only a step with a place for code may name a pack of code" do
+    given = &%{id: "ask", checks: [Packs.ref("elixir", "light")], type: &1, settings: &2}
+    repository = %{"repository" => "octo-org/site"}
+
+    assert {:ok, [_pack]} = Definition.checks(given.("agent.session", repository))
+
+    for {type, settings} <- [{"agent.session", %{}}, {"ai.generate", repository}] do
+      assert {:error, [%{message: message}]} = Definition.checks(given.(type, settings))
+      assert unmarked(message) =~ "The pack Elixir checks code"
+    end
   end
 
   test "a step with no pack costs no query, one with packs costs one", ctx do

@@ -11,8 +11,10 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
       were checked, and the hash of their tree is known. Only a commit with that tree may be opened
       as a pull request;
     * **failed**: a check failed, or what was handed in does not fit the commit it starts from. The
-      agent gets the last lines and one more fix round, or a person takes over after the last one.
-      A check that passes fails after all when the change adds a line that switches it off
+      agent gets the last lines and one more fix round, or a person takes over after the last one;
+      A linter whose every finding is marked as known (`MishkaAutomation.Evals.Findings`) fails
+      nothing, as long as all it printed was kept: what was cut off could be new. A check that
+      passes fails after all when the change adds a line that switches it off
       (`MishkaAutomation.Coding.Checks.Skips`);
     * **no result**: something could not be said (a missing tool, a time that was up, a runner that
       went away). It is nobody's proof, and no fix round is spent on it: a person looks, and may run
@@ -32,10 +34,13 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding.{Checks, Clean, Tasks}
-  alias MishkaAutomation.Coding.Checks.{Skips, Told}
+  alias MishkaAutomation.Coding.Checks.{Found, Skips, Told}
   alias MishkaAutomation.{CodingSubmit, CodingTask, Plugins}
+  alias MishkaAutomation.Evals.Findings
 
   @agent_lines 60
+  # The places it is told, beside the lines.
+  @places 20
 
   @doc "Keeps what the runner knows so far of `submit`, with its `task` loaded, and ends the round when it is over."
   @spec keep(CodingSubmit.t(), Told.t()) :: {:ok, CodingSubmit.t()} | {:error, term()}
@@ -52,34 +57,81 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
         Checks.act(submit, :hear, known)
 
       ended ->
-        ended(submit, told, ended, %{known | results: judged(known.results, submit, ended)})
+        ended(submit, told, ended, %{known | results: judge(known.results, submit, ended)})
     end
   end
 
   defp ended(submit, told, ended, known),
     do: over(submit, Map.merge(known, decided(ended, told, submit, known)))
 
-  # A tool that finds nothing may be content only because the change tells it to look away.
-  defp judged(results, submit, "done") do
-    skips = submit |> Checks.patch(nil) |> Skips.of(submit.wanted)
+  # The runner keeps the last 100 lines a check printed, and no more than 50,000 bytes of them.
+  @lines 100
+  @bytes 40_000
 
-    for %{"key" => key} = one <- results do
-      case one["at"] == "head" and one["state"] != "no_result" and is_map_key(skips, key) do
-        true -> %{one | "state" => "failed", "why" => switched_off(skips[key])}
-        false -> one
-      end
+  defp judge(results, submit, ended) do
+    skips =
+      if ended == "done", do: submit |> Checks.patch(nil) |> Skips.of(submit.wanted), else: %{}
+
+    for one <- results, do: one |> with_skips(skips) |> judged(submit.task)
+  end
+
+  defp with_skips(%{"at" => "head", "key" => key} = one, skips) when is_map_key(skips, key) do
+    stored =
+      for found <- Enum.take(skips[key], Found.most()),
+          do: Map.new(found, fn {name, value} -> {to_string(name), value} end)
+
+    Map.put(one, "skips", stored)
+  end
+
+  defp with_skips(one, _skips), do: one
+
+  defp judged(%{"at" => "head", "state" => "failed"} = one, task) do
+    case rule?(one["key"]) and whole?(one["lines"]) and
+           known?(found(one, task), one["key"], task.site_id) do
+      true -> %{one | "state" => "passed", "why" => gettext("What it found is known.")}
+      false -> one
     end
   end
 
-  defp judged(results, _submit, _stopped), do: results
+  # The tool is content, but only because the change tells it to look away.
+  defp judged(%{"state" => "passed", "skips" => skips} = one, task) do
+    off = %{one | "state" => "failed", "lines" => []}
+
+    case known?(found(off, task), one["key"], task.site_id) do
+      true -> one
+      false -> %{off | "why" => switched_off(skips)}
+    end
+  end
+
+  defp judged(one, _task), do: one
 
   defp switched_off(skips) do
     {shown, more} = Enum.split(skips, 3)
-    places = Enum.map(shown, &"#{&1.file}:#{&1.line}")
+    places = Enum.map(shown, &"#{&1["file"]}:#{&1["line"]}")
 
     gettext("The change adds a line that switches this check off, in {$places}. Take it out.",
       places: Enum.join(places ++ if(more == [], do: [], else: ["…"]), ", ")
     )
+  end
+
+  # What was cut off could be new.
+  defp whole?(lines),
+    do: length(lines) < @lines and Enum.sum_by(lines, &byte_size/1) < @bytes
+
+  defp known?(found, key, site_id),
+    do: length(found) < Found.most() and Findings.known?(found, key, site_id)
+
+  # What is run for real, such as a test, is never known to fail.
+  defp rule?(key), do: Enum.any?(Checks.all(), &(&1.key == key and &1.kind == :rule))
+
+  defp found(%{"key" => key} = one, task) do
+    for one <- Found.in_result(one, Checks.folder(task, key)) do
+      %{
+        id: Found.record(task.repository, one.file),
+        place: Found.place(one),
+        said: Found.said(one)
+      }
+    end
   end
 
   defp result(one) do
@@ -254,7 +306,7 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
     %{
       result: "failed",
       why: submit.why,
-      failed: said(submit),
+      failed: said(submit, task),
       fix_rounds_left: max(task.rounds - task.fix_round, 0),
       next:
         gettext(
@@ -263,11 +315,11 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
     }
   end
 
-  def for_agent(submit, _over) do
+  def for_agent(submit, over) do
     %{
       result: to_string(submit.state),
       why: submit.why,
-      failed: said(submit),
+      failed: said(submit, over),
       next: gettext("A person takes over. Do nothing more on this task.")
     }
   end
@@ -282,13 +334,14 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
     )
   end
 
-  defp said(submit) do
+  defp said(submit, task) do
     for %{"at" => "head", "state" => state} = one when state != "passed" <- submit.results do
       %{
         check: one["key"],
         state: state,
         why: one["why"],
         hint: hint(one),
+        found: one |> Found.in_result(Checks.folder(task, one["key"])) |> Enum.take(@places),
         lines: Enum.take(one["lines"], -@agent_lines)
       }
     end

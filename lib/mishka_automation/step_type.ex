@@ -217,7 +217,7 @@ defmodule MishkaAutomation.StepType do
 
   use Gettext, backend: MishkaCmsCore.Gettext
   require Ash.Query
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.Tools.Handed
 
   @typedoc "The design's step kinds."
@@ -330,6 +330,22 @@ defmodule MishkaAutomation.StepType do
              is nil for one the step wrote itself. Only what the CMS answered may be named here: never what
              a model or another server says of its own text.
              """
+
+    callback :place?, [settings :: map()], boolean(),
+      optional: true,
+      doc: """
+      Whether the work of a step with these settings has a place of its own where code runs, so the step
+      may use a pack of checks of code (`MishkaAutomation.Evals.Packs.of_code?/1`). None without it.
+      """
+
+    callback :place_checks, [settings :: map(), output :: map()], [{map(), map()}],
+      optional: true,
+      doc: """
+      What the checks of code said of the work, from the output of a step with a place: each check as a
+      step's line has it (`"check"`, its key) with its answer (`MishkaAutomation.Evals.Verdict`) and
+      its `:ms`. They ended before the step did, which is why its outcome has them in it:
+      `MishkaAutomation.Engine.StepChecks` keeps them beside its own and stops nothing for them.
+      """
 
     callback :reads, [settings :: map()], [String.t()],
       optional: true,
@@ -905,6 +921,17 @@ defmodule MishkaAutomation.StepType do
     case function_exported?(module, :outcomes_of, 1) do
       true -> module.outcomes_of(settings) -- failures(module.info())
       false -> []
+    end
+  end
+
+  @doc "Whether the work of a step of the type `key` with `settings` has a place where code runs (`c:place?/1`)."
+  @spec place?(String.t(), map() | nil) :: boolean()
+  def place?(key, settings) do
+    with {:ok, module} <- Plugins.fetch(:step_types, key),
+         true <- function_exported?(module, :place?, 1) do
+      module.place?(Shapes.to_data(settings || %{}))
+    else
+      _none -> false
     end
   end
 

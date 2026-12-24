@@ -287,19 +287,33 @@ rule or runs something real:
   `test` and `build` of its `package.json`. The image of the server runner needs Node, and the site's list
   of hosts `registry.npmjs.org`.
 - **An option** is a value of a fixed shape: the `folder` a check runs in, and for the bundle the folder of
-  the build and its limit. It reaches the shell as a quoted variable, never as a part of a line. No page
-  sets one yet, so each runs with its start value (#340).
+  the build and its limit. It reaches the shell as a quoted variable, never as a part of a line. The
+  step's Setup has them for JavaScript; a task made by hand runs each with its start value.
 - **What a tool printed** is read into places, each with its file, line and sentence (`Coding.Checks.Found`).
-
-**A line that switches a check off**, such as `# sobelow_skip`, `credo:disable-for-next-line`, `eslint-disable` or
-`@ts-ignore`, fails that check when the agent's change adds it, and the agent hears where the line stands. What stood
-in the file before does not count. A check of your own names its lines with `skip?/2`.
 
 **The evidence.** The tests also run on the agent's first commit alone. They must fail there and pass on the
 branch: that is how a person sees that the failing test came before the fix.
 
 A check of your own is a module behind `"automation:coding:checks"` (the example is in `Coding.Check`). Name a
 pack with `pack:` to put it there.
+
+**A step uses a pack.** A Coding agent step that works on a repository takes "Elixir" or "JS and
+TypeScript" among its Checks, on Light, Standard or Strict. The checks of the pack are then asked for with its
+task, beside the ones ticked in its Setup. The Builder offers these packs to no other step, and to none while
+the site has no server runner. Of both packs, only the tests of Elixir prove that a failing test came first.
+
+The folder of a JavaScript project and the most its bundle may weigh are two fields of the step's Setup. They
+reach the shell as quoted variables, never as a part of a line.
+
+**What they find.** The agent hears each place with its file and line. When the step ends, each check is a row of
+the run's checks, and each place is a finding about that file of the repository, the same one in every run.
+A linter whose every finding is marked as known fails nothing; one of Sobelow takes two people. A tool that
+printed 100 lines or more is not judged by that, since a line that was cut off could be new.
+
+**A line that switches a check off**, such as `# sobelow_skip`, `credo:disable-for-next-line`, `eslint-disable` or
+`@ts-ignore`, is a finding of that check when the agent's change adds it. The check does not pass, and the agent
+hears where the line stands. A person who agrees with the line marks it as known. What stood in the file before
+does not count. A check of your own names its lines with `skip?/2`.
 
 ### A step of a workflow
 

@@ -24,8 +24,8 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomationWeb.FormState
 
-  @numbers ~w(rounds hours)
-  @texts ~w(agent task title connection repository outside choices)
+  @numbers ~w(rounds hours js_most_kb)
+  @texts ~w(agent task title connection repository js_folder outside choices)
 
   mishka_gervaz do
     form do
@@ -111,9 +111,40 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "The site's server runner runs them on what the agent hands in. None ticked: the usual ones for Elixir."
+                "The site's server runner runs them on what the agent hands in. None ticked, and no pack among its Checks: the usual ones for Elixir."
               )
             end
+          end
+        end
+
+        field :js_folder, :text do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          visible &SessionSetup.code?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Folder of the JavaScript project") end
+            placeholder fn -> dgettext("mishka_gervaz", "The top of the repository") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Where its package.json is, such as assets. For the checks of JS and TypeScript."
+              )
+            end
+          end
+        end
+
+        field :js_most_kb, :number do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          visible &SessionSetup.code?/1
+          min 1
+          max 100_000
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Most its bundle may weigh, in KB") end
+            placeholder fn -> "300" end
           end
         end
 
@@ -305,6 +336,8 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
     attribute :connection, :string, public?: true
     attribute :repository, :string, public?: true
     attribute :checks, {:array, :string}, public?: true, default: []
+    attribute :js_folder, :string, public?: true, constraints: [max_length: 200]
+    attribute :js_most_kb, :integer, public?: true, constraints: [min: 1, max: 100_000]
     attribute :task, :string, public?: true, constraints: [max_length: 50_000]
     attribute :title, :string, public?: true, constraints: [max_length: 500]
     attribute :outside, :string, public?: true, constraints: [max_length: 300]
@@ -356,6 +389,8 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
       connection: settings["connection"],
       repository: settings["repository"],
       checks: List.wrap(settings["checks"]),
+      js_folder: settings["js_folder"],
+      js_most_kb: settings["js_most_kb"],
       task: settings["task"],
       title: settings["title"],
       outside: settings["outside"],
@@ -382,7 +417,13 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
 
   # The repository and its checks are asked for only with a connection, so they leave with it.
   defp placed(%{"connection" => none} = values) when none in [nil, ""],
-    do: Map.merge(values, %{"repository" => nil, "checks" => []})
+    do:
+      Map.merge(values, %{
+        "repository" => nil,
+        "checks" => [],
+        "js_folder" => nil,
+        "js_most_kb" => nil
+      })
 
   defp placed(values), do: values
 

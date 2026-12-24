@@ -866,6 +866,7 @@ defmodule MishkaAutomation.Dev.Generator do
         rounds: 2,
         budget: nil,
         checks: [],
+        check_options: %{},
         input: %{},
         output_shape: nil,
         site_id: nil

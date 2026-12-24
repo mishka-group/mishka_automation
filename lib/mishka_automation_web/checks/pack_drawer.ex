@@ -227,7 +227,11 @@ defmodule MishkaAutomationWeb.Checks.PackDrawer do
         {gettext("Comes from"), source(pack)},
         pack.source && pack.source.version && {gettext("Version"), pack.source.version},
         {gettext("Used by"), Words.used(used)},
-        {gettext("Runs"), gettext("inside the run")},
+        {gettext("Runs"),
+         if(Packs.of_code?(pack),
+           do: gettext("on the server runner"),
+           else: gettext("inside the run")
+         )},
         pack.made? && {gettext("A step starts it in"), Profile.label(pack.profile)}
       ]
       |> Enum.filter(& &1)

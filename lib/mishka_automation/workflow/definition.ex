@@ -611,7 +611,11 @@ defmodule MishkaAutomation.Workflow.Definition do
   @spec checks(map()) :: {:ok, [Step.Check.t()]} | {:error, [map()]}
   def checks(%{checks: checks} = attrs) when is_list(checks) and length(checks) <= @max_checks do
     checks
-    |> Shapes.build_all(&check(&1, to_string(attrs[:id])))
+    |> Shapes.build_all(fn raw ->
+      with {:ok, check} <- check(raw, to_string(attrs[:id])),
+           :ok <- has_place(check, attrs),
+           do: {:ok, check}
+    end)
     |> case do
       {:ok, built} ->
         {:ok, built}
@@ -635,6 +639,26 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp check(_raw, _step_id), do: error(:checks, gettext("A check must be a map."))
+
+  # A pack that checks only code says nothing of a step that has no place for code.
+  defp has_place(check, %{type: type} = attrs) when is_binary(type) do
+    with {key, _profile} <- pack(check),
+         %{^key => %{checks: [_one | _more] = checks} = pack} <- Packs.brought([key]),
+         true <- Enum.all?(checks, &(&1.runs == :place)),
+         false <- StepType.place?(type, attrs[:settings]) do
+      error(
+        :checks,
+        gettext(
+          "The pack {$pack} checks code, and this step has no place where code runs. Give it to a Coding agent step that works on a repository.",
+          pack: pack.name
+        )
+      )
+    else
+      _fits -> :ok
+    end
+  end
+
+  defp has_place(_check, _attrs), do: :ok
 
   # A line that names a pack is opened when the step runs (`MishkaAutomation.Evals.Packs.expand/2`).
   defp pack(%{check: key, options: options}),

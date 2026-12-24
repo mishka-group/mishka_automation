@@ -63,8 +63,10 @@ defmodule MishkaAutomation.Coding.Step.Session do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Coding.Checks
+  alias MishkaAutomation.Coding.Checks.{Folder, Found}
   alias MishkaAutomation.Coding.Step.{Choices, Job, SessionCard, SessionSetup}
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaAutomationWeb.Routes
 
@@ -134,6 +136,16 @@ defmodule MishkaAutomation.Coding.Step.Session do
         doc:
           "The checks its commits must pass, by key; every one that needs no picking when none is named."
 
+      field :js_folder, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=200])",
+        validator: {Folder, :folder},
+        doc:
+          "Where the JavaScript project is, such as `assets`; the top of the repository without it."
+
+      field :js_most_kb, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=100000])",
+        doc: "The most the JavaScript of its build may weigh, compressed; 300 without it."
+
       field :agent, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=80])",
         doc: "The coding agent it is for (`MishkaAutomation.Coding.Agent`); any without it."
@@ -198,7 +210,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
       field :evidence, map(),
         derives: "validate(map)",
         doc:
-          "What the server saw: `first`, whether the tests failed on its first commit and pass now, `checks`, each with name and state, and `text`, the same as a text."
+          "What the server saw: `first`, whether the tests failed on its first commit and pass now, `checks`, each with key, name, state, seconds, why and the places it `found`, and `text`, the same as a text."
 
       field :rounds, integer(),
         derives: "validate(integer)",
@@ -221,6 +233,35 @@ defmodule MishkaAutomation.Coding.Step.Session do
       field :made, list(), derives: "validate(list)", doc: "The line a finished run lists."
     end
   end
+
+  @impl MishkaAutomation.StepType
+  @doc "Its work is checked on the server runner once it has a repository."
+  def place?(settings), do: settings["repository"] not in [nil, ""]
+
+  @impl MishkaAutomation.StepType
+  @doc "What the server runner said of its commits, a check at a time."
+  def place_checks(settings, output),
+    do:
+      for(
+        %{"key" => key} = one <- checks_of(output),
+        do: {%{"check" => key, "pack" => Checks.pack(key)}, Found.answer(one, settings)}
+      )
+
+  @impl MishkaAutomation.StepType
+  @doc "The files its commits change and those a check named: a problem in one is the same in every run."
+  def records_of(settings, output) do
+    changed = for %{"path" => path} <- List.wrap(output["changes"]), do: path
+    named = for one <- checks_of(output), %{"file" => file} <- List.wrap(one["found"]), do: file
+
+    for path <- Enum.uniq(changed ++ named),
+        do: %{id: Found.record(settings["repository"], path), label: path, made_at: nil}
+  end
+
+  # A sample names no key.
+  defp checks_of(%{"evidence" => %{"checks" => checks}}),
+    do: for(%{"key" => _key} = one <- checks, do: one)
+
+  defp checks_of(_none), do: []
 
   @impl MishkaAutomation.StepType
   @doc "Its answer, its values and its files."
@@ -249,6 +290,8 @@ defmodule MishkaAutomation.Coding.Step.Session do
       connection: gettext("Connection"),
       repository: gettext("Repository"),
       checks: gettext("Checks it must pass"),
+      js_folder: gettext("Folder of the JavaScript project"),
+      js_most_kb: gettext("Most its JavaScript may weigh, in KB"),
       agent: gettext("Agent"),
       rounds: gettext("Fix rounds"),
       hours: gettext("Waits for a machine"),
@@ -346,7 +389,8 @@ defmodule MishkaAutomation.Coding.Step.Session do
     opts = [trusted: settings.trusted, outside: outside?(settings, data)]
 
     with {:ok, chosen} <- chosen(settings, data),
-         {:ok, task} <- settings |> work(data) |> Map.merge(chosen) |> Job.open(context, opts) do
+         {:ok, task} <-
+           settings |> work(data, context) |> Map.merge(chosen) |> Job.open(context, opts) do
       case Job.stand(task, settings.hours) do
         {:over, task, outcome} -> {:ok, %{outcome: outcome, output: handed_on(task)}}
         {:waits, wait} -> {:ok, %{wait: %{outside: wait}}}
@@ -378,7 +422,7 @@ defmodule MishkaAutomation.Coding.Step.Session do
     task |> Job.given() |> Map.put("made", [line])
   end
 
-  defp work(settings, data) do
+  defp work(settings, data, context) do
     body = settings.task |> Helpers.written(data) |> Lines.received_text()
 
     %{
@@ -390,8 +434,23 @@ defmodule MishkaAutomation.Coding.Step.Session do
       rounds: settings.rounds,
       repository: settings.repository,
       connection: settings.connection,
-      checks: settings.checks || []
+      checks: checks(settings, context),
+      check_options: options(settings)
     }
+  end
+
+  # The ones ticked in its Setup, and those its packs ask for.
+  defp checks(settings, context),
+    do:
+      Enum.uniq((settings.checks || []) ++ Packs.placed(context[:checks] || [], context.site_id))
+
+  defp options(settings) do
+    %{"folder" => settings.js_folder, "most_kb" => settings.js_most_kb}
+    |> Map.reject(fn {_name, value} -> value in [nil, ""] end)
+    |> case do
+      none when none == %{} -> %{}
+      options -> %{"js" => options}
+    end
   end
 
   defp title(settings, data, body) do

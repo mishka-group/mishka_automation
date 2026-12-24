@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   alias Ash.Changeset
   alias MishkaAutomation.{Coding, CodingMachine, CodingTask, Run, Spend, Workflow}
   alias MishkaAutomation.Coding.{Checks, Clean, Repositories, Tasks}
+  alias MishkaAutomation.Coding.Checks.Found
   alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomationWeb.Routes
 
@@ -116,7 +117,8 @@ defmodule MishkaAutomation.Coding.Step.Job do
     end
   end
 
-  defp placed(work, _context), do: {:ok, Map.drop(work, [:repository, :connection, :checks])}
+  defp placed(work, _context),
+    do: {:ok, Map.drop(work, [:repository, :connection, :checks, :check_options])}
 
   defp from_outside?(context),
     do: not inside?(context[:started_by_kind], context.run_id, context.site_id)
@@ -147,7 +149,7 @@ defmodule MishkaAutomation.Coding.Step.Job do
   defp next_round(task, work, context) do
     given =
       work
-      |> Map.drop([:repository, :connection, :checks, :machine_id, :budget])
+      |> Map.drop([:repository, :connection, :checks, :check_options, :machine_id, :budget])
       |> Map.merge(%{visit: context.visit, hint: hint(context[:sent_back])})
 
     task
@@ -370,21 +372,28 @@ defmodule MishkaAutomation.Coding.Step.Job do
           "tree" => if(task.state == :done and submit.state == :passed, do: submit.tree),
           "diff" => submit |> Checks.patch(nil) |> text(),
           "changes" => Enum.map(submit.files, &Map.take(&1, ["path", "added", "removed"])),
-          "evidence" => evidence(submit)
+          "evidence" => evidence(submit, task)
         }
     end
   end
 
-  defp evidence(submit) do
+  defp evidence(submit, task) do
     labels = Map.new(Checks.all(), &{&1.key, &1.label})
     first? = submit.evidence["first"] == true
 
     checks =
-      for %{"at" => "head", "key" => key, "state" => state} <- submit.results do
-        %{"name" => Map.get(labels, key, key), "state" => state}
+      for %{"at" => "head", "key" => key} = one <- submit.results do
+        one
+        |> Map.take(["key", "state", "seconds", "why"])
+        |> Map.merge(%{"name" => Map.get(labels, key, key), "found" => found(one, task)})
       end
 
     %{"first" => first?, "checks" => checks, "text" => said_of(first?, checks)}
+  end
+
+  defp found(%{"key" => key} = one, task) do
+    for one <- Found.in_result(one, Checks.folder(task, key)),
+        do: Map.new(one, fn {name, value} -> {to_string(name), value} end)
   end
 
   defp said_of(first?, checks) do

@@ -58,6 +58,9 @@
   what the run did not hold. "Run now" and the sandbox ask for that list by its name, and take only a list.
 - The Audit names every end of a step that no path follows, such as "a person stops it" beside a failure
   path for "it is late".
+- A Coding agent step can use the packs of checks "Elixir" and "JS and TypeScript". They run on the site's
+  server runner, the agent hears each problem with its file and line, and a finding that is marked as known
+  stops no work.
 - The card that asks before a coding agent gets a task shows the task, its values, its repository and who
   may take it.
 - A live version that no longer builds is said once, not at every event: one failed signal, one message

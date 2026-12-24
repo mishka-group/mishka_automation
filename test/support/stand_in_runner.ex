@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Test.StandInRunner do
 
   @doc """
   Takes the rounds that wait and answers the first, of the commits of `dir`: every check passed but
-  those `states` names, `%{"test" => "failed"}`. The tests fail on the first commit, as they should.
+  those `states` names, `%{"test" => "failed"}` or with what it printed, `{"failed", lines}`. The tests fail on the first commit, as they should.
   Answers the work it was given.
   """
   @spec check!(struct(), Path.t(), map()) :: map()
@@ -70,6 +70,9 @@ defmodule MishkaAutomation.Test.StandInRunner do
     [] = Checks.Runner.checked(runner, told)
     work
   end
+
+  defp answer(key, at, {state, lines}),
+    do: %{"key" => key, "at" => at, "state" => state, "lines" => lines}
 
   defp answer(key, at, state),
     do: %{"key" => key, "at" => at, "state" => state, "lines" => ["#{key}: #{state}"]}

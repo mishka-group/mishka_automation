@@ -39,7 +39,7 @@ defmodule MishkaAutomation.Plugins do
   | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
   | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `automation.shipped`, `workflow.runs`, `workflow.answers` |
   | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, `text.links`, `text.spelling`, `text.alt_text`, `text.secrets`, the `rule.*` ones |
-  | `:check_packs` | `"automation:checks:packs"` | `MishkaAutomation.Evals.Pack` | `content`, `cms` |
+  | `:check_packs` | `"automation:checks:packs"` | `MishkaAutomation.Evals.Pack` | `content`, `cms`, `elixir`, `js` |
   | `:eval_cleaners` | `"automation:eval:clean"` | `MishkaAutomation.Evals.Cleaner` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.numbers`, `eval.phones`, `eval.names` |
     | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `publish`, `knowledge.ranks` |
   | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space`, `publish.must_pass`, `publish.proven_drop`, `publish.checked`, `publish.looks_worse`, `model.safe` |
@@ -391,7 +391,12 @@ defmodule MishkaAutomation.Plugins do
     check_packs: %{
       event: Events.check_packs(),
       behaviour: Pack,
-      core: [Pack.Content, Pack.Cms]
+      core: [
+        Pack.Content,
+        Pack.Cms,
+        MishkaAutomation.Coding.Pack.Elixir,
+        MishkaAutomation.Coding.Pack.Js
+      ]
     },
     eval_reports: %{
       event: Events.eval_reports(),

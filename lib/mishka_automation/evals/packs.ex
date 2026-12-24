@@ -13,6 +13,10 @@ defmodule MishkaAutomation.Evals.Packs do
   that joins a pack is on in every step that uses it at once, with nothing to publish. A step that
   uses no pack reads nothing here; one that does costs one query.
 
+  A pack may hold checks of code too (`MishkaAutomation.Coding.Check`, those that name it). They run
+  where the step's work is (`runs: :place`), never here: the step asks for them (`placed/2`) and says
+  what they found (`c:MishkaAutomation.StepType.place_checks/2`).
+
   A pack that is switched off runs none of its checks and the step's log says so. One that is gone
   leaves its line as it is, so the step waits for a person as for any check nobody can ask.
   """
@@ -24,6 +28,7 @@ defmodule MishkaAutomation.Evals.Packs do
   require Ash.Query
 
   alias MishkaAutomation.{CheckPack, Plugins, Scope, Workflow}
+  alias MishkaAutomation.Coding.Checks
   alias MishkaAutomation.Evals.{Grader, Profile}
   alias MishkaAutomation.Helpers.Reads
 
@@ -47,7 +52,8 @@ defmodule MishkaAutomation.Evals.Packs do
           when_fails: String.t(),
           timeout_seconds: pos_integer(),
           made: map() | nil,
-          there?: boolean()
+          there?: boolean(),
+          runs: :step | :place
         }
 
   @typedoc "A pack as the page and the engine read it."
@@ -204,8 +210,31 @@ defmodule MishkaAutomation.Evals.Packs do
   end
 
   defp joined(key) do
-    for grader <- Plugins.all(:checks), Plugins.values(grader).pack == key, do: check(grader, %{})
+    for(
+      grader <- Plugins.all(:checks),
+      Plugins.values(grader).pack == key,
+      do: check(grader, %{})
+    ) ++
+      for %{pack: ^key} = check <- Checks.all(), do: of_code(check)
   end
+
+  # Its seconds are what it may cost.
+  defp of_code(check),
+    do: %{
+      id: check.key,
+      check: check.key,
+      name: check.label,
+      about: check.summary,
+      kind: check.kind,
+      cost: :free,
+      from: from(nil, check.profiles),
+      options: %{},
+      when_fails: "hold",
+      timeout_seconds: check.seconds,
+      made: nil,
+      there?: true,
+      runs: :place
+    }
 
   # What the pack asks with options of its own: it is the plugin's, so nobody takes it out.
   defp asked(module) do
@@ -262,7 +291,8 @@ defmodule MishkaAutomation.Evals.Packs do
         made["when_fails"] || if(Grader.source(grader) == :judge, do: "ask", else: "hold"),
       timeout_seconds: made["timeout_seconds"] || 30,
       made: if(made["id"], do: made),
-      there?: true
+      there?: true,
+      runs: :step
     }
   end
 
@@ -279,7 +309,8 @@ defmodule MishkaAutomation.Evals.Packs do
       when_fails: made["when_fails"] || "hold",
       timeout_seconds: made["timeout_seconds"] || 30,
       made: made,
-      there?: false
+      there?: false,
+      runs: :step
     }
 
   defp from("light", _profiles), do: :light
@@ -377,7 +408,7 @@ defmodule MishkaAutomation.Evals.Packs do
   end
 
   defp on(pack, profile) do
-    for check <- pack.checks, on?(check, profile) do
+    for check <- pack.checks, check.runs == :step, on?(check, profile) do
       %{
         "check" => check.check,
         "options" => check.options,
@@ -390,6 +421,27 @@ defmodule MishkaAutomation.Evals.Packs do
       }
     end
   end
+
+  @doc """
+  The keys of the checks of code that the packs of `checks` ask for, each once
+  (`MishkaAutomation.Coding.Check`). One query when a line names a pack.
+  """
+  @spec placed([map()], String.t()) :: [String.t()]
+  def placed(checks, site_id) do
+    packs = if keys(checks) == [], do: %{}, else: checks |> keys() |> fetch(site_id)
+
+    for line <- checks,
+        {key, profile} <- List.wrap(named(line)),
+        %{off: nil} = pack <- List.wrap(packs[key]),
+        %{runs: :place} = check <- pack.checks,
+        on?(check, profile),
+        uniq: true,
+        do: check.check
+  end
+
+  @doc "Whether `pack` holds checks of code, which only a step with a place for them can use."
+  @spec of_code?(t()) :: boolean()
+  def of_code?(pack), do: Enum.any?(pack.checks, &(&1.runs == :place))
 
   ## Who uses them
 

@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Coding.Checks.Skips do
   @moduledoc """
   The lines of a patch that switch a check off, such as `# sobelow_skip` over a function: a check says which
   they are (`c:MishkaAutomation.Coding.Check.skip?/2`). One that the change adds is something the check
-  found, or an agent could pass by hiding a mistake.
+  found, or an agent could pass by hiding a mistake. A person who agrees marks it as known, like any other.
 
   What stood in the file before does not count, nor one that only moved in its file, nor one a later commit
   took out again.

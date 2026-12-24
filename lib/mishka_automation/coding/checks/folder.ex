@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Coding.Checks.Folder do
 
   @doc false
   def folder(field, value) do
-    case inside?(value) do
+    case is_nil(value) or inside?(value) do
       true -> {:ok, field, value}
       false -> {:error, field, gettext("A folder of the repository, like assets or apps/web.")}
     end

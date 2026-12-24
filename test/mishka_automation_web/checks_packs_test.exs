@@ -11,6 +11,8 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
   # A page test serves `localhost`, which the node caches.
   use MishkaAutomation.Test.KnowledgePageCase
 
+  import MishkaAutomation.Test.StandInRunner, only: [runner!: 1]
+
   alias MishkaAutomation.{CheckPack, Finding, Scope}
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Evals.Page.PackCheckForm
@@ -103,6 +105,27 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
 
       view |> element("[data-testid=checks-packs-profile-standard]") |> render_click()
       assert has_element?(view, pack("content") <> " [data-check='text.spelling'][data-on=true]")
+    end
+
+    test "the packs of code say where they run, and that a site without a server runner needs one",
+         ctx do
+      line = &(pack(&1) <> " [data-testid=checks-pack-place]")
+
+      for conn <- [as(ctx.admin), ctx.master_conn] do
+        view = page(conn, profile: "standard")
+
+        for {key, check} <- [{"elixir", "sobelow"}, {"js", "js.lint"}] do
+          assert has_element?(view, pack(key) <> " [data-check='#{check}'][data-on=true]")
+          assert has_element?(view, line.(key), "Needs a place to run code")
+          assert has_element?(view, line.(key) <> " a[href='#{Routes.agents_path()}']")
+        end
+
+        refute has_element?(view, line.("content"))
+      end
+
+      runner!(ctx)
+      view = page(as(ctx.admin), profile: "standard")
+      assert has_element?(view, line.("js"), "on the server runner")
     end
 
     test "an admin and a master switch one off with a reason, and on again", ctx do

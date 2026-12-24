@@ -27,6 +27,10 @@ defmodule MishkaAutomation.Engine.StepChecks do
   (`MishkaAutomation.Evals.Findings.note/4`): a check whose every finding is known keeps nothing, is not
   asked to be fixed and is told by one line.
 
+  A step whose work has a place of its own (a coding agent's) says what the checks of code found there
+  (`c:MishkaAutomation.StepType.place_checks/2`). They are kept beside the step's own and stop nothing: the
+  step's outcome has them in it.
+
   A sandbox run fixes as a live one and is never held by a card: what was found is written down and
   it goes on. A step it only wrote down has no output, so nothing is checked.
 
@@ -72,16 +76,26 @@ defmodule MishkaAutomation.Engine.StepChecks do
   """
   @spec look(map(), map(), map(), map()) :: answer()
   def look(state, %{step: step}, step_run, done) do
-    case of(step) do
-      [_one | _more] = checks when done.recorded == false ->
-        looked(checks, state, step, step_run, done)
-
-      _none ->
-        {:go, state, []}
+    case {of(step), beside(step, done)} do
+      {[], []} -> {:go, state, []}
+      _some when done.recorded -> {:go, state, []}
+      {checks, beside} -> looked(checks, beside, state, step, step_run, done)
     end
   end
 
-  defp looked(checks, state, step, step_run, done) do
+  # What checked the work where it was made, before the step ended.
+  defp beside(%{"type" => type} = step, done) do
+    with {:ok, module} <- Plugins.fetch(:step_types, type),
+         true <- function_exported?(module, :place_checks, 2) do
+      module.place_checks(step["settings"] || %{}, done.output || %{})
+    else
+      _none -> []
+    end
+  end
+
+  defp beside(_step, _done), do: []
+
+  defp looked(checks, beside, state, step, step_run, done) do
     started = System.monotonic_time(:millisecond)
     round = round(state, step)
     {checks, off} = Packs.expand(checks, state.run.site_id)
@@ -89,6 +103,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
     read =
       checks
       |> Enum.zip(verdicts(checks, state, step, done, round))
+      |> Kernel.++(Enum.map(beside, &stamped(&1, round)))
       |> then(&Findings.note(state, step, &1, done))
 
     :ok = StepCheck.write(state, step_run, read, round, done.output)
@@ -116,6 +131,13 @@ defmodule MishkaAutomation.Engine.StepChecks do
     |> Ash.update!()
 
     :ok
+  end
+
+  # The step's outcome has it in it already, so it stops nothing a second time.
+  defp stamped({%{"check" => key} = check, answer}, round) do
+    stamp = %{check: key, check_version: "1", source: :code, must: true, try: round}
+    {:ok, verdict} = Verdict.stamped(answer, Map.put(stamp, :ms, answer[:ms]))
+    {Map.put(check, "when_fails", "note"), verdict}
   end
 
   defp round(state, %{"id" => id}), do: get_in(state.data, ["fixing", id]) || 1

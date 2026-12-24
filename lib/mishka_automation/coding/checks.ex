@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Coding.Checks do
   4. The agent calls `tasks.submit` again and hears it, once.
 
   The checks are the plugins of the kind `:coding_checks` (`MishkaAutomation.Coding.Check`). A task
-  names the ones it must pass, or it must pass every one of the site.
+  names the ones it must pass, or it must pass every one that needs no picking (`wanted/1`).
 
   ## Telemetry
 
@@ -67,11 +67,16 @@ defmodule MishkaAutomation.Coding.Checks do
   def all,
     do: :coding_checks |> Plugins.all() |> Enum.map(& &1.info()) |> Enum.sort_by(& &1.order)
 
-  @doc "Every check as a form offers it: its name and its pack, with its key."
+  @doc "Every check as a form offers it: its pack and its name, with its key."
   @spec offered() :: [{String.t(), String.t()}]
-  def offered do
-    for check <- all(),
-        do: {if(check.pack, do: "#{check.label} (#{check.pack})", else: check.label), check.key}
+  def offered,
+    do: for(check <- all(), do: {"#{pack_name(check.pack)}: #{check.label}", check.key})
+
+  defp pack_name(key) do
+    case Plugins.fetch(:check_packs, key || "") do
+      {:ok, pack} -> pack.info().label
+      :error -> key || gettext("Other")
+    end
   end
 
   @doc "The checks `task` must pass: the ones it names, or all that need no picking (`picked?`)."
@@ -80,6 +85,28 @@ defmodule MishkaAutomation.Coding.Checks do
         ]
   def wanted(%{checks: []}), do: Enum.reject(all(), & &1.picked?)
   def wanted(%{checks: keys}), do: Enum.filter(all(), &(&1.key in keys))
+
+  @doc "The options `task` gives to `check`, those the check has: they are kept by the pack it is in."
+  @spec options(CodingTask.t(), MishkaAutomation.Coding.Check.t()) :: map()
+  def options(_task, %{settings: nil}), do: %{}
+
+  def options(%{check_options: options}, %{pack: pack, settings: settings}) do
+    names = settings |> struct() |> Map.from_struct() |> Map.keys() |> Enum.map(&to_string/1)
+    options |> Map.get(pack, %{}) |> Map.take(names)
+  end
+
+  @doc "The pack the check `key` is in, or nil."
+  @spec pack(String.t()) :: String.t() | nil
+  def pack(key), do: Enum.find_value(all(), &(&1.key == key && &1.pack))
+
+  @doc "The folder of the repository where the check `key` of `task` runs."
+  @spec folder(CodingTask.t(), String.t()) :: String.t()
+  def folder(task, key) do
+    case Plugins.fetch(:coding_checks, key) do
+      {:ok, check} -> task |> options(check.info()) |> Map.get("folder", ".")
+      :error -> "."
+    end
+  end
 
   @doc "The live server runner of `site_id`, or nil. One query."
   @spec place(String.t()) :: CodingMachine.t() | nil

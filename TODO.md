@@ -64,7 +64,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 - [ ] **Two parts of the board stand pale** (`checks/later.ex`) until built: the judge ([#333](https://github.com/mishka-group/mishka_automation/issues/333)) and prompt versions ([#339](https://github.com/mishka-group/mishka_automation/issues/339)). `hooks/checks_page.ex`
 - [ ] **A judge in "New check"**: its choice is pale, "No judge can read a step yet." Real once a judge of a step is installed ([#333](https://github.com/mishka-group/mishka_automation/issues/333)). `evals/__page/pack_check_form.ex`
-- [ ] **Where a pack runs** has one answer, inside the run. Real once a pack can run on a paired machine or a server ([#340](https://github.com/mishka-group/mishka_automation/issues/340)). `evals/__page/pack_form.ex` `runners/0`
+- [ ] **Where a pack a site makes runs** has one answer, inside the run; the packs "Elixir" and "JS and TypeScript" run on the server runner. Real once a site's own pack can hold checks of code ([#340](https://github.com/mishka-group/mishka_automation/issues/340)). `evals/__page/pack_form.ex` `runners/0`
 - [ ] **Links that open one finding or one check**: "Its checks" on a decision card, "Open Checks and learning" on a workflow's tab Checks, and the address of one finding ([#41](https://github.com/mishka-group/mishka_automation/issues/41)). `checks/findings.ex`
 
 ## Autonomy levels

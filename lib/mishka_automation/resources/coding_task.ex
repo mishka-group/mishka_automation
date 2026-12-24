@@ -94,6 +94,7 @@ defmodule MishkaAutomation.CodingTask do
     :rounds,
     :budget,
     :checks,
+    :check_options,
     :input,
     :output_shape
   ]
@@ -809,6 +810,14 @@ defmodule MishkaAutomation.CodingTask do
       constraints max_length: 20, items: [max_length: 80]
 
       description "The checks it must pass, by key; every one that needs no picking when none is named."
+    end
+
+    attribute :check_options, :map do
+      allow_nil? false
+      public? true
+      default %{}
+
+      description "What the checks of a pack start with, by the pack's key: the folder of the project, the most a build may weigh. Each check takes only the options it has (`MishkaAutomation.Coding.Check`)."
     end
 
     attribute :input, :map do

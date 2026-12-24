@@ -139,12 +139,13 @@ defmodule MishkaAutomation.Coding.Checks.Runner do
   defp built(submit, machine, box, place) do
     wanted = Enum.filter(Checks.all(), &(&1.key in submit.wanted))
 
-    with {:ok, checks} <- lined(wanted), do: built(submit, machine, box, place, checks)
+    with {:ok, checks} <- lined(wanted, submit.task),
+         do: built(submit, machine, box, place, checks)
   end
 
-  defp lined(checks) do
+  defp lined(checks, task) do
     Enum.reduce_while(Enum.reverse(checks), {:ok, []}, fn check, {:ok, lined} ->
-      case Check.with_options(check, %{}) do
+      case Check.with_options(check, Checks.options(task, check)) do
         {:ok, check} -> {:cont, {:ok, [check | lined]}}
         {:error, sentence} -> {:halt, {:error, sentence}}
       end

@@ -276,6 +276,7 @@ defmodule MishkaAutomation.Engine.Piece do
         actor_id: Map.get(piece, :actor_id),
         origin: Map.get(piece, :origin),
         step_id: step_id,
+        checks: step["checks"] || [],
         scope: scope(piece),
         visit: visit,
         attempt: piece.attempt,

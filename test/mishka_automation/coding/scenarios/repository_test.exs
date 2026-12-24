@@ -14,9 +14,12 @@ defmodule MishkaAutomation.Coding.Scenarios.RepositoryTest do
   import MishkaAutomation.Test.{StandInAgent, StandInRunner}
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  require Ash.Query
+
+  alias MishkaAutomation.{CheckPack, CodingTask, Finding, Scope, StepCheck, Wait}
   alias MishkaAutomation.Coding.Checks
   alias MishkaAutomation.Coding.Step.Session
-  alias MishkaAutomation.CodingTask
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Test.{CodeShelf, HandedIn, Work}
 
   @moduletag :tmp_dir
@@ -234,23 +237,6 @@ defmodule MishkaAutomation.Coding.Scenarios.RepositoryTest do
     assert output(run)["tree"] == HandedIn.tree(ctx.dir)
   end
 
-  test "a change that tells a check to look away does not pass it, until the line is out", ctx do
-    runner = runner!(ctx)
-    run = start!(ctx, [fix(%{"checks" => ["sobelow"], "rounds" => 1})])
-    %{task_id: id} = take!(ctx.agent)
-
-    away = "# sobelow_skip [\"XSS.Raw\"]\nraw(title)\n"
-    HandedIn.commit!(ctx.dir, "fix: the feed", %{"lib/feed.ex" => away})
-    round!(ctx, runner, id)
-
-    assert %{result: "failed", failed: [%{check: "sobelow", why: why}]} = hand_in!(ctx.agent, id)
-    assert unmarked(why) =~ "switches this check off, in lib/feed.ex:1."
-
-    HandedIn.commit!(ctx.dir, "fix: escape it", %{"lib/feed.ex" => "escape(title)\n"})
-    round!(ctx, runner, id)
-    assert reload(ctx, run).state == :succeeded
-  end
-
   test "two steps side by side get two branches", ctx do
     runner!(ctx)
 
@@ -258,6 +244,157 @@ defmodule MishkaAutomation.Coding.Scenarios.RepositoryTest do
     start!(ctx, [fix(%{}, "one"), fix(%{}, "two")], attrs)
     assert [%{branch: one}, %{branch: two}] = tasks(ctx)
     assert is_binary(one) and is_binary(two) and one != two
+  end
+
+  describe "with a pack among its Checks" do
+    defp packed(profile, settings \\ %{}),
+      do: Map.put(fix(settings), "checks", [Packs.ref("elixir", profile)])
+
+    defp keys(work), do: Enum.sort(Enum.map(work["checks"], & &1["key"]))
+    defp findings(ctx), do: Ash.read!(Finding, tenant: ctx.site.id, authorize?: false)
+
+    defp verdicts(ctx, run) do
+      StepCheck
+      |> Ash.Query.filter(run_id == ^run.id)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Map.new(&{&1.check, {&1.status, &1.pack, &1.when_fails}})
+    end
+
+    test "it is done only when the pack passes, after a fix round that says where", ctx do
+      runner = runner!(ctx)
+      run = start!(ctx, [packed("light", %{"rounds" => 1}), after_it()])
+      %{task_id: id} = take!(ctx.agent)
+      fixed!(ctx.dir)
+
+      lines = ["  1) test guests see no draft (Site.FeedTest)", "     test/feed_test.exs:12"]
+      work = round!(ctx, runner, id, %{"test" => {"failed", lines}})
+      assert keys(work) == ["compile", "format", "test"]
+      assert reload(ctx, run).state == :waiting
+
+      assert %{result: "failed", failed: [%{check: "test", found: [%{file: file, line: 12}]}]} =
+               hand_in!(ctx.agent, id)
+
+      assert file == "test/feed_test.exs"
+
+      HandedIn.commit!(ctx.dir, "fix: once more", %{"lib/feed.ex" => "only published\n"})
+      round!(ctx, runner, id)
+      assert reload(ctx, run).state == :succeeded
+      assert %{"after" => _done} = reload(ctx, run).data["steps"]
+
+      assert verdicts(ctx, run) ==
+               Map.new(["compile", "format", "test"], &{&1, {:pass, "elixir", :note}})
+
+      assert findings(ctx) == []
+    end
+
+    test "a weak spot takes two people to be known, and then stops no work, until there is more",
+         ctx do
+      runner = runner!(ctx)
+      spot = "lib/feed.ex:3: XSS.Raw: XSS"
+      settings = %{"rounds" => 0}
+
+      go = fn lines ->
+        run = start!(ctx, [packed("standard", settings), after_it()])
+        %{task_id: id} = take!(ctx.agent)
+        round!(ctx, runner, id, %{"sobelow" => {"failed", lines}})
+        reload(ctx, run)
+      end
+
+      fixed!(ctx.dir)
+      run = go.([spot])
+      assert run.ended_on == "failed"
+      assert verdicts(ctx, run)["sobelow"] == {:fail, "elixir", :note}
+
+      assert [finding] = findings(ctx)
+
+      assert %{
+               security: true,
+               seen: :new,
+               place: "lib/feed.ex:3",
+               said: "XSS.Raw: XSS",
+               about: "lib/feed.ex",
+               pack: "elixir"
+             } = finding
+
+      assert {:error, _alone} = Scope.update(finding, :know, %{why: "Our own text"}, ctx.admin)
+      {:ok, _asked} = Scope.update(finding, :ask_known, %{why: "Our own text"}, ctx.admin)
+
+      second =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      [card] =
+        Wait
+        |> Ash.Query.filter(purpose == :extension and state == :open)
+        |> Ash.read!(opts(ctx))
+
+      yes = %{"answer" => "approved"}
+      MishkaAutomation.answer_wait!(card, yes, actor: second, tenant: ctx.site.id)
+
+      run = go.([spot])
+      assert run.state == :succeeded and is_nil(run.ended_on)
+      checks = output(run)["evidence"]["checks"]
+      assert %{"why" => why} = Enum.find(checks, &(&1["key"] == "sobelow"))
+      assert unmarked(why) =~ "is known"
+
+      assert go.([spot, spot]).ended_on == "failed"
+
+      # So much was printed that a new one may have been cut off.
+      assert go.([spot | List.duplicate("Checked a file.", 99)]).ended_on == "failed"
+    end
+
+    test "a change that tells a check to look away does not pass it, until the line is out",
+         ctx do
+      runner = runner!(ctx)
+      run = start!(ctx, [packed("standard", %{"rounds" => 1}), after_it()])
+      %{task_id: id} = take!(ctx.agent)
+
+      away = "# sobelow_skip [\"XSS.Raw\"]\nraw(title)\n"
+      HandedIn.commit!(ctx.dir, "test: it fails", %{"test/feed_test.exs" => "fails\n"})
+      HandedIn.commit!(ctx.dir, "fix: the feed", %{"lib/feed.ex" => away})
+      round!(ctx, runner, id)
+
+      assert %{result: "failed", failed: [%{check: "sobelow", why: why, found: [place]}]} =
+               hand_in!(ctx.agent, id)
+
+      assert unmarked(why) =~ "switches this check off, in lib/feed.ex:1."
+      assert %{file: "lib/feed.ex", line: 1} = place
+
+      HandedIn.commit!(ctx.dir, "fix: escape it", %{"lib/feed.ex" => "escape(title)\n"})
+      round!(ctx, runner, id)
+      assert reload(ctx, run).state == :succeeded
+      assert verdicts(ctx, run)["sobelow"] == {:pass, "elixir", :note}
+    end
+
+    test "a pack that is off asks for nothing, so the usual checks run", ctx do
+      {:ok, pack} = Scope.create(CheckPack, :own, %{key: "elixir"}, ctx.admin, ctx.site.id)
+      {:ok, _off} = Scope.update(pack, :switch_off, %{reason: "It moves."}, ctx.admin)
+      runner!(ctx)
+      start!(ctx, [packed("strict")])
+      assert [%{checks: []}] = tasks(ctx)
+    end
+  end
+
+  test "the checks of JavaScript run in its folder, with the limit its author set", ctx do
+    runner = runner!(ctx)
+
+    settings = %{
+      "checks" => ["js.lint", "js.bundle"],
+      "js_folder" => "assets",
+      "js_most_kb" => 120
+    }
+
+    start!(ctx, [fix(settings)])
+    %{task_id: id} = take!(ctx.agent)
+    fixed!(ctx.dir)
+
+    lines = Map.new(round!(ctx, runner, id)["checks"], &{&1["key"], &1["run"]})
+    assert lines["js.lint"] =~ "folder='assets'"
+    refute lines["js.lint"] =~ "most_kb"
+    assert lines["js.bundle"] =~ "most_kb='120'"
+
+    assert {:error, _not_a_folder} =
+             %{"task" => "Fix it", "js_folder" => "assets; rm -rf /"}
+             |> Session.Settings.builder()
   end
 
   describe "it gives no task" do

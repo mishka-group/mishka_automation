@@ -66,6 +66,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     WorkflowKnowledge
   }
 
+  alias MishkaAutomation.Coding.Checks
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Evals.{Packs, Profile}
@@ -141,13 +142,27 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   defp running(_not_read), do: []
 
   # The packs of checks the site has are read as the Checks are opened, once for each opening.
-  defp offering(%{assigns: %{chip: "checks", kept: %{checks: checks} = kept}} = socket)
+  # One of checks of code needs a step that has a place for code, and a server runner.
+  defp offering(
+         %{assigns: %{chip: "checks", step: step, kept: %{checks: checks} = kept}} = socket
+       )
        when not is_map_key(checks, :offered) do
-    offered = Packs.offered(checks.site_id, checks.workflow_id)
+    offered =
+      checks.site_id
+      |> Packs.offered(checks.workflow_id)
+      |> placed(StepType.place?(step.type, (step.data || %{})["settings"]), checks.site_id)
+
     assign(socket, :kept, %{kept | checks: Map.put(checks, :offered, offered)})
   end
 
   defp offering(socket), do: socket
+
+  defp placed(packs, place?, site_id) do
+    case place? and Checks.place(site_id) != nil do
+      true -> packs
+      false -> Enum.reject(packs, &Packs.of_code?/1)
+    end
+  end
 
   defp selected(%{selection: {:node, id}, document: graph}) do
     case Graph.get(graph, id) do

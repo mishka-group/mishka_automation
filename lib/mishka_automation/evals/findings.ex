@@ -119,7 +119,9 @@ defmodule MishkaAutomation.Evals.Findings do
   defp record(id, records), do: Enum.find(records, &(&1.id == id))
 
   defp subject(nil, state, %{"id" => id}), do: "run:#{state.run.id}:#{id}"
-  defp subject(%{id: id}, _state, _step), do: String.slice("record:" <> id, 0, 200)
+  defp subject(%{id: id}, _state, _step), do: subject(id)
+
+  defp subject(id), do: String.slice("record:" <> id, 0, 200)
 
   # The records the step's own type says its output holds: nil for the work of a model.
   defp records(%{"type" => type} = step, done) do
@@ -150,6 +152,29 @@ defmodule MishkaAutomation.Evals.Findings do
     |> Base.encode16(case: :lower)
   end
 
+  @doc """
+  Whether every one of `found` in the records of `site_id` is known, and none of them worse than it
+  was: `check` found each, `said` at `place` of the record `id`. One query; false for none.
+  """
+  @spec known?([%{id: String.t(), place: String.t(), said: String.t()}], String.t(), String.t()) ::
+          boolean()
+  def known?([], _check, _site_id), do: false
+
+  def known?(found, check, site_id) do
+    times = Enum.frequencies_by(found, &mark(subject(&1.id), check, {&1.place, &1.said}))
+
+    known =
+      Finding
+      |> Ash.Query.filter(mark in ^Map.keys(times) and seen == :known)
+      |> Ash.Query.select([:mark, :known_times, :known_measure])
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Map.new(&{&1.mark, &1})
+
+    Enum.all?(times, fn {mark, count} ->
+      is_map_key(known, mark) and not worse?(known[mark], %{times: count, measure: nil})
+    end)
+  end
+
   defp equal(text),
     do:
       text
@@ -166,18 +191,23 @@ defmodule MishkaAutomation.Evals.Findings do
   def name(%{"name" => name}) when is_binary(name) and name != "", do: name
 
   def name(%{"check" => key} = check) do
-    case Plugins.fetch(:checks, key) do
-      {:ok, grader} -> RuleRows.name(check) || grader.info().label
+    case plugin(key) do
+      {:ok, plugin} -> RuleRows.name(check) || plugin.info().label
       :error -> key
     end
+  end
+
+  # A check of a step, or one of code (`MishkaAutomation.Coding.Check`).
+  defp plugin(key) do
+    with :error <- Plugins.fetch(:checks, key), do: Plugins.fetch(:coding_checks, key)
   end
 
   defp kind(check), do: value(check, :kind, :rule)
   defp security?(check), do: value(check, :security, false)
 
   defp value(%{"check" => key}, field, none) do
-    case Plugins.fetch(:checks, key) do
-      {:ok, grader} -> grader |> Plugins.values() |> Map.get(field, none)
+    case plugin(key) do
+      {:ok, check} -> check |> Plugins.values() |> Map.get(field, none)
       :error -> none
     end
   end

@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   ## Test ids
 
   `checks-packs`, `checks-packs-profile-<name>`, each `checks-pack` (`data-key`, `data-off`) with
-  `checks-pack-check`, `checks-pack-gates` and `checks-pack-rate`; `checks-packs-loading`,
+  `checks-pack-check`, `checks-pack-place`, `checks-pack-gates` and `checks-pack-rate`; `checks-packs-loading`,
   `checks-packs-error`, `checks-packs-all-sites`; the drawer's `checks-pack-off`, `checks-pack-on`,
   `checks-pack-remove`, `checks-pack-add`, `checks-check-remove`, `checks-check-findings`; the windows'
   `checks-new-check-save` and `checks-new-pack-save`.
@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{CheckPack, Scope, Topics}
+  alias MishkaAutomation.Coding.Checks
   alias MishkaAutomation.Evals.{PackGates, Packs, Profile}
   alias MishkaAutomation.Evals.Page.{PackCheckForm, PackForm}
   alias MishkaAutomationWeb.Checks.{FormWindow, PackDrawer, Section, Words}
@@ -56,6 +57,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
        packs: nil,
        used: %{},
        gates: %{},
+       place?: false,
        failed?: false,
        refresh_due: nil,
        drawer: nil,
@@ -88,7 +90,13 @@ defmodule MishkaAutomationWeb.Checks.Packs do
     fn ->
       packs = Packs.all(site_id)
       keys = Enum.map(packs, & &1.key)
-      %{packs: packs, used: Packs.used(keys, site_id), gates: PackGates.last(keys, site_id)}
+
+      %{
+        packs: packs,
+        used: Packs.used(keys, site_id),
+        gates: PackGates.last(keys, site_id),
+        place?: Checks.place(site_id) != nil
+      }
     end
   end
 
@@ -359,6 +367,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             pack={pack}
             profile={@profile}
             gates={@gates[pack.key]}
+            place?={@place?}
             myself={@myself}
           />
         </div>
@@ -416,6 +425,7 @@ defmodule MishkaAutomationWeb.Checks.Packs do
   attr(:pack, :map, required: true)
   attr(:profile, :atom, required: true)
   attr(:gates, :map, default: nil)
+  attr(:place?, :boolean, required: true)
   attr(:myself, :any, required: true)
 
   defp pack(assigns) do
@@ -462,6 +472,18 @@ defmodule MishkaAutomationWeb.Checks.Packs do
             else: gettext("{$on} of {$count} on", on: @on, count: length(@pack.checks))}
         </Components.chip>
       </button>
+      <p
+        :if={Packs.of_code?(@pack)}
+        class="m-0 mt-2.5 px-2 text-xs font-medium text-[#5c5a54]"
+        data-testid="checks-pack-place"
+      >
+        {if @place?,
+          do: gettext("Checks the code of a Coding agent step, on the server runner."),
+          else: gettext("Needs a place to run code: a server runner.")}
+        <.link navigate={Routes.agents_path()} class="font-bold text-[#4f4bcc]">
+          {if @place?, do: gettext("Coding agents"), else: gettext("Pair one")}
+        </.link>
+      </p>
       <div class="mt-3 flex flex-col gap-[5px]">
         <.check
           :for={check <- @pack.checks}

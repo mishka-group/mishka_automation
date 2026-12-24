@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaAutomation.Test.CodeShelf
+  import MishkaAutomation.Test.StandInRunner, only: [runner!: 1]
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
@@ -47,6 +48,7 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
 
     %{
       opts: opts,
+      admin: admin,
       project: project,
       connection: connection!(opts),
       conns: [log_in(build_conn_for_host(), master), log_in(build_conn_for_host(), admin)]
@@ -149,6 +151,44 @@ defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
       refute has_element?(view, @picker)
       assert %{"checks" => []} = left = settings(workflow)
       refute left["repository"]
+    end
+  end
+
+  test "the checks of JavaScript take the folder of its project and the most its bundle may weigh",
+       ctx do
+    stand!(%{"GET /user/repos" => [repository("octo-org/shop")]})
+    code = %{"task" => "Fix it", "connection" => "Code", "repository" => "octo-org/shop"}
+
+    for conn <- ctx.conns do
+      {view, workflow} = builder!(ctx, conn, code, "agent.session")
+      type!(view, %{"js_folder" => "assets", "js_most_kb" => "120"})
+      assert %{"js_folder" => "assets", "js_most_kb" => 120} = settings(workflow)
+
+      type!(view, %{"connection" => ""})
+      left = settings(workflow)
+      refute left["js_folder"] || left["js_most_kb"]
+    end
+  end
+
+  test "packs of code are offered to a step on a repository, once a server runner is there",
+       ctx do
+    stand!(%{"GET /user/repos" => [repository("octo-org/shop")]})
+    code = %{"task" => "Fix it", "connection" => "Code", "repository" => "octo-org/shop"}
+
+    packs = fn conn, settings, type ->
+      {view, _workflow} = builder!(ctx, conn, settings, type)
+      view |> element("#step-chip-checks") |> render_click()
+      view |> element("[data-testid=step-checks]") |> render() |> unmarked()
+    end
+
+    for conn <- ctx.conns, do: refute(packs.(conn, code, "agent.session") =~ "TypeScript")
+    runner!(ctx)
+
+    for conn <- ctx.conns do
+      offered = packs.(conn, code, "agent.session")
+      assert offered =~ "Elixir" and offered =~ "JS and TypeScript"
+      refute packs.(conn, Map.take(code, ["task"]), "agent.session") =~ "TypeScript"
+      refute packs.(conn, %{"prompt" => "Hello"}, "ai.generate") =~ "TypeScript"
     end
   end
 
