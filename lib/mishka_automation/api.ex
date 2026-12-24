@@ -177,10 +177,13 @@ defmodule MishkaAutomation.API do
           | :other
   defdelegate answer(extension, data), to: Card
 
-  @doc "Closes the card `key` of `extension` that still waits, with no answer: it is not needed any more."
-  @spec withdraw(String.t(), String.t(), String.t()) :: :ok | not_available()
-  def withdraw(site_id, extension, key),
-    do: on(site_id, fn -> Card.withdraw(site_id, extension, key) end)
+  @doc """
+  Closes the card `key` of `extension` that still waits, with no answer: it is not needed any more.
+  `why`, a sentence without its last period, stands on the ended card.
+  """
+  @spec withdraw(String.t(), String.t(), String.t(), String.t() | nil) :: :ok | not_available()
+  def withdraw(site_id, extension, key, why \\ nil),
+    do: on(site_id, fn -> Card.withdraw(site_id, extension, key, why) end)
 
   @doc """
   Keeps a note in the site's Knowledge as `actor`: `note` holds `:title` and `:text`, and may hold

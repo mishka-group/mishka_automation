@@ -1424,6 +1424,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
+  # A card an extension asked holds no call.
+  defp never_answered(%{decision: %{"withdrawn" => _why}}, times),
+    do: gettext("It ended {$ago}, after {$waited}. Nobody has to answer it any more.", times)
+
+  defp never_answered(_call, times),
+    do:
+      gettext(
+        "It ended {$ago}, after {$waited}. The call never ran, and nobody can answer it any more.",
+        times
+      )
+
   defp lately_then(%{state: :expired, decision: decision}), do: Card.expired_text(decision)
   defp lately_then(%{state: :taken_back} = card), do: Card.taken_back_text(card)
   defp lately_then(%{state: :cancelled} = card), do: Card.gone_text(card)
@@ -1542,8 +1553,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     >
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]">
-          {lately_then(@card)}. {gettext(
-            "It ended {$ago}, after {$waited}. The call never ran, and nobody can answer it any more.",
+          {lately_then(@card)}. {never_answered(@card,
             ago: Parts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}

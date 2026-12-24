@@ -241,6 +241,19 @@ defmodule MishkaAutomation.Builder.StepChecks do
   end
 
   @doc """
+  What is typed wrong in the `rows` of the form, a sentence each. A value that is still empty is the
+  Audit's to say, so a row half filled in stays quiet.
+  """
+  @spec wrong([map()]) :: [String.t()]
+  def wrong(rows) do
+    for {%{"rule" => "" <> rule, "value" => "" <> value} = row, at} <- Enum.with_index(rows, 1),
+        rule != "" and String.trim(value) != "",
+        Plugins.fetch(:checks, rule) == :error,
+        needs = RuleRows.needs(row),
+        do: dgettext("mishka_gervaz", "Check {$n}: {$needs}", n: at, needs: needs)
+  end
+
+  @doc """
   The lines of the picked `packs`, those the step had as they were (`was`), all of them when the form
   sent none (`nil`). A new one starts on the profile the step is on, else on its own (`offered`).
   """

@@ -75,6 +75,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   use GuardedStruct
   alias MishkaAutomation.Engine.{Branches, Origin}
   alias MishkaAutomation.Evals.{Findings, Grader, Packs}
+  alias MishkaAutomation.Evals.Page.RuleRows
   alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Checks.ProjectRole
@@ -720,14 +721,23 @@ defmodule MishkaAutomation.Workflow.Definition do
         {:ok, options}
 
       {:error, _errors} ->
-        error(
-          :checks,
-          plain("default", gettext_noop("The check \"{$check}\" does not say enough yet."),
-            check: Findings.name(%{"check" => check.check, "options" => check.options})
-          )
-        )
+        asked = Shapes.to_data(%{check: check.check, options: check.options})
+        error(:checks, too_little(Findings.name(asked), RuleRows.missing(asked)))
     end
   end
+
+  defp too_little(name, nil),
+    do:
+      plain("default", gettext_noop("The check \"{$check}\" does not say enough yet."),
+        check: name
+      )
+
+  defp too_little(name, needs),
+    do:
+      plain("default", gettext_noop("The check \"{$check}\" does not say enough yet. {$needs}"),
+        check: name,
+        needs: needs
+      )
 
   defp sandbox_check(module, step) do
     case MishkaAutomation.Engine.Sandbox.check_choice(module, step.sandbox, step.settings) do

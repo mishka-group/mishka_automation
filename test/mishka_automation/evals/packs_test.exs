@@ -86,6 +86,8 @@ defmodule MishkaAutomation.Evals.PacksTest do
           {%{check: "text.links", cmd: "rm -r"}, "A check has no cmd."},
           {%{check: "knowledge.found_within"}, "reads an example, not a step"},
           {%{check: "rule.length", options: %{path: "output"}}, "does not say enough yet"},
+          {%{check: "rule.length", options: %{path: "output", unit: "letters", most: "sixty"}},
+           "\"Has at most this many letters\" does not say enough yet. It needs a number, such as 60."},
           {%{check: "pack:content"}, "A pack holds checks, not packs."},
           {%{check: "text.links", from: "never"}, "Pick from which profile"}
         ] do

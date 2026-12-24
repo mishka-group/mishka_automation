@@ -151,7 +151,7 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
 
       view |> form(form, %{"form" => Map.put(typed, "value", "short")}) |> render_submit()
       settled(view)
-      assert render(view) =~ "Write a number here, such as 60."
+      assert render(view) =~ "It needs a number, such as 60."
 
       view
       |> form(form, %{"form" => Map.merge(typed, %{"path" => "output.title", "value" => "60"})})

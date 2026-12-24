@@ -1129,6 +1129,32 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       end)
     end
 
+    test "a word where a number belongs is said at the checks, kept and named by the Audit",
+         ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.generate")
+        view = conn |> open(workflow) |> chip("checks")
+        add_check(view)
+        pick_check(view, 0, "letters_most")
+        type(view, %{"checks" => %{"0" => %{"value" => "sixty"}}}, "step-checks")
+        assert view |> render() |> unmarked() =~ "Check 1: It needs a number, such as 60."
+
+        assert [%{"check" => "rule.length", "options" => %{"most" => "sixty"}}] =
+                 checks(view, workflow)
+
+        assert [%{message: message} | _more] = found(ctx, workflow, :error)
+        name = ~s("Has at most this many letters" does not say enough yet. It needs a number)
+        assert unmarked(message) =~ name
+
+        # A reload shows what was typed.
+        view = conn |> open(workflow) |> chip("checks")
+        assert has_element?(view, "[name='form[checks][0][value]']", "sixty")
+
+        type(view, %{"checks" => %{"0" => %{"value" => "60"}}}, "step-checks")
+        refute view |> render() |> unmarked() =~ "It needs a number"
+      end)
+    end
+
     test "a row that says too little is kept and the Audit names it", ctx do
       workflow = workflow!(ctx, "ai.generate")
       short = %{"check" => "rule.length", "options" => %{"path" => "output.text"}}

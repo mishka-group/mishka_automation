@@ -228,6 +228,14 @@ defmodule MishkaAutomation.Builder.Typed do
     end
   end
 
+  # A word where a check needs a number is said over the checks, by the check's place in the list.
+  defp with_limits(params, values, %{static: %{resource: StepChecks}}) do
+    case values["checks"] |> Rows.rows() |> StepChecks.wrong() do
+      [] -> params
+      sentences -> {params, %{checks: sentences}}
+    end
+  end
+
   defp with_limits(params, _values, _state), do: params
 
   defp limit?(%{action: action}), do: action in [:min_len, :max_len, :integer, :float, :number]

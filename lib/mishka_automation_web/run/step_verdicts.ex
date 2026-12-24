@@ -21,23 +21,65 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
   require Ash.Query
 
   alias MishkaAutomation.Engine.StepChecks
-  alias MishkaAutomation.StepCheck
+  alias MishkaAutomation.{RunEvent, StepCheck}
   alias MishkaAutomationWeb.Builder.AnswerShapePart
 
   @most 100
   @places 10
 
-  @doc """
-  The verdicts of the step `step` (as the run reads it) in `run`, as `actor` may read them, one list
-  a reading, the newest first; `[]` with no query for a step without checks.
+  @typedoc """
+  One reading of a step's work: its verdicts, and what the person said who sent the step back for it
+  (`words`). A step sent back whose new work was not read yet has a reading with no verdict.
   """
-  @spec read(struct(), map() | nil, map()) :: [[StepCheck.t()]]
+  @type reading :: %{verdicts: [StepCheck.t()], words: String.t() | nil}
+
+  @doc """
+  The verdicts of the step `step` (as the run reads it) in `run`, as `actor` may read them, one
+  reading each, the newest first; `[]` with no query for a step without checks. One query, and one
+  for the words of the people once its card was opened.
+  """
+  @spec read(struct(), map() | nil, map()) :: [reading()]
   def read(run, step, actor) do
     case StepChecks.of(step) do
       [] -> []
-      _some -> rows(run, step["id"], actor)
+      _some -> run |> rows(step["id"], actor) |> with_words(run, step["id"], actor)
     end
   end
+
+  # A run nobody sent back has no words to read.
+  defp with_words(read, %{data: %{"sent_back" => sent}} = run, step_id, actor) when sent > 0 do
+    said =
+      RunEvent
+      |> Ash.Query.filter(
+        run_id == ^run.id and kind == "run_resumed" and
+          fragment("? ->> 'step_id'", meta) == ^step_id and
+          not is_nil(fragment("? ->> 'note'", meta))
+      )
+      |> Ash.Query.sort(at: :asc)
+      |> Ash.read!(actor: actor, tenant: run.site_id)
+
+    spoken(read, said)
+  end
+
+  defp with_words(read, _run, _step_id, _actor),
+    do: Enum.map(read, &%{verdicts: &1, words: nil})
+
+  # Each word belongs to the first reading after it.
+  defp spoken(read, said) do
+    {readings, left} =
+      read
+      |> Enum.reverse()
+      |> Enum.map_reduce(said, fn [first | _more] = verdicts, said ->
+        {before, later} = Enum.split_while(said, &DateTime.before?(&1.at, first.inserted_at))
+        {%{verdicts: verdicts, words: last(before)}, later}
+      end)
+
+    waits = if left == [], do: [], else: [%{verdicts: [], words: last(left)}]
+    waits ++ Enum.reverse(readings)
+  end
+
+  defp last([]), do: nil
+  defp last(said), do: List.last(said).meta["note"]
 
   defp rows(run, step_id, actor) do
     StepCheck
@@ -62,15 +104,17 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
       class="mt-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3.5 py-3"
       data-testid="run-checks"
     >
-      <h3 class="m-0 text-[12px] font-bold text-[#17161a]">{title(@newest)}</h3>
-      <.lines read={@newest} />
+      <h3 class="m-0 text-[12px] font-bold text-[#17161a]">{title(@newest.verdicts)}</h3>
+      <.words said={@newest.words} />
+      <.lines read={@newest.verdicts} />
       <details :if={@before != []} class="mt-2" data-testid="run-checks-before">
         <summary class="cursor-pointer text-[11.5px] font-bold text-[#4f4bcc]">
           {gettext("What they said before")}
         </summary>
         <div :for={read <- @before} class="mt-2 border-t border-[#ecebe6] pt-2">
-          <div class="text-[11.5px] font-bold text-[#5c5a54]">{title(read)}</div>
-          <.lines read={read} />
+          <div class="text-[11.5px] font-bold text-[#5c5a54]">{title(read.verdicts)}</div>
+          <.words said={read.words} />
+          <.lines read={read.verdicts} />
         </div>
       </details>
     </section>
@@ -98,6 +142,20 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
         {gettext("Remember it as a good one")}
       </.link>
       {gettext("in the Builder, on the step's Checks. Later answers are compared with it.")}
+    </p>
+    """
+  end
+
+  attr(:said, :string, required: true)
+
+  defp words(assigns) do
+    ~H"""
+    <p
+      :if={@said}
+      class="mt-1 mb-0 text-[12px] font-medium text-[#5c5a54] [overflow-wrap:anywhere]"
+      data-testid="run-checks-words"
+    >
+      {gettext("Sent back by a person: \"{$words}\"", words: @said)}
     </p>
     """
   end
@@ -134,6 +192,8 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
     </ul>
     """
   end
+
+  defp title([]), do: gettext("It is tried again")
 
   defp title(read) do
     asked = Enum.reject(read, &(&1.status == :skipped))

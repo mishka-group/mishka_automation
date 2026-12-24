@@ -203,12 +203,17 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
         default: false,
         description: "Only the cards that name the actor, for someone who reads more."
 
-      description "The cards that ended with no answer (nobody gave one in time, the agent that asked took its question back, or its call can't happen any more), that the actor may answer, newest first."
+      description "The cards that ended with no answer (nobody gave one in time, the agent that asked took its question back, or its call can't happen any more, or the extension that asked needs none), that the actor may answer, newest first."
 
       filter expr(
                kind == :decision and
                  (state in [:expired, :taken_back] or
-                    (state == :cancelled and fragment("(? -> 'gone') IS NOT NULL", decision)))
+                    (state == :cancelled and
+                       fragment(
+                         "(? -> 'gone') IS NOT NULL OR (? -> 'withdrawn') IS NOT NULL",
+                         decision,
+                         decision
+                       )))
              )
 
       prepare MishkaAutomation.Resources.Preparations.MayAnswer

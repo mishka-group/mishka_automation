@@ -350,16 +350,22 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
   @doc """
   What the checks that did not pass found, one line each, for a person or for the model that is
-  asked again: the check's name, its sentence, and the places it names. What is known is left out.
+  asked again: the check's name, its sentence, and the places it names. One that is only written
+  down says that it is only a warning. What is known is left out.
   """
   @spec found([{map(), Verdict.t()}]) :: [String.t()]
   def found(read) do
     for {check, %{status: status} = verdict} <- read,
         status in [:fail, :no_result],
         check["known"] != true do
-      [label(check), ": ", verdict.reason | places(verdict)] |> IO.iodata_to_binary()
+      [named(check), ": ", verdict.reason | places(verdict)] |> IO.iodata_to_binary()
     end
   end
+
+  defp named(%{"when_fails" => "note"} = check),
+    do: plain("default", gettext_noop("{$check} (only a warning)"), check: label(check))
+
+  defp named(check), do: label(check)
 
   # A check that names each place it found something says them, at most ten.
   defp places(%{evidence: %{"problems" => [_one | _more] = problems}}) do

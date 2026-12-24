@@ -131,6 +131,26 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
     assert [%{content: @right}] = BlogDesk.posts(ctx.site.id)
   end
 
+  test "the words of a person at Try again stand at the round they began", ctx do
+    net!()
+    facts!(ctx)
+    for _round <- 1..3, do: writes!(ctx, @dead)
+    writes!(ctx, @right)
+    run = run!(ctx, checked!(ctx), UrlToDraft.url())
+    assert %{decision: %{"review" => "checks"}} = card!(ctx, run)
+
+    again = %{"answer" => "changes", "back_to" => "write", "note" => "Link the page of the shop."}
+    run = answer!(ctx, run, again)
+    conn = log_in(build_conn_for_host(), ctx.admin)
+    {:ok, view, _html} = live(conn, Routes.run_path(run.id) <> "?step=write")
+    render_async(view)
+
+    said = "[data-testid=run-checks] > [data-testid=run-checks-words]"
+    assert has_element?(view, said, "Sent back by a person:")
+    assert view |> element(said) |> render() |> unmarked() =~ "Link the page of the shop."
+    refute has_element?(view, "[data-testid=run-checks-before] [data-testid=run-checks-words]")
+  end
+
   test "in the sandbox the step is fixed the same way, and what is left open holds nothing",
        ctx do
     net!()

@@ -200,6 +200,13 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
     end
   end
 
+  @doc "What the check `check` still needs in the words of its row, or nil: enough, or no row's."
+  @spec missing(map()) :: String.t() | nil
+  def missing(%{"check" => key} = check) when key in @ours,
+    do: check |> row() |> Enum.find_value(&needs/1)
+
+  def missing(_others), do: nil
+
   @doc "What the value of a row still needs, in a sentence of its own, or nil when it is enough."
   @spec needs(map()) :: String.t() | nil
   def needs(%{"rule" => rule} = row) do
@@ -208,22 +215,24 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
         nil
 
       {:error, _why} when is_map_key(@lengths, rule) ->
-        gettext("Write a number here, such as 60.")
+        gettext("It needs a number, such as 60.")
 
       {:error, _why} when is_map_key(@lists, rule) ->
-        gettext("Write the texts here, one a line.")
+        gettext("It needs its texts, one a line.")
 
       {:error, _why} ->
-        gettext("Write what it is compared with.")
+        gettext("It needs what it is compared with.")
     end
   end
 
   defp started(rule, path, _value) when is_map_key(@lists, rule),
     do: %{"check" => @lists[rule], "options" => %{"path" => path, "texts" => []}}
 
-  defp started(rule, path, _value) when is_map_key(@lengths, rule) do
+  # What was typed stays, a word too: the check is refused until it is a number.
+  defp started(rule, path, value) when is_map_key(@lengths, rule) do
     {unit, bound} = @lengths[rule]
-    %{"check" => "rule.length", "options" => %{"path" => path, "unit" => unit, bound => nil}}
+    options = %{"path" => path, "unit" => unit, bound => value || ""}
+    %{"check" => "rule.length", "options" => options}
   end
 
   defp started("shape", _path, _value), do: %{"check" => "rule.shape", "options" => %{}}

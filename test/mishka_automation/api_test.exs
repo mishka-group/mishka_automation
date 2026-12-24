@@ -16,7 +16,8 @@ defmodule MishkaAutomation.APITest do
 
   import ExUnit.CaptureIO, only: [with_io: 2]
 
-  alias MishkaAutomation.API
+  alias MishkaAutomation.{API, Wait}
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Test.Spend
 
@@ -167,8 +168,16 @@ defmodule MishkaAutomation.APITest do
 
       assert :ok = API.withdraw(ctx.site.id, "my_shop", "refund:1042")
       assert Ash.reload!(card, authorize?: false, tenant: ctx.site.id).state == :cancelled
-      assert {:ok, %{id: again}} = refund(ctx)
+      assert {:ok, %{id: again}} = refund(ctx, %{why: "The order is older than a month."})
       assert again != card.id
+      assert :ok = API.withdraw(ctx.site.id, "my_shop", "refund:1042", "The order was cancelled")
+
+      ended = Ash.get!(Wait, again, authorize?: false, tenant: ctx.site.id)
+
+      assert %{state: :cancelled, decision: %{"why" => "The order is older than a month."}} =
+               ended
+
+      assert Card.gone_text(ended) == "The order was cancelled"
     end
 
     test "with fields brings the typed answer", ctx do

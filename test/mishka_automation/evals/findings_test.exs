@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Evals.FindingsTest do
   require Ash.Query
 
   alias MishkaAutomation.{CheckPack, Finding, RunEvent, Scope, StepCheck, Wait}
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Test.BlogDesk
 
@@ -305,6 +306,37 @@ defmodule MishkaAutomation.Evals.FindingsTest do
 
       assert [%{seen: :new, asked_why: nil}] = findings(ctx)
       assert reload(ctx, ctx.run).state == :waiting
+    end
+
+    test "its card says why it asks, and ends with the run and says so", ctx do
+      asked = update!(ctx.finding, :ask_known, %{why: "A sample key."}, ctx.admin)
+      assert asked.asked_by_id == ctx.admin.id
+      [card] = asks(ctx)
+      why = unmarked(card.decision["why"])
+      assert why =~ ~s(wants this finding marked as known: "A sample key". That takes a second)
+
+      # The run's own card is turned down: the finding is over, and so is its card.
+      no = %{"answer" => "rejected", "note" => "Write it without the key."}
+      MishkaAutomation.answer_wait!(card(ctx, ctx.run), no, opts(ctx))
+      drain()
+      ended(ctx, card)
+    end
+
+    test "its card ends when the run is cancelled", ctx do
+      update!(ctx.finding, :ask_known, %{why: "A sample key."}, ctx.admin)
+      [card] = asks(ctx)
+      MishkaAutomation.cancel_run!(reload(ctx, ctx.run), opts(ctx))
+      drain()
+      ended(ctx, card)
+    end
+
+    defp ended(ctx, card) do
+      assert asks(ctx) == []
+      card = Ash.reload!(card, authorize?: false)
+      assert card.state == :cancelled
+      assert unmarked(Card.gone_text(card)) =~ "The run this finding stood in was stopped"
+      finding = Ash.reload!(ctx.finding, authorize?: false)
+      assert %{state: :over, over_why: :stopped, asked_why: nil, asked_by_id: nil} = finding
     end
 
     defp asks(ctx) do

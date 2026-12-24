@@ -106,11 +106,10 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
   def who_word(:system), do: gettext("System")
 
   @doc """
-  Who made `receipt`, in words: "A person" when its actor is a master or a site user, as a run's
-  line says it, otherwise who its source names (`who_word/1`).
+  Who made `receipt`, in the words the Who filter keeps it under (`who_word/1`): what an agent did
+  with a person's key is the agent's.
   """
   @spec actor_word(map()) :: String.t()
-  def actor_word(%{actor_kind: kind}) when kind in [:master, :user], do: gettext("A person")
   def actor_word(receipt), do: who_word(ReceiptLog.who_of(receipt.source))
 
   defp who(receipt) do
