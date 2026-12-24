@@ -10,9 +10,9 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Builder.{Document, Library, Nodes}
+  alias MishkaAutomationWeb.Builder.{Library, Nodes}
 
-  test "the AI steps have the board's names and order, and Coding agent only says it comes later" do
+  test "the AI steps have the board's names and order, and each can be added" do
     ai = Enum.filter(Library.steps(%{}), &(&1.section == "ai"))
 
     assert Enum.map(ai, & &1.label) ==
@@ -28,10 +28,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
 
     assert Enum.map(ai, & &1.icon) == ~w(spark list list book spark code spark)
 
-    assert [%{locked: sentence, pick: false} = later] = Enum.filter(ai, & &1[:locked])
-    assert later.label == "Coding agent" and later.line == sentence
-    assert later.badge == "Later"
-    assert Document.new_node(later, %{}, %{}) == {:error, sentence}
+    refute Enum.any?(ai, & &1[:locked])
   end
 
   test "the library holds every offered step type in its family's section, in the families' order" do

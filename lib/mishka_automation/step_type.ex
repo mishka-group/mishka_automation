@@ -703,10 +703,14 @@ defmodule MishkaAutomation.StepType do
 
       _some ->
         for module <- Plugins.all(:step_types),
-            MapSet.member?(off, to_string(Application.get_application(module))),
+            MapSet.member?(off, plugin_of(module)),
             do: Plugins.key(module)
     end
   end
+
+  # The coding agents are a plugin of their own that ships with this one (`MishkaAutomation.Coding`).
+  defp plugin_of(MishkaAutomation.Coding.Step.Session), do: MishkaAutomation.Coding.plugin()
+  defp plugin_of(module), do: module |> Application.get_application() |> to_string()
 
   @doc """
   The outcomes of a step type that mean it did not go well: `"error"`, then its `:failures`.

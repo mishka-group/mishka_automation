@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Engine.Outside do
   @moduledoc """
   The answer from outside to a step that waits for it: a coding agent on a person's machine, a
-  service that calls back later (ADR 0062). A step type of any extension asks for such a wait
+  service that calls back later (ADR 0063). A step type of any extension asks for such a wait
   (`MishkaAutomation.StepType`):
 
       {:ok, %{wait: %{outside: %{key: task.id, for: "a coding agent", until: until}}}}

@@ -260,16 +260,15 @@ defmodule MishkaAutomation.Engine.OutsideWaitTest do
     run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
     drain()
 
-    assert [first | others] = waits(ctx, run)
-    assert length(others) == 2
-    assert length(Enum.uniq_by([first | others], & &1.outside_key)) == 3
+    assert [first, second, third] = waits(ctx, run)
+    assert [_, _, _] = ctx |> waits(run) |> Enum.uniq_by(& &1.outside_key)
 
     assert Outside.done(ctx.site.id, first.outside_key) == :ok
     drain()
     assert reload(ctx, run).state == :waiting
     assert run |> then(&waits(ctx, &1)) |> Enum.count(&(&1.state == :open)) == 2
 
-    for wait <- others, do: assert(Outside.done(ctx.site.id, wait.outside_key) == :ok)
+    for wait <- [second, third], do: assert(Outside.done(ctx.site.id, wait.outside_key) == :ok)
     drain()
     assert reload(ctx, run).state == :succeeded
   end

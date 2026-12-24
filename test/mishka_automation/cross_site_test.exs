@@ -2146,6 +2146,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {CodingSubmit, :rerun},
     {CodingSubmit, :send_out},
     {CodingTask, :claim},
+    # A step makes its own task, for the run's own site.
+    {CodingTask, :for_step},
     {HubCall, :log},
     {MishkaAutomation.HubClaim, :start},
     {MishkaAutomation.HubClaim, :wait},

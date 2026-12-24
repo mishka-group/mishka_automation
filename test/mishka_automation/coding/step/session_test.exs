@@ -1,0 +1,405 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Coding.Step.SessionTest do
+  @moduledoc """
+  The step Coding agent (#40) in whole runs, its agent a stand-in that calls the hub's tools: what
+  goes in and comes out, an answer that does not fit, nobody there, a stop on either side, a loop, a
+  For each, and who may take the work.
+  """
+  # Step types are plugged in on a global event, and the hub counts its calls on a table of the node.
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.StandInAgent
+
+  require Ash.Query
+
+  alias MishkaAutomation.Coding
+  alias MishkaAutomation.Coding.Step.{Job, Session}
+  alias MishkaAutomation.{CodingTask, StepType, Usage, Wait}
+  alias MishkaAutomation.Engine.Data
+  alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.Test.Work
+  alias MishkaAutomationWeb.Routes
+
+  setup do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
+    Work.reset()
+  end
+
+  setup :automation_site
+
+  setup ctx, do: agent!(ctx, at_once: 5, owner_id: ctx.admin.id)
+
+  @main [%{"key" => "main", "name" => "Main"}]
+
+  defp ask(settings \\ %{}, group \\ "main") do
+    %{
+      "id" => "ask",
+      "type" => "agent.session",
+      "name" => "Ask",
+      "group" => group,
+      "settings" => Map.merge(%{"task" => "Name the best city"}, settings)
+    }
+  end
+
+  defp after_it(group \\ "main"),
+    do: %{"id" => "after", "type" => "test.work", "name" => "After", "group" => group}
+
+  defp start!(ctx, steps, input \\ %{}, attrs \\ %{}, run \\ %{}) do
+    draft =
+      Map.merge(
+        %{
+          "meta" => %{"name" => "Cities"},
+          "triggers" => [%{"type" => "manual"}],
+          "groups" => @main,
+          "steps" => steps
+        },
+        attrs
+      )
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+    run = start_run!(Map.merge(%{workflow_id: workflow.id, input: input}, run), opts(ctx))
+    drain()
+    run
+  end
+
+  defp reload(ctx, run),
+    do: MishkaAutomation.get_run!(run.id, [load: :ended_on] ++ opts(ctx))
+
+  defp output(run), do: run.data["steps"]["ask"]["output"]
+
+  defp tasks(ctx) do
+    CodingTask
+    |> Ash.Query.sort(id: :asc)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  defp open_waits(ctx) do
+    Wait
+    |> Ash.Query.filter(purpose == :outside and state == :open)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  # `hours` went by since the step asked, and its wait ends.
+  defp time_is_up!(ctx, hours \\ 24) do
+    for task <- tasks(ctx),
+        do: Ash.Seed.update!(task, %{asked_at: DateTime.add(DateTime.utc_now(), -hours, :hour)})
+
+    for wait <- open_waits(ctx) do
+      wait
+      |> Ash.Changeset.for_update(:expire, %{}, tenant: ctx.site.id, authorize?: false)
+      |> Ash.update!()
+    end
+
+    drain()
+  end
+
+  @city %{"fields" => [%{"name" => "city"}, %{"name" => "total", "kind" => "number"}]}
+
+  test "its agent gets the task and the values, and what it hands in goes on", ctx do
+    settings =
+      Map.merge(@city, %{
+        "task" => "Which city sold most in {{input.month}}?\nWrite a report.",
+        "input" => [
+          %{"name" => "rows", "value" => "{{input.rows}}"},
+          %{"name" => "note", "value" => "For {{input.month}}"}
+        ]
+      })
+
+    rows = [%{"city" => "Dubai", "total" => 3, "api_key" => "s3cret"}]
+    run = start!(ctx, [ask(settings), after_it()], %{"month" => "May", "rows" => rows})
+    assert %{state: :waiting, current_step_id: "ask"} = reload(ctx, run)
+
+    assert %{title: "Which city sold most in May?", repository: nil, source: "Cities"} =
+             task = take!(ctx.agent)
+
+    assert task.body =~ "Write a report."
+
+    assert %{note: "For May", rows: [%{city: "Dubai", total: 3, api_key: "[hidden]"}]} =
+             task.input
+
+    assert ["city", "total"] = Enum.map(task.output_shape.fields, & &1.name)
+
+    assert %{result: "done"} =
+             hand_in!(ctx.agent, task.task_id, %{
+               "answer" => "Dubai did.",
+               "output" => %{"city" => "Dubai", "total" => 3},
+               "files" => [%{"name" => "out/report.md", "text" => "# Dubai"}]
+             })
+
+    drain()
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+
+    assert %{
+             "answer" => "Dubai did.",
+             "output" => %{"city" => "Dubai", "total" => 3},
+             "files" => [%{"name" => "out/report.md", "text" => "# Dubai"}],
+             "rounds" => 0,
+             "agent" => "claude_code"
+           } = output(run)
+
+    assert Enum.all?(Work.effects(), fn {_key, times} -> times == 1 end)
+
+    path = Routes.coding_job_path(task.task_id)
+    assert [%{"text" => made, "link" => ^path}] = output(run)["made"]
+    assert unmarked(made) == "The coding task: Which city sold most in May?"
+
+    admin = ctx.admin.id
+
+    assert [%{kind: :agent, own_agent: true, person_id: ^admin, cost: cost}] =
+             Ash.read!(Usage, tenant: ctx.site.id, authorize?: false)
+
+    assert Decimal.eq?(cost, 0)
+  end
+
+  test "a piece that runs twice makes one task", ctx do
+    draft = %{
+      "meta" => %{"name" => "Once"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => @main,
+      "steps" => [ask()]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+    :ok = crash_after_step(run, ctx.admin)
+    drain()
+
+    assert [%{kind: :step, run_id: run_id}] = tasks(ctx)
+    assert run_id == run.id
+    assert [_one] = open_waits(ctx)
+  end
+
+  test "an agent done before the run wrote that it waits is heard a minute later", ctx do
+    run = start!(ctx, [ask()])
+    [task] = tasks(ctx)
+    [wait] = open_waits(ctx)
+    # As it was in that moment.
+    wait = Ash.Seed.update!(wait, %{outside_key: "not yet"})
+    hand_in!(ctx.agent, take!(ctx.agent).task_id)
+    drain()
+    assert reload(ctx, run).state == :waiting
+    assert %{state: :done, given_at: nil} = done = hd(tasks(ctx))
+
+    Ash.Seed.update!(wait, %{outside_key: task.id})
+    AshOban.run_trigger(done, :tell_step)
+    drain()
+    assert reload(ctx, run).state == :succeeded
+    assert %{given_at: %DateTime{}} = hd(tasks(ctx))
+  end
+
+  describe "an answer that does not fit" do
+    test "goes back with what is wrong, and the right one goes on", ctx do
+      run = start!(ctx, [ask(Map.put(@city, "rounds", 2)), after_it()])
+      %{task_id: id} = take!(ctx.agent)
+
+      assert %{result: "wrong", round: 1, of: 2, wrong: [_city, _total]} = hand_in!(ctx.agent, id)
+      drain()
+      assert reload(ctx, run).state == :waiting
+
+      right = %{"output" => %{"city" => "Riyadh", "total" => "2.5"}}
+      assert %{result: "done"} = hand_in!(ctx.agent, id, right)
+      drain()
+
+      run = reload(ctx, run)
+      assert run.state == :succeeded
+      assert %{"rounds" => 1, "output" => %{"total" => 2.5}} = output(run)
+    end
+
+    @tag :capture_log
+    test "ends the step on its own outcome after the last round, with the reason", ctx do
+      run = start!(ctx, [ask(Map.put(@city, "rounds", 0)), after_it()])
+      %{task_id: id} = take!(ctx.agent)
+      assert %{result: "failed"} = hand_in!(ctx.agent, id)
+      drain()
+
+      run = reload(ctx, run)
+      assert run.ended_on == "failed"
+      assert unmarked(output(run)["why"]) =~ "did not fit"
+      assert Work.effects() == %{}
+      assert [%{state: :failed}] = tasks(ctx)
+      assert refused(ctx.agent, "tasks.context", %{"task_id" => id}) =~ "over"
+    end
+  end
+
+  describe "when its time is up" do
+    test "nobody took it: the step goes its way for that, and nobody may take it any more", ctx do
+      run = start!(ctx, [ask(%{"hours" => 1})])
+      [wait] = open_waits(ctx)
+      assert DateTime.diff(wait.until, DateTime.utc_now(), :minute) in 58..60
+
+      time_is_up!(ctx)
+      assert reload(ctx, run).data["steps"]["ask"]["outcome"] == "late"
+      assert [%{state: :stopped}] = tasks(ctx)
+      assert %{ready: []} = call!(ctx.agent, "tasks.list")
+    end
+
+    test "an agent works on it: the step waits on, and not for ever", ctx do
+      run = start!(ctx, [ask()])
+      %{task_id: id} = take!(ctx.agent)
+      time_is_up!(ctx)
+
+      assert reload(ctx, run).state == :waiting
+      assert [_again] = open_waits(ctx)
+
+      time_is_up!(ctx, 73)
+      assert reload(ctx, run).data["steps"]["ask"]["outcome"] == "late"
+      assert refused(ctx.agent, "tasks.progress", %{"task_id" => id, "text" => "x"}) =~ "in time"
+    end
+  end
+
+  describe "a stop" do
+    test "of the run stops the task, and its agent hears it", ctx do
+      run = start!(ctx, [ask()])
+      %{task_id: id} = take!(ctx.agent)
+      run |> Ash.Changeset.for_update(:cancel, %{}, opts(ctx)) |> Ash.update!()
+      drain()
+
+      assert [%{state: :stopped, given_at: %DateTime{}}] = tasks(ctx)
+
+      assert refused(ctx.agent, "tasks.submit", %{"task_id" => id, "summary" => "Done"}) =~
+               "stopped"
+
+      assert reload(ctx, run).state == :cancelled
+    end
+
+    @tag :capture_log
+    test "of the task ends the step with the reason, and is not undone", ctx do
+      run = start!(ctx, [ask()])
+      [task] = tasks(ctx)
+      {:ok, stopped} = CodingTask.change(task, :stop, %{why: "Not needed"}, ctx.admin)
+      drain()
+
+      run = reload(ctx, run)
+      assert run.ended_on == "stopped"
+      assert output(run)["why"] =~ "Not needed"
+      assert {:error, _run_went_on} = CodingTask.change(stopped, :undo_stop, %{}, ctx.admin)
+      assert {:error, _run_went_on} = CodingTask.change(stopped, :again, %{}, ctx.admin)
+    end
+  end
+
+  test "a later round of a loop is the same task, with what sent it back", ctx do
+    again = %{
+      "from" => "main",
+      "to" => "main",
+      "kind" => "loop",
+      "max_visits" => 2,
+      "at_cap" => "pipe",
+      "condition" => %{"value" => "steps.ask.outcome", "is" => "eq", "compared_with" => "ok"}
+    }
+
+    attrs = %{
+      "groups" => @main ++ [%{"key" => "end", "name" => "End"}],
+      "pipes" => [again, %{"from" => "main", "to" => "end"}]
+    }
+
+    run = start!(ctx, [ask(), after_it("end")], %{}, attrs)
+    %{task_id: id} = take!(ctx.agent)
+    hand_in!(ctx.agent, id, %{"answer" => "First"})
+    drain()
+
+    assert %{task_id: ^id} = take!(ctx.agent)
+    hand_in!(ctx.agent, id, %{"answer" => "Second"})
+    drain()
+
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert output(run)["answer"] == "Second"
+    assert [%{visit: 2}] = tasks(ctx)
+  end
+
+  test "a For each gives a task for each item, and each answer goes to its own", ctx do
+    each = %{
+      "key" => "each",
+      "name" => "Each",
+      "mode" => "for_each",
+      "rules" => %{"items" => "input.cities"}
+    }
+
+    settings = %{"task" => "Say {{item}}"}
+
+    run =
+      start!(ctx, [ask(settings, "each")], %{"cities" => ["Dubai", "Riyadh"]}, %{
+        "groups" => [each]
+      })
+
+    for _task <- 1..2 do
+      %{task_id: id, body: body} = take!(ctx.agent)
+      hand_in!(ctx.agent, id, %{"answer" => body})
+    end
+
+    drain()
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    %{"output" => joined} = run.data["steps"]["each__join"]
+
+    assert ["Say Dubai", "Say Riyadh"] =
+             joined[Data.branches()]
+             |> Data.merged(opts(ctx))
+             |> Enum.map(& &1["output"]["answer"])
+
+    assert length(tasks(ctx)) == 2
+  end
+
+  describe "a run somebody outside started" do
+    defp opened(ctx, kind, trusted, parent \\ nil) do
+      run = start!(ctx, [after_it()])
+      if parent, do: Ash.Seed.update!(run, %{parent_run_id: parent.id})
+
+      {:ok, task} =
+        Job.open(
+          %{title: "Read it"},
+          %{
+            site_id: ctx.site.id,
+            run_id: run.id,
+            scope: "#{run.id}-#{kind}-#{trusted}",
+            step_id: "ask",
+            visit: 1,
+            started_by_kind: kind,
+            origin: %{workflow_id: run.workflow_id, run_id: run.id, depth: 0}
+          },
+          trusted: trusted
+        )
+
+      task
+    end
+
+    test "gives its task only to a strict box, unless its author trusts it", ctx do
+      assert %{outside: true} = opened(ctx, :webhook, false)
+      assert %{ready: []} = call!(ctx.agent, "tasks.list")
+      assert %{outside: false} = opened(ctx, :webhook, true)
+      assert %{outside: false} = opened(ctx, :schedule, false)
+      assert %{ready: [_trusted, _own]} = call!(ctx.agent, "tasks.list")
+    end
+
+    test "is one through the workflows it runs too", ctx do
+      for {kind, outside?} <- [webhook: true, person: false] do
+        parent = ctx |> start!([after_it()]) |> Ash.Seed.update!(%{started_by_kind: kind})
+        assert %{outside: ^outside?} = opened(ctx, :workflow, false, parent)
+      end
+    end
+  end
+
+  test "a try in the sandbox takes a sample of the shape and asks nobody", ctx do
+    run = start!(ctx, [ask(@city)], %{}, %{}, %{sandbox: true})
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert %{"sample" => true, "output" => %{"city" => "Sample", "total" => 1}} = output(run)
+    assert tasks(ctx) == []
+  end
+
+  test "a site that switched its coding agents off is not offered the step", ctx do
+    assert Session in StepType.usable(ctx.site.id)
+    {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, Coding.plugin(), false, "Not now")
+    refute Session in StepType.usable(ctx.site.id)
+  end
+
+  test "two rows of one name are refused" do
+    row = %{name: "a", value: "", kind: "text", needed: true, help: ""}
+    assert {:error, _one_name} = Session.check_settings(%{input: [row, row], fields: []})
+    assert :ok = Session.check_settings(%{input: [row], fields: [row]})
+  end
+end

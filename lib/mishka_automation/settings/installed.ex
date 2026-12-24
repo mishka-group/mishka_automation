@@ -421,6 +421,7 @@ defmodule MishkaAutomation.Settings.Installed do
       tone: :n,
       page: :agents,
       gives: [
+        {gettext("Step types"), "agent.session"},
         {gettext("Coding agents"), labels(:coding_agents)},
         {gettext("Sandboxes"), labels(:coding_boxes)},
         {gettext("Checks of the work"), labels(:coding_checks)},

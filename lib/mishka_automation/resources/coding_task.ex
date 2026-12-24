@@ -96,9 +96,10 @@ defmodule MishkaAutomation.CodingTask do
     :input,
     :output_shape
   ]
-  @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :let_go]
+  @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go]
   @checks_own [:start_from, :check, :judge]
-  @system @agents_own ++ @checks_own ++ [:quiet, :trim, :trimmed, :engine_read]
+  @steps_own [:for_step, :next_round, :drop, :given, :tell_step]
+  @system @agents_own ++ @checks_own ++ @steps_own ++ [:quiet, :trim, :trimmed, :engine_read]
 
   postgres do
     table "mishka_automation_coding_tasks"
@@ -122,6 +123,12 @@ defmodule MishkaAutomation.CodingTask do
       index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
       index [:stopped_by_id], where: "stopped_by_id IS NOT NULL", all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
+
+      # the tasks that are over and whose step has not read it
+      index [:ended_at],
+        name: "mishka_automation_coding_tasks_untold_index",
+        where: "kind = 'step' AND ended_at IS NOT NULL AND given_at IS NULL",
+        all_tenants?: true
     end
   end
 
@@ -138,6 +145,19 @@ defmodule MishkaAutomation.CodingTask do
         max_attempts(3)
         worker_module_name(MishkaAutomation.CodingTask.Workers.Quiet)
         scheduler_module_name(MishkaAutomation.CodingTask.Schedulers.Quiet)
+      end
+
+      trigger :tell_step do
+        action :tell_step
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(kind == :step and ended_at > ago(1, :day) and is_nil(given_at))
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.CodingTask.Workers.TellStep)
+        scheduler_module_name(MishkaAutomation.CodingTask.Schedulers.TellStep)
       end
     end
 
@@ -256,6 +276,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:stopped_why, arg(:why))
       change {LetGo, to: :stopped}
       change {Log, tag: :stopped, say: :stopped}
+      change run_oban_trigger(:tell_step), where: attribute_equals(:kind, :step)
     end
 
     update :take_over do
@@ -267,6 +288,7 @@ defmodule MishkaAutomation.CodingTask do
       change set_attribute(:taken_over, true)
       change {LetGo, to: :stopped}
       change {Log, tag: :stopped, say: :taken_over}
+      change run_oban_trigger(:tell_step), where: attribute_equals(:kind, :step)
     end
 
     update :undo_stop do
@@ -375,6 +397,69 @@ defmodule MishkaAutomation.CodingTask do
              )
 
       change {Log, tag: :turn, say: :text}
+      change run_oban_trigger(:tell_step), where: attribute_equals(:kind, :step)
+    end
+
+    update :wrong do
+      description "What the agent of a task with no repository handed in did not fit: it has one round less, and the task failed when it had none."
+      require_atomic? false
+      accept [:fix_round, :stopped_why]
+      argument :text, :string, allow_nil?: false
+      argument :last, :boolean, allow_nil?: false
+      change filter(expr(state in ^@held))
+      change set_attribute(:last_call_at, &DateTime.utc_now/0)
+
+      change {LetGo, to: :failed}, where: argument_equals(:last, true)
+      change {Log, tag: :server, say: :text}
+      change run_oban_trigger(:tell_step), where: attribute_equals(:kind, :step)
+    end
+
+    create :for_step do
+      description "A Coding agent step makes its task (`MishkaAutomation.Coding.Step.Job`)."
+      accept @given ++ [:run_id, :step_id, :step_key, :visit, :made_by_id]
+      change set_attribute(:kind, :step)
+      change set_attribute(:asked_at, &DateTime.utc_now/0)
+      validate Shape
+      change Branch
+    end
+
+    update :next_round do
+      description "Its step is run once more, in a later round of a loop: the same task is ready again, with what is wanted now."
+      require_atomic? false
+      accept [:title, :body, :input, :output_shape, :agent, :rounds, :visit]
+      argument :hint, :string, constraints: [max_length: 2000]
+      change set_attribute(:fix_round, 0)
+      change set_attribute(:asked_at, &DateTime.utc_now/0)
+      change set_attribute(:given_at, nil)
+      change Branch
+      change LetGo
+      change {Log, tag: :ready, say: :next_round}
+      change MishkaAutomation.Coding.Tasks.Hint
+    end
+
+    update :drop do
+      description "The step stops its task: nobody waits for the answer any more."
+      require_atomic? false
+      accept []
+      argument :why, :string, allow_nil?: false
+      change filter(expr(state not in ^@ended))
+      change set_attribute(:stopped_why, arg(:why))
+      change {LetGo, to: :stopped}
+      change {Log, tag: :stopped, say: :dropped}
+    end
+
+    update :given do
+      description "Notes that the step knows how its task ended."
+      accept []
+      change set_attribute(:given_at, &DateTime.utc_now/0)
+    end
+
+    update :tell_step do
+      description "Tells the step that waits that its task is over."
+      require_atomic? false
+      accept []
+      change filter(expr(is_nil(given_at)))
+      change MishkaAutomation.Coding.Step.Tell
     end
 
     update :hear do
@@ -435,7 +520,10 @@ defmodule MishkaAutomation.CodingTask do
   end
 
   policies do
-    bypass [action([:quiet, :trim, :trimmed, :engine_read]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:quiet, :tell_step, :trim, :trimmed, :engine_read]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
@@ -476,7 +564,7 @@ defmodule MishkaAutomation.CodingTask do
     # A line is announced by itself, so a call that only wrote one is not two messages.
     publish_all :update, [[nil, :site_id], "agents"],
       event: "task",
-      except: [:hear],
+      except: [:hear, :given, :tell_step],
       filter: &MishkaAutomation.CodingTask.moved?/1
   end
 
@@ -647,6 +735,18 @@ defmodule MishkaAutomation.CodingTask do
     attribute :step_id, :string, public?: true, constraints: [max_length: 200]
     attribute :visit, :integer, public?: true
 
+    attribute :step_key, :string do
+      constraints max_length: 400
+      description "On a step's task: the run or its branch, and the step. One task each."
+    end
+
+    attribute :asked_at, :utc_datetime_usec do
+      public? true
+      description "When its step asked for it, in this round."
+    end
+
+    attribute :given_at, :utc_datetime_usec, description: "When its step read how it ended."
+
     attribute :session, :string do
       public? true
       constraints max_length: 200
@@ -722,6 +822,10 @@ defmodule MishkaAutomation.CodingTask do
       public? true
       filter expr(from == :agent)
     end
+  end
+
+  identities do
+    identity :one_of_step, [:step_key]
   end
 
   @doc """

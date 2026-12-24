@@ -1,0 +1,311 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Coding.Step.Job do
+  @moduledoc """
+  The coding task of a step that an agent does (`MishkaAutomation.Coding.Step.Session`): one for a step of a run, or of one branch of it, whatever
+  runs the step a second time. A later round of a loop is the same task, ready again.
+
+  A task that is over is told to its step by the trigger `:tell_step`, in a job right after and in
+  the sweep of every minute until the step read it: an agent may be done before the run wrote down
+  that it waits.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
+  require Ash.Query
+
+  alias Ash.Changeset
+  alias MishkaAutomation.{Coding, CodingTask, Run, Spend, Workflow}
+  alias MishkaAutomation.Coding.Tasks
+  alias MishkaAutomation.Engine.{Lines, Origin}
+
+  # The longest an agent may take for one task.
+  @most_hours 72
+
+  # The runs whose words are the site's own people's.
+  @inside [:person, :schedule, :bot]
+  @kinds %{
+    "text" => "text",
+    "number" => "float",
+    "whole_number" => "integer",
+    "yes_no" => "boolean",
+    "date" => "date"
+  }
+
+  @doc """
+  The task of the step that runs with `context`: the one it made before, ready again when this is a
+  later round, else a new one with `work` (`title`, `body`, `input`, `output_shape`, `agent` and
+  `rounds`).
+
+    * `trusted`: whether any machine may have the task of a run somebody outside started;
+    * `part`: which of its tasks it is, for a step that makes a second one in the same round.
+  """
+  @spec open(map(), map(), keyword()) :: {:ok, CodingTask.t()} | {:error, map()}
+  def open(work, %{site_id: site_id, visit: visit} = context, opts \\ []) do
+    key = Enum.join([context.scope, context.step_id | List.wrap(opts[:part])], ":")
+
+    with true <- Coding.on?(site_id), nil <- made(site_id, key) do
+      make(key, work, context, opts[:trusted] == true)
+    else
+      false -> {:error, final(gettext("Coding agents are switched off on this site."))}
+      %{visit: ^visit} = task -> {:ok, task}
+      task -> next_round(task, work, context)
+    end
+  end
+
+  defp made(site_id, key) do
+    CodingTask
+    |> Ash.Query.filter(step_key == ^key)
+    |> Ash.Query.load(:machine)
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+  end
+
+  defp make(key, work, context, trusted?) do
+    case workflow(context) do
+      %{project_id: project_id, name: name} when is_binary(project_id) ->
+        work
+        |> Map.merge(%{
+          project_id: project_id,
+          source: name,
+          run_id: context.run_id,
+          step_id: context.step_id,
+          step_key: key,
+          visit: context.visit,
+          made_by_id: context[:actor] && context.actor.id,
+          level: context[:level] || 1,
+          outside:
+            not (trusted? or inside?(context[:started_by_kind], context.run_id, context.site_id))
+        })
+        |> then(&Changeset.for_create(CodingTask, :for_step, &1, opts(context)))
+        |> Ash.create()
+        |> said()
+
+      _none ->
+        {:error,
+         final(gettext("Its workflow is in no project, so no machine may take its work."))}
+    end
+  end
+
+  # A run another workflow started is as its parent was.
+  defp inside?(:workflow, run_id, site_id) do
+    Run
+    |> Ash.Query.filter(exists(child_runs, id == ^run_id))
+    |> Ash.Query.select([:id, :started_by_kind])
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> case do
+      nil -> false
+      parent -> inside?(parent.started_by_kind, parent.id, site_id)
+    end
+  end
+
+  defp inside?(kind, _run_id, _site_id), do: kind in @inside
+
+  defp workflow(%{site_id: site_id, origin: origin}) do
+    %{workflow_id: id} = Origin.from(origin)
+
+    Workflow
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:project_id, :name])
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+  end
+
+  defp next_round(task, work, context) do
+    given = Map.merge(work, %{visit: context.visit, hint: hint(context[:sent_back])})
+
+    task
+    |> Changeset.for_update(:next_round, given, opts(context))
+    |> Ash.update()
+    |> said()
+  end
+
+  @doc "The title of a task whose text is `body`: its first line with words."
+  @spec title(String.t()) :: String.t()
+  def title(body) do
+    body
+    |> String.split("\n", trim: true)
+    |> Enum.find_value(gettext("A task of a workflow"), fn line ->
+      case line |> String.trim() |> String.slice(0, 200) do
+        "" -> nil
+        words -> words
+      end
+    end)
+  end
+
+  @doc """
+  The shape of the answer a step asks for with its `fields`, as a task keeps it
+  (`MishkaAutomation.Schema`); nil for none.
+
+      iex> shape([%{name: "total_sold", kind: "number", needed: true, help: "In euros"}])
+      %{
+        "fields" => [
+          %{
+            "name" => "total_sold",
+            "type" => "float",
+            "label" => "Total sold",
+            "help" => "In euros",
+            "required" => true
+          }
+        ]
+      }
+      iex> shape([])
+      nil
+  """
+  @spec shape([map()] | nil) :: map() | nil
+  def shape(none) when none in [nil, []], do: nil
+
+  def shape(fields) do
+    %{
+      "fields" =>
+        for field <- fields do
+          %{
+            "name" => field.name,
+            "type" => Map.fetch!(@kinds, field.kind),
+            "label" => field.name |> String.replace("_", " ") |> String.capitalize(),
+            "help" => field.help,
+            "required" => field.needed
+          }
+        end
+    }
+  end
+
+  # A check's findings or a person's note, as the step that sent the work back said it.
+  defp hint(%{said: said, name: name}) when said not in [nil, "", %{}] do
+    words =
+      case said do
+        %{"note" => note} when is_binary(note) and note != "" -> note
+        said when is_binary(said) -> said
+        said -> said |> Lines.received() |> JSON.encode!()
+      end
+
+    gettext("\"{$step}\" sent it back: {$said}", step: name, said: words) |> String.slice(0, 2000)
+  end
+
+  defp hint(_nobody), do: nil
+
+  defp said({:ok, task}), do: {:ok, Ash.load!(task, :machine, authorize?: false)}
+  defp said({:error, error}), do: {:error, final(Exception.message(error))}
+
+  defp final(sentence), do: %{message: sentence, retryable: false}
+
+  defp opts(%{site_id: site_id}), do: [tenant: site_id, authorize?: false]
+
+  @doc """
+  How the task stands for its step, which waits for a machine for `hours` (the site's own number when
+  nil): over, with the step's outcome, or the wait outside the run the step asks for. While an agent
+  works on it the step waits on, for three days at most.
+  """
+  @spec stand(CodingTask.t(), pos_integer() | nil) ::
+          {:over, CodingTask.t(), String.t()} | {:waits, map()}
+  def stand(%{state: :done} = task, _hours), do: {:over, task, "ok"}
+  def stand(%{state: :failed} = task, _hours), do: {:over, task, "failed"}
+  # Nobody stopped it but its own step, when its time was up.
+  def stand(%{state: :stopped, stopped_by_id: nil} = task, _hours), do: {:over, task, "late"}
+  def stand(%{state: :stopped} = task, _hours), do: {:over, task, "stopped"}
+
+  def stand(task, hours) do
+    hours = hours || max(Coding.settings(task.site_id).wait, 1)
+    now = DateTime.utc_now()
+    last = DateTime.add(task.asked_at, @most_hours, :hour)
+    ends = if works?(task), do: last, else: DateTime.add(task.asked_at, hours, :hour)
+
+    case DateTime.before?(now, ends) do
+      true -> {:waits, wait(task, Enum.min([DateTime.add(now, hours, :hour), ends], DateTime))}
+      false -> late(task, hours)
+    end
+  end
+
+  defp works?(%{state: state}), do: state in CodingTask.held()
+
+  defp wait(task, until),
+    do: %{key: task.id, for: plain("default", gettext_noop("a coding agent"), []), until: until}
+
+  # An agent may take the task, or end it, in the moment its time ends.
+  defp late(task, hours) do
+    why =
+      case works?(task) do
+        true -> gettext("Its agent did not end it in time.")
+        false -> gettext("No agent took it in time.")
+      end
+
+    case Tasks.act(task, :drop, %{why: why}) do
+      {:ok, late} -> {:over, %{late | machine: task.machine}, "late"}
+      {:error, _changed} -> task.site_id |> made(task.step_key) |> stand(hours)
+    end
+  end
+
+  @doc "Stops the task `id` because its run goes on without it, or ended."
+  @spec drop(String.t(), String.t()) :: :ok
+  def drop(id, site_id) do
+    CodingTask
+    |> Ash.Query.filter(id == ^id and state not in ^CodingTask.ended())
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> case do
+      nil -> :ok
+      task -> dropped(task)
+    end
+  end
+
+  defp dropped(task) do
+    case Tasks.act(task, :drop, %{why: gettext("Its run was stopped.")}) do
+      {:ok, stopped} -> read(stopped)
+      {:error, _changed} -> drop(task.id, task.site_id)
+    end
+  end
+
+  # Noted once its step knows how it ended, or needs to know no more.
+  defp read(task) do
+    task
+    |> Changeset.for_update(:given, %{}, tenant: task.site_id, authorize?: false)
+    |> Ash.update!()
+
+    :ok
+  end
+
+  @doc """
+  What the step hands on of a task that is over. It notes that the task was read, and counts the step
+  as one the agent of the machine's owner did (`MishkaAutomation.Usage`). A machine with no owner is
+  the site's, so its step is no person's.
+  """
+  @spec given(CodingTask.t()) :: map()
+  def given(task) do
+    %{files: files} = Ash.load!(task, [:files], authorize?: false)
+    :ok = counted(task)
+    :ok = read(task)
+
+    %{
+      "task_id" => task.id,
+      "answer" => task.answer || "",
+      "output" => task.output || %{},
+      "files" =>
+        files |> Enum.sort_by(& &1.name) |> Enum.map(&%{"name" => &1.name, "text" => &1.text}),
+      "rounds" => task.fix_round,
+      "agent" => task.machine && task.machine.agent,
+      "machine" => task.machine && to_string(task.machine.name),
+      "why" => task.stopped_why
+    }
+    |> Map.reject(fn {_name, value} -> is_nil(value) end)
+  end
+
+  # What a person's own agent costs is not the site's to know, so its row holds none.
+  defp counted(%{state: :done, machine: %{kind: :mcp} = machine} = task) do
+    {:ok, _row} =
+      Spend.record(%{
+        site_id: task.site_id,
+        key: "coding:#{task.id}:#{task.visit}",
+        kind: :agent,
+        run_id: task.run_id,
+        project_id: task.project_id,
+        person_id: machine.owner_id,
+        own_agent: is_binary(machine.owner_id),
+        cost: 0
+      })
+
+    :ok
+  end
+
+  defp counted(_task), do: :ok
+end

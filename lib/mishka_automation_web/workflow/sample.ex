@@ -176,13 +176,14 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
         do: %{label: slug, href: Routes.skill_path(slug)}
   end
 
-  # The models its AI steps ask, read by the tab, with what a coding agent runs on.
-  # TODO: name the coding agent a step runs on once coding agent steps exist
+  # The models its AI steps ask, read by the tab, and the coding agents its steps give work to.
   defp models(lane, models) do
-    case Enum.any?(lane, &(&1.kind == :agent)) do
-      true -> models ++ [%{label: "Claude Code", href: Routes.settings_path()}]
-      false -> models
-    end
+    agents =
+      for %{agent: name} when is_binary(name) <- lane,
+          uniq: true,
+          do: %{label: name, href: Routes.agents_path()}
+
+    models ++ agents
   end
 
   defp slug(name) do

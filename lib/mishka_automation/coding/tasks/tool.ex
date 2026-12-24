@@ -157,9 +157,29 @@ defmodule MishkaAutomation.Coding.Tasks.Tool do
              do: {:ok, handed(task, clean(summary))}
 
       {:error, wrong} ->
-        {:ok, %{result: "wrong", wrong: wrong, next: "Put it right and call tasks.submit again."}}
+        refused(task, wrong)
     end
   end
+
+  # The branch of a task with a repository is what its checks count rounds of.
+  defp refused(%{repository: name}, wrong) when is_binary(name), do: {:ok, again(wrong)}
+
+  defp refused(task, wrong) do
+    case Tasks.wrong(task, wrong) do
+      {:again, task} ->
+        {:ok, wrong |> again() |> Map.merge(%{round: task.fix_round, of: task.rounds})}
+
+      {:failed, _task} ->
+        {:ok,
+         %{result: "failed", wrong: wrong, next: "It was the last round. Do nothing more on it."}}
+
+      {:error, _sentence} = changed ->
+        changed
+    end
+  end
+
+  defp again(wrong),
+    do: %{result: "wrong", wrong: wrong, next: "Put it right and call tasks.submit again."}
 
   defp file(%{"text" => text} = file) when is_binary(text), do: %{file | "text" => clean(text)}
   defp file(file), do: file

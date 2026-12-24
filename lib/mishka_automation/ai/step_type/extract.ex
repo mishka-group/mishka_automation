@@ -57,6 +57,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
   alias MishkaAutomation.AI.{Call, Prompt, Step}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomation.StepType.Helpers
 
   @reserved ~w(model fell_back usage card errors answer recorded would sample stand_in)
   @kinds %{
@@ -191,7 +192,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     end
   end
 
-  def outputs_of(settings), do: Step.field_values(settings["fields"])
+  def outputs_of(settings), do: Helpers.field_values(settings["fields"])
 
   defp shape_value({name, property}) do
     kind =

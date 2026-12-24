@@ -71,7 +71,7 @@ _Avoid_: paused, off, deleted
 
 **Outside wait**:
 The wait of a step for work done outside the run, by a coding agent or a service that calls back. It
-always has an end (`MishkaAutomation.Engine.Outside`, ADR 0062).
+always has an end (`MishkaAutomation.Engine.Outside`, ADR 0063).
 _Avoid_: callback, polling, pending
 
 **Delete wait**:

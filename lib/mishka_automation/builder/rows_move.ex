@@ -2,15 +2,15 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.AI.Builder.RowsMove do
+defmodule MishkaAutomation.Builder.RowsMove do
   @moduledoc """
   Lets the rows of a nested list be put in another order, where the installed mishka_gervaz can
-  (its 0.0.17, `field ... do movable true end`): the labels of `ai.classify` and the fields of
-  `ai.extract` (`MishkaAutomation.AI.Builder.PromptSetup`, #289). With an older one the rows are
+  (its 0.0.17, `field ... do movable true end`): the labels of `ai.classify`, the fields of
+  `ai.extract` (#289) and those of a Coding agent step. With an older one the rows are
   added and removed only.
   """
 
-  # TODO: write `movable true` in `MishkaAutomation.AI.Builder.PromptSetup` and drop this module once mix.exs asks for mishka_gervaz 0.0.17 (#289)
+  # TODO: write `movable true` where `movable_rows()` stands and drop this module once mix.exs asks for mishka_gervaz 0.0.17 (#289)
 
   @doc "`movable true` in a `field` of a form, or nothing where mishka_gervaz has no such option."
   defmacro movable_rows do
