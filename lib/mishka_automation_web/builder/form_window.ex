@@ -733,8 +733,25 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       checks: Enum.filter(audit, &String.starts_with?(&1.rule, "ready_")),
       waits: waits,
       warnings: warnings,
-      refused: (params || %{})[:refused]
+      refused: refused((params || %{})[:refused], waits)
     ]
+  end
+
+  # What the publish waits for stands below, each with its reason and its way out, so a refusal that
+  # names one of them says it no second time.
+  defp refused(nil, _waits), do: nil
+
+  defp refused(refused, waits) do
+    case Enum.any?(waits, &Publishing.says_again?(refused, &1)) do
+      true ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{Not published yet. This comes first:}}\n* {{Not published yet. These {$count} things come first:}}",
+          count: length(waits)
+        )
+
+      false ->
+        refused
+    end
   end
 
   defp in_flight(%MishkaAutomation.Workflow{id: id, site_id: site_id}, actor) do

@@ -494,7 +494,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     assert has_element?(view, "[data-testid=builder-publish-window] textarea", "Adds the loop")
 
     assert view |> element("[data-testid=publish-refused][role=alert]") |> render() |> unmarked() =~
-             "Fix 1 thing first: Try it once in the sandbox."
+             "Not published yet. This comes first:"
 
     # The reason stands at the head of a window that scrolls, so each press puts it in view and in
     # focus: it is drawn anew under its own id, and focused as it is mounted.
