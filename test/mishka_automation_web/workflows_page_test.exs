@@ -613,13 +613,59 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert [_general] = Ash.read!(MishkaAutomation.Project, opts(ctx))
     end
 
-    test "a person who may not make a project is told whom to ask, and offered no field", ctx do
-      editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
-      view = open(log_in(build_conn_for_host(), editor))
+    test "a person who may not make a project is told who can give them a role, and offered no button",
+         ctx do
+      person = create_user_with_permissions!([@area], site_id: ctx.site.id)
+      view = open(log_in(build_conn_for_host(), person))
 
+      assert has_element?(
+               view,
+               "[data-testid=workflows-no-role]",
+               "Someone who manages this site's projects can add you to one."
+             )
+
+      refute has_element?(view, "[data-testid=workflows-first]")
+      refute has_element?(view, "[data-testid=workflows-new]")
+      refute has_element?(view, "[data-testid=workflows-from-template]")
       refute has_element?(view, "[id^=new-workflow-form] input[name='form[new_project]']")
-      assert render(view) =~ "Ask a person who manages its projects to add you to one."
     end
+
+    test "a create their role forbids says a sentence on the form, and the log no warning", ctx do
+      person = create_user_with_permissions!([@area], site_id: ctx.site.id)
+      view = open(log_in(build_conn_for_host(), person))
+
+      log =
+        ExUnit.CaptureLog.capture_log([level: :warning], fn ->
+          view
+          |> form("[id^=new-workflow-form] form")
+          |> render_submit(%{"form" => %{"start_with" => "empty", "name" => "Mine"}})
+        end)
+
+      assert unmarked(render(view)) =~ "Your role does not let you do this"
+      refute log =~ "Unhandled error in form submission"
+      assert Ash.read!(Workflow, opts(ctx)) == []
+    end
+  end
+
+  test "a role given while the page is open brings the button without a reload", ctx do
+    person = create_user_with_permissions!([@area], site_id: ctx.site.id)
+    view = open(log_in(build_conn_for_host(), person))
+
+    refute has_element?(view, "[data-testid=workflows-new]")
+
+    refute has_element?(
+             view,
+             "[data-testid=workflows-no-role]",
+             "This site has no project yet"
+           )
+
+    MishkaAutomation.add_member!(%{project_id: ctx.project.id, user_id: person.id, role: :editor},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    settle(view)
+    assert has_element?(view, "[data-testid=workflows-new]")
   end
 
   test "a master on All sites reads the count of every active site before the page connects",

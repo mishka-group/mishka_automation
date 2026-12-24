@@ -65,6 +65,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   alias MishkaAutomation.{Connection, Template}
   alias MishkaAutomation.Engine.Sandbox.Ready
+  alias MishkaAutomation.Project.Own
   alias MishkaAutomation.Resources.Changes.FromTemplate
   alias MishkaAutomation.Template.Need
   alias MishkaAutomation.Template.Page.{AnswersForm, Kept, SiteForm, Try}
@@ -358,8 +359,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
     socket
   end
 
-  defp next(%{assigns: %{projects: []}} = socket) do
-    Toast.send_toast(:info, gettext("Make a project first: a workflow belongs to one."))
+  defp next(%{assigns: %{projects: [], context: context}} = socket) do
+    Toast.send_toast(:info, Own.missing(context.actor, context.site_id))
     socket
   end
 
@@ -508,10 +509,14 @@ defmodule MishkaAutomationWeb.Template.Setup do
           class="mt-3.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
           data-testid="template-no-project"
         >
-          {gettext("A workflow belongs to a project, and you have none here yet.")}
-          <.link navigate={Routes.projects_path()} class="font-extrabold text-[#4f4bcc]">
-            {gettext("Make a project first")}
-          </.link>
+          <%= if Own.may_make?(@context.actor, @context.site_id) do %>
+            {gettext("A workflow belongs to a project, and you have none here yet.")}
+            <.link navigate={Routes.projects_path()} class="font-extrabold text-[#4f4bcc]">
+              {gettext("Make a project first")}
+            </.link>
+          <% else %>
+            {Own.no_role()}
+          <% end %>
         </div>
         <div :if={@master} class="mt-3.5" data-testid="template-site-picker">
           <.live_component

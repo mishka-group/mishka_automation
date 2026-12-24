@@ -41,6 +41,7 @@ SPDX-License-Identifier: Apache-2.0
         view={:workflows}
       />
       <Components.action_button
+        :if={may_make?(assigns)}
         navigate={Routes.templates_path()}
         icon="grid"
         class="h-10"
@@ -49,6 +50,7 @@ SPDX-License-Identifier: Apache-2.0
         {gettext("From a template")}
       </Components.action_button>
       <Components.action_button
+        :if={may_make?(assigns)}
         variant={:primary}
         icon="plus"
         phx-click={Windows.show(JS.push("new_workflow"), window_ids().new, new_form_id(assigns))}
@@ -62,16 +64,46 @@ SPDX-License-Identifier: Apache-2.0
   <MishkaAutomationWeb.Live.off_band off={@off} site_id={@current_user.site_id} />
 
   <Components.banner
-    :if={first_workflow?(assigns)}
+    :if={first_workflow?(assigns) and not may_make?(assigns)}
+    tone={:info}
+    icon="flow"
+    testid="workflows-no-role"
+  >
+    <strong>
+      {if @choices.projects == [],
+        do: gettext("You have no role in a project of this site"),
+        else: gettext("No workflow in your projects yet")}
+    </strong>
+    <span class="block font-medium">
+      {if @choices.projects == [],
+        do:
+          gettext(
+            "Every workflow belongs to a project, and a role in it lets you see, run or change its workflows. Someone who manages this site's projects can add you to one."
+          ),
+        else:
+          gettext(
+            "Your role lets you see them, not make one. Someone who manages this site's projects can make you an editor."
+          )}
+    </span>
+  </Components.banner>
+
+  <Components.banner
+    :if={first_workflow?(assigns) and may_make?(assigns)}
     tone={:info}
     icon="flow"
     testid="workflows-first"
   >
     <strong>{gettext("Create your first workflow")}</strong>
     <span :if={@choices.projects == []} class="block font-medium">
-      {gettext(
-        "This site has no project yet. One named General is made with your first workflow, and you are its first publisher."
-      )}
+      {if @new_defaults[:first_project] == false,
+        do:
+          gettext(
+            "You have no role in a project of this site yet. One named General is made with your first workflow, and you are its first publisher."
+          ),
+        else:
+          gettext(
+            "This site has no project yet. One named General is made with your first workflow, and you are its first publisher."
+          )}
     </span>
     <span :if={@choices.projects != []} class="block font-medium">
       {gettext("It starts as a draft. Nothing runs until you publish it.")}

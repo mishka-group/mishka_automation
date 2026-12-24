@@ -520,12 +520,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           position {:after_group, :basics}
           type :warning
 
-          content fn ->
-            dgettext(
-              "mishka_gervaz",
-              "You hold no role in a project of this site, and may not make one. Ask a person who manages its projects to add you to one."
-            )
-          end
+          content &MishkaAutomation.Project.Own.no_role/0
 
           show_when &WorkflowParts.no_project?/1
         end
@@ -747,7 +742,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "This site has no project yet. It is made with the workflow, and you are its first publisher."
+                "You have no project here yet. It is made with the workflow, and you are its first publisher."
               )
             end
           end

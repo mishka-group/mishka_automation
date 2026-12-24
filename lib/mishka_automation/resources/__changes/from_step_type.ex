@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Resources.Changes.FromStepType do
 
   alias Ash.Changeset
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Project.Own
   alias MishkaAutomation.Resources.Changes.FromTemplate
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -86,8 +87,7 @@ defmodule MishkaAutomation.Resources.Changes.FromStepType do
         {:ok, id}
 
       {[], nil} ->
-        {:error,
-         field: :project_id, message: gettext("Make a project first: a workflow belongs to one.")}
+        {:error, field: :project_id, message: Own.missing(actor, site_id)}
     end
   end
 

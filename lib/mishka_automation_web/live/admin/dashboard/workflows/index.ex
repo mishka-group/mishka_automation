@@ -67,7 +67,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   alias MishkaAutomation.Bulk
   alias MishkaAutomation.Bulk.Words
-  alias MishkaAutomation.{Drafter, Project, Run, SavedTemplate, TemplateFeature, Topics, Workflow}
+
+  alias MishkaAutomation.{
+    Drafter,
+    Project,
+    ProjectMember,
+    Run,
+    SavedTemplate,
+    TemplateFeature,
+    Topics,
+    Workflow
+  }
+
+  alias MishkaAutomation.Project.Own
   alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
   alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
@@ -118,7 +130,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> BulkBand.attach()
-      |> MishkaAutomationWeb.Live.tables(&Topics.templates/1, &templates_seen/1, halt: false)
+      |> MishkaAutomationWeb.Live.tables(
+        &(Topics.templates(&1) ++ Topics.members(&1)),
+        &templates_seen/1,
+        halt: false
+      )
       |> MishkaAutomationWeb.Live.newer([@table])
       |> MishkaAutomationWeb.Live.off()
       |> load_choices()
@@ -145,15 +161,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   # two buttons ask; then it leaves
   # the address, so a reload does not open it again.
   defp open_new(socket, %{"new" => new}) when new in ["1", "empty", "describe"] do
-    case connected?(socket) do
-      true ->
+    case {connected?(socket), may_make?(socket.assigns)} do
+      {true, true} ->
         socket
         |> fresh_defaults()
         |> update(:new_defaults, &start_with(&1, new))
         |> Windows.open(@new_window)
         |> patch(%{}, false)
 
-      false ->
+      {true, false} ->
+        socket |> Toast.push(:info, Own.no_role()) |> patch(%{}, false)
+
+      _not_yet ->
         socket
     end
   end
@@ -348,8 +367,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: resource}},
         socket
       )
-      when resource in [Workflow, Project],
-      do: {:noreply, LivePage.soon(socket, &load_choices/1)}
+      when resource in [Workflow, Project, ProjectMember],
+      do: {:noreply, LivePage.soon(socket, &heard/1)}
 
   def handle_info({:put_flash, kind, message}, socket) do
     tone = if kind == :error, do: :error, else: :info
@@ -357,6 +376,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # A person with no role in a project may have been given one: what they may do is read again.
+  defp heard(socket) do
+    case may_make?(socket.assigns) do
+      true -> load_choices(socket)
+      false -> socket |> fresh_defaults() |> load_choices()
+    end
+  end
 
   # A saved template or a template switched on or off elsewhere: the New workflow form reads the
   # gallery again when it next opens.
@@ -863,7 +890,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       site_id: site_id,
       has_project: project != nil,
       project_id: project && project.id,
-      may_make_project: may_make_project?(user, site_id)
+      first_project: project == nil and not Project.any?(site_id),
+      may_make_project: Own.may_make?(user, site_id)
     }
   end
 
@@ -879,11 +907,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
     assign(socket, :new_defaults, Map.put(defaults, :drafter, Drafter.ready(was[:site_id])))
   end
-
-  defp may_make_project?(%{site_id: nil}, _site_id), do: true
-
-  defp may_make_project?(user, site_id),
-    do: Ash.can?({Project, :create, %{name: "-"}}, user, tenant: site_id)
 
   defp rows({:ok, rows}), do: rows
   defp rows({:error, _error}), do: []
@@ -957,6 +980,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   @doc false
   def some_workflow?(%{loaded?: true, counts: counts}), do: Enum.sum(Map.values(counts)) > 0
   def some_workflow?(_choices), do: false
+
+  @doc """
+  Whether the person may make a workflow here: a project of theirs takes one, or they may make a
+  project. A master who has picked no site may, on the site they pick in the form.
+  """
+  def may_make?(%{new_defaults: %{has_project: false, may_make_project: false}}), do: false
+  def may_make?(_assigns), do: true
 
   @doc """
   Whether the page shows its first step, "Create your first workflow": what it offers is read, no
