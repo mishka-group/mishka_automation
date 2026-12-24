@@ -1414,6 +1414,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
+  defp result(%{state: :succeeded, held: held}, _stands) when is_binary(held),
+    do: gettext("Held by its checks: {$found}", found: held)
+
   # A person's answer comes first, so a sandbox approval reads "Approved (sandbox)".
   defp result(%{state: :succeeded} = row, _stands) do
     case {Page.answer(row), Map.get(row, :recorded) == true} do
@@ -1589,7 +1592,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
               "run_resumed",
               "run_warned",
               "log_warn",
-              "log_error"
+              "log_error",
+              "check_warn"
             ],
        do: "text-[#f2c27a]"
 

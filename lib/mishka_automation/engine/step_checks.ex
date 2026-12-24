@@ -28,7 +28,8 @@ defmodule MishkaAutomation.Engine.StepChecks do
   it goes on. A step it only wrote down has no output, so nothing is checked.
 
   Every verdict is a row (`MishkaAutomation.StepCheck`), written in one insert, and a line of the
-  step's log when it did not pass. What the checks of a step came to is kept in the run's data
+  step's log when it did not pass (`check_warn`, else `check_info`: the log's Checks chip). A piece
+  that was held keeps what was found (`held` of `MishkaAutomation.StepRun`), one update. What the checks of a step came to is kept in the run's data
   (`"checked"`), so a later card says "2 checks passed" with no query. A step without checks
   costs nothing: no query, no line.
 
@@ -89,6 +90,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
     :ok = StepCheck.write(state, step_run, read, round, done.output)
     went = went(read, state, step, round)
+    :ok = hold(went, read, state, step_run)
 
     told(read, state, step, %{
       round: round,
@@ -96,8 +98,21 @@ defmodule MishkaAutomation.Engine.StepChecks do
       ms: System.monotonic_time(:millisecond) - started
     })
 
-    {answer(went, read, step, done, round), kept(state, step, read, round, went),
-     lines(read, off, step, round, went)}
+    {answer(went, read, step, done, state, round), kept(state, step, read, round, went),
+     lines(read, off, step, round)}
+  end
+
+  # The piece they read says that it was held, and why.
+  defp hold(:go, _read, _state, _step_run), do: :ok
+
+  defp hold(_kept, read, state, step_run) do
+    held = read |> found() |> Enum.join(" ") |> String.slice(0, 500)
+
+    step_run
+    |> Ash.Changeset.for_update(:hold, %{held: held}, state.opts)
+    |> Ash.update!()
+
+    :ok
   end
 
   defp round(state, %{"id" => id}), do: get_in(state.data, ["fixing", id]) || 1
@@ -197,12 +212,15 @@ defmodule MishkaAutomation.Engine.StepChecks do
   defp open?(%{"when_fails" => "note"}, _verdict), do: false
   defp open?(_check, %{status: status}), do: status in [:fail, :no_result]
 
-  defp fixes?(held, state, %{"type" => type} = step, round) do
+  defp fixes?(held, state, step, round) do
     Enum.all?(held, &(elem(&1, 0) == "hold")) and
-      Enum.any?(held, &(elem(&1, 1).status == :fail)) and
-      model?(type) and StepType.repeat(step, state.run.site_id) != :unsafe and
+      Enum.any?(held, &(elem(&1, 1).status == :fail)) and fixable?(step, state) and
       round <= SiteLimits.fix_rounds(state.run.site_id)
   end
+
+  # A step of a model that is safe to run again.
+  defp fixable?(%{"type" => type} = step, state),
+    do: model?(type) and StepType.repeat(step, state.run.site_id) != :unsafe
 
   defp model?(type) do
     case Plugins.fetch(:step_types, type) do
@@ -211,13 +229,13 @@ defmodule MishkaAutomation.Engine.StepChecks do
     end
   end
 
-  defp answer(:go, _read, _step, _done, _round), do: :go
+  defp answer(:go, _read, _step, _done, _state, _round), do: :go
 
-  defp answer(:again, read, step, _done, round),
+  defp answer(:again, read, step, _done, _state, round),
     do: {:again, %{"name" => step["name"], "found" => found(read), "round" => round + 1}}
 
-  defp answer(:ask, read, step, done, round),
-    do: {:ask, card(read, step, done, round)}
+  defp answer(:ask, read, step, done, state, round),
+    do: {:ask, card(read, step, done, state, round)}
 
   defp kept(state, %{"id" => id}, read, round, went) do
     counts = Enum.frequencies_by(read, fn {_check, verdict} -> verdict.status end)
@@ -275,7 +293,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
   @spec label(map()) :: String.t()
   def label(check), do: Findings.name(check)
 
-  defp card(read, step, done, round) do
+  defp card(read, step, done, state, round) do
     found = found(read)
 
     %{
@@ -292,13 +310,44 @@ defmodule MishkaAutomation.Engine.StepChecks do
         done.output
         |> Lines.received()
         |> written()
+        |> Map.reject(fn {_name, value} -> value in [nil, "", [], %{}] end)
         |> Handed.ordered()
         |> Handed.listed(gettext("What the step made")),
-      why: gettext("A check of this step asks a person before the run goes on."),
+      why: why(read, step, state, round),
       answered_by: ["role:publisher"],
       may_send_back: false,
       expires_at: nil
     }
+  end
+
+  # Why a person is asked: a check of the step asks one, or it keeps the step and the step had its
+  # rounds, had none, or got no answer to fix.
+  defp why(read, step, state, round) do
+    held = for {check, verdict} <- read, open?(check, verdict), do: {check["when_fails"], verdict}
+
+    cond do
+      Enum.any?(held, &(elem(&1, 0) == "ask")) ->
+        gettext("A check of this step asks a person before the run goes on.")
+
+      not Enum.any?(held, &(elem(&1, 1).status == :fail)) ->
+        gettext("A check that keeps this step from going on had no answer, so a person decides.")
+
+      not fixable?(step, state) ->
+        gettext(
+          "A check keeps this step from going on, and the step cannot fix it itself, so a person decides."
+        )
+
+      round == 1 ->
+        gettext(
+          "A check keeps this step from going on, and this site gives a step no round to fix it, so a person decides."
+        )
+
+      true ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{A check keeps this step from going on, and its one round to fix it is used, so a person decides.}}\n* {{A check keeps this step from going on, and its {$count} rounds to fix it are used, so a person decides.}}",
+          count: round - 1
+        )
+    end
   end
 
   defp written(%{} = output), do: Map.drop(output, ["card", "made", "usage"])
@@ -346,16 +395,13 @@ defmodule MishkaAutomation.Engine.StepChecks do
   end
 
   # One line for each check that did not pass, one for all that did and one for all that is known.
-  defp lines(read, off, step, round, went) do
+  defp lines(read, off, step, round) do
     passed = Enum.count(read, fn {_check, verdict} -> verdict.status == :pass end)
     failed = for line <- found(read), do: %{level: "warn", message: line}
-
-    lines =
-      passed(passed) ++
-        failed ++ known(Enum.count(read, &known?/1)) ++ off(off) ++ again(went, round)
+    lines = passed(passed) ++ failed ++ known(Enum.count(read, &known?/1)) ++ off(off)
 
     Enum.with_index(lines, fn line, index ->
-      Map.merge(line, %{key: "check:#{step["id"]}:#{round}:#{index}"})
+      Map.merge(line, %{kind: "check_#{line.level}", key: "check:#{step["id"]}:#{round}:#{index}"})
     end)
   end
 
@@ -402,17 +448,6 @@ defmodule MishkaAutomation.Engine.StepChecks do
         ),
         count: count
       )
-
-  defp again(:again, round),
-    do: [
-      %{
-        level: "info",
-        message:
-          plain("default", gettext_noop("It is asked to fix this, round {$round}."), round: round)
-      }
-    ]
-
-  defp again(_went, _round), do: []
 
   defp told(read, state, step, %{round: round, went: went, ms: ms}) do
     counts = Enum.frequencies_by(read, fn {_check, verdict} -> verdict.status end)

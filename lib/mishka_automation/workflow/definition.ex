@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   use GuardedStruct
   alias MishkaAutomation.Engine.{Branches, Origin}
-  alias MishkaAutomation.Evals.{Grader, Packs}
+  alias MishkaAutomation.Evals.{Findings, Grader, Packs}
   alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Checks.ProjectRole
@@ -723,7 +723,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         error(
           :checks,
           plain("default", gettext_noop("The check \"{$check}\" does not say enough yet."),
-            check: grader.info().label
+            check: Findings.name(%{"check" => check.check, "options" => check.options})
           )
         )
     end

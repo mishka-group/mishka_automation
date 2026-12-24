@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Run.Log do
   | Level | Kinds |
   |---|---|
   | error | `run_failed`, `step_failed`, `log_error` |
-  | warn | `step_retried`, `step_late`, `run_cancelled`, `wait_opened`, `card_passed`, `log_warn`, `starts_turned_away`, `starts_waiting` |
+  | warn | `step_retried`, `step_late`, `run_cancelled`, `wait_opened`, `card_passed`, `log_warn`, `check_warn`, `starts_turned_away`, `starts_waiting` |
   | debug | `step_started`, `step_done`, `step_kept`, `chunk_step`, `gate_opened`, `log_debug` |
   | info | every other kind |
 
@@ -23,12 +23,13 @@ defmodule MishkaAutomation.Run.Log do
   |---|---|
   | run | `run_*` |
   | model | `model_*`: an AI step's line for each model call (`model_call`: its model, tokens and cost) |
+  | check | `check_*`: what the checks of a step said (`MishkaAutomation.Engine.StepChecks`) |
   | decision | `wait_opened`, `card_passed`, `card_answered` |
   | step | `step_*`, `gate_*`, `chunk_step`, `log`, `log_*` |
   | system | an extension's kind (`name.kind`) |
   | an extension's own | its kinds, once it names the source (`MishkaAutomation.Run.LogSources`) |
 
-  The other sources an AI step may write (tools, checks, channels, coding agents) are listed so the
+  The other sources an AI step may write (tools, channels, coding agents) are listed so the
   page draws their chips, and count nothing until a plugin writes their kinds.
 
   `filter/2` keeps the lines the read's arguments name; each adds up: `since` and `until` (the
@@ -48,7 +49,7 @@ defmodule MishkaAutomation.Run.Log do
   alias MishkaAutomation.Run.LogSources
 
   @errors ~w(run_failed step_failed log_error)
-  @warns ~w(step_retried step_late run_cancelled wait_opened card_passed log_warn starts_turned_away starts_waiting)
+  @warns ~w(step_retried step_late run_cancelled wait_opened card_passed log_warn check_warn starts_turned_away starts_waiting)
   @debugs ~w(step_started step_done step_kept chunk_step gate_opened log_debug)
   @decision_kinds ~w(wait_opened card_passed card_answered)
   @step_kinds ~w(step_started step_done step_retried step_failed step_late step_kept step_waiting gate_opened gate_closed chunk_step log log_debug log_info log_warn log_error)
@@ -133,6 +134,7 @@ defmodule MishkaAutomation.Run.Log do
   @spec source_of(String.t()) :: atom()
   def source_of("run_" <> _rest), do: :run
   def source_of("model_" <> _rest), do: :model
+  def source_of("check_" <> _rest), do: :check
   def source_of(kind) when kind in @decision_kinds, do: :decision
   def source_of(kind) when kind in @step_kinds, do: :step
 

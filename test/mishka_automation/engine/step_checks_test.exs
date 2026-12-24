@@ -50,8 +50,8 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.{RunEvent, StepCheck, StepRun, Wait}
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaAutomation.{StepCheck, Wait}
   alias MishkaAutomation.Test.AI
   alias MishkaAutomation.Workflow.Definition
 
@@ -123,6 +123,21 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     |> Enum.map(&{&1.round, &1.check, &1.status})
   end
 
+  # The pieces of the checked step, in the order they ran.
+  defp pieces(ctx, run) do
+    StepRun
+    |> Ash.Query.filter(run_id == ^run.id and step_id == "write")
+    |> Ash.Query.sort(:visit)
+    |> Ash.read!(opts(ctx))
+  end
+
+  defp journal(ctx, run) do
+    RunEvent
+    |> Ash.Query.for_read(:journal, %{run_id: run.id}, opts(ctx))
+    |> Ash.read!()
+    |> Enum.map(&{&1.kind, unmarked(&1.message)})
+  end
+
   defp card(ctx, run) do
     Wait
     |> Ash.Query.filter(run_id == ^run.id and state == :open)
@@ -178,10 +193,14 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     assert %{purpose: :review, decision: %{"review" => "checks"} = card} = card(ctx, run)
     body = unmarked(card["body"])
     assert body =~ "The step tried to fix it once."
-    assert body =~ "How long it is: "
-    assert body =~ "It holds a text: "
+    assert body =~ "Has at most this many letters: "
+    assert body =~ "Holds every one of these texts: "
     assert unmarked(card["prompt"]) == "2 checks keep this step from going on."
     assert inspect(card["look"]) =~ "Another long text"
+    refute Enum.any?(card["look"]["rows"], &(unmarked(&1["value"]) == "nothing"))
+
+    assert unmarked(card["why"]) ==
+             "A check keeps this step from going on, and its one round to fix it is used, so a person decides."
 
     done = answer!(ctx, run, %{"answer" => "approved"})
     assert done.state == :succeeded
@@ -193,6 +212,27 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     refute stopped.data["steps"]["after"]
   end
 
+  test "each round says that it was held, and why, on its record and in the journal", ctx do
+    limit!(ctx, 1)
+    long = ["A long text about tea", "Another long text"]
+    run = ctx |> answers(long) |> run!(writes([@short]))
+
+    assert [first, last] = pieces(ctx, run)
+    assert unmarked(first.held) =~ "Has at most this many letters: "
+    assert unmarked(last.held) =~ "The rule is at most 10."
+
+    journal = journal(ctx, run)
+    refute {"step_done", "The write: done"} in journal
+
+    assert {"step_done", "The write: held by its checks, it is asked to fix this, round 1"} in journal
+
+    assert {"step_done", "The write: held by its checks, a person decides"} in journal
+
+    assert Enum.any?(journal, fn {kind, said} ->
+             kind == "check_warn" and said =~ "The rule is at most 10."
+           end)
+  end
+
   test "a check with no answer in time holds the step and is told as unknown", ctx do
     waits = %{"check" => "probe.waits", "timeout_seconds" => 1}
     run = ctx |> answers(["Tea"]) |> run!(writes([waits]))
@@ -200,18 +240,21 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     assert verdicts(ctx, run) == [{1, "probe.waits", :no_result}]
     assert %{decision: card} = card(ctx, run)
     assert unmarked(card["prompt"]) == "1 check is unknown: it had no answer, so the step waits."
+    assert unmarked(card["why"]) =~ "had no answer, so a person decides."
     assert unmarked(card["body"]) =~ "It answers: It had no answer in its 1 seconds."
   end
 
   test ~s("ask" asks at once, "note" only writes it down), ctx do
     asks = Map.put(@short, "when_fails", "ask")
     run = ctx |> answers(["A long text about tea"]) |> run!(writes([asks]))
-    assert %{decision: %{"review" => "checks"}} = card(ctx, run)
+    assert %{decision: %{"review" => "checks", "why" => why}} = card(ctx, run)
+    assert unmarked(why) == "A check of this step asks a person before the run goes on."
 
     notes = Map.put(@short, "when_fails", "note")
     run = ctx |> answers(["A long text about tea"]) |> run!(writes([notes]))
     assert run.state == :succeeded
     assert verdicts(ctx, run) == [{1, "rule.length", :fail}]
+    assert [%{held: nil}] = pieces(ctx, run)
   end
 
   test "a step that is no model's waits for a person at once, never done twice", ctx do
@@ -221,7 +264,8 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
       })
 
     run = run!(ctx, says)
-    assert %{decision: %{"review" => "checks"}} = card(ctx, run)
+    assert %{decision: %{"review" => "checks", "why" => why}} = card(ctx, run)
+    assert unmarked(why) =~ "the step cannot fix it itself"
     assert [_one] = verdicts(ctx, run)
   end
 

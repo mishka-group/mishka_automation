@@ -18,7 +18,7 @@ defmodule MishkaAutomation.RunLogTest do
 
   @kinds ~w(run_started run_finished run_failed run_cancelled run_resumed step_started step_done
             step_failed step_late step_retried step_kept step_waiting wait_opened card_passed card_answered gate_opened
-            chunk_step log model_call mishka_blog.post_published)
+            chunk_step log check_info check_warn model_call mishka_blog.post_published)
 
   setup ctx do
     draft = %{
@@ -81,6 +81,12 @@ defmodule MishkaAutomation.RunLogTest do
 
     assert [%{kind: "mishka_blog.post_published"}] = read(ctx, %{source: "system"})
     assert [%{kind: "model_call", level: :info}] = read(ctx, %{source: "model"})
+    checks = read(ctx, %{source: "check"})
+
+    assert Enum.map(checks, &{&1.kind, &1.level}) == [
+             {"check_warn", :warn},
+             {"check_info", :info}
+           ]
   end
 
   test "a run's number, its trace id and a word find its lines; another run's do not", ctx do

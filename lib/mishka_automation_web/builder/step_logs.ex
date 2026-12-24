@@ -228,6 +228,9 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
     end
   end
 
+  defp dot(%{state: :succeeded, held: held}, _at) when is_binary(held),
+    do: "bg-(--pb-warning-solid-3)"
+
   defp dot(%{state: :succeeded, attempt: 1}, _at), do: "bg-(--pb-success-solid)"
   defp dot(%{state: :succeeded}, _at), do: "bg-(--pb-warning-solid-3)"
 
@@ -237,6 +240,9 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
       _ended -> "bg-(--pb-danger-solid-2)"
     end
   end
+
+  defp what(%{state: :succeeded, held: held}, _at) when is_binary(held),
+    do: gettext("Held by its checks: {$found}", found: held)
 
   defp what(%{state: :succeeded, outcome: outcome}, _at),
     do: gettext("Finished: {$outcome}", outcome: MishkaAutomation.PipeKind.name(outcome || "ok"))

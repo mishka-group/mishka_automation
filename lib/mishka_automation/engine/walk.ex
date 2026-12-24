@@ -1265,13 +1265,18 @@ defmodule MishkaAutomation.Engine.Walk do
         outcome,
         recorded?,
         Map.get(piece, :ran_ms),
-        woke,
+        kept_by_checks(next) || woke,
         piece.log ++ checked
       )
 
       after_checks(next, state, piece, step_run, done)
     end)
   end
+
+  # What the step's "done" line says in place of "done" when its checks kept it.
+  defp kept_by_checks({:again, %{"round" => round}}), do: {:held, round - 1}
+  defp kept_by_checks({:ask, _card}), do: {:held, nil}
+  defp kept_by_checks(:go), do: nil
 
   # The step's checks said what comes next (`MishkaAutomation.Engine.StepChecks`): it goes on, does
   # its work again with what they found, or a person decides, who then saw its result too.
