@@ -90,6 +90,24 @@ defmodule MishkaAutomationWeb.HubServerPagePartsTest do
     refute has_element?(view, "[data-testid=hub-server-banner]")
   end
 
+  test "a server whose last checks failed says how many, and after which one it is not called",
+       ctx do
+    for {health, failures, said} <- [
+          {:slow, 4, "times in a row. Calls still go through; after"},
+          {:healthy, 1, "It failed once."}
+        ] do
+      server =
+        server!(ctx, %{health: health, last_ms: 4200, failures: failures, stop_after: 5})
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
+      banner = "[data-testid=hub-server-banner][data-tone=failing]"
+
+      assert has_element?(view, banner, said)
+      assert has_element?(view, banner, "Its last answers failed")
+      refute has_element?(view, banner, "answers slowly")
+    end
+  end
+
   test "the Overview's four numbers come from the server's calls of the day", ctx do
     server = server!(ctx, %{})
 

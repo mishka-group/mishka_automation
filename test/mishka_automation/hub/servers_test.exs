@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
   import ExUnit.CaptureLog
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Servers}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Servers}
   alias MishkaAutomation.Hub.Servers.OAuthSignIn
   alias MishkaAutomation.{HubCall, HubServer, Scope, Wait}
   alias MishkaAutomation.Test.OutsideServer
@@ -478,6 +478,35 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
       assert {:refused, :not_found} =
                Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+    end
+
+    test "a call of a paused server's tool says it is paused, only to a caller who has the tool",
+         ctx do
+      ctx.server
+      |> Ash.Changeset.for_update(:pause, %{why: "We move it"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      call = fn user, name -> Call.run(caller(ctx, user), name, %{}) end
+
+      assert {:refused, {:paused, sentence}} =
+               refused = call.(ctx.admin, "outside:issues:list_issues")
+
+      assert sentence =~ "Issues"
+      assert sentence =~ "turns it on again"
+      assert %{"errors" => [%{"code" => "paused"}]} = Error.of(refused)
+      assert [%{outcome: :refused, reason: "paused"}] = calls(ctx)
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:project"],
+          site_id: ctx.site.id
+        )
+
+      assert {:refused, :not_found} = call.(stranger, "outside:issues:list_issues")
+      assert {:refused, :not_found} = call.(ctx.admin, "outside:issues:nothing")
+      assert {:refused, :not_found} = call.(ctx.admin, "outside:elsewhere:list_issues")
     end
 
     test "a pause or a removal another tab made since the server was read keeps its reason",

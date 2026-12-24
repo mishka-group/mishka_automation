@@ -17,7 +17,7 @@ defmodule MishkaAutomation.HubCall do
       `rejected`, `expired`, `taken_back` (the agent took its question back), `server_removed`
       (its outside server was removed while its card waited), `window_closed` (a person tried it
       and closed the window before its card was answered), `changed` (the record was no longer as
-      the card showed it), `lapsed` (the yes was older than it lasts),
+      the card showed it), `lapsed` (the yes was older than it lasts), `paused` (the outside server of its tool is),
       `too_many_waiting` (its key's or its person's questions that wait were at their most), `not_waiting` (it
       wrote on a question that waits no more), `invalid` (it sent input the tool does not take), and of a keyed call
       (#273) `uncertain` (it was started before and may have run) or `key_reused`; and, for a known

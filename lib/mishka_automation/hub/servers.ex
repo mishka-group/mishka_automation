@@ -442,6 +442,22 @@ defmodule MishkaAutomation.Hub.Servers do
   defp live(_site_id), do: []
 
   @doc """
+  The tool `name` of a paused outside server of `site_id` with that server's name, or nil when no
+  paused server of the site has it. One query, none for a name that is no outside tool's.
+  """
+  @spec paused_tool(String.t() | nil, String.t()) :: {Tool.t(), String.t()} | nil
+  def paused_tool(site_id, name) do
+    with prefix when is_binary(prefix) <- prefix(name),
+         %{name: server} = row <-
+           Enum.find(live(site_id), &(&1.prefix == prefix and &1.health == :paused)),
+         %Tool{} = tool <- Enum.find(hub_tools(row), &(&1.name == name)) do
+      {tool, server}
+    else
+      _none -> nil
+    end
+  end
+
+  @doc """
   Why `tools/1` leaves out `tool`, one of an outside server of `caller`'s site: `{:paused, name}`,
   or `{:sign_in, name}` when the server wants the caller's own sign-in and has none; nil for any
   other tool. Two queries at most.

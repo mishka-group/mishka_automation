@@ -28,7 +28,9 @@ defmodule MishkaAutomation.Hub.Call do
        (`MishkaAutomation.Hub.Rules`, #193, ADR 0023): a forged name, a tool of another group, a
        tool turned off, a change for a caller who is not staff, or one the person lacks the
        permission of is `{:refused, :not_found}`, the same answer for each, so a caller learns
-       nothing of the tools it may not reach. A tool it could reach that a rule says Never for
+       nothing of the tools it may not reach. A tool the caller has whose outside server is paused
+       answers `{:refused, {:paused, sentence}}`: which server, and who turns it on
+       (`MishkaAutomation.Hub.Catalog.paused/3`). A tool it could reach that a rule says Never for
        (of the site, All sites, the MCP, the key, the Library choice…) answers
        `{:refused, {:never, sentence}}` naming whose rule it is and its reason (`never/3`), so
        the agent does not take it for a tool that is not there; the row's reason names the rule's
@@ -306,6 +308,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :server_removed
           | :window_closed
           | {:lapsed, String.t()}
+          | {:paused, String.t()}
           | {:too_many_waiting, String.t()}
           | {:changed, String.t()}
           | {:not_waiting, String.t()}
@@ -593,8 +596,22 @@ defmodule MishkaAutomation.Hub.Call do
         {:refused, never(caller, tool, verdict), verdict}
 
       {:error, :not_found} ->
-        {:refused, :not_found}
+        caller |> Catalog.paused(caller.group, name) |> not_there()
     end
+  end
+
+  defp not_there(nil), do: {:refused, :not_found}
+
+  defp not_there(server) do
+    {:refused,
+     {:paused,
+      plain(
+        "default",
+        gettext_noop(
+          "The server {$name} is paused, so its tools wait and the call was not run. A person who manages the MCP hub of this site turns it on again on the server's page: tell them you need it."
+        ),
+        name: server
+      )}}
   end
 
   defp capped(caller, name, %{source: source} = verdict) do
@@ -2494,6 +2511,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp reason({:blocked, _sentence}), do: "rule:blocked"
   defp reason({:invalid, _sentence, _table}), do: "invalid"
   defp reason({:lapsed, _sentence}), do: "lapsed"
+  defp reason({:paused, _sentence}), do: "paused"
   defp reason({:changed, _sentence}), do: "changed"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
 

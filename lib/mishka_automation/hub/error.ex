@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Hub.Error do
   | `:site` | `forbidden` | `site` | `site` |
   | `:rejected`, `:expired`, `:taken_back`, `:server_removed`, `:window_closed` | `forbidden` | the reason | |
   | `{:too_many_waiting, sentence}` | `forbidden` | `too_many_waiting` | |
-  | `{:lapsed, sentence}`, `{:changed, sentence}` | `forbidden` | `lapsed`, `changed` | |
+  | `{:lapsed, sentence}`, `{:changed, sentence}`, `{:paused, sentence}` | `forbidden` | `lapsed`, `changed`, `paused` | |
   | `{:not_waiting, sentence}` | `forbidden` | `not_waiting` | |
   | `{:invalid, sentence, table}` | `invalid` | as the door's check named it | the keys |
   | `{:invalid, sentence}` | `invalid` | `invalid_input` | |
@@ -139,6 +139,7 @@ defmodule MishkaAutomation.Hub.Error do
     do: table("forbidden", [entry("not_waiting", sentence)])
 
   def of({:refused, {:lapsed, sentence}}), do: table("forbidden", [entry("lapsed", sentence)])
+  def of({:refused, {:paused, sentence}}), do: table("forbidden", [entry("paused", sentence)])
 
   def of({:refused, {:too_many_waiting, sentence}}),
     do: table("forbidden", [entry("too_many_waiting", sentence)])

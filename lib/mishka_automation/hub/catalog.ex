@@ -877,6 +877,24 @@ defmodule MishkaAutomation.Hub.Catalog do
     end
   end
 
+  @doc """
+  The name of the paused outside server the tool `name` waits on, when `caller` would have that
+  tool in the group `key` were the server on: its group, the permissions, the Library and the
+  rules all let it. Nil for anyone else, who learns nothing of it. One query for a name of an
+  outside tool, else none.
+  """
+  @spec paused(Caller.t(), String.t(), String.t()) :: String.t() | nil
+  def paused(%Caller{} = caller, key, name) do
+    with {tool, server} <- Servers.paused_tool(caller.site_id, name),
+         {set, group, [_one | _more] = reachable} <- reachable(caller, key, [tool]),
+         %Tool{} = tool <- Enum.find(reachable, &(&1.name == name)),
+         true <- set |> Rules.verdict(tool, caller, group) |> Rules.open?() do
+      server
+    else
+      _not_theirs -> nil
+    end
+  end
+
   defp beyond(caller, name) do
     with true <- Caller.on_own_site?(caller) and Caller.staff?(caller),
          %Tool{} = tool <- named(caller, name),

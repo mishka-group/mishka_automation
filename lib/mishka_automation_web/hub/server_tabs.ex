@@ -9,8 +9,8 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   `record` and `%{actor:, site_id:, record:, sign_ins:}` as its context (`sign_ins`, how many
   people signed in there, for a server where each person signs in):
 
-    * `banner/1` and `tiles/1`, over the tabs: an amber banner while it answers slowly and a rose
-      one while it does not, each with Try again now (the head's Check now); its four numbers of
+    * `banner/1` and `tiles/1`, over the tabs: an amber banner while it answers slowly or its
+      last checks failed, a rose one while it does not answer, each with Try again now (the head's Check now); its four numbers of
       the day (Tools, Calls today, Usual wait, Asked a person, `MishkaAutomation.Hub.Numbers.of/3`
       with `server:`, one aggregate read, handed in the context's `numbers`);
     * `overview/1`: its last error; what it is (kind, address, sign-in, tool names, group,
@@ -158,37 +158,39 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   attr(:numbers, :any, default: nil)
 
   @doc """
-  Amber while the server answers slowly, rose while it does not answer; each with Try again now,
+  Amber while the server answers slowly or its last checks or calls failed (how many, and at which
+  one the hub stops calling it), rose while it does not answer; each with Try again now,
   the head's Check now. Over the numbers, on every tab. Not answering, it also says how many
   steps of the site's workflows call its tools (`numbers`' `waiting`,
   `MishkaAutomation.Hub.Numbers.server_steps/2`), once read.
   """
-  def banner(%{server: %{health: health, removed_at: nil}} = assigns)
-      when health in [:slow, :unreachable] do
-    assigns = assign(assigns, :waiting, waiting(assigns[:numbers]))
+  def banner(%{server: %{health: health, failures: failures, removed_at: nil} = server} = assigns)
+      when health in [:slow, :unreachable] or
+             (health == :healthy and is_integer(failures) and failures > 0) do
+    assigns = assign(assigns, tone: tone(server), waiting: waiting(assigns[:numbers]))
 
     ~H"""
     <section
       class={[
         "mk-in flex flex-wrap items-center gap-3 rounded-2xl border px-[18px] py-3.5",
-        banner_class(@server.health)
+        banner_class(@tone)
       ]}
       role="status"
       data-testid="hub-server-banner"
-      data-tone={@server.health}
+      data-tone={@tone}
     >
       <span class={[
         "flex h-9 w-9 flex-none items-center justify-center rounded-[11px]",
-        banner_tile(@server.health)
+        banner_tile(@tone)
       ]}>
-        <Components.glyph name={banner_icon(@server.health)} size={18} />
+        <Components.glyph name={banner_icon(@tone)} size={18} />
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
         <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {banner_title(@server.health)}
+          {banner_title(@tone)}
         </div>
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
-          {banner_text(@server)}
+          {banner_text(@tone, @server)}
           <span :if={@waiting} data-testid="hub-server-waiting" data-steps={@waiting.steps}>
             {Sections.waiting_text(@waiting)}
           </span>
@@ -208,30 +210,44 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   def banner(assigns), do: ~H""
 
+  # Failures that have not opened the breaker yet stand before a slow answer, which is older.
+  defp tone(%{health: :unreachable}), do: :unreachable
+  defp tone(%{failures: failures}) when is_integer(failures) and failures > 0, do: :failing
+  defp tone(_answers), do: :slow
+
   defp waiting(%Phoenix.LiveView.AsyncResult{ok?: true, result: %{waiting: %{} = waiting}}),
     do: waiting
 
   defp waiting(_unread), do: nil
 
-  defp banner_class(:slow), do: "border-[#f0e1b8] bg-[#fffdf6]"
+  defp banner_class(tone) when tone in [:slow, :failing], do: "border-[#f0e1b8] bg-[#fffdf6]"
   defp banner_class(_unreachable), do: "border-[#f0d5dc] bg-[#fdf4f6]"
 
-  defp banner_tile(:slow), do: "bg-[#fbf0e3] text-[#8a5a00]"
+  defp banner_tile(tone) when tone in [:slow, :failing], do: "bg-[#fbf0e3] text-[#8a5a00]"
   defp banner_tile(_unreachable), do: "bg-[#fbe3e8] text-[#a23a52]"
 
   defp banner_icon(:slow), do: "clock"
   defp banner_icon(_unreachable), do: "warn"
 
   defp banner_title(:slow), do: gettext("It answers slowly")
+  defp banner_title(:failing), do: gettext("Its last answers failed")
   defp banner_title(_unreachable), do: gettext("It does not answer")
 
-  defp banner_text(%{health: :slow, last_ms: ms}) when is_integer(ms),
+  defp banner_text(:failing, %{failures: failures, stop_after: most}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{It failed once. Calls still go through; after {$most} failures in a row the hub stops calling it, and its tools wait until it answers again.}}\n* {{It failed {$count} times in a row. Calls still go through; after {$most} the hub stops calling it, and its tools wait until it answers again.}}",
+        count: failures,
+        most: most
+      )
+
+  defp banner_text(:slow, %{last_ms: ms}) when is_integer(ms),
     do: gettext("Its last answer took {$ms} ms. Calls still go through.", ms: ms)
 
-  defp banner_text(%{health: :slow}),
+  defp banner_text(:slow, _server),
     do: gettext("Calls still go through.")
 
-  defp banner_text(%{failures: failures}),
+  defp banner_text(:unreachable, %{failures: failures}),
     do:
       gettext(
         "{$count} checks in a row failed. Its tools wait until it answers again.",
