@@ -462,7 +462,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   # Whether a trigger's start begins now, waits its turn, is kept as a `skipped` run, or is turned
   # away. A workflow that skips its runs while a connection is refused (ADR 0020) counts no slot; one
-  # that keeps them waiting needs the connection as it needs a tool (ADR 0063).
+  # that keeps them waiting needs the connection as it needs a tool (ADR 0065).
   # Two reads (three with none, one more for the site's slots). What it needs is read with the
   # workflow and asked in memory.
   defp turn(workflow, trigger) do

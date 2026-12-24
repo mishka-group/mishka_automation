@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   The Settings tab's inline form of One workflow (#56) as mishka_gervaz declares it: the
   workflow's name, its sentence, its project and owner, and how it runs, its run mode among them
   (`run_modes/1`) and the refused calls before its runs are skipped (ADR 0020, empty for the
-  site's), whether they wait instead (`while_refused`, ADR 0063), how many of its triggers' starts may wait and for how long. It holds nothing of its
+  site's), whether they wait instead (`while_refused`, ADR 0065), how many of its triggers' starts may wait and for how long. It holds nothing of its
   own: `:save` (`MishkaAutomation.Workflow.Page.SettingsForm.Save`) saves the workflow through
   `:update_settings`, as the person, and says whether anything changed.
 

@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Connection.Skips do
 
   ## Skipping or waiting
 
-  A workflow says what its starts do meanwhile (`while_refused`, #357, ADR 0063). `:skip`, the default,
+  A workflow says what its starts do meanwhile (`while_refused`, #357, ADR 0065). `:skip`, the default,
   is all of the above. With `:wait` each start a trigger makes waits in the queue of
   `MishkaAutomation.Triggers.Waiting` (`held_for: :needs`) for the reason
   `MishkaAutomation.WaitReason.Connection`, and `cleared/1` lets them go on, the oldest first.

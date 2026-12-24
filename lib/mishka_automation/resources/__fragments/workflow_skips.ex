@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowSkips do
       be refused to its runs before its triggers stop starting them; empty for the site's
       "Refused calls before runs are skipped" (`MishkaAutomation.Settings.Defaults.refused_before_skip/1`);
     * `while_refused`, set beside it: `:skip` (the default) skips those starts, `:wait` keeps them
-      waiting until the connection is taken again (#357, ADR 0063,
+      waiting until the connection is taken again (#357, ADR 0065,
       `MishkaAutomation.WaitReason.Connection`);
     * `skipping_connection_id`, `skipping_name`, `skipping_count` and `skipping_since`: the flag
       a trigger's start reads on the workflow it has already read
