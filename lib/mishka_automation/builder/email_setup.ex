@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Builder.EmailSetup do
   switch for whoever starts the run, and a field for an address, a value of the run or a `role:<name>`;
   then its subject and its text. The three write the step's one `to`
   (`MishkaAutomation.StepType.SendEmail.Recipients`), saved as you type
-  (`MishkaAutomation.Builder.Typed`).
+  (`MishkaAutomation.Builder.Typed`). What is typed for an address and is none is said under its field
+  in the Audit's sentence (`Receiver`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -121,6 +122,7 @@ defmodule MishkaAutomation.Builder.EmailSetup do
     create :keep do
       accept :*
       manual Typed.Kept
+      validate __MODULE__.Receiver
     end
   end
 
@@ -175,4 +177,20 @@ defmodule MishkaAutomation.Builder.EmailSetup do
 
   @impl SetupForm
   def value_keys, do: ~w(to subject body)
+end
+
+defmodule MishkaAutomation.Builder.EmailSetup.Receiver do
+  @moduledoc "Says under \"Or an address\" why the step could not write to what is typed there."
+  use Ash.Resource.Validation
+
+  alias Ash.Changeset
+  alias MishkaAutomation.StepType.SendEmail.Recipients
+
+  @impl true
+  def validate(changeset, _opts, _context) do
+    case changeset |> Changeset.get_attribute(:to) |> to_string() |> Recipients.refused() do
+      nil -> :ok
+      sentence -> {:error, field: :to, message: sentence}
+    end
+  end
 end

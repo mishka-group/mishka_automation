@@ -21,8 +21,8 @@ defmodule MishkaAutomation.Test.StaleVersion do
     :ok
   end
 
-  @doc "The sentence the Run now window says for such a version."
+  @doc "What the Run now window says for such a version: the problem, in the Audit's words."
   @spec refusal() :: String.t()
   def refusal,
-    do: "Its live version can no longer be read. Open it in the builder and publish it again."
+    do: "is not part of a workflow. Remove it from the draft. Correct it in the builder"
 end

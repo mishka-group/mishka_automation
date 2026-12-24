@@ -45,6 +45,10 @@
 - A live version that no longer builds is said once, not at every event: one failed signal, one message
   to the workflow's owner, and its page and its row say why nothing starts. It starts again as soon as it
   builds.
+- The page of a live workflow says that nothing starts before an event has to find it out: a version saved
+  under an older rule, a wrong email address for one, read "Healthy" until its next start failed. The
+  banner names the step and the problem in the Audit's words, as the start does, and the pill says
+  "Starts nothing". And "Or an address" of a Send an email step says under the field why it is refused
 - An archived workflow ends the runs it still has, a minute after the archive, so an Undo loses nothing.
   None of its cards can be answered from the archive on, and the question before it says how many runs
   and cards end.

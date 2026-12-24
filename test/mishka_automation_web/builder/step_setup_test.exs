@@ -390,11 +390,16 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
              form <> ~s( input[name="form[to]"][value="role:editor, shop@example.org"])
            )
 
+    under = "#step-setup-send_email-field-to"
+    red = under <> " [data-invalid]"
+    refute has_element?(view, red)
+
     view |> form(form, %{"form" => %{"to" => "role:king"}}) |> render_change()
-    assert unmarked(render(view)) =~ "is no role of a project"
+    assert view |> element(under) |> render() |> unmarked() =~ "is no role of a project"
 
     view |> form(form, %{"form" => %{"to" => "not an address"}}) |> render_change()
-    assert unmarked(render(view)) =~ "This is no email address"
+    assert view |> element(under) |> render() |> unmarked() =~ "This is no email address"
+    assert has_element?(view, red)
     assert step_line(view, "send_email") =~ "not set up yet"
   end
 

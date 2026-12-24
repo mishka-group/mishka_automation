@@ -110,6 +110,7 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state(:draft), do: entry(:mute, gettext("Draft"), dot: "bg-[#d6d3cb]")
   def workflow_state(:archived), do: entry(:mute, gettext("Archived"), dot: "bg-[#d6d3cb]")
   def workflow_state(:needs), do: entry(:warn, gettext("Waits for a tool"))
+  def workflow_state(:unreadable), do: entry(:bad, gettext("Starts nothing"))
 
   @doc "What each workflow state means, as the Patterns board says it."
   @spec workflow_state_meaning(atom()) :: String.t()
