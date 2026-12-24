@@ -214,6 +214,9 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
       bot = bot!(ctx)
       view = open(ctx.conn, Routes.bot_path(bot.id))
 
+      assert Regex.scan(~r/data-testid="bot-head-(\w+)"/, render(view), capture: :all_but_first) ==
+               [["pause"], ["move"], ["edit"], ["talk"]]
+
       press(view, "bot-head-pause")
       render_click(view, "do_pause", %{"reason" => "Old notes"})
       assert text(view, "bot-note") =~ "Old notes"

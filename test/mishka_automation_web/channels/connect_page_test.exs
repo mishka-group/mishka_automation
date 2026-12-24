@@ -139,8 +139,11 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
     row = "[data-testid=channel-account][data-state="
 
     assert has_element?(view, row <> "connected]", "Shop helper")
-    press(view, "channel-pause")
+    assert has_element?(view, "[data-testid=channel-head-code][disabled]", "Make a link code")
+    assert has_element?(view, "[data-testid=channel-head-disconnect]")
+    press(view, "channel-head-pause")
     assert has_element?(view, row <> "paused]")
+    refute has_element?(view, "[data-testid=channel-head-pause]")
     say(chat, "Are you there?")
     press(view, "channel-resume")
     assert has_element?(view, row <> "connected]")

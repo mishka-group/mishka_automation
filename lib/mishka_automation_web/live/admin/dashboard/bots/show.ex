@@ -331,6 +331,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
         </:pill>
         <:sub>{@bot.job}</:sub>
         <:actions>
+          <.head_part :for={part <- Enum.filter(@header_parts, &(&1.order < 20))} part={part} />
           <Components.action_button
             :if={@may_write? and is_nil(@bot.archived_at)}
             icon="swap"
@@ -341,16 +342,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
           >
             {gettext("Move to another team")}
           </Components.action_button>
-          <Components.action_button
-            :for={part <- @header_parts}
-            variant={(part.key == "talk" && :primary) || :secondary}
-            class="h-10!"
-            icon={part.icon}
-            phx-click={"head_" <> part.key}
-            data-testid={"bot-head-" <> part.key}
-          >
-            {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
-          </Components.action_button>
+          <.head_part :for={part <- Enum.filter(@header_parts, &(&1.order >= 20))} part={part} />
         </:actions>
 
         <.note bot={@bot} may_write?={@may_write?} />
@@ -370,6 +362,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Show do
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
+    """
+  end
+
+  attr(:part, :map, required: true)
+
+  defp head_part(assigns) do
+    ~H"""
+    <Components.action_button
+      variant={(@part.key == "talk" && :primary) || :secondary}
+      class="h-10!"
+      icon={@part.icon}
+      phx-click={"head_" <> @part.key}
+      data-testid={"bot-head-" <> @part.key}
+    >
+      {Gettext.dgettext(MishkaCmsCore.Gettext, "default", @part.label)}
+    </Components.action_button>
     """
   end
 

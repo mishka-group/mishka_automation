@@ -96,5 +96,5 @@ requests and calls the site's own address, so everything meets the same door. A 
 
 They follow `MishkaAutomation.Topics.bots/1`. A part that is not built is drawn pale with what it waits
 for (`MishkaAutomationWeb.Components.later/1`), never left out in silence. A page nobody has begun is
-empty and says "Not built yet" (`MishkaAutomationWeb.Components.unbuilt_page/1`): a team, and Telegram,
-Slack and Discord until an extension brings one, whose own pages then stand in that place.
+empty and says "Not built yet" (`MishkaAutomationWeb.Components.unbuilt_page/1`): a team, and
+Telegram, Slack, Discord, GitHub and X until an extension brings one, whose own pages then stand in that place.
