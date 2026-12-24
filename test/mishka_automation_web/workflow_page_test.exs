@@ -106,12 +106,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   defp banner(view, kind),
     do: has_element?(view, "[data-testid=workflow-banner][data-kind=#{kind}]")
 
-  test "the back arrow in the head goes back to the workflows list", ctx do
+  test "the trail over the title goes back to the workflows list", ctx do
     view = open(ctx.conn, draft!(ctx))
+    refute has_element?(view, "[data-testid=workflow-back]")
 
-    assert has_element?(view, "[data-testid=workflow-back][href='#{@root}']", "Back to Workflows")
-
-    view |> element("[data-testid=workflow-back]") |> render_click()
+    view |> element("[data-testid=page-trail] a", "Workflows") |> render_click()
     assert_redirect(view, @root)
   end
 

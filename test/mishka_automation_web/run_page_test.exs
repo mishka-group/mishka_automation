@@ -1263,14 +1263,14 @@ defmodule MishkaAutomationWeb.RunPageTest do
     end
   end
 
-  test "the back arrow in the head goes back to the run's workflow", ctx do
+  test "the trail over the title goes back to the run's workflow", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
     path = MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)
 
-    assert has_element?(view, "[data-testid=run-back][href='#{path}']", "Back to the workflow")
+    refute has_element?(view, "[data-testid=run-back]")
 
-    view |> element("[data-testid=run-back]") |> render_click()
+    view |> element("[data-testid=page-trail] a[href='#{path}']") |> render_click()
     assert_redirect(view, path)
   end
 
