@@ -873,13 +873,10 @@ defmodule MishkaAutomation.Hub.Rules do
 
   @doc """
   Tells the open pages of `site_id` (every site's for nil) that its rules changed:
-  `{:hub_rules, site_id, source}` on `MishkaAutomation.Topics.hub_rules/1`. A workflow that waits for
-  a tool they held goes on (`MishkaAutomation.WaitReason.changed/0`).
+  `{:hub_rules, site_id, source}` on `MishkaAutomation.Topics.hub_rules/1`.
   """
   @spec told(String.t() | nil, atom()) :: :ok
   def told(site_id, source) do
-    :ok = MishkaAutomation.WaitReason.changed()
-
     site_id
     |> Topics.hub_rules()
     |> hd()

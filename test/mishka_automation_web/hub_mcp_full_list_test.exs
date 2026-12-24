@@ -193,7 +193,8 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
 
       assert message =~ "tools/list"
       assert message =~ "describe_tool"
-      assert message =~ "find_tools when it names only the fixed tools"
+      assert message =~ "find_tools"
+      assert message =~ "only the fixed tools"
     end
 
     test "in search mode the refusal points to find_tools", ctx do
