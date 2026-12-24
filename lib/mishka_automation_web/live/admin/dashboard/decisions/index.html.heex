@@ -553,6 +553,7 @@ SPDX-License-Identifier: Apache-2.0
       current_user={@current_user}
       submit={:external}
       notify_dirty
+      notify_failed
       defaults={changes_defaults(card)}
     />
     <:footer>
@@ -599,6 +600,7 @@ SPDX-License-Identifier: Apache-2.0
       current_user={@current_user}
       submit={:external}
       notify_dirty
+      notify_failed
       defaults={%{card_id: card.id, answerer_ids: @answerers}}
     />
     <:footer>

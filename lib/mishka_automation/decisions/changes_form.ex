@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
           options &MishkaAutomation.Decisions.ChangesForm.reasons/0
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "What was it?") end
+            label fn -> dgettext("mishka_gervaz", "What was it? (optional)") end
           end
         end
 
@@ -112,7 +112,7 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
     uuid_primary_key :id
     attribute :card_id, :string, public?: true
     attribute :note, :string, public?: true, constraints: [max_length: 2000]
-    attribute :reason_kind, :string, public?: true, default: "wrong"
+    attribute :reason_kind, :string, public?: true
     attribute :back_to, :string, public?: true
     attribute :keep_lesson, :boolean, public?: true, default: true
     attribute :run_id, :uuid, public?: true
@@ -163,7 +163,7 @@ defmodule MishkaAutomation.Decisions.ChangesForm.Save do
     do: %{
       "answer" => "changes",
       "back_to" => Ash.Changeset.get_attribute(changeset, :back_to),
-      "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind) || "wrong",
+      "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind),
       "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
       "lesson" =>
         Card.lesson?(card) and Ash.Changeset.get_attribute(changeset, :keep_lesson) != false

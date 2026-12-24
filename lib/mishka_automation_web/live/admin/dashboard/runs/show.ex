@@ -154,6 +154,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
       |> stream(:log, [])
       |> Windows.attach(start_over: :form_round)
+      |> Press.attach(& &1.rejecting)
       |> Toast.attach()
       |> LivePage.follow(&site_topics/1)
 

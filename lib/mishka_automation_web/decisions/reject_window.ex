@@ -66,11 +66,11 @@ defmodule MishkaAutomationWeb.Decisions.RejectWindow do
         current_user={@user}
         submit={:external}
         notify_dirty
+        notify_failed
         defaults={
           %{
             card_id: @card.id,
             version: to_string(Press.version(@card)),
-            reason_kind: "wrong",
             lesson?: Card.lesson?(@card)
           }
         }

@@ -532,6 +532,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert reload_run(ctx, risky).state == :waiting
 
     view |> element("[data-testid=chosen-reject]") |> render_click()
+    refute has_element?(view, "[id^=reject-form] input[type=radio][checked]")
+    reject(view, %{"note" => "It is wrong."})
+    assert has_element?(view, "[id^=reject-form]", words("Pick why it is rejected."))
     reject(view, %{"note" => " ", "reason_kind" => "not_now"})
     assert has_element?(view, "[id^=reject-form]", words("A refusal needs a reason"))
     assert reload_run(ctx, risky).state == :waiting
@@ -2102,6 +2105,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         {:ok, view, _html} = live(conn, address("waiting", card.id))
         render_async(view)
         view |> element("[data-testid=chosen-reject]") |> render_click()
+        view |> form("[id^=reject-form] form") |> render_change(%{"form" => %{"note" => "Too"}})
+        assert close_reject(view) =~ "Discard your changes?"
+        render_click(view, "question_cancel", %{})
 
         MishkaAutomation.answer_wait!(card, %{"answer" => "approved"},
           actor: who,
@@ -2112,7 +2118,14 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
         assert has_element?(view, "[id^=reject-form]", words(said))
         refute has_element?(view, "[id^=reject-form]", "not here any more")
         refute has_element?(view, "[id^=reject-form]", MishkaAutomation.People.display(master))
+        refute close_reject(view) =~ "Discard your changes?"
       end
+    end
+
+    defp close_reject(view) do
+      _sent = render(view)
+      render_click(view, "close_window", %{"id" => "reject-window"})
+      unmarked(render(view))
     end
 
     test "a card answered elsewhere that is not the open one just turns and leaves", ctx do

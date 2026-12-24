@@ -56,6 +56,16 @@ defmodule MishkaAutomation.Decisions.CardForm do
     end
   end
 
+  @doc "Whether `card`, as a page read it, still waits for an answer. One read; false for nil."
+  @spec waits?(map() | nil) :: boolean()
+  def waits?(%{id: id, site_id: site_id}) do
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(id == ^id and state == :open)
+    |> Ash.exists?(tenant: site_id, authorize?: false)
+  end
+
+  def waits?(nil), do: false
+
   @doc """
   What `actor` is told of a `card` that waits no more: that they, or who else, answered it, a master
   named as they may see them (`MishkaAutomation.People.by_id/2`, one query), or that it ended.

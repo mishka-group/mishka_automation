@@ -147,6 +147,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(settling: %{}, shown_answer: MapSet.new(), held: nil, arrived: nil)
       |> Press.guard(nil)
       |> Windows.attach(start_over: :round)
+      |> Press.attach(&opened_for(&1.window_card))
       |> Toast.attach()
       |> LivePage.follow(&topics/1)
 
@@ -2572,6 +2573,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: d["may_send_back"] == true
 
   defp may_send_back?(_card), do: false
+
+  defp opened_for({_window, card}), do: card
+  defp opened_for(nil), do: nil
 
   # The card the window `window` was opened for, as a list of one to draw its form with.
   defp window_card({window, card}, window), do: [card]

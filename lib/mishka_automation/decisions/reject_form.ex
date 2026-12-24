@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Decisions.RejectForm do
         field :version, :hidden
 
         field :reason_kind, :choice_cards do
-          default "wrong"
+          required true
           options &MishkaAutomation.Decisions.RejectForm.reasons/0
 
           ui do
@@ -166,7 +166,7 @@ defmodule MishkaAutomation.Decisions.RejectForm.Save do
     do: %{
       "answer" => "rejected",
       "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
-      "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind) || "wrong",
+      "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind),
       "lesson" =>
         Card.lesson?(card) and
           Ash.Changeset.get_attribute(changeset, :keep_lesson) != false

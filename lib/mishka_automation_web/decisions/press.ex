@@ -16,16 +16,44 @@ defmodule MishkaAutomationWeb.Decisions.Press do
     * an answering button sends the card's `id` and its `version/1`, and the page answers only the
       card that is still what was read (`read?/2`).
 
-  Nothing here reads the database.
+  A form left open over a card that ended elsewhere is refused with who answered it. Nothing typed
+  in it can be sent any more, so closing its window does not ask to discard it (`attach/2`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import Phoenix.Component, only: [assign: 3]
+  import Phoenix.LiveView, only: [attach_hook: 4]
 
+  alias MishkaAutomation.Decisions.CardForm
   alias Phoenix.LiveView.Socket
 
   @guard_ms 1_000
+  @forms ["reject-form-", "changes-form-", "give-form-"]
+
+  @doc """
+  Puts on a page the end of an answer form whose card waits no more: refused, it holds nothing to
+  discard. `card` reads the card its window was opened for from the page's assigns. One read, only
+  after a refusal.
+  """
+  @spec attach(Socket.t(), (map() -> map() | nil)) :: Socket.t()
+  def attach(socket, card) when is_function(card, 1),
+    do: attach_hook(socket, :automation_answer_forms, :handle_info, &failed(&1, &2, card))
+
+  defp failed({:form_failed, form, _failure}, socket, card) when is_binary(form) do
+    case String.starts_with?(form, @forms) do
+      true ->
+        if not CardForm.waits?(card.(socket.assigns)),
+          do: send(self(), {:form_dirty, form, false})
+
+        {:halt, socket}
+
+      false ->
+        {:cont, socket}
+    end
+  end
+
+  defp failed(_message, socket, _card), do: {:cont, socket}
 
   @doc "Guards the card `id`, which took another's place without a press; nil guards none."
   @spec guard(Socket.t(), String.t() | nil) :: Socket.t()

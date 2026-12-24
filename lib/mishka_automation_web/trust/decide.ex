@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Decisions.RejectWindow
+  alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Trust.{Charts, Page, Request, When}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
@@ -111,6 +111,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       trust_after: Keyword.get(opts, :after, & &1),
       trust_place: Keyword.get(opts, :place, :drawer)
     )
+    |> Press.attach(&(&1.trust_form && &1.trust_form[:card]))
   end
 
   ## Opening
