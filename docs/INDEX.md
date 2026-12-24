@@ -21,6 +21,7 @@ whether it is current.
 | [agents/insider.md](agents/insider.md) | watching a running dev node: slow requests, stalled runs, error signatures | current |
 | [agents/testing.md](agents/testing.md) | the test structure each feature brings, the models to copy, and keeping tests fast | current |
 | [when-a-step-runs-twice.md](when-a-step-runs-twice.md) | for a workflow's author and a step type's: when a step runs again, what each step does then (`repeat`), the key a receiver must honour, the HTTP Receiver setting and three safe patterns | current |
+| [plugin-in-one-page.md](plugin-in-one-page.md) | for a plugin's author: a whole extension on one page (an action, a step type, a template, eval cases, an Overview block, one question to a model), each part the code of the test extension `OutsideShop` | current |
 | [testing-plugins.md](testing-plugins.md) | for a plugin's author: testing a step type, an AI step type, a trigger type, a model provider or any kind with Automation's test kit; every plugin point, what it is handed and answers, and its probe test | current |
 | [mcp-hub.md](mcp-hub.md) | the MCP hub in short: what it is, making an MCP and a key, connecting a client, what limits an agent, where the gaps are | current |
 | [hub-plugins.md](hub-plugins.md) | for a plugin's author: extending the MCP hub (tools, groups, checks, call sinks, sign-ins, outside server kinds, page parts) with a hook each and the test kit that proves it | current |

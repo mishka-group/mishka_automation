@@ -31,6 +31,7 @@ defmodule MishkaAutomation.MixProject do
         extras: [
           "README.md",
           "usage-rules.md",
+          "docs/plugin-in-one-page.md",
           "docs/testing-plugins.md",
           "docs/hub-plugins.md",
           "docs/knowledge-plugins.md",
@@ -45,6 +46,7 @@ defmodule MishkaAutomation.MixProject do
         groups_for_modules: [
           Public: [
             MishkaAutomation,
+            ~r/^MishkaAutomation\.API(\.Card)?$/,
             MishkaAutomation.Application,
             MishkaAutomation.Plugins,
             MishkaAutomation.Provision,

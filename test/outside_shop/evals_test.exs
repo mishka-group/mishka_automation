@@ -63,18 +63,20 @@ defmodule OutsideShop.EvalsTest do
 
     run = run!(suite)
 
-    assert [%{origin: :plugin, source: "outside_shop.shipped"}, %{name: "red shoes"}] =
-             examples(suite)
+    assert ["leather", "raincoat", "red shoes"] ==
+             suite |> examples() |> Enum.map(& &1.name) |> Enum.sort()
 
-    assert %{passing: 1, gates: gates} = run
+    assert [%{origin: :plugin, source: "outside_shop.shipped"} | _rest] = examples(suite)
+
+    assert %{passing: 2, gates: gates} = run
     assert gates == %{}
     said = MishkaAutomation.Evals.said(run, suite)
-    assert said["outside_shop.stock"] == ["7 of what came first can be bought."]
-    assert Enum.map(said["range"], &unmarked/1) |> hd() =~ "1 of 2 passed."
+    assert said["outside_shop.stock"] == ["11 of what came first can be bought."]
+    assert Enum.map(said["range"], &unmarked/1) |> hd() =~ "2 of 3 passed."
 
     run = run!(suite, why: "ranking", for: %{"ranking" => "stock"})
 
-    assert %{passing: 2, better: 1, worse: 0} = run
+    assert %{passing: 3, better: 1, worse: 0} = run
     assert %{"outside_shop.ranking" => %{"said" => "open"}} = run.gates
     assert_example(run, "red shoes", state: :pass, change: :fixed)
     assert OutsideShop.ranking() == "stock"

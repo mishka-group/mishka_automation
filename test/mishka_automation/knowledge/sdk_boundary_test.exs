@@ -9,20 +9,23 @@ defmodule MishkaAutomation.Knowledge.SdkBoundaryTest do
   Automation that is not published: every one is in an ExDoc group of `mix.exs` other than
   "Internal", with a moduledoc. And every snippet of `docs/knowledge-plugins.md` that shows it is
   its code, line by line. The same holds for the evals' (#328): `OutsideShop`
-  (`test/support/outside_shop/`, `test/outside_shop/`) and `docs/evals-plugins.md`. That every event has a test that plugs into it is
+  (`test/support/outside_shop/`, `test/outside_shop/`) and `docs/evals-plugins.md`, and for a
+  whole extension on one page, `docs/plugin-in-one-page.md` (#356). That every event has a test that plugs into it is
   `MishkaAutomation.PluginPointsTest`'s.
   """
 
   use ExUnit.Case, async: true
+
+  @shop Path.wildcard("test/support/outside_shop/**/*.ex") ++
+          Path.wildcard("test/outside_shop/**/*.exs")
 
   # Each outside extension: its name, its files, its guide and the fewest snippets of it there.
   @outside [
     {"OutsideNotes",
      Path.wildcard("test/support/outside_notes/**/*.ex") ++
        Path.wildcard("test/outside_notes/**/*.exs"), "docs/knowledge-plugins.md", 8},
-    {"OutsideShop",
-     Path.wildcard("test/support/outside_shop/**/*.ex") ++
-       Path.wildcard("test/outside_shop/**/*.exs"), "docs/evals-plugins.md", 5}
+    {"OutsideShop", @shop, "docs/evals-plugins.md", 5},
+    {"OutsideShop", @shop, "docs/plugin-in-one-page.md", 7}
   ]
 
   test "the outside extensions and their tests name only Automation's published modules" do

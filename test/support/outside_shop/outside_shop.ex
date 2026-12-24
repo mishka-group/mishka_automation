@@ -4,11 +4,14 @@
 
 defmodule OutsideShop do
   @moduledoc """
-  A small shop written the way a developer outside Automation writes an extension (#328): its
-  products and its search, and the eval suite that says whether the search still finds what people
-  can buy (`OutsideShop.Evals`). It names only Automation's published modules;
-  `MishkaAutomation.Knowledge.SdkBoundaryTest` reads its files and fails on any other, and on a
-  snippet of `docs/evals-plugins.md` that is not its code.
+  A small shop written the way a developer outside Automation writes an extension (#328, #356). It
+  brings an action (`OutsideShop.Product`), a step type and a reason to wait
+  (`OutsideShop.Warehouse`), a template (`OutsideShop.Templates.Restock`), a block on the Overview
+  (`OutsideShop.Blocks`), one question to a model (`OutsideShop.Tagging`), and the eval suite that
+  says whether its search still finds what people can buy (`OutsideShop.Evals`). It names only
+  Automation's published modules; `MishkaAutomation.Knowledge.SdkBoundaryTest` reads its files and
+  fails on any other, and on a snippet of `docs/plugin-in-one-page.md` or `docs/evals-plugins.md`
+  that is not its code.
 
   The search orders by one of two rankings, `"name"` or `"stock"`: the live one, until another
   goes live (`go_live/1`).
@@ -42,6 +45,10 @@ defmodule OutsideShop do
     |> Enum.filter(&(wanted -- words(&1.name) == []))
     |> Enum.sort_by(&if(ranking == "stock", do: -&1.stock, else: &1.sku))
   end
+
+  @doc "How many products are sold out."
+  @spec sold_out() :: non_neg_integer()
+  def sold_out, do: Enum.count(@products, &(&1.stock == 0))
 
   defp words(text), do: text |> String.downcase() |> String.split()
 end

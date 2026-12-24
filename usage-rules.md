@@ -23,8 +23,9 @@ lists. With no Automation on the site nobody calls the event, so it needs no gua
 - A step type is one module: `use MishkaAutomation.StepType` with `label/0`, `summary/0` and `run/2`,
   its settings a guarded_struct. Say its `effect` and `risk_class` truthfully; the engine holds it by
   them.
-- An Ash action becomes an agent's tool with one line in the `tools` block of its domain (Ash AI).
-  Do not write an MCP server.
+- Your Ash actions become a workflow's steps, an agent's tools and the MCP hub's with one module,
+  `use MishkaCmsCore.Agent.Actions, domains: [MyShop]`. Do not write an MCP server.
+- A whole extension on one page, each part with its code: `docs/plugin-in-one-page.md`.
 
 ## What you take goes through `MishkaAutomation.API`
 

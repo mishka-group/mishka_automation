@@ -358,16 +358,13 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
   end
 
   describe "another extension's block" do
-    test "shows under the ladder with the page's context", ctx do
-      :ok = plug_in(PageParts.event(), MishkaAutomation.Test.Hooks.OverviewBlocks)
+    test "shows under the ladder with the page's context, for a site admin and a master", ctx do
+      :ok = plug_in(PageParts.event(), OutsideShop.Blocks)
+      block = "[data-testid=overview-blocks] [data-testid=outside-shop-stock]"
+      master = create_user_with_permissions!(["*"])
 
-      view = open(ctx.admin)
-
-      assert has_element?(
-               view,
-               "[data-testid=overview-blocks] [data-testid=test-shipping-block]",
-               "Shipping for #{ctx.site.id}"
-             )
+      assert has_element?(open(ctx.admin), block <> "[data-site='#{ctx.site.id}']", "2 products")
+      assert has_element?(open(master), block, "2 products")
     end
 
     test "draws nothing when no extension adds one", ctx do

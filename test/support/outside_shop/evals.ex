@@ -96,7 +96,7 @@ defmodule OutsideShop.Evals.Shipped do
   @impl true
   def offer(_suite) do
     {:ok,
-     for words <- ["red shoes", "raincoat"] do
+     for words <- ["red shoes", "raincoat", "leather"] do
        %{name: words, input: %{"words" => words}, expect: [%{check: "outside_shop.in_stock"}]}
      end}
   end
