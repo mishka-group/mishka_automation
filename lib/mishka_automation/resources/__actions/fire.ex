@@ -783,6 +783,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       payload: given[:payload] || %{},
       sandbox: given[:sandbox] == true,
       trigger_id: trigger.id,
+      trigger_title: trigger.title,
       workflow_id: workflow.id,
       run_id: run && run.id
     }

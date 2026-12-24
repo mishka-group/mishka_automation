@@ -729,8 +729,10 @@ defmodule MishkaAutomation.Trigger do
 
   aggregates do
     max :last_run_at, :runs, :inserted_at do
+      filter expr(sandbox == false)
       public? true
-      description "When a run last began at this trigger's start, by hand or by the trigger."
+
+      description "When a run last began at this trigger's start, by hand or by the trigger; a try in the sandbox is none."
     end
 
     sum :unmatched_today, :start_counts, :unmatched do

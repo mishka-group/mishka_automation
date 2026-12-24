@@ -146,6 +146,20 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
            )
   end
 
+  test "a past signal keeps the name its trigger had when it arrived", ctx do
+    Ash.Seed.update!(ctx.row, %{title: "A post was created"})
+    {:ok, _signal} = fire(%{ctx.row | title: "A post was created"}, %{event_id: "one"})
+    Ash.Seed.update!(ctx.row, %{title: "A post was changed"})
+
+    view = open(ctx)
+    assert has_element?(view, "[data-testid=settings-signal-line]", "A post was created")
+    refute has_element?(view, "[data-testid=settings-signal-line]", "A post was changed")
+
+    view |> element("[data-testid=settings-signal-line]") |> render_click()
+    assert has_element?(view, "[data-testid=settings-signal-drawer]", "A post was created")
+    refute has_element?(view, "[data-testid=settings-signal-drawer]", "A post was changed")
+  end
+
   test "the defaults are saved; a signed site takes Nothing away from the trigger form", ctx do
     view = open(ctx)
     view |> element("[data-testid=settings-triggers-defaults]") |> render_click()

@@ -319,13 +319,16 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   defp time(%DateTime{} = at), do: Calendar.strftime(at, "%H:%M:%S")
 
   defp line_text(signal) do
-    [signal.source, title(signal.trigger) || what(signal.payload), name(signal.workflow)]
+    [signal.source, title(signal) || what(signal.payload), name(signal.workflow)]
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.join(" · ")
   end
 
-  defp title(%{title: title}) when is_binary(title), do: title
-  defp title(_trigger), do: nil
+  # What the trigger was called when the event arrived; one kept before that was stored takes the
+  # trigger's name of today.
+  defp title(%{trigger_title: title}) when title not in [nil, ""], do: title
+  defp title(%{trigger: %{title: title}}) when title not in [nil, ""], do: title
+  defp title(_signal), do: nil
 
   defp name(%{name: name}) when is_binary(name), do: name
   defp name(_workflow), do: nil
@@ -637,7 +640,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
                 {gettext("Came from"), @line.source},
                 {gettext("Arrived"), time(@line.inserted_at)},
                 {gettext("Its id"), @line.event_id || "—"},
-                {gettext("Trigger that looked at it"), title(@line.trigger) || "—"},
+                {gettext("Trigger that looked at it"), title(@line) || "—"},
                 {gettext("Result"), Words.outcome(@line.outcome)}
               ]}
             />
