@@ -110,7 +110,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:url_state, nil)
       |> assign(:form_round, 0)
       |> assign(:new_step, %{})
-      |> assign(run_workflow: nil, run_refusal: nil)
+      |> assign(run_workflow: nil, run_off: nil, run_refusal: nil)
       |> assign(:picked, nil)
       |> assign(:choices, %{projects: [], counts: %{}, loaded?: false})
       |> assign(:site_count, length(SiteState.get_active_sites()))
@@ -247,6 +247,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         socket
         |> assign(
           run_workflow: workflow,
+          run_off: Actions.off_note(workflow, socket.assigns.current_user),
           run_refusal: Actions.start_refusal(workflow, socket.assigns.current_user)
         )
         |> update(:form_round, &(&1 + 1))

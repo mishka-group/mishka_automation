@@ -92,7 +92,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   alias MishkaAutomationWeb.Workflow.Actions, as: Starts
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
-  alias MishkaGervaz.UIAdapters.Tailwind
   alias Phoenix.LiveView.AsyncResult
 
   @page MishkaAutomation.Events.run_page()
@@ -143,6 +142,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         run_open: false,
         events_open: false,
         run_sandbox: false,
+        run_off: nil,
         run_refusal: nil
       )
       |> Press.guard(nil)
@@ -629,6 +629,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       |> assign(
         run_open: true,
         run_sandbox: params["sandbox"] == "true" or refusal != nil,
+        run_off: Starts.off_note(run.workflow, socket.assigns.current_user),
         run_refusal: refusal
       )
       |> update(:form_round, &(&1 + 1))
