@@ -2620,8 +2620,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   defp all_models(%{all_spent: spent, all_unpriced: unpriced}) do
     case Words.unknown?(spent, unpriced) do
-      true -> gettext("the price of no model is known")
-      false -> gettext("of {$all} for all models", all: Words.cost(spent, unpriced))
+      true ->
+        gettext("the price of no model is known")
+
+      false ->
+        gettext("of {$all} for all models; paid tools and coding agents are not in it",
+          all: Words.cost(spent, unpriced)
+        )
     end
   end
 

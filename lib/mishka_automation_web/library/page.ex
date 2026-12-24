@@ -386,12 +386,14 @@ defmodule MishkaAutomationWeb.Library.Page do
   @doc "Whether `tool` matches the words `q` (its name, what it does or where it comes from)."
   @spec tool_hit?(map(), String.t() | nil) :: boolean()
   def tool_hit?(_tool, nil), do: true
-  def tool_hit?(tool, q), do: hit?([tool.name, tool.summary, tool.source], q)
 
-  @doc "Whether `tool`'s name holds `q`, case ignored; every tool when there is no `q`."
+  def tool_hit?(tool, q),
+    do: hit?([tool.name, Tools.name_of(tool.name), tool.summary, tool.source], q)
+
+  @doc "Whether `tool`'s name, its id or the one people read, holds `q`, case ignored; every tool when there is no `q`."
   @spec name_hit?(map(), String.t() | nil) :: boolean()
   def name_hit?(_tool, nil), do: true
-  def name_hit?(tool, q), do: hit?([tool.name], q)
+  def name_hit?(tool, q), do: hit?([tool.name, Tools.name_of(tool.name)], q)
 
   @doc "The page `page` of `items`, and how many pages there are: `{items, pages}`."
   @spec page([term()], pos_integer()) :: {[term()], pos_integer()}

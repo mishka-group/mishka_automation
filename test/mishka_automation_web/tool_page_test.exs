@@ -46,13 +46,15 @@ defmodule MishkaAutomationWeb.ToolPageTest do
        ctx do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
 
-    assert has_element?(view, "h1", @create)
+    assert has_element?(view, "h1", words(Tools.name_of(@create)))
+    refute has_element?(view, "h1", @create)
+    assert has_element?(view, "[data-testid=tool-name]", @create)
     assert has_element?(view, "[data-testid=tool-risk]", "Change it can undo")
     refute has_element?(view, "[data-testid=tool-locked]")
 
     for {label, value} <- [
           {"Takes", "name *"},
-          {"Can be undone", @destroy},
+          {"Can be undone", Tools.name_of(@destroy)},
           {"Its action", "MishkaAutomation.Project.create"},
           {"Its receipt checks", "action committed"}
         ] do
@@ -137,7 +139,9 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert has_element?(view, ~s([data-testid=tool-policy-alone][aria-pressed=true]))
 
     view |> element("[data-testid=tool-policy-never]") |> render_click()
-    assert unmarked(render(view)) =~ ~s(Set &quot;#{@create}&quot; to &quot;Never&quot;?)
+
+    assert unmarked(render(view)) =~
+             ~s(Set &quot;#{Tools.name_of(@create)}&quot; to &quot;Never&quot;?)
 
     render_submit(view, "question_confirm", %{})
     assert StandIns.tool_policies(ctx.site.id) == %{@create => :never}
@@ -309,6 +313,9 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   defp never!(ctx, name),
     do: {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), :never)
 
+  defp args(@read), do: %{}
+  defp args(_tool), do: %{"name" => "{{input.name}}"}
+
   defp workflow!(ctx, tool) do
     draft = %{
       "meta" => %{"name" => "Makes projects"},
@@ -321,7 +328,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
           "type" => "cms.tool_call",
           "name" => "Make one",
           "retry" => %{"max_attempts" => 1},
-          "settings" => %{"tool" => tool, "args" => %{"name" => "{{input.name}}"}}
+          "settings" => %{"tool" => tool, "args" => args(tool)}
         }
       ]
     }
@@ -753,7 +760,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
        ctx do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path("knowledge.search"))
 
-    assert has_element?(view, "h1", "knowledge.search")
+    assert has_element?(view, "h1", "Knowledge: search")
+    assert has_element?(view, "[data-testid=tool-name]", "knowledge.search")
     assert has_element?(view, "[data-testid=tool-risk]", "Read")
     refute has_element?(view, "[data-testid=tool-state]", "Not installed")
 

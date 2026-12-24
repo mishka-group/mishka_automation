@@ -659,7 +659,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         <Frame.stat
           label={gettext("It adds")}
           value={length(@plugin.gives)}
-          note={gettext("kinds of parts")}
+          note={parts_note(length(@plugin.gives))}
         />
         <Frame.stat
           label={gettext("Events")}
@@ -1098,6 +1098,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       gettext(
         "{$used} use what it adds. They show \"missing step type\" and cannot be published until it is back on. Nothing crashes, and nothing was deleted.",
         used: String.capitalize(used)
+      )
+
+  defp parts_note(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{kind of part}}\n* {{kinds of parts}}",
+        count: count
       )
 
   defp used_note(%{used: :all}), do: gettext("workflows, all of them")

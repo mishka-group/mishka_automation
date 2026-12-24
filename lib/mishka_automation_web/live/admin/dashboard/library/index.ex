@@ -338,7 +338,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         :warn,
         gettext(
           ~s("{$name}" is locked to "Never". A tool that deletes stays with a person and cannot be opened to bots.),
-          name: tool.name
+          name: Tools.name_of(tool.name)
         ),
         ms: 6000
       )
@@ -365,7 +365,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     confirm = [
       title:
         gettext(~s(Set "{$name}" to "{$policy}"?),
-          name: tool.name,
+          name: Tools.name_of(tool.name),
           policy: Tools.default_label(policy)
         ),
       body:
@@ -412,7 +412,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       :ok ->
         text =
           gettext(~s("{$name}" is set to "{$policy}" on {$site}.),
-            name: tool.name,
+            name: Tools.name_of(tool.name),
             policy: Tools.default_label(Page.policy(tool.tool, StandIns.tool_policies(site_id))),
             site: site
           )
@@ -439,7 +439,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     do:
       gettext(
         ~s("{$name}" is held at "{$cap}" by a rule: {$source}. Its rule decides, so a looser choice here would change nothing.),
-        name: tool.name,
+        name: Tools.name_of(tool.name),
         cap: Agent.cap_text(tool.cap.cap),
         source: Agent.source_text(tool.cap.source)
       )

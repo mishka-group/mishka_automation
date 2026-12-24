@@ -125,7 +125,10 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
 
       view = open(ctx.site_conn, "anthropic")
       assert stat(view, "spend") =~ "$4.00"
-      assert stat(view, "spend") =~ "of $19.00 for all models"
+
+      assert stat(view, "spend") =~
+               "of $19.00 for all models; paid tools and coding agents are not in it"
+
       assert stat(view, "calls") =~ "2"
       assert stat(view, "calls") =~ "chosen on a few steps"
       assert stat(view, "refused") =~ "1"
@@ -391,6 +394,14 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
          ctx do
       view = open(ctx.site_conn, "local")
       view |> element("[data-testid=provider-add]") |> render_click()
+
+      # What it needs stands above "More".
+      assert [_above, needed, more] =
+               view |> render() |> String.split(~r/data-group="(needed|more)"/)
+
+      for name <- ~w(address model), do: assert(needed =~ ~s(name="form[#{name}]"))
+      refute more =~ ~s(name="form[address]")
+
       typed = %{"address" => "http://127.0.0.1:9999/v1", "model" => "our-model-1"}
       view |> form("#provider-key-form-1-form") |> render_submit(%{"form" => typed})
       html = settled(view)

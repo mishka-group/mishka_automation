@@ -379,6 +379,23 @@ defmodule MishkaAutomation.Tools do
   end
 
   @doc """
+  The one name every page, message and bell says for the tool `name` (`readable/2`, with the tool's own
+  resource); a name nothing installed has stays as it is. No query. The id stands beside it only on the
+  tool's own page and in the Library's list.
+  """
+  @spec name_of(String.t()) :: String.t()
+  def name_of("outside:" <> _rest = name), do: readable(name, nil)
+
+  def name_of(name) when is_binary(name) do
+    case of(name) do
+      %{missing?: true} -> name
+      %{resource: resource} -> readable(name, resource)
+    end
+  end
+
+  def name_of(_none), do: ""
+
+  @doc """
   What the tool `name` does to its `resource`, inside a sentence: `{:does, "create a blog post"}` for
   an action whose name is one verb, else `{:named, readable}`, its readable name (`readable/2`): one of
   more words, or one named after what it lists or answers ("Published: blog post").

@@ -229,7 +229,27 @@ defmodule MishkaAutomation.Settings.ProviderKeyForm do
         end
       end
 
+      # The needed fields first, "More" under them: gervaz draws the fields no group holds last.
       groups do
+        group :needed do
+          fields [
+            :provider,
+            :face,
+            :name,
+            :address,
+            :model,
+            :use,
+            :key,
+            :address_key,
+            :why,
+            :unattended
+          ]
+
+          ui do
+            columns 2
+          end
+        end
+
         group :more do
           fields [:wire, :headers, :session_header]
           collapsible true
