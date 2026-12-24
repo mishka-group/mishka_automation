@@ -102,7 +102,7 @@ defmodule MishkaAutomation.Hub.Tool do
   A tool that says `open_to: :anyone` builds only when `open_problem/1` finds nothing: it reads
   (`risk: :read`), needs no permission, is no outside server's, runs a real Ash `read` action of a
   resource with policies (`Ash.Policy.Authorizer`, so `actor: nil` is judged at all) that is not
-  `multitenancy :bypass`, whose filter does not name the actor and whose policies do not certainly
+  `multitenancy :bypass` or `:bypass_all`, whose filter does not name the actor and whose policies do not certainly
   refuse nobody (`MishkaAutomation.Hub.Reach.refused?/2` with no user), and names its
   `open_fields` (each a public field) and only the action's own arguments in `open_args`. Otherwise the catalogue drops it with one warning and the
   `[:mishka_cms, :automation_hub, :tool, :dropped]` event, and never offers it as something less
@@ -119,6 +119,7 @@ defmodule MishkaAutomation.Hub.Tool do
 
   @tasks MishkaAutomation.Hub.Tool.Schemas
   @fields_said 30
+  @skips [:bypass, :bypass_all]
 
   defmodule Options do
     @moduledoc """
@@ -315,7 +316,7 @@ defmodule MishkaAutomation.Hub.Tool do
       Ash.Policy.Authorizer not in Ash.Resource.Info.authorizers(tool.resource) ->
         {:error, :no_policies}
 
-      Map.get(action, :multitenancy) == :bypass ->
+      Map.get(action, :multitenancy) in @skips ->
         {:error, :bypass}
 
       Ash.Expr.template_references_actor?(action.filter) ->
@@ -933,7 +934,7 @@ defmodule MishkaAutomation.Hub.Tool do
         end)
 
       # Read with no tenant, both find every site's rows.
-      match?(%{type: :read, multitenancy: how} when how in [:bypass, :allow_global], action) ->
+      match?(%{type: :read, multitenancy: how} when how in [:allow_global | @skips], action) ->
         own = site_filter(tool.resource, attribute, %{"eq" => site_id})
         Map.put(args, "filter", filtered(args["filter"], own))
 

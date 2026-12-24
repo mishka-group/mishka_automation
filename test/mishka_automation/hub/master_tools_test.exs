@@ -31,6 +31,11 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
   @settings "runtime:site_setting:read"
   @version "automation:skill:new_version"
   @calls "automation:hub_call:numbers"
+  # Every tool whose twin reads with `multitenancy :bypass_all`: what it loads skips the tenant too,
+  # so a new one is looked at before it is named here.
+  @bypass_all ~w(
+    automation:coding_machine:list
+  )
 
   setup do
     people = people!(["admin:dashboard:automation:*"])
@@ -90,6 +95,32 @@ defmodule MishkaAutomation.Hub.MasterToolsTest do
             do: {tool.name, action.name}
 
       assert loose == []
+    end
+
+    test "reads a twin only for the call's site, whichever way it skips the tenant", ctx do
+      caller = hub(ctx.master, ctx.site)
+
+      reads =
+        for %Tool{server_id: nil} = tool <- Catalog.tools(),
+            tool = Tool.for_caller(tool, caller),
+            Tool.site_twin?(tool),
+            do: tool
+
+      loose =
+        for tool <- reads,
+            {nil, args} = Tool.on_site(tool, ctx.site.id, %{}),
+            not (JSON.encode!(args) =~ ctx.site.id),
+            do: tool.name
+
+      assert length(reads) > 20
+      assert loose == []
+
+      named =
+        for tool <- reads,
+            match?(%{multitenancy: :bypass_all}, Info.action(tool.resource, tool.action)),
+            do: tool.name
+
+      assert Enum.sort(named) == @bypass_all
     end
 
     # A record the door reads first to see its site, or a new one whose site field it fills.
