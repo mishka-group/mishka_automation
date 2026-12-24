@@ -35,12 +35,23 @@ defmodule MishkaAutomation.Learning.Prompts do
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaCmsCore.Accounts.User
 
+  # The most workflows whose prompts are offered.
+  @most 200
   # The most versions of a workflow that are looked through, the newest.
   @back 200
   @texts ~w(instructions prompt question)
 
-  @typedoc "What a version changed against the one before it: the lines its words gained and lost, and the settings beside them by their label."
-  @type change :: %{added: [String.t()], removed: [String.t()], others: [String.t()]}
+  @typedoc "A step that asks a model; `id` names it in the page's address."
+  @type prompt :: %{
+          id: String.t(),
+          step: String.t(),
+          workflow: String.t(),
+          workflow_id: String.t(),
+          step_id: String.t()
+        }
+
+  @typedoc "What a version changed against the one before it: the lines its words gained (`:ins`) and lost (`:del`), and the settings beside them by their label."
+  @type change :: %{lines: [{:ins | :del, String.t()}], others: [String.t()]}
 
   @typedoc "One version of a prompt, as the page draws it; `evals` is what the examples said (`MishkaAutomation.Evals.Publish.kept/2`), `next` the number that replaced it."
   @type t :: %{
@@ -57,38 +68,57 @@ defmodule MishkaAutomation.Learning.Prompts do
         }
 
   @doc """
-  The workflow `id` of the site of `actor` with the steps of its live version that ask a model; with no
-  id the one published last that has such a step. nil when there is none they may read.
+  The prompts of the site of `actor` they may read: each step that asks a model of the live version of a
+  workflow, those of the workflow published last first, of the newest #{@most} workflows. One query.
   """
-  @spec workflow(String.t() | nil, map()) ::
-          %{workflow: Workflow.t(), steps: [%{id: String.t(), name: String.t()}]} | nil
-  def workflow(id, %{site_id: site_id} = actor) when is_binary(site_id) do
+  @spec prompts(map()) :: [prompt()]
+  def prompts(%{site_id: site_id} = actor) when is_binary(site_id) do
+    live =
+      Version
+      |> Ash.Query.select([:id])
+      |> Ash.Query.calculate(:asking, :map, asking(Provide.step_types()))
+
     Workflow
     |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
     |> Ash.Query.filter(listed and state != :archived and live_version.ai_step_count > 0)
-    |> picked(id)
+    |> Ash.Query.select([:id, :name])
     |> Ash.Query.sort([{Ash.Sort.expr_sort(live_version.published_at), :desc}, id: :asc])
-    |> Ash.Query.limit(1)
-    |> Ash.Query.load(:live_version)
-    |> Ash.read_one!()
-    |> then(&(&1 && %{workflow: &1, steps: steps(&1.live_version.definition)}))
+    |> Ash.Query.limit(@most)
+    |> Ash.Query.load(live_version: live)
+    |> Ash.read!()
+    |> Enum.flat_map(&steps/1)
   end
 
-  defp picked(query, nil), do: query
+  defp asking(types),
+    do:
+      expr(
+        fragment(
+          "(SELECT jsonb_build_object('steps', coalesce(jsonb_agg(jsonb_build_object('id', step->>'id', 'name', step->>'name')), '[]')) FROM jsonb_array_elements(?->'steps') AS step WHERE step->>'type' = ANY(?))",
+          definition,
+          type(^types, {:array, :string})
+        )
+      )
 
-  defp picked(query, id) do
-    case Ash.Type.cast_input(:uuid, id) do
-      {:ok, id} when is_binary(id) -> Ash.Query.filter(query, id == ^id)
-      _no_id -> Ash.Query.filter(query, false)
+  defp steps(%{live_version: live} = workflow) do
+    for step <- live.calculations.asking["steps"] do
+      %{
+        id: workflow.id <> ":" <> step["id"],
+        step: step["name"] || step["id"],
+        workflow: workflow.name,
+        workflow_id: workflow.id,
+        step_id: step["id"]
+      }
     end
   end
 
-  defp steps(definition) do
-    types = Provide.step_types()
-
-    for %{"type" => type, "id" => id} = step <- definition["steps"] || [],
-        type in types,
-        do: %{id: id, name: step["name"] || id}
+  @doc "The workflow of a prompt with its live version, read as `actor`,."
+  @spec workflow(prompt(), map()) :: Workflow.t() | nil
+  def workflow(%{workflow_id: id}, %{site_id: site_id} = actor) do
+    Workflow
+    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(id == ^id and not is_nil(live_version_id))
+    |> Ash.Query.load(:live_version)
+    |> Ash.read_one!()
   end
 
   @doc """
@@ -222,11 +252,7 @@ defmodule MishkaAutomation.Learning.Prompts do
           old[key] != new[key],
           do: label(now["type"], key)
 
-    %{
-      added: for({:ins, line} <- lines, do: line),
-      removed: for({:del, line} <- lines, do: line),
-      others: others |> Enum.uniq() |> Enum.sort()
-    }
+    %{lines: lines, others: others |> Enum.uniq() |> Enum.sort()}
   end
 
   defp lines(same, same), do: []

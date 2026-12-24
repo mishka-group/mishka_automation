@@ -371,6 +371,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Decisions.ChangesForm
     resource MishkaAutomation.Decisions.RulesForm
     resource MishkaAutomation.Decisions.DeckForm
+    resource MishkaAutomation.Learning.PromptPick
 
     resource MishkaAutomation.RunExport do
       define :make_run_export, action: :make

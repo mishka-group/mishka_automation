@@ -1506,6 +1506,30 @@ defmodule MishkaAutomationWeb.Components do
     """
   end
 
+  @doc "The lines a text gained (`:ins`) and lost (`:del`), as a drawer shows a difference."
+  attr(:lines, :list, required: true, doc: "`{:ins | :del, line}`, in their order")
+  attr(:testid, :string, default: nil)
+
+  def drawer_lines(assigns) do
+    ~H"""
+    <div
+      class={[
+        dark_block_class(),
+        mono_font(),
+        "rounded-xl px-[13px] py-[11px] text-[11.5px] leading-[1.6] [overflow-wrap:anywhere]"
+      ]}
+      data-testid={@testid}
+    >
+      <div
+        :for={{mark, line} <- @lines}
+        class={["whitespace-pre-wrap", (mark == :ins && "text-[#8fd8b4]") || "text-[#f0a9b8]"]}
+        data-mark={mark}
+        phx-no-format
+      >{(mark == :ins && "+ ") || "- "}{line}</div>
+    </div>
+    """
+  end
+
   @doc "A tinted note in a drawer: `:mute` (the default), `:ok`, `:warn`, `:danger` or `:info`."
   attr(:tone, :atom, default: :mute, values: [:ok, :warn, :danger, :info, :mute])
   attr(:class, :any, default: nil)

@@ -39,12 +39,17 @@ defmodule MishkaAutomation.Learning.PromptsTest do
     |> Ash.update!()
   end
 
-  defp current(ctx), do: Prompts.workflow(ctx.workflow.id, ctx.admin).workflow
+  defp current(ctx) do
+    [prompt] = Prompts.prompts(ctx.admin)
+    Prompts.workflow(prompt, ctx.admin)
+  end
 
   defp versions(ctx, limit \\ 10), do: ctx |> current() |> Prompts.versions("write", limit)
 
   test "a version counts only when the step asks something else; it says what it added", ctx do
-    assert %{steps: [%{id: "write", name: "Write a title"}]} = Prompts.workflow(nil, ctx.admin)
+    assert [%{step_id: "write", step: "Write a title", workflow: "Titles"}] =
+             Prompts.prompts(ctx.admin)
+
     assert {[%{number: 1, state: :live, change: nil, runs: 0}], false} = versions(ctx)
 
     published!(ctx, %{}, %{"description" => "Titles of the shop"})
@@ -55,7 +60,7 @@ defmodule MishkaAutomation.Learning.PromptsTest do
 
     assert {[now, before], false} = versions(ctx)
     assert %{number: 3, state: :live, runs: 1, change: change, next: nil} = now
-    assert %{added: ["Two words at most."], removed: [], others: [effort]} = change
+    assert %{lines: [ins: "Two words at most."], others: [effort]} = change
     assert effort =~ "How hard"
     assert to_string(now.by.email) == to_string(ctx.admin.email)
     assert %{number: 1, state: :replaced, next: 3, replaced_at: %DateTime{}} = before
@@ -65,7 +70,8 @@ defmodule MishkaAutomation.Learning.PromptsTest do
   test "a draft is the newest version, and its examples decide where it stands", ctx do
     saved!(ctx, %{"prompt" => @second})
 
-    assert {[%{number: 2, state: :draft, evals: nil, change: %{added: [_line]}}, live], false} =
+    assert {[%{number: 2, state: :draft, evals: nil, change: %{lines: [ins: _line]}}, live],
+            false} =
              versions(ctx)
 
     assert %{number: 1, state: :live} = live
@@ -80,11 +86,11 @@ defmodule MishkaAutomation.Learning.PromptsTest do
             false} = versions(ctx)
   end
 
-  test "another site's person and an address made up get nothing", ctx do
+  test "another site's person is offered no prompt and reads no workflow of it", ctx do
     stranger =
       create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: create_site!().id)
 
-    for {id, person} <- [{ctx.workflow.id, stranger}, {nil, stranger}, {"no-id", ctx.admin}],
-        do: assert(Prompts.workflow(id, person) == nil)
+    assert Prompts.prompts(stranger) == []
+    assert ctx.admin |> Prompts.prompts() |> hd() |> Prompts.workflow(stranger) == nil
   end
 end

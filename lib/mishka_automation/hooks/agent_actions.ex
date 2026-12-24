@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       * the canvas windows of the workflow builder (`MishkaAutomation.Builder.*`), which make no
         change by themselves: an agent changes the open draft through `workflows.apply`
         (`MishkaAutomation.Builder.Agent`, #204), which runs each form's own action;
-      * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`,
+      * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`, `Learning.PromptPick`,
         `Trust.LedgerSearch`, `Library.Search`, `Library.SourcePick`, `Evals.Page.Search`, `Bots.Search`, `People.Search`, `People.ProjectPick`,
         `Template.Page.SiteForm`, `Hub.Page.ToolSiteForm`, `Workflow.Page.LowerManyForm`,
         `Workflow.Page.MoveForm`);
@@ -365,6 +365,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
   @picks [
     MishkaAutomation.Settings.SiteForm,
     MishkaAutomation.Decisions.DeckForm,
+    MishkaAutomation.Learning.PromptPick,
     MishkaAutomation.Trust.LedgerSearch,
     MishkaAutomation.Library.Search,
     MishkaAutomation.Library.SourcePick,

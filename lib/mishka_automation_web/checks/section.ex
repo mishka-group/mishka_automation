@@ -44,7 +44,8 @@ defmodule MishkaAutomationWeb.Checks.Section do
     * `ask/4`: a question before something that cannot simply be undone
       (`MishkaCmsCoreWeb.Live.Admin.Ask`);
     * `forget/1`: takes away the messages whose Undo has nothing left to undo;
-    * `go/2`: the address with some of its parameters changed.
+    * `go/2`: the address with some of its parameters changed. A form's hook, which has no socket of
+      the section, sends the page `{:checks_go, changes}` for the same.
   """
 
   use Phoenix.Component

@@ -950,24 +950,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="skill-compare">
       <Components.drawer_section :for={change <- @changes} title={change.path}>
-        <div
-          :if={change.lines != []}
-          class={[
-            Components.dark_block_class(),
-            Components.mono_font(),
-            "rounded-xl px-[13px] py-[11px] text-[11.5px] leading-[1.6] [overflow-wrap:anywhere]"
-          ]}
-        >
-          <div
-            :for={{mark, line} <- change.lines}
-            class={[
-              "whitespace-pre-wrap",
-              (mark == :ins && "text-[#8fd8b4]") || "text-[#f0a9b8]"
-            ]}
-            data-mark={mark}
-            phx-no-format
-          >{(mark == :ins && "+ ") || "- "}{line}</div>
-        </div>
+        <Components.drawer_lines :if={change.lines != []} lines={change.lines} />
         <Components.drawer_note :if={change.lines == []}>
           {change_text(change.state)}
         </Components.drawer_note>

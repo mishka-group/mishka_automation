@@ -22,8 +22,10 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
       (`MishkaAutomationWeb.Checks.Findings`);
     * `automation.checks.lessons` (50, learning): the lessons made of what people refused
       (`MishkaAutomationWeb.Checks.Lessons`);
-    * pale until each is built (`MishkaAutomationWeb.Checks.Later`), in the board's order:
-      `automation.checks.judge` (40, proof) and `automation.checks.versions` (60, learning).
+    * `automation.checks.versions` (60, learning): the versions of a step's prompt
+      (`MishkaAutomationWeb.Checks.Versions`);
+    * pale until it is built (`MishkaAutomationWeb.Checks.Later`): `automation.checks.judge`
+      (40, proof).
 
   A section is a live component that reads by itself; what it is given and how it speaks with the
   page is in `MishkaAutomationWeb.Checks.Section`. A head button is a `:header_action` with
@@ -40,7 +42,7 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Checks.{Findings, Later, Lessons, Loop, Packs}
+  alias MishkaAutomationWeb.Checks.{Findings, Later, Lessons, Loop, Packs, Versions}
 
   @page MishkaAutomation.Events.checks_page()
 
@@ -105,7 +107,13 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         area: "learning",
         component: Lessons
       },
-      later(:versions, gettext_noop("Prompt versions"), 60, "learning")
+      %{
+        key: "automation.checks.versions",
+        label: gettext_noop("Prompt versions"),
+        order: 60,
+        area: "learning",
+        component: Versions
+      }
     ]
 
   defp later(name, label, order, area),

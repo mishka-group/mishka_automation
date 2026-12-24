@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Checks.Later do
 
   ## Test ids
 
-  `checks-later-<judge|versions>`.
+  `checks-later-judge`.
   """
 
   use Phoenix.Component
@@ -29,19 +29,6 @@ defmodule MishkaAutomationWeb.Checks.Later do
         gettext("Not built yet. Until then read on Evals why a judge said yes or no to an answer.")
       }
       testid="checks-later-judge"
-    />
-    """
-  end
-
-  @doc "The versions of a prompt."
-  def versions(assigns) do
-    ~H"""
-    <Components.later
-      icon="clock"
-      title={gettext("Prompt versions")}
-      text={gettext("Each version of a step's prompt, with what its examples and its runs said.")}
-      why={gettext("Not built yet. A workflow's Versions tab shows how it was before.")}
-      testid="checks-later-versions"
     />
     """
   end
