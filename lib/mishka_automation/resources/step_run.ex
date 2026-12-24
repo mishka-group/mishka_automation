@@ -356,6 +356,7 @@ defmodule MishkaAutomation.StepRun do
         :outcome,
         :output,
         :error,
+        :final,
         :finished_at,
         :recorded,
         :level_gate,
@@ -377,6 +378,7 @@ defmodule MishkaAutomation.StepRun do
         :outcome,
         :output,
         :error,
+        :final,
         :finished_at,
         :recorded,
         :level_gate,
@@ -528,6 +530,13 @@ defmodule MishkaAutomation.StepRun do
     attribute :outcome, :string, public?: true
     attribute :output, :map, public?: true
     attribute :error, :string, public?: true
+
+    attribute :final, :boolean do
+      public? true
+
+      description "A failed step's: whether the same try would only fail again, as the step itself said (its question was empty, its provider turned the request down), so nothing was tried again. An eval counts such a step as failed work, and any other whose model never answered as no result. Nil for a step that did not fail."
+    end
+
     attribute :finished_at, :utc_datetime_usec, public?: true
 
     attribute :join_step_id, :string, public?: true, description: "A gate's: its join step."

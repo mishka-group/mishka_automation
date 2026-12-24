@@ -1176,7 +1176,12 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp answered({kind, message}, step_run, piece, state)
        when kind in [:failed, :final, :uncertain] do
-    attributes = %{state: :failed, error: message, receipt_id: Map.get(piece, :receipt_id)}
+    attributes = %{
+      state: :failed,
+      error: message,
+      final: kind == :final,
+      receipt_id: Map.get(piece, :receipt_id)
+    }
 
     settled(state, piece, step_run, attributes, fn step_run ->
       :ok = Hooks.on_error(state.run, piece.step, step_run, message)

@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Evals.Report.Publish do
   What a run that tried a draft before its publish, another model or a skill's draft version found
   (`publish`, #332, #334): how many answers are as
   good, better, worse or new, which examples were asked again, and which that must pass fail on every
-  try, each with the check's sentence. Any other run keeps nothing.
+  try, each with the check's sentence. It also names the first that got worse (`worst`) and the first with no
+  result (`unanswered`), each with why. Any other run keeps nothing.
   """
 
   use MishkaAutomation.Evals.Report,
@@ -37,11 +38,21 @@ defmodule MishkaAutomation.Evals.Report.Publish do
       compared: counts |> Map.take(Comparison.compared()) |> Map.values() |> Enum.sum(),
       asked: length(asked),
       must: Enum.take(fallen, @shown),
-      must_count: length(fallen)
+      must_count: length(fallen),
+      worst: results |> Enum.filter(&(&1.change == :broke)) |> first("fail"),
+      unanswered: results |> Enum.filter(&(&1.state == :no_result)) |> first("no_result")
     }
   end
 
   def measure(_results, _context), do: %{}
+
+  defp first(results, status) do
+    for result <- Enum.take(results, @shown),
+        do: %{case_id: result.case_id, name: result.name, said: sentence(result, status)}
+  end
+
+  defp sentence(%{verdicts: verdicts}, status),
+    do: Enum.find_value(verdicts, &(&1["status"] == status && &1["reason"]))
 
   # A check that must pass and fails on every try it judged, with what it said the first time.
   defp fallen(result) do

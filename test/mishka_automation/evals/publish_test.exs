@@ -120,7 +120,12 @@ defmodule MishkaAutomation.Evals.PublishTest do
     end
 
     test "what could not tell is not checked, never open" do
-      assert said(Gate.Checked, ran(%{}, %{no_result: 1})) == :not_checked
+      silent = "The provider did not answer within 30 seconds."
+      unanswered = [%{"said" => "Other"}, %{"said" => silent}, %{"said" => silent}]
+
+      assert {:not_checked, "3 of 12 examples gave no result. " <> ^silent} =
+               Gate.Checked.decide(ran(%{"unanswered" => unanswered}, %{no_result: 3}))
+
       assert said(Gate.Checked, ran(%{}, %{left_out: 3})) == :not_checked
       assert {:not_checked, said} = Gate.Checked.decide(ran(%{"compared" => 5}))
       assert said =~ ~r/Only 5 .*6/

@@ -34,10 +34,15 @@ defmodule MishkaAutomation.Evals.Trial do
         }
       }
 
-  A step that ran more than once is read as it ended last. A run that failed has `"failed" => %{"step", "name", "said"}` too. `cost` is the sum of the usage
-  rows of the run, so it is what Spend shows. `{:no_result, sentence}` when the model could not be
-  asked, or the time ended; `{:stop, sentence}` when a budget holds the site's calls, so no other
-  example can be asked either.
+  A step that ran more than once is read as it ended last. A run that failed has
+  `"failed" => %{"step", "name", "said"}` too. `cost` is the sum of the usage rows of the run, so it is
+  what Spend shows. `asked` says whether a model was asked, or turned the request down.
+
+  `{:no_result, sentence}` when the model could not be asked, or the time ended: a step that failed with
+  no usage row, unless it says itself that the same try would only fail again (`final` of its
+  `MishkaAutomation.StepRun`: its question was empty, its provider turned the request down), which is
+  the work's own failure and is judged. `{:stop, sentence}` when a budget holds the site's calls, so no
+  other example can be asked either.
 
   ## Telemetry
 
@@ -242,9 +247,15 @@ defmodule MishkaAutomation.Evals.Trial do
     end
   end
 
-  # A step with a model that failed before any model answered: the provider's trouble, not the work's.
+  # A step with a model that failed before any model answered: the provider's trouble, unless the step
+  # says that the same try would only fail again (a question left empty, a request turned down).
   defp unasked?(step, usage),
-    do: model?(step.type) and not Enum.any?(usage, &(&1.step_run_id == step.id))
+    do:
+      model?(step.type) and not turned_down?(step) and
+        not Enum.any?(usage, &(&1.step_run_id == step.id))
+
+  defp turned_down?(%{final: true, type: type}), do: model?(type)
+  defp turned_down?(_other), do: false
 
   defp model?(type) do
     case Plugins.fetch(:step_types, type) do
@@ -263,7 +274,7 @@ defmodule MishkaAutomation.Evals.Trial do
           else: Map.put_new(data, "failed", why(run, nil, %{}))
         ),
       cost: cost(usage),
-      asked: usage != [],
+      asked: usage != [] or turned_down?(failed),
       kept: kept(Map.new(steps, &{&1.step_id, &1}), opts)
     }
   end
