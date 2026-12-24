@@ -29,8 +29,15 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   One card makes one lesson (`KnowledgeNote` identity `:one_of_card`): the same answer handled
   again answers `{:ok, :there}`.
 
+  `propose/2` keeps the night's proposal (`MishkaAutomation.Learning.Proposals`) the same way: a
+  lesson made of several answers, with no writer, that takes in the lessons of the same answers that
+  still waited.
+
+  Each says what it is about: the workflow and the step whose answer was judged, and the step whose
+  card was answered.
+
   Queries: none for an answer that keeps no lesson; else the run with its workflow and version,
-  the memory, then the note's own add and its request.
+  the step it judged, the memory, then the note's own add and its request.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -44,6 +51,7 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Knowledge.{StepMemories, Systems}
   alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, Run}
+  alias MishkaAutomation.Learning.Judged
   alias MishkaAutomationWeb.Run.Words
 
   @least 10
@@ -54,47 +62,122 @@ defmodule MishkaAutomation.Knowledge.Lesson do
   could not be kept (logged, never with its words).
   """
   @spec keep(map(), map(), map() | nil) :: {:ok, map() | :there} | :none
-  def keep(card, %{"lesson" => true, "note" => reason} = answer, %{id: _id} = actor)
-      when is_binary(reason) do
-    reason = String.trim(reason)
+  def keep(card, %{"lesson" => true} = answer, %{id: _id} = actor) do
+    reason = reason(answer)
 
-    case String.length(reason) >= @least and Card.lesson?(card) do
-      true -> card |> kept(reason, answer, actor) |> told(card)
+    case reason != nil and Card.lesson?(card) do
+      true -> card |> kept(reason, answer, actor) |> told("the card #{card.id}")
       false -> :none
     end
   end
 
   def keep(_card, _answer, _actor), do: :none
 
+  @doc """
+  The reason of a card's `answer` a lesson can be kept from, nil for none or one that says too little.
+
+      iex> MishkaAutomation.Knowledge.Lesson.reason(%{"note" => " Name the version. "})
+      "Name the version."
+      iex> MishkaAutomation.Knowledge.Lesson.reason(%{"note" => "No."})
+      nil
+  """
+  @spec reason(map() | nil) :: String.t() | nil
+  def reason(%{"note" => note}) when is_binary(note) do
+    reason = String.trim(note)
+    if String.length(reason) >= @least, do: reason
+  end
+
+  def reason(_answer), do: nil
+
   defp kept(card, reason, answer, actor) do
-    with {:ok, run} <- run(card),
+    with {:ok, run} <- run(card.run_id, card.site_id),
          {:ok, memory} <- memory(run) do
-      KnowledgeNote
-      |> Ash.Changeset.for_create(
-        :learn,
+      learn(
         %{
           memory_id: memory.id,
           workflow_id: run.workflow_id,
-          title: title(reason),
+          title: said(reason),
           text: reason,
           source: source(answer, run),
           added_in_run_id: run.id,
-          from_card_id: card.id
+          from_card_id: card.id,
+          about_workflow_id: run.workflow_id,
+          about_step_id: Judged.steps([card])[card.id],
+          about_ask_id: card.step_id
         },
-        actor: actor,
-        tenant: card.site_id,
-        authorize?: false
+        card.site_id,
+        actor
       )
-      |> Ash.create()
     end
   end
 
-  defp run(card) do
+  @doc """
+  Keeps a night's proposal: `text`, made of the answers of `card_ids` on the cards of the step
+  `ask_id`, about the step `step_id` of the workflow of `run_id`, the run of the newest of them.
+  `waiting` are the lessons of those answers that still wait: they are archived in the same
+  transaction, with their cards. `:none` when it could not be kept (logged, never with its words).
+  """
+  @spec propose(map(), [map()]) :: {:ok, map()} | :none
+  def propose(%{site_id: site_id} = asked, waiting) do
+    with {:ok, run} <- run(asked.run_id, site_id),
+         {:ok, memory} <- memory(run),
+         {:ok, {:ok, note}} <-
+           Ash.transact(KnowledgeNote, fn -> proposed(asked, waiting, run, memory) end) do
+      {:ok, note}
+    end
+    |> told("the step #{asked.step_id}")
+  end
+
+  defp proposed(asked, waiting, run, memory) do
+    with {:ok, note} <-
+           learn(
+             %{
+               memory_id: memory.id,
+               workflow_id: run.workflow_id,
+               title: title(asked.text),
+               text: asked.text,
+               source: from(length(asked.card_ids)),
+               added_in_run_id: run.id,
+               from_card_ids: asked.card_ids,
+               about_workflow_id: run.workflow_id,
+               about_step_id: asked.step_id,
+               about_ask_id: asked.ask_id
+             },
+             asked.site_id,
+             nil
+           ),
+         :ok <- taken_in(waiting, asked.site_id),
+         do: {:ok, note}
+  end
+
+  defp taken_in([], _site_id), do: :ok
+
+  defp taken_in(waiting, site_id) do
+    waiting
+    |> Ash.bulk_destroy(:archive, %{why: gettext("The night's proposal holds it.")},
+      tenant: site_id,
+      authorize?: false,
+      strategy: [:stream],
+      return_errors?: true
+    )
+    |> case do
+      %Ash.BulkResult{status: :success} -> :ok
+      %Ash.BulkResult{errors: [error | _more]} -> {:error, error}
+    end
+  end
+
+  defp learn(input, site_id, actor) do
+    KnowledgeNote
+    |> Ash.Changeset.for_create(:learn, input, actor: actor, tenant: site_id, authorize?: false)
+    |> Ash.create()
+  end
+
+  defp run(run_id, site_id) do
     Run
-    |> Ash.Query.filter(id == ^card.run_id)
+    |> Ash.Query.filter(id == ^run_id)
     |> Ash.Query.select([:id, :number, :workflow_id])
     |> Ash.Query.load(version: [:definition], workflow: [:project_id, :site_id])
-    |> Ash.read_one(tenant: card.site_id, authorize?: false, not_found_error?: true)
+    |> Ash.read_one(tenant: site_id, authorize?: false, not_found_error?: true)
   end
 
   # Both the memory the workflow names and its project's in one read: the named one wins.
@@ -123,12 +206,24 @@ defmodule MishkaAutomation.Knowledge.Lesson do
 
   defp holds?(%{system: system}, _project_id), do: not Systems.linked?(system)
 
-  defp title(reason) do
-    line = reason |> String.split() |> Enum.join(" ")
+  defp said(reason),
+    do: plain("default", gettext_noop("Reviewer said: {$words}"), words: title(reason))
+
+  defp title(text) do
+    line = text |> String.split() |> Enum.join(" ")
     cut = String.slice(line, 0, @title)
-    words = if cut == line, do: line, else: String.trim_trailing(cut) <> "…"
-    plain("default", gettext_noop("Reviewer said: {$words}"), words: words)
+    if cut == line, do: line, else: String.trim_trailing(cut) <> "…"
   end
+
+  defp from(answers),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{From {$count} answer a person refused or sent back}}\n* {{From {$count} answers people refused or sent back}}"
+        ),
+        count: answers
+      )
 
   defp source(%{"answer" => "changes"}, run) do
     plain("default", gettext_noop("Proposed from a draft sent back for changes, run {$number}"),
@@ -142,15 +237,15 @@ defmodule MishkaAutomation.Knowledge.Lesson do
     )
   end
 
-  defp told({:ok, note}, _card), do: {:ok, note}
+  defp told({:ok, note}, _of), do: {:ok, note}
 
-  defp told({:error, error}, card) do
+  defp told({:error, error}, of) do
     case there?(error) do
       true ->
         {:ok, :there}
 
       false ->
-        Logger.warning("The lesson of the card #{card.id} was not kept: #{why(error)}")
+        Logger.warning("The lesson of #{of} was not kept: #{why(error)}")
         :none
     end
   end

@@ -101,7 +101,7 @@ defmodule MishkaAutomation.KnowledgeNote do
     :replaces_id
   ]
   @editable [:title, :source, :summary, :tags, :language, :ends_at]
-  @engine [:engine_read, :mark_old, :purge, :reach, :learn]
+  @engine [:engine_read, :mark_old, :purge, :reach, :learn, :propose_lessons]
   @place [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
   @life [
     :make_old,
@@ -133,6 +133,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       reference :replaces, on_delete: :nilify
       reference :added_in_run, on_delete: :nilify
       reference :from_card, on_delete: :nilify
+      reference :about_workflow, on_delete: :nilify
     end
 
     custom_indexes do
@@ -147,6 +148,7 @@ defmodule MishkaAutomation.KnowledgeNote do
       index [:added_by_id], where: "added_by_id IS NOT NULL", all_tenants?: true
       index [:replaces_id], where: "replaces_id IS NOT NULL", all_tenants?: true
       index [:added_in_run_id], where: "added_in_run_id IS NOT NULL", all_tenants?: true
+      index [:about_workflow_id], where: "about_workflow_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -232,6 +234,15 @@ defmodule MishkaAutomation.KnowledgeNote do
 
         worker_module_name(MishkaAutomation.Knowledge.Workers.Purge)
         scheduler_module_name(MishkaAutomation.Knowledge.Schedulers.Purge)
+      end
+    end
+
+    scheduled_actions do
+      schedule :propose_lessons, "7 * * * *" do
+        action :propose_lessons
+        queue(:automation)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Knowledge.Workers.ProposeLessons)
       end
     end
   end
@@ -320,8 +331,21 @@ defmodule MishkaAutomation.KnowledgeNote do
     end
 
     create :learn do
-      description "Keeps a reviewer's reason as a lesson of its workflow that waits for a person, and asks to share it with the project: a decision card's answer's own (`MishkaAutomation.Knowledge.Lesson`)."
-      accept [:memory_id, :workflow_id, :title, :source, :added_in_run_id, :from_card_id]
+      description "Keeps what reviewers said as a lesson of its workflow that waits for a person, and asks to share it with the project: a decision card's answer's own, or the night's proposal (`MishkaAutomation.Knowledge.Lesson`)."
+
+      accept [
+        :memory_id,
+        :workflow_id,
+        :title,
+        :source,
+        :added_in_run_id,
+        :from_card_id,
+        :from_card_ids,
+        :about_workflow_id,
+        :about_step_id,
+        :about_ask_id
+      ]
+
       argument :text, :string, allow_nil?: false, constraints: [max_length: 200_000]
       change set_attribute(:kind, :lesson)
       change set_attribute(:scope, :workflow)
@@ -563,6 +587,14 @@ defmodule MishkaAutomation.KnowledgeNote do
       change MishkaAutomation.Resources.Changes.KnowledgeNoteReach
     end
 
+    action :propose_lessons do
+      description "Proposes the lessons of each site whose night it is, from what people said was wrong (`MishkaAutomation.Learning.Proposals`): its schedule's own."
+
+      run fn _input, _context ->
+        MishkaAutomation.Learning.Proposals.nights(DateTime.utc_now())
+      end
+    end
+
     destroy :purge do
       description "Deletes an archived note with its versions, 90 days after it was archived: the trigger's own."
       require_atomic? false
@@ -616,6 +648,7 @@ defmodule MishkaAutomation.KnowledgeNote do
   changes do
     change MishkaAutomation.Resources.Changes.StillThere, on: [:update]
     change KnowledgeNoteHeld, on: [:create, :update]
+    change MishkaAutomation.Resources.Changes.LessonActive, on: [:update]
   end
 
   multitenancy do
@@ -723,6 +756,32 @@ defmodule MishkaAutomation.KnowledgeNote do
       description "What people did to it besides editing, oldest first: `what` (old, fresh, archived, back, moved), `why`, `by_id`, `at`, and for a move `from` (the memory it left)."
     end
 
+    attribute :about_step_id, :string do
+      public? true
+      constraints max_length: 120
+      description "For a lesson, the step of `about_workflow` whose answer was judged."
+    end
+
+    attribute :about_ask_id, :string do
+      public? true
+      constraints max_length: 120
+      description "For a lesson, the step whose card a person answered."
+    end
+
+    attribute :from_card_ids, {:array, :uuid} do
+      allow_nil? false
+      public? false
+      default []
+      constraints max_length: 500
+      description "The decision cards whose answers a night's proposal was made of."
+    end
+
+    attribute :active_since, :utc_datetime_usec do
+      public? true
+
+      description "For a lesson, since when runs read it: a person approved it or brought it back."
+    end
+
     attribute :version_number, :integer do
       allow_nil? false
       public? true
@@ -770,6 +829,12 @@ defmodule MishkaAutomation.KnowledgeNote do
     belongs_to :from_card, MishkaAutomation.Wait do
       attribute_public? false
       description "The decision card whose answer a lesson was kept from."
+    end
+
+    belongs_to :about_workflow, MishkaAutomation.Workflow do
+      public? true
+
+      description "For a lesson, the workflow whose answer was judged, wherever the lesson reaches."
     end
 
     has_many :share_requests, MishkaAutomation.KnowledgeShareRequest,

@@ -1,0 +1,319 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Learning.Lessons do
+  @moduledoc """
+  The lessons of one site as Checks and learning shows them (#338): what waits for a person, what runs
+  read now and what they read no more. A lesson is a note of Knowledge of the kind `lesson`, read as
+  the person on the page, so another project's or another site's is never here.
+
+  | Tab | Which |
+  |---|---|
+  | `:proposed` | waits, with an open request to reach further |
+  | `:active` | runs in its reach read it |
+  | `:retired` | a person marked it old, or its end date passed |
+
+  A dismissed one is on no tab: its request was answered "Keep narrow", and what it said may be
+  proposed again (`MishkaAutomation.Learning.Proposals`).
+
+  What a person does here is what they do on Knowledge and in Decisions: approving and dismissing
+  answer the lesson's share request (`MishkaAutomation.Knowledge.ShareForms.answer/3`), retiring and
+  bringing back are the note's own steps, so each place tells the same story.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.Knowledge.{Share, ShareForms}
+  alias MishkaAutomation.{KnowledgeMemory, KnowledgeNote, KnowledgeShareRequest, People}
+  alias MishkaAutomation.Learning.Effect
+  alias MishkaAutomation.{Project, Scope, Wait, Workflow}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @tabs [:proposed, :active, :retired]
+  @most 50
+  @judged 20
+  @readers for area <- ~w(admin:dashboard admin:api),
+               step <- ["", ":write", ":memory", ":share"],
+               do: "#{area}:automation:knowledge#{step}"
+
+  @typedoc "Where a lesson stands for a person."
+  @type tab :: :proposed | :active | :retired
+
+  @doc "The tabs, in the page's order."
+  @spec tabs() :: [tab()]
+  def tabs, do: @tabs
+
+  @doc "The tabs of `actor`: what waits for a decision is shown to who may take it."
+  @spec tabs(map() | nil) :: [tab()]
+  def tabs(actor), do: if(may_decide?(actor), do: @tabs, else: @tabs -- [:proposed])
+
+  @doc "The permissions that read Knowledge, which lessons are notes of."
+  @spec readers() :: [String.t()]
+  def readers, do: @readers
+
+  @doc "Whether `actor` may read lessons."
+  @spec may_read?(map() | nil) :: boolean()
+  def may_read?(actor),
+    do: is_map(actor) and AccessPermissions.match?(actor, %{}, permissions: @readers)
+
+  @doc "Whether `actor` may approve or dismiss a lesson."
+  @spec may_decide?(map() | nil) :: boolean()
+  defdelegate may_decide?(actor), to: Share, as: :may_share?
+
+  @doc "How many lessons each of their tabs holds for `actor` on their site. One read."
+  @spec counts(map()) :: %{tab() => non_neg_integer()}
+  def counts(%{site_id: site_id} = actor) do
+    counts = for tab <- tabs(actor), do: {tab, :count, query: on(KnowledgeNote, tab)}
+
+    KnowledgeNote
+    |> Ash.Query.filter(kind == :lesson)
+    |> Ash.aggregate!(counts, actor: actor, tenant: site_id)
+  end
+
+  @doc """
+  The lessons of `tab` for `actor` on their site, the newest first, `limit` from `offset`, or those of
+  `ids` alone. Each as the page draws it: its text, where it came from, and by its tab the request
+  with the places a person may pick, where it reaches with what it changed, or why it was retired.
+  """
+  @spec rows(map(), tab(), keyword()) :: [map()]
+  def rows(%{site_id: site_id} = actor, tab, opts \\ []) when is_binary(site_id) do
+    KnowledgeNote
+    |> Ash.Query.for_read(:read, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(kind == :lesson)
+    |> on(tab)
+    |> named(opts[:ids])
+    |> Ash.Query.sort(sorted(tab))
+    |> Ash.Query.offset(opts[:offset] || 0)
+    |> Ash.Query.limit(opts[:limit] || @most)
+    |> Ash.Query.load(loads(tab))
+    |> Ash.read!()
+    |> shaped(tab, actor)
+  end
+
+  defp on(query, :proposed),
+    do:
+      Ash.Query.filter(query, state == :needs_approval and exists(share_requests, state == :open))
+
+  defp on(query, :active), do: Ash.Query.filter(query, state == :fresh)
+  defp on(query, :retired), do: Ash.Query.filter(query, state == :old)
+
+  defp named(query, nil), do: query
+  defp named(query, ids), do: Ash.Query.filter(query, id in ^ids)
+
+  defp sorted(:proposed), do: [inserted_at: :desc, id: :desc]
+  defp sorted(:active), do: [active_since: :desc_nils_last, id: :desc]
+  defp sorted(:retired), do: [old_at: :desc_nils_last, id: :desc]
+
+  defp loads(tab) do
+    [
+      project: Ash.Query.select(Project, [:id, :name]),
+      about_workflow: Ash.Query.select(Workflow, [:id, :name, :draft]),
+      current_version: [:text]
+    ] ++ loads_of(tab)
+  end
+
+  defp loads_of(:proposed),
+    do: [:memory, share_requests: Ash.Query.filter(KnowledgeShareRequest, state == :open)]
+
+  defp loads_of(:active) do
+    approved =
+      KnowledgeShareRequest
+      |> Ash.Query.filter(state == :approved)
+      |> Ash.Query.sort(decided_at: :desc)
+
+    [:runs_read, share_requests: approved]
+  end
+
+  defp loads_of(:retired), do: []
+
+  ## A row
+
+  defp shaped([], _tab, _actor), do: []
+
+  defp shaped(notes, :proposed, actor) do
+    site = site_memory(notes, actor.site_id)
+
+    for %{share_requests: [request | _none]} = note <- notes do
+      places = request |> Share.options(note, note.memory, site) |> Enum.map(&place(&1, note))
+
+      Map.merge(row(note), %{
+        request_id: request.id,
+        places: places,
+        asked: Share.value(Share.asked(request))
+      })
+    end
+  end
+
+  defp shaped(notes, :active, actor) do
+    effects = Effect.of(notes, actor.site_id)
+    names = names(notes, &approver/1, actor)
+
+    for note <- notes do
+      Map.merge(row(note), %{
+        place: reaches(note),
+        by: names[approver(note)],
+        since: note.active_since || note.inserted_at,
+        read_by: note.runs_read,
+        effect: effects[note.id]
+      })
+    end
+  end
+
+  defp shaped(notes, :retired, actor) do
+    names = names(notes, &retirer/1, actor)
+
+    for note <- notes do
+      Map.merge(row(note), %{
+        place: reaches(note),
+        by: names[retirer(note)],
+        at: note.old_at || note.ends_at,
+        why: note.old_reason
+      })
+    end
+  end
+
+  defp row(note) do
+    workflow = note.about_workflow
+
+    %{
+      id: note.id,
+      text: note.current_version && note.current_version.text,
+      source: note.source,
+      workflow: workflow && workflow.name,
+      workflow_id: workflow && workflow.id
+    }
+  end
+
+  # The site's own memory, one read for a page of them, and only when a lesson waits in another.
+  defp site_memory(notes, site_id) do
+    case Enum.any?(notes, &(&1.memory.kind != :shared)) do
+      true -> shared(site_id)
+      false -> nil
+    end
+  end
+
+  defp shared(site_id) do
+    KnowledgeMemory
+    |> Ash.Query.filter(kind == :shared)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.sort(inserted_at: :asc)
+    |> Ash.Query.limit(1)
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.find_value(& &1.id)
+  end
+
+  defp place(target, note),
+    do: %{
+      value: Share.value(target),
+      name: named_place(target.scope, note),
+      line: Share.ask_line(target.scope)
+    }
+
+  defp reaches(note), do: named_place(note.scope, note)
+
+  defp named_place(:step, note), do: step(note) || Share.ask_name(:step)
+
+  defp named_place(:workflow, %{about_workflow: %{name: name}}) when is_binary(name), do: name
+  defp named_place(:project, %{project: %{name: name}}) when is_binary(name), do: name
+  defp named_place(scope, _note), do: Share.ask_name(scope)
+
+  defp step(%{about_workflow: %{draft: %{"steps" => steps}}, about_step_id: id})
+       when is_list(steps),
+       do: Enum.find_value(steps, &(&1["id"] == id && &1["name"]))
+
+  defp step(_note), do: nil
+
+  defp approver(%{share_requests: [%{decided_by_id: id} | _older]}), do: id
+  defp approver(_note), do: nil
+
+  defp retirer(%{history: history}) do
+    history
+    |> List.wrap()
+    |> Enum.reverse()
+    |> Enum.find_value(&(&1["what"] == "old" && &1["by_id"]))
+  end
+
+  defp names(notes, who, actor) do
+    notes
+    |> Enum.map(who)
+    |> People.by_id(actor)
+    |> Map.new(fn {id, person} -> {id, person.name} end)
+  end
+
+  @doc """
+  The answers the lesson `id` was made of, the newest first and twenty at most, those of the cards
+  `actor` may read: `%{card_id:, note:, kind:, at:}` each. Two reads.
+  """
+  @spec judged(String.t(), map()) :: [map()]
+  def judged(id, %{site_id: site_id} = actor) do
+    opts = [actor: actor, tenant: site_id]
+
+    case Ash.get(KnowledgeNote, id, opts) do
+      {:ok, %{kind: :lesson} = note} -> note |> cards() |> answers(opts)
+      _none -> []
+    end
+  end
+
+  defp cards(%{from_card_ids: [_one | _more] = ids}), do: ids
+  defp cards(%{from_card_id: id}), do: List.wrap(id)
+
+  defp answers([], _opts), do: []
+
+  defp answers(ids, opts) do
+    Wait
+    |> Ash.Query.for_read(:read, %{}, opts)
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.select([:id, :answer, :answer_kind, :answered_at])
+    |> Ash.Query.sort(answered_at: :desc)
+    |> Ash.Query.limit(@judged)
+    |> Ash.read!()
+    |> Enum.map(
+      &%{card_id: &1.id, note: &1.answer["note"], kind: &1.answer_kind, at: &1.answered_at}
+    )
+  end
+
+  ## What a person does
+
+  @doc """
+  Approves the lesson of the request `id` for the place `to` (one of its row's `places`): the next run
+  in its reach reads it. No day is set to look at it again, since what it changed stands on the page.
+  """
+  @spec approve(String.t(), String.t() | nil, map()) :: {:ok, map()} | {:error, term()}
+  def approve(id, to, actor),
+    do: answer(id, %{"answer" => "approved", "to" => to, "again" => "never"}, actor)
+
+  @doc "Dismisses the lesson of the request `id`: no run reads it, and `why` stays with its request."
+  @spec dismiss(String.t(), String.t() | nil, map()) :: {:ok, map()} | {:error, term()}
+  def dismiss(id, why, actor),
+    do: answer(id, %{"answer" => "rejected", "note" => why || ""}, actor)
+
+  @doc "Takes an answer back (Undo): the request `id` is open again and its lesson waits."
+  @spec undo(String.t(), map()) :: {:ok, map()} | {:error, term()}
+  def undo(id, actor) do
+    with {:ok, request} <- request(id, actor), do: Scope.update(request, :undo, %{}, actor)
+  end
+
+  @doc "Retires the active lesson `id`: the next run stops reading it. `why` is kept with it."
+  @spec retire(String.t(), String.t() | nil, map()) :: {:ok, map()} | {:error, term()}
+  def retire(id, why, actor), do: step(id, :make_old, %{why: why}, actor)
+
+  @doc "Brings the retired lesson `id` back: the next run reads it, and what it changes is counted anew."
+  @spec bring_back(String.t(), map()) :: {:ok, map()} | {:error, term()}
+  def bring_back(id, actor), do: step(id, :make_fresh, %{}, actor)
+
+  defp step(id, action, input, actor) do
+    with {:ok, %{kind: :lesson} = note} <-
+           Ash.get(KnowledgeNote, id, actor: actor, tenant: actor.site_id),
+         do: Scope.update(note, action, input, actor)
+  end
+
+  defp answer(id, answer, actor) do
+    with {:ok, request} <- request(id, actor), do: ShareForms.answer(request, answer, actor)
+  end
+
+  defp request(id, actor),
+    do: Ash.get(KnowledgeShareRequest, id, actor: actor, tenant: actor.site_id)
+end

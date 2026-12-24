@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   alias MishkaAutomation.Builder.PipeRule
   alias MishkaAutomation.Decisions.{Audience, People}
   alias MishkaAutomation.Engine.Sandbox
+  alias MishkaAutomation.Knowledge.StepNotes
   alias MishkaAutomation.Spend.{Gate, ProviderCap}
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.Library
@@ -160,7 +161,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         id: step["id"],
         name: step["name"] || step["id"],
         type: step["type"],
-        notes?: match?(%{"settings" => %{"notes" => %{"on" => true}}}, step),
+        notes?: reads_notes?(step),
         group: step["group"],
         kind: kind,
         icon: MishkaAutomationWeb.Design.step_kind(kind).icon,
@@ -181,6 +182,10 @@ defmodule MishkaAutomationWeb.Run.Page do
       }
     end
   end
+
+  # What a step that asks a model read first: the lessons in its reach, the notes it looks for.
+  defp reads_notes?(%{"settings" => %{"notes" => %{"on" => true}}}), do: true
+  defp reads_notes?(step), do: StepNotes.reads_lessons?(step)
 
   @doc "The receipts the CMS kept of the tools the run's steps called (#341), by their ids."
   @spec receipt_ids(Run.t()) :: [String.t()]

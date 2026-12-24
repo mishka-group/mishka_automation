@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Checks.Later do
 
   ## Test ids
 
-  `checks-later-<judge|lessons|versions>`.
+  `checks-later-<judge|versions>`.
   """
 
   use Phoenix.Component
@@ -30,25 +30,6 @@ defmodule MishkaAutomationWeb.Checks.Later do
       }
       testid="checks-later-judge"
     />
-    """
-  end
-
-  @doc "The lessons made of what people rejected."
-  def lessons(assigns) do
-    ~H"""
-    <div id="lessons">
-      <Components.later
-        icon="book"
-        title={gettext("Lessons")}
-        text={gettext("What people rejected, as lessons a person approves and later runs read.")}
-        why={
-          gettext(
-            "Not built yet. Until then a lesson waits on Knowledge, under what asks to be shared."
-          )
-        }
-        testid="checks-later-lessons"
-      />
-    </div>
     """
   end
 

@@ -5,10 +5,11 @@
 defmodule MishkaAutomation.AI.Builder.NotesSetup do
   @moduledoc """
   What an AI step takes from Knowledge before it asks and leaves in it after, under the Skills chip
-  of the Builder (#314): one switch each, named as the step pipeline's hooks that do it,
-  "Add notes and lessons" (`MishkaAutomation.Hooks.AddNotesAndLessons`) and "Write memory"
-  (`MishkaAutomation.Hooks.WriteMemory`). Both are off until a person turns them on, and what each
-  one needs shows only while it is on.
+  of the Builder (#314): "Read approved lessons" and "Add notes", which the step pipeline's
+  "Add notes and lessons" does (`MishkaAutomation.Hooks.AddNotesAndLessons`), and "Write memory"
+  (`MishkaAutomation.Hooks.WriteMemory`). The lessons are on, since a person approved each and picked
+  how far it reaches; the others are off until a person turns them on, and what each one needs shows
+  only while it is on.
 
   It is saved as it is changed and writes the step's `notes` and `keep`
   (`MishkaAutomation.AI.StepType.PromptFields`) and nothing else. The memories it offers are the
@@ -41,17 +42,29 @@ defmodule MishkaAutomation.AI.Builder.NotesSetup do
       end
 
       fields do
-        field :notes_on, :toggle do
+        field :lessons_on, :toggle do
           readonly &AskSetup.looking?/1
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Add notes and lessons") end
+            label fn -> dgettext("mishka_gervaz", "Read approved lessons") end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Before it asks, it reads the notes that fit and its workflow's approved lessons."
+                "Before it asks, it reads what people said of earlier answers, once somebody approved it as a lesson."
               )
+            end
+          end
+        end
+
+        field :notes_on, :toggle do
+          readonly &AskSetup.looking?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Add notes") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Before it asks, it reads the notes that fit.")
             end
           end
         end
@@ -149,13 +162,14 @@ defmodule MishkaAutomation.AI.Builder.NotesSetup do
     defaults [:read]
 
     create :keep do
-      accept [:notes_on, :about, :memory_ids, :limit, :keep_on, :keep_scope]
+      accept [:lessons_on, :notes_on, :about, :memory_ids, :limit, :keep_on, :keep_scope]
       manual Typed.Kept
     end
   end
 
   attributes do
     uuid_primary_key :id
+    attribute :lessons_on, :boolean, public?: true, default: true
     attribute :notes_on, :boolean, public?: true, default: false
     attribute :about, :string, public?: true, constraints: [max_length: 500]
     attribute :memory_ids, {:array, :string}, public?: true, default: []
@@ -164,7 +178,7 @@ defmodule MishkaAutomation.AI.Builder.NotesSetup do
     attribute :keep_scope, :string, public?: true
   end
 
-  @doc "Whether the form's \"Add notes and lessons\" is on, so what it looks for shows."
+  @doc "Whether the form's \"Add notes\" is on, so what it looks for shows."
   @spec reads?(map()) :: boolean()
   def reads?(state), do: on?(state, :notes_on)
 
@@ -176,12 +190,13 @@ defmodule MishkaAutomation.AI.Builder.NotesSetup do
     do: FormState.value(state, field, to_string(state.defaults[field] == true)) == "true"
 
   @impl SetupForm
-  @doc "The step's two switches and what each needs, an unset one as the step takes it."
+  @doc "The step's switches and what each needs, an unset one as the step takes it."
   def values(settings) do
     notes = part(settings["notes"])
     keep = part(settings["keep"])
 
     %{
+      lessons_on: notes["lessons"] != false,
       notes_on: notes["on"] == true,
       about: notes["about"],
       memory_ids: List.wrap(notes["memory_ids"]),
@@ -206,19 +221,22 @@ defmodule MishkaAutomation.AI.Builder.NotesSetup do
     notes = if on?(values["notes_on"]), do: ~w(about memory_ids limit), else: []
     keep = if on?(values["keep_on"]), do: ~w(keep_scope), else: []
 
-    for key <- ["notes_on" | notes] ++ ["keep_on" | keep],
+    for key <- ["lessons_on", "notes_on" | notes] ++ ["keep_on" | keep],
         {:ok, value} <- [values |> Map.fetch(key) |> typed(key)] do
       %{"kind" => "set_data", "id" => id, "path" => ["settings" | path(key)], "value" => value}
     end
   end
 
+  defp path("lessons_on"), do: ["notes", "lessons"]
   defp path("notes_on"), do: ["notes", "on"]
   defp path("keep_on"), do: ["keep", "on"]
   defp path("keep_scope"), do: ["keep", "scope"]
   defp path(key), do: ["notes", key]
 
   defp typed(:error, _key), do: :unsent
-  defp typed({:ok, value}, key) when key in ["notes_on", "keep_on"], do: {:ok, on?(value)}
+
+  defp typed({:ok, value}, key) when key in ["lessons_on", "notes_on", "keep_on"],
+    do: {:ok, on?(value)}
 
   defp typed({:ok, ids}, "memory_ids"),
     do: {:ok, ids |> List.wrap() |> Enum.filter(&(is_binary(&1) and &1 != "")) |> Enum.uniq()}

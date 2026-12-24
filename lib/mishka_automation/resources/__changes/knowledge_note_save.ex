@@ -38,9 +38,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   open already.
 
   A lesson (`lesson: true`, the `:learn` action, `MishkaAutomation.Knowledge.Lesson`) is a
-  person's note that always waits, unless a plugin refuses it, and asks to reach the project
-  (`origin: :lesson`): its writer answered a card of the project's run, so they need no place
-  among the project's people.
+  person's note, or the night's proposal with no writer, that always waits, unless a plugin refuses
+  it, and asks to reach the project (`origin: :lesson`): its writer answered a card of the project's
+  run, so they need no place among the project's people.
 
   An edit given no text keeps the text of the version it replaces, so changing only the title,
   the summary, the tags or the end date still keeps a new version.
@@ -165,7 +165,7 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   defp kept_text(changeset), do: changeset
 
   defp save(%{action_type: :create} = changeset, actor) do
-    through = through(changeset)
+    through = written_through(changeset, actor)
 
     changeset
     |> Changeset.force_change_attribute(:added_through, through)
@@ -616,6 +616,10 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteSave do
   # The hub's tool names no memory, so its note goes to the writer's own.
   defp by_hub?(%{context: %{shared: %{hub: %{}}}}), do: true
   defp by_hub?(_changeset), do: false
+
+  # A lesson with no writer is the night's proposal (`MishkaAutomation.Learning.Proposals`).
+  defp written_through(%{context: %{lesson: true}}, nil), do: :workflow
+  defp written_through(changeset, _actor), do: through(changeset)
 
   defp through(%{context: %{shared: %{hub: %{tool_step: true}, automation_origin: %{}}}}),
     do: :workflow

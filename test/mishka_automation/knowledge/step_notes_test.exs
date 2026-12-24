@@ -102,8 +102,13 @@ defmodule MishkaAutomation.Knowledge.StepNotesTest do
 
   defp given(data), do: get_in(data, [:step, "settings", "notes", "given"])
 
-  test "both switches off: untouched, and no query", ctx do
-    for settings <- [%{}, %{"notes" => %{"on" => false}, "keep" => %{"on" => false}}] do
+  test "lessons and both switches off: untouched, and no query", ctx do
+    off = %{"notes" => %{"lessons" => false}}
+
+    for settings <- [
+          off,
+          %{"notes" => %{"on" => false, "lessons" => false}, "keep" => %{"on" => false}}
+        ] do
       data = call(ctx, settings, %{output: %{"text" => "Yes."}, outcome: nil})
       assert {{:reply, ^data}, []} = queries(fn -> AddNotesAndLessons.call(data) end)
       assert {{:reply, ^data}, []} = queries(fn -> WriteMemory.call(data) end)
@@ -119,7 +124,7 @@ defmodule MishkaAutomation.Knowledge.StepNotesTest do
     end
   end
 
-  test "the lessons cost one read and one insert beside the search's own, newest first, five at most",
+  test "the lessons cost one read and one insert beside the search's own, newest first, twenty at most",
        ctx do
     note!(ctx.memory,
       title: "Refunds",
@@ -127,7 +132,7 @@ defmodule MishkaAutomation.Knowledge.StepNotesTest do
       actor: ctx.admin
     )
 
-    for n <- 1..6, do: lesson!(ctx, "Tell how long a refund takes, rule #{n}.")
+    for n <- 1..21, do: lesson!(ctx, "Tell how long a refund takes, rule #{n}.")
     index!(ctx.site)
     data = call(ctx, %{"notes" => %{"on" => true}})
 
@@ -138,15 +143,15 @@ defmodule MishkaAutomation.Knowledge.StepNotesTest do
 
       assert %{"lessons" => lessons, "notes" => notes} = given(new_data)
 
-      assert for(n <- 6..2//-1, do: "Tell how long a refund takes, rule #{n}.") ==
+      assert for(n <- 21..2//-1, do: "Tell how long a refund takes, rule #{n}.") ==
                Enum.map(lessons, & &1["text"])
 
-      # An older lesson that fits is found as a note; none of the five takes a note's place.
+      # An older lesson that fits is found as a note; none of the twenty takes a note's place.
       assert ["Refunds", "Reviewer said: Tell how long a refund takes, rule 1."] ==
                notes |> Enum.map(& &1["title"]) |> Enum.sort()
 
       assert [%{level: "info", message: said}] = new_data.log
-      assert unmarked(said) == "Read before it asks. Notes: 2. Lessons: 5."
+      assert unmarked(said) == "Read before it asks. Notes: 2. Lessons: 20."
 
       assert Enum.count(tables, &(&1 == "mishka_automation_knowledge_note_versions")) == 1
       assert Enum.count(tables, &(&1 == "mishka_automation_knowledge_reads")) == 2

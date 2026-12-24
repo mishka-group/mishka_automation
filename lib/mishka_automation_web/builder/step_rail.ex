@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Evals.{Packs, Profile}
-  alias MishkaAutomation.Knowledge.{StepMemories, Systems}
+  alias MishkaAutomation.Knowledge.{StepMemories, StepNotes, Systems}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
@@ -321,20 +321,31 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   # A step that takes notes before it runs, or leaves one after it (`MishkaAutomation.Knowledge.StepNotes`).
-  def knowledge_lines(%{data: %{"settings" => %{} = settings}}, knowledge, memories) do
-    case {settings["notes"], settings["keep"]} do
-      {%{"on" => true} = notes, keep} ->
-        {reads_words(notes["memory_ids"], knowledge, memories), kept(keep, knowledge, memories)}
+  def knowledge_lines(%{type: type, data: %{"settings" => %{} = settings}}, knowledge, memories) do
+    lessons? = StepNotes.reads_lessons?(%{"type" => type, "settings" => settings})
 
-      {_off, %{"on" => true} = keep} ->
-        {gettext("Nothing"), kept(keep, knowledge, memories)}
-
-      _both_off ->
-        nil
+    case {before(settings["notes"], lessons?, knowledge, memories), settings["keep"]} do
+      {nil, %{"on" => true} = keep} -> {gettext("Nothing"), kept(keep, knowledge, memories)}
+      {nil, _off} -> nil
+      {reads, keep} -> {reads, kept(keep, knowledge, memories)}
     end
   end
 
   def knowledge_lines(_step, _knowledge, _memories), do: nil
+
+  defp before(%{"on" => true} = notes, true, knowledge, memories),
+    do:
+      gettext("{$notes}, and the approved lessons in its reach",
+        notes: reads_words(notes["memory_ids"], knowledge, memories)
+      )
+
+  defp before(%{"on" => true} = notes, false, knowledge, memories),
+    do: reads_words(notes["memory_ids"], knowledge, memories)
+
+  defp before(_off, true, _knowledge, _memories),
+    do: gettext("The approved lessons in its reach")
+
+  defp before(_off, false, _knowledge, _memories), do: nil
 
   defp kept(%{"on" => true}, knowledge, memories), do: writes_words(nil, knowledge, memories)
   defp kept(_off, _knowledge, _memories), do: gettext("Nothing")

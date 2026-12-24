@@ -6,9 +6,9 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
   @moduledoc """
   What each step of a workflow that asks a model sends it, as one fingerprint a step (#332): its
   settings (the prompt, the system text, the job, the shape of the answer, its tools), the model and the
-  effort that answer it now, whichever of a job or its own setting names them, what each skill it names says, and, for a step that reads notes, the
-  lessons in its reach. Two results are of the same work only when these are the same, so a result
-  whose fingerprint is not today's is out of date.
+  effort that answer it now, whichever of a job or its own setting names them, what each skill it
+  names says, and the approved lessons in its reach. Two results are of the same work only when these
+  are the same, so a result whose fingerprint is not today's is out of date.
 
   A delay, a retry or a name is in none. A note it may find is not either: which ones it finds follows
   from what it is asked.
@@ -21,12 +21,14 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
 
   @doc """
   The fingerprints of `steps` (`MishkaAutomation.AI.Evals.Worst.steps/2`) of `workflow`, by the step's id.
-  One query when a step names a skill, one when a step reads notes.
+  One query when a step names a skill, one when a step reads lessons.
   """
   @spec of(Worst.steps(), map()) :: %{optional(String.t()) => String.t()}
   def of(steps, workflow) do
     skills = skills(steps, workflow.site_id)
-    lessons = if(Enum.any?(steps, &notes?/1), do: StepNotes.lessons_in_reach(workflow), else: [])
+
+    lessons =
+      StepNotes.lessons_in_reach(workflow, for(step <- steps, lessons?(step), do: step.id))
 
     Map.new(steps, fn step ->
       {step.id,
@@ -34,7 +36,7 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
          settings: own(step.settings),
          answers: Enum.map(step.answers, &answer(&1, step.settings)),
          skills: Enum.map(named(step), &{&1, skills[&1]}),
-         lessons: if(notes?(step), do: lessons, else: [])
+         lessons: Map.get(lessons, step.id, [])
        })}
     end)
   end
@@ -69,6 +71,6 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
   defp pinned(%{settings: %{skills: skills}}) when is_list(skills), do: skills
   defp pinned(_step), do: []
 
-  defp notes?(%{settings: %{notes: %{on: true}}}), do: true
-  defp notes?(_step), do: false
+  defp lessons?(%{settings: %{notes: %{lessons: false}}}), do: false
+  defp lessons?(%{settings: settings}), do: is_map_key(settings, :notes)
 end

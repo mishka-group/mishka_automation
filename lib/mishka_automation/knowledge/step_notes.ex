@@ -7,17 +7,18 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
   What a step that asks a model takes from Knowledge before it asks and leaves in it after (#314),
   for the two hooks of a site's step pipeline: "Add notes and lessons"
   (`MishkaAutomation.Hooks.AddNotesAndLessons`) and "Write memory" (`MishkaAutomation.Hooks.WriteMemory`).
-  A step asks for them in its settings, so any step type whose settings hold `notes` and `keep` has
-  them; it holds no model and no prompt.
+  Any step type whose settings hold `notes` and `keep` has them; it holds no model and no prompt.
 
   ## Before (`read/1`)
 
-  For a step with `notes.on`, as the run's own reader (`MishkaAutomation.Knowledge.RunReaders`: the
-  run's person, the site's and the project's memories, no personal note):
+  As the run's own reader (`MishkaAutomation.Knowledge.RunReaders`: the run's person, the site's and
+  the project's memories, no personal note):
 
-    * the workflow's **lessons**: notes of the kind `lesson` that a person approved (`fresh`), of the
-      workflow, its project or the site, the newest first, five at most: one read;
-    * the **notes** `MishkaAutomation.Knowledge.Search` finds for `notes.about` (its `{{path}}`s filled
+    * the **lessons** in the step's reach: notes of the kind `lesson` that a person approved
+      (`fresh`), of the step, its workflow, its project or the site, the newest first, twenty at most:
+      one read. Every step reads them unless its settings say `notes.lessons: false`: a person let
+      them reach it (ADR 0067);
+    * with `notes.on`, the **notes** `MishkaAutomation.Knowledge.Search` finds for `notes.about` (its `{{path}}`s filled
       from the run), or, when it is empty, for the first 500 letters of the step's own filled
       `prompt`, in the memories the step and its workflow name
       (`MishkaAutomation.Knowledge.StepMemories.reads/2`), `notes.limit` at most.
@@ -60,7 +61,7 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
   alias MishkaAutomation.{KnowledgeNoteVersion, KnowledgeRead, Plugins, StepType}
   alias MishkaAutomation.StepType.{Helpers, KnowledgeSave}
 
-  @lessons 5
+  @lessons 20
   @asked 500
   @usual 5
   @most 10
@@ -81,7 +82,7 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
 
   def read(%{step: %{"settings" => %{"notes" => %{"on" => true} = notes}}} = data) do
     with {:ok, made} <- made(data),
-         lessons = lessons(made.reader),
+         lessons = if(notes["lessons"] == false, do: [], else: lessons(made.reader)),
          {:ok, found} <- found(notes, data, made, Enum.map(lessons, & &1["note_id"])) do
       {:ok, %{"lessons" => lessons, "notes" => found}, said(length(found), length(lessons))}
     else
@@ -90,7 +91,40 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
     end
   end
 
+  def read(%{step: step, context: %{run_id: run_id, actor: %{id: _id}}} = data)
+      when is_binary(run_id) do
+    with true <- reads_lessons?(step),
+         {:ok, made} <- made(data),
+         [_lesson | _more] = lessons <- lessons(made.reader) do
+      {:ok, %{"lessons" => lessons, "notes" => []}, said(0, length(lessons))}
+    else
+      _nothing_to_read -> :none
+    end
+  end
+
   def read(_data), do: :none
+
+  @doc "How many lessons a step reads at most, the newest."
+  @spec most_lessons() :: pos_integer()
+  def most_lessons, do: @lessons
+
+  @doc """
+  Whether `step` of a definition reads the approved lessons in its reach: its type's settings hold
+  `notes`, and its own don't turn the lessons off. No query.
+  """
+  @spec reads_lessons?(map()) :: boolean()
+  def reads_lessons?(%{"type" => type} = step) do
+    with false <- match?(%{"settings" => %{"notes" => %{"lessons" => false}}}, step),
+         {:ok, module} <- Plugins.fetch(:step_types, type),
+         settings when is_atom(settings) and not is_nil(settings) <-
+           Plugins.values(module).settings do
+      is_map_key(settings.__struct__(), :notes)
+    else
+      _no_lessons -> false
+    end
+  end
+
+  def reads_lessons?(_step), do: false
 
   # The person is lent as to the step itself, so what is read here and in the step shares one reader.
   defp made(%{context: %{run_id: run_id, actor: actor} = context}),
@@ -135,20 +169,12 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
   defp kept_for(:workflow), do: gettext("a note for this workflow")
   defp kept_for(_run_or_step), do: gettext("a note of this run")
 
-  # The version is read, not the note, so the text comes with it in one read.
   defp lessons(%Reader{memory_ids: []}), do: []
 
   defp lessons(%Reader{} = reader) do
-    KnowledgeNoteVersion
-    |> Ash.Query.filter(
-      number == note.version_number and note.kind == :lesson and note.state == :fresh and
-        note.memory_id in ^reader.memory_ids
-    )
-    |> Ash.Query.filter(
-      note.scope == :site or
-        (note.scope == :workflow and note.workflow_id == ^reader.workflow_id) or
-        (note.scope == :project and note.project_id == ^reader.project_id)
-    )
+    active_lessons()
+    |> Ash.Query.filter(note.memory_id in ^reader.memory_ids)
+    |> reaching(reader.workflow_id, reader.project_id, [reader.step_id])
     |> Ash.Query.select([:id, :note_id, :number, :text])
     |> Ash.Query.calculate(:title, :string, expr(note.title))
     |> Ash.Query.calculate(:from, :string, expr(note.source))
@@ -161,24 +187,49 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
   end
 
   @doc """
-  The newest lessons a step of `workflow` that reads notes is given, `{note_id, version}` each: what a
-  result of it was made with. As the system reads them, with no text. One read.
+  The newest lessons the step `step_id` of `workflow` is given, `{note_id, version}` each, by the ids
+  of `step_ids`: what a result of it was made with. As the system reads them, with no text. One read.
   """
-  @spec lessons_in_reach(map()) :: [{String.t(), pos_integer()}]
-  def lessons_in_reach(workflow) do
-    KnowledgeNoteVersion
-    |> Ash.Query.filter(
-      number == note.version_number and note.kind == :lesson and note.state == :fresh and
-        (note.scope == :site or
-           (note.scope == :workflow and note.workflow_id == ^workflow.id) or
-           (note.scope == :project and note.project_id == ^workflow.project_id))
-    )
-    |> Ash.Query.select([:note_id, :number])
-    |> Ash.Query.sort(note_id: :desc)
-    |> Ash.Query.limit(@lessons)
-    |> Ash.read!(authorize?: false, tenant: workflow.site_id)
-    |> Enum.map(&{&1.note_id, &1.number})
+  @spec lessons_in_reach(map(), [String.t()]) :: %{String.t() => [{String.t(), pos_integer()}]}
+  def lessons_in_reach(_workflow, []), do: %{}
+
+  def lessons_in_reach(workflow, step_ids) do
+    lessons =
+      active_lessons()
+      |> reaching(workflow.id, workflow.project_id, step_ids)
+      |> Ash.Query.select([:note_id, :number])
+      |> Ash.Query.calculate(:step_id, :string, expr(note.step_id))
+      |> Ash.Query.sort(note_id: :desc)
+      |> Ash.Query.limit(@lessons * (length(step_ids) + 1))
+      |> Ash.read!(authorize?: false, tenant: workflow.site_id)
+
+    Map.new(step_ids, fn id ->
+      {id,
+       lessons
+       |> Enum.filter(&(&1.calculations.step_id in [nil, id]))
+       |> Enum.take(@lessons)
+       |> Enum.map(&{&1.note_id, &1.number})}
+    end)
   end
+
+  # The version is read, not the note, so the text comes with it in one read.
+  defp active_lessons,
+    do:
+      Ash.Query.filter(
+        KnowledgeNoteVersion,
+        number == note.version_number and note.kind == :lesson and note.state == :fresh
+      )
+
+  defp reaching(query, workflow_id, project_id, step_ids),
+    do:
+      Ash.Query.filter(
+        query,
+        note.scope == :site or
+          (note.scope == :workflow and note.workflow_id == ^workflow_id) or
+          (note.scope == :project and note.project_id == ^project_id) or
+          (note.scope == :step and is_nil(note.run_id) and note.workflow_id == ^workflow_id and
+             note.step_id in ^step_ids)
+      )
 
   defp lesson(version),
     do: %{

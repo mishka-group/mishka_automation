@@ -207,6 +207,8 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
   defp for_each_person(ctx, fun), do: Enum.each([:master, :admin], &fun.(ctx.conns[&1]))
 
+  @lessons "The approved lessons in its reach"
+
   describe "Answer from notes" do
     @find %{
       "id" => "find",
@@ -800,7 +802,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       for_each_person(ctx, fn conn ->
         workflow = workflow!(ctx, "ai.generate")
         view = conn |> open(workflow) |> chip("skills")
-        assert text(view, "[data-testid=step-knowledge-reads]") == "Nothing"
+        assert text(view, "[data-testid=step-knowledge-reads]") == @lessons
         view |> element("[data-testid=ai-pick-add]") |> render_click()
 
         rows = names(view, "[data-testid=ai-pick-row]")
@@ -858,7 +860,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         workflow = workflow!(ctx, "ai.generate")
         view = conn |> open(workflow) |> chip("skills")
         form = "#" <> form_id(view, "step-notes")
-        assert text(view, "[data-testid=step-knowledge-reads]") == "Nothing"
+        assert text(view, "[data-testid=step-knowledge-reads]") == @lessons
         assert text(view, "[data-testid=step-knowledge-writes]") == "Nothing"
         refute has_element?(view, "#{form} [name='form[about]']")
         refute has_element?(view, "#{form} [name='form[keep_scope]']")
@@ -903,7 +905,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
         type(view, %{"notes_on" => "false"}, "step-notes")
         assert %{"on" => false, "limit" => 3} = settings(view, workflow)["notes"]
-        assert text(view, "[data-testid=step-knowledge-reads]") == "Nothing"
+        assert text(view, "[data-testid=step-knowledge-reads]") == @lessons
       end)
     end
 
@@ -911,7 +913,10 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
          ctx do
       settings = %{"prompt" => "Tidy", "keep" => %{"on" => true}}
       view = ctx.conns.admin |> open(workflow!(ctx, "ai.agent", settings)) |> chip("skills")
-      assert text(view, "[data-testid=step-knowledge-reads]") == "Only through its tools"
+
+      assert text(view, "[data-testid=step-knowledge-reads]") ==
+               @lessons <> ", and what its tools read"
+
       assert text(view, "[data-testid=step-knowledge-writes]") == "Its project's memory"
 
       view = ctx.conns.admin |> open(workflow!(ctx, "ai.compare")) |> chip("skills")

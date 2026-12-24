@@ -394,9 +394,19 @@ defmodule MishkaAutomationWeb.AI.StepInspector do
         nil
 
       {{reads, writes}, _memories} ->
-        {on_or(settings["notes"], reads, off), on_or(settings["keep"], writes, off)}
+        {read_first(settings["notes"], reads, off, agent?(assigns.kept.setup.settings_module)),
+         on_or(settings["keep"], writes, off)}
     end
   end
+
+  # With no notes asked for it reads its lessons all the same, unless its settings say no.
+  defp read_first(%{"on" => true}, reads, _off, _agent?), do: reads
+  defp read_first(%{"lessons" => false}, _reads, off, _agent?), do: off
+
+  defp read_first(_off, reads, _said, true),
+    do: gettext("{$reads}, and what its tools read", reads: reads)
+
+  defp read_first(_off, reads, _said, false), do: reads
 
   defp on_or(%{"on" => true}, words, _off), do: words
   defp on_or(_off, _words, off), do: off

@@ -1,0 +1,297 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.ChecksLessonsTest do
+  @moduledoc """
+  The Lessons section of Checks and learning (#338) in a browser's shoes: a proposed lesson is
+  approved for the place picked, dismissed, retired and brought back, each with its Undo; what each
+  person may read and do; a master on a site and on All sites; and a second person's page that follows.
+  """
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Test.Knowledge, only: [memory!: 1, share_request: 1]
+
+  alias MishkaAutomation.{KnowledgeNote, Learning, People, Wait}
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  @text "Quote only what the page says."
+
+  setup ctx do
+    admin =
+      create_user_with_permissions!(
+        ~w(admin:dashboard:automation:* admin:dashboard:automation:knowledge:share),
+        site_id: ctx.site.id
+      )
+
+    project = create_project!(%{name: "Content"}, actor: admin, tenant: ctx.site.id)
+    ctx = Map.merge(ctx, %{admin: admin, project: project})
+    workflow = workflow!(ctx)
+    Map.merge(ctx, %{workflow: workflow, lesson: lesson!(ctx, workflow)})
+  end
+
+  defp workflow!(ctx) do
+    draft = %{
+      "meta" => %{"name" => "Release post"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "desk", "name" => "Desk"}],
+      "steps" => [
+        %{
+          "id" => "write",
+          "group" => "desk",
+          "type" => "ai.generate",
+          "name" => "Write the post",
+          "settings" => %{"prompt" => "Write it."}
+        }
+      ]
+    }
+
+    published_workflow!(%{project_id: ctx.project.id, draft: draft},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+  end
+
+  # What the night leaves (`MishkaAutomation.Learning.ProposalsTest` proves it from real answers).
+  defp lesson!(ctx, workflow, text \\ @text) do
+    memory = memory!(ctx.site)
+
+    KnowledgeNote
+    |> Ash.Changeset.for_create(
+      :learn,
+      %{
+        memory_id: memory.id,
+        workflow_id: workflow.id,
+        title: text,
+        text: text,
+        source: "From 2 answers people refused or sent back",
+        about_workflow_id: workflow.id,
+        about_step_id: "write",
+        about_ask_id: "ask"
+      },
+      tenant: ctx.site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+  end
+
+  defp again(ctx),
+    do:
+      Ash.get!(KnowledgeNote, ctx.lesson.id,
+        action: :engine_read,
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+
+  defp as(user), do: log_in(build_conn_for_host(), user)
+
+  defp open(conn, tab \\ nil) do
+    path = if tab, do: Routes.checks_path(%{"lessons" => tab}), else: Routes.checks_path()
+    {:ok, view, _html} = live(conn, path)
+    settled(view)
+  end
+
+  defp settled(view) do
+    _first = render_async(view)
+    _then = render_async(view)
+    view
+  end
+
+  defp press(view, testid) do
+    view |> element("[data-testid=#{testid}]") |> render_click()
+    settled(view)
+  end
+
+  defp count(view, tab),
+    do:
+      view
+      |> element("[data-testid=checks-lessons-tabs-#{tab}]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.replace(~r/\D/, "")
+
+  defp approve(view, to) do
+    view
+    |> element("[data-testid=lessons-row] form")
+    |> render_submit(%{"to" => to})
+
+    settled(view)
+  end
+
+  defp answer(view, reason) do
+    view
+    |> element("#admin-question-dialog")
+    |> render_submit(%{"reason" => reason})
+
+    settled(view)
+  end
+
+  test "approved for the place picked, it is active there, and Undo takes it back", ctx do
+    view = ctx.admin |> as() |> open()
+    assert has_element?(view, "[data-testid=lessons-open]", @text)
+    assert has_element?(view, "[data-testid=lessons-open]", "Release post")
+    assert count(view, "proposed") == "1"
+
+    for {place, name} <- [step: "Write the post", workflow: "Release post", project: "Content"],
+        do:
+          assert(
+            has_element?(view, "label:has([data-testid=lessons-place-#{place}])", name),
+            "#{place} is #{name}"
+          )
+
+    assert has_element?(view, "[data-testid=lessons-place-site]")
+
+    approve(view, "step")
+    assert %{state: :fresh, scope: :step, step_id: "write"} = again(ctx)
+    assert has_element?(view, "[data-testid=lessons-empty]", "No lesson waits for you")
+    assert render(view) =~ "The next run there reads it."
+    assert {count(view, "proposed"), count(view, "active")} == {"0", "1"}
+
+    active = ctx.admin |> as() |> open("active")
+    assert has_element?(active, "[data-testid=lessons-reach]", "Write the post")
+    assert has_element?(active, "[data-testid=lessons-effect][data-verdict=early]")
+
+    undo(view)
+    assert %{state: :needs_approval} = again(ctx)
+    assert has_element?(view, "[data-testid=lessons-open]", @text)
+  end
+
+  defp undo(view) do
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    settled(view)
+  end
+
+  test "dismissed with a reason it needs, it is on no tab and no run reads it", ctx do
+    view = ctx.admin |> as() |> open()
+    press(view, "lessons-dismiss")
+    answer(view, "It is in the house style.")
+    assert %{state: :needs_approval} = again(ctx)
+    assert share_request(ctx.lesson) == nil
+    assert for(tab <- ~w(proposed active retired), do: count(view, tab)) == ~w(0 0 0)
+    undo(view)
+    assert %{state: :open} = share_request(ctx.lesson)
+  end
+
+  test "retired with a reason it needs, it says who and why, and comes back", ctx do
+    view = ctx.admin |> as() |> open()
+    approve(view, "workflow")
+
+    view = ctx.admin |> as() |> open("active")
+    press(view, "lessons-open")
+
+    assert render(element(view, "[data-testid=checks-lessons-drawer]")) =~
+             People.display(ctx.admin)
+
+    assert has_element?(view, "[data-testid=checks-lessons-effect]", "Too early to say.")
+    press(view, "checks-lessons-retire")
+    answer(view, "It made them longer.")
+    assert %{state: :old, old_reason: "It made them longer."} = again(ctx)
+
+    view = ctx.admin |> as() |> open("retired")
+
+    assert has_element?(
+             view,
+             "[data-testid=lessons-row]",
+             "by #{People.display(ctx.admin)}: It made them longer."
+           )
+
+    press(view, "lessons-back")
+    assert %{state: :fresh} = again(ctx)
+    assert has_element?(view, "[data-testid=lessons-empty]", "No lesson is retired")
+  end
+
+  test "a second person's page follows what the first one answered", ctx do
+    first = ctx.admin |> as() |> open()
+    second = ctx.master_conn |> open()
+    ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+    approve(first, "project")
+    assert_receive {[:mishka_cms, :live_page, :settled], ^ref, _counts, _page}
+    settled(second)
+    assert has_element?(second, "[data-testid=lessons-empty]")
+  end
+
+  describe "who" do
+    test "a person who may not share reads the active ones, with no button", ctx do
+      reader =
+        create_user_with_permissions!(
+          ~w(admin:dashboard:automation:checks admin:dashboard:automation:knowledge
+             admin:dashboard:automation:workflow),
+          site_id: ctx.site.id
+        )
+
+      Ash.Seed.seed!(MishkaAutomation.ProjectMember, %{
+        site_id: ctx.site.id,
+        project_id: ctx.project.id,
+        user_id: reader.id,
+        role: :viewer
+      })
+
+      view = reader |> as() |> open()
+      refute has_element?(view, "[data-testid=checks-lessons-tabs-proposed]")
+      assert has_element?(view, "[data-testid=lessons-empty]", "No lesson is active")
+
+      render_hook(element(view, "#lessons"), "approve", %{
+        "request" => share_request(ctx.lesson).id,
+        "to" => "site"
+      })
+
+      assert %{state: :needs_approval} = again(ctx)
+
+      ctx.admin |> as() |> open() |> approve("project")
+      view = reader |> as() |> open()
+      press(view, "lessons-open")
+      assert has_element?(view, "[data-testid=checks-lessons-drawer]", "Content")
+      refute has_element?(view, "[data-testid=checks-lessons-retire]")
+    end
+
+    test "a role with no Knowledge is told so, and another site's person sees none", ctx do
+      checks = ["admin:dashboard:automation:checks"]
+      view = checks |> create_user_with_permissions!(site_id: ctx.site.id) |> as() |> open()
+      assert has_element?(view, "[data-testid=checks-lessons-role]")
+
+      stranger =
+        create_user_with_permissions!(["admin:dashboard:automation:*"],
+          site_id: create_site!().id
+        )
+
+      assert for(tab <- Learning.Lessons.tabs(), do: Learning.Lessons.rows(stranger, tab)) == [
+               [],
+               [],
+               []
+             ]
+    end
+
+    test "a master on All sites is asked to pick one", ctx do
+      assert ctx.master_conn |> open() |> has_element?("[data-testid=lessons-open]", @text)
+
+      AdminSite.keep(ctx.master, AdminSite.all())
+      view = ctx.master |> as() |> open()
+      assert has_element?(view, "[data-testid=checks-lessons-sites]")
+      refute has_element?(view, "[data-testid=lessons-row]")
+    end
+  end
+
+  test "the drawer of a proposed one says what people refused", ctx do
+    run = start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
+
+    card =
+      Ash.Seed.seed!(Wait, %{
+        site_id: ctx.site.id,
+        run_id: run.id,
+        workflow_id: ctx.workflow.id,
+        step_id: "ask",
+        kind: :decision,
+        state: :answered,
+        answer: %{"answer" => "rejected", "note" => "It invents a price."},
+        answer_kind: :rejected,
+        answered_at: DateTime.utc_now()
+      })
+
+    Ash.Seed.update!(ctx.lesson, %{from_card_ids: [card.id]})
+    view = ctx.admin |> as() |> open()
+    press(view, "lessons-open")
+    assert has_element?(view, "[data-testid=checks-lessons-drawer]", "It invents a price.")
+  end
+end

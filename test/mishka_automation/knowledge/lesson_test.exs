@@ -30,6 +30,8 @@ defmodule MishkaAutomation.Knowledge.LessonTest do
 
   alias MishkaAutomation.Knowledge.Lesson
 
+  doctest MishkaAutomation.Knowledge.Lesson
+
   @reason "Every version number needs a link to the changelog."
 
   defmodule Refuse do

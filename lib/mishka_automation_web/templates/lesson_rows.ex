@@ -1,0 +1,339 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Templates.LessonRows do
+  @moduledoc """
+  The rows of the Lessons section of Checks and learning (#338, design board Checks), the template of
+  `MishkaAutomation.LessonRow`'s table, one shape a tab:
+
+    * proposed: the lesson, which opens what it comes from, the places it may reach as chips to pick
+      one of, Approve and Dismiss;
+    * active: the lesson, where it reaches and what it changed in a few words, which opens the rest;
+    * retired: the lesson struck through, when it was retired, by whom and why, and Bring back.
+
+  The buttons are for a person who may decide (`MishkaAutomation.Learning.Lessons.may_decide?/1`);
+  another reads who does. Every press is the section's (`phx-target="#lessons"`,
+  `MishkaAutomationWeb.Checks.Lessons`), and the place picked goes with Approve.
+
+  ## Test ids
+
+  `lessons-row` (with `data-tab`), `lessons-open`, `lessons-place` (its value), `lessons-approve`,
+  `lessons-dismiss`, `lessons-reach`, `lessons-effect` (`data-verdict`), `lessons-back`,
+  `lessons-loading`, `lessons-empty`, `lessons-more`.
+  """
+
+  use MishkaCmsCoreWeb.TableTemplate
+
+  table_template do
+    features [:paginate]
+  end
+
+  alias MishkaAutomation.Learning.{Effect, Lessons, Proposals}
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCoreWeb.TableTemplate
+  alias MishkaGervaz.Table.Templates.Shared
+
+  @section "#lessons"
+  @soft "flex w-full items-center gap-2.5 rounded-xl border border-[#f0efea] bg-[#faf9f6] px-3 py-2 text-left max-[640px]:flex-wrap"
+  @button "mk-b2 inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-[10px] border px-[13px] text-xs font-bold phx-click-loading:opacity-60 max-[640px]:h-11"
+  @plain "border-[#ecebe6] bg-white text-[#3a382f]"
+
+  @impl true
+  def name, do: :lesson_rows
+
+  @impl true
+  def label, do: gettext("Lessons")
+
+  @impl true
+  def icon, do: "hero-light-bulb"
+
+  @impl true
+  def description, do: gettext("One row a lesson made of what people refused")
+
+  @impl true
+  def render(assigns) do
+    state = assigns.state
+
+    assigns =
+      assigns
+      |> assign(:loading?, state.loading in [:initial, :loading] and state.loading_type != :more)
+      |> assign(:tab, tab(state))
+
+    ~H"""
+    <div id={@static.id}>
+      <div :if={@loading?} class="mk-late flex flex-col gap-[7px]" data-testid="lessons-loading">
+        <span :for={_ <- 1..3} class="mk-skel h-[52px] rounded-xl"></span>
+      </div>
+      <div :if={@failed?}>{render_error(assigns)}</div>
+      <div
+        id={"#{@static.id}-rows"}
+        phx-update="stream"
+        class={["flex flex-col gap-2", @loading? && "mk-stale"]}
+      >
+        <.render_item
+          :for={{id, record} <- @stream}
+          id={id}
+          record={record}
+          static={@static}
+          state={@state}
+        />
+      </div>
+      <.nothing :if={@empty? and !@failed? and !@loading?} tab={@tab} />
+      <div :if={@state.has_more?} class="mt-2.5 flex" data-testid="lessons-more">
+        <Helpers.load_more static={@static} state={@state} myself={@myself} />
+      </div>
+      {Shared.render_overlays(assigns)}
+    </div>
+    """
+  end
+
+  defp tab(state) do
+    given = to_string(Helpers.filter_value(state, :tab))
+    Enum.find(Lessons.tabs(), :proposed, &(Atom.to_string(&1) == given))
+  end
+
+  attr(:tab, :atom, required: true)
+
+  defp nothing(assigns) do
+    {title, text} = empty(assigns.tab)
+    assigns = assign(assigns, title: title, text: text)
+
+    ~H"""
+    <div
+      class="flex flex-col items-center gap-1.5 rounded-xl border border-dashed border-[#e1dfd8] px-3 py-[30px] text-center"
+      data-testid="lessons-empty"
+    >
+      <span
+        :if={@tab == :proposed}
+        class="flex size-10 items-center justify-center rounded-xl bg-[#edf7f1] text-[#177a53]"
+      >
+        <Components.glyph name="check" size={18} stroke="2.2" />
+      </span>
+      <div class="text-[13.5px] font-bold text-[#17161a]">{@title}</div>
+      <div class="max-w-[340px] text-[12.5px] font-medium leading-[1.5] text-[#6f6d68]">{@text}</div>
+    </div>
+    """
+  end
+
+  defp empty(:proposed) do
+    {gettext("No lesson waits for you"),
+     gettext(
+       "The nightly job reads what people rejected and proposes new lessons at {$time}, the site's own time.",
+       time: Calendar.strftime(Time.new!(Proposals.hour(), 0, 0), "%H:%M")
+     )}
+  end
+
+  defp empty(:active),
+    do:
+      {gettext("No lesson is active"),
+       gettext("Approve a proposed one, and the next run in its reach reads it.")}
+
+  defp empty(:retired),
+    do:
+      {gettext("No lesson is retired"),
+       gettext("Retire a lesson that stopped helping from the Active list.")}
+
+  @impl true
+  def render_item(%{record: %{tab: tab, lesson: lesson}} = assigns) do
+    assigns =
+      assign(assigns,
+        tab: tab,
+        lesson: lesson,
+        new?: TableTemplate.just_arrived?(assigns.record),
+        decides?: Lessons.may_decide?(assigns.state.current_user)
+      )
+
+    ~H"""
+    <div
+      id={@id}
+      class={[@new? && "[animation:mk-in_.2s]"]}
+      data-testid="lessons-row"
+      data-tab={@tab}
+      data-lesson={@lesson.id}
+    >
+      <.proposed :if={@tab == :proposed} id={@id} lesson={@lesson} />
+      <.active :if={@tab == :active} lesson={@lesson} />
+      <.retired :if={@tab == :retired} lesson={@lesson} decides?={@decides?} />
+    </div>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:lesson, :map, required: true)
+
+  defp proposed(assigns) do
+    assigns = assign(assigns, section: @section, button: @button, plain: @plain)
+
+    ~H"""
+    <form
+      id={@id <> "-answer"}
+      phx-submit="approve"
+      phx-target={@section}
+      class="rounded-[13px] border border-[#ecebe6] bg-white px-3.5 py-3"
+    >
+      <input type="hidden" name="request" value={@lesson.request_id} />
+      <.words lesson={@lesson} tab={:proposed} serif />
+      <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <fieldset class="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
+          <legend class="float-left me-1 p-0 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
+            {gettext("Reaches")}
+          </legend>
+          <label
+            :for={place <- @lesson.places}
+            title={place.line}
+            class="inline-flex max-w-[220px] cursor-pointer items-center rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold text-[#3a382f] has-checked:border-[#c3c1f0] has-checked:bg-[#f2f1fc] has-checked:text-[#4f4bcc] has-focus-visible:outline-2 has-focus-visible:outline-[#4f4bcc] max-[640px]:py-2.5"
+          >
+            <input
+              type="radio"
+              name="to"
+              value={place.value}
+              checked={place.value == @lesson.asked}
+              class="sr-only"
+              data-testid={"lessons-place-" <> place.value}
+            />
+            <span class="truncate">{place.name}</span>
+          </label>
+        </fieldset>
+        <span class="ms-auto inline-flex items-center gap-1.5">
+          <button
+            type="submit"
+            class={[@button, "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"]}
+            phx-disable-with={gettext("Approving…")}
+            data-testid="lessons-approve"
+          >
+            {gettext("Approve")}
+          </button>
+          <button
+            type="button"
+            phx-click="dismiss"
+            phx-value-id={@lesson.request_id}
+            phx-target={@section}
+            class={[@button, @plain]}
+            data-testid="lessons-dismiss"
+          >
+            {gettext("Dismiss")}
+          </button>
+        </span>
+      </div>
+    </form>
+    """
+  end
+
+  attr(:lesson, :map, required: true)
+  attr(:tab, :atom, required: true)
+  attr(:serif, :boolean, default: false)
+
+  defp words(assigns) do
+    assigns = assign(assigns, section: @section, font: Components.serif_font())
+
+    ~H"""
+    <button
+      type="button"
+      phx-click="open"
+      phx-value-id={@lesson.id}
+      phx-target={@section}
+      class="mk-row -mx-1 -my-0.5 block w-full cursor-pointer rounded-[9px] border-0 bg-transparent px-1 py-0.5 text-left"
+      title={gettext("See why it was proposed")}
+      data-testid="lessons-open"
+    >
+      <span class={["block text-[17px] font-medium leading-[1.3] text-[#17161a]", @font]}>
+        {@lesson.text}
+      </span>
+      <span class="mt-1 block text-[11.5px] font-medium text-[#6f6d68]">{from(@lesson)}</span>
+    </button>
+    """
+  end
+
+  defp from(%{source: source, workflow: nil}), do: source
+  defp from(%{source: nil, workflow: workflow}), do: workflow
+  defp from(%{source: source, workflow: workflow}), do: "#{source} · #{workflow}"
+
+  attr(:lesson, :map, required: true)
+
+  defp active(assigns) do
+    assigns =
+      assign(assigns,
+        section: @section,
+        soft: @soft,
+        verdict: Effect.verdict(assigns.lesson.effect)
+      )
+
+    ~H"""
+    <button
+      type="button"
+      phx-click="open"
+      phx-value-id={@lesson.id}
+      phx-target={@section}
+      class={["mk-row cursor-pointer", @soft]}
+      data-testid="lessons-open"
+    >
+      <span class="min-w-0 flex-auto text-[12.5px] font-semibold text-[#17161a] max-[640px]:basis-full">
+        {@lesson.text}
+      </span>
+      <Components.chip class="max-w-[180px] bg-white" testid="lessons-reach">
+        <span class="truncate">{@lesson.place}</span>
+      </Components.chip>
+      <span
+        class={[
+          "flex-none whitespace-nowrap rounded-full px-[9px] py-[3px] text-[10.5px] font-bold",
+          tone(@verdict)
+        ]}
+        data-testid="lessons-effect"
+        data-verdict={@verdict}
+      >
+        {Effect.short(@lesson.effect)}
+      </span>
+    </button>
+    """
+  end
+
+  defp tone(:less), do: "bg-[#fbeef1] text-[#a23a52]"
+  defp tone(:told), do: "bg-[#f2f1fc] text-[#4f4bcc]"
+  defp tone(:early), do: "bg-[#f2f1ec] text-[#5c5a54]"
+
+  attr(:lesson, :map, required: true)
+  attr(:decides?, :boolean, required: true)
+
+  defp retired(assigns) do
+    assigns = assign(assigns, section: @section, soft: @soft, button: @button, plain: @plain)
+
+    ~H"""
+    <div class={@soft}>
+      <span class="min-w-0 flex-auto max-[640px]:basis-full">
+        <span class="block text-[12.5px] font-semibold text-[#5c5a54] line-through">
+          {@lesson.text}
+        </span>
+        <span class="block text-[11px] font-medium text-[#6f6d68]">{retired_line(@lesson)}</span>
+      </span>
+      <Components.chip class="max-w-[180px] bg-white" testid="lessons-reach">
+        <span class="truncate">{@lesson.place}</span>
+      </Components.chip>
+      <button
+        :if={@decides?}
+        type="button"
+        phx-click="back"
+        phx-value-id={@lesson.id}
+        phx-target={@section}
+        class={[@button, @plain, "flex-none"]}
+        data-testid="lessons-back"
+      >
+        <Components.glyph name="undo" size={12} stroke="2" />{gettext("Bring back")}
+      </button>
+    </div>
+    """
+  end
+
+  defp retired_line(%{at: nil}), do: gettext("Retired")
+
+  defp retired_line(%{at: at, by: nil}),
+    do: gettext("Retired {$when}, its end date", when: Words.day(at))
+
+  defp retired_line(%{at: at, by: by, why: why}) when why in [nil, ""],
+    do: gettext("Retired {$when} by {$who}", when: Words.day(at), who: by)
+
+  defp retired_line(%{at: at, by: by, why: why}),
+    do: gettext("Retired {$when} by {$who}: {$why}", when: Words.day(at), who: by, why: why)
+end

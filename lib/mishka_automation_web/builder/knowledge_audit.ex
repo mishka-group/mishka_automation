@@ -76,10 +76,9 @@ defmodule MishkaAutomationWeb.Builder.KnowledgeAudit do
       message: gettext("It reads notes before it asks, and there is no memory it may read"),
       detail:
         gettext(
-          "A run reads what its person may read. You may read none of the memories this step looks in, so it would be given no note and no lesson."
+          "A run reads what its person may read. You may read none of the memories this step looks in, so it would be given no note."
         ),
-      suggestion:
-        gettext("Pick a memory you may read under Add notes and lessons, or turn the switch off."),
+      suggestion: gettext("Pick a memory you may read under Add notes, or turn the switch off."),
       fixes: []
     }
 

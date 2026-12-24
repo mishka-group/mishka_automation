@@ -77,10 +77,14 @@ defmodule MishkaAutomation.Evals.Night do
   @spec due?(String.t(), DateTime.t()) :: boolean()
   def due?(site_id, now) do
     case of(site_id) do
-      %{on?: true, hour: hour} -> local(now, zone(site_id)).hour == hour
+      %{on?: true, hour: hour} -> hour(site_id, now) == hour
       _off -> false
     end
   end
+
+  @doc "The hour it is on `site_id` at `now`, in its own time zone."
+  @spec hour(String.t() | nil, DateTime.t()) :: 0..23
+  def hour(site_id, now), do: local(now, zone(site_id)).hour
 
   defp local(now, zone) do
     case DateTime.shift_zone(now, zone) do

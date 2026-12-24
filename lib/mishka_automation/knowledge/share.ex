@@ -18,8 +18,13 @@ defmodule MishkaAutomation.Knowledge.Share do
   memory's), and "The whole site" is the memory itself when it is shared, else the site's own
   memory (`KnowledgeMemory` of origin `:site`), which is a move.
 
+  **A lesson** (#338) also reaches "This step": the step whose answer was judged, in every run of its
+  workflow. Its step and its workflow are what it is about (`about_step_id`, `about_workflow_id`),
+  which it carries wherever it is.
+
   A person who decides picks any place up to the one asked, never wider (`options/5`); a request
-  to move to another memory offers that place alone. "Keep narrow" leaves the note where the
+  to move to another memory offers that place alone. A lesson asks for its project, and may be let
+  reach the whole site too, since nobody chose the place it asks for. "Keep narrow" leaves the note where the
   request found it (`from`), and Undo of an approval puts it back there.
 
   ## What asks by itself
@@ -49,7 +54,7 @@ defmodule MishkaAutomation.Knowledge.Share do
   alias MishkaInstaller.Event.Hook
 
   @ladder [:personal, :step, :run, :workflow, :project, :site]
-  @offered [:run, :workflow, :project, :site]
+  @offered [:step, :run, :workflow, :project, :site]
   @sharers [
     "admin:dashboard:automation:knowledge:share",
     "admin:api:automation:knowledge:share"
@@ -113,6 +118,10 @@ defmodule MishkaAutomation.Knowledge.Share do
   defp from_rank(%{state: :needs_approval}), do: rank(:held)
   defp from_rank(%{scope: scope}), do: rank(scope)
 
+  defp target(%{kind: :lesson, about_step_id: id}, %{kind: kind} = memory, :step, _site)
+       when kind != :personal and is_binary(id),
+       do: %{scope: :step, memory_id: memory.id}
+
   defp target(%{run_id: id}, %{kind: kind} = memory, :run, _site)
        when kind != :personal and is_binary(id),
        do: %{scope: :run, memory_id: memory.id}
@@ -161,8 +170,15 @@ defmodule MishkaAutomation.Knowledge.Share do
       |> Enum.filter(&(rank(&1.scope) <= rank(asked.scope)))
       |> Enum.reject(&(&1.scope == asked.scope))
 
-    narrower ++ moves(asked, narrower, memory, projects) ++ [asked]
+    narrower ++
+      moves(asked, narrower, memory, projects) ++
+      [asked] ++ wider(request, memory, site_memory_id)
   end
+
+  defp wider(%{origin: :lesson, to_scope: :project}, memory, site_memory_id),
+    do: List.wrap(target(%{}, memory, :site, site_memory_id))
+
+  defp wider(_request, _memory, _site_memory_id), do: []
 
   defp moves(%{scope: :site}, narrower, memory, projects) do
     case Enum.any?(narrower, &(&1.scope == :project)) do
@@ -213,6 +229,7 @@ defmodule MishkaAutomation.Knowledge.Share do
   @spec reach(map(), target(), map()) :: map()
   def reach(note, %{scope: scope, memory_id: memory_id}, memory) do
     kept = NoteScope.keeps(scope)
+    note = about(note, scope)
 
     ids =
       Map.new(NoteScope.ids(), fn id ->
@@ -229,6 +246,13 @@ defmodule MishkaAutomation.Knowledge.Share do
 
     Map.merge(ids, %{memory_id: memory_id, scope: scope, owner_id: owner_id, state: :fresh})
   end
+
+  # A lesson's step and workflow are the ones it is about, whatever the place it is in kept.
+  defp about(%{kind: :lesson, about_workflow_id: id} = note, scope)
+       when scope in [:step, :workflow] and is_binary(id),
+       do: %{note | workflow_id: id, step_id: note.about_step_id, run_id: nil}
+
+  defp about(note, _scope), do: note
 
   @doc "Where `note` is now, as a request keeps it (`from`), so Keep narrow and Undo find it again."
   @spec place(map()) :: map()
@@ -275,8 +299,9 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   ## Words
 
-  @doc "A place as the Ask form names it: This run, The workflow, The project, The whole site."
+  @doc "A place as the Ask form names it: This step, This run, The workflow, The project, The whole site."
   @spec ask_name(atom()) :: String.t()
+  def ask_name(:step), do: gettext("This step")
   def ask_name(:run), do: gettext("This run")
   def ask_name(:workflow), do: gettext("The workflow")
   def ask_name(:project), do: gettext("The project")
@@ -284,6 +309,7 @@ defmodule MishkaAutomation.Knowledge.Share do
 
   @doc "Who reads a place, the line under its card on the Ask form."
   @spec ask_line(atom()) :: String.t()
+  def ask_line(:step), do: gettext("The step it was said of, in every run.")
   def ask_line(:run), do: gettext("Later steps of the same run.")
   def ask_line(:workflow), do: gettext("Every run of its workflow.")
   def ask_line(:project), do: gettext("Every workflow and bot of its project.")

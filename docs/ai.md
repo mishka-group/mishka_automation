@@ -1012,7 +1012,8 @@ the answer. In the Builder a person types the question and picks the search from
 
 ### Notes and lessons before, a note after (#314)
 
-Generate, Extract, Classify and the agent take two switches beside their `prompt`. Answer from notes
+Generate, Extract, Classify and the agent read the approved lessons in their reach before they ask,
+unless their own `notes.lessons` is false (ADR 0067), and take two more switches beside their `prompt`. Answer from notes
 has its own `sources`, and Compare neither. In the Builder they are under "Knowledge it reads" and
 "Knowledge it writes" of the step's Skills chip (`AI.Builder.NotesSetup`):
 
@@ -1023,7 +1024,8 @@ has its own `sources`, and Compare neither. In the Builder they are under "Knowl
 ```
 
 - **`notes`** (Settings, Step pipeline: "Add notes and lessons"): before each try, Knowledge reads the
-  approved lessons of the workflow (the newest five) and searches for `about` (its placeholders
+  approved lessons in the step's reach (its own, its workflow's, its project's and the site's, the
+  newest twenty) and, with `on`, searches for `about` (its placeholders
   filled; empty: the first 500 letters of the filled prompt), as the run's person, and puts both in
   `notes.given` of the step's settings for that call. The step sends them after its prompt, lessons
   first, each in a fence of its own (`Prompt.given/1`, `Fence.blocks/1`), under a sentence that says they

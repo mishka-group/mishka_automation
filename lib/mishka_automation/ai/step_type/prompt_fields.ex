@@ -9,8 +9,8 @@ defmodule MishkaAutomation.AI.StepType.PromptFields do
 
     * `prompt`: what the step asks, its `{{path}}` placeholders filled from the run
       (`MishkaAutomation.StepType.Helpers.written/2`), sent last;
-    * `notes`: whether it reads the site's notes and its workflow's approved lessons before it asks
-      (`on`, off unless set): what it looks for (`about`, its placeholders filled; the start of the
+    * `notes`: what it reads before it asks: the approved lessons in its reach (`lessons`, on unless
+      set to false) and the site's notes (`on`, off unless set): what it looks for (`about`, its placeholders filled; the start of the
       prompt when empty), the memories it narrows the workflow's to (`memory_ids`) and how many
       notes at most (`limit`, 1 to 10, 5 unless set). `given` is what the step pipeline's "Add notes
       and lessons" read for this call (`MishkaAutomation.Knowledge.StepNotes`), never saved: the
@@ -32,7 +32,12 @@ defmodule MishkaAutomation.AI.StepType.PromptFields do
       field :on, boolean(),
         default: false,
         derives: "validate(boolean)",
-        doc: "Whether it reads notes and lessons before it asks."
+        doc: "Whether it reads the notes that fit before it asks."
+
+      field :lessons, boolean(),
+        default: true,
+        derives: "validate(boolean)",
+        doc: "Whether it reads the approved lessons in its reach before it asks."
 
       field :about, String.t(),
         derives: "sanitize(trim) validate(optional=[string, max_len=500])",

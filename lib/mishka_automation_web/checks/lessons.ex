@@ -1,0 +1,439 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Checks.Lessons do
+  @moduledoc """
+  "Lessons" on Checks and learning (#338, design board Checks): what people refused, as lessons. The
+  night proposes them (`MishkaAutomation.Learning.Proposals`), a person approves one and picks how far
+  it reaches, and one that stopped helping is retired and can come back.
+
+  A section of `automation.checks` (`MishkaAutomationWeb.Checks.Section`). Its address parameter is
+  `lessons`: `proposed` (the first), `active` or `retired`. The rows are a gervaz table
+  (`MishkaAutomation.LessonRow`), one a tab; the counts are read off the first paint and again when a
+  note or a share request of the site moves, and the table with them.
+
+  What waits is shown to who may share notes, since they decide; anyone else who reads Knowledge has
+  the other two tabs. Every answer is the person's own (`MishkaAutomation.Learning.Lessons`), so it
+  shows on Knowledge and in Decisions as well, and each has its Undo. On All sites it asks for a
+  site: a lesson is one site's own.
+
+  ## Test ids
+
+  `checks-lessons`, `checks-lessons-tabs`, `checks-lessons-sites`, `checks-lessons-role`,
+  `checks-lessons-many`, `checks-lessons-drawer`, `checks-lessons-from`, `checks-lessons-effect`,
+  `checks-lessons-retire`; the rows' in `MishkaAutomationWeb.Templates.LessonRows`.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Logger
+
+  alias MishkaAutomation.Knowledge.{Capture, StepNotes}
+  alias MishkaAutomation.Learning.{Effect, Lessons}
+  alias MishkaAutomation.{LessonRow, Topics}
+  alias MishkaAutomationWeb.Checks.Section
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Refresh
+  alias MishkaAutomationWeb.Run.Words
+  alias MishkaCmsCoreWeb.Live.Admin.{UrlNames, Windows}
+  alias MishkaGervaz.Toast
+
+  @drawer "checks-lesson-drawer"
+  @names [prefix: "ls", filters: [:tab]]
+
+  @impl true
+  def mount(socket) do
+    {:ok, assign(socket, counts: nil, lesson: nil, judged: [], started?: false, refresh_due: nil)}
+  end
+
+  @impl true
+  def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
+
+  def update(%{context: context} = assigns, socket) do
+    new_socket =
+      socket
+      |> assign(assigns)
+      |> assign(:reads?, Lessons.may_read?(context.actor))
+      |> assign(:tab, tab(context.params["lessons"], Lessons.tabs(context.actor)))
+      |> first()
+
+    {:ok, new_socket}
+  end
+
+  defp tab(given, [first | _others] = tabs),
+    do: Enum.find(tabs, first, &(Atom.to_string(&1) == given))
+
+  defp first(%{assigns: %{reads?: true, context: %{site_id: id}}} = socket) when is_binary(id),
+    do: Section.first(socket, &read/1)
+
+  defp first(socket), do: socket
+
+  defp read(%{assigns: %{context: %{actor: actor}}}), do: fn -> Lessons.counts(actor) end
+
+  ## What it hears
+
+  defp heard(%{assigns: %{started?: false}} = socket, _message), do: socket
+
+  defp heard(socket, {:moved, topics}) do
+    site_id = socket.assigns.context.site_id
+
+    case Section.moved?(topics, Topics.lessons(site_id)) do
+      true -> socket |> rows_again() |> Refresh.refresh(&read/1)
+      false -> socket
+    end
+  end
+
+  defp heard(%{assigns: %{refresh_due: due}} = socket, :refresh_due) when is_reference(due),
+    do: Refresh.due(socket, &read/1)
+
+  defp heard(socket, {:toast_undo, {:checks_lesson, step, id}}), do: undo(socket, step, id)
+
+  defp heard(socket, {:answer, "dismiss", %{"id" => id} = params}) do
+    decided(socket, Lessons.dismiss(id, words(params), actor(socket)), fn request ->
+      Toast.send_toast(:info, gettext("The lesson was dismissed."),
+        undo: {:checks_lesson, :undo, request.id}
+      )
+    end)
+  end
+
+  defp heard(socket, {:answer, "retire", %{"id" => id} = params}) do
+    decided(socket, Lessons.retire(id, words(params), actor(socket)), fn note ->
+      Section.window(:close, @drawer)
+
+      Toast.send_toast(:info, gettext("The lesson was retired."),
+        undo: {:checks_lesson, :back, note.id}
+      )
+    end)
+  end
+
+  defp heard(socket, _message), do: socket
+
+  defp undo(socket, :undo, id) do
+    decided(socket, Lessons.undo(id, actor(socket)), fn _request ->
+      Toast.send_toast(:ok, gettext("The answer was taken back. The lesson waits again."))
+    end)
+  end
+
+  defp undo(socket, :back, id) do
+    decided(socket, Lessons.bring_back(id, actor(socket)), fn _note -> active_again() end)
+  end
+
+  defp active_again,
+    do:
+      Toast.send_toast(
+        :ok,
+        gettext("The lesson is active again. The next run in its reach reads it.")
+      )
+
+  defp words(params) do
+    case String.trim(params["reason"] || "") do
+      "" -> nil
+      why -> why
+    end
+  end
+
+  defp actor(%{assigns: %{context: %{actor: actor}}}), do: actor
+
+  # The page reads what moved at once; a refusal is said in the action's own words.
+  defp decided(socket, {:ok, done}, tell) do
+    tell.(done)
+    socket |> rows_again() |> Refresh.refresh(&read/1, now: true)
+  end
+
+  defp decided(socket, {:error, error}, _tell) do
+    message = Capture.sentence(error)
+    Logger.warning("[mishka_automation] a step on a lesson was refused: " <> message)
+    Toast.send_toast(:error, message)
+    rows_again(socket)
+  end
+
+  defp rows_again(%{assigns: %{tab: tab}} = socket) do
+    send_update(MishkaGervaz.Table.Web.Live, id: table(tab), gervaz_refresh: true)
+    socket
+  end
+
+  defp table(tab), do: "checks-lessons-#{tab}"
+
+  ## What a person presses
+
+  @impl true
+  def handle_event("approve", %{"request" => id} = params, socket) do
+    new_socket =
+      decided(socket, Lessons.approve(id, params["to"], actor(socket)), fn request ->
+        Toast.send_toast(:ok, approved(request), undo: {:checks_lesson, :undo, request.id})
+      end)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("dismiss", %{"id" => id}, socket) do
+    confirm = [
+      title: gettext("Dismiss this lesson?"),
+      body:
+        gettext(
+          "It is not used. The nightly job will not propose it again from the same rejections."
+        ),
+      confirm_label: gettext("Dismiss it"),
+      reason: [
+        label: gettext("Why (kept with it)"),
+        placeholder: gettext("It is already in the house style"),
+        required: true
+      ]
+    ]
+
+    {:noreply, Section.ask(socket, confirm, "dismiss", %{"id" => id})}
+  end
+
+  def handle_event("retire", %{"id" => id}, socket) do
+    confirm = [
+      title: gettext("Retire this lesson?"),
+      body: gettext("The next run stops reading it. It can come back from Retired."),
+      confirm_label: gettext("Retire it"),
+      tone: :danger,
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("It made posts longer without making them better"),
+        required: true
+      ]
+    ]
+
+    {:noreply, Section.ask(socket, confirm, "retire", %{"id" => id})}
+  end
+
+  def handle_event("back", %{"id" => id}, socket) do
+    new_socket =
+      decided(socket, Lessons.bring_back(id, actor(socket)), fn _note -> active_again() end)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("open", %{"id" => id}, %{assigns: %{tab: tab}} = socket) do
+    actor = actor(socket)
+
+    case Lessons.rows(actor, tab, ids: [id]) do
+      [lesson] ->
+        Section.drawer(@drawer)
+        {:noreply, assign(socket, lesson: lesson, judged: Lessons.judged(id, actor))}
+
+      [] ->
+        Toast.send_toast(:info, gettext("This lesson moved to another tab."))
+        {:noreply, rows_again(socket)}
+    end
+  end
+
+  def handle_event("retry", _params, socket),
+    do: {:noreply, Refresh.refresh(socket, &read/1, now: true)}
+
+  defp approved(%{decided_scope: scope}) do
+    gettext("Approved for {$place}. The next run there reads it.",
+      place: MishkaAutomation.Knowledge.Share.shared_with(scope)
+    )
+  end
+
+  @impl true
+  def handle_async(:refresh, {:ok, counts}, socket),
+    do: {:noreply, socket |> assign(:counts, counts) |> Refresh.refreshed(&read/1)}
+
+  def handle_async(:refresh, {:exit, _reason}, socket),
+    do: {:noreply, Refresh.refreshed(socket, &read/1)}
+
+  ## Drawing
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div id="lessons" class="scroll-mt-20">
+      <Section.card data-testid="checks-lessons">
+        <Section.head title={gettext("Lessons")}>
+          <:sub>{sub(@tab)}</:sub>
+          <Components.segmented
+            :if={@reads? and !@context.all_sites}
+            label={gettext("Which lessons")}
+            value={@tab}
+            options={options(@counts, @context)}
+            testid="checks-lessons-tabs"
+          />
+        </Section.head>
+
+        <p
+          :if={@context.all_sites}
+          class="m-0 mt-3 text-[12.5px] font-medium text-[#6f6d68]"
+          data-testid="checks-lessons-sites"
+        >
+          {gettext("A lesson is one site's own. Pick a site at the top to see its lessons.")}
+        </p>
+        <p
+          :if={!@reads? and !@context.all_sites}
+          class="m-0 mt-3 text-[12.5px] font-medium text-[#6f6d68]"
+          data-testid="checks-lessons-role"
+        >
+          {gettext("Lessons are notes of Knowledge, which your role does not open.")}
+        </p>
+        <div :if={@reads? and !@context.all_sites} class="mt-[13px]">
+          <Components.drawer_note
+            :if={@tab == :active and many?(@counts)}
+            class="mb-2"
+            testid="checks-lessons-many"
+          >
+            {gettext(
+              "A step reads the {$count} newest lessons in its reach. Retire those it no longer needs.",
+              count: StepNotes.most_lessons()
+            )}
+          </Components.drawer_note>
+          <.live_component
+            module={MishkaGervaz.Table.Web.Live}
+            id={table(@tab)}
+            resource={LessonRow}
+            current_user={@context.actor}
+            url_state={url_state(@tab)}
+          />
+        </div>
+      </Section.card>
+
+      <Windows.drawer
+        id="checks-lesson-drawer"
+        title={(@lesson && @lesson.text) || gettext("Lesson")}
+        sub={drawer_sub(@lesson, @tab)}
+        icon="book"
+        ui={UIAdapter}
+      >
+        <div :if={@lesson} class="flex flex-col gap-4" data-testid="checks-lessons-drawer">
+          <.facts :if={@tab == :active} lesson={@lesson} />
+          <Components.drawer_section title={gettext("The answers it comes from")}>
+            <Components.drawer_list :if={@judged != []} items={Enum.map(@judged, &said/1)} />
+            <p :if={@judged == []} class="m-0 text-[12.5px] font-medium text-[#6f6d68]">
+              {gettext("Their cards are gone, or your role does not open them.")}
+            </p>
+          </Components.drawer_section>
+          <Components.drawer_section
+            :if={@tab == :proposed}
+            title={gettext("How far it can reach")}
+          >
+            <Components.drawer_list items={
+              Enum.map(@lesson.places, &%{title: &1.name, note: &1.line})
+            } />
+          </Components.drawer_section>
+          <Components.drawer_note :if={@tab == :proposed} tone={:info}>
+            {gettext("An approved lesson is read by the next run in its reach at once.")}
+          </Components.drawer_note>
+        </div>
+        <:actions>
+          <Components.action_button phx-click={Windows.ask_close("checks-lesson-drawer")}>
+            {gettext("Close")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@lesson && @tab == :active && Lessons.may_decide?(@context.actor)}
+            variant={:danger}
+            phx-click="retire"
+            phx-value-id={@lesson.id}
+            phx-target={@myself}
+            data-testid="checks-lessons-retire"
+          >
+            {gettext("Retire it")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@lesson && @tab == :proposed && @lesson.workflow_id}
+            variant={:primary}
+            navigate={Routes.workflow_path(@lesson.workflow_id)}
+          >
+            {gettext("Open the workflow")}
+          </Components.action_button>
+        </:actions>
+      </Windows.drawer>
+    </div>
+    """
+  end
+
+  attr(:lesson, :map, required: true)
+
+  defp facts(assigns) do
+    assigns =
+      assign(assigns,
+        verdict: Effect.verdict(assigns.lesson.effect),
+        rows: [
+          {gettext("Reaches"), assigns.lesson.place},
+          {gettext("Approved by"), assigns.lesson.by || gettext("someone")},
+          {gettext("Active since"), Words.day(assigns.lesson.since)},
+          {gettext("Read by"), read_by(assigns.lesson.read_by)}
+        ]
+      )
+
+    ~H"""
+    <Components.drawer_section title={gettext("The lesson")}>
+      <Components.drawer_rows rows={@rows} />
+    </Components.drawer_section>
+    <Components.drawer_section title={gettext("What changed since")} testid="checks-lessons-effect">
+      <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+        {Effect.sentence(@lesson.effect)}
+      </p>
+      <Components.drawer_note :if={@verdict == :less} tone={:warn} class="mt-2">
+        {gettext(
+          "Fewer answers were approved the first time since. That may have other reasons: a person decides whether to retire it."
+        )}
+      </Components.drawer_note>
+    </Components.drawer_section>
+    """
+  end
+
+  defp read_by(0), do: gettext("no run yet")
+
+  defp read_by(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 run so far}}\n* {{{$count} runs so far}}",
+        count: count
+      )
+
+  defp said(answer),
+    do: %{
+      title: answer.note || gettext("No reason was given"),
+      note: "#{kind(answer.kind)} · #{Words.day(answer.at)}",
+      tone: :danger
+    }
+
+  defp kind(:changes), do: gettext("Sent back")
+  defp kind(_refused), do: gettext("Refused")
+
+  defp drawer_sub(nil, _tab), do: nil
+  defp drawer_sub(lesson, :active), do: gettext("Active · reaches {$place}", place: lesson.place)
+  defp drawer_sub(%{source: source}, _tab), do: source
+
+  defp sub(:proposed),
+    do:
+      gettext("Proposed each night from rejections. You approve one and pick how far it reaches.")
+
+  defp sub(:active),
+    do: gettext("What every run in their reach reads. Press one to see what changed since.")
+
+  defp sub(:retired),
+    do: gettext("No run reads these any more. A retired lesson can come back.")
+
+  defp options(counts, context) do
+    for tab <- Lessons.tabs(context.actor) do
+      %{
+        value: tab,
+        label: tab_name(tab),
+        count: counts && counts[tab],
+        patch: Section.path(context, %{"lessons" => Atom.to_string(tab)}) <> "#lessons"
+      }
+    end
+  end
+
+  defp tab_name(:proposed), do: gettext("Proposed")
+  defp tab_name(:active), do: gettext("Active")
+  defp tab_name(:retired), do: gettext("Retired")
+
+  defp many?(nil), do: false
+  defp many?(%{active: active}), do: active > StepNotes.most_lessons()
+
+  defp url_state(tab),
+    do:
+      UrlNames.decode(
+        %{"tab" => Atom.to_string(tab)},
+        Routes.checks_path(),
+        LessonRow,
+        @names
+      )
+end

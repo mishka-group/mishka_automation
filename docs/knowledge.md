@@ -916,19 +916,20 @@ the step with their sentence. In the sandbox it answers a sample. A rule that ne
 reads the media library (`runtime:media:read`) stops this step too, and one on this step stops the tool
 (`Hub.Rules.Names`).
 
-**In an AI step (#314)**: a step whose settings turn `notes` or `keep` on reads before it asks and
+**In an AI step (#314, #338)**: a step reads the approved lessons in its reach before it asks unless its
+`notes.lessons` is false (ADR 0067); one whose settings turn `notes` or `keep` on also reads notes, or
 keeps its answer after (`Knowledge.StepNotes`; [ai.md](ai.md), "Notes and lessons before"). Two hooks of
 the site's step pipeline do it, `Hooks.AddNotesAndLessons` ("Add notes and lessons") and
 `Hooks.WriteMemory` ("Write memory"); a site that switches one off gives no step notes, or keeps no
 answer, from the next step on. They name no model and no AI module, so they work for any step type
 whose settings hold the two fields.
 
-- **Read**: the run's own reader. The lessons (kind `lesson`, `fresh`, of the workflow, its project or
-  the site, newest five) in one read, then a search in the memories the step and the workflow name,
+- **Read**: the run's own reader. The lessons (kind `lesson`, `fresh`, of the step, its workflow, its
+  project or the site, newest twenty) in one read, then a search in the memories the step and the workflow name,
   told to leave those lessons out (`without:` of a search), so a lesson takes no note's place. A
   waiting note, a personal one, another workflow's and another site's are in neither.
-- **Queries**: both switches off, none. `notes`: the lessons, one insert of the lessons read, and the
-  search's own. `keep`: Keep a note's own.
+- **Queries**: the lessons in one read and one insert of those read, none with lessons and both switches
+  off. `notes`: the search's own. `keep`: Keep a note's own.
 - **Kept**: `run` scope unless `workflow` is set, never wider, never a lesson; one a step and visit;
   it waits where `bot_notes_wait` is on. A note of a run is found by the run's later steps once it is
   indexed, a moment after it is kept.
@@ -1024,6 +1025,21 @@ Decisions knows nothing of this: an answer, once committed, is told on
 "Kept as a lesson. It waits in Knowledge." One card keeps one lesson, however often its answer is
 handled. An answer that keeps none costs no query more. The words are what a person wrote: data of
 the note, never an instruction.
+
+**Lessons on Checks and learning (built, #338).** Nobody has to keep a lesson by hand.
+
+- **The night proposes** (`Learning.Proposals`, 03:00 of the site's own time, looked at hourly by
+  `KnowledgeNote :propose_lessons`): what people said was wrong with the answers of one step
+  (`Learning.Judged`) in 30 days, two at least, three after a dismissal, becomes one lesson that waits.
+  Its words are one sentence of the `fast_cheap` model, or the newest reason with no model, no answer
+  or a reason that looks private. A held-back example of a suite teaches nothing.
+- **A person decides** (`Learning.Lessons`, the section `Checks.Lessons`): Approve with the place it
+  reaches (the step, the workflow, the project, the site), Dismiss, Retire with a reason, Bring back, each
+  with Undo. They are the lesson's share request and the note's own steps, so Knowledge and Decisions
+  tell the same.
+- **What it changed** (`Learning.Effect`): the answers on its step's card approved the first time, 30
+  days before it was active and since, as two counts. Under ten on a side it is too early to say; with
+  fewer since, a person is asked whether to retire it. Never a percent, never a proof.
 
 ## The SDK and its test kit
 

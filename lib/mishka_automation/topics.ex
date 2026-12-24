@@ -427,11 +427,16 @@ defmodule MishkaAutomation.Topics do
   (`MishkaAutomation.Hooks.ChecksPage`).
   """
   @spec checks(String.t()) :: [String.t()]
-  def checks(site_id),
+  def checks(site_id), do: runs(site_id) ++ cards(site_id) ++ lessons(site_id)
+
+  @doc """
+  What the lessons of a site follow (#338): its notes, which they are, and its share requests, which
+  approve them. `nil` is every site's.
+  """
+  @spec lessons(String.t() | nil) :: [String.t()]
+  def lessons(site_id),
     do:
-      runs(site_id) ++
-        cards(site_id) ++
-        site(site_id, "automation:knowledge_note", ~w(changed)) ++
+      site(site_id, "automation:knowledge_note", ~w(changed)) ++
         site(site_id, "automation:knowledge_share", ~w(changed))
 
   @doc """
