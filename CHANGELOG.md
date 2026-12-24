@@ -8,6 +8,8 @@
   the agent.
 - Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
   with the site's key, which answers when no machine took the step in time.
+- A coding agent hears with its claim what keeps its work from passing, such as a repository the site cannot
+  reach, and can give a task back with the reason. A task nobody can check ends and says why.
 - A live version that no longer builds is said once, not at every event: one failed signal, one message
   to the workflow's owner, and its page and its row say why nothing starts. It starts again as soon as it
   builds.

@@ -13,7 +13,7 @@ defmodule MishkaAutomation.CodingTask do
 
   | `state` | When |
   |---|---|
-  | `:ready` | nobody has it: any machine it fits may take it, or only the one it names (`machine_id`) |
+  | `:ready` | nobody has it: any machine it fits may take it, or only the one it names (`machine_id`), and none that gave it back (`given_back_by`) |
   | `:claimed` | one machine has it, and nothing was said yet |
   | `:planning`, `:writing` | its agent works |
   | `:checking` | the work was handed in, and the site checks it |
@@ -96,8 +96,8 @@ defmodule MishkaAutomation.CodingTask do
     :input,
     :output_shape
   ]
-  @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go]
-  @checks_own [:start_from, :check, :judge]
+  @agents_own [:claim, :progress, :ask, :answered, :hear, :hand_in, :wrong, :let_go, :give_back]
+  @checks_own [:start_from, :warn, :check, :judge]
   @steps_own [:for_step, :next_round, :drop, :given, :tell_step]
   @system @agents_own ++ @checks_own ++ @steps_own ++ [:quiet, :trim, :trimmed, :engine_read]
 
@@ -251,6 +251,8 @@ defmodule MishkaAutomation.CodingTask do
       accept []
       validate {TenantContext, require_master: false}
       change filter(expr(state in ^@held))
+      change set_attribute(:given_back_why, nil)
+      change set_attribute(:given_back_by, [])
       change {Log, tag: :ready, say: :freed}
       change LetGo
     end
@@ -263,6 +265,8 @@ defmodule MishkaAutomation.CodingTask do
       validate present([:agent, :machine_id], at_least: 1)
       validate ForMachine
       change filter(expr(state == :ready))
+      change set_attribute(:given_back_why, nil)
+      change set_attribute(:given_back_by, [])
       change {Log, tag: :ready, say: :given}
     end
 
@@ -309,6 +313,8 @@ defmodule MishkaAutomation.CodingTask do
       validate {TenantContext, require_master: false}
       change filter(expr(state in ^@ended and kind == :factory))
       change set_attribute(:fix_round, 0)
+      change set_attribute(:given_back_why, nil)
+      change set_attribute(:given_back_by, [])
       change LetGo
       change {Log, tag: :ready, say: :again}
       change MishkaAutomation.Coding.Tasks.Hint
@@ -328,6 +334,15 @@ defmodule MishkaAutomation.CodingTask do
       description "The commit its branch starts from, read once from its code host."
       accept [:base]
       change filter(expr(is_nil(base)))
+    end
+
+    update :warn do
+      description "The site says what a person has to change before its work can pass: one line of the log."
+      require_atomic? false
+      accept []
+      argument :text, :string, allow_nil?: false
+      change filter(expr(state in ^@held))
+      change {Log, tag: :server, say: :text}
     end
 
     update :check do
@@ -363,6 +378,7 @@ defmodule MishkaAutomation.CodingTask do
       argument :machine, :string, allow_nil?: false
       change filter(expr(state == :ready))
       change set_attribute(:state, :claimed)
+      change set_attribute(:given_back_why, nil)
       change set_attribute(:claimed_at, &DateTime.utc_now/0)
       change set_attribute(:last_call_at, &DateTime.utc_now/0)
       change atomic_update(:attempt, expr(attempt + 1))
@@ -401,7 +417,7 @@ defmodule MishkaAutomation.CodingTask do
     end
 
     update :wrong do
-      description "What the agent of a task with no repository handed in did not fit: it has one round less, and the task failed when it had none."
+      description "What was handed in did not fit a task with no repository, which has one round less, or nobody can check it (`Coding.Tasks.unchecked/2`). With `last` the task failed."
       require_atomic? false
       accept [:fix_round, :stopped_why]
       argument :text, :string, allow_nil?: false
@@ -487,6 +503,17 @@ defmodule MishkaAutomation.CodingTask do
       change filter(expr(state == :waiting))
       change set_attribute(:last_call_at, &DateTime.utc_now/0)
       change {Log, tag: :server, say: :answered}
+    end
+
+    update :give_back do
+      description "Its agent cannot do it and says why: it is ready again, and not offered to the machines of `given_back_by`."
+      require_atomic? false
+      accept [:given_back_by]
+      argument :why, :string, allow_nil?: false
+      change filter(expr(state in ^[:waiting | @working]))
+      change LetGo
+      change set_attribute(:given_back_why, arg(:why))
+      change {Log, tag: :ready, say: :given_back}
     end
 
     update :let_go do
@@ -759,6 +786,17 @@ defmodule MishkaAutomation.CodingTask do
     attribute :last_call_at, :utc_datetime_usec, public?: true
     attribute :ended_at, :utc_datetime_usec, public?: true
     attribute :stopped_why, :string, public?: true, constraints: [max_length: 300]
+
+    attribute :given_back_why, :string,
+      constraints: [max_length: 1000],
+      description: "Why the last agent that gave it back could not do it, while nobody has it."
+
+    attribute :given_back_by, {:array, :uuid},
+      allow_nil?: false,
+      default: [],
+      description:
+        "The machines that gave it back. It is not offered to them until a person moves it."
+
     attribute :stopped_from, :atom, description: "Where it was when it was stopped, for Undo."
     attribute :taken_over, :boolean, allow_nil?: false, public?: true, default: false
 

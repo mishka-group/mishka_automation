@@ -234,7 +234,8 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
         <div class="min-w-0 flex-[1_1_380px]">
           <div class={title()}>{failed(@task.fix_round)}</div>
           <div class={text()}>
-            {ChecksWords.note(@round) || gettext("A check of the server still fails.")}
+            {ChecksWords.note(@round) || @task.stopped_why ||
+              gettext("A check of the server still fails.")}
           </div>
         </div>
         <Components.action_button
@@ -394,6 +395,13 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       gettext(
         "It waits for {$name}: its agent takes it at its next call. You can also give it to another one.",
         name: name
+      )
+
+  defp ready(%{given_back_why: why}) when is_binary(why),
+    do:
+      gettext(
+        "Its agent gave it back: {$why} It is not offered to that machine again until you give it to an agent.",
+        why: why
       )
 
   defp ready(%{agent: nil}),

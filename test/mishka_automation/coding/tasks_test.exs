@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Coding.TasksTest do
   @moduledoc """
-  The coding tasks and the six tools of an agent (#40), each called through the hub's door: one
+  The coding tasks and the tools of an agent (#40), each called through the hub's door: one
   machine holds a task, silence frees it, a machine takes only what it may, a request is one card
   whose answer is the tool's, and a stop answers every later call.
   """
@@ -62,6 +62,9 @@ defmodule MishkaAutomation.Coding.TasksTest do
     |> Ash.Query.sort(number: :asc)
     |> Ash.read!(tenant: task.site_id, authorize?: false)
   end
+
+  defp last_line(task),
+    do: task |> lines() |> List.last() |> Map.fetch!(:text) |> MishkaCmsCore.Test.Text.unmarked()
 
   defp files(task) do
     CodingFile
@@ -160,6 +163,20 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert [%{number: 1, tag: :ready}] = lines(task)
     end
 
+    test "take the oldest that fits when none is named, and say when there is none", ctx do
+      task!(ctx, agent: "codex")
+      [first, second] = [task!(ctx), task!(ctx)]
+      other = agent!(ctx)
+
+      claims =
+        [ctx.machine, other.machine]
+        |> Task.async_stream(&Tasks.claim(&1, nil))
+        |> Enum.map(fn {:ok, {:ok, task}} -> task.id end)
+
+      assert Enum.sort(claims) == Enum.sort([first.id, second.id])
+      assert refused(agent!(ctx).agent, "tasks.claim", %{}) =~ "No task is ready for you"
+    end
+
     test "never pass the machine's own limit, not even at once", ctx do
       [one, two] = [task!(ctx), task!(ctx)]
 
@@ -193,7 +210,7 @@ defmodule MishkaAutomation.Coding.TasksTest do
       context = call!(ctx.agent, "tasks.context", %{"task_id" => task.id})
 
       assert context |> Map.keys() |> Enum.sort() ==
-               ~w(attempt base body branch checks clone fix_rounds_left how input level number output_shape repository source state task_id title)a
+               ~w(attempt base body branch checks clone fix_rounds_left how input level number output_shape problem repository source state task_id title)a
 
       assert %{body: "GET /blog lists drafts.", checks: ["tests"], attempt: 1} = context
       assert context.branch == task.branch
@@ -204,13 +221,13 @@ defmodule MishkaAutomation.Coding.TasksTest do
       listen(ctx)
       say = &call!(ctx.agent, "tasks.progress", Map.put(&1, "task_id", task.id))
 
-      assert %{line: 2} = say.(%{"text" => "Reads the feed", "doing" => "writing"})
-      assert_receive %{event: "line", payload: %{data: %{number: 2, text: "Reads the feed"}}}
+      assert %{line: 3} = say.(%{"text" => "Reads the feed", "doing" => "writing"})
+      assert_receive %{event: "line", payload: %{data: %{number: 3, text: "Reads the feed"}}}
       assert_receive %{event: "task", payload: %{data: %{state: :writing, stage: :fix}}}
 
       sample = "ghp_" <> String.duplicate("abc123", 6)
-      assert %{line: 3} = say.(%{"text" => "Uses token=" <> sample})
-      assert_receive %{event: "line", payload: %{data: %{number: 3, text: text}}}
+      assert %{line: 4} = say.(%{"text" => "Uses token=" <> sample})
+      assert_receive %{event: "line", payload: %{data: %{number: 4, text: text}}}
       refute text =~ sample
       refute_received %{event: "task"}
     end
@@ -248,15 +265,58 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert Exception.message(error) =~ "No agent has this task"
     end
 
-    test "can't be passed: with no server runner, handing it in says so", ctx do
-      task = claimed!(ctx)
+    test "that nobody can check is over when it is handed in, whatever came with it", ctx do
+      task = task!(ctx)
+
+      assert %{problem: "This site has no connection" <> _why, next: next} =
+               call!(ctx.agent, "tasks.claim", %{"task_id" => task.id})
+
+      assert next =~ "tasks.release"
+      assert [_claimed, %{tag: :server, text: "Nothing can pass here yet: " <> _}] = lines(task)
 
       assert %{result: "no_result", why: why} =
                call!(ctx.agent, "tasks.submit", %{"task_id" => task.id, "summary" => "Filters"})
 
       assert why =~ "no server runner"
-      assert List.last(lines(task)).text =~ "Filters"
-      assert %{state: :planning, answer: "Filters"} = read(task)
+      assert last_line(task) =~ "The checks have no result: This site has no server"
+      assert %{state: :failed, answer: "Filters", fix_round: 0, stopped_why: ^why} = read(task)
+      assert %{yours: [], why: nil} = call!(ctx.agent, "tasks.list")
+
+      with_file = claimed!(ctx)
+
+      assert %{result: "no_result"} =
+               call!(ctx.agent, "tasks.submit", %{
+                 "task_id" => with_file.id,
+                 "summary" => "Filters",
+                 "files" => [%{"name" => "a.md", "text" => "x"}]
+               })
+
+      assert read(with_file).state == :failed
+    end
+
+    test "is given back with the reason: for another machine, until a person moves it", ctx do
+      task = claimed!(ctx)
+      other = agent!(ctx)
+      given = %{"task_id" => task.id, "why" => "No access. password: hunter2-hunter2"}
+
+      assert %{result: "released"} = call!(ctx.agent, "tasks.release", given)
+
+      assert %{state: :ready, machine_id: nil, given_back_why: "No access. " <> hidden} =
+               read(task)
+
+      refute hidden =~ "hunter2"
+      assert last_line(task) =~ "gave it back: No access."
+
+      assert %{ready: [], yours: []} = call!(ctx.agent, "tasks.list")
+      assert refused(ctx.agent, "tasks.claim", %{"task_id" => task.id}) =~ "not ready for you"
+      assert refused(ctx.agent, "tasks.release", given) =~ "not yours"
+
+      call!(other.agent, "tasks.claim")
+      assert %{given_back_why: nil} = read(task)
+
+      {:ok, _ready} = task |> read() |> CodingTask.change(:free, %{}, ctx.admin)
+      assert %{task_id: id} = call!(ctx.agent, "tasks.claim")
+      assert id == task.id
     end
   end
 
@@ -336,17 +396,6 @@ defmodule MishkaAutomation.Coding.TasksTest do
       submit!(ctx, file.("second"))
       assert [%{text: "second"}] = files(ctx.task)
     end
-  end
-
-  test "files belong on the branch of a task with a repository", ctx do
-    task = claimed!(ctx)
-
-    assert %{result: "wrong", wrong: ["Commit your files" <> _more]} =
-             call!(ctx.agent, "tasks.submit", %{
-               "task_id" => task.id,
-               "summary" => "Done",
-               "files" => [%{"name" => "a.md", "text" => "x"}]
-             })
   end
 
   test "a shape nothing can be checked by is refused when the task is made", ctx do

@@ -500,6 +500,34 @@ defmodule MishkaAutomationWeb.Coding.ChecksTest do
     assert has_element?(view, "[data-testid=job-checks-pair]")
   end
 
+  test "files belong on the branch of a task with a repository, and it stays with its agent",
+       ctx do
+    runner!(ctx)
+    task = claimed!(ctx)
+    files = [%{"name" => "a.md", "text" => "x"}]
+
+    assert %{"result" => "wrong", "wrong" => ["Commit your files" <> _more]} =
+             tool!(ctx, "tasks.submit", task, %{"summary" => "Done", "files" => files})
+
+    assert read(task).state == :claimed
+  end
+
+  test "a repository the code host does not know ends the task with what is wrong", ctx do
+    runner!(ctx)
+    CodeShelf.stand!(%{})
+    task = claimed!(ctx, base: nil)
+    assert log(task) =~ "Nothing can pass here yet: "
+
+    assert %{"clone" => nil, "problem" => problem} = tool!(ctx, "tasks.context", task)
+    files = [%{"name" => "a.md", "text" => "x"}]
+
+    assert %{"result" => "no_result", "why" => ^problem} =
+             tool!(ctx, "tasks.submit", task, %{"summary" => "Done", "files" => files})
+
+    assert %{state: :failed, stopped_why: ^problem} = read(task)
+    assert ctx |> open(task, "log") |> has_element?("[data-testid=job-banner]", problem)
+  end
+
   test "the commit a task starts from is asked of its code host once", ctx do
     runner!(ctx)
     sha = CodeShelf.sha()

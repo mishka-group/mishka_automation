@@ -1,4 +1,4 @@
-# 62. A step waits for work done outside
+# 63. A step waits for work done outside
 
 2026-12-24. #40, beside ADR 0055 (what a workflow needs) and ADR 0059 (a machine only works).
 

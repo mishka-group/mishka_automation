@@ -71,7 +71,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
         for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
-               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search machines.pair receipts.read receipts.recent runs.answer runs.read runs.start tasks.ask tasks.claim tasks.context tasks.list tasks.progress tasks.submit themes.compare themes.export themes.import themes.publish themes.undo workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.try workflows.undo)
+               ~w(knowledge.add_source knowledge.ask knowledge.save knowledge.search machines.pair receipts.read receipts.recent runs.answer runs.read runs.start tasks.ask tasks.claim tasks.context tasks.list tasks.progress tasks.release tasks.submit themes.compare themes.export themes.import themes.publish themes.undo workflows.apply workflows.check workflows.draft workflows.dry_run workflows.list workflows.read workflows.read_graph workflows.step_types workflows.try workflows.undo)
 
       for %Tool{resource: resource, action: action} <- ours,
           do:
@@ -105,6 +105,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
                 {MishkaAutomation.Coding.Tasks.Agent, :read_context},
                 {MishkaAutomation.Coding.Tasks.Agent, :add_progress},
                 {MishkaAutomation.Coding.Tasks.Agent, :ask_person},
+                {MishkaAutomation.Coding.Tasks.Agent, :release_task},
                 {MishkaAutomation.Coding.Tasks.Agent, :submit_work}
               ]
             )

@@ -3,7 +3,7 @@
 Claude Code, Codex and OpenCode take work from a site and do it on a machine that is not the CMS
 (`MishkaAutomation.Coding`, [ADR 0059](adr/0059-the-site-decides-and-a-machine-only-works.md)).
 **Built today:** the three kinds of plugin, the plugin with its switch and settings, the two shapes, the
-machines with their pairing and pages, the tasks with the six tools of an agent, GitHub as a code host, the
+machines with their pairing and pages, the tasks with the tools of an agent, GitHub as a code host, the
 runner with its three agents, its container and its checks, the page Coding agents with its factory floor, what
 a site makes of the checks, with the page of a task, the step "Coding agent" of a workflow, and the AI steps a
 person's own agent does. **Not built yet:** work sent to a runner (#24).
@@ -171,17 +171,18 @@ only to a machine with a strict box. A claim locks the machine, then the task, s
 | Run it again, or with a hint | over, and no workflow's step | the same branch and fresh fix rounds; the next agent reads the hint first |
 | Tell the agent something | held | the agent reads it once, at its next call |
 
-### The six tools
+### The tools of an agent
 
 In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.Agent`):
 
 | Tool | Does |
 |---|---|
 | `tasks.list` | the tasks it may take, those it has, and why it may take none now |
-| `tasks.claim` | takes one; a second claim is refused |
-| `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch and checks |
+| `tasks.claim` | takes the one it names, or the oldest it may take; a second claim is refused. `problem` says what keeps its work from passing |
+| `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch, its checks and the same `problem` |
 | `tasks.progress` | writes one numbered line to the log of the task |
 | `tasks.ask` | opens one card in Decisions, for a yes or, with `wants: words`, for a person's own words, and waits up to 25 seconds; the same words are the same card, and an answer is for once |
+| `tasks.release` | gives a task it cannot do back, with `why`: it is ready for another machine, and not offered to this one again until a person gives it, frees it or runs it again |
 | `tasks.submit` | hands the work in: `summary`, `answer`, `output`, `files` |
 
 Each call notes the time and brings what people wrote to the agent since the last one (`CodingMessage`). After
@@ -199,7 +200,7 @@ One shape for every way of working (`Coding.HandIn`): `answer`, its final words;
 | `done` | a task with no repository: nothing is left to check |
 | `send` | a task with a repository: `command` sends the commits to the check place |
 | `checking`, `passed`, `failed` | what the checks say (below); `failed` brings the last lines and the fix rounds left |
-| `no_result` | nobody can check it, with `why`. A person has to change something |
+| `no_result` | nobody can check it, with `why`: no server runner, or a repository the site cannot reach. The task failed, so it takes no place on its machine; a person changes that and runs it again |
 
 ## The checks
 

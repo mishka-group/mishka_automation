@@ -105,32 +105,55 @@ defmodule MishkaAutomation.Coding.Checks do
   """
   @spec hand_in(CodingTask.t(), String.t()) :: map()
   def hand_in(task, summary) do
-    with {:checks, [_one | _more] = wanted} <- {:checks, wanted(task)},
-         {:runner, %CodingMachine{}} <- {:runner, place(task.site_id)},
-         {:ok, task, %{base: base}} <- Repositories.place(task),
+    with {:ok, task, place} <- ready(task),
          token = random(),
-         {:ok, submit} <- opened(last(task), task, token, summary, base, wanted) do
+         wanted = wanted(task),
+         {:ok, submit} <- opened(last(task), task, token, summary, place.base, wanted) do
       address(submit, token)
     else
-      {:checks, []} ->
-        nobody(gettext("None of the checks of this task is on this site any more."))
-
-      {:runner, nil} ->
-        nobody(no_place())
-
-      {:error, sentence} ->
-        nobody(sentence)
+      {:error, why} -> nobody(task, why)
     end
   end
 
-  # The words of the agent's last call are the same for each reason a person has to end.
-  defp nobody(why) do
+  @doc """
+  The place of `task`, as `MishkaAutomation.Coding.Repositories.place/1` answers it, when its work can
+  be checked; else what a person has to change before anything can pass.
+  """
+  @spec ready(CodingTask.t()) ::
+          {:ok, CodingTask.t(), Repositories.place()} | {:error, String.t()}
+  def ready(task) do
+    with nil <- unready(task), do: Repositories.place(task)
+  end
+
+  @doc "What keeps the site from checking `task`, wherever its repository is. One query."
+  @spec unready(CodingTask.t()) :: {:error, String.t()} | nil
+  def unready(task) do
+    cond do
+      wanted(task) == [] ->
+        {:error, gettext("None of the checks of this task is on this site any more.")}
+
+      is_nil(place(task.site_id)) ->
+        {:error, no_place()}
+
+      true ->
+        nil
+    end
+  end
+
+  @doc """
+  Ends `task`, whose work nobody can check for the reason `why`: a person takes it over, or starts it
+  again once that is changed. Answers what its agent is told.
+  """
+  @spec nobody(CodingTask.t(), String.t()) :: map()
+  def nobody(task, why) do
+    _over_or_changed = Tasks.unchecked(task, why)
+
     %{
       result: "no_result",
       why: why,
       next:
         gettext(
-          "Nothing can pass until a person changes that. Leave the work on its branch and stop."
+          "Nothing can pass until a person changes that. Leave the work on its branch and do nothing more on this task."
         )
     }
   end
