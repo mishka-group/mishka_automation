@@ -18,6 +18,16 @@ defmodule MishkaAutomation.Evals.Page.RuleRowsTest do
   defp check(key, options, must \\ true),
     do: %{"check" => key, "options" => options, "must" => must}
 
+  test "a check is named by the words of the row that says it, when one row does" do
+    name = fn key, options ->
+      RuleRows.name(%{"check" => key, "options" => Map.put(options, "path", @title)})
+    end
+
+    assert name.("rule.holds", %{"texts" => ["tea"]}) == "Holds every one of these texts"
+    assert name.("rule.length", %{"least" => 1, "most" => 9}) == nil
+    assert RuleRows.name(%{"check" => "text.links"}) == nil
+  end
+
   test "each row is a check, and the check is the same row again" do
     pairs = [
       {row("holds", @title, "Blue\nMugs"),

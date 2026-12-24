@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
 
   @page MishkaAutomation.Events.job_page()
   # The presses after which the page shows something else; the others open a window or ask first.
-  @changing ~w(job_more job_stopped job_freed job_taken job_again ask_approve ask_refused)
+  @changing ~w(job_more job_stopped job_freed job_taken ask_approve ask_refused)
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -238,7 +238,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
         trail={[
           %{label: gettext("Automation"), navigate: Routes.overview_path()},
           %{label: gettext("Coding agents"), navigate: Routes.agents_path()},
-          %{label: gettext("Task")}
+          %{label: TaskWords.crumb(@task)}
         ]}
         title_class={Components.serif_font()}
         testid="job"
@@ -252,7 +252,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
           <Components.site_label :if={is_nil(@current_user.site_id)} name={@task.site.name} />
         </:pill>
         <:sub>
-          {TaskWords.meta(@task)}. {gettext("Only checks on the server can pass it.")}
+          {TaskWords.meta(@task)}. {TaskWords.passes(@task)}
         </:sub>
         <:actions>
           <Parts.back testid="job-back" />
@@ -285,7 +285,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Job do
       </RecordPage.frame>
 
       <ChecksTab.drawer row={@check_row} task={@task} round={@round} />
-      <JobPress.window part={@part} round={@form_round} task={@task} user={@current_user} />
+      <JobPress.window
+        part={@part}
+        starts={@form_starts}
+        round={@form_round}
+        task={@task}
+        user={@current_user}
+      />
       <JobPress.drawer
         request={@asked}
         card_id={@asked && @job.cards[@asked.id]}

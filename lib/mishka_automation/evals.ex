@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Evals do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite, Events, Plugins}
-  alias MishkaAutomation.Evals.{Example, Grader, OnModel, Subject, Verdict}
+  alias MishkaAutomation.Evals.{Example, Findings, Grader, OnModel, Subject, Verdict}
   alias MishkaAutomation.Evals.Example.Expected
   alias MishkaAutomation.Helpers.Chain
 
@@ -383,7 +383,8 @@ defmodule MishkaAutomation.Evals do
     for %{check: key, options: given} <- Enum.map(expect, &Expected.load/1) do
       with {:ok, grader} <- Plugins.fetch(:checks, key),
            {:ok, options} <- Grader.options(grader, given) do
-        %{key: key, label: grader.info().label, expects: Grader.expects(grader, options)}
+        named = Findings.name(%{"check" => key, "options" => given})
+        %{key: key, label: named, expects: Grader.expects(grader, options)}
       else
         _none ->
           %{key: key, label: key, expects: gettext("This check is not installed now.")}

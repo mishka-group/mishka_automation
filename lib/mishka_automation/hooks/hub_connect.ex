@@ -112,11 +112,9 @@ defmodule MishkaAutomation.Hooks.HubConnect do
       },
       %{
         title: gettext("Claude Code: then sign in"),
-        sub: gettext("A browser opens on this site"),
-        text:
-          "# " <>
-            gettext("inside Claude Code, run /mcp") <>
-            "\n# " <> gettext("or in the terminal:") <> "\nclaude mcp login #{setup.name}"
+        sub:
+          gettext("In a terminal, or run /mcp inside Claude Code; a browser opens on this site"),
+        text: "claude mcp login #{setup.name}"
       },
       %{
         title: gettext("Good to know"),

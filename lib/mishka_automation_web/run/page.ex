@@ -575,9 +575,13 @@ defmodule MishkaAutomationWeb.Run.Page do
   step did" say it: its words and tone (`%{label, tone}`), the tones of a card's answer on the
   Decisions page. "Approved" and "Answered" `:ok`, "Changes asked" `:info`, "Rejected" `:bad`,
   "Ended, no answer" `:mute`. Any other step that ended on an outcome of its own that did not go
-  well (`failures` of its type) says so, `:warn`: "Ended: no tools"; nil for any other step run.
+  well (`failures` of its type) says so, `:warn`: "Ended: no tools", as one its checks kept from
+  going on does: "Held by its checks"; nil for any other step run.
   """
   @spec answer(map() | nil) :: %{label: String.t(), tone: atom()} | nil
+  def answer(%{state: :succeeded, held: held}) when is_binary(held),
+    do: %{label: gettext("Held by its checks"), tone: :warn}
+
   def answer(%{state: :succeeded, type: type} = step_run) do
     case Library.kind(type) do
       :human -> answer_of(step_run)

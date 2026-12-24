@@ -59,6 +59,9 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   """
   @spec key_ends(CodingMachine.t(), %{count: non_neg_integer(), at: DateTime.t() | nil}) ::
           String.t()
+  def key_ends(%{paired_at: nil}, _use),
+    do: gettext("It never connected, so it has no key. Its pairing code stops at once.")
+
   def key_ends(%{key_name: nil}, _use), do: gettext("Its key stops at once.")
 
   def key_ends(%{key_name: name}, %{count: 0}),
@@ -121,7 +124,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   end
 
   @doc """
-  How far a task is, as a width: the part of its six stages it has behind it, half of the one it is in.
+  How far a task is, as a width: the part of its stages it has behind it, half of the one it is in.
 
       iex> alias MishkaAutomationWeb.Coding.MachineWords
       iex> MachineWords.width(%{state: :planning, stage: :reproduce})

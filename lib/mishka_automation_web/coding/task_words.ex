@@ -5,8 +5,11 @@
 defmodule MishkaAutomationWeb.Coding.TaskWords do
   @moduledoc """
   What the pages say of a coding task (`MishkaAutomation.CodingTask`, #40, #70): its state as a pill,
-  its column on the factory floor, who has it, its six stages and the lines of its log. It reads
+  its column on the factory floor, who has it, its stages and the lines of its log. It reads
   what the page loaded, no row.
+
+  A task with a repository has the six stages of `MishkaAutomation.Coding.Tasks.Stage`. One without has
+  two, the work and handing it in, since nothing of it is checked, reviewed or merged.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -16,6 +19,8 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.Design
 
+  # How many letters of a title the trail of a page shows.
+  @crumb 32
   @moving [:planning, :writing, :checking, :opening]
 
   @columns [:ready, :claimed, :working, :checks, :person, :ended]
@@ -25,6 +30,12 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
 
   @doc "The pill of its state."
   @spec state(CodingTask.t()) :: map()
+  def state(%{repository: nil, state: :planning}),
+    do: entry(:info, gettext("Planning"), "mk-pulse-i")
+
+  def state(%{repository: nil, state: :writing}),
+    do: entry(:info, gettext("Working on it"), "mk-pulse-i")
+
   def state(%{state: state}), do: entry(state)
 
   defp entry(:ready), do: entry(:mute, gettext("Ready"))
@@ -80,6 +91,27 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   def about(%{repository: repository, number: nil}), do: short(repository)
   def about(%{repository: repository, number: number}), do: "#{short(repository)} · #{number}"
 
+  @doc """
+  What it is called at the end of its page's trail: its repository, and the start of its title when it has none.
+
+      iex> alias MishkaAutomationWeb.Coding.TaskWords
+      iex> TaskWords.crumb(%{repository: "acme/shop", title: "Fix the cart"})
+      "shop"
+      iex> TaskWords.crumb(%{repository: nil, title: "Sum up what the customers of May asked for"})
+      "Sum up what the customers of…"
+      iex> TaskWords.crumb(%{repository: nil, title: "Count the words"})
+      "Count the words"
+  """
+  @spec crumb(map()) :: String.t()
+  def crumb(%{repository: nil, title: title}) do
+    case String.length(title) > @crumb do
+      true -> (title |> String.slice(0, @crumb) |> String.replace(~r/\s+\S*$/u, "")) <> "…"
+      false -> title
+    end
+  end
+
+  def crumb(%{repository: repository}), do: short(repository)
+
   @doc "Its line under the title: the repository, where it came from and its branch."
   @spec meta(CodingTask.t()) :: String.t()
   def meta(task) do
@@ -133,15 +165,18 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   def mark(%{state: :done}), do: {"check", :ok}
   def mark(_working), do: {"code", :info}
 
-  @doc "Its six stages, each with its name, its line and how far it is."
+  @doc "Its stages, each with its name, its line and how far it is."
   @spec stages(CodingTask.t()) :: [%{name: String.t(), sub: String.t(), step: step()}]
   def stages(task) do
-    for {stage, step} <- Enum.zip(Stage.all(), steps(task)),
-        do: %{name: stage_name(stage), sub: stage_line(stage), step: step}
+    for {stage, step} <- Enum.zip(has(task), steps(task)),
+        do: %{name: stage_name(stage), sub: stage_line(stage, task), step: step}
   end
 
+  defp has(%{repository: nil}), do: [:work, :hand_in]
+  defp has(_task), do: Stage.all()
+
   @doc """
-  How far each of the six stages is.
+  How far each of its stages is.
 
       iex> alias MishkaAutomationWeb.Coding.TaskWords
       iex> TaskWords.steps(%{state: :writing, stage: :fix})
@@ -150,23 +185,27 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
       :wait
       iex> TaskWords.steps(%{state: :done, stage: :pull_request}) |> Enum.uniq()
       [:done]
+      iex> TaskWords.steps(%{repository: nil, state: :writing, stage: :fix})
+      [:run, :todo]
 
   A task ends with its checks when no pull request was opened for it:
 
-      iex> alias MishkaAutomationWeb.Coding.TaskWords
-      iex> TaskWords.steps(%{state: :done, stage: :review})
+      iex> MishkaAutomationWeb.Coding.TaskWords.steps(%{state: :done, stage: :review})
       [:done, :done, :done, :done, :todo, :todo]
   """
   @spec steps(map()) :: [step()]
+  def steps(%{repository: nil, state: :done}), do: [:done, :done]
+
   def steps(%{state: :done, stage: :review}),
     do: Enum.map(Stage.all(), &if(&1 in [:review, :pull_request], do: :todo, else: :done))
 
   def steps(%{state: :done}), do: Enum.map(Stage.all(), fn _stage -> :done end)
 
-  def steps(%{state: state, stage: stage}) do
-    at = Enum.find_index(Stage.all(), &(&1 == stage))
+  def steps(%{state: state, stage: stage} = task) do
+    stages = has(task)
+    at = Enum.find_index(stages, &(&1 == stage)) || 0
 
-    for {_stage, index} <- Enum.with_index(Stage.all()) do
+    for {_stage, index} <- Enum.with_index(stages) do
       cond do
         index < at -> :done
         index == at -> step(state)
@@ -188,6 +227,13 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   def stage_name(:evidence), do: gettext("Evidence")
   def stage_name(:review), do: gettext("Review")
   def stage_name(:pull_request), do: gettext("Pull request")
+  def stage_name(:work), do: gettext("The work")
+  def stage_name(:hand_in), do: gettext("Handed in")
+
+  defp stage_line(:work, _task), do: gettext("as the task says")
+  defp stage_line(:hand_in, %{output_shape: nil}), do: gettext("its answer, and its files")
+  defp stage_line(:hand_in, _task), do: gettext("the answer fits what was asked")
+  defp stage_line(stage, _task), do: stage_line(stage)
 
   defp stage_line(:reproduce), do: gettext("a failing test first")
   defp stage_line(:fix), do: gettext("on its own branch")
@@ -195,6 +241,13 @@ defmodule MishkaAutomationWeb.Coding.TaskWords do
   defp stage_line(:evidence), do: gettext("before and after")
   defp stage_line(:review), do: gettext("another model")
   defp stage_line(:pull_request), do: gettext("a person says yes")
+
+  @doc "What decides that it is done, a sentence under its title."
+  @spec passes(CodingTask.t()) :: String.t()
+  def passes(%{repository: nil}),
+    do: gettext("It is done when its agent hands in what was asked for.")
+
+  def passes(_task), do: gettext("Only checks on the server can pass it.")
 
   @doc "The short words before a line of the log: the turn, or who says it."
   @spec line_mark(MishkaAutomation.CodingLine.t()) :: String.t()

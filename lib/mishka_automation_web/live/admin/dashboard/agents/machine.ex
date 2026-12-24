@@ -545,6 +545,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     """
   end
 
+  # It never connected, so there was no key to end.
+  defp says(%{state: :unpaired, paired_at: nil} = machine) do
+    ended? = machine.closed_at != nil
+
+    %{
+      tone: :bad,
+      icon: "x",
+      title: gettext("This machine was unpaired"),
+      text: gettext("It had not connected yet. The reason: {$why}", why: machine.unpaired_why),
+      act: if(ended?, do: gettext("Pair it again"), else: gettext("Undo")),
+      event: if(ended?, do: "machine_code", else: "machine_undo")
+    }
+  end
+
   defp says(%{state: :unpaired, closed_at: nil, key_kept: true} = machine),
     do: %{
       tone: :bad,

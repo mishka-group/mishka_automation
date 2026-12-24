@@ -55,6 +55,23 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
   end
 
   @doc """
+  The name of a check a row can say, in the words the row is picked by, so a check is called the
+  same wherever it is read; nil for one no single row says.
+  """
+  @spec name(map()) :: String.t() | nil
+  def name(%{"check" => key} = check) when key in @ours do
+    with [{rule, _shown}] <- said(key, check["options"] || %{}),
+         {words, _rule} <- List.keyfind(kinds(), rule, 1) do
+      {first, rest} = String.split_at(words, 1)
+      String.upcase(first) <> rest
+    else
+      _none_or_two -> nil
+    end
+  end
+
+  def name(_check), do: nil
+
+  @doc """
   What a row may look at in a workflow of `steps` (a draft's) on `site_id`, `{words, path}`: each value a
   step with a model hands on, each value a step that acts would use, and the step itself, for a rule
   about the step. One query for a tool of an outside server.

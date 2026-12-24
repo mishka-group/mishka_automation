@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
 
   alias MishkaAutomation.Coding.Checks
   alias MishkaAutomation.Coding.Template.IssueToPr
-  alias MishkaAutomation.Plugins
+  alias MishkaAutomation.{CodingMachine, CodingTask, Plugins}
   alias MishkaAutomationWeb.{Design, FormState, Pickers}
 
   @anyone "any"
@@ -67,9 +67,25 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
         do: [value: info.key, label: info.label, description: info.summary]
   end
 
-  @doc "The first of them, which a form picks when nobody picked one."
-  @spec first_agent() :: String.t() | nil
-  def first_agent, do: named_agents() |> List.first([]) |> Keyword.get(:value)
+  @doc """
+  The agent a form picks for `task` when nobody named one: that of the machine of its project that was
+  seen last, else the first of the installation. One read.
+  """
+  @spec paired_agent(CodingTask.t()) :: String.t() | nil
+  def paired_agent(%{site_id: site_id, project_id: project_id}) do
+    CodingMachine
+    |> Ash.Query.filter(
+      not is_nil(paired_at) and is_nil(unpaired_at) and ^project_id in project_ids
+    )
+    |> Ash.Query.sort(seen_at: :desc_nils_last, id: :asc)
+    |> Ash.Query.select([:id, :agent])
+    |> Ash.Query.limit(1)
+    |> Ash.read_one!(tenant: site_id, authorize?: false)
+    |> case do
+      nil -> named_agents() |> List.first([]) |> Keyword.get(:value)
+      machine -> machine.agent
+    end
+  end
 
   @doc "Who does a new attempt: whoever did the last, or an agent by name."
   @spec next_agents() :: [{String.t(), String.t()}]
@@ -205,9 +221,9 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   @spec giving?(map()) :: boolean()
   def giving?(state), do: part(state) == "give"
 
-  @doc "Whether the form starts a task again with a hint."
+  @doc "Whether the form starts a task again."
   @spec hinting?(map()) :: boolean()
-  def hinting?(state), do: part(state) == "hint"
+  def hinting?(state), do: part(state) in ["hint", "again"]
 
   @doc "Whether the form tells the agent something."
   @spec saying?(map()) :: boolean()

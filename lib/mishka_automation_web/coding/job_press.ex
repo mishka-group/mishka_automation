@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
   @moduledoc """
   What a person does with one coding task on its page (#70): `press/3` answers a button of
   `MishkaAutomationWeb.Coding.JobHead` or of a tab, `undo/2` the Undo of a toast, `saved/2` a form, and
-  `window/1` draws the two windows, "Give it to an agent" and "Run it again with a hint"
+  `window/1` draws the windows "Give it to an agent" and "Run it again", with a hint
   (`MishkaAutomation.Coding.Tasks.JobForm`). The page holds the `task` and reads it again after each.
 
   The policies of `MishkaAutomation.CodingTask` decide; the page only hides what a person may not press.
@@ -34,7 +34,15 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
   @doc "What the page starts with."
   @spec attach(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def attach(socket),
-    do: assign(socket, part: nil, request: nil, form_round: 0, say_round: 0, most: Job.step())
+    do:
+      assign(socket,
+        part: nil,
+        form_starts: %{},
+        request: nil,
+        form_round: 0,
+        say_round: 0,
+        most: Job.step()
+      )
 
   @doc "The press of a button; nil for one that is not of this module, or not for this person."
   @spec press(String.t(), map(), Phoenix.LiveView.Socket.t()) ::
@@ -51,16 +59,13 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
 
   def press(_event, _params, _socket), do: nil
 
-  defp change("job_open", %{"part" => part}, _task, socket) when part in ~w(give hint),
-    do: socket |> assign(:part, part) |> Windows.open(@window)
+  defp change("job_open", %{"part" => part}, task, socket) when part in ~w(give hint again),
+    do: socket |> assign(part: part, form_starts: starts(task, part)) |> Windows.open(@window)
 
   defp change("job_stop", _params, task, socket) do
     confirm = [
       title: gettext("Stop this job?"),
-      body:
-        gettext(
-          "The agent hears it at its next call. Its branch and its log are kept, so a person or a new attempt can go on from there."
-        ),
+      body: stop(task),
       tone: :danger,
       confirm_label: gettext("Stop the job"),
       reason: [
@@ -110,10 +115,19 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
   defp change("job_taken", _params, task, socket),
     do: did(socket, task, :take_over, %{}, :ok, gettext("The task is yours."))
 
-  defp change("job_again", _params, task, socket),
-    do: did(socket, task, :again, %{}, :ok, gettext("It is ready for a new attempt."))
-
   defp change(_event, _params, _task, _socket), do: nil
+
+  defp stop(%{kind: :step}) do
+    gettext(
+      "The agent hears it at its next call. The step of the workflow ends as stopped and its run goes on without this job, so a stop can't be undone and the job can't run again here."
+    )
+  end
+
+  defp stop(_task) do
+    gettext(
+      "The agent hears it at its next call. Its branch and its log are kept, so a person or a new attempt can go on from there."
+    )
+  end
 
   @doc "The Undo of a toast this module pushed; nil for another."
   @spec undo(term(), Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t() | nil
@@ -162,7 +176,13 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
     |> Toast.push(:ok, gettext("Given. Its agent takes the task at its next call."))
   end
 
-  def saved(socket, %{part: :hint}) do
+  def saved(socket, %{part: :again, hint: nil}) do
+    socket
+    |> cancelled()
+    |> Toast.push(:ok, gettext("It is ready for a new attempt."))
+  end
+
+  def saved(socket, _hinted) do
     socket
     |> cancelled()
     |> Toast.push(
@@ -181,6 +201,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
   end
 
   attr(:part, :string, default: nil)
+  attr(:starts, :map, required: true, doc: "`starts/2`'s, from when it was opened")
   attr(:round, :integer, required: true)
   attr(:task, :map, required: true)
   attr(:user, :map, required: true)
@@ -194,10 +215,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
       :if={@part}
       id="job-form-window"
       icon={(@part == "give" && "bot") || "refresh"}
-      title={
-        (@part == "give" && gettext("Give \"{$title}\" to an agent", title: @task.title)) ||
-          gettext("Run it again with a hint")
-      }
+      title={title(@part, @task)}
       sub={
         (@part == "give" &&
            gettext("It waits for that agent alone, which takes it at its next call.")) ||
@@ -213,7 +231,7 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
         current_user={@user}
         submit={:external}
         notify_dirty
-        defaults={defaults(@task, @part)}
+        defaults={@starts}
       />
       <:footer>
         <Components.action_button phx-click={Windows.ask_close("job-form-window")}>
@@ -233,12 +251,19 @@ defmodule MishkaAutomationWeb.Coding.JobPress do
     """
   end
 
-  @doc "What `MishkaAutomation.Coding.Tasks.JobForm` opens with, for its `part`."
-  @spec defaults(CodingTask.t(), String.t()) :: map()
-  def defaults(task, "give"),
-    do: Map.put(of(task, "give"), :agent, task.agent || TaskChoices.first_agent())
+  defp title("give", task), do: gettext("Give \"{$title}\" to an agent", title: task.title)
+  defp title("hint", _task), do: gettext("Run it again with a hint")
+  defp title(_again, _task), do: gettext("Run it again")
 
-  def defaults(task, part), do: of(task, part)
+  @doc """
+  What `MishkaAutomation.Coding.Tasks.JobForm` opens with, for its `part`. For a task any agent may take,
+  "Give it to an agent" picks one a machine of its project runs. One read.
+  """
+  @spec starts(CodingTask.t(), String.t()) :: map()
+  def starts(task, "give"),
+    do: Map.put(of(task, "give"), :agent, task.agent || TaskChoices.paired_agent(task))
+
+  def starts(task, part), do: of(task, part)
 
   defp of(task, part), do: %{task_id: task.id, site_id: task.site_id, part: part}
 

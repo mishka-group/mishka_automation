@@ -345,7 +345,7 @@ defmodule MishkaAutomationWeb.Coding.JobTabs do
           current_user={@user}
           submit={:external}
           notify_dirty
-          defaults={JobPress.defaults(@record, "say")}
+          defaults={JobPress.starts(@record, "say")}
         />
         <div class="mt-2 flex items-center gap-2.5">
           <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]" data-testid="job-say-note">

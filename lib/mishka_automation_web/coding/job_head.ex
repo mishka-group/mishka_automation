@@ -11,18 +11,20 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
   ## Test ids
 
   `job-approve`, `job-refuse`, `job-words`, `job-give`, `job-take`, `job-again`, `job-stop`, `job-pull-request`,
-  `job-run`, `job-banner` (with `data-state`), `job-banner-act`, `job-progress`, `job-failure`.
+  `job-run`, `job-banner` (with `data-state`), `job-banner-act`, `job-progress`, `job-silent`, `job-failure`,
+  `job-step-over`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.CodingTask
+  alias MishkaAutomation.{CodingMachine, CodingTask}
   alias MishkaAutomationWeb.Coding.{ChecksWords, MachineWords, TaskWords}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Templates.RunRows
 
   @moving [:planning, :writing, :checking]
+  @working [:claimed, :planning, :writing]
 
   attr(:task, :map, required: true)
   attr(:ask, :map, default: nil, doc: "`MishkaAutomation.Coding.Job`'s")
@@ -72,7 +74,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       {gettext("Give it to an agent")}
     </Components.action_button>
     <Components.action_button
-      :if={@may_write? and @task.state == :failed}
+      :if={@may_write? and (@task.state == :failed or silent?(@task))}
       variant={:primary}
       icon="user"
       phx-click="job_take"
@@ -84,7 +86,8 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       :if={@may_write? and @task.state == :stopped and @task.kind == :factory}
       icon="refresh"
       class="h-10!"
-      phx-click="job_again"
+      phx-click="job_open"
+      phx-value-part="again"
       data-testid="job-again"
     >
       {gettext("Run it again")}
@@ -121,6 +124,17 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
     """
   end
 
+  @doc """
+  Whether an agent holds `task` and said nothing for as long as makes a machine idle
+  (`MishkaAutomation.CodingMachine.connected_minutes/0`): a person may free the task or take it over
+  before its claim ends by itself.
+  """
+  @spec silent?(CodingTask.t()) :: boolean()
+  def silent?(%{state: state, last_call_at: %DateTime{} = at}) when state in @working,
+    do: DateTime.diff(DateTime.utc_now(), at, :second) >= CodingMachine.connected_minutes() * 60
+
+  def silent?(_task), do: false
+
   @doc "Whether `address` is one a link may lead to: a machine or a person wrote it."
   @spec web?(String.t() | nil) :: boolean()
   def web?("https://" <> rest), do: not String.match?(rest, ~r/\s/)
@@ -143,6 +157,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
         at: at,
         all: length(stages),
         stage: Enum.at(stages, at - 1).name,
+        silent?: silent?(assigns.task),
         now: assigns.lines |> List.last() |> then(&(&1 && &1.text))
       )
 
@@ -152,8 +167,11 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
       data-testid="job-banner"
       data-state={@task.state}
     >
-      <span class="mk-pulse-i flex size-9 flex-none items-center justify-center rounded-[11px] bg-[#eeedfb] text-[#4f4bcc]">
-        <Components.glyph name="pulse" size={18} />
+      <span class={[
+        "flex size-9 flex-none items-center justify-center rounded-[11px] bg-[#eeedfb] text-[#4f4bcc]",
+        !@silent? && "mk-pulse-i"
+      ]}>
+        <Components.glyph name={(@silent? && "clock") || "pulse"} size={18} />
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
         <div class={title()}>
@@ -176,8 +194,16 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           >
           </div>
         </div>
+        <div :if={@silent?} class={text()} data-testid="job-silent">{silence(@task)}</div>
       </div>
       <span class={["text-[11px] text-[#6f6d68]", Components.mono_font()]}>{side(@task)}</span>
+      <Components.action_button
+        :if={@silent? and @may_write?}
+        phx-click="job_free"
+        data-testid="job-banner-act"
+      >
+        {gettext("Free it")}
+      </Components.action_button>
     </section>
     """
   end
@@ -266,6 +292,9 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
           <div class={title()}>{failed(@task)}</div>
           <div class={text()}>
             {failed_text(@task, @round)}
+          </div>
+          <div :if={@task.kind == :step} class={text()} data-testid="job-step-over">
+            {gettext("The run of its workflow went on without it, so it can't start again here.")}
           </div>
         </div>
         <Components.action_button
@@ -422,6 +451,21 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
         text: gettext("Its agent is done with it. What it tried is kept.")
       })
 
+  defp says(%{state: :stopped, kind: :step} = task),
+    do:
+      Map.merge(stopped(task), %{
+        title:
+          if(task.stopped_by_id,
+            do: gettext("Stopped by {$who}", who: task.stopped_by_text || gettext("a person")),
+            else: gettext("Stopped by its workflow")
+          ),
+        text:
+          gettext(
+            "The run of its workflow went on without it, so it can't start again here. The reason: {$why}",
+            why: task.stopped_why
+          )
+      })
+
   defp says(%{state: :stopped} = task),
     do:
       Map.merge(stopped(task), %{
@@ -431,7 +475,7 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
 
   # The run of a workflow's step went on without it, so only a task of its own starts again.
   defp stopped(%{kind: :factory}),
-    do: Map.merge(stopped(nil), %{act: gettext("Run it again"), event: "job_again"})
+    do: Map.merge(stopped(nil), %{act: gettext("Run it again"), event: "job_open", part: "again"})
 
   defp stopped(_step),
     do: %{
@@ -466,17 +510,23 @@ defmodule MishkaAutomationWeb.Coding.JobHead do
         agent: MachineWords.agent(task)
       )
 
-  defp claimed(%{machine: %{state: :idle} = machine}) do
-    gettext(
-      "The machine was last seen {$when}, so nothing moves. A claim ends by itself after {$minutes} minutes of silence. You can free the task for another agent.",
-      when: MachineWords.seen(machine),
-      minutes: CodingTask.quiet_minutes()
-    )
+  defp claimed(task) do
+    case silent?(task) do
+      true ->
+        silence(task)
+
+      false ->
+        gettext(
+          "The agent reads the work first. It says here what it does. You can free the task for another agent."
+        )
+    end
   end
 
-  defp claimed(_task) do
+  defp silence(task) do
     gettext(
-      "The agent reads the work first. It says here what it does. You can free the task for another agent."
+      "Its agent last spoke {$when}, so nothing moves. A claim ends by itself after {$minutes} minutes of silence. You can free the task for another agent, or take it over.",
+      when: RunRows.ago(task.last_call_at),
+      minutes: CodingTask.quiet_minutes()
     )
   end
 

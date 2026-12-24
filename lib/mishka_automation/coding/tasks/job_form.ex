@@ -4,11 +4,12 @@
 
 defmodule MishkaAutomation.Coding.Tasks.JobForm do
   @moduledoc """
-  What a person tells the agent of a task on its page (#70). One form in three places, by the `part`
+  What a person tells the agent of a task on its page (#70). One form in four places, by the `part`
   the page puts in its defaults, each saved as them:
 
     * `"give"` ("Give it to an agent"): `MishkaAutomation.CodingTask`'s `:give`;
-    * `"hint"` ("Run it again with a hint"): its `:again`;
+    * `"hint"` ("Run it again with a hint", after it failed): its `:again`, with a hint;
+    * `"again"` ("Run it again", after a stop): the same, and the hint may be left out;
     * `"say"` ("Tell the agent something"): `MishkaAutomation.CodingMessage`'s `:say`.
   """
 
@@ -79,7 +80,6 @@ defmodule MishkaAutomation.Coding.Tasks.JobForm do
         end
 
         field :hint, :textarea do
-          required true
           max_length 2000
           visible &Choices.hinting?/1
 
@@ -154,7 +154,7 @@ defmodule MishkaAutomation.Coding.Tasks.JobForm do
     attribute :part, :atom,
       allow_nil?: false,
       public?: true,
-      constraints: [one_of: [:give, :hint, :say]]
+      constraints: [one_of: [:give, :hint, :again, :say]]
 
     attribute :agent, :string, public?: true
     attribute :machine_id, :uuid, public?: true
@@ -178,7 +178,7 @@ defmodule MishkaAutomation.Coding.Tasks.JobForm.Save do
   alias MishkaAutomation.{CodingMessage, CodingTask}
   alias MishkaAutomationWeb.Coding.TaskChoices
 
-  @fields %{give: :agent, hint: :hint, say: :say}
+  @fields %{give: :agent, hint: :hint, again: :hint, say: :say}
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
@@ -195,7 +195,7 @@ defmodule MishkaAutomation.Coding.Tasks.JobForm.Save do
   defp save(%{part: :give} = form, task, actor),
     do: CodingTask.change(task, :give, Map.take(form, [:agent, :machine_id]), actor)
 
-  defp save(%{part: :hint, hint: hint, next: next}, task, actor) do
+  defp save(%{part: part, hint: hint, next: next}, task, actor) when part in [:hint, :again] do
     params = Map.merge(%{hint: hint}, TaskChoices.next(next))
     CodingTask.change(task, :again, params, actor)
   end

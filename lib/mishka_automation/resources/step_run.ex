@@ -329,6 +329,11 @@ defmodule MishkaAutomation.StepRun do
              )
     end
 
+    update :hold do
+      description "The checks of the step did not pass, so it does not go on by itself: what they found is kept on the piece they read (`MishkaAutomation.Engine.StepChecks`)."
+      accept [:held]
+    end
+
     update :slice do
       description "A checkpointing step did a part of its work: its checkpoint, its calls and its time so far."
       require_atomic? false
@@ -408,6 +413,7 @@ defmodule MishkaAutomation.StepRun do
         :settle_with_effects,
         :late,
         :say_made,
+        :hold,
         :close_gate
       ]),
       AshOban.Checks.AshObanInteraction
@@ -462,6 +468,7 @@ defmodule MishkaAutomation.StepRun do
              :settle_with_effects,
              :late,
              :say_made,
+             :hold,
              :called,
              :at_work_of_run,
              :stop,
@@ -653,6 +660,13 @@ defmodule MishkaAutomation.StepRun do
       constraints max_length: 64
 
       description "The receipt the CMS kept of the tool the step called (`MishkaAutomation.Receipt`), nil when it kept none."
+    end
+
+    attribute :held, :string do
+      public? true
+      constraints max_length: 500
+
+      description "What its checks found when they kept it from going on: it was asked to fix that, or a person decides. nil for a piece that went on."
     end
 
     create_timestamp :inserted_at, public?: true

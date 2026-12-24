@@ -64,7 +64,9 @@ defmodule MishkaAutomation.RunEvent do
     "log_debug",
     "log_info",
     "log_warn",
-    "log_error"
+    "log_error",
+    "check_info",
+    "check_warn"
   ]
 
   @doc """

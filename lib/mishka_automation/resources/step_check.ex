@@ -23,7 +23,7 @@ defmodule MishkaAutomation.StepCheck do
 
   require Ash.Query
 
-  alias MishkaAutomation.Evals.Verdict
+  alias MishkaAutomation.Evals.{Findings, Verdict}
 
   @statuses [:pass, :fail, :no_result, :skipped]
   @whens [:hold, :ask, :note]
@@ -149,7 +149,7 @@ defmodule MishkaAutomation.StepCheck do
     attribute :name, :string do
       public? true
       constraints max_length: 160
-      description "Its name in that pack, when the site gave it one."
+      description "The name it had: the one its pack gave it, else the words it is picked by."
     end
 
     attribute :work, :string do
@@ -241,7 +241,7 @@ defmodule MishkaAutomation.StepCheck do
           round: round,
           when_fails: check["when_fails"] || "hold",
           pack: check["pack"],
-          name: check["name"],
+          name: Findings.name(check),
           work: work
         })
       end

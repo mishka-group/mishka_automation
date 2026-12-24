@@ -29,6 +29,7 @@ defmodule MishkaAutomation.Evals.Findings do
   require Ash.Query
 
   alias MishkaAutomation.Evals.Packs
+  alias MishkaAutomation.Evals.Page.RuleRows
   alias MishkaAutomation.{Finding, Plugins, Scope, Version, Wait}
 
   @open [:fail, :no_result]
@@ -156,13 +157,16 @@ defmodule MishkaAutomation.Evals.Findings do
       |> String.trim()
       |> String.downcase()
 
-  @doc "The name of `check` as a finding keeps it: the one its pack gives it, else its label."
+  @doc """
+  The name of `check` as a finding keeps it: the one its pack gives it, else the words it was picked
+  by (`MishkaAutomation.Evals.Page.RuleRows.name/1`), else its label.
+  """
   @spec name(map()) :: String.t()
   def name(%{"name" => name}) when is_binary(name) and name != "", do: name
 
-  def name(%{"check" => key}) do
+  def name(%{"check" => key} = check) do
     case Plugins.fetch(:checks, key) do
-      {:ok, grader} -> grader.info().label
+      {:ok, grader} -> RuleRows.name(check) || grader.info().label
       :error -> key
     end
   end

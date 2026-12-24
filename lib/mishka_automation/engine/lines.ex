@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Engine.Lines do
   | `run_started` | the run's first job | "Run started by {who}" (" in the sandbox") |
   | `step_started` | a piece is about to run | "{step}: started" ("try {n}" from the second attempt) |
   | `step_done` | a step answered | "{step}: done", or "{step}: ended: no tools" on an outcome that did not go well; a person's step says the answer ("{step}: approved", "rejected", "answered", "changes asked") or "{step}: the card ended with no answer. {what followed}" (`MishkaAutomation.Decisions.Card.expired_text/1`); in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
+  | `step_done` | a step's checks kept it | "{step}: held by its checks, it is asked to fix this, round {n}", or "a person decides" |
+  | `check_info`, `check_warn` | the checks of a step answered | "{step}: 2 checks passed", "{step}: {what one found}" |
   | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Try {n} starts in {s} seconds." |
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
   | `step_waiting` | a step waits for a timer, for the run it started, for room in a budget, or for a tool that is off | "{step}: waits until {time}", "{step}: started another workflow's run and waits for it to end", "{step}: {what holds it} The run keeps its place." |
@@ -112,7 +114,8 @@ defmodule MishkaAutomation.Engine.Lines do
   `step_done/8` writes them with the step's "done" line instead, when the step went on.
 
   A line may name a `kind` of its own that starts with `model_` (an AI step's `model_call`,
-  counted by the log's Models chip, `MishkaAutomation.Run.Log`) and a `meta` map kept beside its
+  counted by the log's Models chip, `MishkaAutomation.Run.Log`), or `check_info` and `check_warn` (what
+  a step's checks said, the Checks chip), and a `meta` map kept beside its
   level; any other kind is written as `log_<level>`. A line with a `key` is kept once in the run
   whichever piece of its step writes it, not once per step run (an agent's line of one turn).
   """
@@ -156,7 +159,7 @@ defmodule MishkaAutomation.Engine.Lines do
   defp line_kind(line, level) do
     kind = line_value(line, :kind)
 
-    case Regex.match?(~r/^model_[a-z0-9_]{1,70}$/, kind) do
+    case Regex.match?(~r/^(model_[a-z0-9_]{1,70}|check_(info|warn))$/, kind) do
       true -> kind
       false -> "log_" <> level
     end
@@ -174,9 +177,15 @@ defmodule MishkaAutomation.Engine.Lines do
 
   @typedoc """
   How a person's step woke: `{:answered, outcome}` after a person's answer, `{:expired, then}`
-  when nobody answered its card in time (`then`, what followed, or nil), nil for any other step.
+  when nobody answered its card in time (`then`, what followed, or nil). `{:held, round}` for a
+  step its checks kept (`MishkaAutomation.Engine.StepChecks`): it is asked to fix what they found in
+  that round, or a person decides (nil). nil for any other step.
   """
-  @type answer :: {:answered, String.t()} | {:expired, String.t() | nil} | nil
+  @type answer ::
+          {:answered, String.t()}
+          | {:expired, String.t() | nil}
+          | {:held, pos_integer() | nil}
+          | nil
 
   @doc """
   A step answered `outcome`; `recorded?` when the sandbox only wrote down what it would do; a
@@ -227,11 +236,30 @@ defmodule MishkaAutomation.Engine.Lines do
       step_run
       |> at()
       |> Map.merge(%{"outcome" => outcome, "real" => not recorded?, "ms" => ran_ms})
-      |> Map.merge(if(short?, do: %{"warned" => true}, else: %{}))
+      |> Map.merge(warned(short?, answer))
 
     done = line("step_done", message, step_run, meta, once("step_done", step_run))
     write_lines(run, log_lines(step, step_run, log) ++ [done])
   end
+
+  defp warned(true, _answer), do: %{"warned" => true}
+  defp warned(_short?, {:held, _round}), do: %{"warned" => true}
+  defp warned(_short?, _answer), do: %{}
+
+  defp done_sentence(step, {:held, nil}),
+    do:
+      plain("default", gettext_noop("{$step}: held by its checks, a person decides"),
+        step: step_name(step)
+      )
+
+  defp done_sentence(step, {:held, round}),
+    do:
+      plain(
+        "default",
+        gettext_noop("{$step}: held by its checks, it is asked to fix this, round {$round}"),
+        step: step_name(step),
+        round: round
+      )
 
   defp done_sentence(step, {:expired, then}) when is_binary(then),
     do:

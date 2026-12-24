@@ -210,10 +210,10 @@ only to a machine with a strict box. A claim locks the machine, then the task, s
 | | While | What happens |
 |---|---|---|
 | Give it to an agent | ready | it waits for that agent, on one machine when one is picked |
-| Free it | claimed | ready for any machine; Undo keeps it for the machine it had |
-| Stop the job, with a reason | not over | the agent hears why at its next call; Undo lets it go on |
-| Take it over | failed | a person goes on by hand; the branch stays |
-| Run it again, or with a hint | over, and no workflow's step | the same branch and fresh fix rounds; the next agent reads the hint first |
+| Free it | claimed, or its agent is silent for 5 minutes | ready for any machine; Undo keeps it for the machine it had |
+| Stop the job, with a reason | not over | the agent hears why at its next call; Undo lets it go on. A workflow's step has no Undo: its run goes on without the job |
+| Take it over | failed, or its agent is silent for 5 minutes | a person goes on by hand; the branch stays |
+| Run it again, with a hint if there is one | over, and no workflow's step | the same branch and fresh fix rounds; the next agent reads the hint first |
 | Tell the agent something | held | the agent reads it once, at its next call |
 
 ### The tools of an agent

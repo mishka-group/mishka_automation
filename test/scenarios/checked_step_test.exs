@@ -108,8 +108,12 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
     assert has_element?(view, "[data-check='text.links'][data-state=pass]")
     before = "[data-testid=run-checks-before] [data-check='text.links'][data-state=fail]"
     assert has_element?(view, before, words("#{@base}/gone returns 404"))
+    held = "[data-testid=run-step-result][data-tone=warn]"
+    assert has_element?(view, held, words("Held by its checks: Links resolve: "))
 
     {:ok, view, _html} = live(conn, Routes.workflow_path(workflow.id, "checks"))
+    # The page reads the workflow, then its tab reads the rates.
+    render_async(view)
     render_async(view)
     row = "[data-testid=checks-row][data-step=write]"
     assert has_element?(view, row, "Links resolve")
