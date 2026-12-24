@@ -18,11 +18,11 @@ defmodule MishkaAutomation.Theme.Compare do
   | `blocked` | it cannot be written, with the one sentence why |
 
   An item is blocked when the person may not write its part, when another row already holds its
-  path, when a row or a file it names is neither here nor in the bundle, and when the resource's own
-  action refuses it: with `check: true` the changeset of each change is built as an agent's
+  path, when a row or a file it names is neither here nor in the bundle, when a new item it names is
+  blocked itself, and when the resource's own action refuses it: with `check: true` the changeset of each change is built as an agent's
   (`MishkaCmsCore.Runtime.AgentHeex`, no Elixir the row did not already hold), which runs the core's
-  validations and writes nothing, and the part's own `c:MishkaAutomation.Theme.Part.refusal/2` is
-  asked.
+  validations and writes nothing, and the part's own `c:MishkaAutomation.Theme.Part.refusal/2` and
+  what the resource checks only as it writes (`MishkaAutomation.Theme.Late`) are asked.
 
   Beside the items it names the components the texts call that are nowhere to be found
   (`missing`), and the site settings the theme was made with next to this site's (`settings`):
@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Theme.Compare do
 
   require Ash.Query
 
-  alias MishkaAutomation.Theme.{Carry, Part, Read}
+  alias MishkaAutomation.Theme.{Carry, Late, Part, Read}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.{Component, Languages}
 
@@ -94,7 +94,8 @@ defmodule MishkaAutomation.Theme.Compare do
         check: opts[:check] == true
       }
 
-      steps = Enum.flat_map(read, fn {part, found} -> steps(part, found, facts) end)
+      steps =
+        read |> Enum.flat_map(fn {part, found} -> steps(part, found, facts) end) |> leaning(ids)
 
       {:ok,
        %{
@@ -242,6 +243,36 @@ defmodule MishkaAutomation.Theme.Compare do
     end
   end
 
+  # What names a new item that cannot be written cannot be written either, and so on down.
+  defp leaning(steps, ids) do
+    lost =
+      for %{change: :blocked, part: part, name: name} <- steps,
+          ids[{part.key, name}] == :coming,
+          into: MapSet.new(),
+          do: {part.key, name}
+
+    next = Enum.map(steps, &with_lost(&1, lost))
+    if next == steps, do: steps, else: leaning(next, ids)
+  end
+
+  defp with_lost(%{change: :blocked} = step, _lost), do: step
+
+  defp with_lost(%{part: part, item: item} = step, lost) do
+    case Enum.find(part.links, &MapSet.member?(lost, {&1.part, item["links"][&1.as]})) do
+      nil ->
+        step
+
+      link ->
+        blocked(
+          step,
+          gettext("Its {$link} {$name} cannot be written here.",
+            link: link.as,
+            name: item["links"][link.as]
+          )
+        )
+    end
+  end
+
   defp blocked(step, why), do: %{step | change: :blocked, why: Localized.unmark(why)}
 
   # What the site has beside what comes, both with nothing of a site in them.
@@ -354,10 +385,17 @@ defmodule MishkaAutomation.Theme.Compare do
         gettext("You may not change this part on this site.")
 
       changeset.valid? ->
-        Part.refusal(step.part.module, changeset, facts.site_id)
+        Part.refusal(step.part.module, changeset, facts.site_id) || late(changeset)
 
       true ->
         AshAi.Tool.Errors.format(changeset.errors)
+    end
+  end
+
+  defp late(changeset) do
+    case Late.errors(changeset) do
+      [] -> nil
+      errors -> AshAi.Tool.Errors.format(errors)
     end
   end
 

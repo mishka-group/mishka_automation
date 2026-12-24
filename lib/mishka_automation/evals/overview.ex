@@ -69,15 +69,27 @@ defmodule MishkaAutomation.Evals.Overview do
 
   @doc """
   How many cases pass of those checked, over the newest run of each suite `user` may read: every
-  suite for `:parts`, the workflows' alone for `:workflows` (`MishkaAutomationWeb.Evals.Pill`).
+  suite for `:parts`, the workflows' alone for `:workflows` (`MishkaAutomationWeb.Evals.Pill`),
+  with how many `suites` were checked, how many of them are `under` their bar and how many cases
+  got `worse`. One read.
   """
   @spec sums(map(), :parts | :workflows) :: %{
           passing: non_neg_integer(),
-          counted: non_neg_integer()
+          counted: non_neg_integer(),
+          suites: non_neg_integer(),
+          under: non_neg_integer(),
+          worse: non_neg_integer()
         }
   def sums(user, view) do
     checked = view |> of_view() |> newest(reader(user)) |> checked()
-    %{passing: passing(checked), counted: counted(checked)}
+
+    %{
+      passing: passing(checked),
+      counted: counted(checked),
+      suites: length(checked),
+      under: Enum.count(checked, & &1.under_bar),
+      worse: Enum.sum_by(checked, & &1.worse)
+    }
   end
 
   defp of_view(:workflows), do: Ash.Query.filter(EvalRun, suite.kind == :workflow)

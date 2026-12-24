@@ -55,7 +55,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   What nothing records yet (the bots and a run's cost) comes from
   `MishkaAutomationWeb.Overview.Sample` with the "Sample" chip.
 
-  A site admin reads their site, a master the site picked, or every site on All sites.
+  A site admin reads their site, a master the site picked, or every site on All sites. A person sees
+  and is read only the blocks, numbers and buttons whose pages they may open
+  (`MishkaAutomationWeb.Overview.Page.reads/1`); who may not open Workflows gets links to the pages
+  they may open.
 
   Setting Automation up is here too (`MishkaAutomationWeb.Overview.Setup`, the core's
   `ExtensionInstallerPanel`): a site not set up shows "Not set up" in the page head, which opens
@@ -92,6 +95,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Overview.{Page, Parts, Sample, Setup}
+  alias MishkaAutomationWeb.SidebarMenu
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCoreWeb.Live.Admin.Components.ExtensionInstallerPanel
@@ -136,7 +140,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       socket
       |> assign(page_title: gettext("Automation"), params: %{})
       |> assign(floor: "project", lit: :all, pulse: "24h", open: closed())
-      |> assign(data: %{}, reads: Map.new(Page.reads(), &{&1, :loading}), pending: MapSet.new())
+      |> assign(data: %{}, pending: MapSet.new())
+      |> assign_opened()
       |> assign(started?: false, view: nil)
       |> assign(context: context, blocks: PageParts.all(@page, :panel, context))
       |> LivePage.follow(&topics/1)
@@ -145,6 +150,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       |> put_view()
 
     {:ok, new_socket}
+  end
+
+  # What the person may open is what the page reads and shows; a part of another page is not read.
+  defp assign_opened(%{assigns: %{current_user: user}} = socket) do
+    reads = Map.new(Page.reads(), &{&1, :hidden})
+
+    assign(socket,
+      reads: Map.merge(reads, Map.new(Page.reads(user), &{&1, :loading})),
+      opened: SidebarMenu.opened(user)
+    )
   end
 
   defp topics(site_id),
@@ -203,7 +218,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     socket = assign(socket, pulse: pulse)
 
     case connected?(socket) do
-      true -> socket |> assign(started?: true) |> loading(Page.reads())
+      true -> socket |> assign(started?: true) |> loading(parts(socket))
       false -> socket
     end
   end
@@ -211,6 +226,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   defp read_first(%{assigns: %{pulse: pulse}} = socket, pulse), do: socket
 
   defp read_first(socket, pulse), do: socket |> assign(pulse: pulse) |> loading([:pulse])
+
+  defp parts(socket), do: for({part, state} <- socket.assigns.reads, state != :hidden, do: part)
 
   # The parts the person waits for: drawn as their skeleton until they arrive.
   defp loading(socket, parts) do
@@ -228,7 +245,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   end
 
   # A change heard live reads every part again, the page kept as it is until each arrives.
-  defp refresh(socket), do: Enum.reduce(Page.reads(), socket, &start_read(&2, &1))
+  defp refresh(socket), do: Enum.reduce(parts(socket), socket, &start_read(&2, &1))
 
   @impl true
   def handle_async({:read, part}, {:ok, {:ok, value}}, socket) do
@@ -376,9 +393,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   end
 
   defp status(reads, parts) do
-    states = Enum.map(parts, &Map.fetch!(reads, &1))
+    states = parts |> Enum.map(&Map.fetch!(reads, &1)) |> Enum.reject(&(&1 == :hidden))
 
     cond do
+      states == [] -> :hidden
       :failed in states -> :failed
       :loading in states -> :loading
       true -> :ok
@@ -434,9 +452,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     )
   end
 
-  defp band(data, counts, total) do
-    %{runs: runs, waiting: waiting, spend: month} = data
+  defp band(data, counts, total),
+    do:
+      workflow_tile(data[:floor], counts, total) ++
+        going_tile(data[:runs]) ++
+        waiting_tile(data[:waiting]) ++ run_tiles(data[:runs]) ++ spend_tile(data[:spend])
 
+  defp workflow_tile(nil, _counts, _total), do: []
+
+  defp workflow_tile(_floor, counts, total) do
     [
       %{
         key: "workflows",
@@ -447,7 +471,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         dot: "bg-[#4fd39f]",
         navigate: Routes.workflows_path(),
         phone: false
-      },
+      }
+    ]
+  end
+
+  defp going_tile(nil), do: []
+
+  defp going_tile(runs) do
+    [
       %{
         key: "running",
         label: gettext("Runs going now"),
@@ -457,7 +488,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         dot: "bg-[#a5a1ff]",
         blink: true,
         navigate: Routes.runs_path(state: "running")
-      },
+      }
+    ]
+  end
+
+  defp waiting_tile(nil), do: []
+
+  defp waiting_tile(waiting) do
+    [
       %{
         key: "waiting",
         label: gettext("Cards waiting for you"),
@@ -468,7 +506,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         dot: "bg-[#f0b453]",
         blink: waiting.count > 0,
         navigate: Routes.decisions_path()
-      },
+      }
+    ]
+  end
+
+  defp run_tiles(nil), do: []
+
+  defp run_tiles(runs) do
+    [
       %{
         key: "today",
         label: gettext("Runs today"),
@@ -493,11 +538,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         fg: "text-[#f08aa0]",
         dot: "bg-[#f08aa0]",
         navigate: Routes.runs_path(state: "failed", range: "today")
-      },
+      }
+    ]
+  end
+
+  defp spend_tile(nil), do: []
+
+  defp spend_tile(month) do
+    [
       %{
         key: "spend",
         label: gettext("Spend this month"),
-        value: (month && Words.dollars(month.spent, month.unpriced_calls)) || "—",
+        value: Words.dollars(month.spent, month.unpriced_calls),
         note: Helpers.spend_note(month),
         fg: "text-[#a5a1ff]",
         dot: "bg-[#a5a1ff]",
@@ -535,6 +587,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   defp failing(_lanes, _counts), do: nil
 
+  @doc false
+  def waiting_head(:hidden), do: gettext("What you may open in Automation.")
+  def waiting_head(_read), do: gettext("You decide what may run on its own.")
+
   defp floor_options(assigns) do
     labels = %{
       "project" => gettext("By project"),
@@ -544,6 +600,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
     for floor <- floors(assigns), do: %{value: floor, label: Map.fetch!(labels, floor)}
   end
+
+  @doc false
+  def opens?(opened, key), do: Enum.any?(opened, &(&1.key == key))
 
   @doc false
   def month_name(today \\ Date.utc_today()), do: Calendar.strftime(today, "%B")

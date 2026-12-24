@@ -132,6 +132,39 @@ defmodule MishkaAutomationWeb.Overview.Parts do
     """
   end
 
+  ## The pages a person may open
+
+  @doc """
+  The pages of Automation a person may open (`MishkaAutomationWeb.SidebarMenu.opened/1`), for one who
+  may not open Workflows: a link to each, or who can open more when there is none.
+  """
+  attr(:pages, :list, required: true)
+
+  def opened(assigns) do
+    assigns = assign(assigns, card: @card, title: @title)
+
+    ~H"""
+    <section class={[@card, "p-5 max-[640px]:p-3.5"]} data-testid="overview-opened">
+      <h2 class={[@title, Components.space_font()]}>{gettext("What you may open")}</h2>
+      <p class="mt-[3px] text-xs font-medium text-[#6f6d68]">
+        {gettext(
+          "Someone who manages this site's people and roles can open more of Automation to you."
+        )}
+      </p>
+      <div :if={@pages != []} class="mt-3.5 flex flex-wrap gap-2">
+        <Components.action_button
+          :for={page <- @pages}
+          navigate={page.path}
+          class="h-10 text-[13px] max-[640px]:h-11"
+          data-testid={"overview-opened-" <> page.key}
+        >
+          {Gettext.gettext(MishkaCmsCore.Gettext, page.label)}
+        </Components.action_button>
+      </div>
+    </section>
+    """
+  end
+
   ## The band
 
   @doc """

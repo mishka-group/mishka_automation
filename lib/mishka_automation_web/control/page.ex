@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   ## Queries
 
-  `read/2`, the vital signs and the map, reads in at most twenty-two queries whatever the number of
+  `read/2`, the vital signs and the map, reads in at most twenty-four queries whatever the number of
   workflows and runs:
 
     * the runs (`MishkaAutomation.Run.List.run_counts/3`, the Runs page's tiles): one aggregate.
@@ -40,6 +40,9 @@ defmodule MishkaAutomationWeb.Control.Page do
     * the requests to go up a level: one count, as Autonomy levels lists them.
     * the step types the site may use (`MishkaAutomation.StepType.usable/1`): one query.
     * the people of the projects: one count.
+    * the coding agents' machines with what their tasks do now
+      (`MishkaAutomationWeb.Control.Machines.read/2`): one query.
+    * the evals, how many cases pass over the newest run of each suite: one query.
     * the alerts on the log (`alerts/2`): their read with who made them (and, on All sites,
       their sites), and one aggregate of the lines each matches now; none when no alert is made.
 
@@ -57,15 +60,18 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, People, ProjectMember, Run}
   alias MishkaAutomation.Alert.{OnReceipts, Watch}
+  alias MishkaAutomation.Evals.Overview
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{Receipt, RunEvent, Scope, StepRun, Wait, Workflow}
   alias MishkaAutomation.Resources.Checks.ReceiptReader
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
-  alias MishkaAutomation.Settings.Providers
+  alias MishkaAutomation.Settings.{Features, Providers}
   alias MishkaAutomation.Spend.Page, as: SpendPage
-  alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Control.Machines
+  alias MishkaAutomationWeb.{Design, SidebarMenu}
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @spans 12
@@ -86,7 +92,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   @doc """
   The vital signs and the map for `user` at `now`: `%{runs:, pulse:, tool_calls:, model_calls:,
   spend:, hub_servers:, cards:, work:, connections:, asks:, step_types:, people:, knowledge:,
-  models:, skills:}`,
+  models:, skills:, machines:, evals:}`,
   `model_calls` and `spend` nil for a reader who may not read usage. See the moduledoc for its
   queries.
   """
@@ -108,6 +114,8 @@ defmodule MishkaAutomationWeb.Control.Page do
       knowledge: knowledge(user),
       models: models(user, now),
       skills: MishkaAutomation.Skills.count(user.site_id),
+      machines: Machines.read(user, now),
+      evals: evals(user),
       alerts: alerts(user, now)
     }
   end
@@ -116,6 +124,21 @@ defmodule MishkaAutomationWeb.Control.Page do
     case SpendPage.reads?(user) do
       true -> read.(user.site_id, user, now)
       false -> nil
+    end
+  end
+
+  # How the eval suites the reader may open stand (`MishkaAutomation.Evals.Overview.sums/2`), one
+  # read; `:off` while Evals is switched off, nil for a reader who may not open it.
+  defp evals(user) do
+    may_open? =
+      AccessPermissions.match?(user, %{},
+        permissions: SidebarMenu.permissions("automation.evals")
+      )
+
+    cond do
+      not Features.on?(:evals) -> :off
+      may_open? -> Overview.sums(user, :parts)
+      true -> nil
     end
   end
 

@@ -66,6 +66,37 @@ defmodule MishkaAutomationWeb.Control.MapTest do
     end
   end
 
+  test "the coding agents' machines: two, the rest behind a more box, none when switched off" do
+    for {count, more} <- [{0, nil}, {1, nil}, {2, nil}, {3, "+1 more"}] do
+      machines = for index <- 1..count//1, do: machine(index)
+      ids = drawn(%{machines: machines}, "more:machines", more)
+      assert Enum.count(ids, &String.starts_with?(&1, "mach:")) == min(count, 2)
+      assert "mach" in ids == (count == 0)
+    end
+
+    assert "mach" in drawn(%{machines: nil})
+    refute "mach" in drawn(%{machines: :off})
+  end
+
+  test "the evals: read, not run yet, not the reader's, and switched off" do
+    sums = %{passing: 0, counted: 0, suites: 0, under: 0, worse: 0}
+
+    for {evals, number, state} <- [
+          {nil, "—", :idle},
+          {sums, "—", :idle},
+          {%{sums | passing: 199, counted: 200, suites: 2}, "99%", :ok},
+          {%{sums | passing: 200, counted: 200, suites: 2}, "100%", :ok},
+          {%{sums | passing: 9, counted: 10, suites: 2, worse: 1}, "90%", :warn},
+          {%{sums | passing: 9, counted: 10, suites: 2, under: 1}, "90%", :warn}
+        ] do
+      assert "evals" in drawn(%{evals: evals})
+      %{nodes: boxes} = data() |> Map.put(:evals, evals) |> MapLayout.graph()
+      assert %{n: ^number, state: ^state} = Enum.find(boxes, &(&1.id == "evals"))
+    end
+
+    refute "evals" in drawn(%{evals: :off})
+  end
+
   test "the connections, Knowledge and the budget, read or not" do
     for connections <- [nil, counts(0, 0), counts(1, 0), counts(2, 1), counts(2, 0, 2)] do
       assert "conns" in drawn(%{connections: connections}) == is_map(connections)
@@ -126,6 +157,21 @@ defmodule MishkaAutomationWeb.Control.MapTest do
       cards: %{waiting: 1, asked: 1, answered: 0, expired: 0},
       asks: 0,
       people: 1
+    }
+  end
+
+  defp machine(index) do
+    %{
+      id: "m#{index}",
+      name: "Machine #{index}",
+      state: Enum.at([:connected, :idle, :paused], rem(index, 3)),
+      aggregates: %{
+        working: rem(index, 2),
+        waiting: rem(index, 3),
+        failed_today: 0,
+        cost_today: nil,
+        workflows: []
+      }
     }
   end
 

@@ -19,10 +19,6 @@
 # not opaque, on purpose). A set that starts empty and then grows holds both, which Dialyzer reads
 # as an opaque mismatch on every `member?/2` and `put/2` of it.
 #
-# The control map's Checks and Evals boxes read the sample numbers of `Control.Sample.guards/0`,
-# fixed above zero until the AI steps plugin records them, so their "all well" branch is dead
-# for now; the boxes are written for the real numbers.
-#
 # Ash's `Ash.Query.aggregate/5` takes a relationship path (`List.wrap/1` in its body), but its
 # @spec says `atom()`, so the Library's count of a tool's calls through `[:runs, :step_runs]` reads
 # as a call that never succeeds, and what follows it as never called (the compiler still reports
@@ -55,7 +51,6 @@
   {"lib/mishka_automation/workflow/draft.ex", :call_without_opaque},
   {"lib/mishka_automation_web/library/page.ex", :call_without_opaque},
   {"lib/mishka_automation_web/_helpers.ex", :call_without_opaque},
-  {"lib/mishka_automation_web/control/map.ex", :pattern_match},
   {"lib/mishka_automation/tools/use.ex", :call},
   {"lib/mishka_automation/tools/use.ex", :unused_fun},
   {"lib/mishka_automation/hub/__page/mcp_page.ex", :call_without_opaque},

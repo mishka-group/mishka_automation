@@ -145,6 +145,50 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       %{healthy: healthy, failing: failing, draft: draft, waiting: waiting}
     end
 
+    test "a person sees the numbers, blocks and buttons of the pages they may open, and nothing else",
+         ctx do
+      person =
+        create_user_with_permissions!(["admin:dashboard:automation:decision"],
+          site_id: ctx.site.id
+        )
+
+      view = open(person)
+
+      assert has_element?(view, "[data-testid=overview-band-waiting]")
+      assert has_element?(view, "[data-testid='overview-opened-automation.decisions']")
+      refute has_element?(view, "[data-testid='overview-opened-automation.workflows']")
+
+      for hidden <- [
+            "home-new-workflow",
+            "home-templates",
+            "home-control-room",
+            "overview-band-workflows",
+            "overview-band-today",
+            "overview-band-spend",
+            "overview-floor",
+            "overview-pulse",
+            "overview-ladder",
+            "overview-fuel",
+            "overview-bots"
+          ],
+          do: refute(has_element?(view, "[data-testid=#{hidden}]"), hidden)
+
+      assert [:waiting] = Page.reads(person)
+    end
+
+    test "a person who may open one page of settings gets its link and no number", ctx do
+      person =
+        create_user_with_permissions!(["admin:dashboard:automation:settings"],
+          site_id: ctx.site.id
+        )
+
+      view = open(person)
+
+      assert has_element?(view, "[data-testid='overview-opened-automation.settings']")
+      refute has_element?(view, "[data-testid=overview-band]")
+      refute has_element?(view, "[data-testid=home-new-workflow]")
+    end
+
     test "the floor's chips and ladder are the Workflows list's and Trust's", ctx do
       assert floor_counts(ctx.admin) == Lanes.state_counts(lanes_query(ctx.admin))
 

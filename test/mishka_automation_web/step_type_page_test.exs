@@ -627,7 +627,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       refute has_element?(view, "[data-testid=step-type-try-result]")
     end
 
-    test "a person with no project to add a workflow to is told to make one, and nothing runs",
+    test "a person with no role to add a workflow is told who can give them one, and nothing runs",
          ctx do
       conn =
         narrow_conn(ctx.site, [
@@ -642,7 +642,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       assert has_element?(
                view,
                "[data-testid=step-type-try-refused]",
-               "Make a project first: a workflow belongs to one."
+               "Someone who manages its projects can add you to one as an editor."
              )
 
       refute has_element?(view, "[data-testid=step-type-try-result]")

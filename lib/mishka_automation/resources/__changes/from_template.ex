@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   (the `:name` attribute's `max_length`), it is refused on `:name`.
 
   With no project given it goes to the project named like the template's group, else to the
-  first project (by name) the person may edit; a person with none is told to make one. A key no
+  first project (by name) the person may edit; a person with none is told what to do
+  (`MishkaAutomation.Project.Own.missing/2`). A key no
   template has, one whose extension is not installed, or an answer its questions refuse, is
   refused on `:template` or `:answers` with the page's sentence. `MishkaAutomation.Resources.Changes.StartDraft` then keeps the draft as a
   new workflow keeps one.
@@ -30,6 +31,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Project.Own
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Template
   alias MishkaAutomation.Template.Page.AnswersForm
@@ -176,8 +178,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
         {:ok, first}
 
       {[], nil} ->
-        {:error,
-         field: :project_id, message: gettext("Make a project first: a workflow belongs to one.")}
+        {:error, field: :project_id, message: Own.missing(actor, site_id)}
     end
   end
 

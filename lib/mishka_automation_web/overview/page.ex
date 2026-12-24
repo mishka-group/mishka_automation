@@ -15,7 +15,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
   The page reads in seven parts (`reads/0`), each on its own (`fetch/4`), so a part that fails
   leaves the others drawn and is read again alone: `:floor`, `:runs`, `:pulse`, `:waiting`,
   `:lanes`, `:trust` and `:spend`. Each answers `{:ok, value}`, or `{:error, reason}` when its own read
-  fails; nothing that failed is turned into an empty list or a zero.
+  fails; nothing that failed is turned into an empty list or a zero. A person is read only the parts
+  whose page they may open (`reads/1`).
 
   ## Queries
 
@@ -57,6 +58,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.SidebarMenu
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -90,6 +92,26 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @doc "The parts the page reads, each on its own: see the moduledoc."
   @spec reads() :: [atom()]
   def reads, do: @reads
+
+  @doc """
+  The parts `user` is shown: those whose numbers open a page they may open
+  (`MishkaAutomationWeb.SidebarMenu.opens?/2`). The floor, the lanes and the ladder are the
+  workflows', the numbers and the pulse the runs', the cards the decisions'; the month's spend asks a
+  reader of usage who may open Trust and budgets.
+  """
+  @spec reads(map() | nil) :: [atom()]
+  def reads(user), do: Enum.filter(@reads, &shown?(&1, user))
+
+  defp shown?(part, user) when part in [:floor, :lanes, :trust],
+    do: SidebarMenu.opens?(user, "automation.workflows")
+
+  defp shown?(part, user) when part in [:runs, :pulse],
+    do: SidebarMenu.opens?(user, "automation.runs")
+
+  defp shown?(:waiting, user), do: SidebarMenu.opens?(user, "automation.decisions")
+
+  defp shown?(:spend, user),
+    do: SpendPage.reads?(user) and SidebarMenu.opens?(user, "automation.trust")
 
   @doc """
   One part of the page for `user`, the pulse over `pulse` (`"24h"` or `"7d"`):

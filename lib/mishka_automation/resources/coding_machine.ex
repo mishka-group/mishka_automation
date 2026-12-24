@@ -530,6 +530,7 @@ defmodule MishkaAutomation.CodingMachine do
     end
 
     belongs_to :hub_client, MishkaAutomation.HubClient, public?: true
+    has_many :tasks, MishkaAutomation.CodingTask, destination_attribute: :machine_id
   end
 
   calculations do

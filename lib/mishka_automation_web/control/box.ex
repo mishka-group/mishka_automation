@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Control.Box do
                 minis: nil,
                 held?: false,
                 more: false,
-                sample?: false,
+                later: false,
                 project: nil,
                 trigger: nil,
                 x: nil,

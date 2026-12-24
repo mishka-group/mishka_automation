@@ -31,6 +31,8 @@ defmodule MishkaAutomation.Theme.Write do
   alias MishkaAutomation.Theme.{Carry, Compare, Part, Read}
   alias MishkaAutomation.ThemeImport
 
+  @named [rollback_on_error?: false]
+
   @doc "Writes the held import `brought` as `actor`; `{:ok, brought}` published, or the sentence why not."
   @spec publish(struct(), map(), map() | nil) :: {:ok, struct()} | {:error, String.t()}
   def publish(brought, actor, shared) do
@@ -163,8 +165,9 @@ defmodule MishkaAutomation.Theme.Write do
     end
   end
 
-  defp save(changeset, nil), do: Ash.create(changeset)
-  defp save(changeset, _row), do: Ash.update(changeset)
+  # The error comes back here, so its item is named before all of it is undone.
+  defp save(changeset, nil), do: Ash.create(changeset, @named)
+  defp save(changeset, _row), do: Ash.update(changeset, @named)
 
   # Of one part, a row that names another of it comes after it: a page after the page it is a
   # language of.
@@ -189,7 +192,7 @@ defmodule MishkaAutomation.Theme.Write do
     |> Enum.flat_map(fn {resource, ids} ->
       resource
       |> AshPaperTrail.Resource.Info.version_resource()
-      |> Ash.Query.for_read(:get_any, %{}, authorize?: false)
+      |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
       |> Ash.Query.filter(version_source_id in ^ids)
       |> Ash.Query.distinct(:version_source_id)
       |> Ash.Query.distinct_sort(version_inserted_at: :desc, id: :desc)
@@ -366,12 +369,20 @@ defmodule MishkaAutomation.Theme.Write do
 
   defp back(part, %{"change" => "create"}, row, opts) do
     action = if part.actions == :master, do: :master_destroy, else: :destroy
-    row |> Compare.bare(part) |> Ash.Changeset.for_destroy(action, %{}, opts) |> Ash.destroy()
+
+    row
+    |> Compare.bare(part)
+    |> Ash.Changeset.for_destroy(action, %{}, opts)
+    |> Ash.destroy(@named)
   end
 
   defp back(part, %{"before" => %{} = before}, row, opts) do
     action = if part.actions == :master, do: :master_update, else: :update
-    row |> Compare.bare(part) |> Ash.Changeset.for_update(action, before, opts) |> Ash.update()
+
+    row
+    |> Compare.bare(part)
+    |> Ash.Changeset.for_update(action, before, opts)
+    |> Ash.update(@named)
   end
 
   defp back(part, %{"version" => version}, row, opts) do

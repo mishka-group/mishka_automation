@@ -99,9 +99,9 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
     assert {:error, %Ash.Error.Forbidden{}} = make(ctx, %{project_id: ctx.alpha.id}, ctx.viewer)
   end
 
-  test "a person with no project to edit is told to make one", ctx do
+  test "a person with no role to make a workflow is told who can give them one", ctx do
     assert {:error, error} = make(ctx, %{}, ctx.viewer)
-    assert Exception.message(error) =~ "Make a project first"
+    assert Exception.message(error) =~ "Someone who manages its projects can add you"
   end
 
   test "an answer its questions refuse and a template nobody has are refused", ctx do
