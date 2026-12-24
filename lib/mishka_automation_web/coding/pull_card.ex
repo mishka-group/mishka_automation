@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Coding.PullCard do
     do: assign(socket, verb: nil, command: Pairing.connect(site_id))
 
   attr(:floor, :map, required: true, doc: "nil while it is read")
-  attr(:command, :string, required: true)
+  attr(:command, :map, required: true, doc: "`Pairing.connect/1`'s, nil on All sites")
 
   @doc "The card."
   def card(assigns) do
@@ -78,17 +78,18 @@ defmodule MishkaAutomationWeb.Coding.PullCard do
           ]}
           data-testid="coding-pull-command"
         >
-          {@command}
+          {@command.command}
         </span>
         <button
           type="button"
-          phx-click={LivePage.copy(@command)}
+          phx-click={LivePage.copy(@command.command)}
           class="mk-btn inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-[11px] font-bold text-white max-[640px]:min-h-11"
           data-testid="coding-pull-copy"
         >
           <Components.glyph name="copy" size={11} />{gettext("Copy")}
         </button>
       </div>
+      <Pairing.key_note :if={@command && @command.key?} class="mt-2 text-[#b3b0a8]" />
       <p
         :if={is_nil(@command)}
         class="mt-3 mb-0 rounded-xl border border-dashed border-[#3a3842] px-3.5 py-2.5 text-[12px] font-medium text-[#c9c7d1]"

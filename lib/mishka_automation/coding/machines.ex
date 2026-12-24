@@ -29,7 +29,9 @@ defmodule MishkaAutomation.Coding.Machines do
 
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Machines.{Code, Hello}
-  alias MishkaAutomation.CodingMachine
+  alias MishkaAutomation.{CodingMachine, HubCall}
+  alias MishkaAutomation.Hooks.CodingTools
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.States.RateLimitState
 
   @paired [:mishka_cms, :automation_coding, :paired]
@@ -37,6 +39,8 @@ defmodule MishkaAutomation.Coding.Machines do
   @window to_timeout(minute: Code.minutes())
   @tries 5
   @hear_seconds 60
+  @owned 5
+  @use_days 7
 
   @typedoc "An agent's call of the hub: its site, its hub client and its person."
   @type caller :: %{
@@ -143,6 +147,50 @@ defmodule MishkaAutomation.Coding.Machines do
     |> Ash.Query.filter(hub_client_id == ^client_id and is_nil(unpaired_at))
     |> Ash.read_one!(tenant: site_id, authorize?: false)
   end
+
+  @doc """
+  The paired machines the person `owner_id` of `site_id` owns, by name, at most #{@owned}, as `user`
+  reads them; nil for one who may not read machines, or while the site's coding agents are off. One
+  query.
+  """
+  @spec owned(String.t(), String.t() | nil, map()) :: [CodingMachine.t()] | nil
+  def owned(_owner_id, nil, _user), do: nil
+
+  def owned(owner_id, site_id, user) do
+    if AccessPermissions.match?(user, %{}, permissions: CodingMachine.readers()) and
+         Coding.on?(site_id) do
+      CodingMachine
+      |> Ash.Query.filter(owner_id == ^owner_id and is_nil(unpaired_at) and not is_nil(paired_at))
+      |> Ash.Query.sort(name: :asc, id: :asc)
+      |> Ash.Query.limit(@owned)
+      |> Ash.Query.load([:state, :seen_at])
+      |> Ash.read!(tenant: site_id, actor: user)
+    end
+  end
+
+  @doc """
+  What the key of `machine`'s agent was used for in the last `use_days/0` days besides coding tasks:
+  how many calls, and when the last one was. One query, none for a machine without such a key.
+  """
+  @spec other_use(CodingMachine.t()) :: %{count: non_neg_integer(), at: DateTime.t() | nil}
+  def other_use(%{hub_client_id: nil}), do: %{count: 0, at: nil}
+
+  def other_use(%{hub_client_id: client_id, site_id: site_id}) do
+    coding = Enum.map(CodingTools.tools(), & &1.name)
+
+    HubCall
+    |> Ash.Query.filter(
+      client_id == ^client_id and tool not in ^coding and inserted_at > ago(^@use_days, :day)
+    )
+    |> Ash.aggregate!([{:count, :count}, {:at, :max, field: :inserted_at}],
+      tenant: site_id,
+      authorize?: false
+    )
+  end
+
+  @doc "How many days back `other_use/1` looks."
+  @spec use_days() :: pos_integer()
+  def use_days, do: @use_days
 
   ## The code
 

@@ -417,6 +417,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},
     {MishkaAutomation.Coding.Machines.PairForm, "CodingMachine :pair, which a person does"},
     {MishkaAutomation.Coding.Machines.EditForm, "CodingMachine :edit"},
+    {MishkaAutomation.Coding.Machines.UnpairForm, "CodingMachine :unpair, which a person does"},
     {MishkaAutomation.Coding.Tasks.TaskForm, "CodingTask :add, which a person does"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
     {MishkaAutomation.Settings.SitesForm,

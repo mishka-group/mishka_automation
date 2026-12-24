@@ -10,6 +10,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.{CodingMachine, Plugins}
   alias MishkaAutomationWeb.Coding.MachineChoices
   alias MishkaAutomationWeb.Design
@@ -17,7 +18,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   @doc "What a page loads with a machine to say it."
   @spec loads() :: list()
-  def loads, do: [:state, :seen_at, :owner_text, site: [:name]]
+  def loads, do: [:state, :seen_at, :owner_text, :key_name, site: [:name]]
 
   @doc "The pill of its state, as `MishkaAutomationWeb.Components.pill/1` draws one."
   @spec state(CodingMachine.t()) :: map()
@@ -51,6 +52,32 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   def line(%{kind: :mcp, owner_text: name}), do: gettext("MCP mode · {$owner}", owner: name)
   def line(%{owner_text: nil}), do: gettext("A runner: nobody has to be there")
   def line(%{owner_text: name}), do: gettext("A runner · {$owner}", owner: name)
+
+  @doc """
+  What ends with the key of `machine`: the key by its name, and what else it was used for
+  (`MishkaAutomation.Coding.Machines.other_use/1`).
+  """
+  @spec key_ends(CodingMachine.t(), %{count: non_neg_integer(), at: DateTime.t() | nil}) ::
+          String.t()
+  def key_ends(%{key_name: nil}, _use), do: gettext("Its key stops at once.")
+
+  def key_ends(%{key_name: name}, %{count: 0}),
+    do:
+      gettext(
+        "Its key \"{$name}\" stops at once. It was used for nothing else in the last {$days} days.",
+        name: name,
+        days: Machines.use_days()
+      )
+
+  def key_ends(%{key_name: name}, %{count: count, at: at}),
+    do:
+      gettext(
+        "Its key \"{$name}\" stops at once, everywhere it is used. In the last {$days} days it made {$count} other calls, the last one {$when}.",
+        name: name,
+        days: Machines.use_days(),
+        count: count,
+        when: RunRows.ago(at)
+      )
 
   @doc "The chips of its line: its agent and how it signs in."
   @spec tags(CodingMachine.t()) :: [String.t()]
@@ -110,6 +137,9 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
       {gettext("When it may work"), MachineChoices.hours_text(machine.hours)},
       {gettext("The runner"), version(machine)}
     ]
+
+  defp signs_in(%{kind: :mcp, key_name: name}) when is_binary(name),
+    do: gettext("The key \"{$name}\" of the hub", name: name)
 
   defp signs_in(%{kind: :mcp}), do: gettext("Their own login")
   defp signs_in(_runner), do: gettext("A key or a local model on that machine")

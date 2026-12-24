@@ -279,6 +279,24 @@ defmodule MishkaAutomation.Coding.MachinesTest do
       assert client(ctx).ends_at == ends_at
     end
 
+    test "unpaired with its key kept takes only the machine off, for good too", ctx do
+      ends_at = client(ctx).ends_at
+      why = %{why: "The key is for more", keep_key: true}
+      {:ok, gone} = CodingMachine.change(paired!(ctx), :unpair, why, ctx.admin)
+      assert {state(gone), gone.key_kept} == {:unpaired, true}
+      assert works?(client(ctx))
+
+      {:ok, back} = CodingMachine.change(gone, :undo_unpair, %{}, ctx.admin)
+      assert {state(back), back.key_kept} == {:connected, false}
+      assert client(ctx).ends_at == ends_at
+
+      {:ok, gone} = CodingMachine.change(back, :unpair, why, ctx.admin)
+      gone |> aged_unpaired!() |> AshOban.run_trigger(:close)
+      assert %{success: 1} = Oban.drain_queue(queue: :automation)
+      assert %{closed_at: %DateTime{}} = read(gone)
+      assert {client(ctx).revoked_at, client(ctx).ends_at} == {nil, ends_at}
+    end
+
     test "unpaired for ten minutes is over: its sign-in is revoked and Undo is refused", ctx do
       {:ok, gone} = CodingMachine.change(paired!(ctx), :unpair, %{why: "Sold"}, ctx.admin)
       gone = aged_unpaired!(gone)

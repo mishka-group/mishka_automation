@@ -80,6 +80,10 @@ defmodule MishkaAutomationWeb.Coding.MachineChoices do
   @spec named?(map()) :: boolean()
   def named?(state), do: part(state) in ["name", "all"]
 
+  @doc "Whether the unpair form asks what becomes of the key."
+  @spec keyed?(map()) :: boolean()
+  def keyed?(state), do: value(state, :keyed, "") == "true"
+
   @doc "Whether the edit form draws the limits."
   @spec limited?(map()) :: boolean()
   def limited?(state), do: part(state) in ["limits", "all"]

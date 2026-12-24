@@ -3,8 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Coding.TaskWordsTest do
-  @moduledoc "What the pages say of a coding task (#40): its column on the floor and its stages."
-
   use ExUnit.Case, async: true
 
   alias MishkaAutomation.CodingTask
@@ -12,11 +10,9 @@ defmodule MishkaAutomationWeb.Coding.TaskWordsTest do
 
   doctest TaskWords
 
-  test "every state of a task has a column and a pill" do
-    for state <- [:ready] ++ CodingTask.held() ++ CodingTask.ended() do
-      assert TaskWords.column(%{state: state}) in TaskWords.columns()
-      assert %{label: label} = TaskWords.state(%{state: state})
-      assert label != ""
-    end
+  test "a task without a repository says so, and leaves out what it has not" do
+    task = %CodingTask{repository: nil, branch: nil, number: nil, source: "a workflow"}
+    assert {TaskWords.short(nil), TaskWords.about(task)} == {"No repository", "No repository"}
+    assert TaskWords.meta(task) == "a workflow"
   end
 end

@@ -38,7 +38,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
-  alias MishkaAutomation.Coding.Machines.EditForm
+  alias MishkaAutomation.Coding.Machines
+  alias MishkaAutomation.Coding.Machines.{EditForm, UnpairForm}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
   alias MishkaAutomationWeb.{Components, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
@@ -49,6 +50,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   @page MishkaAutomation.Events.machine_page()
   @window "machine-form-window"
+  @unpair "machine-unpair-window"
   @runner "machine-runner-drawer"
 
   @impl true
@@ -59,7 +61,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       socket
       |> assign(page_title: gettext("Machine"), current_user: user, at: Helpers.uuid(id))
       |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
-      |> assign(part: nil, form_round: 0, dirty?: false, call: nil, log: "all", tab: nil)
+      |> assign(
+        part: nil,
+        unpairing: nil,
+        form_round: 0,
+        dirty?: false,
+        call: nil,
+        log: "all",
+        tab: nil
+      )
       |> Pairing.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [MachineTabs.form()])
@@ -171,37 +181,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     )
   end
 
-  defp press("machine_unpair", _params, machine, socket) do
-    confirm = [
-      title: gettext("Unpair \"{$name}\"?", name: machine.name),
-      body:
-        gettext(
-          "Its key stops at once and it leaves the list. To use the machine again, pair it with a new code."
-        ),
-      tone: :danger,
-      confirm_label: gettext("Unpair it"),
-      reason: [
-        label: gettext("Why"),
-        placeholder: gettext("The laptop was replaced"),
-        required: true
-      ]
-    ]
-
-    Ask.ask(socket, confirm, machine, "machine_unpaired")
-  end
-
-  defp press("machine_unpaired", %{"reason" => why}, machine, socket) do
-    did(
-      socket,
-      machine,
-      :unpair,
-      %{why: why},
-      gettext("\"{$name}\" was unpaired.", name: machine.name),
-      undo: "machine_undo",
-      navigate: Routes.agents_path(),
-      link_label: gettext("Back to Coding agents")
-    )
-  end
+  defp press("machine_unpair", _params, machine, %{assigns: %{may_unpair?: true}} = socket),
+    do: socket |> assign(:unpairing, Machines.other_use(machine)) |> Windows.open(@unpair)
 
   defp press("machine_undo", _params, machine, socket) do
     did(
@@ -217,9 +198,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     confirm = [
       title: gettext("Make a new key for \"{$name}\"?", name: machine.name),
       body:
-        gettext(
-          "The old key stops at once, so the machine drops off until it is paired again. Use this when the machine was lost or its key may have leaked."
-        ),
+        MachineWords.key_ends(machine, Machines.other_use(machine)) <>
+          " " <>
+          gettext(
+            "The machine drops off until it is paired again. Use this when the machine was lost or its key may have leaked."
+          ),
       tone: :danger,
       confirm_label: gettext("Make a new key"),
       reason: [
@@ -304,10 +287,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     {:noreply, new_socket}
   end
 
+  def handle_info({:form_saved, :create, %UnpairForm{machine: machine} = form}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@unpair)
+      |> assign(:unpairing, nil)
+      |> update(:form_round, &(&1 + 1))
+      |> load()
+      |> Toast.push(:ok, unpaired(form, machine),
+        undo: "machine_undo",
+        navigate: Routes.agents_path(),
+        link_label: gettext("Back to Coding agents")
+      )
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, UnpairForm}, socket),
+    do: {:noreply, socket |> Windows.close(@unpair) |> assign(:unpairing, nil)}
+
   def handle_info({:form_cancelled, EditForm}, socket),
     do: {:noreply, socket |> Windows.close(@window) |> assign(:part, nil)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp unpaired(%{keep_key: true}, machine),
+    do: gettext("\"{$name}\" was unpaired. Its key goes on.", name: machine.name)
+
+  defp unpaired(_form, machine), do: gettext("\"{$name}\" was unpaired.", name: machine.name)
 
   defp saved(%{part: :name, machine: machine}),
     do: gettext("It is called \"{$name}\" now.", name: machine.name)
@@ -402,6 +409,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       <.form_window
         :if={@part}
         part={@part}
+        round={@form_round}
+        machine={@machine}
+        user={@current_user}
+      />
+      <.unpair_window
+        :if={@unpairing}
+        other={@unpairing}
         round={@form_round}
         machine={@machine}
         user={@current_user}
@@ -517,6 +531,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
     </div>
     """
   end
+
+  defp says(%{state: :unpaired, closed_at: nil, key_kept: true} = machine),
+    do: %{
+      tone: :bad,
+      icon: "x",
+      title: gettext("This machine was unpaired"),
+      text:
+        gettext("It gets no more work; the key of its agent goes on. The reason: {$why}",
+          why: machine.unpaired_why
+        ),
+      act: gettext("Undo"),
+      event: "machine_undo"
+    }
+
+  defp says(%{state: :unpaired, key_kept: true} = machine),
+    do: %{
+      tone: :bad,
+      icon: "x",
+      title: gettext("This machine was unpaired"),
+      text:
+        gettext("The key of its agent goes on. The reason: {$why} Pair it again to use it.",
+          why: machine.unpaired_why
+        ),
+      act: gettext("Pair it again"),
+      event: "machine_code"
+    }
 
   defp says(%{state: :unpaired, closed_at: nil} = machine),
     do: %{
@@ -660,6 +700,61 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   defp seen_note(%{state: :connected}), do: gettext("the runner calls every 10 s")
   defp seen_note(%{kind: :mcp}), do: gettext("the agent is closed")
   defp seen_note(_machine), do: gettext("the runner does not call")
+
+  attr(:other, :map, required: true)
+  attr(:round, :integer, required: true)
+  attr(:machine, :map, required: true)
+  attr(:user, :map, required: true)
+
+  defp unpair_window(assigns) do
+    assigns = assign(assigns, form_id: "machine-unpair-#{assigns.round}", resource: UnpairForm)
+
+    ~H"""
+    <UIAdapter.window
+      id="machine-unpair-window"
+      icon="plug"
+      title={gettext("Unpair \"{$name}\"?", name: @machine.name)}
+      sub={gettext("It leaves the list. To use the machine again, pair it with a new code.")}
+      request_close={Windows.ask_close("machine-unpair-window")}
+      class="sm:w-[min(560px,calc(100vw-48px))]"
+    >
+      <p
+        class="mt-0 mb-4 rounded-xl border border-[#f0d5dc] bg-[#fdf5f7] px-3.5 py-2.5 text-[12.5px] leading-[1.55] font-semibold text-[#a23a52] [overflow-wrap:anywhere]"
+        data-testid="machine-key-ends"
+      >
+        {MachineWords.key_ends(@machine, @other)}
+      </p>
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        submit={:external}
+        notify_dirty
+        defaults={%{machine_id: @machine.id, keyed: to_string(is_binary(@machine.key_name))}}
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("Its open tasks go back to the list. You can undo this for {$minutes} minutes.",
+            minutes: CodingMachine.undo_minutes()
+          )}
+        </span>
+        <Components.action_button phx-click={Windows.ask_close("machine-unpair-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          class="border-[#f0d5dc]! text-[#a23a52]!"
+          type="submit"
+          form={@form_id <> "-form"}
+          phx-disable-with={gettext("Saving…")}
+          data-testid="machine-unpair-save"
+        >
+          {gettext("Unpair it")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
 
   attr(:part, :string, required: true)
   attr(:round, :integer, required: true)

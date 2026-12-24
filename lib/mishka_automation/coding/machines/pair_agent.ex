@@ -21,10 +21,15 @@ defmodule MishkaAutomation.Coding.Machines.PairAgent do
 
     case Machines.pair_agent(caller, input.arguments.pairing_token) do
       {:ok, machine} ->
+        %{key_name: name} = Ash.load!(machine, :key_name, tenant: site_id, authorize?: false)
+
         {:ok,
          %{
            machine: to_string(machine.name),
            tasks_at_once: machine.at_once,
+           signs_in_with: name,
+           note:
+             "This machine signs in with that key. Unpairing the machine ends it, so a key used for this machine alone is better.",
            next: "Call tasks.list to see the work that is ready."
          }}
 

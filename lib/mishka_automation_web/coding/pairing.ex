@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   ## Test ids
 
   `coding-pair-window`, `coding-pair-save`, `coding-code-drawer`, `coding-code`, `coding-command`,
-  `coding-code-copy`, `coding-code-open`, `coding-code-close`.
+  `coding-code-copy`, `coding-code-open`, `coding-code-close`, `coding-key-note`.
   """
 
   use Phoenix.Component
@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   alias MishkaAutomation.Coding
   alias MishkaAutomation.Coding.Machines.PairForm
   alias MishkaAutomation.CodingMachine
+  alias MishkaAutomation.Hub
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.{Components, Pickers, Routes, UIAdapter}
@@ -32,6 +33,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
 
   @window "coding-pair-window"
   @drawer "coding-code-drawer"
+  # The address of the hub with the tools of a coding agent.
+  @group "dev"
 
   @doc "What a page starts with."
   @spec attach(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -89,54 +92,90 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   @spec done(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def done(socket), do: socket |> Windows.close(@drawer) |> assign(:new_code, nil)
 
-  @doc "What the drawer shows of `machine` and its clear `code`."
+  @doc """
+  What the drawer shows of `machine` and its clear `code`: the `command` to run, `where` it goes, and
+  `key?`, whether the person makes a key for it first (`connect/1`).
+  """
   @spec shown(CodingMachine.t(), String.t()) :: map()
   def shown(machine, code) do
-    origin = Facts.origin(machine.site_id)
+    origin = machine.site_id |> Facts.origin() |> String.trim_trailing("/")
 
-    %{
-      id: machine.id,
-      name: to_string(machine.name),
-      kind: machine.kind,
-      code: code,
-      command: command(machine, String.trim_trailing(origin, "/"), code)
-    }
+    Map.merge(
+      %{id: machine.id, name: to_string(machine.name), kind: machine.kind, code: code},
+      command(machine, origin, code)
+    )
   end
 
-  @doc "The command that adds the hub of `site_id` to the first agent a person starts; nil with no site or no such agent."
-  @spec connect(String.t() | nil) :: String.t() | nil
+  @doc """
+  What adds the hub of `site_id` to the first agent a person starts: its `command`, `where` that goes
+  and `key?`, whether it takes a key from `MISHKA_MCP_KEY`; nil with no site or no such agent.
+
+  An agent signs in with the browser only where agents may register themselves, which a site has
+  off until somebody turns it on (`MishkaAutomation.Hub.Settings.registration?/1`).
+  """
+  @spec connect(String.t() | nil) :: map() | nil
   def connect(nil), do: nil
 
   def connect(site_id) do
-    address = site_id |> Facts.origin() |> Facts.address("dev")
+    address = site_id |> Facts.origin() |> Facts.address(@group)
 
     :coding_agents
     |> Plugins.all()
     |> Enum.filter(&(:pull in &1.info().ways))
-    |> Enum.find_value(&List.first(connect(&1, address)))
+    |> Enum.find_value(&connect(&1, address, site_id))
   end
 
-  defp command(%{kind: :mcp} = machine, origin, code) do
-    lines =
-      case Plugins.fetch(:coding_agents, machine.agent) do
-        {:ok, module} -> connect(module, Facts.address(origin, "dev"))
-        _gone -> []
-      end
-
-    Enum.join(
-      lines ++ ["# " <> gettext("then tell the agent: pair with code {$code}", code: code)],
-      "\n"
-    )
+  defp command(%{kind: :mcp, site_id: site_id} = machine, origin, code) do
+    with {:ok, module} <- Plugins.fetch(:coding_agents, machine.agent),
+         %{command: command} = line <- connect(module, Facts.address(origin, @group), site_id) do
+      %{line | command: command <> "\n" <> tell(code)}
+    else
+      _gone -> %{command: tell(code), where: gettext("In its chat:"), key?: false}
+    end
   end
 
-  defp command(_runner, origin, code), do: "mishka-runner pair --site #{origin} --code #{code}"
+  defp command(_runner, origin, code) do
+    %{
+      command: "mishka-runner pair --site #{origin} --code #{code}",
+      where: gettext("Install the runner first, then:"),
+      key?: false
+    }
+  end
 
-  defp connect(module, address) do
-    %{address: address, name: "mishka", way: :browser, registration?: true}
-    |> module.connect()
-    |> Enum.reject(& &1[:note])
-    |> Enum.map(& &1.text)
-    |> Enum.take(1)
+  defp tell(code), do: "# " <> gettext("then tell the agent: pair with code {$code}", code: code)
+
+  defp connect(module, address, site_id) do
+    registration? = Hub.Settings.registration?(site_id)
+
+    setup = %{
+      address: address,
+      name: "mishka",
+      way: if(registration?, do: :browser, else: :key),
+      token: nil,
+      registration?: registration?
+    }
+
+    with %{text: text} = line <- setup |> module.connect() |> Enum.find(&(!&1[:note])),
+         do: %{command: text, where: line[:sub] || line.title, key?: not registration?}
+  end
+
+  attr(:class, :any, default: nil)
+
+  @doc "Where the key of a command is made, for a site whose agents don't sign in with the browser."
+  def key_note(assigns) do
+    assigns = assign(assigns, group: @group, variable: Hub.Connect.key_variable())
+
+    ~H"""
+    <p
+      class={["m-0 text-[11.5px] font-bold leading-[1.55]", @class]}
+      data-testid="coding-key-note"
+    >
+      {gettext("It needs a key of its own in {$name}, on the machine.", name: @variable)}
+      <.link navigate={Routes.hub_mcp_path(@group)} class="text-inherit underline">
+        {gettext("Make a key for it in the hub")}
+      </.link>
+    </p>
+    """
   end
 
   attr(:pairing, :map, default: nil)
@@ -216,9 +255,10 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
         <Components.drawer_section title={gettext("On the machine")}>
           <Components.drawer_code
             id="coding-command"
-            title={command_title(@new_code.kind)}
+            title={@new_code.where}
             code={@new_code.command}
           />
+          <.key_note :if={@new_code.key?} class="mt-2 text-[#6f6d68]" />
           <p
             :if={@new_code.kind != :mcp}
             class="mt-2 mb-0 text-[11.5px] font-bold text-[#6f6d68]"
@@ -228,7 +268,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
           </p>
         </Components.drawer_section>
         <Components.drawer_section title={gettext("What happens next")}>
-          <Components.drawer_list items={next(@new_code.kind)} />
+          <Components.drawer_list items={next(@new_code)} />
         </Components.drawer_section>
         <Components.drawer_note>
           {gettext(
@@ -265,17 +305,14 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     """
   end
 
-  defp command_title(:mcp), do: gettext("In a terminal:")
-  defp command_title(_runner), do: gettext("Install the runner first, then:")
-
-  defp next(kind),
+  defp next(new_code),
     do: [
       %{
         title: gettext("The machine calls this site with the code"),
         note: gettext("Only outbound. Nothing has to be opened on its network."),
         tone: :info
       },
-      key_text(kind),
+      key_text(new_code),
       %{
         title: gettext("It shows as \"Connected\""),
         note: gettext("Then it can take work."),
@@ -283,7 +320,17 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       }
     ]
 
-  defp key_text(:mcp),
+  defp key_text(%{key?: true}),
+    do: %{
+      title: gettext("The machine is tied to its agent's key"),
+      note:
+        gettext(
+          "The code is thrown away. Unpairing the machine ends that key, so use a key for this machine alone."
+        ),
+      tone: :info
+    }
+
+  defp key_text(%{kind: :mcp}),
     do: %{
       title: gettext("The machine is tied to its agent's own sign-in"),
       note: gettext("The code is thrown away. The sign-in can be ended here at any time."),

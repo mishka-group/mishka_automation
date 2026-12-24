@@ -27,7 +27,9 @@ defmodule MishkaAutomation.CodingMachine do
   at the runner's door (`MishkaAutomationWeb.Coding.RunnerController`). Only hashes are kept.
 
   `:unpair` ends that hub client at once and `:undo_unpair` gives it its time back; ten minutes
-  later `:close` revokes it for good. `:new_key` does so at once and asks for a new pairing.
+  later `:close` revokes it for good. `:new_key` does so at once and asks for a new pairing. An
+  agent may sign in with a key that is used for more than this machine: `:unpair` with `keep_key`
+  takes only the machine off, and that key goes on (`key_kept`).
 
   ## Who
 
@@ -219,6 +221,7 @@ defmodule MishkaAutomation.CodingMachine do
       validate {Fits, only: :unpaired}
       change set_attribute(:unpaired_at, nil)
       change set_attribute(:unpaired_why, nil)
+      change set_attribute(:key_kept, false)
       change set_attribute(:closed_at, nil)
       change set_attribute(:paired_at, nil)
       change set_attribute(:hub_client_id, nil)
@@ -243,10 +246,15 @@ defmodule MishkaAutomation.CodingMachine do
     end
 
     update :unpair do
-      description "Its key stops at once, with a reason. It can be undone for ten minutes."
+      description "Its key stops at once, with a reason, unless it is kept. It can be undone for ten minutes."
       require_atomic? false
       accept []
       argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
+
+      argument :keep_key, :boolean,
+        default: false,
+        description: "Whether the key its agent signs in with goes on, for its other uses."
+
       validate {TenantContext, require_master: false}
 
       validate attribute_does_not_equal(:kind, :server),
@@ -255,6 +263,7 @@ defmodule MishkaAutomation.CodingMachine do
       validate attribute_equals(:unpaired_at, nil), message: "This machine was unpaired already."
       change set_attribute(:unpaired_at, &DateTime.utc_now/0)
       change set_attribute(:unpaired_why, arg(:why))
+      change set_attribute(:key_kept, arg(:keep_key))
       change {Client, to: :hold}
       change Release
     end
@@ -268,6 +277,7 @@ defmodule MishkaAutomation.CodingMachine do
       change filter(expr(is_nil(closed_at)))
       change set_attribute(:unpaired_at, nil)
       change set_attribute(:unpaired_why, nil)
+      change set_attribute(:key_kept, false)
       change {Client, to: :release}
     end
 
@@ -468,6 +478,12 @@ defmodule MishkaAutomation.CodingMachine do
     attribute :unpaired_at, :utc_datetime_usec, public?: true
     attribute :unpaired_why, :string, public?: true, constraints: [max_length: 300]
 
+    attribute :key_kept, :boolean,
+      allow_nil?: false,
+      default: false,
+      public?: true,
+      description: "Whether the key of its agent went on when it was unpaired."
+
     attribute :closed_at, :utc_datetime_usec,
       public?: true,
       description: "When its key ended for good after it was unpaired."
@@ -544,6 +560,10 @@ defmodule MishkaAutomation.CodingMachine do
               constraints: [
                 one_of: [:unpaired, :waiting, :not_paired, :paused, :connected, :idle]
               ]
+
+    calculate :key_name, :string, expr(hub_client.name),
+      public?: true,
+      description: "What the hub calls the key its agent signs in with."
 
     calculate :owner_text, :string, {PersonText, relationship: :owner}, public?: true
   end

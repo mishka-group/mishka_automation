@@ -19,9 +19,10 @@ defmodule MishkaAutomationWeb.People.Parts do
 
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Spend.Words
+  alias MishkaAutomationWeb.Coding.MachineWords
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
-  alias MishkaAutomationWeb.People.{Page, Sample}
+  alias MishkaAutomationWeb.People.Page
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @title "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -1087,30 +1088,33 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp of_this_month(%{cap: cap}),
     do: gettext("of {$cap} this month", cap: SpendPage.money(cap))
 
-  @doc "Own agent (a sample until coding agents pair machines)."
-  attr(:agent, :string, default: nil)
+  @doc "The paired machines they own, each a link to its page."
+  attr(:machines, :list, required: true)
 
   def agent(assigns) do
     ~H"""
     <section class={[card(), "p-5"]} data-testid="person-agent">
-      <h2 class={[title_class(), Components.space_font(), "flex items-center gap-2"]}>
-        {gettext("Own agent")}
-        <Components.sample_chip title={Sample.why(:agent)} />
-      </h2>
-      <div :if={@agent} class={[soft(), "mt-2.5 flex items-center gap-[11px] px-3 py-2.5"]}>
+      <h2 class={[title_class(), Components.space_font()]}>{gettext("Own agent")}</h2>
+      <.link
+        :for={machine <- @machines}
+        navigate={Routes.machine_path(machine.id)}
+        class={[soft(), "mk-row mt-2.5 flex items-center gap-[11px] px-3 py-2.5 no-underline"]}
+        data-testid="person-machine"
+      >
         <span class="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[10px] bg-[#eeedfb] text-[#4f4bcc]">
-          <Components.glyph name="laptop" size={17} />
+          <Components.glyph name={MachineWords.icon(machine)} size={17} />
         </span>
         <span class="min-w-0 flex-auto">
-          <span class="block text-[12.5px] font-bold text-[#17161a]">{@agent}</span>
+          <span class="block text-[12.5px] font-bold text-[#17161a] [overflow-wrap:anywhere]">
+            {"#{machine.name} · #{MachineWords.agent(machine)}"}
+          </span>
           <span class="block text-[11.5px] font-medium text-[#6f6d68]">
-            {gettext(
-              ~s(A paired machine. Steps set to "my own agent" run there, under this person's plan.)
-            )}
+            {gettext("A paired machine. Its agent takes coding tasks under this person's plan.")}
           </span>
         </span>
-      </div>
-      <div :if={!@agent} class={["mt-2", muted()]}>
+        <Components.pill entry={MachineWords.state(machine)} />
+      </.link>
+      <div :if={@machines == []} class={["mt-2", muted()]} data-testid="person-no-machine">
         {gettext("No machine is paired. Every AI step of their runs uses the models of the site.")}
       </div>
     </section>
