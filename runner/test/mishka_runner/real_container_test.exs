@@ -20,8 +20,9 @@ defmodule MishkaRunner.RealContainerTest do
   @moduletag timeout: 300_000
   @moduletag files: %{"price.txt" => "wrong\n"}
 
-  # A shell, git and nothing else.
-  @image "alpine/git:v2.56.1"
+  # A shell, git and nothing else. The way out needs socat too.
+  @bare "alpine/git:v2.56.1"
+  @image "mishka-runner-test:socat"
 
   setup :repository
 
@@ -30,22 +31,31 @@ defmodule MishkaRunner.RealContainerTest do
       "PATH" |> System.get_env() |> String.split(":") |> Enum.reject(&(&1 =~ "test/support/bin"))
 
     env(%{"PATH" => Enum.join(path, ":"), "MISHKA_RUNNER_IMAGE" => @image})
-    docker(["pull", "--quiet", @image])
+    folder = Path.join(tmp_dir, "image")
+    File.mkdir_p!(folder)
+    File.write!(Path.join(folder, "Dockerfile"), "FROM #{@bare}\nRUN apk add --no-cache socat\n")
+    docker(["build", "--quiet", "--tag", @image, folder])
 
     site = StandInSite.new()
-    home = Path.join(tmp_dir, "home")
+    # The path of a socket is short, and a test's own folder is not.
+    home = "/tmp/mr-#{System.unique_integer([:positive])}"
+    on_exit(fn -> File.rm_rf!(home) end)
     Pairing.keep(site.pairing, home)
+
+    {:ok, host} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}, active: false])
+    {:ok, port} = :inet.port(host)
 
     opts = [
       home: home,
       pairing: site.pairing,
       http: StandInSite.http(site),
+      find: fn "hex.test" -> {:ok, [{{127, 0, 0, 1}, port}]} end,
       grace: 1,
       report_ms: 0
     ]
 
     start_supervised!(%{id: :runner, start: {Loop, :start, [opts]}, type: :supervisor})
-    %{site: site, home: home}
+    %{site: site, home: home, host: host}
   end
 
   defp docker(args) do
@@ -102,6 +112,49 @@ defmodule MishkaRunner.RealContainerTest do
     assert {"no_result", ["begun"]} = results["slow"]
 
     assert docker(["ps", "--all", "--quiet", "--filter", "label=mishka-runner"]) == ""
+  end
+
+  test "a check reaches a host on the list, and no other", context do
+    %{site: site, base: base, tmp_dir: tmp_dir, host: host} = context
+
+    # The host, outside of the box: it answers what it hears.
+    spawn_link(fn ->
+      {:ok, box} = :gen_tcp.accept(host)
+      {:ok, said} = :gen_tcp.recv(box, 0)
+      :gen_tcp.send(box, "heard " <> said)
+      :gen_tcp.close(box)
+    end)
+
+    to = &"echo hello | socat -t 10 - PROXY:127.0.0.1:#{&1}:443,proxyport=41414"
+
+    checks = [
+      check("listed", to.("hex.test")),
+      check("other", to.("other.test")),
+      check("network", "ls /sys/class/net"),
+      check("door", "touch /door/mine")
+    ]
+
+    {patch, _tree} = patch(tmp_dir, base, [{%{"price.txt" => "right\n"}, "the fix"}])
+    work = StandInSite.check(site, patch, base: base, checks: checks, hosts: ["hex.test"])
+    StandInSite.hand(site, [work])
+    report = told(StandInSite.task(work))
+
+    assert [{"passed", ["heard hello"]}, {"failed", _said}, {"passed", ["lo"]}, {"failed", _no}] =
+             Enum.map(report["checks"], &{&1["state"], &1["lines"]})
+
+    assert report["refused"] == [%{"host" => "other.test", "times" => 1}]
+  end
+
+  test "an image with no way out has no result for work with hosts", context do
+    %{site: site, base: base, tmp_dir: tmp_dir} = context
+    env(%{"MISHKA_RUNNER_IMAGE" => @bare})
+    {patch, _tree} = patch(tmp_dir, base, [{%{"price.txt" => "right\n"}, "the fix"}])
+    asks = [base: base, checks: [check("files", "cat price.txt")]]
+
+    work = StandInSite.check(site, patch, [hosts: ["hex.test"]] ++ asks)
+    StandInSite.hand(site, [work])
+    assert %{"checks" => [%{"state" => "no_result", "why" => why}]} = told(StandInSite.task(work))
+    assert why =~ "The image has no socat, so it has no way out."
   end
 
   test "a stop leaves no container", %{site: site, base: base, tmp_dir: tmp_dir} do

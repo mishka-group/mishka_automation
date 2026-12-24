@@ -181,6 +181,48 @@ defmodule MishkaRunner.CheckTest do
     assert test =~ "0/1 passed"
   end
 
+  test "a round with hosts has a door, and tells what it was refused", context do
+    # The path of a socket is short, and a test's own folder is not.
+    home = "/tmp/mr-#{System.unique_integer([:positive])}"
+    on_exit(fn -> File.rm_rf!(home) end)
+    Pairing.keep(context.site.pairing, home)
+    boxes = Application.fetch_env!(:mishka_runner, :boxes)
+    Application.put_env(:mishka_runner, :boxes, [MishkaRunner.Test.AskingBox | boxes])
+    on_exit(fn -> Application.put_env(:mishka_runner, :boxes, boxes) end)
+    start(%{context | home: home})
+
+    {patch, _tree} = patch(context.tmp_dir, context.base, [@test_file, @fix])
+
+    [some, none] =
+      for hosts <- [["hex.test"], []] do
+        asks = [
+          base: context.base,
+          box: "asking",
+          checks: [@check],
+          setup: ["true"],
+          hosts: hosts
+        ]
+
+        work = StandInSite.check(context.site, patch, asks)
+        StandInSite.hand(context.site, [work])
+        told(StandInSite.task(work))
+      end
+
+    for report <- [some, none], do: assert(states(report) == [{"test", "head", "passed"}])
+    # The setup and the check asked, and git had no door to ask at.
+    assert some["refused"] == [%{"host" => "not-listed.test", "times" => 2}]
+    refute is_map_key(none, "refused")
+  end
+
+  test "what is told of a check is no more than the site takes", context do
+    start(context)
+    # Each quote is two letters on the way.
+    run = "seq 100 | while read -r _; do printf '%500s' '' | tr ' ' '\"'; echo; done"
+    {report, _tree} = checked(context, [@fix], checks: [check("quotes", run)])
+    assert [%{"state" => "passed", "lines" => [_ | _] = lines}] = report["checks"]
+    assert byte_size(JSON.encode!(lines)) <= 50_000
+  end
+
   test "a patch that does not fit, or is not the signed one, is no result", context do
     start(context)
     {patch, _tree} = patch(context.tmp_dir, context.base, [@fix])
@@ -201,9 +243,11 @@ defmodule MishkaRunner.CheckTest do
       StandInSite.hand(context.site, [work])
 
       assert %{"ended" => "no_result", "checks" => [], "why" => why} =
-               told(StandInSite.task(work))
+               report = told(StandInSite.task(work))
 
       assert why =~ says
+      # Only a patch that does not fit goes back to the agent.
+      assert Map.get(report, "fits", true) == not String.contains?(says, "does not fit")
     end
   end
 
@@ -229,7 +273,7 @@ defmodule MishkaRunner.CheckTest do
     work = StandInSite.work(context.site, base: context.base, box: "container")
     StandInSite.hand(context.site, [work])
     assert_receive {"report", %{"ended" => "failed", "why" => why}, _conn}
-    assert why == "The box of this machine has no way out yet, and an agent needs its model."
+    assert why == "An agent cannot reach its model from the box of this machine yet."
   end
 
   test "a stop of the site ends a round, and only an order for that round does", context do

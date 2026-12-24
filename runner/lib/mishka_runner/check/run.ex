@@ -17,9 +17,13 @@ defmodule MishkaRunner.Check.Run do
   A check **passes** or **fails** by its exit code. It has **no result** when it could not say
   anything: its tool is missing, its time was up, its memory was used up, the box did not start.
   Nothing without a result counts as passed.
+
+  The setup and the checks reach the hosts the work lists, through a door that is open for as long as
+  the round (`MishkaRunner.Door`). What they asked for besides is told as `refused`. Git reaches
+  nothing. A machine that has no way out for them has no result to tell.
   """
 
-  alias MishkaRunner.{Check, Program, Site, Step, Workspace}
+  alias MishkaRunner.{Check, Door, Home, Program, Site, Step, Workspace}
 
   @git "git -c safe.directory='*' -c core.hooksPath=/dev/null"
   @most_minutes_of_git 2
@@ -34,21 +38,57 @@ defmodule MishkaRunner.Check.Run do
           tell: (map() -> term())
         }
 
-  @doc "Runs it all. Answers the last of what is known, with how it `ended`: `done`, or `no_result` and why."
+  @doc """
+  Runs it all. Answers the last of what is known, with how it `ended`: `done`, or `no_result` and why.
+  `fits` is false when the patch does not fit its commit: that is the agent's to put right.
+  """
   @spec run(job()) :: map()
   def run(job) do
+    case door(job) do
+      {:ok, door} -> job |> Map.put(:door, door) |> go()
+      {:error, why} -> no_result(why)
+    end
+  end
+
+  defp door(%{work: %{hosts: []}}), do: {:ok, nil}
+
+  defp door(%{work: work, shared: shared} = job) do
+    folder = Home.folder!(door_folder(job))
+
+    case Door.start_link(folder: folder, hosts: work.hosts, find: shared.find) do
+      {:ok, door} -> {:ok, door}
+      :ignore -> {:error, "The way out of the box could not be made on this machine."}
+    end
+  end
+
+  defp go(job) do
     with :ok <- clone(job),
          {:ok, patch} <- patch(job),
          {:ok, made} <- made(job, patch),
          told = %{"tree" => made.tree, "commits" => made.commits, "checks" => []},
-         job.tell.(told),
+         tell(job, told),
          :ok <- set_up(job) do
       job
       |> planned(made)
       |> Enum.reduce(told, &checked(job, &1, &2))
       |> Map.merge(%{"ended" => "done", "why" => nil})
+      |> Map.merge(refused(job))
     else
-      {:error, why} -> %{"ended" => "no_result", "why" => why}
+      {:does_not_fit, why} -> why |> no_result() |> Map.put("fits", false)
+      {:error, why} -> why |> no_result() |> Map.merge(refused(job))
+    end
+  end
+
+  defp no_result(why), do: %{"ended" => "no_result", "why" => why}
+
+  defp tell(job, told), do: job.tell.(Map.merge(told, refused(job)))
+
+  defp refused(%{door: nil}), do: %{}
+
+  defp refused(%{door: door}) do
+    case Door.refused(door) do
+      [] -> %{}
+      refused -> %{"refused" => refused}
     end
   end
 
@@ -82,12 +122,15 @@ defmodule MishkaRunner.Check.Run do
 
     seconds = min(@most_minutes_of_git * 60, left(job))
 
-    case step(job, line, seconds, input: patch, closed: []) do
+    case step(job, line, seconds, input: patch, closed: [], door: nil) do
       %{code: 0, lines: [tree, last, commits, first]} ->
         {:ok, %{tree: tree, last: last, commits: String.to_integer(commits), first: first}}
 
       %{code: code} ->
-        {:error, nothing(code, seconds, job) || does_not_fit(job)}
+        case nothing(code, seconds, job) do
+          nil -> {:does_not_fit, does_not_fit(job)}
+          why -> {:error, why}
+        end
     end
   end
 
@@ -128,7 +171,7 @@ defmodule MishkaRunner.Check.Run do
     }
 
     told = Map.update!(told, "checks", &(&1 ++ [one]))
-    job.tell.(told)
+    tell(job, told)
     told
   end
 
@@ -152,7 +195,7 @@ defmodule MishkaRunner.Check.Run do
     seconds = min(@most_minutes_of_git * 60, left(job))
     line = "#{@git} reset --hard --quiet #{commit} && #{@git} clean -ffdq"
 
-    case step(job, line, seconds, closed: []) do
+    case step(job, line, seconds, closed: [], door: nil) do
       %{code: 0} -> :ok
       %{code: code} -> {:error, nothing(code, seconds, job) || "The files could not be put back."}
     end
@@ -196,7 +239,8 @@ defmodule MishkaRunner.Check.Run do
         work: Check.name(job.work.task),
         folders: folders(job),
         closed: Keyword.get(opts, :closed, [".git"]),
-        env: []
+        env: [],
+        door: Keyword.get(opts, :door, job.door && door_folder(job))
       },
       folder: job.folder,
       grace: job.shared.grace,
@@ -207,6 +251,8 @@ defmodule MishkaRunner.Check.Run do
 
   defp folders(job),
     do: %{work: Path.join(job.folder, "work"), home: Path.join(job.folder, "home")}
+
+  defp door_folder(job), do: Path.join(job.folder, "door")
 
   defp left(job), do: job.until - System.os_time(:second)
 end

@@ -5,7 +5,7 @@ Claude Code, Codex and OpenCode take work from a site and do it on a machine tha
 **Built today:** the three kinds of plugin, the plugin with its switch and settings, the two shapes, the
 machines with their pairing and pages, the tasks with the six tools of an agent, GitHub as a code host, the
 runner with its three agents, its container and its checks, and the page Coding agents with its factory floor.
-**Not built yet:** the page of one task, work sent to a runner, the way out of the container and the checks' page (#24).
+**Not built yet:** the page of one task, work sent to a runner and the checks' page (#24).
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -63,8 +63,13 @@ own terminal, which takes tasks over MCP, is that person's program and is not to
 
 **The container** (`MishkaRunner.Boxes.Container`) has no network, no rights, a read-only root and only the
 folders it is given. The machine needs Docker and an image that holds the tools of the repositories, `git`
-and a shell, named in `MISHKA_RUNNER_IMAGE`. It has no way out yet: a check that fetches packages has no
-result, and an agent, which needs its model, is refused.
+and a shell, named in `MISHKA_RUNNER_IMAGE`. An agent, which needs its model, is refused.
+
+**The way out** (`MishkaRunner.Door`) is for the setup and the checks, to the hosts the signed work lists and
+to nothing else: whole names, port 443, no address of the machine's own network. The container still has no
+network. It gets a socket, the image needs `socat` for it, and the programs find it as their HTTPS proxy. The
+runner keeps the list for the round and tells the site which other names were asked for. Without a way out,
+as on macOS, work that lists hosts has no result.
 
 **The agents** (`MishkaRunner.Agents.ClaudeCode`, `Codex`, `OpenCode`) take nothing from the repository:
 its settings, hooks, plugins, servers and rules are not read. Each module says how. The machine keeps the
