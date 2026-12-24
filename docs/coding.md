@@ -150,7 +150,7 @@ In the hub's group `dev`, for an agent that is a paired machine (`Coding.Tasks.A
 | `tasks.claim` | takes one; a second claim is refused |
 | `tasks.context` | what is wanted, the `input` to work with, the `output_shape`, how to work and, with a repository, its branch and checks |
 | `tasks.progress` | writes one numbered line to the log of the task |
-| `tasks.ask` | opens one card in Decisions and waits up to 25 seconds; the same words are the same card, and a yes is for once |
+| `tasks.ask` | opens one card in Decisions, for a yes or, with `wants: words`, for a person's own words, and waits up to 25 seconds; the same words are the same card, and an answer is for once |
 | `tasks.submit` | hands the work in: `summary`, `answer`, `output`, `files` |
 
 Each call notes the time and brings what people wrote to the agent since the last one (`CodingMessage`). After

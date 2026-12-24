@@ -53,6 +53,7 @@ defmodule MishkaAutomation.Coding.Tasks.Log do
   defp said(:answered, changeset) do
     case Changeset.get_argument(changeset, :answer) do
       :approved -> gettext("A person approved it, once")
+      :answered -> gettext("A person answered it")
       _refused -> gettext("A person refused it")
     end
   end

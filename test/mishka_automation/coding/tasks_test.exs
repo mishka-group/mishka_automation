@@ -423,6 +423,19 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert %{answer: "refused", reason: "Use what is there."} = ask!(ctx, task)
     end
 
+    test "brings the words a person typed, when it asked for words", ctx do
+      task = claimed!(ctx)
+      asks = %{"what" => "Which currency are the amounts in?", "wants" => "words"}
+      assert %{answer: "waiting"} = ask!(ctx, task, asks)
+      assert [%{decision: %{"kind" => "question", "form" => form}} = card] = cards(ctx)
+      assert %{"fields" => [%{"name" => "words", "required" => true}]} = form
+
+      answer!(card, ctx.admin, %{"answer" => %{"words" => "Dirham"}})
+      assert %{answer: "answered", words: "Dirham"} = ask!(ctx, task, asks)
+      assert read(task).state == :planning
+      assert "A person answered it" in Enum.map(lines(task), & &1.text)
+    end
+
     test "gets the answer while it waits", ctx do
       task = claimed!(ctx)
       ref = :telemetry_test.attach_event_handlers(self(), [Ask.asking_event()])

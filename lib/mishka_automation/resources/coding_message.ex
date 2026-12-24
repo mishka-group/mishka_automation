@@ -86,8 +86,8 @@ defmodule MishkaAutomation.CodingMessage do
     end
 
     create :ask do
-      description "An agent asks to do something; the same request that still waits stays one."
-      accept [:task_id, :text, :why, :digest]
+      description "An agent asks to do something or for a person's words; the same request that still waits stays one."
+      accept [:task_id, :text, :why, :wants, :digest]
       upsert? true
       upsert_identity :one_request
       upsert_fields [:updated_at]
@@ -162,7 +162,15 @@ defmodule MishkaAutomation.CodingMessage do
 
     attribute :answer, :atom,
       public?: true,
-      constraints: [one_of: [:approved, :rejected, :closed]]
+      constraints: [one_of: [:approved, :rejected, :answered, :closed]]
+
+    attribute :wants, :atom do
+      allow_nil? false
+      public? true
+      default :yes
+      constraints one_of: [:yes, :words]
+      description "What an agent asks for: a yes, or a person's words, kept in `note`."
+    end
 
     attribute :note, :string, public?: true, constraints: [max_length: 2000]
     attribute :read_at, :utc_datetime_usec, public?: true

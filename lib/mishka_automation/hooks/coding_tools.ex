@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Hooks.CodingTools do
     {"tasks.progress", :add_progress,
      "Writes one line to the log of your task, so people can follow it."},
     {"tasks.ask", :ask_person,
-     "Asks a person before you do something you may not do alone, and waits for the answer."},
+     "Asks a person, before you do something you may not do alone or for what only a person knows, and waits for the answer."},
     {"tasks.submit", :submit_work,
      "Hands your work in. The site runs its checks: you cannot pass your own work."}
   ]

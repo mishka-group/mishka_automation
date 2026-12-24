@@ -9,6 +9,9 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
   call. Who may change the coding agents of the site answers it, and who made the task
   (`MishkaAutomation.Decisions.Audience`).
 
+  It asks for a yes, which the card answers with Approve or Reject, or for words, such as which
+  currency a list is in, which a person types in the card.
+
   The agent waits for the answer inside its call, at most #{25} seconds, then asks again with the
   same words. The same words that still wait are the same request and the same card, and an answer
   is given once: whoever wants to do it a second time asks a second time.
@@ -29,6 +32,7 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
 
   @asking [:mishka_cms, :automation_coding, :asking]
   @lead "ask:"
+  @most_words 2000
   @answerer "permission:admin:dashboard:automation:agents:write"
 
   @doc "The telemetry event of an agent that starts to wait for an answer."
@@ -36,23 +40,24 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
   def asking_event, do: @asking
 
   @doc """
-  Asks whether the agent of `task` may do `what`, because of `why`, and waits up to `ms`
-  milliseconds: the request, its `answer` nil while nobody answered.
+  Asks a person for the agent of `task` and waits up to `ms` milliseconds: the request, its `answer`
+  nil while nobody answered. `asked` holds `what` it wants to do or know, `why`, and what it
+  `wants`: `:yes` or `:words`.
   """
-  @spec ask(CodingTask.t(), String.t(), String.t() | nil, non_neg_integer()) ::
+  @spec ask(CodingTask.t(), map(), non_neg_integer()) ::
           {:ok, CodingMessage.t()} | {:error, String.t()}
-  def ask(task, what, why, ms) do
-    with {:ok, request} <- request(task, what, why),
+  def ask(task, asked, ms) do
+    with {:ok, request} <- request(task, asked),
          {:ok, request} <- open(task, request) do
       request |> wait(ms) |> told()
     end
   end
 
-  defp request(task, what, why) do
-    asked = %{task_id: task.id, text: what, why: why, digest: digest(what)}
+  defp request(task, %{what: what, why: why, wants: wants}) do
+    given = %{task_id: task.id, text: what, why: why, wants: wants, digest: digest(wants, what)}
 
     CodingMessage
-    |> Changeset.for_create(:ask, asked, tenant: task.site_id, authorize?: false)
+    |> Changeset.for_create(:ask, given, tenant: task.site_id, authorize?: false)
     |> Ash.create()
     |> case do
       {:ok, request} -> {:ok, request}
@@ -60,8 +65,8 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
     end
   end
 
-  defp digest(what) do
-    what
+  defp digest(wants, what) do
+    "#{wants} #{what}"
     |> String.downcase()
     |> String.split()
     |> Enum.join(" ")
@@ -93,8 +98,16 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
       question: request.text,
       text: request.why || "",
       asks: [@answerer | List.wrap(task.made_by_id && "user:" <> task.made_by_id)],
+      fields: fields(request.wants),
       link: Routes.coding_job_path(task.id, "approvals")
     }
+  end
+
+  defp fields(:yes), do: []
+
+  defp fields(:words) do
+    label = gettext("Your answer")
+    [%{name: "words", type: "text", label: label, required: true, max: @most_words}]
   end
 
   ## The wait
@@ -140,7 +153,7 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
   end
 
   # An answer is told once: two calls that wait for one answer do not both get a yes.
-  defp told(%{answer: answer} = request) when answer in [:approved, :rejected] do
+  defp told(%{answer: answer} = request) when answer in [:approved, :rejected, :answered] do
     request
     |> Changeset.for_update(:told, %{}, tenant: request.site_id, authorize?: false)
     |> Ash.update()
@@ -160,8 +173,12 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
   lets the task go on once nothing else of it waits: `:ok`, or `:none` for a request that is gone.
   """
   @spec answered(String.t(), map(), map() | nil) :: :ok | :none
-  def answered(site_id, %{key: @lead <> id, answer: answer, note: note}, actor) do
-    kept = %{answer: answer, note: note, person_id: actor && actor.id}
+  def answered(site_id, %{key: @lead <> id, answer: answer} = given, actor) do
+    kept = %{
+      answer: answer,
+      note: given.values["words"] || given.note,
+      person_id: actor && actor.id
+    }
 
     with %CodingMessage{answer: nil} = request <- request_of(site_id, id),
          {:ok, request} <-

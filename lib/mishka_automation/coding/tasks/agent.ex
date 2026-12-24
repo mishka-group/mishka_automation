@@ -65,17 +65,24 @@ defmodule MishkaAutomation.Coding.Tasks.Agent do
     end
 
     action :ask_person, :map do
-      description "Asks a person before you do something you are not allowed to do alone. It waits up to wait_seconds; while answer is waiting, call again with the same words. A yes is for once."
+      description "Asks a person: before you do something you are not allowed to do alone (wants yes), or for something only a person knows (wants words). It waits up to wait_seconds; while answer is waiting, call again with the same words. A yes is for once."
       argument :task_id, :uuid, allow_nil?: false, description: "The task you claimed."
 
       argument :what, :string,
         allow_nil?: false,
         constraints: [min_length: 3, max_length: 1000],
-        description: "What you want to do, exactly."
+        description: "What you want to do or know, exactly."
 
       argument :why, :string,
         constraints: [max_length: 1000],
         description: "Why the task needs it."
+
+      argument :wants, :atom,
+        allow_nil?: false,
+        default: :yes,
+        constraints: [one_of: [:yes, :words]],
+        description:
+          "yes to be allowed something, words for a question a person answers in their own words."
 
       argument :wait_seconds, :integer,
         allow_nil?: false,
