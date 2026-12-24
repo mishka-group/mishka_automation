@@ -332,6 +332,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   def handle_async(_name, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, :calls_loading?, false)}
 
+  # The button says what its press does: "Test it after saving" of the form decides, unless the
+  # connection is tested on every save, or is paused and never tested.
+  defp seal_label(%{connection: %{paused_at: nil, test_after_save: true}} = assigns),
+    do: ~H"""
+    {gettext("Seal it and test")}
+    """
+
+  defp seal_label(%{connection: %{paused_at: nil}} = assigns) do
+    ~H"""
+    <span class="hidden group-has-[input[role=switch]:checked]/secret:inline">
+      {gettext("Seal it and test")}
+    </span>
+    <span class="group-has-[input[role=switch]:checked]/secret:hidden">
+      {gettext("Seal it")}
+    </span>
+    """
+  end
+
+  defp seal_label(assigns),
+    do: ~H"""
+    {gettext("Seal it")}
+    """
+
   defp replaced_tone(%{outcome: outcome}) when outcome != :answered, do: :warn
   defp replaced_tone(_passed_or_untested), do: :ok
 
@@ -911,7 +934,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           )
         }
         request_close={Windows.ask_close(@secret)}
-        class="sm:w-[min(780px,calc(100vw-48px))]"
+        class="group/secret sm:w-[min(780px,calc(100vw-48px))]"
       >
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
@@ -949,7 +972,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             data-testid="connection-secret-save"
             phx-disable-with={gettext("Sealing the secret…")}
           >
-            {gettext("Seal it and test")}
+            <.seal_label connection={@connection} />
           </Components.action_button>
         </:footer>
       </UIAdapter.window>

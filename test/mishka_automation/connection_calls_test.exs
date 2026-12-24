@@ -156,7 +156,7 @@ defmodule MishkaAutomation.ConnectionCallsTest do
       assert {:ok, tested} = MishkaAutomation.test_connection(ctx.connection, ctx.opts)
 
       assert %{outcome: :refused, status: 401, message: message} = tested.__metadata__.test
-      assert unmarked(message) =~ "Refused again: 401"
+      assert unmarked(message) =~ "Refused: 401"
       assert tested.refused_at
     end
 
