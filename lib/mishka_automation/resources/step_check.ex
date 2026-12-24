@@ -38,6 +38,7 @@ defmodule MishkaAutomation.StepCheck do
 
     custom_indexes do
       index [:run_id, :step_id], all_tenants?: true
+      index [:step_run_id], all_tenants?: true
       index [:site_id, :check, :inserted_at], all_tenants?: true
     end
   end
