@@ -90,6 +90,26 @@ defmodule MishkaAutomationWeb.HubServerPagePartsTest do
     refute has_element?(view, "[data-testid=hub-server-banner]")
   end
 
+  test "a server the hub stopped calling says so, after one failure or several, and a removed one no error",
+       ctx do
+    for {failures, said} <- [
+          {1, "It did not answer, so the hub does not call it."},
+          {3, "It failed 3 times in a row, so the hub stopped calling it."}
+        ] do
+      server =
+        server!(ctx, %{health: :unreachable, failures: failures, last_error: "Nothing there."})
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
+      assert has_element?(view, "[data-testid=hub-server-banner]", said)
+      assert has_element?(view, "[data-testid=hub-server-error]", "Nothing there.")
+
+      gone = Ash.Seed.update!(server, %{removed_at: DateTime.utc_now(), removed_why: "Done."})
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, gone)
+      assert has_element?(view, "[data-testid=hub-server-overview]", "Done.")
+      refute has_element?(view, "[data-testid=hub-server-error]")
+    end
+  end
+
   test "a server whose last checks failed says how many, and after which one it is not called",
        ctx do
     for {health, failures, said} <- [

@@ -184,6 +184,19 @@ defmodule MishkaAutomation.Hub.ServersTest do
       assert server.health in [:healthy, :slow]
     end
 
+    test "one each person signs in to says that it does not answer before it asks for a sign-in",
+         ctx do
+      outside = OutsideServer.start!(oauth: true, tools: [])
+      OutsideServer.set!(outside, :status, 503)
+      server = read!(ctx, add!(ctx, %{auth: "oauth", url: outside.url}))
+      down = "The server answered with an error (HTTP 503)."
+      assert server.last_error == down
+      assert %{last_error: ^down} = check!(ctx, server)
+
+      OutsideServer.set!(outside, :status, nil)
+      assert %{last_error: "Sign in to Issues first" <> _where} = check!(ctx, server)
+    end
+
     test "reads its tools after the save and offers them as their own source", ctx do
       server = add!(ctx)
       assert server.health == :reading

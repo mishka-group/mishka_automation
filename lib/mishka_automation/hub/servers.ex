@@ -545,7 +545,8 @@ defmodule MishkaAutomation.Hub.Servers do
 
   @doc """
   Reads `server`'s tools, signed in as `user` when its sign-in is each person's own (nil for the
-  job): `{:ok, %{tools:, protocol_version:, ms:}}` or `{:error, reason}`.
+  job): `{:ok, %{tools:, protocol_version:, ms:}}` or `{:error, reason}`. A person with no sign-in
+  there is told to sign in only once the address answers (one more request then).
   """
   @spec read(struct(), struct() | nil) :: {:ok, map()} | {:error, term()}
   def read(server, user) do
@@ -556,8 +557,23 @@ defmodule MishkaAutomation.Hub.Servers do
            {:ok, tools, facts} <- kind.module.tools(server, signed(server, user)) do
         kept = kept_tools(server, tools)
         {:ok, %{tools: kept, protocol_version: facts[:protocol_version], ms: ms(started)}}
+      else
+        {:error, {:authorization_required, _info} = reason} ->
+          {:error, unsigned_at(server, reason)}
+
+        {:error, reason} ->
+          {:error, reason}
       end
     end)
+  end
+
+  # The sign-in is missed before anything is sent, so whether the address answers is asked first: no
+  # sign-in helps where nothing is.
+  defp unsigned_at(server, reason) do
+    case check(server) do
+      {:ok, _ms} -> reason
+      {:error, why} -> why
+    end
   end
 
   # What an outside server lists is input from outside: a tool that does not build is left out,

@@ -113,7 +113,11 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
     ~H"""
     <div class="flex flex-col gap-4" data-testid="hub-server-overview">
-      <Components.drawer_note :if={@record.last_error} tone={:danger} testid="hub-server-error">
+      <Components.drawer_note
+        :if={@record.last_error && is_nil(@record.removed_at)}
+        tone={:danger}
+        testid="hub-server-error"
+      >
         {@record.last_error}
       </Components.drawer_note>
       <Components.drawer_note :if={@record.removed_at} tone={:danger}>
@@ -250,7 +254,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   defp banner_text(:unreachable, %{failures: failures}),
     do:
       gettext(
-        "{$count} checks in a row failed. Its tools wait until it answers again.",
+        ".input {$count :number}\n.match $count\none {{It did not answer, so the hub does not call it. Its tools wait until it answers again.}}\n* {{It failed {$count} times in a row, so the hub stopped calling it. Its tools wait until it answers again.}}",
         count: failures
       )
 

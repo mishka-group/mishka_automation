@@ -279,7 +279,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
           max_length 30
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Tool names start with") end
+            label fn -> dgettext("mishka_gervaz", "Start of its tool names") end
             placeholder "github"
 
             description fn ->
