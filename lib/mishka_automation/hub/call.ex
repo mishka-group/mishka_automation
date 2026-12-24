@@ -2019,7 +2019,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp with_fields_taken(sentence, text, tool) do
     with [_line, option] <- Regex.run(~r/^(filter|sort)\.[^:\n]*: no such field/m, text),
          taken when is_binary(taken) <- Tool.takes(tool, option) do
-      sentence <> " " <> taken
+      joined(sentence, taken)
     else
       _other -> sentence
     end
@@ -2029,11 +2029,14 @@ defmodule MishkaAutomation.Hub.Call do
   defp with_operators_taken(sentence, tool, %{"filter" => filter}) do
     case Tool.takes_operators(tool, filter) do
       nil -> sentence
-      taken -> sentence <> " " <> taken
+      taken -> joined(sentence, taken)
     end
   end
 
   defp with_operators_taken(sentence, _tool, _args), do: sentence
+
+  # Ash AI ends its line with no full stop, and the sentence after it is one of its own.
+  defp joined(line, sentence), do: String.trim_trailing(line, ".") <> ". " <> sentence
 
   defp sentence(text) when is_binary(text) and text != "", do: String.slice(text, 0, 500)
   defp sentence(_error), do: gettext("The tool could not run.")

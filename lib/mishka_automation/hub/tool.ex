@@ -1587,12 +1587,59 @@ defmodule MishkaAutomation.Hub.Tool do
 
     with {:ok, arranged} <- arranged,
          {:ok, arranged} <- paged(tool, arranged),
+         {:ok, arranged} <- sorted(tool, arranged),
          {:ok, arranged} <- Options.check(arranged),
+         {:ok, arranged} <- conditioned(tool, arranged),
          {:ok, arranged} <- queried(tool, arranged),
          {:ok, arranged} <- with_included(tool, arranged),
          {:ok, arranged} <- fielded(tool, arranged),
          do: with_inputs(tool, arranged)
   end
+
+  defp sorted(tool, %{"sort" => sort} = arranged) when not is_nil(sort) do
+    case QueryFields.sorted(sort) do
+      {:ok, sorts} ->
+        {:ok, Map.put(arranged, "sort", sorts)}
+
+      :error ->
+        field = first_field(tool, "sort")
+
+        misshapen(
+          "sort",
+          gettext_noop("sort takes a list of fields, such as {$one} or {$short}."),
+          one: JSON.encode!([%{field: field, direction: "desc"}]),
+          short: JSON.encode!(["-" <> field])
+        )
+    end
+  end
+
+  defp sorted(_tool, arranged), do: {:ok, arranged}
+
+  defp conditioned(tool, %{"filter" => filter} = arranged) when not is_nil(filter) do
+    case QueryFields.conditions?(filter) do
+      true ->
+        {:ok, arranged}
+
+      false ->
+        misshapen(
+          "filter",
+          gettext_noop(
+            "filter takes a list of conditions, each with a field, an operator and a value, such as {$one}."
+          ),
+          one: JSON.encode!([%{field: first_field(tool, "filter"), operator: "eq", value: "..."}])
+        )
+    end
+  end
+
+  defp conditioned(_tool, arranged), do: {:ok, arranged}
+
+  defp misshapen(option, message, bindings),
+    do:
+      {:invalid, :value,
+       Error.invalid("invalid_value", plain("default", message, bindings), [option])}
+
+  defp first_field(tool, option),
+    do: tool |> schema() |> query_fields(option) |> List.first("id")
 
   # A read's `filter`, `sort` and aggregate name only what its answer may hold
   # (`MishkaAutomation.Hub.QueryFields`).

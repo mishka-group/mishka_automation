@@ -19,6 +19,10 @@ defmodule MishkaAutomation.Hub.QueryFields do
   Everything else is Ash's to judge: an unknown field, an operator, the policies of a related
   read and the field policies of what a filter names. `offered/1` leaves the same fields out of
   what a tool's schema lists. Read from the compiled resources: no query.
+
+  `sorted/1` reads the simple forms of a sort (`["-inserted_at"]`) as the full one, and
+  `conditions?/1` says whether a filter has a shape Ash AI can read, so a wrong one is refused in
+  words and never crashes the read.
   """
 
   alias Ash.Resource.Info
@@ -39,7 +43,7 @@ defmodule MishkaAutomation.Hub.QueryFields do
   def hidden(resource, args, mode) do
     [
       {"filter", fn -> filtered(args["filter"], resource, mode) end},
-      {"sort", fn -> sorted(args["sort"], resource, mode) end},
+      {"sort", fn -> sort_names(args["sort"], resource, mode) end},
       {"result_type", fn -> aggregated(args["result_type"], resource, mode) end}
     ]
     |> Enum.find_value(fn {option, find} ->
@@ -49,6 +53,77 @@ defmodule MishkaAutomation.Hub.QueryFields do
       end
     end)
   end
+
+  @doc """
+  The sort of a read in Ash AI's form, or `:error` when it is no sort: a list of names or of
+  `%{"field" => name, "direction" => "asc" | "desc"}`, one of them alone, or names joined by
+  commas. A name with `-` before it is the last first. A list may be longer than a read takes.
+
+      QueryFields.sorted(["-inserted_at", "title"])
+      #=> {:ok, [%{"field" => "inserted_at", "direction" => "desc"}, %{"field" => "title", "direction" => "asc"}]}
+  """
+  @spec sorted(term()) :: {:ok, [map()]} | :error
+  def sorted(sort) when is_binary(sort),
+    do: sort |> String.split(",", trim: true) |> sorted()
+
+  def sorted(%{} = sort), do: sorted([sort])
+
+  def sorted(sorts) when is_list(sorts) do
+    read = Enum.map(sorts, &one_sort/1)
+
+    case :error in read do
+      true -> :error
+      false -> {:ok, read}
+    end
+  end
+
+  def sorted(_sort), do: :error
+
+  defp one_sort(name) when is_binary(name) do
+    case String.trim(name) do
+      "-" <> name -> directed(name, "desc")
+      "+" <> name -> directed(name, "asc")
+      name -> directed(name, "asc")
+    end
+  end
+
+  defp one_sort(%{"field" => name} = sort) when is_binary(name) do
+    case Map.get(sort, "direction") do
+      nil -> directed(name, "asc")
+      direction when is_binary(direction) -> directed(name, String.downcase(direction))
+      _no_direction -> :error
+    end
+  end
+
+  defp one_sort(_no_sort), do: :error
+
+  defp directed(name, direction) when name != "" and direction in ["asc", "desc"],
+    do: %{"field" => name, "direction" => direction}
+
+  defp directed(_name, _direction), do: :error
+
+  @doc """
+  Whether `filter` has the shape of one: a condition (`%{"field" =>, "operator" =>, "value" =>}`),
+  a list of them, a group of them under `and`, `or` or `not`, or Ash's own form, whose keys are the
+  fields. The fields, operators and values themselves are Ash's to judge.
+  """
+  @spec conditions?(term()) :: boolean()
+  def conditions?(conditions) when is_list(conditions), do: Enum.all?(conditions, &conditions?/1)
+
+  def conditions?(%{"field" => name, "operator" => operator} = condition),
+    do: is_binary(name) and is_binary(operator) and is_map_key(condition, "value")
+
+  def conditions?(%{"field" => name} = condition) when is_binary(name),
+    do: Map.keys(condition) not in [["field"], ["field", "value"]]
+
+  def conditions?(%{} = filter) do
+    Enum.all?(filter, fn
+      {group, nested} when group in @groups -> conditions?(nested)
+      {_field, _condition} -> true
+    end)
+  end
+
+  def conditions?(_filter), do: false
 
   @doc """
   `tool`, an `AshAi.Tool`, listing only the fields a read may be asked about, for its input
@@ -100,7 +175,7 @@ defmodule MishkaAutomation.Hub.QueryFields do
   defp condition(_other, _resource, _mode), do: nil
 
   # Ash AI joins the sorts with a comma, so a name that holds one is several.
-  defp sorted(sorts, resource, mode) when is_list(sorts) do
+  defp sort_names(sorts, resource, mode) when is_list(sorts) do
     sorts
     |> Enum.flat_map(fn
       %{"field" => name} when is_binary(name) -> String.split(name, ",", trim: true)
@@ -114,7 +189,7 @@ defmodule MishkaAutomation.Hub.QueryFields do
     )
   end
 
-  defp sorted(_sorts, _resource, _mode), do: nil
+  defp sort_names(_sorts, _resource, _mode), do: nil
 
   defp aggregated(%{"field" => name}, resource, mode) when is_binary(name),
     do: named(name, resource, mode)

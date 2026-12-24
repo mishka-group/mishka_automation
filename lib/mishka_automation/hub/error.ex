@@ -237,8 +237,49 @@ defmodule MishkaAutomation.Hub.Error do
 
   defp fielded("unknown", field, message), do: entry("unknown", unexpected(message), [field])
 
+  # A `filter` or a `sort` of a read that names what it does not take: Ash AI's line, with the
+  # sentence the door adds after it (`MishkaAutomation.Hub.Tool.takes/2`).
+  defp fielded("unknown_field" = code, field, "no such field: " <> said) do
+    [name, more] = parted(said)
+
+    message =
+      case String.split(field, ".") do
+        [option, _name | _deeper] when option in ["filter", "sort"] ->
+          plain(
+            "default",
+            gettext_noop("{$option} names {$unknown}, which this tool does not take."),
+            option: option,
+            unknown: name
+          )
+
+        _other ->
+          plain("default", gettext_noop("There is no field {$name}."), name: name)
+      end
+
+    entry(code, message <> more, [field])
+  end
+
+  defp fielded("no_such_filter_predicate" = code, field, "no such filter predicate: " <> said) do
+    [operator, more] = parted(said)
+
+    message =
+      plain("default", gettext_noop("A filter does not take {$operator}."),
+        operator: String.trim(operator, "\"")
+      )
+
+    entry(code, message <> more, [field])
+  end
+
   defp fielded(code, field, message),
     do: entry(code, sentence(said_field(field) <> " " <> message), [field])
+
+  # What Ash AI named, and the sentences the door said after it, each with a space before it.
+  defp parted(said) do
+    case String.split(said, ". ", parts: 2) do
+      [name, more] -> [name, " " <> more]
+      [name] -> [String.trim_trailing(name, "."), ""]
+    end
+  end
 
   defp unfielded("not_found", _line), do: entry("not_found", not_there())
   defp unfielded("unknown", line), do: entry("unknown", unexpected(line))

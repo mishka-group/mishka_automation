@@ -138,6 +138,142 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     end
   end
 
+  @tag :capture_log
+  test "a refused field of a filter or a sort is one clear sentence", ctx do
+    for {option, args} <- [
+          {"filter", %{"filter" => [%{"field" => "nope", "operator" => "eq", "value" => "x"}]}},
+          {"sort", %{"sort" => ["-nope"]}}
+        ] do
+      answer = Call.run(ctx.caller, "runtime:page:read", args)
+      assert %{"errors" => [%{"code" => "unknown_field", "message" => said}]} = Error.of(answer)
+
+      assert said =~
+               ~r/^#{option} names nope, which this tool does not take\. #{option} takes id, /
+    end
+
+    wrong = %{"filter" => [%{"field" => "title", "operator" => "nearby", "value" => "x"}]}
+    answer = Call.run(ctx.caller, "runtime:page:read", wrong)
+    assert %{"errors" => [%{"message" => said}]} = Error.of(answer)
+    assert said =~ ~r/^A filter does not take nearby\. title takes /
+  end
+
+  describe "the shape of a read's options" do
+    @reads ["runtime:page:read", "automation:workflow:read", "blog:blog_post:read"]
+
+    test "a sort is taken as names too, a minus the last first", ctx do
+      full = [%{"field" => "name", "direction" => "desc"}]
+
+      own = [actor: ctx.master, tenant: ctx.site.id]
+      project = create_project!([], own)
+      for name <- ~w(b a c), do: create_workflow!([name: name, project_id: project.id], own)
+
+      names = fn sort ->
+        assert {:ok, %{"records" => records}} =
+                 Call.run(ctx.caller, "automation:workflow:read", %{
+                   "sort" => sort,
+                   "fields" => ["name"]
+                 })
+
+        Enum.map(records, & &1["name"])
+      end
+
+      assert ["c", "b", "a"] = last_first = names.(full)
+
+      for same <- [
+            ["-name"],
+            "-name",
+            %{"field" => "name", "direction" => "DESC"},
+            ["-name", "id"],
+            "-name,id"
+          ],
+          do: assert(names.(same) == last_first, inspect(same))
+
+      for sort <- [["name"], ["+name"], "name", [%{"field" => "name"}]],
+          do: assert(names.(sort) == Enum.reverse(last_first), inspect(sort))
+    end
+
+    test "a wrong shape of any option is refused in words that show the right one", ctx do
+      wrong = %{
+        "sort" => [
+          5,
+          [5],
+          [nil],
+          [["name"]],
+          [%{"name" => "asc"}],
+          [%{"field" => nil}],
+          [%{"field" => "id", "direction" => "up"}],
+          [%{"field" => "id", "direction" => 1}],
+          [""]
+        ],
+        "filter" => [
+          "id == 1",
+          7,
+          ["id"],
+          [nil],
+          [["id"]],
+          %{"field" => "id"},
+          %{"field" => "id", "value" => "x"},
+          %{"field" => "id", "operator" => "eq"},
+          %{"field" => 1, "operator" => "eq", "value" => 1},
+          %{"field" => "id", "operator" => 1, "value" => 1},
+          %{"and" => "id"},
+          %{"or" => [5]},
+          %{"not" => nil}
+        ],
+        "limit" => ["ten", -1, 0, 1.5, [1], %{"value" => 1}],
+        "offset" => ["ten", -1, 1.5, [1], %{}],
+        "include" => ["author", 5, %{"author" => true}, [5], [nil], [%{"author" => []}]],
+        "fields" => ["title", 5, [5], [nil], [["title"]], %{"page" => 5}]
+      }
+
+      tools = Enum.filter(Catalog.for(ctx.caller, "all"), &(&1.name in @reads))
+      assert [_one, _two | _more] = tools
+      caller = %{ctx.caller | calls_a_minute: 100_000}
+      minute = "automation.hub.calls_per_minute"
+      {:ok, _set} = MishkaCmsCore.Settings.put(minute, 100_000, site_id: ctx.site.id)
+
+      for tool <- tools, {option, values} <- wrong, value <- values do
+        answer = Call.run(caller, tool.name, %{option => value})
+        about = "#{tool.name} #{option} #{inspect(value)}"
+
+        assert {:refused, {:invalid, sentence, table}} = answer, about
+        assert %{"errors" => [%{"fields" => [field | _more]} | _rest]} = table, about
+        assert field |> String.split(".") |> hd() == option, about
+        assert sentence =~ option, about
+      end
+
+      {:refused, {:invalid, sentence, _table}} =
+        Call.run(caller, "runtime:page:read", %{"sort" => 5})
+
+      assert sentence =~ ~r/\[\{.*"field":/
+      assert sentence =~ ~s(["-)
+    end
+
+    test "a filter's odd values are answered in words, never as an error of the tool", ctx do
+      for filter <- [
+            %{"id" => 5},
+            %{"id" => %{"eq" => %{}}},
+            %{"id" => %{"in" => 5}},
+            %{"id" => [1, 2]},
+            %{"title" => %{"contains" => [1]}},
+            %{"" => 1},
+            %{"title" => nil},
+            [%{"field" => "title", "operator" => "in", "value" => "x"}],
+            [%{"field" => "", "operator" => "eq", "value" => "x"}],
+            [%{"field" => "id", "operator" => "is_nil", "value" => "maybe"}]
+          ] do
+        answer = Call.run(ctx.caller, "runtime:page:read", %{"filter" => filter})
+
+        case answer do
+          {:ok, _records} -> :ok
+          refused -> refute "unknown" in codes(refused), inspect({filter, refused})
+        end
+      end
+    end
+
+    defp codes(answer), do: answer |> Error.of() |> Map.fetch!("errors") |> Enum.map(& &1["code"])
+  end
+
   test "a read says which operators each of its fields takes, a list's apart from a text's" do
     asked = %Tool{name: "t", resource: MishkaAutomation.Workflow, action: :read}
     text = Tool.schema(asked)["properties"]["filter"]["description"]
