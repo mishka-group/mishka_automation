@@ -42,6 +42,7 @@
   person of the site (`People.Roster`), so an admin finds a buyer and their key.
 - **#31.** "Who may use it" counts the live agent keys and the bots (`Settings.Roles`), live through the
   topics `hub_clients` and `bots`.
+- **#192.** "N more categories" moves the focus to the first tile it brings (`Library.Page.paged/3`).
 - **One name for a tool.** `Tools.name_of/1` for every page, message and bell; sentences an agent acts on
   (the Audit, the hub's refusals) keep the id, since the agent types it.
 

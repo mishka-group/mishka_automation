@@ -97,6 +97,7 @@ defmodule MishkaAutomationWeb.LibraryShelvesTest do
       assert %{more: 3, shelves: four} = Page.paged(shelves.(7), 1, %{})
       assert [_, _, _, _] = four
       assert %{more: 5, shelves: eight} = Page.paged(shelves.(13), 2, %{})
+      assert Enum.map(eight, & &1.first_new) == [nil, nil, nil, nil, 0, nil, nil, nil]
       assert length(eight) == 8
       assert %{more: 0} = Page.paged(shelves.(13), 3, %{})
     end
