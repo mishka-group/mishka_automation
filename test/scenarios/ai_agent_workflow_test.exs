@@ -886,8 +886,8 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       %{body: second} = AI.assert_asked(ctx.stand_in)
       refute inspect(first["messages"]) =~ "Name your source."
 
-      assert [%{"role" => "assistant"} = said, %{"role" => "user"} = more] =
-               Enum.take(second["messages"], -2)
+      assert [%{"role" => "user"} = more, %{"role" => "assistant"} = said | _earlier] =
+               Enum.reverse(second["messages"])
 
       assert inspect(said) =~ "It opens at nine."
       assert inspect(more) =~ "Name your source."
