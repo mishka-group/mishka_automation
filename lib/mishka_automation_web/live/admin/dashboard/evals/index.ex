@@ -521,7 +521,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     {:noreply, socket |> closed(@trial_window) |> Toast.push(:info, text) |> refresh(now: true)}
   end
 
-  def handle_info({:form_saved, :create, %WhenForm{night: on?, hour: hour, cap: cap}}, socket) do
+  def handle_info({:form_saved, :create, %WhenForm{night: on?, hour: hour} = saved}, socket) do
     text =
       case on? do
         true -> gettext("Saved. The night run starts at {$hour}.", hour: Night.clock(hour))
@@ -531,7 +531,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     new_socket =
       socket
       |> closed(@when_window)
-      |> assign(:night, %{on?: on?, hour: hour, cap: cap})
+      |> assign(:night, %{on?: on?, hour: hour, cap: saved.cap, tell: saved.tell})
       |> Toast.push(:ok, text)
 
     {:noreply, new_socket}
@@ -762,7 +762,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         sub={gettext("Which changes start them by themselves.")}
         width="sm:w-[min(660px,calc(100vw-48px))]"
         note={
-          gettext("Before a new model reads the notes they always run. That cannot be turned off.")
+          gettext(
+            "Before a publish and before a new model reads the notes they always run. That cannot be turned off."
+          )
         }
         submit={gettext("Save")}
         save="evals-when-save"
@@ -770,7 +772,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
           %{
             night: @night.on?,
             hour: to_string(@night.hour),
-            cap: Decimal.to_string(@night.cap, :normal)
+            cap: Decimal.to_string(@night.cap, :normal),
+            tell: to_string(@night.tell)
           }
         }
       />

@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       tool that is off (`MishkaAutomation.Engine.Needs.Notice`);
     * `automation:version:live`, what a workflow's owner and the people who answer its cards hear when a
       new version is published (`MishkaAutomation.Workflow.PublishNotice`);
+    * `automation:evals:night`, what the owner of a part or the site's owners hear when an eval suite got
+      worse in the night (`MishkaAutomation.Evals.NightNotice`);
     * `automation:card:new`, `automation:card:reminder` and `automation:card:given`, what the
       people who may answer a card hear (`MishkaAutomation.Decisions.Notices`);
     * `automation:level:answered`, what the person who asked a workflow to go up hears when the
@@ -105,6 +107,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
           "The owner and the people who answer its cards, when whoever publishes it says so."
         ),
       own: gettext_noop("New versions of my workflows and of those whose cards I answer")
+    },
+    %{
+      type: "automation:evals:night",
+      permission: @runs,
+      label: gettext_noop("Tell people when an eval suite got worse in the night"),
+      description:
+        gettext_noop(
+          "Once a night, whom \"When evals run\" on the Evals page names: the owner of the part, the site's owner, or both."
+        ),
+      own: gettext_noop("Eval suites that got worse in the night")
     },
     %{
       type: "automation:starts:unreadable",

@@ -1311,7 +1311,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         title: gettext("On a model change"),
         text:
           gettext(
-            "Before a new model reads the notes, the Knowledge suite runs on it. The other parts come later."
+            "Before a publish with another model a workflow's cases run on it, and before a new one reads the notes, the Knowledge suite."
           ),
         icon: "spark",
         tone: :b,
@@ -1329,10 +1329,13 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       %{
         key: "prompt",
         title: gettext("On a new prompt version, lesson or skill"),
-        text: gettext("Comes with the prompt versions."),
+        text:
+          gettext(
+            "A prompt at its publish, a skill before its version is live, on the cases of the workflows that use it."
+          ),
         icon: "doc",
         tone: :a,
-        how: :later
+        how: :always
       },
       %{
         key: "tool",

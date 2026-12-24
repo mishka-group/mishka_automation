@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Evals.Night do
   @moduledoc """
   When a site's suites run each night (#329): whether they do, and at which hour of the site's own
   time zone ("When they run" on the Evals page, `MishkaAutomation.Evals.Page.WhenForm`). On, at
-  02:00, for $3 at most, unless the site says otherwise. Kept as one of Automation's settings
+  02:00, for $3 at most, unless the site says otherwise. `tell` says who hears of a night that fell
+  (`MishkaAutomation.Evals.NightNotice`): the owner of the part unless changed. Kept as one of Automation's settings
   (`MishkaAutomation.Settings.Store`), read from memory.
 
   `MishkaAutomation.EvalSuite :nightly` looks each hour which sites' night it is (`due?/2`) and starts
@@ -22,8 +23,10 @@ defmodule MishkaAutomation.Evals.Night do
   @cap Decimal.new(3)
   @stale_days 7
 
-  @typedoc "A site's night: whether its suites run, the hour they start at, and what they may cost together, in US dollars."
-  @type night :: %{on?: boolean(), hour: 0..23, cap: Decimal.t()}
+  @tells ~w(owner site both)a
+
+  @typedoc "A site's night: whether its suites run, the hour they start at, what they may cost together, in US dollars, and who is told when one fell."
+  @type night :: %{on?: boolean(), hour: 0..23, cap: Decimal.t(), tell: :owner | :site | :both}
 
   @doc "The settings key a site's night is kept under."
   @spec key() :: String.t()
@@ -33,7 +36,13 @@ defmodule MishkaAutomation.Evals.Night do
   @spec of(String.t() | nil) :: night()
   def of(site_id) do
     kept = Store.map(@key, site_id)
-    %{on?: kept["on"] != false, hour: hour(kept["hour"]), cap: cap(kept["cap"])}
+
+    %{
+      on?: kept["on"] != false,
+      hour: hour(kept["hour"]),
+      cap: cap(kept["cap"]),
+      tell: Enum.find(@tells, :owner, &(to_string(&1) == kept["tell"]))
+    }
   end
 
   defp cap(kept) when is_binary(kept) do
@@ -52,7 +61,8 @@ defmodule MishkaAutomation.Evals.Night do
   @spec put(map(), String.t() | nil, map()) :: {:ok, term()} | {:error, term()}
   def put(actor, site_id, %{on?: on?, hour: hour} = night) when hour in @hours do
     cap = night |> Map.get(:cap, @cap) |> Decimal.to_string(:normal)
-    Store.put(actor, site_id, @key, %{"on" => on?, "hour" => hour, "cap" => cap})
+    tell = night |> Map.get(:tell, :owner) |> to_string()
+    Store.put(actor, site_id, @key, %{"on" => on?, "hour" => hour, "cap" => cap, "tell" => tell})
   end
 
   @doc "After how many days a night asks again although nothing changed: a provider can change a model behind its name."

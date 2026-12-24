@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
   "When evals run" on the Evals page (#329, design board Evals) as mishka_gervaz declares it:
   whether the suites run each night and at which hour of the site's time zone
   (`MishkaAutomation.Evals.Night`), saved as one of Automation's settings, so it takes the settings
-  area. The other changes that will start a run are shown and cannot be switched yet, each with
-  what it waits for.
+  area. What a run costs at most and who hears of a night that fell are kept beside them. A changed
+  prompt or skill is always tried and cannot be switched off; the changes that start no run yet are shown
+  with what they wait for.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -42,13 +43,19 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
       fields do
         field :prompt, :toggle do
           readonly true
+          default true
 
           ui do
             label fn ->
               dgettext("mishka_gervaz", "On a new prompt version, lesson or skill")
             end
 
-            note fn -> dgettext("mishka_gervaz", "Comes with the prompt versions.") end
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Always: a prompt at its publish, a skill before its version is live."
+              )
+            end
           end
         end
 
@@ -102,15 +109,18 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
           end
         end
 
-        field :tell, :text do
-          readonly true
+        field :tell, :select do
+          default "owner"
+          options &WhenForm.tells/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tell about a failure") end
-            placeholder fn -> dgettext("mishka_gervaz", "Nobody yet") end
 
             description fn ->
-              dgettext("mishka_gervaz", "Comes with the messages of a run that got worse.")
+              dgettext(
+                "mishka_gervaz",
+                "Once a night, when one got worse. A part nobody owns, such as Knowledge search, tells the site's owner."
+              )
             end
           end
         end
@@ -150,7 +160,7 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
 
     create :save do
       description "Keeps the site's night of the evals, as the person."
-      accept [:night, :hour, :cap]
+      accept [:night, :hour, :cap, :tell]
       manual __MODULE__.Save
     end
   end
@@ -168,13 +178,27 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
       constraints: [min: 0, max: 23]
 
     attribute :plugin, :boolean, public?: true
-    attribute :tell, :string, public?: true
+
+    attribute :tell, :atom,
+      public?: true,
+      allow_nil?: false,
+      default: :owner,
+      constraints: [one_of: [:owner, :site, :both]]
 
     attribute :cap, :decimal,
       public?: true,
       default: Decimal.new(3),
       constraints: [min: 0, max: 1000]
   end
+
+  @doc "Who may be told of a night that fell (`MishkaAutomation.Evals.NightNotice`)."
+  @spec tells() :: [{String.t(), String.t()}]
+  def tells,
+    do: [
+      {dgettext("mishka_gervaz", "The owner of the part"), "owner"},
+      {dgettext("mishka_gervaz", "The site's owner"), "site"},
+      {dgettext("mishka_gervaz", "Both"), "both"}
+    ]
 
   @doc "The hours the design offers, with the one kept now when it is another."
   @spec hours(map()) :: [{String.t(), String.t()}]
@@ -219,9 +243,11 @@ defmodule MishkaAutomation.Evals.Page.WhenForm.Save do
     hour = Changeset.get_attribute(changeset, :hour)
 
     cap = Changeset.get_attribute(changeset, :cap) || Night.of(actor.site_id).cap
-    kept = %{id: Ash.UUID.generate(), night: night, hour: hour, cap: cap}
+    tell = Changeset.get_attribute(changeset, :tell)
+    kept = %{id: Ash.UUID.generate(), night: night, hour: hour, cap: cap, tell: tell}
 
-    with {:ok, _kept} <- Night.put(actor, actor.site_id, %{on?: night, hour: hour, cap: cap}),
+    with {:ok, _kept} <-
+           Night.put(actor, actor.site_id, %{on?: night, hour: hour, cap: cap, tell: tell}),
          do: {:ok, struct(changeset.resource, kept)}
   end
 end

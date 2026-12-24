@@ -250,7 +250,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
     test "each view keeps its suites and counts them, and the search finds a part's name", ctx do
       played!(suite!(ctx.site, "probe.search"), [true, false])
       view = open(admin(ctx))
-      all = names(view)
+      all = view |> settled() |> names() |> Enum.sort()
 
       for {view_name, count} <- [{"failing", 1}, {"plugins", 0}, {"workflows", 0}] do
         view |> element("[data-testid=evals-view-#{view_name}]") |> render_click()
@@ -259,7 +259,7 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       end
 
       view |> element("[data-testid=evals-clear]") |> render_click()
-      assert names(settled(view)) == all
+      assert view |> settled() |> names() |> Enum.sort() == all
 
       send(view.pid, {:evals_q, "knowledge"})
       assert_patch(view, Routes.evals_path(q: "knowledge"))
@@ -441,9 +441,9 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
 
       view
       |> form("#evals-when-window form")
-      |> render_submit(%{"form" => %{"night" => "true", "hour" => "4"}})
+      |> render_submit(%{"form" => %{"night" => "true", "hour" => "4", "tell" => "both"}})
 
-      assert Night.of(ctx.site.id) == %{on?: true, hour: 4, cap: Decimal.new(3)}
+      assert Night.of(ctx.site.id) == %{on?: true, hour: 4, cap: Decimal.new(3), tell: :both}
       assert text(view, "[data-testid=evals-when-night]") =~ "04:00"
 
       view = open(person(ctx, @writes))

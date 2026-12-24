@@ -219,13 +219,14 @@ end
 defmodule MishkaAutomation.Evals.FullRuns.Advance do
   @moduledoc """
   The change of `MishkaAutomation.EvalFullRun :advance`: asks the suite whose turn it is
-  (`MishkaAutomation.Evals.FullRuns.turn/1`) and queues its run at once, waits, or ends the full run.
+  (`MishkaAutomation.Evals.FullRuns.turn/1`) and queues its run at once, waits, or ends the full run,
+  and then tells who is to hear of a night that fell (`MishkaAutomation.Evals.NightNotice`).
   """
 
   use Ash.Resource.Change
 
   alias MishkaAutomation.Evals
-  alias MishkaAutomation.Evals.FullRuns
+  alias MishkaAutomation.Evals.{FullRuns, NightNotice}
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -245,10 +246,15 @@ defmodule MishkaAutomation.Evals.FullRuns.Advance do
         changeset
 
       :over ->
-        Ash.Changeset.force_change_attributes(changeset, %{
+        changeset
+        |> Ash.Changeset.force_change_attributes(%{
           state: :done,
           finished_at: DateTime.utc_now()
         })
+        |> Ash.Changeset.after_action(fn _changeset, full ->
+          :ok = NightNotice.tell(full)
+          {:ok, full}
+        end)
     end
   end
 end
