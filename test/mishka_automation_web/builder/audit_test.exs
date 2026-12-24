@@ -595,6 +595,20 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert message =~ "It hands: " and message =~ "name"
 
     assert ruled(found.(event, ~s(name is "Logo")), "trigger_field") == []
+
+    # Beside an error of the draft too, not only once it is mended.
+    settings = %{"event" => event, "only_when" => ~s(headline is "Logo")}
+    [first | rest] = @draft["steps"]
+
+    both =
+      %{@draft | "steps" => [Map.put(first, "type", "no_such_step") | rest]}
+      |> Map.put("triggers", [%{"type" => "event", "settings" => settings}])
+      |> document()
+      |> Audit.findings(ctx(ctx))
+
+    assert [%{level: :warning, detail: detail}] = ruled(both, "trigger_field")
+    assert unmarked(detail) =~ ~s(with "is", no event ever starts a run; with "is not", every one)
+    assert Enum.any?(both, &(&1.level == :error))
     assert ruled(found.(event, nil), "trigger_field") == []
     assert ruled(found.("shop:nobody:knows", ~s(headline is "Logo")), "trigger_field") == []
   end
@@ -634,6 +648,25 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              &(&1["step"] == "each" and unmarked(&1["message"]) =~ "no Join step" and
                  is_nil(&1["warning"]))
            )
+
+    # Beside a start without its event, a group nothing leads to, or a draft that does not compile, it
+    # is said all the same.
+    start = [%{"type" => "event", "settings" => %{}}]
+    lost = %{"key" => "lost", "name" => "Lost", "mode" => "in_order"}
+    astray = &Map.put(&1, "fallback", "no_such_rule")
+
+    for worse <- [
+          Map.put(draft, "triggers", start),
+          Map.update!(draft, "groups", &(&1 ++ [lost])),
+          draft
+          |> Map.put("triggers", start)
+          |> Map.update!("steps", fn all -> Enum.map(all, astray) end)
+        ] do
+      found = worse |> document() |> Audit.findings(ctx(ctx))
+      assert [%{node: "each"}] = ruled(found, "no_join")
+
+      assert Enum.count(found, &(&1.level == :error)) > 1
+    end
 
     join = [%{"id" => "back", "group" => "collect", "type" => "join", "name" => "Together"}]
     joined = with_steps(steps.(join), [hd(@draft["groups"])], [])

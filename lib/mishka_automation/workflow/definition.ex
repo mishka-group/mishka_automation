@@ -348,13 +348,53 @@ defmodule MishkaAutomation.Workflow.Definition do
         |> Kernel.++(paths)
         |> checked(Map.merge(attrs, %{parts | triggers: triggers}))
 
-      {:error, errors} ->
-        {:error, errors ++ paths}
+      {:error, errors, built} ->
+        {:error, errors ++ beside(built, attrs) ++ paths}
     end
   end
 
-  # Every part is built, so each one's errors are said at once; the rules that read steps and
-  # edges together only run once every part built.
+  # What the graph says while another part does not build: a start without its event hides no
+  # missing Join. With steps and edges built that is every rule of the graph; with a step whose
+  # settings miss something, the rules that read none.
+  defp beside(%{steps: steps, edges: edges}, attrs) do
+    by_id = Map.new(steps, &{&1.id, &1})
+    edges |> check_edges(by_id) |> walked(steps, edges, raw_entries(attrs, steps))
+  end
+
+  defp beside(built, attrs) do
+    raws = attrs |> Map.get(:steps) |> List.wrap()
+    steps = for raw when is_map(raw) <- raws, {:ok, step} <- [Step.builder(raw)], do: step
+    edges = Map.get(built, :edges)
+
+    case edges != nil and steps != [] and length(steps) == length(raws) and joined?(edges, steps) do
+      true -> walked(:ok, steps, edges, raw_entries(attrs, steps))
+      false -> steps |> check_joins() |> found()
+    end
+  end
+
+  # Every edge goes from a step to a step, and no two steps share an id.
+  defp joined?(edges, steps) do
+    ids = MapSet.new(steps, & &1.id)
+
+    MapSet.size(ids) == length(steps) and
+      Enum.all?(pairs(edges), fn {from, to} -> from in ids and to in ids end)
+  end
+
+  # Where the starts enter, read from starts that may not build: the main one at the first step
+  # when it names none, as `entered/2` says.
+  defp raw_entries(attrs, [first | _steps]) do
+    [main | others] =
+      for raw <- attrs |> Map.get(:triggers) |> starts_of(),
+          do: is_map(raw) && Shapes.to_data(raw)["entry"]
+
+    Enum.filter([main || first.id | others], &is_binary/1)
+  end
+
+  defp starts_of([_main | _others] = triggers), do: triggers
+  defp starts_of(_none), do: [%{}]
+
+  # Every part is built, so each one's errors are said at once, with the parts that did build
+  # beside them.
   defp build_parts(attrs) do
     built = [
       meta: part(attrs, :meta, __MODULE__.Meta),
@@ -367,9 +407,11 @@ defmodule MishkaAutomation.Workflow.Definition do
       pipes: Draft.build_kept(Map.get(attrs, :pipes), :pipes)
     ]
 
+    parts = for {key, {:ok, part}} <- built, into: %{}, do: {key, part}
+
     case Enum.flat_map(built, fn {_key, result} -> found(result) end) do
-      [] -> {:ok, Map.new(built, fn {key, {:ok, part}} -> {key, part} end)}
-      errors -> {:error, errors}
+      [] -> {:ok, parts}
+      errors -> {:error, errors, parts}
     end
   end
 
@@ -809,8 +851,15 @@ defmodule MishkaAutomation.Workflow.Definition do
     |> unreached()
   end
 
-  # A Fan out or a For each hands its branches to the join of its own group
-  # (`MishkaAutomation.Engine.Branches`); without one every run fails there.
+  @doc """
+  The errors of the Fan out and For each steps among `steps` (built, or maps with `:id`, `:name`,
+  `:type` and `:group`) that have no Join in their own group: it gathers their branches
+  (`MishkaAutomation.Engine.Branches`), and without one every run fails there.
+  `MishkaAutomation.Workflow.Draft` asks it of a draft that does not compile.
+  """
+  @spec join_errors([map()]) :: [map()]
+  def join_errors(steps), do: steps |> check_joins() |> found()
+
   defp check_joins(steps) do
     joined = for %{type: "join", group: group} <- steps, into: MapSet.new(), do: group
 
@@ -1054,10 +1103,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   def warnings(%__MODULE__{} = definition, site_id \\ nil),
     do:
       inner_reads(definition) ++
-        unrun_starts(definition.triggers) ++
-        unheard_events(definition.triggers) ++
-        never_values(definition.triggers) ++
-        never_fields(definition.triggers) ++
+        start_warnings(definition.triggers) ++
         unknown_roles(definition.steps) ++
         trigger_loops(definition, site_id) ++
         no_answers(definition) ++
@@ -1066,6 +1112,30 @@ defmodule MishkaAutomation.Workflow.Definition do
         listed_less(definition, site_id) ++
         dead_ends(definition) ++
         no_values(definition) ++ later_reads(definition) ++ no_fields(definition)
+
+  @doc """
+  The warnings of `warnings/2` that read the starts alone: a type or an event nothing runs, and an
+  "Only when" that compares what its event never hands. `triggers` are built, or as stored, where
+  one that does not build has its errors and no warning.
+  """
+  @spec start_warnings([map()] | term()) :: [map()]
+  def start_warnings(triggers) when is_list(triggers) do
+    starts = triggers |> Enum.map(&built_start/1) |> Enum.with_index(1)
+
+    unrun_starts(starts) ++
+      unheard_events(starts) ++ never_values(starts) ++ never_fields(starts)
+  end
+
+  def start_warnings(_triggers), do: []
+
+  defp built_start(%Trigger{} = built), do: built
+
+  defp built_start(raw) do
+    case Trigger.build(raw) do
+      {:ok, built} -> built
+      {:error, _errors} -> nil
+    end
+  end
 
   # A start that answers its caller, in a workflow no step of which hands an answer out (#146).
   defp no_answers(%{triggers: triggers, steps: steps}) do
@@ -1414,8 +1484,8 @@ defmodule MishkaAutomation.Workflow.Definition do
         step: step.name || step.id
       )
 
-  defp unheard_events(triggers) do
-    for {%{type: "event", settings: %{event: event}}, n} <- Enum.with_index(triggers, 1),
+  defp unheard_events(starts) do
+    for {%{type: "event", settings: %{event: event}}, n} <- starts,
         is_binary(event),
         not Events.known?(event) do
       %{
@@ -1426,9 +1496,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     end
   end
 
-  defp never_values(triggers) do
-    for {%{type: "event", settings: %{event: event, only_when: only_when}}, n} <-
-          Enum.with_index(triggers, 1),
+  defp never_values(starts) do
+    for {%{type: "event", settings: %{event: event, only_when: only_when}}, n} <- starts,
         is_binary(event),
         {:ok, rules} <- [OnlyWhen.parse(only_when)],
         %{path: field, value: value} <- rules,
@@ -1446,9 +1515,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     end
   end
 
-  defp never_fields(triggers) do
-    for {%{type: "event", settings: %{event: event, only_when: only_when}}, n} <-
-          Enum.with_index(triggers, 1),
+  defp never_fields(starts) do
+    for {%{type: "event", settings: %{event: event, only_when: only_when}}, n} <- starts,
         is_binary(event),
         {:ok, rules} <- [OnlyWhen.parse(only_when)],
         [_one | _more] = fields <- [Events.field_paths(event)],
@@ -1494,8 +1562,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     |> Enum.uniq()
   end
 
-  defp unrun_starts(triggers) do
-    for {%{type: type}, n} <- Enum.with_index(triggers, 1),
+  defp unrun_starts(starts) do
+    for {%{type: type}, n} <- starts,
         Plugins.fetch(:trigger_types, type) == :error do
       %{
         trigger: n,

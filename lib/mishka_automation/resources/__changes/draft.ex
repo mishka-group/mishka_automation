@@ -33,8 +33,9 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   @doc """
   What is wrong with a draft, one plain map per problem (`"message"`, and `"field"`, `"group"`,
-  `"step"`, `"pipe"` or `"trigger"`, a trigger's place from 1, when the problem has one). A draft that builds has only its warnings
-  (`Workflow.Draft.warnings/3` for the site `site_id`, marked `"warning" => true`), or `[]`.
+  `"step"`, `"pipe"` or `"trigger"`, a trigger's place from 1, when the problem has one). A draft that builds has only its
+  warnings (`Workflow.Draft.warnings/3` for the site `site_id`, marked `"warning" => true`), or
+  `[]`; one that does not has those of its starts beside its errors.
   """
   @spec problems(map(), String.t() | nil) :: [map()]
   def problems(draft, site_id \\ nil) do
@@ -43,7 +44,7 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
         draft |> Workflow.Draft.warnings(definition, site_id) |> Enum.map(&warning/1)
 
       {:error, errors} ->
-        listed(errors)
+        listed(errors) ++ Enum.map(Workflow.Draft.start_warnings(draft), &warning/1)
     end
   end
 

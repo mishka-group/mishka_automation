@@ -43,6 +43,8 @@
   too, has a page there, where an admin revokes the key.
 - A note whose title holds the question's words comes before one that only says them. A hit found by words
   alone shows how many of the question's words it holds, not a score.
+- The Audit names every kind of fault at once: a For each without a Join, a group nothing leads to and an
+  "Only when" that never holds stand beside a start without its event, not after it is mended.
 - The search on the Templates page answers while a person types, and the setup beside it goes with the
   card the search hides; what was typed in it stays.
 - A captured link and a website's page that only sends its reader on (`<meta http-equiv="refresh">`) is
