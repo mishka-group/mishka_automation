@@ -165,7 +165,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   @doc """
   The "last" line of a trigger card: the later of when it last fired (`last_fired_at`) and when a
-  run last began at its start (`last_run_at`, when loaded), or "never".
+  run last began at its start outside the sandbox (`last_run_at`, when loaded), or "never".
   """
   @spec last(MishkaAutomation.Trigger.t()) :: String.t()
   def last(trigger) do

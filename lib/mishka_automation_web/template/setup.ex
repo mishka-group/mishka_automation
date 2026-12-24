@@ -40,7 +40,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
   there and goes no further, as the workflow could not be made at the end.
 
   The Fill in step holds the workflow's name and project beside the template's questions
-  (`MishkaAutomation.Template.Page.AnswersForm`). An answer, name or project changed after a try
+  (`MishkaAutomation.Template.Page.AnswersForm`), and another job for an AI step whose job has no
+  model on the site (`MishkaAutomation.Template.Need.keys/1`). An answer, name or project changed after a try
   drops that try (`MishkaAutomation.Template.Page.Try.drop/2`): "Create the workflow" only ever
   keeps a workflow made from the answers shown.
 
@@ -65,6 +66,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   alias MishkaAutomation.{Connection, Template}
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Resources.Changes.FromTemplate
+  alias MishkaAutomation.Template.Need
   alias MishkaAutomation.Template.Page.{AnswersForm, Kept, SiteForm, Try}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.Parts
@@ -132,7 +134,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
         run: nil,
         created: false,
         try_error: nil,
-        try_steps: Try.steps(entry, nil, [])
+        try_steps: Try.steps(entry, nil, []),
+        meta: Map.put(socket.assigns.meta, :instead, %{})
       )
 
     new_socket
@@ -167,7 +170,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
     |> assign(:try_steps, Try.steps(entry, nil, []))
     |> assign(:meta, %{
       name: typed.meta["name"] || entry.name,
-      project_id: typed.meta["project_id"]
+      project_id: typed.meta["project_id"],
+      instead: typed.meta["instead"] || %{}
     })
     |> projects()
   end
@@ -211,14 +215,19 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp heard(socket, {:template_meta, _form_id, given}) do
     meta = %{
       name: Map.get(given, "name", socket.assigns.meta[:name]),
-      project_id: blank_nil(Map.get(given, "project_id", socket.assigns.meta[:project_id]))
+      project_id: blank_nil(Map.get(given, "project_id", socket.assigns.meta[:project_id])),
+      instead: Map.get(given, "instead", socket.assigns.meta[:instead])
     }
 
     socket |> stale(meta != socket.assigns.meta) |> assign(:meta, meta)
   end
 
   defp heard(socket, {:form_saved, :create, %AnswersForm{} = form}) do
-    meta = %{name: form.name, project_id: blank_nil(form.project_id)}
+    meta = %{
+      name: form.name,
+      project_id: blank_nil(form.project_id),
+      instead: form.instead || %{}
+    }
 
     socket
     |> stale(meta != socket.assigns.meta)
@@ -455,7 +464,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
       assign(assigns,
         outcome: outcome(assigns),
         for_real: for_real(assigns),
-        missing: Enum.count(assigns.needs, &(not &1.connected?)),
+        missing: length(Need.open(assigns.needs, assigns.meta[:instead])),
+        asks: assigns.entry.questions != nil or Need.keys(assigns.needs) != [],
         master: is_nil(assigns.context.actor.site_id),
         parts:
           Enum.filter(assigns.setup_parts || [], &((&1.area || "pick") == area(assigns.step)))
@@ -523,6 +533,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
           <Parts.need_row
             :for={need <- @needs}
             need={need}
+            picked={@meta[:instead]}
             may_connect={may_connect?(assigns) and @context.site_id != nil}
             target={@myself}
           />
@@ -544,12 +555,12 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
       <div :if={@step == 3} class="mk-in" data-testid="template-step-fill">
         <div
-          :if={is_nil(@entry.questions)}
+          :if={!@asks}
           class="mt-4 text-[10.5px] font-bold text-[#6f6d68]"
         >
           {gettext("A few questions")}
         </div>
-        <div :if={@entry.questions} class="mt-4" data-testid="template-questions">
+        <div :if={@asks} class="mt-4" data-testid="template-questions">
           <.live_component
             module={MishkaGervaz.Form.Web.Live}
             id={answers_form_id(assigns)}
@@ -565,13 +576,15 @@ defmodule MishkaAutomationWeb.Template.Setup do
                 more: @answers,
                 name: @meta[:name],
                 project_id: @meta[:project_id],
+                instead: @meta[:instead],
+                instead_keys: Need.keys(@needs),
                 projects: @projects
               }
             }
           />
         </div>
         <Components.soft
-          :if={is_nil(@entry.questions)}
+          :if={!@asks}
           class="mt-2 px-3 py-2.5 text-xs font-medium text-[#3a382f]"
           testid="template-no-questions"
         >
@@ -680,6 +693,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         <.main
           step={@step}
           entry={@entry}
+          asks={@asks}
           outcome={@outcome}
           created={@created}
           workflow={@workflow}
@@ -746,6 +760,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   attr(:step, :integer, required: true)
   attr(:entry, :map, required: true)
+  attr(:asks, :boolean, required: true)
   attr(:outcome, :atom, required: true)
   attr(:created, :boolean, required: true)
   attr(:workflow, :any, required: true)
@@ -765,7 +780,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
     """
   end
 
-  defp main(%{step: 3, entry: %{questions: questions}} = assigns) when questions != nil do
+  defp main(%{step: 3, asks: true} = assigns) do
     ~H"""
     <Components.action_button
       variant={:primary}

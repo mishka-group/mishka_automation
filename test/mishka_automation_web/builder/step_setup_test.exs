@@ -1158,6 +1158,39 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert unmarked(kept_event(workflow)) == "cms_core:media:after_update"
     end
 
+    test "a limit typed too low is said in words under its own field, and goes with a right one",
+         ctx do
+      workflow = event_workflow(ctx)
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "trigger"))
+
+      type = fn most ->
+        view
+        |> form("[data-testid=trigger-setup] form", %{
+          "form" => %{"settings" => %{"gather" => "true", "gather_most" => most}}
+        })
+        |> render_change()
+
+        view |> element("[data-testid=trigger-setup]") |> render() |> unmarked()
+      end
+
+      assert type.("1") =~ "At most this many in one run must be from 2 to 10,000"
+      refute render(view) =~ "The minimum number"
+      refute type.("50") =~ "must be from 2 to 10,000"
+
+      [trigger] =
+        MishkaAutomationWeb.Builder.Document.to_draft(session(workflow).document)["triggers"]
+
+      assert trigger["settings"]["gather_most"] == 50
+
+      assert {:error, [error]} =
+               MishkaAutomation.Workflow.Trigger.build(%{
+                 type: "event",
+                 settings: %{"event" => "cms_core:media:any_create", "gather_most" => 1}
+               })
+
+      assert unmarked(error.message) == "At most this many in one run must be from 2 to 10,000."
+    end
+
     test "says under the event the fields it hands the run, as the Triggers tab does", ctx do
       workflow = event_workflow(ctx)
       {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "trigger"))

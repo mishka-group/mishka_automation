@@ -375,7 +375,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp walked(:ok, steps, edges, entries),
     do:
       Enum.flat_map(
-        [check_reachable(steps, edges, entries), check_loops(steps, edges)],
+        [check_reachable(steps, edges, entries), check_loops(steps, edges), check_joins(steps)],
         &found/1
       )
 
@@ -701,6 +701,33 @@ defmodule MishkaAutomation.Workflow.Definition do
     |> unreached()
   end
 
+  # A Fan out or a For each hands its branches to the join of its own group
+  # (`MishkaAutomation.Engine.Branches`); without one every run fails there.
+  defp check_joins(steps) do
+    joined = for %{type: "join", group: group} <- steps, into: MapSet.new(), do: group
+
+    steps
+    |> Enum.filter(&(&1.type in ["fan_out", "for_each"] and &1.group not in joined))
+    |> unjoined()
+  end
+
+  defp unjoined([]), do: :ok
+
+  defp unjoined(steps) do
+    errors =
+      Enum.flat_map(steps, fn step ->
+        message =
+          gettext(
+            "{$step} has no Join step in its group to gather its branches: every run would fail there.",
+            step: named(step)
+          )
+
+        found(error(:steps, message, step: step.id, rule: "no_join"))
+      end)
+
+    {:error, errors}
+  end
+
   defp unreached([]), do: :ok
 
   defp unreached(steps) do
@@ -828,20 +855,21 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp input_field(step, path, {event, _fields}) do
-    label =
-      case Events.fetch(event) do
-        {:ok, %{label: label}} -> label
-        :error -> event
-      end
-
     message =
       gettext("{$step} reads input.{$path}, but {$event} hands no such field.",
         step: named(step),
         path: path,
-        event: label
+        event: event_label(event)
       )
 
     error(:steps, message, step: step.id, rule: "input_field")
+  end
+
+  defp event_label(event) do
+    case Events.fetch(event) do
+      {:ok, %{label: label}} -> label
+      :error -> event
+    end
   end
 
   defp line_read(step, read, start) do
@@ -877,6 +905,8 @@ defmodule MishkaAutomation.Workflow.Definition do
       installed; shown on the trigger.
     * `rule: "trigger_value"`: a start's "Only when" compares a field with a value it never has
       (`MishkaAutomation.Triggers.Events.field_values/2`); shown on the trigger.
+    * `rule: "trigger_field"`: a start's "Only when" reads a field its event does not hand
+      (`MishkaAutomation.Triggers.Events.field_paths/1`); shown on the trigger.
     * `rule: "no_role"`: a step tells or asks a `role:` that is no role of a project, which then
       counts as publisher (`MishkaAutomation.Resources.Checks.ProjectRole.roles/0`); shown on the step.
     * `rule: "gather_unread"`: a start gathers its events (`MishkaAutomation.Triggers.Gather`) and
@@ -919,6 +949,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         unrun_starts(definition.triggers) ++
         unheard_events(definition.triggers) ++
         never_values(definition.triggers) ++
+        never_fields(definition.triggers) ++
         unknown_roles(definition.steps) ++
         trigger_loops(definition, site_id) ++
         no_answers(definition) ++
@@ -1304,6 +1335,26 @@ defmodule MishkaAutomation.Workflow.Definition do
         )
 
       %{trigger: n, rule: "trigger_value", message: message}
+    end
+  end
+
+  defp never_fields(triggers) do
+    for {%{type: "event", settings: %{event: event, only_when: only_when}}, n} <-
+          Enum.with_index(triggers, 1),
+        is_binary(event),
+        {:ok, rules} <- [OnlyWhen.parse(only_when)],
+        [_one | _more] = fields <- [Events.field_paths(event)],
+        path <- rules |> Enum.map(& &1.path) |> Enum.uniq(),
+        not handed?(path, fields) do
+      message =
+        gettext(
+          "Only when reads {$field}, which {$event} does not hand. It hands: {$fields}.",
+          field: path,
+          event: event_label(event),
+          fields: fields |> Enum.take(20) |> Enum.join(", ")
+        )
+
+      %{trigger: n, rule: "trigger_field", message: message}
     end
   end
 

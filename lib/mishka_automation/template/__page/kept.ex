@@ -23,8 +23,8 @@ defmodule MishkaAutomation.Template.Page.Kept do
   @most 5_000
   @most_bytes 100_000
 
-  @typedoc "What was typed: `answers` by the question's name, `meta` with `name` and `project_id`."
-  @type typed :: %{answers: map(), meta: %{optional(String.t()) => String.t()}}
+  @typedoc "What was typed: `answers` by the question's name, `meta` with `name`, `project_id` and `instead`."
+  @type typed :: %{answers: map(), meta: %{optional(String.t()) => String.t() | map()}}
 
   @nothing %{answers: %{}, meta: %{}}
 

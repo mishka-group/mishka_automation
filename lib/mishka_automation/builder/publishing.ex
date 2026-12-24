@@ -78,13 +78,15 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   @doc """
   Publishes the workflow the builder has open (`ctx.id`) with what changed (`params["note"]`):
-  `:go_live` as the actor, once its to-do list is done. The builder saved the draft first.
+  `:go_live` as the actor, once its to-do list is done. The builder saved the draft first. A draft
+  that is the live version still (`stage/1`'s `changed?`) makes no second version of the same.
   """
   @spec publish(map(), map(), map()) :: {:ok, %{said: String.t()}} | {:error, String.t()}
   def publish(_document, params, %{id: id, actor: actor}) when is_binary(id) do
     note = params["note"]
 
-    with {:ok, workflow} <- workflow(id, actor, [:to_do]),
+    with {:ok, workflow} <- workflow(id, actor, [:to_do, :live_version]),
+         :ok <- something_new(workflow),
          :ok <- done(workflow.to_do),
          {:ok, done} <- Scope.update(workflow, :go_live, %{note: note}, actor),
          {:ok, done} <- Ash.load(done, [:live_version], actor: actor, tenant: workflow.site_id) do
@@ -104,6 +106,18 @@ defmodule MishkaAutomation.Builder.Publishing do
   end
 
   def publish(_document, _params, _ctx), do: {:error, gettext("This workflow could not be read.")}
+
+  defp something_new(%{live_version: live} = workflow) do
+    case changed?(workflow, live) do
+      true -> :ok
+      false -> {:error, same_as(live.number)}
+    end
+  end
+
+  @doc "What is said where the draft is the live version `number` still."
+  @spec same_as(pos_integer()) :: String.t()
+  def same_as(number),
+    do: gettext("The draft is the same as v{$n}: there is nothing to publish.", n: number)
 
   defp done(items) do
     case Enum.reject(items, & &1.done) do

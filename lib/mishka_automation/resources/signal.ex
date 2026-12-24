@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Signal do
   a CMS event, a named signal, a test. It keeps where it came from (`source`: `schedule`,
   `webhook`, `cms`, `signal`, `manual`, `test`, or an extension's), the trigger type (`kind`), its
   id (`event_id`, by which a repeat is found), what happened (`outcome`, with a `note`), the
-  trigger that looked at it, the workflow and the run it started, and what arrived (`payload`,
+  trigger that looked at it and what it was called then (`trigger_title`), the workflow and the run it started, and what arrived (`payload`,
   shortened, with every value under a secret-like name hidden).
 
   | Outcome | The log says | Colour |
@@ -82,6 +82,7 @@ defmodule MishkaAutomation.Signal do
         :payload,
         :sandbox,
         :trigger_id,
+        :trigger_title,
         :workflow_id,
         :run_id
       ]
@@ -91,7 +92,18 @@ defmodule MishkaAutomation.Signal do
 
     create :refused do
       description "The engine stores a webhook call refused for its signature, before any run."
-      accept [:source, :kind, :event_id, :note, :payload, :trigger_id, :workflow_id]
+
+      accept [
+        :source,
+        :kind,
+        :event_id,
+        :note,
+        :payload,
+        :trigger_id,
+        :trigger_title,
+        :workflow_id
+      ]
+
       change set_attribute(:outcome, :refused)
       change MishkaAutomation.Resources.Changes.StoreSignal
     end
@@ -173,6 +185,13 @@ defmodule MishkaAutomation.Signal do
     end
 
     attribute :note, :string, public?: true, constraints: [max_length: 500]
+
+    attribute :trigger_title, :string do
+      public? true
+      constraints max_length: 200
+      description "What the trigger was called when the event arrived; it may be edited since."
+    end
+
     attribute :payload, :map, allow_nil?: false, default: %{}, public?: true
     attribute :sandbox, :boolean, allow_nil?: false, default: false, public?: true
 

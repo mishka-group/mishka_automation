@@ -167,7 +167,14 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     refute has_element?(view, "[data-testid=trigger-by-hand]")
   end
 
-  test "a trigger says when a run last began at its start", ctx do
+  test "a trigger says when a run last began at its start, a try in the sandbox left out", ctx do
+    assert has_element?(open(ctx), "[data-testid=trigger-last]", "last: never")
+
+    start_run!(%{workflow_id: ctx.workflow.id, sandbox: true},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
     assert has_element?(open(ctx), "[data-testid=trigger-last]", "last: never")
 
     start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)

@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Builder.Typed do
 
   alias GuardedStruct.Derive.ValidationDerive
   alias MishkaAutomation.{Plugins, Shapes}
+  alias MishkaAutomation.StepType.Page.Fields
 
   @typed "typed:"
 
@@ -63,9 +64,10 @@ defmodule MishkaAutomation.Builder.Typed do
   makes nothing: the draft is not what is on the canvas then. A form that may not write
   (`writable/2`) makes nothing either, says why and opens again on what is saved. A change the
   session refuses (the kind's `check/3`, such as Lua typed by a person without the script
-  permission) is said as an error toast on the builder page, in the refusal's sentence.
+  permission) is said as an error toast on the builder page, in the refusal's sentence. A number
+  over or under its limit is said under its own field.
   """
-  @spec changed(map(), map()) :: map()
+  @spec changed(map(), map()) :: map() | {map(), map()}
   def changed(params, %{defaults: %{looked: looked}}) when is_binary(looked), do: params
 
   def changed(params, %{defaults: %{token: _token, subject: _subject}} = state) do
@@ -201,8 +203,33 @@ defmodule MishkaAutomation.Builder.Typed do
       said(outcome)
     end
 
-    params
+    with_limits(params, values, state)
   end
+
+  # A limit the typed settings break is said under its own field while it is typed. What is still
+  # missing is the Audit's to say, so a form half filled in stays quiet.
+  defp with_limits(params, %{"settings" => %{} = typed}, %{
+         static: %{resource: MishkaAutomation.Builder.StepSetup},
+         defaults: %{settings_module: module} = defaults
+       })
+       when is_atom(module) and not is_nil(module) do
+    with {:error, errors} when is_list(errors) <-
+           typed |> typed_settings(module, defaults) |> module.builder(),
+         [_one | _more] = broken <- Enum.filter(errors, &limit?/1) do
+      {params,
+       %{
+         settings:
+           for(%{field: key, message: said} <- Fields.refused(module, broken), do: {key, said})
+       }}
+    else
+      _sound -> params
+    end
+  end
+
+  defp with_limits(params, _values, _state), do: params
+
+  defp limit?(%{action: action}), do: action in [:min_len, :max_len, :integer, :float, :number]
+  defp limit?(_error), do: false
 
   defp said({:error, sentence}) when is_binary(sentence), do: KindHost.flash(:error, sentence)
   defp said(_made), do: :ok
@@ -484,7 +511,7 @@ defmodule MishkaAutomation.Builder.Typed do
     settings =
       case values["settings"] do
         %{} = typed when is_atom(module) and not is_nil(module) ->
-          typed |> read(setup_keys(defaults), defaults) |> listed(module)
+          typed_settings(typed, module, defaults)
 
         _none ->
           nil
@@ -684,6 +711,9 @@ defmodule MishkaAutomation.Builder.Typed do
 
   def ops(form, id, values, defaults),
     do: SetupForm.ask(form, :ops, [id, values, defaults], [])
+
+  defp typed_settings(typed, module, defaults),
+    do: typed |> read(setup_keys(defaults), defaults) |> listed(module)
 
   # What a key map's `typed` keys hold, with the settings of the type the form draws no key for (a
   # group end's lane) as they are. gervaz leaves a switch turned off out, which for one that is on

@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Decisions.Card do
   (`MishkaAutomation.Resources.Changes.PutCard`) unless the step type said it itself:
 
     * `subject`, `body`, `chips` and `look`: what it wants to do, from the step type, else the
-      prompt; the whole behind the card's button (`look`) is a `text`, `code`, or `rows`, a list of
+      prompt, or on a card the level gate opened the step's name and what its type does; the whole behind the card's button (`look`) is a `text`, `code`, or `rows`, a list of
       names and values;
     * `proof`: the evidence the card shows beside it, each a check's `text`, its `value` and its
       `tone` (`ok`, `warn` or `bad`; none for a fact nobody judged);
@@ -229,7 +229,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> read(step, step_id, after_steps, run)
       |> Map.update!("next", &Enum.take(first ++ later(&1, finish), @max_next))
       |> Map.put("then", then_words(finish, after_steps))
-      |> Map.put("subject", subject(given, step))
+      |> Map.merge(wants(given, step, run.site_id))
       |> Map.put("why", why(gate?, class, run.level_at_start || 2))
       |> Map.merge(
         ends(definition, step, step_id, {gate?, given["review"], is_binary(given["handed"])})
@@ -348,12 +348,23 @@ defmodule MishkaAutomation.Decisions.Card do
 
   # What a card says it wants to do, under "What it wants to do". A step's own card whose title
   # names what it uses already says the step here, as its author named it.
-  defp subject(%{"handed" => mark, "title" => title, "prompt" => prompt}, %{name: name})
+  defp wants(%{"handed" => mark, "title" => title, "prompt" => prompt}, %{name: name}, _site_id)
        when is_binary(mark) and is_binary(name) do
-    if String.contains?(to_string(title), to_string(prompt)), do: name, else: prompt
+    if String.contains?(to_string(title), to_string(prompt)),
+      do: %{"subject" => name},
+      else: %{"subject" => prompt}
   end
 
-  defp subject(given, _step), do: given["prompt"]
+  # A card before a step that says nothing of its own says which step it is and what its type does;
+  # that the step waits, and why, is said beside it.
+  defp wants(%{"level_gate" => true}, %{name: name} = step, site_id) when is_binary(name) do
+    case info(step, site_id) do
+      %{summary: summary} -> %{"subject" => name, "body" => summary}
+      nil -> %{"subject" => name}
+    end
+  end
+
+  defp wants(given, _step, _site_id), do: %{"subject" => given["prompt"]}
 
   # What `step` is and does on `site_id`, as its type and what it calls say it.
   defp info(nil, _site_id), do: nil

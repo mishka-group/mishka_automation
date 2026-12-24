@@ -15,6 +15,8 @@ defmodule MishkaAutomationWeb.TemplateUsualCostTest do
   import MishkaAutomation.Test.Spend
   import MishkaCmsCore.Test.Admin
 
+  require Ash.Query
+
   alias MishkaAutomation.Run
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaCmsCore.Accounts.AdminSite
@@ -130,5 +132,23 @@ defmodule MishkaAutomationWeb.TemplateUsualCostTest do
     assert usual.(reads_no_usage) == nil
     assert SpendPage.template_usual(create_site!().id, ctx.key, ctx.admin) == nil
     assert SpendPage.template_usual(nil, ctx.key, ctx.admin) == nil
+  end
+
+  test "says that no price is known, not \"no price\", for runs of a model without one", ctx do
+    one = made!(ctx, ctx.key)
+    for _run <- 1..2, do: one |> run!("0") |> usage_of!() |> Ash.Seed.update!(%{cost_from: :none})
+
+    said = "Usual costNot known: its last 2 runs here used a model with no known price"
+    assert shown(ctx.admin, @templates <> "?template=#{ctx.key}") == [said]
+    assert shown(ctx.admin, @templates <> "?template=#{ctx.key}&use=1") == [said, said]
+
+    run!(one, "0.30")
+    assert shown(ctx.admin, @templates <> "?template=#{ctx.key}") |> hd() =~ "About $0.10+ a run"
+  end
+
+  defp usage_of!(run) do
+    MishkaAutomation.Usage
+    |> Ash.Query.filter(run_id == ^run.id)
+    |> Ash.read_one!(authorize?: false, tenant: run.site_id)
   end
 end

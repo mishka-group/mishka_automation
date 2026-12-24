@@ -111,6 +111,14 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
       tenant: ctx.site.id
     )
 
+    Workflow
+    |> Ash.get!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+    |> MishkaAutomation.save_draft!(
+      put_in(@draft, ["steps", Access.at(0), "name"], "Wait longer"),
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
     assert unmarked(publish_window(ctx)) =~
              "One run is in flight. It finishes on v1. New runs use v2."
 
@@ -175,7 +183,25 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
           tenant: ctx.site.id
         )
 
-      assert unmarked(publish_window(ctx)) =~ "The draft is the same as v1."
+      html = publish_window(ctx)
+      assert unmarked(html) =~ "The draft is the same as v1: there is nothing to publish."
+      assert unmarked(html) =~ "v1 is live"
+      refute unmarked(html) =~ "Publish v2"
+      refute html =~ "builder-window-save"
+
+      assert {:error, said} =
+               MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "Again"}, %{
+                 id: ctx.workflow.id,
+                 actor: ctx.admin
+               })
+
+      assert unmarked(said) =~ "there is nothing to publish"
+
+      assert [%{number: 1}] =
+               MishkaAutomation.list_versions!(ctx.workflow.id,
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
     end
 
     test "what a publish waits for stands apart from the Audit's warnings, with a way to do it",

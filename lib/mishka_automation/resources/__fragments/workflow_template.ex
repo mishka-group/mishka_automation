@@ -98,6 +98,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
 
       argument :answers, :map, default: %{}
 
+      argument :instead, :map do
+        default %{}
+
+        description "What its steps use in place of what the site lacks, such as another job of the AI steps (`MishkaAutomation.Template.Need`)."
+      end
+
       argument :draft, :map do
         public? false
         description "The template's draft with the answers, put by `FromTemplate`."
@@ -140,6 +146,12 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       end
 
       argument :answers, :map, default: %{}
+
+      argument :instead, :map do
+        default %{}
+
+        description "What its steps use in place of what the site lacks, such as another job of the AI steps (`MishkaAutomation.Template.Need`)."
+      end
 
       argument :draft, :map do
         public? false

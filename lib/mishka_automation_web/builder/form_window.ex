@@ -585,7 +585,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
   attr(:title, :string, required: true)
   attr(:sub, :string, required: true)
   attr(:form_id, :string, required: true, doc: "the Gervaz form's id; its button sends it")
-  attr(:button, :string, required: true)
+  attr(:button, :string, required: true, doc: "`nil` draws none: there is nothing to send")
   attr(:note, :string, default: nil, doc: "a line in the foot, before the buttons")
   attr(:rest, :global)
   slot(:inner_block, required: true, doc: "the Gervaz form")
@@ -622,9 +622,12 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Frame do
           phx-click="close_window"
           class="h-10 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3.5 text-[12.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
         >
-          {Gettext.gettext(MishkaCmsCore.Gettext, "Cancel")}
+          {if @button,
+            do: Gettext.gettext(MishkaCmsCore.Gettext, "Cancel"),
+            else: Gettext.gettext(MishkaCmsCore.Gettext, "Close")}
         </button>
         <button
+          :if={@button}
           type="submit"
           form={@form_id <> "-form"}
           data-testid="builder-window-save"
@@ -752,6 +755,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
 
   defp audit(_session, _actor), do: []
 
+  defp title(%{changed?: false, live: live}), do: gettext("v{$n} is live", n: live)
+  defp title(%{next: next}), do: gettext("Publish v{$n}", n: next)
+
   @doc """
   Whether a run is in flight when `stage` (`MishkaAutomation.Builder.Publishing.stage/1`) is
   published: "No run is in flight. New runs use v3 at once.", or how many finish on the live
@@ -779,15 +785,15 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       <Frame.frame
         id={"#{@id}-frame"}
         icon="check"
-        title={gettext("Publish v{$n}", n: @stage.next)}
+        title={title(@stage)}
         sub={
           gettext(
             "The draft becomes the next version. A version is never edited after it is published; every version is in History, under Versions."
           )
         }
         form_id={@form_id}
-        button={gettext("Publish v{$n}", n: @stage.next)}
-        note={flight(@running, @stage)}
+        button={if @stage.changed?, do: gettext("Publish v{$n}", n: @stage.next)}
+        note={if @stage.changed?, do: flight(@running, @stage)}
         data-flight={@running}
       >
         <section
@@ -854,13 +860,13 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           </div>
         </section>
         <section class="mb-3" data-testid="publish-changes">
-          <h3 class="m-0 mb-1 text-[12px] font-bold text-(--pb-ink)">
+          <h3 :if={@stage.changed?} class="m-0 mb-1 text-[12px] font-bold text-(--pb-ink)">
             {(@stage.live && gettext("Since v{$n}", n: @stage.live)) ||
               gettext("Nothing is live yet")}
           </h3>
           <Parts.changes
             changes={@changes}
-            same={gettext("The draft is the same as v{$n}.", n: @stage.live)}
+            same={@stage.live && Publishing.same_as(@stage.live)}
           />
         </section>
         <section :if={@warnings != []} class="mb-3" data-testid="publish-warnings">
@@ -889,6 +895,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           </ul>
         </section>
         <.live_component
+          :if={@stage.changed?}
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}
           resource={MishkaAutomation.Builder.PublishNote}

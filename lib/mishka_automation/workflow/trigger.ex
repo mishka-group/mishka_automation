@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Workflow.Trigger do
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.StepType.Page.Fields
+
   @types ~w(manual schedule webhook event chat signal)
   @main_key "trigger"
 
@@ -98,7 +100,17 @@ defmodule MishkaAutomation.Workflow.Trigger do
   defp build_settings(nil, _settings),
     do: {:error, [error(gettext("A trigger by hand takes no settings."))]}
 
-  defp build_settings(module, settings), do: module.builder(settings || %{})
+  defp build_settings(module, settings) do
+    case module.builder(settings || %{}) do
+      {:error, errors} when is_list(errors) -> {:error, Fields.plain(errors, module, __MODULE__)}
+      built -> built
+    end
+  end
+
+  @doc "What the Setup calls the settings of a start that have a limit, so a refusal names them so."
+  @spec labels() :: %{atom() => String.t()}
+  def labels,
+    do: Map.new([:gather_most, :gather_seconds], &{&1, Keyword.fetch!(gather_words(&1), :label)})
 
   @doc """
   The words of the Setup's fields of a start that gathers (`MishkaAutomation.Triggers.Gather`),

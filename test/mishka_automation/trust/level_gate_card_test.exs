@@ -373,11 +373,14 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
       assert read!(ctx, run).state == :succeeded
     end
 
-    test "with nothing to say, the card names the step as before", ctx do
+    test "with nothing to say, the card names the step and says what its type does", ctx do
       run = run!(ctx, [step("a", "test.shown", %{})], 2)
 
       [card] = cards(ctx, run)
-      assert {card.decision["body"], card.decision["handed"]} == {nil, nil}
+      assert card.decision["subject"] == "Step a"
+      assert card.decision["body"] == MishkaAutomationWeb.Workflow.Page.step_summary("test.shown")
+      assert card.decision["why"] =~ "waits for a person before it runs"
+      refute card.decision["handed"]
       answer!(ctx, card, "approved")
       assert_received {:did, nil, 1}
     end

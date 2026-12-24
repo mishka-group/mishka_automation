@@ -82,7 +82,8 @@ defmodule MishkaAutomation.Run.LogFile do
   def file(_export), do: :error
 
   @doc "The name of the file of `export`: `automation-events.csv`, `automation-receipts.jsonl`."
-  @spec file_name(%{holds: :runs | :receipts, format: atom()}) :: String.t()
+  @spec file_name(%{:holds => atom(), :format => atom(), optional(atom()) => term()}) ::
+          String.t()
   def file_name(%{holds: holds, format: format}) do
     {extension, _type} = Map.fetch!(@files, format)
     named = if holds == :receipts, do: "automation-receipts.", else: "automation-events."
