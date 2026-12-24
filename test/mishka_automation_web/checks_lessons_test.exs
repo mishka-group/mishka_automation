@@ -163,6 +163,24 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
     settled(view)
   end
 
+  # `config/test.exs` holds the guard for ten minutes, so the second press always comes too early.
+  test "a late second click does not approve the lesson that took the row's place", ctx do
+    next = lesson!(ctx, ctx.workflow, "Name the version in the title.")
+    view = ctx.admin |> as() |> open()
+
+    for lesson <- [ctx.lesson, next],
+        do:
+          view
+          |> with_target("#lessons")
+          |> render_click("approve", %{"request" => share_request(lesson).id, "to" => "project"})
+
+    settled(view)
+    assert %{state: :fresh} = again(ctx)
+    assert %{state: :open} = share_request(next)
+    assert count(view, "proposed") == "1"
+    assert render(view) =~ "The list just moved."
+  end
+
   test "dismissed with a reason it needs, it is on no tab and no run reads it", ctx do
     view = ctx.admin |> as() |> open()
     press(view, "lessons-dismiss")

@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
   alias MishkaAutomation.{LessonRow, Topics}
   alias MishkaAutomationWeb.Checks.Section
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Decisions.Press
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaAutomationWeb.Run.Words
   alias MishkaCmsCoreWeb.Live.Admin.{UrlNames, Windows}
@@ -45,7 +46,15 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   @impl true
   def mount(socket) do
-    {:ok, assign(socket, counts: nil, lesson: nil, judged: [], started?: false, refresh_due: nil)}
+    {:ok,
+     assign(socket,
+       counts: nil,
+       lesson: nil,
+       judged: [],
+       started?: false,
+       refresh_due: nil,
+       approved_at: nil
+     )}
   end
 
   @impl true
@@ -158,14 +167,27 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   ## What a person presses
 
+  # An approved row makes room for the next, right under the pointer, so a late second click is not an
+  # answer to a lesson nobody read.
   @impl true
   def handle_event("approve", %{"request" => id} = params, socket) do
-    new_socket =
-      decided(socket, Lessons.approve(id, params["to"], actor(socket)), fn request ->
-        Toast.send_toast(:ok, approved(request), undo: {:checks_lesson, :undo, request.id})
-      end)
+    case just_approved?(socket.assigns.approved_at) do
+      true ->
+        Toast.send_toast(
+          :info,
+          gettext("The list just moved. Press again on the lesson you mean.")
+        )
 
-    {:noreply, new_socket}
+        {:noreply, socket}
+
+      false ->
+        new_socket =
+          decided(socket, Lessons.approve(id, params["to"], actor(socket)), fn request ->
+            Toast.send_toast(:ok, approved(request), undo: {:checks_lesson, :undo, request.id})
+          end)
+
+        {:noreply, assign(new_socket, :approved_at, now())}
+    end
   end
 
   def handle_event("dismiss", %{"id" => id}, socket) do
@@ -225,6 +247,11 @@ defmodule MishkaAutomationWeb.Checks.Lessons do
 
   def handle_event("retry", _params, socket),
     do: {:noreply, Refresh.refresh(socket, &read/1, now: true)}
+
+  defp just_approved?(nil), do: false
+  defp just_approved?(at), do: now() - at < Press.guard_ms()
+
+  defp now, do: System.monotonic_time(:millisecond)
 
   defp approved(%{decided_scope: scope}) do
     gettext("Approved for {$place}. The next run there reads it.",

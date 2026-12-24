@@ -178,7 +178,7 @@ defmodule MishkaAutomationWeb.Templates.LessonRows do
       <.words lesson={@lesson} tab={:proposed} serif />
       <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
         <fieldset class="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
-          <legend class="float-left me-1 p-0 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
+          <legend class="float-left me-1 p-0 text-[11px] font-semibold text-[#6f6d68]">
             {gettext("Reaches")}
           </legend>
           <label

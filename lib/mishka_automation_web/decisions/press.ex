@@ -65,9 +65,12 @@ defmodule MishkaAutomationWeb.Decisions.Press do
   """
   @spec over_soon(pid(), String.t()) :: reference()
   def over_soon(page, id) do
-    ms = Application.get_env(:mishka_automation, :decision_guard_ms, @guard_ms)
-    Process.send_after(page, {:card_guard_over, id}, ms)
+    Process.send_after(page, {:card_guard_over, id}, guard_ms())
   end
+
+  @doc "How long what took an answered one's place is guarded, in milliseconds."
+  @spec guard_ms() :: non_neg_integer()
+  def guard_ms, do: Application.get_env(:mishka_automation, :decision_guard_ms, @guard_ms)
 
   @doc "The guard of the card `id` is over; a later card's guard stays."
   @spec over(Socket.t(), String.t()) :: Socket.t()
