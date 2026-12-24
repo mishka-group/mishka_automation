@@ -81,6 +81,44 @@ defmodule MishkaAutomation.Hub.EveryReadTest do
            end) == []
   end
 
+  test "counted, and asked whether there is one, with a filter where it takes one", ctx do
+    assert crashed(ctx, fn tool ->
+             %{"properties" => options} = Tool.schema(tool)
+
+             for "result_type" <- Map.keys(options),
+                 kind <- ["count", "exists"],
+                 filter <- [%{}, id_filter(tool, options)],
+                 do: Map.merge(%{"result_type" => kind}, filter)
+           end) == []
+  end
+
+  defp id_filter(%{resource: resource}, %{"filter" => _takes}) do
+    case Info.primary_key(resource) do
+      [:id] -> %{"filter" => %{"id" => %{"eq" => Ash.UUID.generate()}}}
+      _another -> %{}
+    end
+  end
+
+  defp id_filter(_tool, _options), do: %{}
+
+  test "the activity log says that it takes no filter and no count, and answers without", ctx do
+    name = "activity:activity_entry:read"
+
+    for user <- [ctx.admin, ctx.master], hub = caller(user, ctx.site.id, group: "all") do
+      {:ok, tool} = Catalog.describe(hub, "all", name)
+      offered = tool |> Tool.for_caller(hub) |> Tool.schema() |> Map.fetch!("properties")
+      assert Map.keys(offered) -- ~w(filter sort result_type) == Map.keys(offered)
+      assert {:ok, %{"records" => [_one | _more]}} = call_tool(hub, name, %{"limit" => 2})
+
+      for args <- [%{"result_type" => "count"}, %{"filter" => %{"severity" => "error"}}] do
+        assert {:refused, {:invalid, said, %{"errors" => [%{"code" => "unknown_key"}]}}} =
+                 call_tool(hub, name, args)
+
+        assert said =~ hd(Map.keys(args))
+      end
+    end
+  end
+
   # A field may need another one the call did not name.
   test "each field of a workflow alone, and each related record of it", ctx do
     opts = [actor: ctx.admin, tenant: ctx.site.id]

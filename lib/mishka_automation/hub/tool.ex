@@ -1021,6 +1021,7 @@ defmodule MishkaAutomation.Hub.Tool do
     tool
     |> ash_schema()
     |> without(hidden(tool))
+    |> Map.update("properties", %{}, &Map.drop(&1, unanswered(tool)))
     |> Limits.put(tool.resource, tool.action)
     |> with_page(tool)
     |> with_text_from(tool)
@@ -1321,6 +1322,20 @@ defmodule MishkaAutomation.Hub.Tool do
 
   defp without(schema, _keys), do: schema
 
+  # What the action behind a read cannot answer is not offered. A read with a module of its own
+  # (`manual`) passes a filter over in silence and is narrowed by its own inputs; rows that no
+  # database holds are filtered and sorted in memory, but never counted.
+  defp unanswered(%__MODULE__{resource: resource, action: name}) do
+    case Ash.Resource.Info.action(resource, name) do
+      %{type: :read, manual: {_module, _opts}} -> ~w(filter sort result_type)
+      %{type: :read} -> if counted?(resource), do: [], else: ["result_type"]
+      _no_read -> []
+    end
+  end
+
+  defp counted?(resource),
+    do: Ash.DataLayer.data_layer_can?(resource, {:query_aggregate, :count})
+
   defp with_site(schema, %__MODULE__{as_master: true}),
     do:
       put_in(schema, ["properties", "site"], %{
@@ -1569,7 +1584,7 @@ defmodule MishkaAutomation.Hub.Tool do
 
     options =
       properties["properties"]
-      |> Map.delete("input")
+      |> Map.drop(["input" | unanswered(tool)])
       |> names()
       |> MapSet.union(
         MapSet.new([
@@ -2111,21 +2126,6 @@ defmodule MishkaAutomation.Hub.Tool do
     end
   end
 
-  @doc "The arguments a call of `tool` runs with: the caller's `args`, the tool's fixed inputs over them."
-  @spec args(t(), map()) :: map()
-  def args(%__MODULE__{fixed: fixed}, args) when map_size(fixed) == 0, do: args
-
-  def args(%__MODULE__{} = tool, args) do
-    fixed = fixed(tool)
-
-    input =
-      case args["input"] do
-        %{} = given -> Map.merge(given, fixed)
-        _none -> fixed
-      end
-
-    Map.put(args, "input", input)
-  end
   @doc """
   The arranged `args` with an empty object an input of `tool` takes a list for as an empty list: a
   Lua script writes `{}` for both.
@@ -2152,6 +2152,21 @@ defmodule MishkaAutomation.Hub.Tool do
 
   def listed(_tool, args), do: args
 
+  @doc "The arguments a call of `tool` runs with: the caller's `args`, the tool's fixed inputs over them."
+  @spec args(t(), map()) :: map()
+  def args(%__MODULE__{fixed: fixed}, args) when map_size(fixed) == 0, do: args
+
+  def args(%__MODULE__{} = tool, args) do
+    fixed = fixed(tool)
+
+    input =
+      case args["input"] do
+        %{} = given -> Map.merge(given, fixed)
+        _none -> fixed
+      end
+
+    Map.put(args, "input", input)
+  end
 
   @doc "The inputs `tool` fixes, by their names as a call sends them."
   @spec fixed(t()) :: %{String.t() => term()}
