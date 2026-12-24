@@ -435,6 +435,40 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-banner]", words("Asked by Lena Fischer."))
   end
 
+  test "waiting: the banner names the step that asks, not the end of the group the run stands at",
+       ctx do
+    workflow = live!(ctx)
+    run = run!(ctx, workflow, %{state: "waiting", current_step_id: "fetch", steps_done: 1})
+
+    why =
+      "This workflow is at level 1, and at this level this step waits for a person before it runs."
+
+    Ash.Seed.seed!(MishkaAutomation.Wait, %{
+      run_id: run.id,
+      site_id: ctx.site.id,
+      step_id: "ask",
+      kind: :decision,
+      decision: %{
+        "level_gate" => true,
+        "prompt" =>
+          "At this workflow's level, \"Run a script\" waits for a person before it runs.",
+        "why" => why,
+        "step_name" => "Run a script"
+      }
+    })
+
+    said =
+      ctx.conn
+      |> open(workflow)
+      |> element("[data-testid=workflow-banner]")
+      |> render()
+      |> unmarked()
+
+    assert said =~ "A run waits for a person at &quot;Run a script&quot;"
+    assert said =~ why
+    refute said =~ "At this workflow&#39;s level"
+  end
+
   test "a stopped run's step that waited reads stopped in the lane, not running", ctx do
     workflow = live!(ctx)
     run = run!(ctx, workflow, %{state: "cancelled", current_step_id: "ask"})

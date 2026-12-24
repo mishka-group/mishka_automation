@@ -89,7 +89,9 @@ defmodule MishkaAutomation.Trust.StepReviewTest do
     assert calls(run, "a") == 0
     assert [card] = open_cards(ctx, run)
     assert {card.purpose, card.decision["review"]} == {:review, "before"}
-    assert card.decision["subject"] =~ "as its Guard says"
+    assert card.decision["prompt"] =~ "as its Guard says"
+    assert card.decision["subject"] == "Do a"
+    assert card.decision["why"] == "Its Guard asks a person before it runs, at every level."
     assert card.decision["on_reject"] == "stop"
 
     assert Card.reject_text(card.decision) ==

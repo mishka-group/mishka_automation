@@ -815,7 +815,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def banner(%{shown_state: :waiting} = workflow, _viewer) do
     run = asking_run(workflow)
     card = card(%{latest_run: run})
-    step = run.current_step_name || gettext("a step")
+    step = asking_step(card) || run.current_step_name || gettext("a step")
 
     %{
       kind: :waiting,
@@ -987,7 +987,33 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp error_line(step, error),
     do: if(String.starts_with?(error, step), do: error, else: "#{step}: #{error}")
 
-  defp card_text(%{decision: %{"prompt" => prompt} = decision}, step) when is_binary(prompt) do
+  # The step a card asks for: inside a group the run itself stands at the group's end.
+  defp asking_step(%{decision: %{"step_name" => name}}) when is_binary(name) and name != "",
+    do: name
+
+  defp asking_step(_card), do: nil
+
+  defp card_text(%{decision: %{"level_gate" => true, "why" => why} = decision}, step)
+       when is_binary(why) do
+    case decision["handed"] do
+      nil -> gate_text(decision)
+      _its_own_words -> asked_text(decision, step)
+    end
+  end
+
+  defp card_text(%{decision: %{"prompt" => prompt} = decision}, step) when is_binary(prompt),
+    do: asked_text(decision, step)
+
+  defp card_text(_card, _step), do: gettext("A card is open.")
+
+  # A card the level opened asks nothing of its own: why it waits is all there is to say.
+  defp gate_text(%{"why" => why} = decision) do
+    [why, MishkaAutomationWeb.Decisions.Parts.risk(decision)]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(" ")
+  end
+
+  defp asked_text(%{"prompt" => prompt} = decision, step) do
     asked = sentence(prompt) <> " " <> asked_by(decision, step)
 
     case MishkaAutomationWeb.Decisions.Parts.risk(decision) || decision["why"] do
@@ -995,8 +1021,6 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       _none -> asked
     end
   end
-
-  defp card_text(_card, _step), do: gettext("A card is open.")
 
   # Who asked: the person a card names (a level card is asked for by someone), else its step.
   defp asked_by(%{"asked_by" => who}, _step) when is_binary(who) and who != "",
