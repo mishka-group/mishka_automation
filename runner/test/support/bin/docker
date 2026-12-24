@@ -5,14 +5,27 @@
 
 # Stands in for Docker: it takes the same arguments and runs the program in the folder that would be
 # /work, with nothing around it. What it was asked is written to `asked` in its config folder, which
-# is one of the few names of the environment that reach it; `left` there lists containers to be found.
+# is one of the few names of the environment that reach it; `left` there has a file for each container.
+# With a pipe `making` there it says when it makes one, and is done when the pipe `made` lets it go on.
 
 echo "$*" >>"$DOCKER_CONFIG/asked"
 
+quoted() { printf "'%s' " "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 case $1 in
   image) [ -f "$DOCKER_CONFIG/no-image" ] && exit 1; echo "sha256:0"; exit 0 ;;
-  ps) cat "$DOCKER_CONFIG/left" 2>/dev/null; exit 0 ;;
-  rm) exit 0 ;;
+  ps) ls "$DOCKER_CONFIG/left" 2>/dev/null; exit 0 ;;
+  rm) shift 2; for id; do rm -f "$DOCKER_CONFIG/left/$id"; done; exit 0 ;;
+  start)
+    # What it was made with: `work`, `program` and its arguments.
+    id=$4
+    [ -e "$DOCKER_CONFIG/left/$id" ] || { echo "Error response from daemon: No such container: $id" >&2; exit 1; }
+    . "$DOCKER_CONFIG/box-$id"
+    cd "$work" && "$program" "$@"
+    code=$?
+    rm -f "$DOCKER_CONFIG/left/$id"
+    exit "$code"
+    ;;
 esac
 
 shift
@@ -30,4 +43,19 @@ while :; do
 done
 
 shift
-cd "$work" && exec "$program" "$@"
+[ -d "$work" ] || { echo "Error response from daemon: there is no $work" >&2; exit 1; }
+
+{
+  printf 'work='; quoted "$work"; echo
+  printf 'program='; quoted "$program"; echo
+  printf 'set -- '; for one; do quoted "$one"; done; echo
+} >"$DOCKER_CONFIG/box-$$"
+
+if [ -p "$DOCKER_CONFIG/making" ]; then
+  echo making >"$DOCKER_CONFIG/making"
+  read -r _ <"$DOCKER_CONFIG/made"
+fi
+
+mkdir -p "$DOCKER_CONFIG/left"
+: >"$DOCKER_CONFIG/left/$$"
+echo "$$"

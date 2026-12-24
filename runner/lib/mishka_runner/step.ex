@@ -14,9 +14,13 @@ defmodule MishkaRunner.Step do
   @most_letters 500
   @most_bytes 50_000
 
-  @typedoc "`folder` holds its input and errors, `seconds` is the time it has."
+  @typedoc """
+  `folder` holds its input and errors, `seconds` is the time it has. `wrap` is the box's own, asked by the
+  process that clears when this one is ended from outside.
+  """
   @type step :: %{
           box: module(),
+          wrap: (Box.command(), Box.place() -> Box.command()),
           place: Box.place(),
           folder: String.t(),
           grace: non_neg_integer(),
@@ -33,7 +37,7 @@ defmodule MishkaRunner.Step do
   def run(line, step) do
     port =
       {"sh", ["-c", line]}
-      |> step.box.wrap(step.place)
+      |> step.wrap.(step.place)
       |> Program.open(%{
         folder: step.folder,
         at: step.place.folders.work,
@@ -47,8 +51,18 @@ defmodule MishkaRunner.Step do
     result = wait(port, "", %{code: nil, lines: []})
     Process.cancel_timer(timer)
     if result.code == :time_is_up, do: step.box.clear(step.place.owner, step.place.work)
-    %{result | lines: last(result.lines)}
+    %{result | code: code(result.code, step.folder), lines: last(result.lines)}
   end
+
+  # Docker answers 1 for a box it could not start, as a program that failed does.
+  defp code(1, folder) do
+    case Program.last_error(folder) do
+      "Error response from daemon: " <> _why -> 125
+      _its_own -> 1
+    end
+  end
+
+  defp code(code, _folder), do: code
 
   # The newest line comes first in what was read, and last in what is told.
   defp last(lines) do

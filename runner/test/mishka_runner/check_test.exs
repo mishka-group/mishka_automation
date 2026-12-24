@@ -8,7 +8,7 @@ defmodule MishkaRunner.CheckTest do
   import ExUnit.CaptureLog
   import MishkaRunner.Test.Repository
 
-  alias MishkaRunner.{Loop, Pairing, Session}
+  alias MishkaRunner.{Check, Loop, Pairing, Session}
   alias MishkaRunner.Test.StandInSite
 
   @fixture Path.expand("../fixtures/checked.json", __DIR__)
@@ -139,7 +139,7 @@ defmodule MishkaRunner.CheckTest do
     assert %{"lines" => ["right", "built", "price.txt"]} = List.last(report["checks"])
 
     # The history is closed to a check, and open to git before it.
-    asked = context.docker |> Path.join("asked") |> File.read!() |> String.split("\nrun ")
+    asked = context.docker |> Path.join("asked") |> File.read!() |> String.split("\ncreate ")
     closed? = &String.contains?(&1, ",target=/work/.git,readonly")
     refute asked |> Enum.find(&(&1 =~ " am --quiet")) |> closed?.()
     assert asked |> Enum.find(&(&1 =~ "cat price.txt")) |> closed?.()
@@ -265,7 +265,7 @@ defmodule MishkaRunner.CheckTest do
     assert report["ended"] == "no_result"
     assert report["why"] == "This machine does not have the box it asks for."
 
-    refute context.docker |> Path.join("asked") |> File.read!() =~ "run "
+    refute context.docker |> Path.join("asked") |> File.read!() =~ "create "
   end
 
   test "an agent gets no box that has no way out", context do
@@ -291,6 +291,24 @@ defmodule MishkaRunner.CheckTest do
     StandInSite.hand(context.site, [], [order, %{order | round: 1}])
 
     assert %{"ended" => "stopped", "why" => "Mona stopped it.", "checks" => [_only]} = told(task)
+  end
+
+  test "a stop that comes while Docker makes a box leaves none", context do
+    [making, made] = for name <- ["making", "made"], do: Path.join(context.docker, name)
+    for pipe <- [making, made], do: {_said, 0} = System.cmd("mkfifo", [pipe])
+    start(context)
+    {patch, _tree} = patch(context.tmp_dir, context.base, [@fix])
+    work = StandInSite.check(context.site, patch, base: context.base, checks: [@check])
+    task = StandInSite.task(work)
+    StandInSite.hand(context.site, [work])
+
+    # Both pipes wait for the other side.
+    assert {"making\n", 0} = System.cmd("cat", [making])
+    Check.stop(task, "Mona stopped it.")
+    {_said, 0} = System.cmd("sh", ["-c", "echo go >\"$1\"", "sh", made])
+
+    assert %{"ended" => "stopped", "why" => "Mona stopped it."} = told(task)
+    assert context.docker |> Path.join("left") |> File.ls!() == []
   end
 
   test "a runner that starts again runs an unfinished round from its beginning", context do
