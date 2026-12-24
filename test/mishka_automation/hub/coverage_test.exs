@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Hub.CoverageTest do
   @moduledoc """
   The MCP hub covers the whole CMS (#205): every Ash action of every domain loaded in the suite,
   Automation's, the core's and the builder's, is run by a hub tool or skipped with a reason. A new
-  action with neither fails here, named with its resource.
+  action with neither fails here, named with its resource, and so does an admin page of Automation
+  that names no tool for its work.
   """
   # The catalogue and the installer's plugins are the node's.
   use MishkaAutomation.Test.Case, async: false
@@ -14,6 +15,7 @@ defmodule MishkaAutomation.Hub.CoverageTest do
   alias MishkaAutomation.Hub.{Catalog, Coverage}
   alias MishkaAutomation.Test.HubDesk
   alias MishkaAutomation.Test.HubDesk.Ticket
+  alias MishkaAutomationWeb.SidebarMenu
 
   defmodule DeskActions do
     @moduledoc false
@@ -76,6 +78,66 @@ defmodule MishkaAutomation.Hub.CoverageTest do
     end
 
     assert MapSet.disjoint?(MapSet.new(Map.keys(@sections)), MapSet.new(Map.keys(@elsewhere)))
+  end
+
+  # Each admin page of Automation, by its menu key, with the start of the tool names an agent does
+  # its work by. A page with no entry here fails the test below.
+  @pages %{
+    "automation" => ["automation:workflow:", "automation:run:"],
+    "automation.overview" => ["automation:workflow:", "automation:run:"],
+    "automation.control_room" => ["automation:run:", "automation:alert:"],
+    "automation.workflows" => ["automation:workflow:", "workflows."],
+    "automation.workflows.show" => ["automation:workflow:", "automation:trigger:"],
+    "automation.workflows.builder" => ["workflows.", "automation:workflow_draft:"],
+    "automation.runs" => ["automation:run:", "runs."],
+    "automation.runs.show" => ["automation:run:", "automation:step_run:", "automation:receipt:"],
+    "automation.templates" => ["automation:saved_template:", "automation:template_feature:"],
+    "automation.decisions" => ["automation:wait:"],
+    "automation.bots" => ["automation:bot:", "automation:channel_account:"],
+    "automation.bot" => ["automation:bot:"],
+    "automation.team" => ["automation:bot:"],
+    "automation.channel" => ["automation:channel_account:", "automation:channel_room:"],
+    "automation.channel.connect" => ["automation:channel_account:"],
+    "automation.channel.practice" => ["automation:channel_account:"],
+    "automation.agents" => ["automation:coding_task:", "automation:coding_machine:"],
+    "automation.agents.job" => ["automation:coding_task:", "automation:coding_message:"],
+    "automation.agents.machine" => ["automation:coding_machine:"],
+    "automation.library" => ["automation:skill:", "automation:step_type_switch:"],
+    "automation.library.step" => ["automation:step_type_field:", "automation:step_type_switch:"],
+    "automation.library.tool" => ["automation:tool_change:"],
+    "automation.library.skill" => ["automation:skill:"],
+    "automation.hub" => ["automation:hub_mcp:", "automation:hub_call:"],
+    "automation.hub.clients" => ["automation:hub_client:"],
+    "automation.hub.client" => ["automation:hub_client:", "automation:hub_rule:"],
+    "automation.hub.server" => ["automation:hub_server:"],
+    "automation.hub.mcp" => ["automation:hub_mcp:"],
+    "automation.knowledge" => ["automation:knowledge_note:", "knowledge."],
+    "automation.knowledge.note" => ["automation:knowledge_note:"],
+    "automation.eval_suite" => ["automation:eval_suite:", "automation:eval_case:"],
+    "automation.evals" => ["automation:eval_suite:", "automation:eval_run:"],
+    "automation.trust" => ["automation:level_change:", "automation:budget:"],
+    "automation.people" => ["automation:project_member:"],
+    "automation.people.person" => ["automation:project_member:"],
+    "automation.projects" => ["automation:project:"],
+    "automation.settings" => ["automation:settings_limits_form:"],
+    "automation.settings.connection" => ["automation:connection:"],
+    "automation.settings.provider" => ["automation:model_provider:", "automation:model:"],
+    "automation.settings.plugin" => ["automation:step_type_switch:"]
+  }
+
+  test "every admin page of Automation has the tools that do its work" do
+    names = Enum.map(Catalog.tools(), & &1.name)
+    keys = SidebarMenu.items() |> Enum.map(& &1.key) |> Enum.uniq() |> Enum.sort()
+
+    assert keys == @pages |> Map.keys() |> Enum.sort()
+
+    missing =
+      for {page, prefixes} <- @pages,
+          prefix <- prefixes,
+          not Enum.any?(names, &String.starts_with?(&1, prefix)),
+          do: {page, prefix}
+
+    assert missing == []
   end
 
   test "an action no tool runs and no skip names is undeclared; a skip keeps its reason" do

@@ -29,8 +29,10 @@ A call that asks a person first answers `asked` with a call id, and its card wai
 Until someone answers, the agent that asked (the same key or sign-in of the same person) may:
 
 - **`decision_status`** `{"call": "…"}`: read how it stands; approved, the call runs then, once.
-  A yes belongs to the record as the card showed it: when the record changed meanwhile nothing runs
-  (code `changed`, with the names of the fields), and the agent reads it again and asks again. A yes
+  A yes belongs to the record as the card showed it. When the record changed while the card waited,
+  the first yes answers nothing: the card is drawn again with what changed and the values of now, and
+  the person reads it again. When it changed after the yes nothing runs (code `changed`, with the
+  names of the fields), and the agent reads it again and asks again. A yes
   lasts a day (code `lapsed` after it), or what the site sets under Settings, "A yes to an agent
   lasts" ([ADR 0061](adr/0061-a-yes-belongs-to-the-record-as-the-card-showed-it.md)).
 - **`decision_add_line`** `{"call": "…", "line": "It is due today."}`: add a line under the request,
@@ -41,6 +43,9 @@ Until someone answers, the agent that asked (the same key or sign-in of the same
   its answer is no longer needed. It leaves the deck of everyone at once, stays under Expired as
   "Taken back" with who and why, and the call never runs. A yes or a no given first stands
   (`not_waiting`).
+
+At most 20 questions of one key and 50 of one person wait at once (Settings, Limits). One more is
+refused with that sentence and opens no card; the ones that wait stay.
 
 Another agent's call is not found, on this site or another. A card a workflow's own step opened is
 not reached: it belongs to the run. Each of the two leaves a line in the hub's log, with the call's
@@ -136,6 +141,24 @@ Or with no key: the client signs in by OAuth (`/.well-known/oauth-authorization-
 person approves it on the consent page. The MCP page's **Connect** tab shows the lines for each
 client.
 
+## From a terminal
+
+The hub has no command-line tool of its own: any MCP client is one. With the MCP Inspector, the key
+in a header and nothing installed:
+
+```bash
+npx @modelcontextprotocol/inspector --cli https://<site>/mcp/content --transport http \
+  --method tools/list --header "Authorization: Bearer $KEY"
+
+npx @modelcontextprotocol/inspector --cli https://<site>/mcp/content --transport http \
+  --method tools/call --tool-name find_tools --tool-arg query=posts \
+  --header "Authorization: Bearer $KEY"
+```
+
+Keep the key in an environment variable, so it is not in the shell's history. `call_tool` runs a
+tool by its name: `--tool-name call_tool --tool-arg name=runtime:page:read
+--tool-arg 'arguments={"limit":5}'`.
+
 ## What `describe_tool` says of the inputs
 
 Each input says what its resource declares, read from the compiled resource with no query
@@ -196,6 +219,9 @@ same shapes (ADR 0036). `describe_tool` lists each option with the names it take
 - **`filter`** and **`sort`** name the fields the person may read, also through a relationship:
   `{"project": {"name": {"eq": "Website"}}}`. A sensitive field, or a relationship only a master
   reads, is refused as `unknown_field` in a filter, a sort and a `result_type`.
+- **`sort`** is a list of `{"field": "inserted_at", "direction": "desc"}`, or simply of names, with a
+  `-` for the last first: `["-inserted_at", "title"]`. An option of another shape is refused with the
+  shape it takes (`invalid_value`), and nothing is read.
 - **`limit`**: from 1 to the read's own `max_page_size` (a read with no pagination: 100).
 
 Sensitive fields stay out at any depth: an attribute, calculation or aggregate marked sensitive is
@@ -243,7 +269,8 @@ From the outside in; the strictest wins (ADR 0023):
 - **What is never an agent's**: passwords, tokens and secrets are no tool; a person's own actions
   (such as turning on agents in an editor) stay a person's.
 - **Open MCPs** run as nobody, only on the tools ticked, with calls counted per address.
-- **The call log** keeps every call, refused ones too, with secrets left out.
+- **The call log** keeps every call, refused ones too, with secrets left out. A script's line opens
+  the script, kept sealed with keys and addresses written over, and each call it made.
 
 The checks and the tests that hold them are in [hub-security-review.md](hub-security-review.md);
 how to extend the hub is in [hub-plugins.md](hub-plugins.md).

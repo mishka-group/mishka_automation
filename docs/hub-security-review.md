@@ -1,8 +1,8 @@
 # MCP hub: security review of the whole CMS surface
 
 The review #205 asks for, of the hub once every CMS section is reachable (#197). It covers
-the tools that Automation, the core and the builder give the hub in the suite: 1,298 Ash actions,
-746 run by a hub tool and 552 skipped with a reason (counted 2026-12-19)
+the tools that Automation, the core and the builder give the hub in the suite: 1,943 Ash actions,
+1,018 run by a hub tool and 925 skipped with a reason (counted 2026-12-24)
 (`test/mishka_automation/hub/coverage_test.exs` prints the table). Reviewed 2026-12-18 on
 `fix/hub-key-window`.
 
@@ -16,16 +16,16 @@ nobody has written its fence below.
 |---|---|---|
 | Can one site read or write another through a derived tool? | No. The door always runs a site action under the caller's site as the tenant (`Hub.Tool.on_site/3`). No site action of a derived tool writes the tenant attribute (`site_id`). The 22 site reads that bypass the tenant each have a fence, listed below. | `security_review_test.exs` "one site never reaches another"; `agent_actions_test.exs`, per area (refused on another site); `cross_site_test.exs` |
 | Is the `site` option a master's only? | Yes. Every one of the tools a site admin finds in the `all` group answers `{:refused, :site}` when it is sent `site` with another site's id, and runs nothing. | `security_review_test.exs` "the site option is a master's only"; `derived_tools_test.exs` "a dry run" |
-| Does the Never list hold through `call_tool`, `lua_eval` and an MCP an admin made? | Yes. The verdict is one function (`Hub.Rules.verdict/4`) that the catalogue, `tools/list`, `find_tools`, `describe_tool`, the call and a Lua script all read. | `hub_rules_door_test.exs:91,122`; `lua_test.exs:102-121`; `hub_row_rules_test.exs:104,118` |
-| Is a secret in a description, an answer, a dry run or the call log? | No. A sensitive input is left out of every tool's input schema (`Hub.Limits.put/3`). A sensitive field is never in an answer or the call log. A secret sent next to `input` is refused by its name and never logged. | `security_review_test.exs` "no tool's description names a secret input" (every tool); `derived_tools_test.exs:620`; `call_test.exs:351`; `agent_actions_test.exs` "connections" |
-| Does a built-in MCP that is turned off answer 404? | Yes, to its keys and its sign-ins. The other site keeps it, and turning it on again lets the key work. | `hub_group_off_test.exs:59,86` |
+| Does the Never list hold through `call_tool`, `lua_eval` and an MCP an admin made? | Yes. The verdict is one function (`Hub.Rules.verdict/4`) that the catalogue, `tools/list`, `find_tools`, `describe_tool`, the call and a Lua script all read. | `hub_rules_door_test.exs`; `lua_test.exs` "a tool outside the caller's group"; `hub_row_rules_test.exs` |
+| Is a secret in a description, an answer, a dry run or the call log? | No. A sensitive input is left out of every tool's input schema (`Hub.Limits.put/3`). A sensitive field is never in an answer or the call log. A secret sent next to `input` is refused by its name and never logged. | `security_review_test.exs` "no tool's description names a secret input" (every tool); `derived_tools_test.exs` "a sensitive field is never in a description, an answer or the call log"; `call_test.exs` "a secret sent beside input is refused by its name"; `agent_actions_test.exs` "connections" |
+| Does a built-in MCP that is turned off answer 404? | Yes, to its keys and its sign-ins. The other site keeps it, and turning it on again lets the key work. | `hub_group_off_test.exs` |
 | Can an agent turn the editor's agents switch on for itself? | No. `builder:agent_access:turn_on` is kept for a person (`:person`, the builder's `"agent:actions"` rule). A rule only caps, so no site can loosen it, for a site admin or a master. | `security_review_test.exs` "what stays a person's" |
 
 ## Site reads that bypass the tenant, and the fence on each
 
 | Tools | Fence |
 |---|---|
-| `runtime:*:for_tenant_with_globals`, `runtime:*:get_for_tenant_with_globals` (component, layout, JS hook, stylesheet), `builder:snippet:for_editor`, `builder:page_comment:for_editor` | `SiteWithGlobals`: the tenant's rows and the global ones. A `site_id` argument names another site only for a master. |
+| `runtime:*:for_tenant_with_globals`, `runtime:*:get_for_tenant_with_globals` (component, layout, JS hook, stylesheet), `builder:snippet:for_editor`, `builder:page_comment:for_editor`, `automation:skill:for_site` | `SiteWithGlobals`: the tenant's rows and the global ones. A `site_id` argument names another site only for a master. |
 | `runtime:translation:tenant_read`, `tenant_get` | `TenantContext` and a filter on the tenant: the site's rows and the global ones. |
 | `runtime:site:archived`, `get_archived` | `TenantContext`: a master's only. |
 | `runtime:page_draft:by_source_page`, `layout_draft:by_source_layout`, `error_page_draft:by_source_error_page`, `accounts:user:picker_read` | The read policy keeps a site user to rows of their own site (`site_id == actor(:site_id)`). Checked by hand for the user picker: a site admin's agent sees no person of another site. |
@@ -53,6 +53,14 @@ nobody has written its fence below.
    An outside tool's description reaches `find_tools` only after a lead that names the server as
    its writer (`Hub.Servers`, `summary/2`).
 
+   The descriptions inside its input schema say whose words they are too (`hub/servers_test.exs`).
+5. **Fixed 2026-12-24 (#186, ADR 0061): a yes belongs to the record as the card showed it.** The
+   card is compared when it is answered, when the call runs, and by the write itself; a yes lasts a
+   day unless the site says otherwise, and works once (`hub/seen_test.exs`). Waiting cards have a
+   limit for one key and for one person (`hub/waiting_cards_test.exs`). A card says which values it
+   hides, names people and permissions by their words, and quotes what an agent wrote
+   (`tools/handed_test.exs`, `hub/card_values_test.exs`, `hub/readable_cards_test.exs`).
+
 ## The wider surface, read on 2026-12-19
 
 The doors around the tools, read in the code on local `master` (`3d1f300e`). No new finding;
@@ -68,7 +76,7 @@ each row names the code and the test that holds it.
 | Body parser | The hub's own parser reads at most 1 MiB to `/mcp/<group>` and answers a body that is not JSON with `-32700`, with no `rescue`. | `test/mishka_automation_web/hub_body_parser_test.exs`, `message_test.exs`; open: the host does not list it yet (TODO.md, MCP hub) |
 | Code mode (Lua) | A script runs in Automation's sandbox (own process, the site's time and memory, an instruction budget, no `os`, `io`, `load` or `require`), and each `hub.call` passes the door as the script's caller, so Never, Ask first, the `site` option and the call log hold for every inner call. The script counts as one call. | `lua_test.exs`, `lua_surface_test.exs`, `lua_sections_test.exs` |
 | Knowledge (#240) | `knowledge.search` and `knowledge.ask` read through the one door of search (`Knowledge.search/3`) as the key's person on the call's site, so the pieces' own read policy filters before ranking: a site user finds only their site's notes and their projects', a master the site the address or its `site` option names, never across sites. `knowledge.save` is the note's own `KnowledgeNote :add` (`:master_add` for a master), a change a read-only key never has; its risk asks first until a site lets it run alone, and the note waits for a person while the memory's `bot_notes_wait` says so (`added_through: :agent`). | `knowledge_tools_test.exs`, `search_leaks_test.exs`, `knowledge/script_api_test.exs` |
-| The call log | Arguments are kept only as up to 16 short scalar values whose names are not a secret's (`Redactor.secret?/1`); a sensitive field is dropped from every answer; an asked call's arguments wait sealed. | `call_test.exs`, `security_review_test.exs` |
+| The call log | Arguments are kept only as up to 16 short scalar values whose names are not a secret's (`Redactor.secret?/1`); a sensitive field is dropped from every answer; an asked call's arguments wait sealed. A script (`lua_eval`) is kept sealed for its drawer, with keys and addresses written over, and never leaves on a PubSub message. | `call_test.exs`, `security_review_test.exs` |
 | A keyed call (#273) | A key is looked at only after every check, so a caller who lost a tool learns nothing by sending an old key. It stands for one person, tool and input on one site; anything else is refused as `key_reused` with nothing of the first call. The kept answer is sealed, and no person, a master too, reads a claim. A claim that cannot be written runs nothing. | `call_key_test.exs`, `call_key_race_test.exs`, `cross_site_test.exs` |
 | The builder's assistant (#323) | Its run may call four tools as the person who asked. `workflows.apply` is the one write of a sandbox run, only while the answer it belongs to works, only on that answer's document and only through the page of that person (`Builder.Door`, `Resources.Actions.BuilderAgent`); any other call of that run to the builder is refused. The site's rule for `workflows.apply` is read before a model is asked. `ai/assistant_test.exs`. |
 | `workflows.step_types` (#323) | A read of the site's step types, the tools and the events its person may read of. A site user's own site, whatever tenant is named. `builder/step_search_test.exs`. |
