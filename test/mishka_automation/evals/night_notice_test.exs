@@ -58,7 +58,14 @@ defmodule MishkaAutomation.Evals.NightNoticeTest do
       })
 
     for {suite, run} <- ran do
-      given = %{why: "night", state: :done, cases: 12, passing: 12, passed: true}
+      given = %{
+        why: "night",
+        state: :done,
+        cases: 12,
+        passing: 12,
+        passed: true,
+        finished_at: DateTime.utc_now()
+      }
 
       seed!(
         ctx,
