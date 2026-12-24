@@ -123,6 +123,28 @@ defmodule MishkaAutomationWeb.HubCallDrawerTest do
     assert unmarked(view |> element("[data-testid=hub-call-took]") |> render()) =~ "42 ms"
   end
 
+  test "a script's line shows the script and each call it made, and a call leads back to it",
+       ctx do
+    code = ~s|local all = hub.call("#{@tool}", {})\nreturn all|
+    %{} = MishkaAutomation.Test.HubLua.lua_eval(caller(ctx.key, ctx.site_admin), code)
+    calls = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
+    script = Enum.find(calls, &(&1.tool == "lua_eval"))
+    made = Enum.find(calls, &(&1.tool == @tool))
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    open_line(view, script)
+    assert has_element?(view, "[data-testid=hub-call-script]", "return all")
+    refute has_element?(view, "[data-testid=hub-call-of-script]")
+
+    view |> element("[data-testid=hub-call-inner-line]", @tool) |> render_click()
+    assert has_element?(view, "[data-testid=hub-call-id]", made.id)
+    refute has_element?(view, "[data-testid=hub-call-script]")
+
+    view |> element("[data-testid=hub-call-of-script]") |> render_click()
+    assert has_element?(view, "[data-testid=hub-call-id]", script.id)
+    assert has_element?(view, "[data-testid=hub-call-script]", "local all")
+  end
+
   test "a line of an MCP's Calls tab and of One client opens the drawer", ctx do
     call = call!(ctx.key, ctx.site_admin)
 

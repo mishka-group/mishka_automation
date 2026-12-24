@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
     text
     |> String.replace(bearer(), "Bearer [key]")
     |> String.replace(web_token(), "[key]")
-    |> String.replace(~r/\S{12,}/u, &if(SecretShapes.secret_shaped?(&1), do: "[key]", else: &1))
+    |> String.replace(words(), &if(SecretShapes.secret_shaped?(&1), do: "[key]", else: &1))
     |> String.replace(email(), &if(mailbox?(&1), do: "person@example.com", else: &1))
     |> then(&Enum.reduce(phones(), &1, fn shape, text -> without_phones(text, shape) end))
   end
@@ -80,6 +80,8 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
   defp without_phones(text, shape),
     do: String.replace(text, shape, &if(digits(&1) in 9..15, do: "+1 555 010 0100", else: &1))
 
+  # A key's own letters, without the quotes, brackets and signs it is written in: `k = "sk_…"`.
+  defp words, do: ~r/[^\s"'`,;:=?&()\[\]{}<>|]{12,}/u
   defp bearer, do: ~r/\bBearer\s+[A-Za-z0-9._~+\/-]{16,}/
   defp web_token, do: ~r/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/
   defp email, do: ~r/[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/u
@@ -92,9 +94,9 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
 
   defp key?(text) do
     Regex.match?(bearer(), text) or Regex.match?(web_token(), text) or
-      text
-      |> String.split()
-      |> Enum.any?(&(String.length(&1) >= 12 and SecretShapes.secret_shaped?(&1)))
+      words()
+      |> Regex.scan(text)
+      |> Enum.any?(fn [word] -> SecretShapes.secret_shaped?(word) end)
   end
 
   defp email?(text) do

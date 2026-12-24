@@ -28,7 +28,8 @@ defmodule MishkaAutomation.Hub.Lua do
   call log hold for every one, as they do for `call_tool`.
 
     * The script itself counts as one call (`Call.room/2`) and leaves one row in the call log,
-      named `lua_eval`, with how many calls it made; each inner call has its own row.
+      named `lua_eval`, with how many calls it made and the script itself (sealed, with every key
+      and address written over); each inner call has its own row with the same `script_id`.
     * A tool that asks a person first stops the script where it is: its card is open, the calls
       before it ran, nothing after it runs, and the answer is `{:asked, …}` with that call's id
       for `decision_status`.
@@ -118,6 +119,7 @@ defmodule MishkaAutomation.Hub.Lua do
 
   defp evaluated(true, caller, code) do
     started = System.monotonic_time()
+    caller = %{caller | script: Ash.UUIDv7.generate()}
 
     with :ok <- Call.room(caller, @name) do
       ref = make_ref()
@@ -141,7 +143,10 @@ defmodule MishkaAutomation.Hub.Lua do
         caller,
         @name,
         logged(answer),
-        Map.merge(%{started: started, answer: facts(answer, calls)}, failure(answer))
+        Map.merge(
+          %{started: started, script: code, answer: facts(answer, calls)},
+          failure(answer)
+        )
       )
 
       answer

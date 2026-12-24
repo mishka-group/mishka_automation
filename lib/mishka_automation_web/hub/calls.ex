@@ -23,19 +23,23 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   The drawer shows what the row keeps: the tool, how it ended, how long it took, when it was made
   and when it ran (a call that asked first), whom it acted as, which key (name, kind, prefix and a
   link to its page), the site on All sites, the rule's word (`reason`), the run and the decision
-  card it belongs to, and the call's id. Its input and answer are only what the log keeps
+  card it belongs to, and the call's id. A code-mode script (`lua_eval`) shows its text and the
+  calls it made, each a line that opens it, and a call a script made opens that script; `read_one/2`
+  reads them in one more query, only for such a call. Its input and answer are only what the log keeps
   (`MishkaAutomation.HubCall`: short identifiers, never a title, a body or a secret).
 
   ## Test ids
 
   `hub-call-drawer`, `hub-drawer-call`, `hub-call-refusal`, `hub-call-key`, `hub-call-run`,
-  `hub-call-card`, and on the rows `hub-call-who`, `hub-call-site`, `hub-call-reason`,
+  `hub-call-card`, `hub-call-script`, `hub-call-inner` (each line `hub-call-inner-line`),
+  `hub-call-of-script`, and on the rows `hub-call-who`, `hub-call-site`, `hub-call-reason`,
   `hub-call-id`.
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
   require Logger
 
   alias MishkaAutomation.Hub.Page.Facts
@@ -46,6 +50,8 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   alias MishkaGervaz.Toast
 
   @drawer "hub-call-drawer"
+  # The lines of one script the drawer lists.
+  @inner 50
   @client [:id, :site_id, :name, :kind, :prefix, :read_only]
 
   @doc "The id of the call drawer."
@@ -70,6 +76,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
       load: [client: client, user: [:email, :name], site: [:name]]
     )
     |> gone(id)
+    |> with_script(user)
   end
 
   def read_one(user, id) do
@@ -80,7 +87,31 @@ defmodule MishkaAutomationWeb.Hub.Calls do
       load: [:user_text, client: Ash.Query.select(HubClient, @client)]
     )
     |> gone(id)
+    |> with_script(user)
   end
+
+  # A script's row takes the calls it made, and a call a script made the script's own row, as the
+  # reader may see them: one query.
+  defp with_script({:ok, %{script_id: nil}} = read, _user), do: read
+
+  defp with_script({:ok, %{script_id: script_id} = call}, user) do
+    rows =
+      HubCall
+      |> Ash.Query.filter(script_id == ^script_id and id != ^call.id)
+      |> Ash.Query.select([:tool, :outcome, :reason, :client_id, :args, :answer])
+      |> beside(call)
+      |> Ash.read!(actor: user, tenant: call.site_id)
+
+    {:ok, Ash.Resource.put_metadata(call, :script_rows, rows)}
+  end
+
+  defp with_script(gone, _user), do: gone
+
+  defp beside(query, %{script: nil}),
+    do: query |> Ash.Query.filter(not is_nil(script)) |> Ash.Query.limit(1)
+
+  defp beside(query, _script),
+    do: query |> Ash.Query.sort(inserted_at: :asc, id: :asc) |> Ash.Query.limit(@inner + 1)
 
   defp gone({:ok, call}, _id), do: {:ok, call}
   defp gone({:error, %Ash.Error.Forbidden{}}, _id), do: {:error, :gone}
@@ -144,6 +175,8 @@ defmodule MishkaAutomationWeb.Hub.Calls do
   attr(:call, HubCall, required: true)
 
   defp body(assigns) do
+    assigns = assign(assigns, script_parts(assigns.call))
+
     ~H"""
     <div class="flex flex-col gap-4" data-testid="hub-drawer-call">
       <Components.drawer_section title={gettext("The call")}>
@@ -171,6 +204,33 @@ defmodule MishkaAutomationWeb.Hub.Calls do
           {gettext("Open its page")}
         </.link>
       </Components.drawer_section>
+      <Components.drawer_section :if={@script} title={gettext("The script")} testid="hub-call-script">
+        <Components.drawer_code code={@script} />
+      </Components.drawer_section>
+      <Components.drawer_section
+        :if={@inner != []}
+        title={gettext("The calls it made")}
+        testid="hub-call-inner"
+      >
+        <div class="overflow-hidden rounded-xl border border-[#ecebe6]">
+          <button
+            :for={row <- @inner}
+            type="button"
+            phx-click="hub_call_open"
+            phx-value-id={row.id}
+            class="flex w-full cursor-pointer items-baseline justify-between gap-3.5 border-0 border-b border-[#f4f3ef] bg-transparent px-3 py-[9px] text-left text-[12.5px] leading-[1.45] hover:bg-[#faf9f6]"
+            data-testid="hub-call-inner-line"
+          >
+            <span class={[Components.mono_font(), "min-w-0 text-[12px] font-bold wrap-anywhere"]}>
+              {row.tool}
+            </span>
+            <span class="flex-none font-semibold text-[#5c5a54]">{Cells.outcome_text(row)}</span>
+          </button>
+        </div>
+        <p :if={@more?} class="m-0 mt-2 text-[12px] font-medium text-[#5c5a54]">
+          {gettext("The first {$count} calls. The call log has them all.", count: length(@inner))}
+        </p>
+      </Components.drawer_section>
       <Components.drawer_section :if={@call.args != %{}} title={gettext("What it asked")}>
         <Components.drawer_rows rows={kept_rows(@call.args)} />
       </Components.drawer_section>
@@ -181,10 +241,7 @@ defmodule MishkaAutomationWeb.Hub.Calls do
         <Components.drawer_rows rows={kept_rows(@call.answer)} />
       </Components.drawer_section>
       <Components.drawer_note tone={:mute}>
-        {gettext(
-          "The log keeps only short identifiers, never a title, a body or a secret. It is kept {$days} days.",
-          days: HubCall.keep_days()
-        )}
+        {kept_words(@script)}
       </Components.drawer_note>
       <div class="flex flex-wrap gap-4">
         <.link
@@ -195,6 +252,16 @@ defmodule MishkaAutomationWeb.Hub.Calls do
         >
           {gettext("Open the run that made it")}
         </.link>
+        <button
+          :if={@of_script}
+          type="button"
+          phx-click="hub_call_open"
+          phx-value-id={@of_script}
+          class="cursor-pointer border-0 bg-transparent p-0 text-xs font-extrabold text-[#4f4bcc]"
+          data-testid="hub-call-of-script"
+        >
+          {gettext("Open the script that made it")}
+        </button>
         <.link
           :if={@call.card_id}
           navigate={Routes.decisions_path(@call.card_id)}
@@ -207,6 +274,41 @@ defmodule MishkaAutomationWeb.Hub.Calls do
     </div>
     """
   end
+
+  defp script_parts(%{script: nil} = call) do
+    of_script =
+      case call.__metadata__[:script_rows] do
+        [%{id: id} | _none] -> id
+        _no_script -> nil
+      end
+
+    [script: nil, inner: [], more?: false, of_script: of_script]
+  end
+
+  defp script_parts(call) do
+    rows = call.__metadata__[:script_rows] || []
+
+    [
+      script: HubCall.script_text(call),
+      inner: Enum.take(rows, @inner),
+      more?: length(rows) > @inner,
+      of_script: nil
+    ]
+  end
+
+  defp kept_words(nil),
+    do:
+      gettext(
+        "The log keeps only short identifiers, never a title, a body or a secret. It is kept {$days} days.",
+        days: HubCall.keep_days()
+      )
+
+  defp kept_words(_script),
+    do:
+      gettext(
+        "The script is kept sealed, with keys and addresses written over. It is kept {$days} days.",
+        days: HubCall.keep_days()
+      )
 
   defp rows(call) do
     [

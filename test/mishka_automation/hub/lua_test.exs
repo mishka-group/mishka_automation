@@ -89,12 +89,37 @@ defmodule MishkaAutomation.Hub.LuaTest do
              {"lua_eval", :ok}
            ]
 
+    assert [read, mine, script] = rows(ctx)
+    assert read.script_id == script.script_id and mine.script_id == script.script_id
+    assert {nil, nil} == {read.script, mine.script}
+    assert HubCall.script_text(script) =~ ~s(hub.call("hub_test.my_projects"\))
+
     for tool <- ["hub_test:project:read", "hub_test.my_projects"],
         do:
           assert_receive({[:mishka_cms, :automation_hub, :call, :stop], ^ref, _, %{tool: ^tool}})
 
     assert_receive {[:mishka_cms, :automation_hub, :lua, :stop], ^ref, %{duration: _},
                     %{outcome: :ok, calls: 2}}
+  end
+
+  test "the log keeps a script sealed, with no key or address in it, and sends it to no one",
+       ctx do
+    key = "sk_" <> "live_" <> String.duplicate("a1B2", 8)
+
+    :ok =
+      Application.fetch_env!(:mishka_cms_core, :endpoint).subscribe(
+        "automation:#{ctx.site.id}:hub"
+      )
+
+    lua_eval(writer(ctx), ~s(local k = "#{key}"\nlocal who = "ana@shop.co"\nreturn 1))
+
+    assert [%{script: sealed} = row] = rows(ctx)
+    refute sealed =~ "local"
+    text = HubCall.script_text(row)
+    assert text =~ "return 1"
+    refute text =~ key or text =~ "ana@shop.co"
+
+    assert_receive %{payload: %{data: %HubCall{tool: "lua_eval", script: nil}}}
   end
 
   test "a tool outside the caller's group, a write of a read-only key and a Never tool are refused, nothing written",
