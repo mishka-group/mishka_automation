@@ -38,7 +38,7 @@ SPDX-License-Identifier: Apache-2.0
     >
       <:sub>
         <span data-testid="overview-head-sub">
-          {@view.head || gettext("You decide what may run on its own.")}
+          {@view.head || waiting_head(@panels.floor)}
         </span>
       </:sub>
       <:actions>
@@ -48,6 +48,7 @@ SPDX-License-Identifier: Apache-2.0
           allowed?={@may_provision?}
         />
         <Components.action_button
+          :if={opens?(@opened, "automation.control_room")}
           navigate={Routes.control_path()}
           icon="route"
           icon_size={15}
@@ -57,6 +58,7 @@ SPDX-License-Identifier: Apache-2.0
           {gettext("Control room")}
         </Components.action_button>
         <Components.action_button
+          :if={opens?(@opened, "automation.templates")}
           navigate={Routes.templates_path()}
           icon="grid"
           icon_size={15}
@@ -66,6 +68,7 @@ SPDX-License-Identifier: Apache-2.0
           {gettext("Templates")}
         </Components.action_button>
         <Components.action_button
+          :if={opens?(@opened, "automation.workflows")}
           variant={:primary}
           navigate={Routes.workflows_path(new: "1")}
           icon="plus"
@@ -96,7 +99,10 @@ SPDX-License-Identifier: Apache-2.0
     />
   </div>
 
+  <Parts.opened :if={!opens?(@opened, "automation.workflows")} pages={@opened} />
+
   <%= case @panels.band do %>
+    <% :hidden -> %>
     <% :ok -> %>
       <Parts.band tiles={@view.band} />
     <% :failed -> %>
@@ -113,29 +119,38 @@ SPDX-License-Identifier: Apache-2.0
       </div>
   <% end %>
 
-  <div class="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-stretch gap-4 max-[1100px]:grid-cols-1 max-[640px]:gap-3">
-    <%= if @panels.floor == :failed do %>
-      <Parts.failed
-        panel="floor"
-        title={gettext("The floor could not be read.")}
-        class="min-h-[300px] max-[640px]:hidden"
-      />
-    <% else %>
-      <Parts.floor_card
-        floor={@floor}
-        floors={@view.floors}
-        lit={@lit}
-        counts={@view.counts}
-        total={@view.total}
-        groups={@view.floor.groups}
-        hidden_groups={@view.floor.hidden_groups}
-        next_groups={@view.floor.next_groups}
-        failing={@view.failing}
-        loading?={@panels.floor == :loading}
-      />
+  <div
+    :if={Enum.any?([:floor, :pulse, :waiting], &(@panels[&1] != :hidden))}
+    class={[
+      "grid items-stretch gap-4 max-[1100px]:grid-cols-1 max-[640px]:gap-3",
+      @panels.floor != :hidden && "grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]"
+    ]}
+  >
+    <%= case @panels.floor do %>
+      <% :hidden -> %>
+      <% :failed -> %>
+        <Parts.failed
+          panel="floor"
+          title={gettext("The floor could not be read.")}
+          class="min-h-[300px] max-[640px]:hidden"
+        />
+      <% _read -> %>
+        <Parts.floor_card
+          floor={@floor}
+          floors={@view.floors}
+          lit={@lit}
+          counts={@view.counts}
+          total={@view.total}
+          groups={@view.floor.groups}
+          hidden_groups={@view.floor.hidden_groups}
+          next_groups={@view.floor.next_groups}
+          failing={@view.failing}
+          loading?={@panels.floor == :loading}
+        />
     <% end %>
     <div class="flex flex-col gap-4 max-[640px]:gap-3">
       <Parts.pulse
+        :if={@panels.pulse != :hidden}
         pulse={@pulse}
         bars={@view.bars}
         runs={@view.pulse_runs}
@@ -144,6 +159,7 @@ SPDX-License-Identifier: Apache-2.0
         failed?={@panels.pulse == :failed}
       />
       <%= case @panels.waiting do %>
+        <% :hidden -> %>
         <% :ok -> %>
           <Parts.waiting waiting={@data.waiting} />
         <% :failed -> %>
@@ -159,6 +175,7 @@ SPDX-License-Identifier: Apache-2.0
   </div>
 
   <%= case @panels.lanes do %>
+    <% :hidden -> %>
     <% :ok -> %>
       <Parts.lanes
         lanes={@data.lanes.lanes}
@@ -178,6 +195,7 @@ SPDX-License-Identifier: Apache-2.0
 
   <div class="grid grid-cols-3 items-start gap-4 max-[1100px]:grid-cols-1">
     <%= case @panels.ladder do %>
+      <% :hidden -> %>
       <% :ok -> %>
         <Parts.ladder levels={@view.levels} trust={@data.trust} />
       <% :failed -> %>
@@ -194,6 +212,7 @@ SPDX-License-Identifier: Apache-2.0
         </div>
     <% end %>
     <%= case @panels.fuel do %>
+      <% :hidden -> %>
       <% :ok -> %>
         <Parts.fuel :if={@data.spend} month={@data.spend} name={month_name(@data.spend.today)} />
       <% :failed -> %>
@@ -209,7 +228,7 @@ SPDX-License-Identifier: Apache-2.0
         >
         </div>
     <% end %>
-    <Parts.bots bots={Sample.teams()} />
+    <Parts.bots :if={opens?(@opened, "automation.bots")} bots={Sample.teams()} />
   </div>
 
   <div

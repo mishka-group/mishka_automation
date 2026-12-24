@@ -27,7 +27,6 @@ defmodule MishkaAutomation.Hooks.TopbarSearch do
   alias MishkaAutomation.{Run, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.Helpers, as: RunHelpers
   alias MishkaAutomationWeb.{Routes, SidebarMenu}
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @root "/admin/dashboard/automation"
   @rows 8
@@ -55,15 +54,12 @@ defmodule MishkaAutomation.Hooks.TopbarSearch do
       {"automation.runs", "automation-runs", gettext("Runs"), &runs/2},
       {"automation.people", "automation-people", gettext("People"), &people/2}
     ]
-    |> Enum.filter(fn {page, _id, _label, _read} -> opens?(user, page) end)
+    |> Enum.filter(fn {page, _id, _label, _read} -> SidebarMenu.opens?(user, page) end)
     |> Enum.with_index()
     |> Enum.map(fn {{_page, id, label, read}, index} ->
       %{id: id, label: label, rows: read.(query, user), priority: 40 + index}
     end)
   end
-
-  defp opens?(user, page),
-    do: AccessPermissions.match?(user, %{}, permissions: SidebarMenu.permissions(page))
 
   defp pages(query, user) do
     text = String.downcase(query)
@@ -72,7 +68,7 @@ defmodule MishkaAutomation.Hooks.TopbarSearch do
         nav != false and key != "automation",
         name = Gettext.gettext(MishkaCmsCore.Gettext, label),
         String.contains?(String.downcase(name), text),
-        opens?(user, key) do
+        SidebarMenu.opens?(user, key) do
       %{title: name, detail: gettext("Automation"), link: path, icon: "hero-bolt"}
     end
   end

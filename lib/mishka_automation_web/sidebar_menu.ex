@@ -548,6 +548,19 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   @spec permissions(String.t()) :: [AccessPermissions.requirement()]
   def permissions(key), do: Sidebar.permissions(@items, key)
 
+  @doc "Whether `user` may open the page `key`, by what that page's own gate asks."
+  @spec opens?(map() | nil, String.t()) :: boolean()
+  def opens?(user, key), do: AccessPermissions.match?(user, %{}, permissions: permissions(key))
+
+  @doc "The entries of the menu under Automation that `user` may open, the Overview aside, in its order."
+  @spec opened(map() | nil) :: [Item.t()]
+  def opened(user) do
+    Enum.filter(items(), fn item ->
+      item.nav and item.key not in ["automation", "automation.overview"] and
+        AccessPermissions.match?(user, %{}, permissions: item.permissions)
+    end)
+  end
+
   @impl true
   def call(%{items: items} = data), do: {:reply, %{data | items: items ++ items()}}
 end
