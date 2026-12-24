@@ -58,7 +58,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   and shows what it would set (Dry run, `MishkaAutomation.Hub.Call.dry_run/3`). Under
   the Overview come the `:panel` parts of `automation.tool` (`MishkaCmsCoreWeb.Live.Admin.PageParts`):
   the hub's own "On the MCP hub" (`MishkaAutomationWeb.Hub.ToolHub`) and any extension's, each
-  given the tool as `record` and `%{actor:, site_id:, origin:}`.
+  given the tool as `record` and `%{actor:, site_id:, origin:, closed?:}`: `closed?` says that no
+  agent finds it here, as it is off or a rule makes it Never.
 
   What really happens with it on the site under the tightest rule is one answer
   (`MishkaAutomation.Hub.Rules.here/3`): the state in the head, the Used by rows, "What that means
@@ -216,11 +217,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     off? = MapSet.member?(StandIns.tools_off(site_id), tool.name)
     blocked = blocked_by(tool, site_id, socket.assigns.current_user)
     rules = Rules.of(site_id)
+    here = Rules.here(rules, tool, socket.assigns.current_user)
 
     context = %{
       actor: socket.assigns.current_user,
       site_id: site_id,
-      origin: socket.assigns.origin
+      origin: socket.assigns.origin,
+      closed?: off? or here.agent.cap == :never
     }
 
     assign(socket,
@@ -235,7 +238,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       blocked: blocked,
       rules: Rules.on(rules, tool),
       cap: Rules.cap(rules, tool),
-      here: Rules.here(rules, tool, socket.assigns.current_user),
+      here: here,
       context: context,
       parts: PageParts.all(Events.tool_page(), :panel, context),
       hub_groups: Facts.groups_of(tool.name, site_id)
@@ -932,7 +935,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         counted?={@scope != nil}
         read={@use_read}
         hub_groups={@hub_groups}
-        origin={@origin}
         parts={@parts}
         context={@context}
       />
@@ -1246,14 +1248,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:counted?, :boolean, default: true, doc: "whether its numbers were counted")
   attr(:read, Phoenix.LiveView.AsyncResult, required: true)
   attr(:hub_groups, :list, required: true)
-  attr(:origin, :string, required: true)
   attr(:parts, :list, required: true)
   attr(:context, :map, required: true)
 
   defp overview(assigns) do
     assigns =
       assign(assigns,
-        hub_where: hub_where(assigns.hub_groups, assigns.origin, assigns.site_id),
+        hub_where: hub_where(assigns.hub_groups, assigns.context, assigns.site_id),
         bots: assigns.used.bots,
         peak: max(Enum.max(assigns.use.bars), 1),
         way_cols: @way_cols,
@@ -1395,13 +1396,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     """
   end
 
-  defp hub_where([], _origin, _site_id),
+  defp hub_where([], _context, _site_id),
     do: gettext("On no group of the hub: no extension declares it")
 
-  defp hub_where(groups, origin, nil),
-    do: gettext("Master site: {$addresses}", addresses: hub_where(groups, origin, :one_site))
+  defp hub_where(_groups, %{closed?: true}, _site_id),
+    do: gettext("At no address here: it is off or Never, so no agent finds it")
 
-  defp hub_where(groups, origin, _site_id),
+  defp hub_where(groups, context, nil),
+    do: gettext("Master site: {$addresses}", addresses: hub_where(groups, context, :one_site))
+
+  defp hub_where(groups, %{origin: origin}, _site_id),
     do: Enum.map_join(groups, " · ", &Facts.address(origin, &1.path))
 
   defp bars_text(_off?, _use, false), do: gettext("Its calls could not be counted.")

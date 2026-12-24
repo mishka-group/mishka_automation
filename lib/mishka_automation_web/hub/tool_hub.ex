@@ -14,13 +14,14 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
   (`MishkaAutomation.Hub.Numbers.of/3`), read after the page connects. A master on All sites sees
   every site's calls together (`MishkaAutomation.Hub.Numbers.scope/2`).
 
-  Given the tool (`MishkaAutomation.Tools.of/1`) as `record` and `%{actor:, site_id:, origin:}` as
-  its context.
+  Given the tool (`MishkaAutomation.Tools.of/1`) as `record` and
+  `%{actor:, site_id:, origin:, closed?:}` as its context. A `closed?` tool (off here, or Never by a
+  rule) names no address: no agent finds it, so the card says that instead.
 
   ## Test ids
 
   `tool-hub`, `tool-hub-group` (`data-key`), `tool-hub-group-search` (the group hands its tools
-  through search, so an agent finds this one by search), `tool-hub-none`, `tool-hub-number-<calls|answered|asked|refused>`,
+  through search, so an agent finds this one by search), `tool-hub-none`, `tool-hub-closed`, `tool-hub-number-<calls|answered|asked|refused>`,
   `tool-hub-open`, `tool-hub-open-to-anyone` (the tool is open to anyone, #188 stage 7), `tool-hub-try`, and `hub-tool-wire` (`data-wire`, the name a client that lists every
   tool sees, `MishkaAutomationWeb.Hub.Cells.wire_name/1`).
   """
@@ -74,6 +75,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
     assigns =
       assign(assigns,
         all_sites?: is_nil(assigns.context[:site_id]),
+        closed?: assigns.context[:closed?] == true and assigns.groups != [],
         open?: open?(assigns.record)
       )
 
@@ -95,7 +97,15 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
           {gettext("No group of the hub holds it: no installed extension declares this tool.")}
         </div>
 
-        <div :if={@groups != []} class="mt-3 flex flex-wrap gap-2">
+        <div
+          :if={@closed?}
+          class="mt-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3 text-[12.5px] font-medium text-[#6f6d68]"
+          data-testid="tool-hub-closed"
+        >
+          {gettext("No agent finds or calls it here: it is off or Never. Its Policy tab says why.")}
+        </div>
+
+        <div :if={@groups != [] and not @closed?} class="mt-3 flex flex-wrap gap-2">
           <span
             :for={group <- @groups}
             class={[
@@ -129,7 +139,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
         </div>
 
         <MishkaAutomationWeb.Hub.Cells.wire_name
-          :if={Enum.any?(@groups, &(&1.mode == :full))}
+          :if={not @closed? and Enum.any?(@groups, &(&1.mode == :full))}
           name={@record.name}
         />
 
@@ -155,7 +165,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
             {gettext("Open the hub's call log")}
           </.link>
           <.link
-            :if={@groups != []}
+            :if={@groups != [] and not @closed?}
             navigate={Routes.hub_path(try: @record.name)}
             class="text-[12.5px] font-bold text-[#4b47c9] hover:underline"
             data-testid="tool-hub-try"
