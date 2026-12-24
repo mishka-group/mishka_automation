@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
 
   use MishkaAutomation.Test.KnowledgePageCase
 
-  import MishkaAutomation.Test.Evals, only: [workflow_suite!: 2, tried!: 1]
+  import MishkaAutomation.Test.Evals, only: [workflow_suite!: 2, tried!: 1, without_shipped!: 0]
   import MishkaAutomation.Test.UrlToDraft, only: [made!: 1, models!: 3]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
@@ -255,6 +255,7 @@ defmodule MishkaAutomation.Scenarios.EvalsWorkflowPageTest do
   end
 
   test "the suite of an archived workflow rests, and comes back with it", ctx do
+    without_shipped!()
     {suite, _kase, _view} = mugs!(ctx)
     opts = [actor: ctx.admin, tenant: ctx.site.id]
     row = ~s([data-testid=evals-row][data-suite="#{suite.id}"])

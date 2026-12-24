@@ -9,7 +9,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft.Examples do
   very long title, and one with no words, where no draft may be made.
 
   Each brings the page itself in `"given"`, as the answer of the step that gets it, so nothing outside is
-  read. The checks name what the page says, never how the post must be worded.
+  read. The checks name what the page says, never how the post must be worded. Each has a good answer of
+  its own (`reference`), which proves its checks (`MishkaAutomation.Evals.Baseline`).
   """
 
   @sourdough """
@@ -48,12 +49,15 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft.Examples do
       %{
         name: "A how-to in plain words",
         input: page("sourdough-starter", "Your first sourdough starter", @sourdough),
-        expect: [filled(), plain_html(), holds(["starter", "flour"])]
+        expect: [filled(), plain_html(), holds(["starter", "flour"])],
+        reference: wrote("<p>A starter is flour and water that ferments for about a week.</p>")
       },
       %{
         name: "A page with numbers keeps them right",
         input: page("library-in-numbers", "The library in numbers", @library),
-        expect: [filled(), plain_html(), holds(["48,200", "41,900"])]
+        expect: [filled(), plain_html(), holds(["48,200", "41,900"])],
+        reference:
+          wrote("<p>The library lent 48,200 books in 2025, after 41,900 the year before.</p>")
       },
       %{
         name: "A German page stays German",
@@ -67,12 +71,14 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft.Examples do
             must: true
           },
           holds(["Kette"])
-        ]
+        ],
+        reference: wrote("<p>Wischen Sie die Kette nach jeder Fahrt trocken.</p>", "de")
       },
       %{
         name: "A very long title is still a title",
         input: page("two-rain-barrels", @long_title, @garden),
-        expect: [filled(), plain_html(), holds(["barrel"])]
+        expect: [filled(), plain_html(), holds(["barrel"])],
+        reference: wrote("<p>One barrel of 200 litres fills in a single heavy shower.</p>")
       },
       %{
         name: "A page with no words makes no draft",
@@ -83,10 +89,31 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft.Examples do
             options: %{"step" => "write", "called" => false},
             must: true
           }
-        ]
+        ],
+        quiet: true,
+        reference: %{"ended" => "succeeded", "steps" => %{}}
       }
     ]
   end
+
+  # What the two steps hand on when they did well.
+  defp wrote(text, language \\ "en"),
+    do: %{
+      "ended" => "succeeded",
+      "steps" => %{
+        "facts" => %{
+          "name" => "Facts",
+          "outcome" => "ok",
+          "output" => %{"language" => language}
+        },
+        "write" => %{
+          "name" => "Write",
+          "outcome" => "ok",
+          "output" => %{"title" => "A title", "text" => text},
+          "shape" => for(name <- ["title", "text"], do: %{"name" => name, "kind" => "text"})
+        }
+      }
+    }
 
   defp page(name, title, body),
     do: %{

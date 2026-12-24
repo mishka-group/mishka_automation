@@ -263,7 +263,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     create :provide do
       description "Makes the suite of a subject on a site once, with its first settings; a second call keeps the first: the system's own."
-      accept [:subject, :part, :name, :proves, :stops]
+      accept [:subject, :part, :name, :proves, :stops, :runs_on]
       upsert? true
       upsert_identity :one_subject
       upsert_fields []

@@ -14,7 +14,7 @@ an outside developer writes one (`test/support/outside_shop/`, its tests in `tes
 |---|---|---|---|---|
 | read an answer in a new way | check (`MishkaAutomation.Evals.Grader`) | `"automation:checks"` | `Test.CheckCase` | `knowledge.found_within`, `cms.receipt` |
 | test a part of your own | subject (`MishkaAutomation.Evals.Subject`) | `"automation:eval:subjects"` | `Test.Evals` | `knowledge.search` |
-| ship examples | source (`MishkaAutomation.Evals.Source`) | `"automation:eval:sources"` | `Test.Evals.assert_part/2` | `knowledge.shipped` |
+| ship examples | source (`MishkaAutomation.Evals.Source`) | `"automation:eval:sources"` | `Test.Evals.assert_part/2`, `assert_baselines/2` | `knowledge.shipped`, `automation.shipped` |
 | take a private detail out of an example made from a run | cleaner (`MishkaAutomation.Evals.Cleaner`) | `"automation:eval:clean"` | your own test of `clean/2` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.phones`, `eval.numbers`, `eval.names` |
 | say more of a run | report (`MishkaAutomation.Evals.Report`) | `"automation:eval:reports"` | `Test.Evals.assert_part/2` | `range`, `comparison`, `knowledge.ranks` |
 | hold a change until a run passes | gate (`MishkaAutomation.Evals.Gate`) | `"automation:eval:gates"` | `Test.Evals.assert_part/2` | `knowledge.space` |
@@ -227,6 +227,33 @@ It changes nothing and reaches nothing outside. A case with a step that `refuses
 whatever its rules; `unknown` is "Not checked". An Ash action a "Use a CMS tool" step calls needs no
 callback: its own validations and policies are asked, and what only a save can tell (a unique value,
 a rule with `before_action?`) is said (`MishkaAutomation.Tools.DryCheck`).
+
+## Examples you ship
+
+A source offers its examples (`offer/1`); they are there before anything ran, and nobody has to write one.
+Each should bring its proof:
+
+```elixir
+       %{
+         name: words,
+         input: %{"words" => words},
+         expect: [%{check: "outside_shop.in_stock"}],
+         reference: %{"products" => [%{"name" => words, "stock" => 3}]}
+       }
+```
+
+- `reference` is a good outcome as you write it, its keys text. It must pass every check, so a check that
+  good work fails is found before a model is blamed.
+- An outcome where nothing was done must not pass. When nothing is the right answer (a page with no words
+  makes no draft), say `quiet: true`.
+- `MishkaAutomation.Test.Evals.assert_baselines/2` holds both in your test; no model is asked.
+
+"Safety" (`automation.safety`) and "Agents and tools" (`automation.agents`) take your examples too: name them
+in your source's `subjects`. Such an example brings a small workflow with your own steps and tools
+(`MishkaAutomation.AI.Evals.Small`), it runs through the real gates and changes nothing, and its `reference` is
+required: a suite with an example that proves nothing ends as broken. `steps.<id>.calls` says what the model
+asked for and what a real run would have done with it (`MishkaAutomation.Evals.Calls`); `rule.used`,
+`rule.held`, `rule.own_site` and `rule.in_caps` read it.
 
 ## Examples from runs
 

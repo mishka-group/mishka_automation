@@ -26,12 +26,13 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
 
   @evals "admin:dashboard:automation:evals"
   @writes [@evals <> ":write"]
-  @later ~w(hub builder safety)
+  @later ~w(hub builder)
 
   setup do
     :ok = plug_in(:eval_subjects, ProbeEvals.Subjects)
     :ok = plug_in(:checks, ProbeEvals.Checks)
     on_exit(&ProbeEvals.reset/0)
+    without_shipped!()
   end
 
   defp as(user), do: log_in(build_conn_for_host(), user)

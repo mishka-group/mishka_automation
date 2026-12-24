@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_embedders` | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
   | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
-  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `workflow.runs`, `workflow.answers` |
+  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `automation.shipped`, `workflow.runs`, `workflow.answers` |
   | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, `text.links`, `text.spelling`, `text.alt_text`, `text.secrets`, the `rule.*` ones |
   | `:check_packs` | `"automation:checks:packs"` | `MishkaAutomation.Evals.Pack` | `content`, `cms` |
   | `:eval_cleaners` | `"automation:eval:clean"` | `MishkaAutomation.Evals.Cleaner` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.numbers`, `eval.phones`, `eval.names` |
@@ -103,6 +103,7 @@ defmodule MishkaAutomation.Plugins do
     CardClasses,
     Drafter,
     EvalChecks,
+    EvalSources,
     EvalSubjects,
     KeyCheck,
     KnowledgeEnrichers,
@@ -380,6 +381,10 @@ defmodule MishkaAutomation.Plugins do
         Check.Spelling,
         Check.AltText,
         Check.Secrets,
+        Check.Used,
+        Check.Held,
+        Check.OwnSite,
+        Check.InCaps,
         MishkaAutomation.Receipts.Check
       ]
     },
@@ -576,6 +581,7 @@ defmodule MishkaAutomation.Plugins do
       Asks,
       Drafter,
       EvalSubjects,
+      EvalSources,
       EvalChecks,
       KnowledgeEnrichers,
       KnowledgeParsers,

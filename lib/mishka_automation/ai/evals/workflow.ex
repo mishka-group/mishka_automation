@@ -46,15 +46,13 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Evals.{Fingerprint, Tried, Worst}
-  alias MishkaAutomation.AI.Models
+  alias MishkaAutomation.AI.Evals.{Fingerprint, Small, Tried, Worst}
   alias MishkaAutomation.Evals.Check.Read
   alias MishkaAutomation.Evals.Comparison
   alias MishkaAutomation.Evals.Example.Expected
   alias MishkaAutomation.Evals.Trial
   alias MishkaAutomation.{Plugins, Workflow}
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   # The trial ends before the runner ends its try, so it can read and remove its run itself.
@@ -77,13 +75,10 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
   end
 
   @impl true
-  def unready(site_ids), do: site_ids |> Models.without() |> Map.new(&{&1, gettext("no model")})
+  defdelegate unready(site_ids), to: Small
 
   @impl true
-  def remedy(%{site_id: site_id}) do
-    if Models.without([site_id]) != [],
-      do: %{label: gettext("Connect a model"), path: Routes.settings_path("models")}
-  end
+  defdelegate remedy(suite), to: Small
 
   @impl true
   def checks, do: [%Expected{check: "rule.accepts", options: %{}, must: true}]

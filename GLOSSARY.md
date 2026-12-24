@@ -1294,6 +1294,16 @@ comes from: a part's own, a workflow's (one for each workflow with an AI step) o
 with "New suite" (#329).
 _Avoid_: test suite, benchmark
 
+**Reference**:
+The outcome a shipped example would have if all went well (`Evals.Example`, `reference`). It must pass every
+check of the example before a run asks a model (`Evals.Baseline`, ADR 0071).
+_Avoid_: golden answer, expected output
+
+**Quiet example**:
+A shipped example in which nothing should happen (`quiet: true`), so an empty outcome may pass it. Any other
+example that an empty outcome passes makes its suite broken.
+_Avoid_: negative case, no-op
+
 **Full run**:
 "Run every suite" and the night (`EvalFullRun`, #329): the suites of a site that have an example and
 can be checked, one after the other. Its numbers are the sums of its runs, never kept twice.

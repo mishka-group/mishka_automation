@@ -29,6 +29,15 @@ defmodule MishkaAutomation.Evals.Example do
 
     field :held, boolean(), default: false, derives: "validate(boolean)"
 
+    dynamic_field :reference,
+      doc:
+        "A shipped example's own good outcome, its keys text, which must pass every check (`MishkaAutomation.Evals.Baseline`)."
+
+    field :quiet, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether the right answer is that nothing happens, so doing nothing may pass."
+
     field :kept, map(),
       default: %{},
       derives: "validate(map)",

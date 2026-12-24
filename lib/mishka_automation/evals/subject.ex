@@ -163,9 +163,11 @@ defmodule MishkaAutomation.Evals.Subject do
              %{
                required(:name) => String.t(),
                optional(:proves) => String.t(),
-               optional(:stops) => atom()
+               optional(:stops) => atom(),
+               optional(:runs_on) => :always | :change | :hand
              },
-             doc: "The first settings of its suite on a site."
+             doc:
+               "The first settings of its suite on a site. One whose examples you ship runs `:hand` first, so no night spends on it before a person said so."
 
     callback :prepare,
              [suite :: struct(), asked :: map()],

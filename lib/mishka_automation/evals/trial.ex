@@ -30,9 +30,13 @@ defmodule MishkaAutomation.Evals.Trial do
         "steps" => %{
           "write" => %{"name" => "Write", "type" => "ai.extract", "outcome" => "ok", "output" => %{"title" => "…"}},
           "post" => %{"name" => "Post", "type" => "tool.call", "outcome" => "ok", "changes" => true,
-                      "would" => %{…}, "dry_check" => %{"answer" => "accepts", "said" => "…"}, "output" => %{…}}
+                      "would" => %{…}, "dry_check" => %{"answer" => "accepts", "said" => "…"}, "output" => %{…}},
+          "ask" => %{"name" => "Agent", "type" => "ai.agent", "outcome" => "ok", "output" => %{…},
+                     "calls" => [%{"tool" => "runs.start", "came" => "asked", …}]}
         }
       }
+
+  The `"calls"` of a step with tools are `MishkaAutomation.Evals.Calls`.
 
   A step that ran more than once is read as it ended last. A run that failed has
   `"failed" => %{"step", "name", "said"}` too. `cost` is the sum of the usage rows of the run, so it is
@@ -57,7 +61,7 @@ defmodule MishkaAutomation.Evals.Trial do
   require Ash.Query
 
   alias MishkaAutomation.Engine.{DurableCleanup, Trial}
-  alias MishkaAutomation.Evals.Kept
+  alias MishkaAutomation.Evals.{Calls, Kept}
   alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
   alias MishkaAutomation.{Plugins, Run, StepRun, Topics, Usage, Workflow}
   alias MishkaAutomation.Spend.Gate
@@ -265,7 +269,8 @@ defmodule MishkaAutomation.Evals.Trial do
   end
 
   defp tried(run, steps, usage, failed, opts) do
-    data = seen(run, steps, (run.definition || %{})["steps"] || [], failed)
+    written = (run.definition || %{})["steps"] || []
+    data = run |> seen(steps, written, failed) |> with_calls(Calls.of(run, written))
 
     %{
       data:
@@ -277,6 +282,14 @@ defmodule MishkaAutomation.Evals.Trial do
       asked: usage != [] or turned_down?(failed),
       kept: kept(Map.new(steps, &{&1.step_id, &1}), opts)
     }
+  end
+
+  defp with_calls(data, calls) do
+    Enum.reduce(calls, data, fn {id, made}, data ->
+      if data["steps"][id],
+        do: put_in(data, ["steps", id, "calls"], made),
+        else: data
+    end)
   end
 
   @doc """
