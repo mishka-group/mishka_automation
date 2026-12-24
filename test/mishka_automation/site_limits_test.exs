@@ -331,6 +331,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "card_hours",
                "journal_days",
                "receipt_days",
+               "receipt_evidence_days",
                "delete_after_days",
                "eval_days",
                "case_days",

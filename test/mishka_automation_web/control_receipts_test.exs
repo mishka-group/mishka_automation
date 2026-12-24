@@ -241,6 +241,48 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     refute has_element?(shared, "[data-testid=control-receipt-op] option", "blog:post:archive")
   end
 
+  test "the last 30 days are drawn with the Receipts source, by what is picked, and stay live",
+       ctx do
+    seed!(ctx.site)
+    days = "[data-testid=control-receipt-days]"
+    refute has_element?(open(ctx.reader, @path), days)
+
+    counts = fn view ->
+      Enum.map(
+        ~w(verified open failed),
+        &text(view, days <> " [data-role=#{&1}] [data-role=count]")
+      )
+    end
+
+    view = open(ctx.reader, @path <> "?source=receipt")
+    assert counts.(view) == ["3", "1", "1"]
+    assert length(all(view, days <> " [data-role=day]", "data-day")) == 30
+
+    view = open(ctx.reader, @path <> "?source=receipt&op=shop:order:refund")
+    assert counts.(view) == ["0", "0", "1"]
+
+    view |> element("[data-testid=control-source-receipt]") |> render_click()
+    render_async(view)
+    refute has_element?(view, days)
+  end
+
+  test "a receipt whose evidence was removed says so over the stage that is left", ctx do
+    Fixture.setting!(ctx.site.id, MishkaAutomation.Settings.SiteLimits.receipt_key(), 90)
+    old = Fixture.save!(ctx.site.id, failed: true, finished_at: at(31 * 24 * 60 * 60))
+    engine = %{private: %{ash_oban?: true}}
+    MishkaAutomation.purge_receipts!(tenant: ctx.site.id, context: engine)
+
+    view = open(ctx.reader, @path <> "?receipt=" <> old.receipt_id)
+
+    assert text(view, "[data-testid=control-receipt-thinned]") =~
+             words("The evidence was removed after 31 days.")
+
+    assert text(view, "[data-testid=control-receipt-trace]") =~
+             ~r/Started\s*#{DateTime.to_date(old.started_at)} \d\d:\d\d:\d\d/
+
+    assert [_only] = all(view, "[data-testid=control-receipt-stage]", "data-status")
+  end
+
   test "on a phone a row opens its stages as a sheet, which the cross closes", ctx do
     [_one, _two, _partial, failed, _install] = seed!(ctx.site)
     view = open(ctx.reader, @path <> "?level=debug&source=receipt")

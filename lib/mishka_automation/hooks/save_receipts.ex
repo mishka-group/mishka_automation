@@ -6,10 +6,10 @@ defmodule MishkaAutomation.Hooks.SaveReceipts do
   @moduledoc """
   Automation's plugin on the core's `"agent:receipt:finished"` event
   (`MishkaCmsCore.Agent.Receipts.finished_event/0`): it hands the public receipt to the node's
-  writer (`MishkaAutomation.Receipts.Writer.hand_over/2`) and answers the payload as it came. It
+  writer (`MishkaAutomation.Receipts.Writer.hand_over/3`) and answers the payload as it came. It
   reads nothing and waits for nothing; the core runs it in a task after the operation returned,
   once when the receipt is stored and again for each late stage (`trigger: :late`), each time with
-  the whole receipt, which the writer saves over the older copy.
+  the whole receipt, which the writer merges into the older copy.
 
   Stopping it in the installer stops saving receipts; the core then starts no task for the event
   when no other plugin listens on it.
@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Hooks.SaveReceipts do
 
   @impl true
   def call(%{receipt: receipt} = payload) when is_map(receipt) do
-    Writer.hand_over(receipt)
+    copy = if payload[:trigger] == :late, do: :late, else: :first
+    Writer.hand_over(receipt, Writer, copy)
     {:reply, payload}
   end
 

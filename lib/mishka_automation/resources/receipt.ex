@@ -13,8 +13,9 @@ defmodule MishkaAutomation.Receipt do
   (`receipt_id`, the core's `rcpt_…`; `subject_id`; `actor_id`), names and statuses, the stages
   with their evidence (string keys and scalar values, as the core redacted them), the redacted
   `error`, the operation's `required` stage names and its `visibility` permission names. Never
-  content, params, the record or a changeset. The core's `meta` is not kept. The `status` is the
-  core's, copied; nothing here computes or sets it.
+  content, params, the record or a changeset. Of the core's `meta` only the run a change came from is
+  kept (`origin`), and it is shown to nobody. The `status` is the core's, copied, or the core's own
+  rule on the merged stages.
 
   `evidence_at` is the newest `at` of the stages (the receipt's `finished_at` when no stage has
   one): a late stage (`:job_done`, `:ui_observed`) is checked after the operation ended, so a
@@ -25,8 +26,9 @@ defmodule MishkaAutomation.Receipt do
   Only the writer saves (`MishkaAutomation.Receipts.Writer`, `:save` in AshOban's private
   context, as the engine's other writes): no person updates or deletes a receipt. A save is an
   upsert by `receipt_id`, kept only when its `evidence_at` is not older than the row's, so a
-  receipt that arrives twice, or again with a late stage, replaces its older copy and never
-  doubles, and an older copy that arrives last changes nothing.
+  receipt that arrives twice never doubles, and an older copy that arrives last changes nothing.
+  Late evidence, of this node or of another, is merged in (`MishkaAutomation.Receipts.Merge`): a
+  stage only moves forward, and one another node saw keeps that node's name.
 
   ## Reading
 
@@ -38,7 +40,10 @@ defmodule MishkaAutomation.Receipt do
 
   ## Keeping
 
-  Every night `:purge` removes, for each site, the receipts older than the site's
+  Every night `:purge` counts each site's receipts by the hour (`MishkaAutomation.ReceiptCount`),
+  so the numbers outlive the rows; removes the evidence of those older than
+  `MishkaAutomation.Settings.SiteLimits.receipt_evidence_days/1` (`thinned_at`; their summary and the
+  stage that stopped them stay); then removes the receipts older than
   `MishkaAutomation.Settings.SiteLimits.receipt_days/1` and those over `cap/0`, a slice of 1,000
   rows at a time (`MishkaAutomation.Resources.Actions.PurgeReceipts`).
 
@@ -64,6 +69,31 @@ defmodule MishkaAutomation.Receipt do
   @sources [:admin, :api, :agent, :job, :system, :test]
   @actor_kinds [:master, :user, :system]
   @cap 50_000
+  @saved [
+    :receipt_id,
+    :operation,
+    :resource,
+    :action,
+    :subject_id,
+    :actor_id,
+    :actor_kind,
+    :source,
+    :status,
+    :required,
+    :visibility,
+    :stages,
+    :started_at,
+    :finished_at,
+    :elapsed_us,
+    :evidence_at,
+    :node,
+    :origin,
+    :error
+  ]
+
+  @doc "The attributes a receipt is saved with, all of them the writer's."
+  @spec saved_fields() :: [atom()]
+  def saved_fields, do: @saved
 
   @doc "The statuses a receipt has, as the core names them."
   @spec statuses() :: [atom()]
@@ -113,6 +143,7 @@ defmodule MishkaAutomation.Receipt do
       field :limits, String.t(), derives: "validate(optional=[string, max_len=200])"
       field :at, String.t(), derives: "validate(optional=[string, max_len=40])"
       field :elapsed_us, integer(), derives: "validate(optional=[integer])"
+      field :node, String.t(), derives: "validate(optional=[string, max_len=200])"
       dynamic_field :expected, doc: "What was claimed, as the core redacted it."
       dynamic_field :observed, doc: "What the stage's own check found, as the core redacted it."
     end
@@ -136,50 +167,12 @@ defmodule MishkaAutomation.Receipt do
     create :save do
       description "The writer keeps one receipt the core announced, or a newer copy of it."
 
-      accept [
-        :receipt_id,
-        :operation,
-        :resource,
-        :action,
-        :subject_id,
-        :actor_id,
-        :actor_kind,
-        :source,
-        :status,
-        :required,
-        :visibility,
-        :stages,
-        :started_at,
-        :finished_at,
-        :elapsed_us,
-        :evidence_at,
-        :node,
-        :error
-      ]
+      accept @saved
 
       upsert? true
       upsert_identity :one_per_receipt
 
-      upsert_fields [
-        :operation,
-        :resource,
-        :action,
-        :subject_id,
-        :actor_id,
-        :actor_kind,
-        :source,
-        :status,
-        :required,
-        :visibility,
-        :stages,
-        :started_at,
-        :finished_at,
-        :elapsed_us,
-        :evidence_at,
-        :node,
-        :error,
-        :updated_at
-      ]
+      upsert_fields List.delete(@saved, :receipt_id) ++ [:updated_at]
 
       upsert_condition expr(evidence_at <= upsert_conflict(:evidence_at))
     end
@@ -190,6 +183,14 @@ defmodule MishkaAutomation.Receipt do
       multitenancy :bypass
       argument :receipt_id, :string, allow_nil?: false, constraints: [max_length: 64]
       filter expr(receipt_id == ^arg(:receipt_id))
+    end
+
+    read :by_receipt_ids do
+      description "The saved copies late evidence is merged into, in the order of their ids: the writer's."
+      multitenancy :bypass
+      argument :receipt_ids, {:array, :string}, allow_nil?: false
+      filter expr(receipt_id in ^arg(:receipt_ids))
+      prepare build(sort: [receipt_id: :asc])
     end
 
     read :recent do
@@ -267,7 +268,7 @@ defmodule MishkaAutomation.Receipt do
     end
 
     action :purge, :integer do
-      description "Removes the site's receipts older than its days and those over the cap, 1,000 at a time; answers how many went."
+      description "Counts the site's receipts by the hour, removes old evidence, then the receipts older than its days and those over the cap, 1,000 at a time; answers how many went."
       transaction? false
       run MishkaAutomation.Resources.Actions.PurgeReceipts
     end
@@ -362,6 +363,15 @@ defmodule MishkaAutomation.Receipt do
 
     attribute :node, :string, public?: true, constraints: [max_length: 200]
     attribute :error, :map, public?: true
+
+    attribute :origin, :map do
+      description "The run whose change it is of, for the loop guard of what it starts; nil for none."
+    end
+
+    attribute :thinned_at, :utc_datetime_usec do
+      public? true
+      description "When its evidence was removed; nil while it is whole."
+    end
 
     create_timestamp :saved_at, public?: true
     update_timestamp :updated_at, public?: true

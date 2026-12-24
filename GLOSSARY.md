@@ -750,7 +750,9 @@ What the CMS itself verified of one change an operation made, stage by stage (th
 the row read back, the broadcast sent), saved from the core (`MishkaAutomation.Receipt`). It is
 beside the answer of the tool and may disagree with it: a step is green and its receipt failed.
 A failed one can tell a person (an alert on receipts), start a workflow (the event
-`mishka_automation:receipt:finished`) and fail an example (the check `cms.receipt`).
+`mishka_automation:receipt:finished`) and fail an example (the check `cms.receipt`). After its days
+it keeps its summary and loses its evidence, and it is counted by the hour for a year
+(`MishkaAutomation.ReceiptCount`).
 _Avoid_: proof, confirmation, audit log
 
 **Usage row**:

@@ -25,6 +25,27 @@ address.
 | Partly verified | nothing failed, and a required stage was not verified, or still waits |
 | Not verified | no stage could say |
 
+### On more than one node
+
+The saved row is the one place every node reads, so a page, a tool and a script say the same on any of
+them. A stage that is known late is merged into it (`MishkaAutomation.Receipts.Merge`), from the node
+that ran the operation or from the one its job ended on: that stage keeps the node's name, and the
+trace says "seen on". A stage only moves forward, and a failed one is never made verified by another
+node. The status is the core's rule on the merged stages. A page of another node that saw the change
+cannot say so yet (#350).
+
+### For months
+
+Every night, for each site and in this order:
+
+1. The day's receipts are counted by hour, operation and status, with their median time
+   (`MishkaAutomation.ReceiptCount`), and the counts are kept a year. The Control room draws the last
+   30 days of them.
+2. Receipts older than "Keep agent receipts for" (7 days) go, then the oldest over 50,000.
+3. Receipts older than "Remove the evidence of agent receipts after" (30 days) keep their summary and
+   the stage that stopped them, and lose what was expected and seen.
+4. The rows and bytes that are left go to the log and to telemetry.
+
 ## Read them
 
 - **Control room**, the source "Receipts": status, who, operation and node narrow the log, a trace id
@@ -108,5 +129,8 @@ answers what was made in it, and `receipt_stage/2` is one stage for a finer chec
 | Telemetry | When |
 |---|---|
 | `[:mishka_cms, :automation_receipts, :saved]` | a site's batch was saved (`MishkaAutomation.Receipts.Writer`) |
-| `[:mishka_cms, :automation_receipts, :dropped]` | receipts were not saved, with the reason |
+| `[:mishka_cms, :automation_receipts, :dropped]` | receipts, or late stages, were not saved, with the reason |
+| `[:mishka_cms, :automation_receipts, :counted]` | a site's receipts were counted by the hour (`MishkaAutomation.Receipts.Counts`) |
+| `[:mishka_cms, :automation_receipts, :purged]` | a slice of the nightly job (`MishkaAutomation.Resources.Actions.PurgeReceipts`) |
+| `[:mishka_cms, :automation_receipts, :size]` | the rows and bytes a site keeps after its night |
 | `[:mishka_cms, :automation_alert, :told]` | an alert told its people (`MishkaAutomation.Alert.Watch`) |

@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
   | Keep agent receipts for | `automation.receipts.days` | days, 1 to 90 | the nightly purge of `MishkaAutomation.Receipt` |
+  | Remove the evidence of agent receipts after | `automation.receipts.evidence_days` | days, 1 to 90 | the same nightly job: the summary of a receipt stays until the receipt goes |
   | Days an archived workflow with runs waits before it can be deleted | `automation.workflows.delete_after_days` | days, 0 to 730 | a site admin's Delete (`MishkaAutomation.Resources.Validations.MayDelete`); a master deletes at once |
   | Keep eval results for | `automation.evals.keep_days` | days | `MishkaAutomation.EvalResult`'s nightly purge |
   | Keep a removed eval case for | `automation.evals.case_keep_days` | days | still to come |
@@ -87,6 +88,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @journal_shipped 90
   @receipt_days "automation.receipts.days"
   @receipt_shipped 7
+  @evidence_days "automation.receipts.evidence_days"
+  @evidence_shipped 30
   @agent_rounds "automation.ai.max_rounds"
   @agent_rounds_shipped 12
   @assistant_calls "automation.assistant.max_calls"
@@ -184,6 +187,19 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@receipt_days, nil, site_id) do
       days when is_integer(days) and days > 0 -> days
       _unset -> @receipt_shipped
+    end
+  end
+
+  @doc "The settings key of how many days a kept receipt keeps its evidence."
+  @spec receipt_evidence_key() :: String.t()
+  def receipt_evidence_key, do: @evidence_days
+
+  @doc "How many days `site_id` keeps the evidence of a saved agent receipt; its summary stays longer."
+  @spec receipt_evidence_days(String.t() | nil) :: pos_integer()
+  def receipt_evidence_days(site_id) do
+    case Settings.get(@evidence_days, nil, site_id) do
+      days when is_integer(days) and days > 0 -> days
+      _unset -> @evidence_shipped
     end
   end
 
@@ -509,6 +525,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 90,
         default: @receipt_shipped,
         order: 75
+      },
+      %Row{
+        name: "receipt_evidence_days",
+        key: @evidence_days,
+        type: :integer,
+        label: gettext_noop("Remove the evidence of agent receipts after"),
+        note:
+          gettext_noop(
+            "the summary stays: what ran, its status, when, and the stage that stopped it"
+          ),
+        unit: gettext_noop("days"),
+        min: 1,
+        max: 90,
+        default: @evidence_shipped,
+        order: 76
       },
       %Row{
         name: "delete_after_days",

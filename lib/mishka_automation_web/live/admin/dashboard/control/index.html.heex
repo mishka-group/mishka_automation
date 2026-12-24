@@ -186,6 +186,7 @@ SPDX-License-Identifier: Apache-2.0
       counts={@log.counts.receipts}
       filters={@filters}
     />
+    <ReceiptParts.receipt_days :if={@rdays} days={@rdays.days} median={@rdays.median} />
     <Parts.log_bars
       :if={@log}
       bars={@log.bars}

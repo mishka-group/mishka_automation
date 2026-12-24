@@ -152,6 +152,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       )
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
       |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil, rtrace: nil)
+      |> assign(rdays: nil, rdays_of: nil)
       |> assign(download: nil, sheet: nil, map_zoom: "fit", map_fit: nil)
       |> assign(export_round: 0, export_defaults: nil, writing: nil)
       |> assign(alerting?: false, alert_round: 0, alert_open: nil)
@@ -233,6 +234,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> read_log()
       |> read_trace()
       |> read_rtrace()
+      |> read_rdays()
       |> put_view()
 
     {:noreply, new_socket}
@@ -444,6 +446,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         true -> assign(socket, rtrace: %{receipt_id: receipt_id, gone?: true})
         false -> socket
       end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:rdays, {:ok, {asked, days}}, socket) do
+    new_socket =
+      if socket.assigns.rdays_of == asked, do: assign(socket, rdays: days), else: socket
 
     {:noreply, new_socket}
   end
@@ -664,6 +673,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     end)
   end
 
+  ## Reading the receipts of each day
+
+  # Shown while the Receipts source is on, read again when the operation or the site changes.
+  defp read_rdays(%{assigns: %{filters: filters, rdays_of: read}} = socket) do
+    asked = %{op: filters.op, site_id: Value.blank(filters.site)}
+
+    case {connected?(socket), :receipt in (filters.source || [])} do
+      {true, true} when asked != read -> start_rdays(assign(socket, rdays_of: asked), asked)
+      {_connected?, true} -> socket
+      {_connected?, false} -> assign(socket, rdays: nil, rdays_of: nil)
+    end
+  end
+
+  defp start_rdays(socket, asked) do
+    user = socket.assigns.current_user
+
+    MishkaGervaz.Messages.start_async(socket, :rdays, fn ->
+      {asked, Receipts.days(user, asked)}
+    end)
+  end
+
   ## Live
 
   @impl true
@@ -788,6 +818,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     |> refresh_log(MapSet.member?(dirty, :log) or MapSet.member?(dirty, :receipts))
     |> refresh_trace(MapSet.size(dirty) > 0)
     |> refresh_rtrace(MapSet.member?(dirty, :receipts))
+    |> refresh_rdays(MapSet.member?(dirty, :receipts))
   end
 
   defp refresh_top(%{assigns: %{top_due: due}} = socket, true) when is_reference(due), do: socket
@@ -839,6 +870,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     do: start_rtrace(socket, id)
 
   defp refresh_rtrace(socket, _saved), do: socket
+
+  defp refresh_rdays(%{assigns: %{rdays_of: %{} = asked}} = socket, true),
+    do: start_rdays(socket, asked)
+
+  defp refresh_rdays(socket, _saved), do: socket
 
   ## What the person presses
 
