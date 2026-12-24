@@ -192,18 +192,22 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
     )
   end
 
+  # A server that is still being read has no answer to live on, so its first failure ends the
+  # reading; one that answered before is given `stop_after` failures.
   defp failure(changeset, sentence) do
     changeset
     |> Changeset.force_change_attributes(last_error: sentence, checked_at: DateTime.utc_now())
     |> Changeset.atomic_update(:failures, Ash.Expr.expr(failures + 1))
     |> Changeset.atomic_update(
       :health,
-      Ash.Expr.expr(if failures + 1 >= stop_after, do: :unreachable, else: health)
+      Ash.Expr.expr(
+        if failures + 1 >= stop_after or health == :reading, do: :unreachable, else: health
+      )
     )
     |> Changeset.atomic_update(
       :retry_at,
       Ash.Expr.expr(
-        if failures + 1 >= stop_after,
+        if failures + 1 >= stop_after or health == :reading,
           do: datetime_add(now(), try_again_after, :second),
           else: retry_at
       )
@@ -211,7 +215,9 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
     |> Changeset.atomic_update(
       :down_since,
       Ash.Expr.expr(
-        if failures + 1 >= stop_after and is_nil(down_since), do: now(), else: down_since
+        if (failures + 1 >= stop_after or health == :reading) and is_nil(down_since),
+          do: now(),
+          else: down_since
       )
     )
   end

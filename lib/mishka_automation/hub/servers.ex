@@ -298,7 +298,7 @@ defmodule MishkaAutomation.Hub.Servers do
            server_id: server.id,
            remote: remote,
            claim: claim,
-           input_schema: schema(definition)
+           input_schema: schema(server, definition)
          }) do
       {:ok, tool} -> [tool]
       {:error, _errors} -> []
@@ -483,19 +483,45 @@ defmodule MishkaAutomation.Hub.Servers do
   defp first(:by_risk, :read), do: :alone
   defp first(_rule, _risk), do: :ask
 
-  defp summary(server, %{"description" => text}) when is_binary(text) do
-    "default"
-    |> plain(gettext_noop("In the words of the outside server {$name}: {$text}"),
-      name: server.name,
-      text: text
-    )
-    |> String.slice(0, 500)
-  end
+  defp summary(server, %{"description" => text}) when is_binary(text),
+    do: server |> in_its_words(text) |> String.slice(0, 500)
 
   defp summary(_server, _definition), do: nil
 
-  defp schema(%{"inputSchema" => %{} = schema}), do: schema
-  defp schema(_definition), do: %{"type" => "object", "properties" => %{}}
+  defp in_its_words(server, text),
+    do:
+      plain("default", gettext_noop("In the words of the outside server {$name}: {$text}"),
+        name: server.name,
+        text: text
+      )
+
+  defp schema(server, %{"inputSchema" => %{} = schema}), do: led(schema, server)
+  defp schema(_server, _definition), do: %{"type" => "object", "properties" => %{}}
+
+  # What a schema says of its inputs is the server's text too, so each says whose words they are. The
+  # inputs' own names, and the values a schema gives, stay as they came.
+  @by_name ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]
+  @values ["default", "const", "enum", "examples"]
+
+  defp led(%{} = schema, server) do
+    said = Enum.find([schema["description"], schema["title"]], &is_binary/1)
+
+    inner =
+      for {name, held} <- Map.drop(schema, ["title", "description", "$comment"]), into: %{} do
+        cond do
+          name in @values -> {name, held}
+          name in @by_name and is_map(held) -> {name, Map.new(held, &led_named(&1, server))}
+          true -> {name, led(held, server)}
+        end
+      end
+
+    if said, do: Map.put(inner, "description", in_its_words(server, said)), else: inner
+  end
+
+  defp led(schemas, server) when is_list(schemas), do: Enum.map(schemas, &led(&1, server))
+  defp led(value, _server), do: value
+
+  defp led_named({name, schema}, server), do: {name, led(schema, server)}
 
   defp source(server), do: plain("default", gettext_noop("Outside: {$name}"), name: server.name)
 
@@ -851,8 +877,9 @@ defmodule MishkaAutomation.Hub.Servers do
   def sentence(%{reason: :econnrefused}, _server),
     do: gettext("Nothing answers at this address.")
 
-  def sentence(%{reason: :nxdomain}, _server),
-    do: gettext("No server has this name.")
+  def sentence(%{reason: :nxdomain}, server),
+    do:
+      plain("default", gettext_noop("The address {$host} was not found."), host: host_of(server))
 
   def sentence(reason, _server) when reason in [:key_refused],
     do: gettext("The server refused the hub's sign-in. Check its key or sign-in.")
@@ -887,6 +914,9 @@ defmodule MishkaAutomation.Hub.Servers do
     do: gettext("No installed plugin knows this kind of server.")
 
   def sentence(_reason, _server), do: gettext("The server could not be reached.")
+
+  defp host_of(%{url: url}) when is_binary(url), do: URI.parse(url).host || url
+  defp host_of(_server), do: name(nil)
 
   defp name(%{name: name}), do: name
   defp name(_server), do: gettext("this server")
