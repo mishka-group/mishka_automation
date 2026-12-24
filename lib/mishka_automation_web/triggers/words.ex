@@ -26,30 +26,30 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   """
   @spec kinds() :: [map()]
   def kinds do
-    Plugins.infos(:trigger_types)
-    |> Enum.filter(&(&1.key != "chat" or Features.on?(:chat)))
-    |> Enum.map(&Map.merge(&1, Map.take(&1.module.info(), [:icon, :example])))
-    |> Enum.sort_by(&place(&1.key))
+    for info <- Plugins.infos(:trigger_types),
+        info.key != "chat" or Features.on?(:chat),
+        do: Map.merge(info, Map.take(info.module.info(), [:icon, :example]))
   end
-
-  # The design's order; a kind a plugin adds stands after them, in the order it came.
-  defp place(key), do: Enum.find_index(@places, &(&1 == key)) || length(@places)
 
   @doc """
   The "Starts from" filter's options of the Workflows list, `{label, stored value}` for each
-  installed trigger type. A workflow whose stored kind no plugin adds any more has no option.
+  installed trigger type, in the design's order. A workflow whose stored kind no plugin adds any
+  more has no option.
   """
   @spec filter_options() :: [{String.t(), String.t()}]
   def filter_options do
     known = Design.trigger_kinds()
 
-    for kind <- kinds() do
+    for kind <- Enum.sort_by(kinds(), &place(&1.key)) do
       case Enum.find(known, &(Atom.to_string(&1) == kind.key)) do
         nil -> {kind.label, kind.key}
         atom -> {Design.trigger_option(atom), kind.key}
       end
     end
   end
+
+  # A kind the design does not name stands after its own, in the order it came.
+  defp place(key), do: Enum.find_index(@places, &(&1 == key)) || length(@places)
 
   @doc "The colour of a trigger kind's tile on the Settings page (`MishkaAutomationWeb.Settings.Frame.tile/1`)."
   @spec kind_tone(String.t()) :: atom()
