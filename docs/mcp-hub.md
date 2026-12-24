@@ -135,6 +135,15 @@ The first two are reads. What the person the agent acts for may not read or writ
 skipped in silence. No secret, id, person or file travels, and an agent's rows hold no Elixir. An
 extension adds its own part with `MishkaAutomation.Theme.Part`.
 
+When both sites are on one CMS, a master's key needs no bundle: `themes.compare` and `themes.import` take
+`from_site`, the first site's id or host, beside `site`, the second's, and `parts` and `names` as the
+export does. The theme is read there through the same door, by that site's rules, and never passes
+through the agent.
+
+```json
+{"site": "second.example", "input": {"from_site": "first.example"}}
+```
+
 ## Make an MCP and a key
 
 1. Open **Automation > MCP hub** (`/admin/dashboard/automation/hub`). A master picks a site first.

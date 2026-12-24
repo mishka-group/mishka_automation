@@ -165,6 +165,83 @@ defmodule MishkaAutomation.Hub.ThemeToolsTest do
       assert {:ok, %{"state" => "published"}} = Call.status(key, call_id)
     end
 
+    test "a master's one key copies it from site to site, and the bundle never reaches the agent",
+         ctx do
+      key = caller(ctx.master, ctx.here)
+      there = %{"site" => ctx.there.id}
+      from = %{"from_site" => ctx.here.host}
+
+      compared = Call.run(key, "themes.compare", Map.put(there, "input", from))
+      assert {:ok, %{"counts" => %{"create" => 10, "blocked" => 0}} = said} = compared
+      refute Map.has_key?(said, "bundle")
+
+      layouts = Map.put(from, "parts", ["stylesheets", "layouts"])
+      narrowed = Call.run(key, "themes.compare", Map.put(there, "input", layouts))
+      assert {:ok, %{"items" => items}} = narrowed
+
+      assert items |> Enum.map(& &1["part"]) |> Enum.uniq() |> Enum.sort() ==
+               ~w(layouts stylesheets)
+
+      {:ok, %{"import_id" => id}} = Call.run(key, "themes.import", Map.put(there, "input", from))
+
+      publish = Map.put(there, "input", %{"import_id" => id})
+      assert {:asked, %{call: call_id}} = Call.run(key, "themes.publish", publish)
+
+      # The card is the changed site's: `card!/2` reads it there.
+      card = card!(ctx, call_id)
+      assert unmarked(card.decision["body"]) =~ "A theme from #{ctx.here.name}: 10 changes."
+      assert Ash.read!(Wait, authorize?: false, tenant: ctx.here.id) == []
+      {:ok, _} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.master)
+      assert {:ok, %{"state" => "published"}} = Call.status(key, call_id)
+      assert row(Page, ctx.there, "home").layout_id == row(Layout, ctx.there, "main").id
+
+      tools = fn site ->
+        HubCall
+        |> Ash.read!(authorize?: false, tenant: site.id)
+        |> Enum.map(& &1.tool)
+        |> Enum.uniq()
+      end
+
+      assert tools.(ctx.here) == ["themes.export"]
+      refute "themes.export" in tools.(ctx.there)
+    end
+
+    test "from_site is a master's, held to that site's rules, and one of the two is given", ctx do
+      from = %{"from_site" => ctx.here.id}
+      theirs = caller_of(ctx, ctx.admin)
+      assert {:failed, said} = call(theirs, "themes.compare", from)
+      assert unmarked(said) =~ "was not read"
+
+      for input <- [%{}, Map.put(from, "bundle", %{"parts" => %{}})] do
+        key = caller_of(ctx, ctx.master)
+        assert {:failed, said} = call(key, "themes.compare", input)
+        assert unmarked(said) =~ "one of the two"
+      end
+
+      for {policy, words} <- [ask: "asks a person before themes.export", never: "says Never"] do
+        {:ok, _} =
+          StandIns.set_tool_policy(ctx.master, ctx.here.id, Tools.of("themes.export"), policy)
+
+        assert {:failed, said} = ctx |> caller_of(ctx.master) |> call("themes.compare", from)
+        assert unmarked(said) =~ words
+      end
+
+      assert Ash.read!(Wait, authorize?: false, tenant: ctx.here.id) == []
+    end
+
+    test "a script hands the bundle on as it was exported, its empty lists with it", ctx do
+      key = caller(ctx.master, ctx.here)
+
+      answer =
+        MishkaAutomation.Test.HubLua.lua_eval(key, """
+        local made = assert(hub.call("themes.export", { input = { whole = true } }))
+        local there = { site = "#{ctx.there.id}", input = { bundle = made.bundle } }
+        return assert(hub.call("themes.compare", there)).counts
+        """)
+
+      assert %{"status" => "ok", "result" => %{"create" => 10, "blocked" => 0}} = answer
+    end
+
     test "a theme bigger than an agent reads is refused with its sizes, never cut", ctx do
       text = String.duplicate("<p>Everything ships on Monday.</p>", 1_500)
 

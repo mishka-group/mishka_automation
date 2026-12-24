@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Resources.Actions.ThemeCopy do
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.Hub.AnswerSize
   alias MishkaAutomation.Theme
+  alias MishkaAutomation.Theme.Source
   alias MishkaCmsCore.Localized
 
   @impl true
@@ -23,6 +24,7 @@ defmodule MishkaAutomation.Resources.Actions.ThemeCopy do
   def run(%{arguments: arguments} = input, opts, context) do
     case step(opts[:step], arguments, context, input.context[:shared]) do
       {:ok, said} -> {:ok, said}
+      {:error, {field, sentence}} -> refused(field, sentence)
       {:error, sentence} -> refused(field(opts[:step]), sentence)
     end
   end
@@ -36,16 +38,17 @@ defmodule MishkaAutomation.Resources.Actions.ThemeCopy do
          do: {:ok, %{"bundle" => bundle}}
   end
 
-  defp step(:compare, asked, context, shared),
-    do: Theme.compare(context.tenant, context.actor, asked.bundle, shared)
+  defp step(:compare, asked, context, shared) do
+    with {:ok, bundle} <- Source.bundle(asked, shared),
+         do: Theme.compare(context.tenant, context.actor, bundle, shared)
+  end
 
-  defp step(:bring, asked, context, shared),
-    do:
-      Theme.bring(context.tenant, context.actor, asked.bundle,
-        import_id: asked[:import_id],
-        leave_blocked: asked.leave_blocked,
-        shared: shared
-      )
+  defp step(:bring, asked, context, shared) do
+    opts = [import_id: asked[:import_id], leave_blocked: asked.leave_blocked, shared: shared]
+
+    with {:ok, bundle} <- Source.bundle(asked, shared),
+         do: Theme.bring(context.tenant, context.actor, bundle, opts)
+  end
 
   defp step(:publish, asked, context, shared),
     do: Theme.publish(context.tenant, context.actor, asked.import_id, shared)

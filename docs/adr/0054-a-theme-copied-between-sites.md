@@ -44,6 +44,12 @@ event, so the tools live here and the core's own actions do the work.
    reads it, and unknown keys refuse it. Its rows are written as an agent's, so the core's rule holds: no
    Elixir, and only the HEEx an agent may write. A row that has more is blocked and a person copies it.
 
+10. **On one CMS the bundle need not pass through the agent** (2026-12-24). `themes.compare` and
+    `themes.import` take `from_site` in place of a bundle (`MishkaAutomation.Theme.Source`): the export
+    runs as a call of its own through the hub's door, as the same caller. So only a master names it, the
+    first site's rules hold, and its log has the row. An agent that carried a theme of 900 KiB itself
+    took 85 steps and 9 minutes.
+
 ## Limits
 
 One bundle is at most 921,600 bytes of JSON, since the hub's door takes a call of 1 MiB. One import holds at most

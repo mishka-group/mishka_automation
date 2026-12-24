@@ -351,9 +351,13 @@ defmodule MishkaAutomation.Hub.Call do
       source = Process.delete(@source_key)
       repeat = Process.delete(@repeat_key) || :none
       {answer, Map.merge(meta, %{outcome: elem(answer, 0), rule_source: source, repeat: repeat})}
+      # A tool may call another one (`MishkaAutomation.Theme.Source`): what the outer call keeps for
+      # its own telemetry is put back.
+      outer = Process.get(@source_key)
     end)
   end
 
+      if outer, do: Process.put(@source_key, outer)
   @doc "The telemetry span of every dry run, see the moduledoc."
   @spec dry_run_event() :: [atom()]
   def dry_run_event, do: @dry_run
@@ -1924,7 +1928,8 @@ defmodule MishkaAutomation.Hub.Call do
       read_only: caller.read_only,
       approved: how[:approved] == true,
       key: how[:key],
-      tool_step: how[:tool_step] == true
+      tool_step: how[:tool_step] == true,
+      caller: caller
     }
 
     case caller.origin do

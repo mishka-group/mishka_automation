@@ -291,7 +291,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
         group: "content",
         needs: ThemeImport.areas(),
         summary:
-          "What a bundle of themes.export would create, change or cannot write on this site, item by item. It writes nothing."
+          "What a bundle of themes.export would create, change or cannot write on this site, item by item. It writes nothing. A master's key gives from_site in place of the bundle: the theme is read from that site of this CMS and never passes through you."
       },
       %{
         name: "themes.import",
@@ -301,7 +301,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
         group: "content",
         needs: ThemeImport.areas(),
         summary:
-          "Checks a bundle of themes.export and holds it for this site. Nothing is on the site until themes.publish, which asks a person. Send a large theme in several calls, each with the import_id of the one before."
+          "Checks a bundle of themes.export and holds it for this site. Nothing is on the site until themes.publish, which asks a person. A master's key gives from_site in place of the bundle, to copy from another site of this CMS in one call. Send a large theme in several calls, each with the import_id of the one before."
       },
       %{
         name: "themes.publish",

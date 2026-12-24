@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Theme.Agent do
   No policy here: each reads and writes the site's rows as the person the agent acts for, through
   the CMS's own actions, so what that person may not do is left out, blocked or refused by name.
 
-  `:read_export` and `:read_compare` start with `read_`, so a read-only key may call them. The hub
+  `:read_export` and `:read_compare` start with `read_`, so a read-only key may call them. `:read_compare`
+  and `:bring` take a bundle, or read it themselves from the site `from_site` names
+  (`MishkaAutomation.Theme.Source`). The hub
   asks a person first for `:publish` and `:undo` whatever the site sets
   (`MishkaAutomation.Hooks.HubDefaultRules`), on a card that names every change
   (`MishkaAutomation.Hooks.ThemeCards`). A script step reaches none of them (`expose? false`).
@@ -47,21 +49,47 @@ defmodule MishkaAutomation.Theme.Agent do
     end
 
     action :read_compare, :map do
-      description "What the bundle of themes.export would change on this site, and nothing is written: each item to create, to update with the fields that differ, or blocked with why; the names that are the same; the components it calls that this site lacks; and the settings it was made with beside this site's."
+      description "What the bundle of themes.export, or the theme of from_site, would change on this site, and nothing is written: each item to create, to update with the fields that differ, or blocked with why; the names that are the same; the components it calls that this site lacks; and the settings it was made with beside this site's."
 
       argument :bundle, :map,
-        allow_nil?: false,
-        description: "The bundle themes.export answered on the other site, as it is."
+        description:
+          "The bundle themes.export answered on the other site, as it is; none with from_site."
+
+      argument :from_site, :string,
+        constraints: [max_length: 255],
+        description:
+          "In place of a bundle: the site to read the theme from, by its id or host, on this same CMS. Only a master's key names one. Nothing of the theme passes through you."
+
+      argument :parts, {:array, :string},
+        constraints: [max_length: 50, items: [max_length: 120]],
+        description: "With from_site: only these parts, as themes.export takes them."
+
+      argument :names, {:array, :string},
+        constraints: [max_length: 500, items: [max_length: 500]],
+        description: "With from_site: only the rows of these names, as themes.export takes them."
 
       run {ThemeCopy, step: :compare}
     end
 
     action :bring, :map do
-      description "Checks the bundle of themes.export as themes.compare does and holds it for this site; nothing is on the site until themes.publish. Answers import_id, null when nothing differs. One blocked item refuses all of it, unless leave_blocked is true."
+      description "Checks the bundle of themes.export, or the theme of from_site, as themes.compare does and holds it for this site; nothing is on the site until themes.publish. Answers import_id, null when nothing differs. One blocked item refuses all of it, unless leave_blocked is true."
 
       argument :bundle, :map,
-        allow_nil?: false,
-        description: "The bundle themes.export answered on the other site, as it is."
+        description:
+          "The bundle themes.export answered on the other site, as it is; none with from_site."
+
+      argument :from_site, :string,
+        constraints: [max_length: 255],
+        description:
+          "In place of a bundle: the site to read the theme from, by its id or host, on this same CMS. Only a master's key names one. Nothing of the theme passes through you."
+
+      argument :parts, {:array, :string},
+        constraints: [max_length: 50, items: [max_length: 120]],
+        description: "With from_site: only these parts, as themes.export takes them."
+
+      argument :names, {:array, :string},
+        constraints: [max_length: 500, items: [max_length: 500]],
+        description: "With from_site: only the rows of these names, as themes.export takes them."
 
       argument :import_id, :uuid,
         description:
