@@ -337,7 +337,13 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
       run = run!(ctx, "outside:issues:close_issue", %{"args" => args}, input)
       card = open_card(ctx, run)
 
-      assert lines(card) == ["Issue number: 7", "Note: Signed [hidden]", "Token: [hidden]"]
+      assert [
+               "Issue number: 7",
+               "Note: Signed [hidden]",
+               "Token: [hidden]",
+               "Hidden here: Note, Token." <> _why
+             ] = lines(card)
+
       assert %{"Issue number" => "7", "Token" => "[hidden]"} = whole(card)
       refute inspect(card.decision) =~ "s3cr3t-value"
 

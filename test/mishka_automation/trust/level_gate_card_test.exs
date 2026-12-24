@@ -187,7 +187,14 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
         run!(ctx, [save(%{"args" => args})], 1, input: %{"token" => "s3cr3t-value"})
 
       [card] = cards(ctx, run)
-      assert lines(card) == ["Title: T", "Text: Signed [hidden]", "Version number: 1"]
+
+      assert [
+               "Title: T",
+               "Text: Signed [hidden]",
+               "Version number: 1",
+               "Hidden here: Text." <> _why
+             ] = lines(card)
+
       refute inspect(card.decision) =~ "s3cr3t-value"
 
       answer!(ctx, card, "approved")
@@ -461,11 +468,12 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
       run = run!(ctx, [step("call", "http", settings)], 2, input: input)
       [card] = cards(ctx, run)
 
-      assert lines(card) == [
+      assert [
                "Method: POST",
                "Address: http://93.184.215.14/orders/7",
-               "Body: Say hello with [hidden]"
-             ]
+               "Body: Say hello with [hidden]",
+               "Hidden here: Body." <> _why
+             ] = lines(card)
 
       assert unmarked(card.decision["subject"]) == "A call to 93.184.215.14"
 
@@ -488,11 +496,12 @@ defmodule MishkaAutomation.Trust.LevelGateCardTest do
       run = run!(ctx, [step("mail", "cms.send_email", settings)], 2, input: input)
       [card] = cards(ctx, run)
 
-      assert lines(card) == [
+      assert [
                "To: ann@example.com",
                "Subject: Order 7",
-               "Text: Your code: [hidden]"
-             ]
+               "Text: Your code: [hidden]",
+               "Hidden here: Text." <> _why
+             ] = lines(card)
 
       assert unmarked(card.decision["subject"]) == "An email to ann@example.com"
       assert List.last(card.decision["look"]["rows"])["value"] == "Your code:\n[hidden]"
