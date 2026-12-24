@@ -304,7 +304,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
       assert told =~ "The last time it ran, 1 of 1 pass."
 
       assert view |> element("[data-testid=eval-suite-remedy]") |> render() =~
-               Routes.settings_path("knowledge")
+               Routes.settings_path("knowledge", "settings-knowledge-embeddings")
 
       {runs, _html} = open(conn, Routes.eval_suite_path("knowledge", "runs"))
       runs |> element("[data-testid=eval-run][data-state=failed]") |> render_click()

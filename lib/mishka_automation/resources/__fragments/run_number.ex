@@ -45,11 +45,11 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
 
   attributes do
     attribute :number, :integer do
-      allow_nil? false
       public? true
       default 0
       constraints min: 0
-      description "The run's number in its site, counted from 1 as it starts."
+
+      description "The run's number in its site, counted from 1 as it starts; none for a trial of an eval suite, which is no run of the site."
     end
 
     attribute :started_by_label, :string do

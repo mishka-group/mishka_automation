@@ -284,8 +284,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       case Scope.update(full, :stop, user) do
         {:ok, _full} ->
           text =
-            gettext("The run was stopped after {$ran} of {$of} suites.",
-              ran: full.ran,
+            gettext("The run was stopped at suite {$at} of {$of}.",
+              at: Parts.turn(full),
               of: length(full.suite_ids)
             )
 
@@ -443,7 +443,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %WhenForm{night: on?, hour: hour}}, socket) do
+  def handle_info({:form_saved, :create, %WhenForm{night: on?, hour: hour, cap: cap}}, socket) do
     text =
       case on? do
         true -> gettext("Saved. The night run starts at {$hour}.", hour: Night.clock(hour))
@@ -453,7 +453,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     new_socket =
       socket
       |> closed(@when_window)
-      |> assign(:night, %{on?: on?, hour: hour})
+      |> assign(:night, %{on?: on?, hour: hour, cap: cap})
       |> Toast.push(:ok, text)
 
     {:noreply, new_socket}
@@ -655,7 +655,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         }
         submit={gettext("Save")}
         save="evals-when-save"
-        defaults={%{night: @night.on?, hour: to_string(@night.hour)}}
+        defaults={
+          %{
+            night: @night.on?,
+            hour: to_string(@night.hour),
+            cap: Decimal.to_string(@night.cap, :normal)
+          }
+        }
       />
 
       <Windows.drawer
@@ -703,7 +709,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   defp run_all(%{full: %{state: :running} = full} = assigns) do
     of = length(full.suite_ids)
-    assigns = assign(assigns, at: min(full.ran + 1, of), of: of)
+    assigns = assign(assigns, at: Parts.turn(full), of: of)
 
     ~H"""
     <Components.action_button

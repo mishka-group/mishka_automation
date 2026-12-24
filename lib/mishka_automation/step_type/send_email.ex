@@ -129,6 +129,30 @@ defmodule MishkaAutomation.StepType.SendEmail do
     }
   end
 
+  @impl MishkaAutomation.StepType
+  @doc "Whether the email could go out: one address, a subject and a text, filled from the run."
+  @spec dry_check(struct(), map()) :: MishkaAutomation.StepType.DryCheck.answer()
+  def dry_check(settings, context) do
+    email = filled(settings, context[:data] || %{})
+
+    cond do
+      not address?(email["to"]) ->
+        {:refuses,
+         plain("default", gettext_noop("\"{$to}\" is no email address."), to: email["to"])}
+
+      String.trim(email["subject"]) == "" ->
+        {:refuses, gettext("The email would have no subject.")}
+
+      String.trim(email["body"]) == "" ->
+        {:refuses, gettext("The email would have no text.")}
+
+      true ->
+        {:accepts, gettext("The email has an address, a subject and a text.")}
+    end
+  end
+
+  defp address?(to), do: String.match?(to, ~r/\A[^@\s]+@[^@\s]+\z/)
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     email = filled(settings, data)

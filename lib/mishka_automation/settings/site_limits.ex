@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Row | Setting | Shown in | Read by |
   |---|---|---|---|
   | Rounds in one AI agent step | `automation.ai.max_rounds` | rounds, 1 to 20 | an agent step before each new turn (`agent_rounds/1`); a step's own "Most rounds" may be lower |
+  | Model calls one message to the assistant may make | `automation.assistant.max_calls` | calls, 1 to 20 | the assistant's run before each model call (`MishkaAutomation.AI.Assistant`, `assistant_calls/1`); "Rounds in one AI agent step" holds when it is lower |
   | Most one message to the assistant may cost | `automation.assistant.max_cost_cents` | US cents, 1 to 1,000 | the assistant's run before each model call (`MishkaAutomation.AI.Assistant`, `assistant_cost/1`) |
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
@@ -88,6 +89,10 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @receipt_shipped 7
   @agent_rounds "automation.ai.max_rounds"
   @agent_rounds_shipped 12
+  @assistant_calls "automation.assistant.max_calls"
+  @assistant_calls_shipped 12
+  # The most an Agent step takes (`MishkaAutomation.AI.StepType.Agent.Settings`, `rounds`).
+  @assistant_calls_top 20
   @assistant_cost "automation.assistant.max_cost_cents"
   @assistant_cost_shipped 30
   # Not obeyed yet (TODO.md, Settings): the checks plugin hands a failed check to a person after
@@ -191,6 +196,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@agent_rounds, nil, site_id) do
       rounds when is_integer(rounds) and rounds > 0 -> rounds
       _unset -> @agent_rounds_shipped
+    end
+  end
+
+  @doc """
+  The most model calls one message to the assistant of `site_id` may make
+  (`MishkaAutomation.AI.Assistant`): 12 unless set, never more than 20.
+  """
+  @spec assistant_calls(String.t() | nil) :: pos_integer()
+  def assistant_calls(site_id) do
+    case Settings.get(@assistant_calls, nil, site_id) do
+      calls when is_integer(calls) and calls > 0 -> min(calls, @assistant_calls_top)
+      _unset -> @assistant_calls_shipped
     end
   end
 
@@ -338,6 +355,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 20,
         default: @agent_rounds_shipped,
         order: 10
+      },
+      %Row{
+        name: "assistant_calls",
+        key: @assistant_calls,
+        type: :integer,
+        label: gettext_noop("Model calls one message to the assistant may make"),
+        note: gettext_noop("then it stops and says so; what it changed stays"),
+        unit: gettext_noop("calls"),
+        min: 1,
+        max: @assistant_calls_top,
+        default: @assistant_calls_shipped,
+        order: 14
       },
       %Row{
         name: "assistant_cost",

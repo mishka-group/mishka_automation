@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
   | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
   | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped` |
-  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt` |
+  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, the `rule.*` ones |
   | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `knowledge.ranks` |
   | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Plugins do
   | `:platforms` | `"automation:channel:platforms"` | `MishkaAutomation.Channels.Platform` | none: a chat platform is always an extension's or a folder's own |
   | `:coding_agents` | `"automation:coding:agents"` | `MishkaAutomation.Coding.Agent` | `claude_code`, `codex`, `opencode` |
   | `:coding_boxes` | `"automation:coding:boxes"` | `MishkaAutomation.Coding.Box` | `container`, `gvisor`, `microvm` |
-  | `:coding_hosts` | `"automation:coding:hosts"` | `MishkaAutomation.Coding.Host` | none yet |
+  | `:coding_hosts` | `"automation:coding:hosts"` | `MishkaAutomation.Coding.Host` | `github` |
   | `:ai_conformance` | `"automation:ai:conformance"` | `MishkaAutomation.AI.Conformance.Check` | `text`, `usage`, `session_header`, `stream`, `typed_output`, `tool_call`, `thinking`, `prompt_cache`, `tool_search`, `refusal` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
@@ -90,6 +90,7 @@ defmodule MishkaAutomation.Plugins do
 
   alias MishkaAutomation.AI.Hooks.{
     Asks,
+    AssistantTab,
     Audit,
     BudgetGate,
     BudgetStart,
@@ -109,7 +110,8 @@ defmodule MishkaAutomation.Plugins do
 
   alias MishkaAutomation.Channels.Platform
   alias MishkaAutomation.Coding.{Agent, Box, Host}
-  alias MishkaAutomation.Evals.{Gate, Grader, Report, Subject}
+  alias MishkaAutomation.Coding.Hosts.GitHub
+  alias MishkaAutomation.Evals.{Check, Gate, Grader, Report, Subject}
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
@@ -162,7 +164,8 @@ defmodule MishkaAutomation.Plugins do
         StepType.Transform,
         StepType.SendEmail,
         StepType.SendMessage,
-        StepType.ToolCall
+        StepType.ToolCall,
+        GitHub.PullRequest
       ]
     },
     group_modes: %{
@@ -221,7 +224,8 @@ defmodule MishkaAutomation.Plugins do
         ConnectionKind.ApiKey,
         ConnectionKind.Bearer,
         ConnectionKind.Basic,
-        ConnectionKind.WebhookSecret
+        ConnectionKind.WebhookSecret,
+        GitHub.Token
       ]
     },
     trigger_types: %{
@@ -344,7 +348,18 @@ defmodule MishkaAutomation.Plugins do
     checks: %{
       event: Events.checks(),
       behaviour: Grader,
-      core: [Eval.FoundWithin, MishkaAutomation.Receipts.Check]
+      core: [
+        Eval.FoundWithin,
+        Check.Value,
+        Check.Holds,
+        Check.HoldsNone,
+        Check.OneOf,
+        Check.Length,
+        Check.Shape,
+        Check.Called,
+        Check.Accepts,
+        MishkaAutomation.Receipts.Check
+      ]
     },
     eval_reports: %{
       event: Events.eval_reports(),
@@ -411,7 +426,7 @@ defmodule MishkaAutomation.Plugins do
     coding_hosts: %{
       event: Events.coding_hosts(),
       behaviour: Host,
-      core: []
+      core: [GitHub]
     }
   }
 
@@ -472,7 +487,7 @@ defmodule MishkaAutomation.Plugins do
   card class on `"automation:card_classes"` and its Turns tab on One run (`"dashboard:page_parts"`), and the
   AI steps' findings in the workflow editor's Audit (`"builder:audit:checks"`), the model each of
   them needs before a publish (`"automation:workflow:to_do"`), the Tools and Skills tabs of its
-  Library (`"builder:components"`), the templates with
+  Library (`"builder:components"`), the assistant and its tab (`"builder:rails"`, #324), the templates with
   AI steps on `"automation:templates"`, the skills they use on `"automation:skills"` and who answers
   `MishkaAutomation.ask/1` on `"automation:ask"` (#269), the eval suite of a workflow's AI steps on
   `"automation:eval:subjects"` (#329), and the summary and tags of a captured
@@ -491,6 +506,7 @@ defmodule MishkaAutomation.Plugins do
       RunPage,
       Audit,
       Library,
+      AssistantTab,
       Templates,
       Skills,
       Asks,

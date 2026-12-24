@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Engine.Step do
          {:ok, settings} <- settings(Plugins.values(module).settings, Map.get(params, :settings)) do
       input = Map.get(params, :data) || %{}
 
-      case Sandbox.instead(module, settings, Map.put(context, :data, input)) do
+      case Sandbox.instead(module, settings, context |> tried() |> Map.put(:data, input)) do
         :run -> run_as(module, %{settings: settings, input: input}, once(context, params))
         recorded -> recorded
       end
@@ -95,6 +95,16 @@ defmodule MishkaAutomation.Engine.Step do
   end
 
   defp once(context, _params), do: context
+
+  # The step of a trial asks its action as the person the run acts for (`dry_check/2`).
+  defp tried(%{trial: id} = context) when is_binary(id) do
+    case actor(context) do
+      {:ok, actor} -> given(context, actor)
+      :error -> context
+    end
+  end
+
+  defp tried(context), do: context
 
   defp with_sent_back(context, data) do
     case sent_back(context[:step_id], data) do
@@ -281,6 +291,7 @@ defmodule MishkaAutomation.Engine.Step do
               :checkpoint,
               :now,
               :sandbox,
+              :trial,
               :stand_in,
               :stop,
               :site_id,
@@ -296,6 +307,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp context_key("origin"), do: :origin
 
   defp context_key("sandbox"), do: :sandbox
+  defp context_key("trial"), do: :trial
   defp context_key("stand_in"), do: :stand_in
   defp context_key("stop"), do: :stop
   defp context_key("site_id"), do: :site_id

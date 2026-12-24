@@ -65,9 +65,13 @@ defmodule MishkaAutomation.Evals.Gate do
   @doc """
   How `run`, which finished, stands at its bar, sure of it: `:open` when it reaches the bar even if
   every example with no result had failed, `:stop` when it is under it even if they had all
-  passed, and `:not_checked` when they could decide it.
+  passed, and `:not_checked` when they could decide it. The examples a cap left out count as ones
+  with no result.
   """
   @spec at_bar(struct()) :: :open | :stop | :not_checked
+  def at_bar(%{left_out: left} = run) when left > 0,
+    do: at_bar(%{run | cases: run.cases + left, no_result: run.no_result + left, left_out: 0})
+
   def at_bar(%{cases: cases, passing: passing, no_result: no_result, bar: bar}) do
     cond do
       cases == 0 or no_result == cases -> :not_checked

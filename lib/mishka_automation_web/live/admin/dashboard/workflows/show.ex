@@ -60,6 +60,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  # What only the open tab reads: an area a person set, and its eval suite.
+  defguardp is_a_tabs(topic)
+            when is_binary(topic) and
+                   (binary_part(topic, 0, min(byte_size(topic), 8)) == "setting:" or
+                      binary_part(topic, 0, min(byte_size(topic), 16)) == "automation:eval_")
+
   alias MishkaAutomation.{Project, Run, Scope, Signal, Topics}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
@@ -193,7 +199,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       Topics.workflow(workflow.id) ++
         Topics.runs(workflow.site_id) ++
         Topics.cards(workflow.site_id) ++
-        Topics.projects(workflow.site_id) ++ ["setting:updated", "setting:destroyed"]
+        Topics.projects(workflow.site_id) ++
+        Topics.eval(workflow.site_id) ++ ["setting:updated", "setting:destroyed"]
     end)
     |> subscribe(:followed_run, run_id, fn -> Topics.run(run_id) end)
   end
@@ -622,7 +629,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_info({:toast_undo, {action, ids}}, socket),
     do: {:noreply, socket |> Actions.undo(action, ids) |> reload()}
 
-  def handle_info(%Phoenix.Socket.Broadcast{topic: "setting:" <> _event} = message, socket) do
+  def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket)
+      when is_a_tabs(topic) do
     with %{tab: %{component: tab, key: key}} when tab != nil <- socket.assigns,
          do: send_update(tab, id: "workflow-tab-" <> key, heard: message)
 

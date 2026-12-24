@@ -51,15 +51,22 @@ defmodule MishkaAutomationWeb.Builder.Live do
   (`MishkaGervaz.Table.Realtime.forward/1`), so a second tab sees a named draft saved, a version
   published or a roll back in the first without a reload. The page is the builder's, whose kind
   host hands it here, so this is gervaz's forwarder for a page that keeps its own `handle_info/2`.
+
+  ## A rail tab that listens
+
+  The Assistant tab names itself once with `{:automation_listens, {module, id}}`, kept as the
+  overlay's `listens`. Each message of the talk with the assistant (`MishkaAutomation.AssistantMessage`)
+  and of its run's turns (`MishkaAutomation.AgentTurn`, `{:agent_text, …}`) then goes to that
+  component as `heard:`, and the page itself draws nothing for it.
   """
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Plugins
 
   require Ash.Query
 
+  alias MishkaAutomation.{AgentTurn, AssistantMessage, Run, StepRun}
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Engine.{Errors, Needs, Sandbox}
-  alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.{DocumentSession, Graph}
@@ -108,10 +115,26 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def overlay({:automation_level, level}, overlay, _ctx) when level in 1..4,
     do: {:ok, Map.put(overlay, :level, level)}
 
-  def overlay(message, _overlay, _ctx) do
+  # A rail tab drawn in this page that follows more than the page draws names itself once.
+  def overlay({:automation_listens, {module, id}}, overlay, _ctx) when is_atom(module),
+    do: {:ok, Map.put(overlay, :listens, {module, id})}
+
+  def overlay(message, overlay, _ctx) do
+    listened(message, overlay[:listens])
     MishkaGervaz.Table.Realtime.forward(message)
     :ignore
   end
+
+  # The talk with the assistant and the turns of its run, for the tab that asked. A tab that is
+  # closed is not there to hear one, and the message ends here.
+  defp listened(%Phoenix.Socket.Broadcast{payload: %{data: %resource{}}} = message, {module, id})
+       when resource in [AssistantMessage, AgentTurn],
+       do: Phoenix.LiveView.send_update(module, id: id, heard: message)
+
+  defp listened({:agent_text, _text} = message, {module, id}),
+    do: Phoenix.LiveView.send_update(module, id: id, heard: message)
+
+  defp listened(_message, _listener), do: :ok
 
   # A run that starts or ends changes what the Audit reads from runs ("Never tried in the
   # sandbox", the last runs' card), so the builder works it out again: once when a run is first

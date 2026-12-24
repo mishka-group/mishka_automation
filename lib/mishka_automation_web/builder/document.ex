@@ -131,7 +131,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
-  alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType, Workflow}
+  alias MishkaAutomation.{PipeColour, PipeKind, Plugins, Shapes, StepType, Topics, Workflow}
   alias MishkaAutomation.Resources.Changes.SaveDraft
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
@@ -2619,12 +2619,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   What the open builder follows: the site's runs, for the latest run over the canvas
   (`MishkaAutomationWeb.Builder.Live.topics/1`), and its own workflow's row
   (`"automation:workflow:<id>"`), so a draft saved outside its session shows the line
-  "A newer draft was saved" with Reload (`overlay/3`). The versions are the Versions tab's own
-  table to follow.
+  "A newer draft was saved" with Reload (`overlay/3`), and the talk with the assistant about it
+  (`MishkaAutomation.Topics.assistant/1`). The versions are the Versions tab's own table to follow.
   """
   @impl true
   def topics(%{id: id} = ctx) when is_binary(id),
-    do: [~s(automation:workflow:#{id}) | Live.topics(ctx)]
+    do: [~s(automation:workflow:#{id}) | Topics.assistant(id) ++ Live.topics(ctx)]
 
   def topics(ctx), do: Live.topics(ctx)
 

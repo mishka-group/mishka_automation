@@ -37,6 +37,15 @@ defmodule MishkaAutomation.Evals.Provide do
     parts(of_parts, site_id) ++ Enum.flat_map(of_workflows, &workflows(&1, site_id))
   end
 
+  @doc "The step types that give a workflow a suite of its own, those of every installed subject."
+  @spec step_types() :: [String.t()]
+  def step_types do
+    for subject <- Plugins.all(:eval_subjects),
+        function_exported?(subject, :step_types, 0),
+        type <- subject.step_types(),
+        do: type
+  end
+
   defp parts([], _site_id), do: []
 
   defp parts(subjects, site_id) do

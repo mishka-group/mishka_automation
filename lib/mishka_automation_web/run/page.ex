@@ -1008,9 +1008,23 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   defp reads(%{site_id: site_id}, person), do: [actor: person, tenant: site_id]
 
-  # The refusal names what refused the call: of the budgets a run counts against, one has that name.
   defp stopped_by(run, refusal, opts) do
-    over = Enum.reject([run.workflow_id, run.workflow.project_id, run.started_by_id], &is_nil/1)
+    counts = [run.workflow_id, run.workflow.project_id, run.started_by_id]
+    refused_by(refusal, counts, opts)
+  end
+
+  @doc """
+  What refused a model call before it was made, from its sentence `refusal`
+  (`MishkaAutomation.Spend.Gate.refusal?/1`): the budget of the site or of one of `counts` (a workflow,
+  a project, a person), or the provider's own cap, as `held_by/2` gives it. `opts` are the reads'
+  `actor` and `tenant`. One query for a budget, two for a provider's cap.
+  """
+  @spec refused_by(String.t(), [String.t() | nil], keyword()) ::
+          %{title: String.t(), goes_on: String.t(), path: String.t()} | nil
+  def refused_by(refusal, counts, opts) do
+    over = Enum.reject(counts, &is_nil/1)
+
+    # The refusal names what refused the call: of the budgets a call counts against, one has that name.
     budgets = Ash.Query.filter(Budget, scope == :site or scope_id in ^over)
 
     named_in(refusal, budgets, &Gate.named/1, opts) ||

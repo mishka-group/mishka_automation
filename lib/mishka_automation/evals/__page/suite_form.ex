@@ -237,16 +237,13 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
           end
         end
 
-        field :cap, :text do
-          readonly true
+        field :cap, :select do
+          default "0.5"
+          options &SettingsForm.cap_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "One run may cost at most") end
-            placeholder fn -> dgettext("mishka_gervaz", "Nothing to pay") end
-
-            description fn ->
-              dgettext("mishka_gervaz", "Comes with cases that ask a model.")
-            end
+            description &SettingsForm.cap_text/0
           end
         end
       end
@@ -269,7 +266,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
 
     create :save do
       description "Makes the suite the form says through `EvalSuite :make`, as the person."
-      accept [:site_id, :name, :proves, :subject, :from, :copy_of, :bar, :runs_on]
+      accept [:site_id, :name, :proves, :subject, :from, :copy_of, :bar, :runs_on, :cap]
       manual __MODULE__.Save
     end
   end
@@ -301,13 +298,13 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
       constraints: [one_of: [:always, :change, :hand]]
 
     attribute :tell, :string, public?: true
-    attribute :cap, :string, public?: true
+    attribute :cap, :decimal, public?: true, default: Decimal.new("0.5"), constraints: [min: 0]
     attribute :kept, :term, public?: true
   end
 
   @doc """
   The subjects `actor` may make a suite of: the installed ones with a form for an example, that
-  they may change.
+  they may change. A subject of single workflows is none: each workflow has its own suite.
   """
   @spec subjects(map() | nil) :: [module()]
   def subjects(actor) do
@@ -316,6 +313,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
     for module <- Plugins.all(:eval_subjects),
         values = Plugins.values(module),
         values.case_form != nil and values.key in may,
+        not function_exported?(module, :step_types, 0),
         do: module
   end
 

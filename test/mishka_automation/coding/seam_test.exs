@@ -90,7 +90,7 @@ defmodule MishkaAutomation.CodingSeamTest do
 
       assert keys(:coding_agents) == ~w(claude_code codex opencode probe.agent)
       assert keys(:coding_boxes) == ~w(container gvisor microvm probe.jail)
-      assert keys(:coding_hosts) == ~w(probe.shelf)
+      assert keys(:coding_hosts) == ~w(github probe.shelf)
       assert {:ok, Host} = Plugins.fetch(:coding_hosts, "probe.shelf")
     end
 

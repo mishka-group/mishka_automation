@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Evals.Night do
   @moduledoc """
   When a site's suites run each night (#329): whether they do, and at which hour of the site's own
   time zone ("When they run" on the Evals page, `MishkaAutomation.Evals.Page.WhenForm`). On, at
-  02:00, unless the site says otherwise. Kept as one of Automation's settings
+  02:00, for $3 at most, unless the site says otherwise. Kept as one of Automation's settings
   (`MishkaAutomation.Settings.Store`), read from memory.
 
   `MishkaAutomation.EvalSuite :nightly` looks each hour which sites' night it is (`due?/2`) and starts
@@ -19,9 +19,10 @@ defmodule MishkaAutomation.Evals.Night do
   @key "automation.evals.night"
   @hours 0..23
   @shipped 2
+  @cap Decimal.new(3)
 
-  @typedoc "A site's night: whether its suites run, and the hour they start at."
-  @type night :: %{on?: boolean(), hour: 0..23}
+  @typedoc "A site's night: whether its suites run, the hour they start at, and what they may cost together, in US dollars."
+  @type night :: %{on?: boolean(), hour: 0..23, cap: Decimal.t()}
 
   @doc "The settings key a site's night is kept under."
   @spec key() :: String.t()
@@ -31,16 +32,27 @@ defmodule MishkaAutomation.Evals.Night do
   @spec of(String.t() | nil) :: night()
   def of(site_id) do
     kept = Store.map(@key, site_id)
-    %{on?: kept["on"] != false, hour: hour(kept["hour"])}
+    %{on?: kept["on"] != false, hour: hour(kept["hour"]), cap: cap(kept["cap"])}
   end
+
+  defp cap(kept) when is_binary(kept) do
+    case Decimal.parse(kept) do
+      {%Decimal{coef: number} = cap, ""} when is_integer(number) -> cap
+      _none -> @cap
+    end
+  end
+
+  defp cap(_unset), do: @cap
 
   defp hour(hour) when hour in @hours, do: hour
   defp hour(_unset), do: @shipped
 
   @doc "Keeps `night` for `site_id` as `actor`, who must hold Automation's settings area."
-  @spec put(map(), String.t() | nil, night()) :: {:ok, term()} | {:error, term()}
-  def put(actor, site_id, %{on?: on?, hour: hour}) when hour in @hours,
-    do: Store.put(actor, site_id, @key, %{"on" => on?, "hour" => hour})
+  @spec put(map(), String.t() | nil, map()) :: {:ok, term()} | {:error, term()}
+  def put(actor, site_id, %{on?: on?, hour: hour} = night) when hour in @hours do
+    cap = night |> Map.get(:cap, @cap) |> Decimal.to_string(:normal)
+    Store.put(actor, site_id, @key, %{"on" => on?, "hour" => hour, "cap" => cap})
+  end
 
   @doc "The time zone the hour is said in: the site's own."
   @spec zone(String.t() | nil) :: String.t()

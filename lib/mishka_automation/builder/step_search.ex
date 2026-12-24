@@ -388,7 +388,7 @@ defmodule MishkaAutomation.Builder.StepSearch do
       |> Enum.split(@hands)
 
     %{
-      choices: Enum.map(first, &hands/1) ++ Enum.map(more, & &1.value),
+      choices: told_once(first) ++ Enum.map(more, & &1.value),
       choices_in_all: length(options)
     }
   end
@@ -414,6 +414,23 @@ defmodule MishkaAutomation.Builder.StepSearch do
       [] -> value
       _more -> choice
     end
+  end
+
+  # What the fields of an event hold is told too, once for each kind of record: its "Only when"
+  # needs a value, and a guessed one would let nothing through.
+  defp told_once(events) do
+    {choices, _said} =
+      Enum.map_reduce(events, MapSet.new(), fn event, said ->
+        choice = hands(event)
+        words = if is_map_key(choice, :hands), do: Events.field_words(event.value), else: %{}
+
+        case words == %{} or words in said do
+          true -> {choice, said}
+          false -> {Map.put(choice, :fields_hold, words), MapSet.put(said, words)}
+        end
+      end)
+
+    choices
   end
 
   defp event_rank(event) do

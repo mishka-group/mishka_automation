@@ -20,7 +20,9 @@ defmodule MishkaAutomation.Evals.Runner do
     3. **Try.** Each example is tried as often as the subject says, `at_once` tries at a time, each
        in a process of its own that is ended after `seconds`. Its checks read the outcome. A try
        fails when a check fails, has no result when one could not be judged, and passes otherwise;
-       an example passes when every try passes, is unsteady when some do.
+       an example passes when every try passes, is unsteady when some do. An example whose first try
+       fetches something for the others (`c:MishkaAutomation.Evals.Subject.first_alone?/2`) is tried
+       once first and keeps it.
     4. **Keep.** Results are written 20 at a time or every two seconds, whichever is first, with the
        run's progress in the same transaction. That write is also where a run learns that a person
        stopped it: a run that does not run any more takes no result.
@@ -42,12 +44,19 @@ defmodule MishkaAutomation.Evals.Runner do
   example with the same input, the same checks and the same number of tries as in the last done run
   of the same version keeps that verdict (`reused_id`) and is not asked again.
 
+  ## What it may cost
+
+  A suite with a `cap` asks a few examples at a time: only as many as the room left holds at their
+  worst (`c:MishkaAutomation.Evals.Subject.worst/2`), those that did not pass last time first, then the
+  newest. When not one more fits, the run ends as done with the rest counted in `left_out`, so it
+  never costs more than its cap.
+
   ## Queries
 
   To begin: the suite's run that runs, the subject's own, the examples, the last done run and its
   results, and two writes. For every 20 examples or two seconds: three (the run's progress, the
   examples still there, one insert). To finish: one read, one update. The subject's and the checks' own come on
-  top. `test/mishka_automation/evals/scale_test.exs` holds it on 500 examples with three tries.
+  top. One more write for each example that keeps something new. `test/mishka_automation/evals/scale_test.exs` holds it on 500 examples with three tries.
 
   ## Telemetry
 
@@ -75,8 +84,10 @@ defmodule MishkaAutomation.Evals.Runner do
     Gates,
     Grader,
     Kept,
+    Night,
     Shipped,
     Subject,
+    Tally,
     Verdict
   }
 
@@ -141,10 +152,10 @@ defmodule MishkaAutomation.Evals.Runner do
 
     %{
       why: why,
-      by_id: if(why == "hand", do: suite.asked_by_id),
+      by_id: if(why in ["hand", "case"], do: suite.asked_by_id),
       for: suite.asked_for || %{},
       at: suite.asked_at,
-      changes: suite.changes_since,
+      changes: if(why == "case", do: 0, else: suite.changes_since),
       full_run_id: suite.full_run_id
     }
   end
@@ -222,7 +233,7 @@ defmodule MishkaAutomation.Evals.Runner do
     :ok = Shipped.in_step(suite)
 
     suite
-    |> begin(ask, prepared, count(suite))
+    |> begin(ask, prepared, count(suite, ask.for))
     |> work(subject, suite, prepared, started)
   end
 
@@ -246,11 +257,14 @@ defmodule MishkaAutomation.Evals.Runner do
   defp version(version) when is_binary(version) and byte_size(version) in 1..200, do: version
   defp version(version), do: Comparison.key(version)
 
-  defp count(suite) do
-    EvalCase
-    |> Ash.Query.filter(suite_id == ^suite.id)
-    |> Ash.count!(tenant: suite.site_id, authorize?: false)
-  end
+  defp count(suite, asked_for),
+    do: suite |> cases(asked_for) |> Ash.count!(tenant: suite.site_id, authorize?: false)
+
+  # The suite's examples, or the one a person asked to try again.
+  defp cases(suite, %{"case_id" => id}),
+    do: Ash.Query.filter(EvalCase, suite_id == ^suite.id and id == ^id)
+
+  defp cases(suite, _asked_for), do: Ash.Query.filter(EvalCase, suite_id == ^suite.id)
 
   # The run and the ask it takes, in one transaction: a job that dies in between leaves the ask.
   defp begin(suite, ask, prepared, count) do
@@ -271,8 +285,9 @@ defmodule MishkaAutomation.Evals.Runner do
               about: prepared[:about] || %{},
               asked_for: ask.for,
               against_id: last_done(suite),
-              tries: (subject && Plugins.values(subject).tries) || 1,
+              tries: tries(suite, subject),
               bar: suite.bar,
+              cap: cap(suite, ask),
               cases: count,
               full_run_id: ask.full_run_id
             },
@@ -287,7 +302,7 @@ defmodule MishkaAutomation.Evals.Runner do
             at: ask.at,
             changes: ask.changes,
             full_run_id: ask.full_run_id,
-            settings_key: (subject && Evals.settings_key(subject)) || suite.settings_key
+            settings_key: settings_key(ask, subject) || suite.settings_key
           },
           action: :begun,
           authorize?: false
@@ -298,6 +313,28 @@ defmodule MishkaAutomation.Evals.Runner do
 
     run
   end
+
+  # One example tried again says nothing of the settings the others ran with.
+  defp settings_key(%{why: "case"}, _subject), do: nil
+  defp settings_key(_ask, subject), do: subject && Evals.settings_key(subject)
+
+  defp tries(%{tries: tries}, _subject) when is_integer(tries), do: tries
+  defp tries(_suite, nil), do: 1
+  defp tries(_suite, subject), do: Plugins.values(subject).tries
+
+  # What one run of the suite may cost, and in the night what the night has left for it.
+  defp cap(suite, %{why: "night", full_run_id: id}) when is_binary(id) do
+    spent =
+      EvalRun
+      |> Ash.Query.filter(full_run_id == ^id and not is_nil(cost))
+      |> Ash.sum!(:cost, tenant: suite.site_id, authorize?: false)
+      |> Kernel.||(Decimal.new(0))
+
+    left = Decimal.max(Decimal.sub(Night.of(suite.site_id).cap, spent), 0)
+    if suite.cap, do: Decimal.min(suite.cap, left), else: left
+  end
+
+  defp cap(suite, _ask), do: suite.cap
 
   defp last_done(suite) do
     EvalRun
@@ -324,13 +361,15 @@ defmodule MishkaAutomation.Evals.Runner do
       state: prepared.state,
       before: before,
       same_tries?: against != nil and against.tries == run.tries,
-      repeats?: values.repeatable and against != nil and against.version == run.version,
+      repeats?:
+        run.why != "case" and values.repeatable and against != nil and
+          against.version == run.version,
       started: started
     }
 
     {kept, fresh} =
       suite
-      |> examples()
+      |> examples(run.asked_for, always(subject))
       |> Enum.reject(&MapSet.member?(done, &1.example.id))
       |> Enum.split_with(&reusable?(&1, job))
 
@@ -342,7 +381,7 @@ defmodule MishkaAutomation.Evals.Runner do
       at: System.monotonic_time(:millisecond)
     }
 
-    fresh |> tried(job) |> Enum.reduce_while(progress, &gathered/2) |> over(job)
+    fresh |> affordable(job) |> Enum.reduce_while(progress, &gathered/2) |> over(job)
   end
 
   # The run it is compared with, and each example's result there: light, without the outcomes.
@@ -383,17 +422,22 @@ defmodule MishkaAutomation.Evals.Runner do
     |> MapSet.new(& &1.case_id)
   end
 
-  defp examples(suite) do
-    EvalCase
-    |> Ash.Query.filter(suite_id == ^suite.id)
+  defp always(subject),
+    do: if(function_exported?(subject, :checks, 0), do: subject.checks(), else: [])
+
+  defp examples(suite, asked_for, always) do
+    suite
+    |> cases(asked_for)
     |> Ash.Query.sort(name: :asc)
     |> Ash.read!(tenant: suite.site_id, authorize?: false)
-    |> Enum.map(&measured_by(Example.of(&1)))
+    |> Enum.map(fn kase ->
+      kase |> Example.of() |> measured_by(always) |> Map.put(:at, kase.inserted_at)
+    end)
   end
 
   # An example with its checks made ready once: their modules, options, versions and fingerprint.
-  defp measured_by(example) do
-    checks = Enum.map(example.expect, &check/1)
+  defp measured_by(example, always) do
+    checks = Enum.map(example.expect ++ always, &check/1)
 
     %{
       example: example,
@@ -439,12 +483,143 @@ defmodule MishkaAutomation.Evals.Runner do
   defp ready?({:error, _errors}), do: true
   defp ready?(_other), do: false
 
+  # Without a cap, or of a subject that costs nothing, every example is asked. With one, a wave at a
+  # time that fits the room left even at its worst; `{:capped, count}` says how many are left when
+  # none does.
+  defp affordable(fresh, %{run: %{cap: nil}} = job), do: tried(fresh, job)
+
+  defp affordable(fresh, job) do
+    if function_exported?(job.subject, :worst, 2), do: capped(fresh, job), else: tried(fresh, job)
+  end
+
+  defp capped(fresh, job) do
+    Stream.resource(
+      fn -> {first_in_line(fresh, job), spent(job.run)} end,
+      fn
+        {[], spent} ->
+          {:halt, {[], spent}}
+
+        {left, spent} ->
+          case wave(left, Decimal.sub(job.run.cap, spent), job) do
+            {[], left} ->
+              {[{:capped, length(left)}], {[], spent}}
+
+            {wave, left} ->
+              tries = wave |> tried(job) |> Enum.to_list()
+              {tries, {left, tries |> List.flatten() |> Enum.reduce(spent, &paid/2)}}
+          end
+      end,
+      fn _left -> :ok end
+    )
+  end
+
+  defp first_in_line(fresh, job) do
+    Enum.sort_by(fresh, fn %{example: %{id: id}, at: at} ->
+      passed? = match?(%{state: :pass}, job.before[id])
+      {passed? or not is_map_key(job.before, id), -DateTime.to_unix(at, :microsecond)}
+    end)
+  end
+
+  # The next examples in line that fit the room together; one too dear for it is passed over, so it
+  # never keeps out the ones behind it.
+  defp wave(left, room, job) do
+    {fitting, others, _room} =
+      Enum.reduce(left, {[], [], room}, fn item, {fitting, others, room} ->
+        after_it =
+          if length(fitting) < job.values.at_once, do: Decimal.sub(room, worst(item, job))
+
+        if after_it && not Decimal.negative?(after_it),
+          do: {[item | fitting], others, after_it},
+          else: {fitting, [item | others], room}
+      end)
+
+    {Enum.reverse(fitting), Enum.reverse(others)}
+  end
+
+  defp worst(item, job),
+    do: item.example |> job.subject.worst(job.state) |> Decimal.mult(job.run.tries)
+
+  defp paid(%{cost: %Decimal{} = cost}, spent), do: Decimal.add(cost, spent)
+  defp paid(_free, spent), do: spent
+
+  # What the slices of this run before this one cost.
+  defp spent(run) do
+    EvalResult
+    |> Ash.Query.filter(run_id == ^run.id and not is_nil(cost))
+    |> Ash.sum!(:cost, tenant: run.site_id, authorize?: false)
+    |> Kernel.||(Decimal.new(0))
+  end
+
+  # The examples whose first try is made alone come first, a few at a time, then the rest.
+  defp tried(fresh, job) do
+    {alone, together} = Enum.split_with(fresh, &first_alone?(&1, job))
+
+    alone
+    |> Stream.chunk_every(job.values.at_once)
+    |> Stream.flat_map(&first_then_others(&1, job))
+    |> Stream.concat(
+      together
+      |> units(1..job.run.tries)
+      |> asked(job)
+      |> Stream.chunk_every(job.run.tries)
+    )
+  end
+
+  defp first_alone?(item, %{subject: subject, state: state}),
+    do:
+      function_exported?(subject, :first_alone?, 2) and
+        subject.first_alone?(item.example, state)
+
+  defp first_then_others(items, %{run: %{tries: tries}} = job) do
+    firsts = items |> units(1..1) |> asked(job) |> Enum.to_list()
+
+    others =
+      for {item, first} <- Enum.zip(items, firsts),
+          not match?({:stop, _sentence}, first),
+          item = handed(item, first, job.suite.site_id),
+          first[:once] != true,
+          do: item
+
+    others =
+      others
+      |> units(2..tries//1)
+      |> asked(job)
+      |> Enum.group_by(fn
+        {:stop, _sentence} = stop -> stop
+        try -> try.item.example.id
+      end)
+
+    stops = for {{:stop, _sentence} = stop, _tries} <- others, do: stop
+
+    Enum.zip_with(items, firsts, fn item, first ->
+      [first | Map.get(others, item.example.id, [])] ++ stops
+    end)
+  end
+
+  # What the first try kept is the example's from now on, for its other tries and for later runs.
+  defp handed(item, %{kept: kept}, site_id) when is_map(kept) and kept != %{} do
+    kept = Map.merge(item.example.kept, kept)
+
+    EvalCase
+    |> Ash.Query.filter(id == ^item.example.id)
+    |> Ash.bulk_update!(:keep_reads, %{kept: kept},
+      authorize?: false,
+      tenant: site_id,
+      strategy: [:atomic]
+    )
+
+    put_in(item.example.kept, kept)
+  end
+
+  defp handed(item, _first, _site_id), do: item
+
+  defp units(items, tries), do: for(item <- items, try <- tries, do: {item, try})
+
   # Each try is a process of its own, ended at the subject's time limit; the tries of an example
   # come back side by side, in order. An example's tries always fit side by side, so one example
-  # takes one time limit past the slice at most and the job ends before Oban's rescue.
-  defp tried(fresh, %{run: run, values: values} = job) do
-    units = for item <- fresh, try <- 1..run.tries//1, do: {item, try}
-
+  # takes one time limit past the slice at most (two with a first try made alone) and the job ends
+  # before Oban's rescue.
+  defp asked(units, %{run: run, values: values} = job) do
     @tasks
     |> Task.Supervisor.async_stream_nolink(units, fn {item, try} -> attempt(item, try, job) end,
       max_concurrency: max(values.at_once, run.tries),
@@ -453,7 +628,6 @@ defmodule MishkaAutomation.Evals.Runner do
       zip_input_on_exit: true
     )
     |> Stream.map(&answered(&1, job))
-    |> Stream.chunk_every(run.tries)
   end
 
   defp answered({:ok, tried}, _job), do: tried
@@ -472,7 +646,7 @@ defmodule MishkaAutomation.Evals.Runner do
 
   defp attempt(item, try, job) do
     started = System.monotonic_time(:millisecond)
-    ask = fn -> job.subject |> asked(item.example, job.state) |> plained() end
+    ask = fn -> item.example |> job.subject.outcome(job.state) |> plained() end
 
     case Chain.attempt(Events.eval_subjects(), job.subject, ask, &outcome?/1) do
       {:ok, {:ok, outcome}} -> judged(item, try, outcome, started, job)
@@ -482,10 +656,15 @@ defmodule MishkaAutomation.Evals.Runner do
     end
   end
 
-  defp asked(subject, example, state), do: subject.outcome(example, state)
-
   defp plained({:ok, %{data: data} = outcome}) when is_map(data),
-    do: {:ok, %{data: Kept.plain(data), cost: outcome |> Map.get(:cost) |> Verdict.dollars()}}
+    do:
+      {:ok,
+       %{
+         data: Kept.plain(data),
+         cost: outcome |> Map.get(:cost) |> Verdict.dollars(),
+         kept: outcome |> Map.get(:kept, %{}) |> Kept.plain(),
+         once: Map.get(outcome, :once) == true
+       }}
 
   defp plained(answer), do: answer
 
@@ -506,7 +685,9 @@ defmodule MishkaAutomation.Evals.Runner do
       verdicts: verdicts,
       outcome: kept,
       cut: cut?,
-      cost: Enum.reduce(verdicts, outcome.cost, &sum(&1.cost, &2)),
+      cost: Enum.reduce(verdicts, outcome.cost, &Tally.sum(&1.cost, &2)),
+      kept: outcome.kept,
+      once: outcome.once,
       ms: since(started)
     }
   end
@@ -616,6 +797,8 @@ defmodule MishkaAutomation.Evals.Runner do
 
   # Folds one example's tries into the rows that wait, and writes them once they are enough or old
   # enough. The slice and a run that is not running any more end the walk.
+  defp gathered({:capped, count}, progress), do: {:halt, {:capped, count, progress}}
+
   defp gathered(tries, %{job: job} = progress) do
     case Enum.find(tries, &match?({:stop, _sentence}, &1)) do
       {:stop, sentence} ->
@@ -723,7 +906,7 @@ defmodule MishkaAutomation.Evals.Runner do
         tries: Enum.map(tries, &kept_try/1),
         asked_at: DateTime.utc_now(),
         ms: Enum.sum_by(tries, & &1.ms),
-        cost: Enum.reduce(tries, nil, &sum(&1.cost, &2))
+        cost: Enum.reduce(tries, nil, &Tally.sum(&1.cost, &2))
       },
       job
     )
@@ -800,29 +983,56 @@ defmodule MishkaAutomation.Evals.Runner do
     end
   end
 
-  defp over(progress, job) do
+  defp over({:capped, left, progress}, job), do: done(progress, job, left)
+  defp over(progress, job), do: done(progress, job, 0)
+
+  defp done(progress, job, left) do
     case flushed(progress) do
-      :gone -> {:ended, reload(job.run)}
-      %{done: done} -> {:ended, finished(job.run, job.suite, done)}
+      :gone ->
+        {:ended, reload(job.run)}
+
+      %{done: 0} when left > 0 ->
+        sentence = said(gettext_noop("One case alone may cost more than this run may."))
+        {:ended, ended(job.run, job.suite, :fail, sentence)}
+
+      %{done: done} ->
+        {:ended, finished(job.run, job.suite, done, left)}
     end
   end
 
-  defp finished(run, suite, done) do
+  # One example tried again: its result is kept, and nothing is said of the suite.
+  defp finished(%{why: "case"} = run, suite, done, left) do
     results = light(run)
-    counts = counts(results)
-    ran = struct(run, Map.merge(counts, %{state: :done, done: done}))
+    counts = Tally.counts(results)
+
+    kept =
+      counts
+      |> Map.merge(%{
+        done: done,
+        left_out: left,
+        passed: counts.passing == counts.cases and counts.cases > 0
+      })
+      |> Map.merge(Tally.took(results, run))
+
+    run |> moved(:finish_apart, kept) |> settled(suite)
+  end
+
+  defp finished(run, suite, done, left) do
+    results = light(run)
+    counts = Tally.counts(results)
+    ran = struct(run, Map.merge(counts, %{state: :done, done: done, left_out: left}))
     ran = %{ran | passed: Gate.at_bar(ran) == :open}
     ran = %{ran | report: reports(results, ran, suite)}
 
     kept =
       Map.merge(counts, %{
         done: done,
+        left_out: left,
         passed: ran.passed,
         report: ran.report,
-        gates: Gates.decide(ran, suite.subject),
-        cost: Enum.reduce(results, nil, &sum(&1.cost, &2)),
-        ms: DateTime.diff(DateTime.utc_now(), run.started_at, :millisecond)
+        gates: Gates.decide(ran, suite.subject)
       })
+      |> Map.merge(Tally.took(results, run))
 
     run |> moved(:finish, kept) |> settled(suite)
   end
@@ -833,23 +1043,6 @@ defmodule MishkaAutomation.Evals.Runner do
     |> Ash.Query.deselect([:tries])
     |> Ash.Query.sort(name: :asc)
     |> Ash.read!(tenant: run.site_id, authorize?: false)
-  end
-
-  defp counts(results) do
-    states = Enum.frequencies_by(results, & &1.state)
-    changes = Enum.frequencies_by(results, & &1.change)
-    reused = for %{reused_id: id, asked_at: at} when is_binary(id) <- results, do: at
-
-    %{
-      cases: length(results),
-      passing: Map.get(states, :pass, 0),
-      unsteady: Map.get(states, :unsteady, 0),
-      no_result: Map.get(states, :no_result, 0),
-      worse: Map.get(changes, :broke, 0),
-      better: Map.get(changes, :fixed, 0),
-      reused: length(reused),
-      reused_from: Enum.min(reused, DateTime, fn -> nil end)
-    }
   end
 
   defp reports(results, run, suite) do
@@ -877,11 +1070,15 @@ defmodule MishkaAutomation.Evals.Runner do
   defp ended(run, suite, action, sentence) do
     failure = String.slice(sentence, 0, @failure)
     ended = struct(run, state: :stopped, failure: failure)
+    kept = %{failure: failure, gates: Gates.decide(ended, suite.subject)}
 
     run
-    |> moved(action, %{failure: failure, gates: Gates.decide(ended, suite.subject)})
+    |> moved(action, Map.merge(kept, ran(action, run)))
     |> settled(suite)
   end
+
+  defp ran(:halt, run), do: Tally.so_far(run)
+  defp ran(:fail, _run), do: %{}
 
   # A run that ended meanwhile (a person stopped it) stays as it is.
   defp moved(run, action, input) do
@@ -907,10 +1104,6 @@ defmodule MishkaAutomation.Evals.Runner do
   ## Small things
 
   defp since(started), do: System.monotonic_time(:millisecond) - started
-
-  defp sum(nil, total), do: total
-  defp sum(cost, nil), do: cost
-  defp sum(cost, total), do: Decimal.add(cost, total)
 
   defp broke(module), do: said(gettext_noop("{$module} failed."), module: inspect(module))
 

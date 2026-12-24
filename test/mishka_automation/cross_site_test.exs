@@ -1828,6 +1828,15 @@ defmodule MishkaAutomation.CrossSiteTest do
        fn actor, _home, there ->
          Scope.update(fresh(there, EvalSuite, there.eval_suite.id), :ask, actor)
        end, only: :site},
+      {EvalSuite, [:ask, :master_ask], "runs its eval suite on a case of another site",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, EvalSuite, home.eval_suite.id),
+           :ask,
+           %{case_id: there.eval_case.id},
+           actor
+         )
+       end},
       {EvalSuite, [:configure], "changes an eval suite of another site",
        fn actor, _home, there ->
          Scope.update(
@@ -1958,6 +1967,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Workflow, :hand_over},
     {Workflow, :skip_runs},
     {Run, :wake},
+    # An example of an eval suite is run by the suite's own run (`MishkaAutomation.Evals.Trial`).
+    {Run, :try_example},
     {Run, :keep_memory},
     {Run, :progress},
     {StepRun, :record},

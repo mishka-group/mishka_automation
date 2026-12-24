@@ -583,6 +583,7 @@ defmodule MishkaAutomationWeb.SettingsKnowledgeTest do
     assert [reranker] = text(view, "[data-testid=settings-knowledge-reranker]")
     assert reranker =~ "Model is required"
     assert [embeddings] = text(view, "[data-testid=settings-knowledge-embeddings]")
+    assert has_element?(view, "section#settings-knowledge-embeddings")
     refute embeddings =~ "is required"
     assert Reranker.site(ctx.site.id) == nil
 

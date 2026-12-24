@@ -13,12 +13,14 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
       address (`show`, `q`);
     * `runs/1`: the runs' table (`MishkaAutomation.EvalRun`'s `:eval_runs`);
     * `settings/1`: the suite's settings form (`MishkaAutomation.Evals.Page.SettingsForm`),
-      for a person who may change the suite; others read them.
+      its cases as a file (`MishkaAutomation.Evals.CasesFile`) and Delete, for a person who may
+      change the suite; others read the settings.
 
   ## Test ids
 
   `eval-cases-show-<key>`, `eval-cases-search`, `eval-settings`, `eval-settings-save`,
-  `eval-settings-read`, `eval-settings-delete`.
+  `eval-settings-read`, `eval-settings-file`, `eval-cases-export`, `eval-cases-import`,
+  `eval-settings-delete`.
   """
 
   use Phoenix.Component
@@ -142,6 +144,12 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
           stops: to_string(suite.stops),
           runs_on: to_string(suite.runs_on),
           after_changes: suite.after_changes,
+          tries: to_string(suite.tries || tries(suite.subject)),
+          cap:
+            if(suite.cap,
+              do: suite.cap |> Decimal.normalize() |> Decimal.to_string(:normal),
+              else: ""
+            ),
           read_as_me: false
         }
       )
@@ -168,6 +176,36 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
           data-testid="eval-settings-save"
         >
           {gettext("Save the settings")}
+        </Components.action_button>
+      </div>
+    </section>
+    <section
+      class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#ecebe6] bg-white p-4"
+      data-testid="eval-settings-file"
+    >
+      <div class="min-w-0 flex-[1_1_320px]">
+        <h2 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Its cases as a file")}</h2>
+        <p class="m-0 mt-1 text-[12px] font-medium text-[#6f6d68]">
+          {gettext("Cases are data. A plugin ships them the same way.")}
+          {gettext("Private details are written over in the file.")}
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <Components.action_button
+          :if={@record.cases_count > 0}
+          icon="download"
+          href={Routes.eval_cases_path(@record.id)}
+          download
+          data-testid="eval-cases-export"
+        >
+          {gettext("Export the cases")}
+        </Components.action_button>
+        <Components.action_button
+          icon="upload"
+          phx-click="eval_import"
+          data-testid="eval-cases-import"
+        >
+          {gettext("Import cases")}
         </Components.action_button>
       </div>
     </section>
@@ -214,6 +252,13 @@ defmodule MishkaAutomationWeb.Evals.SuiteTabs do
       </p>
     </section>
     """
+  end
+
+  defp tries(subject) do
+    case Plugins.fetch(:eval_subjects, subject) do
+      {:ok, module} -> Plugins.values(module).tries
+      :error -> 1
+    end
   end
 
   # What the suite's subject counts, "new notes", nil for one that counts nothing.

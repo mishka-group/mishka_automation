@@ -60,11 +60,13 @@ defmodule MishkaAutomation.Engine.Journal do
 
   @doc """
   Writes `lines` (`{kind, opts}`, the arguments of `write/3`) of `run` in one insert, in their
-  order; answers the lines it added, none for a line whose key was already written.
+  order; answers the lines it added, none for a line whose key was already written. A trial of an
+  eval suite (`trial_of_id`) keeps no journal: it is no run of the site, so no log says it.
   """
   @spec write_many(map(), [{String.t(), keyword()}]) ::
           {:ok, [RunEvent.t()]} | {:error, term()}
   def write_many(_run, []), do: {:ok, []}
+  def write_many(%{trial_of_id: id}, _lines) when is_binary(id), do: {:ok, []}
 
   def write_many(%{id: run_id, site_id: site_id}, lines) when is_list(lines) do
     lines

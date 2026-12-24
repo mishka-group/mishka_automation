@@ -138,6 +138,7 @@ defmodule MishkaAutomation.AI.Hooks.BudgetGate do
       provider_id: provider.id
     }
 
+  defp person(%{trial?: true}), do: nil
   defp person(%{started_by_kind: :person, actor_id: id}), do: id
   defp person(_request), do: nil
 

@@ -137,8 +137,38 @@ time the page is opened, with no example yet, and a suite of your own needs no l
   them once, as `context.actor` may.
 - `provided: false` is for a subject that only has the suites someone makes: no site gets one by
   itself.
+- `worst/2` says the most one try of an example may cost, and `rehearsed/2` answers the state it
+  needs with nothing made ready. With them the suite says "A run costs at most $0.12" before a run,
+  and a run over its cap asks the examples that did not pass last time first, then the newest, and
+  says "It ran 14 of 40. The cap was reached."
+- An outcome may hand back `kept`, what it read outside: the example keeps it and hands it to its
+  other tries and to later runs (`example.kept`), so each try is asked the same thing.
+  `first_alone?/2` says that the first try has to be made before the others for that. `once: true`
+  says that this example can only give the same again.
 - `step_types/0` gives a suite to each workflow that holds one of those steps, as
   `workflow.steps` does, instead of one for the site.
+
+## A step type in a workflow's case
+
+A case of a workflow (`workflow.steps`, #330) runs the whole workflow with nothing changed. A step
+type of yours needs nothing for that: with an effect it is written down, also when its author let
+it run in the sandbox. One optional callback makes the case say more:
+
+```elixir
+@impl MishkaAutomation.StepType
+def dry_check(settings, _context) do
+  case Chat.room(settings.room) do
+    {:ok, room} -> {:accepts, gettext("{$room} would take it.", room: room.name)}
+    {:error, :closed} -> {:refuses, gettext("The room is closed.")}
+    {:error, :away} -> {:unknown, gettext("Only sending it can tell whether the room is open.")}
+  end
+end
+```
+
+It changes nothing and reaches nothing outside. A case with a step that `refuses` does not pass,
+whatever its rules; `unknown` is "Not checked". An Ash action a "Use a CMS tool" step calls needs no
+callback: its own validations and policies are asked, and what only a save can tell (a unique value,
+a rule with `before_action?`) is said (`MishkaAutomation.Tools.DryCheck`).
 
 ## A gate
 
@@ -187,3 +217,7 @@ A source, a report and a gate have a contract too, held on a run made with them 
 
 Each run is told on `[:mishka_cms, :automation_evals, :run]` (or the span your subject names) with
 its counts, never with an input or an outcome.
+
+A workflow's suite has its own two: `workflow_suite!/3` gives the suite of a workflow, and `try!/2`
+runs it as "Run it now" does, its trials on the engine's queues. With the AI stand-in
+(`MishkaAutomation.Test.AI`) no model is asked: `test/scenarios/evals_workflow_test.exs`.

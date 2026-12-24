@@ -69,7 +69,6 @@ defmodule MishkaAutomation.AI.AssistantTest do
   setup ctx do
     stand_in = AI.stand_in!()
     AI.provider!(stand_in, opts(ctx) ++ (ctx[:provider] || []))
-    AssistantPage.install!()
     :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
     watch_telemetry([Assistant.asked_event(), EndAnswer.answered_event()])
     workflow = workflow!(ctx, "Weekly posts")
@@ -229,14 +228,13 @@ defmodule MishkaAutomation.AI.AssistantTest do
         Map.merge(log, %{"group" => "main", "id" => "one", "name" => "One"}),
         %{"op" => "add_group", "id" => "after", "name" => "After"},
         Map.merge(log, %{"group" => "after", "id" => "two", "name" => "Two"}),
-        %{"op" => "add_pipe", "from" => "main", "to" => "after"},
+        %{"op" => "add_pipe", "from" => "main", "to" => "two"},
         %{"op" => "set_up_step", "step" => "one", "settings" => %{"message" => "Hello"}},
         %{"op" => "rename_step", "step" => "one", "name" => "First"},
         %{"op" => "move_step", "step" => "two", "group" => "main"},
         Map.merge(log, %{"group" => "main", "id" => "zero", "name" => "Zero", "after" => "one"}),
         %{"op" => "set_up_group", "group" => "main", "setup" => %{"mode" => "together"}},
-        %{"op" => "set_inputs", "fields" => [%{"name" => "topic", "label" => "Topic"}]},
-        %{"op" => "remove_step", "step" => "two"}
+        %{"op" => "set_inputs", "fields" => [%{"name" => "topic", "label" => "Topic"}]}
       ])
 
       says(ctx, "Done.")
@@ -251,8 +249,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
                ~s(Moved "Two" to "Main".),
                ~s(Added the step "Zero" to "Main".),
                ~s(Set up the group "Main".),
-               ~s(It asks for these when it starts: topic.),
-               ~s(Removed the step "Two".)
+               ~s(It asks for these when it starts: topic.)
              ]
 
       {:ok, %{document: %{edges: [%{id: pipe}]}}} = DocumentSession.fetch(ctx.page.token)
@@ -265,6 +262,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
           "setup" => %{"value" => "input.topic", "is" => "not_empty"}
         },
         %{"op" => "remove_pipe", "pipe" => pipe},
+        %{"op" => "remove_step", "step" => "two"},
         %{"op" => "remove_group", "group" => "after"},
         %{"op" => "set_inputs", "fields" => []}
       ])
@@ -274,8 +272,29 @@ defmodule MishkaAutomation.AI.AssistantTest do
       assert changed(asked!(ctx, "Take it away.")) == [
                ~s(Set up the pipe from "Main" to "After".),
                ~s(Removed the pipe from "Main" to "After".),
+               ~s(Removed the step "Two".),
                ~s(Removed the group "After".),
                "It asks for nothing when it starts."
+             ]
+
+      now = fn settings ->
+        [%{"op" => "set_up_step", "step" => "zero", "settings" => settings}]
+      end
+
+      applies(ctx, now.(%{"message" => "Hi", "level" => "warn"}))
+      says(ctx, "Done.")
+      assert [said] = changed(asked!(ctx, "Make it a warning."))
+      refute said =~ "Text it writes"
+
+      log = Map.merge(log, %{"group" => "main", "name" => "Try"})
+      applies(ctx, [Map.put(log, "id", "try"), %{"op" => "remove_step", "step" => "zero"}])
+      again = %{"op" => "rename_step", "step" => "try", "name" => "Tried"}
+      applies(ctx, [again, %{"op" => "remove_step", "step" => "try"}, Map.put(log, "id", "kept")])
+      says(ctx, "Done.")
+
+      assert changed(asked!(ctx, "Try another one.")) == [
+               ~s(Removed the step "Zero".),
+               ~s(Added the step "Try" to "Main".)
              ]
     end
 
@@ -313,6 +332,15 @@ defmodule MishkaAutomation.AI.AssistantTest do
       answer = asked!(ctx, "Can you take care of the comments?")
       assert %{state: :asks, changed: [], next: next} = answer
       assert next =~ "?"
+
+      applies(ctx, Enum.take(@monday, 2))
+      says(ctx, "Done.")
+      asked!(ctx, "Collect the posts.")
+      tool(ctx, "workflows-step_types", %{"input" => %{"words" => "cost"}})
+      says(ctx, "None of them: only a step of a model costs money.")
+      answer = asked!(ctx, "Which steps cost money?")
+      assert %{state: :done, changed: [], next: next} = answer
+      assert next =~ "The draft is as it was"
     end
 
     test "that changes nothing and ends with a question asks back", ctx do
@@ -480,17 +508,40 @@ defmodule MishkaAutomation.AI.AssistantTest do
   end
 
   describe "an answer ends" do
-    test "stopped at the cap of model calls, and what landed stays", ctx do
-      applies(ctx, [Enum.at(@monday, 1)])
+    test "stopped at the cap of model calls, and what landed stays, ready or not", ctx do
+      for {op, id, next} <- [
+            {%{Enum.at(@monday, 3) | "settings" => %{"message" => "Hello"}}, "note",
+             "ready to look at"},
+            {Map.delete(Enum.at(@monday, 1), "settings"), "posts", "still missing"}
+          ] do
+        applies(ctx, [op])
 
-      for _turn <- 2..8,
-          do: tool(ctx, "workflows-check", %{"input" => %{"id" => ctx.workflow.id}})
+        for _turn <- 2..12,
+            do: tool(ctx, "workflows-check", %{"input" => %{"id" => ctx.workflow.id}})
 
-      answer = asked!(ctx, "Keep looking.")
-      assert %{state: :stopped, changed: [_added]} = answer
-      assert unmarked(answer.note) =~ "most model calls"
-      assert answer.next =~ "What it changed is in the draft."
-      assert step_ids(ctx.workflow) == ["posts"]
+        answer = asked!(ctx, "Keep looking.")
+        assert %{state: :stopped, changed: [_added], parts: [%{"step" => ^id}]} = answer
+        assert unmarked(answer.note) =~ "most model calls"
+        assert answer.next =~ next
+      end
+
+      assert step_ids(ctx.workflow) == ["note", "posts"]
+    end
+
+    test "at the calls the site lets one message make, 12 unless set and never over 20", ctx do
+      assert SiteLimits.assistant_calls(ctx.site.id) == 12
+      setting!(ctx.site.id, "automation.assistant.max_calls", 99)
+      assert SiteLimits.assistant_calls(ctx.site.id) == 20
+      setting!(ctx.site.id, "automation.assistant.max_calls", 1)
+
+      # A group with no way in from the start has to be fixed first.
+      applies(ctx, [%{"op" => "add_group", "id" => "alone", "name" => "Alone"}])
+      answer = asked!(ctx, "Add a group.")
+      assert %{state: :stopped, parts: [%{"group" => "alone"}]} = answer
+      assert Enum.any?(answer.to_do, & &1["holds"])
+      assert answer.next =~ "say what is still missing"
+      _only = AI.assert_asked(ctx.stand_in)
+      refute_asked()
     end
 
     test "with nothing in the draft: what it tried, why not, and what to say next", ctx do
@@ -500,7 +551,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
         %{"op" => "rename_step", "step" => "ghost", "name" => "Ok"}
       ]
 
-      for _turn <- 1..8, do: applies(ctx, bad)
+      for _turn <- 1..12, do: applies(ctx, bad)
       answer = asked!(ctx, "Check the links of a page.")
       assert %{state: :stopped, changed: []} = answer
       assert unmarked(answer.note) =~ "most model calls"
@@ -518,7 +569,7 @@ defmodule MishkaAutomation.AI.AssistantTest do
     end
 
     test "before it sent any change, which is said too", ctx do
-      for _turn <- 1..8,
+      for _turn <- 1..12,
           do: tool(ctx, "workflows-check", %{"input" => %{"id" => ctx.workflow.id}})
 
       answer = asked!(ctx, "Make it.")

@@ -6,9 +6,7 @@ defmodule MishkaAutomation.AI.Hooks.Library do
   @moduledoc """
   Fills the Tools and Skills tabs of the workflow builder's Library, on the builder's
   `builder:components` registry, for the workflow kind only: each tab's one entry draws its body
-  (`MishkaAutomationWeb.AI.Library`). The builder shows the tabs only when it can draw such an entry
-  (`MishkaAutomationWeb.Builder.Library.drawn?/1`); without them the step's own Tools and Skills
-  chips are the way.
+  (`MishkaAutomationWeb.AI.Library`). The step's own Tools and Skills chips are the other way.
   """
   use MishkaInstaller.Event.Hook, event: "builder:components", initial: %{priority: 60}
 

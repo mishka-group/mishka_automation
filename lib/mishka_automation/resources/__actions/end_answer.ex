@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   What is still to do is the workflow's own Audit on the draft as it is saved now
   (`MishkaAutomationWeb.Builder.Document.problems/2`, what `workflows.check` answers), read as the
-  person who asked, and only when something landed. The cost is what the run's model calls cost.
+  person who asked, and only when something landed: what holds a publish and what is worth a look,
+  not the notes that ask nothing of anyone. The cost is what the run's model calls cost.
 
   One read for every run that ends, by the partial index on `run_id`; for an answer, one read of
   the run, the Audit's own, and one update, and for a failed one a read of its step.
@@ -39,6 +40,8 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.{AgentTurn, AssistantMessage, Run, StepRun}
+  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Engine.Actor
   alias MishkaAutomationWeb.Builder.Document
 
   @answered [:mishka_cms, :automation_assistant, :answered]
@@ -55,6 +58,13 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   @doc "The id of the one step of an assistant's run."
   @spec step_id() :: String.t()
   def step_id, do: @step
+
+  @doc """
+  Whether a line of `to_do` names something that is missing in the draft. A publish waits for the
+  first try in the sandbox too, but that is the person's own look at a draft that is right.
+  """
+  @spec missing?(map()) :: boolean()
+  def missing?(line), do: line["holds"] == true and line["try"] != true
 
   @impl Ash.Resource.Actions.Implementation
   def run(%{arguments: %{signal: %{run_id: run_id}}, tenant: site_id}, _opts, _context)
@@ -82,18 +92,20 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
         action: :engine_read,
         tenant: message.site_id,
         authorize?: false,
-        load: [:cost, :started_by]
+        load: [:cost]
       )
 
   # A run that only parked (its provider asked to slow down) goes on.
   defp ended(%{state: state} = run, message) when state in @ended do
+    to_do = to_do(message)
+
     message
     |> Ash.Changeset.for_update(
       :finish,
       run
       |> how(message)
-      |> led_on(run, message)
-      |> Map.merge(%{cost: run.cost, to_do: to_do(run, message)}),
+      |> led_on(run, message, to_do)
+      |> Map.merge(%{cost: run.cost, to_do: to_do}),
       tenant: message.site_id,
       authorize?: false
     )
@@ -139,7 +151,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   defp how(%{"outcome" => "ok", "output" => %{"text" => text}}, run, message)
        when is_binary(text),
-       do: %{state: answered(run, message, text), text: text}
+       do: run |> answered(message, text) |> Map.put(:text, text)
 
   defp how(%{"outcome" => "capped", "output" => %{"capped" => cap} = output}, _run, message),
     do: %{state: :stopped, text: output["text"], note: capped(cap), tried: tried(true, message)}
@@ -161,11 +173,18 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   # A wish that changed nothing waits for the person, whatever the model wrote. A question of theirs
   # is answered, unless it was a wish said as one ("Can you take care of the comments?"): the answer
-  # ends with a question back, or the model looked for steps to build it from.
-  defp answered(%{input: %{"text" => asked}} = run, %{changed: []}, text),
-    do: if(asks?(asked) and not ends_asking?(text) and not built?(run), do: :done, else: :asks)
+  # ends with a question back, or the model looked for steps to build it from and the draft had none
+  # the question could be about.
+  defp answered(%{input: %{"text" => asked}} = run, %{changed: []} = message, text) do
+    cond do
+      not asks?(asked) or ends_asking?(text) -> %{state: :asks}
+      not built?(run) -> %{state: :done}
+      steps?(message) -> %{state: :done, next: said(next(:answered))}
+      true -> %{state: :asks}
+    end
+  end
 
-  defp answered(_run, _changed, _text), do: :done
+  defp answered(_run, _changed, _text), do: %{state: :done}
 
   # Read for a question that changed nothing only.
   defp built?(run) do
@@ -180,21 +199,28 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
     |> Enum.any?(&(&1["tool"] in @building))
   end
 
+  defp steps?(%{document_id: id, site_id: site_id}) do
+    case MishkaAutomation.get_workflow(id, tenant: site_id, authorize?: false) do
+      {:ok, %{draft: %{"steps" => [_one | _more]}}} -> true
+      _empty -> false
+    end
+  end
+
   defp ends_asking?(text), do: String.match?(text, ~r/[?؟？][\s"')*_]*$/u)
 
   defp asks?(text), do: is_binary(text) and String.match?(text, ~r/[?؟？]/u)
 
   # What it tried, and what the person can say or do now, unless it ended as they asked.
-  defp led_on(%{state: :done} = ended, _run, _message), do: ended
+  defp led_on(%{state: :done} = ended, _run, _message, _to_do), do: ended
 
-  defp led_on(%{state: :asks, text: text} = ended, _run, _message),
+  defp led_on(%{state: :asks, text: text} = ended, _run, _message, _to_do),
     do: if(asks?(text), do: ended, else: Map.put(ended, :next, said(next(:asks))))
 
-  defp led_on(ended, run, message),
+  defp led_on(ended, run, message, to_do),
     do:
       ended
       |> Map.put_new_lazy(:tried, fn -> tried(asked?(run), message) end)
-      |> Map.put(:next, said(next(ended.state, message)))
+      |> Map.put(:next, said(next(ended.state, message, to_do)))
 
   # Whether the model was asked at all: a budget or a person may have ended it before.
   defp asked?(%{cost: %Decimal{} = cost}), do: Decimal.positive?(cost)
@@ -212,17 +238,30 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
         "Nothing was changed. What should the workflow do first, and when should it start?"
       )
 
-  defp next(_state, %{changed: [_landed | _more]}),
-    do:
-      gettext_noop("What it changed is in the draft. Look at it, and say what is still missing.")
+  defp next(:answered),
+    do: gettext_noop("The draft is as it was. If you want something changed in it, say what.")
 
-  defp next(:stopped, _message),
+  defp next(_state, %{changed: [_landed | _more]}, to_do) do
+    case Enum.any?(to_do, &missing?/1) do
+      true ->
+        gettext_noop(
+          "What it changed is in the draft. Look at it, and say what is still missing."
+        )
+
+      false ->
+        gettext_noop(
+          "What it changed is in the draft, and nothing in it has to be fixed first: it is ready to look at and to try in the sandbox."
+        )
+    end
+  end
+
+  defp next(:stopped, _message, _to_do),
     do:
       gettext_noop(
         "Nothing was changed. Ask for a part of it first, such as how it starts and its first step."
       )
 
-  defp next(:failed, _message),
+  defp next(:failed, _message, _to_do),
     do:
       gettext_noop(
         "Nothing was changed. Ask for a part of it, ask again later, or change the draft by hand."
@@ -240,28 +279,31 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   defp said(sentence), do: plain("default", sentence, [])
 
-  defp to_do(_run, %{changed: []}), do: []
+  defp to_do(%{changed: []}), do: []
 
-  defp to_do(%{started_by: person}, %{document_id: id, site_id: site_id}) do
-    ctx = %{actor: person, site_id: site_id, id: id, params: %{"id" => id}, token: nil}
-
-    case Document.load(ctx) do
-      {:ok, %{document: document}} ->
-        document
-        |> Document.problems(ctx)
-        |> Enum.reject(&(&1.level == :ok))
-        |> Enum.take(@to_do_most)
-        |> Enum.map(&problem/1)
-
-      {:error, _gone_or_closed} ->
-        []
+  # Read as who asked, a master too, whom no read of a site's people finds.
+  defp to_do(%{document_id: id, site_id: site_id, person_id: "" <> person_id}) do
+    with {:ok, person} <- Actor.lookup(%{"id" => person_id}),
+         ctx = %{actor: person, site_id: site_id, id: id, params: %{"id" => id}, token: nil},
+         {:ok, %{document: document}} <- Document.load(ctx) do
+      document
+      |> Document.problems(ctx)
+      |> Enum.reject(&(&1.level in [:ok, :note]))
+      |> Enum.take(@to_do_most)
+      |> Enum.map(&problem/1)
+    else
+      _gone_or_closed -> []
     end
   end
+
+  defp to_do(_asked_by_nobody_left), do: []
 
   defp problem(problem) do
     %{
       "level" => to_string(problem.level),
       "message" => to_string(problem.message),
+      "holds" => Publishing.holds?(problem) || nil,
+      "try" => problem[:rule] == "sandbox" || nil,
       "step" => problem[:node],
       "group" => problem[:container],
       "pipe" => problem[:edge]

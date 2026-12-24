@@ -20,7 +20,8 @@ defmodule MishkaAutomation.AssistantMessage do
 
   `text` is what the model wrote, `note` the sentence of a `stopped` or `failed` one. `changed` says
   what landed in the draft, a sentence for each op, written as each change lands and never by the
-  model (`MishkaAutomation.Builder.Changed`); `to_do` what still stops a publish, computed when it
+  model (`MishkaAutomation.Builder.Changed`), and `parts`, as long as it, which part of the draft
+  each sentence is about; `to_do` what still stops a publish, computed when it
   ends; `step_ids` the undo steps of the builder it made, one unless a person changed something in
   between; `cost` what its model calls cost in US dollars. A draft keeps what landed however the
   answer ends.
@@ -53,6 +54,7 @@ defmodule MishkaAutomation.AssistantMessage do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
+  alias MishkaAutomation.Builder.Changed
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -113,7 +115,7 @@ defmodule MishkaAutomation.AssistantMessage do
 
     create :say do
       description "Keeps what a person asked of the assistant."
-      accept [:document_kind, :document_id, :person_id, :text]
+      accept [:document_kind, :document_id, :person_id, :text, :about]
       change set_attribute(:role, :person)
       change set_attribute(:state, :done)
     end
@@ -138,15 +140,23 @@ defmodule MishkaAutomation.AssistantMessage do
       description "A change of its run landed in the draft: what changed, in words, and the undo step."
       require_atomic? false
       argument :changed, {:array, :string}, allow_nil?: false
+      argument :parts, {:array, :map}, allow_nil?: false
       argument :step_id, :uuid
 
       # A run's calls follow one another, so each finds what the ones before it wrote.
       change fn changeset, _context ->
-        %{changed: changed, step_ids: step_ids} = changeset.data
+        %{changed: changed, parts: parts, step_ids: step_ids} = changeset.data
         step_id = Ash.Changeset.get_argument(changeset, :step_id)
 
+        {changed, parts} =
+          (changed ++ Ash.Changeset.get_argument(changeset, :changed))
+          |> Enum.zip(parts ++ Ash.Changeset.get_argument(changeset, :parts))
+          |> Changed.net()
+          |> Enum.unzip()
+
         Ash.Changeset.force_change_attributes(changeset, %{
-          changed: changed ++ Ash.Changeset.get_argument(changeset, :changed),
+          changed: changed,
+          parts: parts,
           tried: [],
           step_ids: Enum.uniq(step_ids ++ List.wrap(step_id))
         })
@@ -264,6 +274,12 @@ defmodule MishkaAutomation.AssistantMessage do
       description "What the person asked, or what the model wrote."
     end
 
+    attribute :about, :map do
+      public? true
+
+      description "The step the person had chosen when they asked: its `step` and its `name` then."
+    end
+
     attribute :note, :string do
       public? true
       constraints max_length: 2_000
@@ -291,12 +307,20 @@ defmodule MishkaAutomation.AssistantMessage do
       description "What landed in the draft, a sentence for each op, in order."
     end
 
+    attribute :parts, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The part of the draft each sentence of `changed` is about, in its order: its `step`, `group` or `pipe`, or nothing for one about none that is left."
+    end
+
     attribute :to_do, {:array, :map} do
       allow_nil? false
       public? true
       default []
 
-      description "What still stops a publish or needs a look: `level`, `message`, and the `step`, `group` or `pipe` it is on."
+      description "What still stops a publish or needs a look: `level`, `message`, `holds` when a publish waits for it, `try` when it waits for the first try in the sandbox, and the `step`, `group` or `pipe` it is on."
     end
 
     attribute :step_ids, {:array, :uuid} do

@@ -85,7 +85,7 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
         </span>
         <div class="text-[13px] font-bold text-[#17161a]">{gettext("No case here")}</div>
         <div class="text-xs font-medium text-[#6f6d68]">
-          {gettext("A case is a question and the note that must come back for it.")}
+          {gettext("A case is one example: an input, and what a good answer to it has.")}
         </div>
       </div>
       <div :if={@state.has_more?} class="mt-2 flex justify-center" data-testid="eval-cases-more">

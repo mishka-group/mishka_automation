@@ -91,7 +91,7 @@ defmodule MishkaAutomation.Spend.Page do
   its month budget (the sum of every site's on All sites, nil when none is set), the share of the
   cap spent (0.0 to 100.0), the projection for the month's last day
   (`MishkaAutomation.Spend.projection/2`), its first day and today, and its parts by kind of call
-  (`:model`, `:knowledge`, `:tool`, `:agent`), each with its calls. Two queries.
+  (`:model`, `:knowledge`, `:tool`, `:agent`, `:eval`), each with its calls. Two queries.
   """
   @spec month(String.t() | nil, map() | nil, DateTime.t()) :: month()
   def month(site_id, actor, now \\ DateTime.utc_now()) do
@@ -663,7 +663,7 @@ defmodule MishkaAutomation.Spend.Page do
     sums =
       UsageDay
       |> reader(site_id, actor)
-      |> Ash.Query.filter(kind in [:model, :knowledge] and day >= ^first and day <= ^last)
+      |> Ash.Query.filter(kind in [:model, :knowledge, :eval] and day >= ^first and day <= ^last)
       |> Ash.aggregate(provider_sums(of_kind, model_ids, today), Spend.as_system(site_id, actor))
       |> Reads.counted()
 

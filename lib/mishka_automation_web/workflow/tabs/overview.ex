@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   proof. A phone shows one half at a time, the right one for `?view=facts`
   (`MishkaAutomationWeb.Workflow.Parts.tabs/1`). A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
-  What Automation keeps no record of yet (cost, budget, checks and evals) comes from `MishkaAutomationWeb.Workflow.Sample`; its tools, skills and models are
+  What Automation keeps no record of yet (the checks on its steps) comes from `MishkaAutomationWeb.Workflow.Sample`; its tools, skills and models are
   read from its steps, a "Use a CMS tool" step naming the Library tool it calls and an AI step the
   skills it may load and the model that answers it.
   """
@@ -25,10 +25,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.{Page, Sample}
+  alias MishkaAutomationWeb.Workflow.{Page, Proof, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{PageParts, Panel}
 
   @impl true
+  def update(%{heard: %{topic: "automation:eval_" <> _rest}}, socket),
+    do: {:ok, read(socket, :proof)}
+
   def update(%{heard: _message}, socket), do: {:ok, socket}
   def update(%{changed: true}, socket), do: {:ok, read_all(socket)}
   def update(%{retry: key}, socket), do: {:ok, read(socket, Map.get(@blocks, key))}
@@ -47,7 +50,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
       |> assign(:models, {workflow.updated_at, models})
       |> assign(
         uses: Sample.uses(lane, reads, models),
-        suite: Sample.suite(workflow, lane),
         check_count: Sample.check_count(lane)
       )
       |> answerers(workflow)
@@ -95,7 +97,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   defp read_once(%{assigns: %{activity: _read}} = socket), do: socket
   defp read_once(socket), do: read_all(socket)
 
-  defp read_all(socket), do: socket |> read(:activity) |> read(:latest) |> read(:budget)
+  defp read_all(socket),
+    do: socket |> read(:activity) |> read(:latest) |> read(:budget) |> read(:proof)
 
   @doc false
   def read(socket, :activity) do
@@ -122,6 +125,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
 
     MishkaGervaz.Messages.assign_async(socket, :budget, fn ->
       answer(:budget, SpendPage.workflow_month(workflow, actor))
+    end)
+  end
+
+  def read(socket, :proof) do
+    workflow = socket.assigns.workflow
+    actor = socket.assigns.context.actor
+
+    MishkaGervaz.Messages.assign_async(socket, :proof, fn ->
+      answer(:proof, {:ok, Proof.suite(workflow, actor)})
     end)
   end
 
@@ -570,7 +582,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
           <div class="flex items-center justify-between gap-2.5">
             <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
               {gettext("Proof")}
-              <Components.sample_chip title={Sample.why()} testid="proof-sample" />
             </h2>
             <.link
               patch={Routes.workflow_path(@workflow.id, "checks")}
@@ -582,21 +593,24 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
           </div>
           <div class="mt-3 grid grid-cols-2 gap-2">
             <div
-              class={["rounded-xl px-3 py-2.5", suite_class(@suite).bg]}
+              class={["rounded-xl px-3 py-2.5", suite_class(@proof).bg]}
               data-testid="proof-evals"
             >
-              <div class={["text-[10.5px] font-bold", suite_class(@suite).fg]}>
+              <div class={["text-[10.5px] font-bold", suite_class(@proof).fg]}>
                 {gettext("Eval cases")}
               </div>
               <div class={[
                 "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
                 Components.space_font()
               ]}>
-                {suite_text(@suite)}
+                {if(@proof.ok?, do: Proof.short(@proof.result), else: "…")}
               </div>
             </div>
             <div class="rounded-xl bg-[#f2f1fc] px-3 py-2.5" data-testid="proof-step-checks">
-              <div class="text-[10.5px] font-bold text-[#4f4bcc]">{gettext("Checks on steps")}</div>
+              <div class="flex items-center gap-1.5 text-[10.5px] font-bold text-[#4f4bcc]">
+                {gettext("Checks on steps")}
+                <Components.sample_chip title={Sample.why()} testid="proof-sample" />
+              </div>
               <div class={[
                 "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
                 Components.space_font()
@@ -702,15 +716,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   defp budget_text(%{spent: spent, unpriced_calls: unpriced, cap: cap}),
     do: SpendWords.of(spent, unpriced, SpendPage.money(cap))
 
-  defp suite_text(nil), do: gettext("none")
-
-  defp suite_text(%{passed: passed, total: total}),
-    do: gettext("{$passed} of {$total}", passed: passed, total: total)
-
-  defp suite_class(%{passed: passed, total: total}) when passed < total,
-    do: %{bg: "bg-[#fbeef1]", fg: "text-[#a23a52]"}
-
-  defp suite_class(_suite), do: %{bg: "bg-[#edf7f1]", fg: "text-[#177a53]"}
+  defp suite_class(%{result: suite}) do
+    case Proof.tone(suite) do
+      :ok -> %{bg: "bg-[#edf7f1]", fg: "text-[#177a53]"}
+      :mute -> %{bg: "bg-[#f2f1ec]", fg: "text-[#5c5a54]"}
+      _under -> %{bg: "bg-[#fbeef1]", fg: "text-[#a23a52]"}
+    end
+  end
 
   defp site_name(%{site: %{name: name}}) when is_binary(name), do: name
   defp site_name(_workflow), do: "—"

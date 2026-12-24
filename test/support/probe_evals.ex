@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Test.ProbeEvals do
   A suite whose every outcome, version and verdict a test decides, for the tests of the runner
   itself (`MishkaAutomation.Evals.Runner`): `play/1` keeps a function that is asked for each try, and
   `version/1` what is tested. `Search` runs each example three times, at most one second each;
-  `Once` one time, and is repeatable. `Says` passes an outcome whose `"good"` is true. `Change` is a gate on a
+  `Once` one time, and is repeatable; `Priced` one time, and says before it that an example may cost
+  what its `"worst"` names. `Says` passes an outcome whose `"good"` is true. `Change` is a gate on a
   run asked for a `"version"`. `Subjects`, `Checks` and `Gates` are the hooks that add them.
   """
 
@@ -29,10 +30,16 @@ defmodule MishkaAutomation.Test.ProbeEvals do
   @spec tell(pid()) :: :ok
   def tell(pid), do: :persistent_term.put({__MODULE__, :told}, pid)
 
+  @doc "The suite of `subject` cannot run from now on, with why."
+  @spec refuse(String.t(), String.t()) :: :ok
+  def refuse(subject, why), do: :persistent_term.put({__MODULE__, :refused}, {subject, why})
+
   @doc "Forgets all of it."
   @spec reset() :: :ok
   def reset do
-    for key <- [:play, :version, :check, :told], do: :persistent_term.erase({__MODULE__, key})
+    for key <- [:play, :version, :check, :told, :refused],
+        do: :persistent_term.erase({__MODULE__, key})
+
     :ok
   end
 
@@ -61,8 +68,12 @@ defmodule MishkaAutomation.Test.ProbeEvals do
     def suite, do: %{name: "Probe", proves: "It does what the test says."}
 
     @impl true
-    def prepare(_suite, asked),
-      do: {:ok, %{state: nil, version: asked["version"] || ProbeEvals.kept(:version)}}
+    def prepare(_suite, asked) do
+      case ProbeEvals.kept(:refused) do
+        {"probe.search", why} -> {:error, why}
+        _runs -> {:ok, %{state: nil, version: asked["version"] || ProbeEvals.kept(:version)}}
+      end
+    end
 
     @impl true
     def outcome(example, _state), do: ProbeEvals.asked(example)
@@ -90,6 +101,29 @@ defmodule MishkaAutomation.Test.ProbeEvals do
 
     @impl true
     def outcome(example, _state), do: ProbeEvals.asked(example)
+  end
+
+  defmodule Priced do
+    @moduledoc false
+    use MishkaAutomation.Evals.Subject,
+      key: "probe.priced",
+      label: "Probe priced",
+      summary: "Answers what the test says, at the price the example names.",
+      part: :tools
+
+    alias MishkaAutomation.Test.ProbeEvals
+
+    @impl true
+    def suite, do: %{name: "Probe priced"}
+
+    @impl true
+    def prepare(_suite, _asked), do: {:ok, %{state: nil, version: ProbeEvals.kept(:version)}}
+
+    @impl true
+    def outcome(example, _state), do: ProbeEvals.asked(example)
+
+    @impl true
+    def worst(%{input: %{"worst" => worst}}, _state), do: Decimal.new(worst)
   end
 
   defmodule Says do
@@ -140,7 +174,7 @@ defmodule MishkaAutomation.Test.ProbeEvals do
   defmodule Subjects do
     @moduledoc false
     def call(%{modules: modules} = data),
-      do: {:reply, %{data | modules: modules ++ [Search, Once]}}
+      do: {:reply, %{data | modules: modules ++ [Search, Once, Priced]}}
   end
 
   defmodule Checks do

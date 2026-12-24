@@ -41,11 +41,16 @@ defmodule MishkaAutomation.Spend.Budgets do
   @projects 5
   @jobs 500
   @no_jobs %{jobs: [], fallback_of: []}
-  @others [:knowledge, :tool, :agent]
+  @others [:knowledge, :tool, :agent, :eval]
 
   @typedoc "A kind of spend in By model: a model (`{:model, provider, model}`), Knowledge's embeds, reranks and recordings, the tools or the coding agents."
   @type part_key ::
-          {:model, String.t() | nil, String.t() | nil} | :knowledge | :tool | :agent | :other
+          {:model, String.t() | nil, String.t() | nil}
+          | :knowledge
+          | :tool
+          | :agent
+          | :eval
+          | :other
 
   @doc """
   This month of `site_id` (nil: every site) on its day at `now`: `:spent`, `:unpriced_calls` (its

@@ -3,9 +3,9 @@
 Claude Code, Codex and OpenCode take work from a site and do it on a machine that is not the CMS
 (`MishkaAutomation.Coding`, [ADR 0059](adr/0059-the-site-decides-and-a-machine-only-works.md)).
 **Built today:** the three kinds of plugin, the plugin with its switch and settings, the two shapes, the
-machines with their pairing and pages, the tasks with the six tools of an agent, and the runner with its three
-agents, its container and its checks. **Not built yet:** the pages of the tasks, work sent to a runner, the way
-out of the container, the checks' page and GitHub (#24).
+machines with their pairing and pages, the tasks with the six tools of an agent, GitHub as a code host, and
+the runner with its three agents, its container and its checks. **Not built yet:** the pages of the tasks,
+work sent to a runner, the way out of the container and the checks' page (#24).
 
 ```text
 the site ── a signed envelope ──▶ the machine ▶ a box ▶ the agent ── tools ──▶ the hub of the site
@@ -26,9 +26,25 @@ the site ◀── a report: lines, turn, cost ── the machine
 |---|---|---|
 | `:coding_agents`, `"automation:coding:agents"` | `Coding.Agent`: the ways work reaches it, `:pull` and `:push`, and the lines that add the hub to it | Claude Code (both ways), Codex and OpenCode (`:pull`) |
 | `:coding_boxes`, `"automation:coding:boxes"` | `Coding.Box`: whether untrusted work may run in it, and what is missing while no runner has it | container, gVisor, microVM |
-| `:coding_hosts`, `"automation:coding:hosts"` | `Coding.Host`: repositories, the work of an issue, a commit's tree, a pull request, its checks | none yet |
+| `:coding_hosts`, `"automation:coding:hosts"` | `Coding.Host`: repositories, the work of an issue, a commit's tree, a pull request, its checks | GitHub |
 
 The program that starts an agent or a box is the runner's, never the site's.
+
+## GitHub
+
+A site signs in with a connection of the kind `github`: a fine-grained token that reads issues, code and
+commit statuses and writes pull requests. It needs no right to change code, since the machine pushes with
+its own. "Test it" says whether GitHub takes the token. When GitHub shows that the token may push, it does not
+pass until a person ticks "It may push"; when it shows nothing, the page says that it can't tell.
+
+`GitHub.propose/3` opens a pull request only when the pushed branch holds the tree it is handed, never for a
+branch the repository keeps for itself, and answers the open one when the branch has it. The text of a run is
+only read there: it tells nobody, closes no issue but the one it is handed for, and shows no HTML.
+
+The step "Open a pull request" (`github.pull_request`) does the same in a workflow. It is an outside action, so
+it asks a person below level 3. Its Repository list is read from GitHub, searched and paged.
+
+GitHub's answers in the tests (`MishkaAutomation.Test.CodeShelf`) are written from its docs, not recorded.
 
 ## The runner
 

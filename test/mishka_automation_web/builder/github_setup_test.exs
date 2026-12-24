@@ -1,0 +1,219 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.GitHubSetupTest do
+  @moduledoc """
+  The Setup of an Open a pull request step in the Builder, as a master and as a site admin: the
+  Repository list is read from GitHub beside the page, searched and paged, a pick is in the draft,
+  and a list that cannot be read says why. And the New connection form: "It may push" with the
+  sentence that says what it means. Answers are written from GitHub's docs, not recorded
+  (`MishkaAutomation.Test.CodeShelf`).
+  """
+  # serve_localhost!/1 caches the master site for the whole node; Req.Test's stub is shared with
+  # the page's tasks.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Test.CodeShelf
+  import MishkaCmsCore.Test.Admin
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.Test.EditorSession
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
+
+  @moduletag :capture_log
+  @picker "[id^=search-select-][id$=-repository]"
+
+  setup :serve_localhost!
+  setup :set_req_test_to_shared
+
+  setup %{site: site} do
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    master = create_admin("github-setup-master@example.com")
+    AdminSite.keep(master, site.id)
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+    project = create_project!(%{name: "Code"}, opts)
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{
+      opts: opts,
+      project: project,
+      connection: connection!(opts),
+      conns: [log_in(build_conn_for_host(), master), log_in(build_conn_for_host(), admin)]
+    }
+  end
+
+  defp builder!(ctx, conn, settings \\ %{"connection" => "Code"}) do
+    draft = %{
+      "meta" => %{"name" => "Hand it in"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main", "mode" => "in_order"}],
+      "steps" => [
+        %{
+          "id" => "open",
+          "group" => "main",
+          "type" => "github.pull_request",
+          "name" => "Open it",
+          "settings" => settings
+        }
+      ]
+    }
+
+    workflow = create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "open"))
+    {view, workflow}
+  end
+
+  defp ask(view, event, params \\ %{}) do
+    view |> element(@picker) |> render_hook(event, Map.put(params, "filter", "repository"))
+    render_async(view)
+  end
+
+  defp listed(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(@picker <> " [role=option]")
+    |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+  end
+
+  defp settings(workflow) do
+    %{document: document} = EditorSession.session(workflow)
+    data = MishkaCmsBuilder.Graph.get(document, "open").data
+    MishkaAutomation.Shapes.to_data(data)["settings"]
+  end
+
+  test "the repositories are listed, paged, searched and picked into the draft", ctx do
+    stand!(%{
+      "GET /user/repos" => fn %{query: query} ->
+        case {query["per_page"], query["page"]} do
+          {"20", "1"} -> for n <- 1..20, do: repository("octo-org/site-#{n}")
+          {"20", "2"} -> [repository("octo-org/last")]
+          {"100", "1"} -> [repository("octo-org/shop"), repository("octo-org/site-1")]
+        end
+      end
+    })
+
+    for conn <- ctx.conns do
+      {view, workflow} = builder!(ctx, conn)
+      ask(view, "relation_focus")
+      assert length(listed(view)) == 20
+
+      ask(view, "relation_load_more")
+      assert length(listed(view)) == 21
+      assert List.last(listed(view)) =~ "octo-org/last"
+
+      ask(view, "relation_search", %{"value" => "SHOP"})
+      assert [shop] = listed(view)
+      assert shop =~ "octo-org/shop"
+
+      ask(view, "relation_select", %{"id" => "octo-org/shop", "label" => "octo-org/shop"})
+      assert %{"repository" => "octo-org/shop", "connection" => "Code"} = settings(workflow)
+    end
+  end
+
+  test "the page answers while GitHub is slow, and says that it reads", ctx do
+    test = self()
+
+    stand!(%{
+      "GET /user/repos" => fn _request ->
+        send(test, {:held, self()})
+
+        receive do
+          :go -> [repository()]
+        end
+      end
+    })
+
+    {view, _workflow} = builder!(ctx, List.last(ctx.conns))
+    view |> element(@picker) |> render_hook("relation_focus", %{"filter" => "repository"})
+    assert_receive {:held, github}
+    assert listed(view) == ["Reading the repositories…"]
+
+    send(github, :go)
+    render_async(view)
+    assert [only] = listed(view)
+    assert only =~ key()
+  end
+
+  test "a list that cannot be read says why, in one line with nothing to pick", ctx do
+    [_master, conn] = ctx.conns
+    stand!(%{"GET /user/repos" => {401, %{"message" => "Bad credentials"}}})
+    {view, _workflow} = builder!(ctx, conn)
+    ask(view, "relation_focus")
+    assert ["GitHub does not take this token" <> _why] = listed(view)
+
+    refute has_element?(view, "[data-role=gervaz-relation-list] button", "Load more")
+
+    silent!()
+    {view, _workflow} = builder!(ctx, conn, %{})
+    ask(view, "relation_focus")
+    assert ["Pick a connection first."] = listed(view)
+  end
+
+  test "nobody reads names through a connection that is not for the workflow", ctx do
+    silent!()
+    [_master, conn] = ctx.conns
+    other = create_project!(%{name: "Elsewhere"}, ctx.opts)
+
+    MishkaAutomation.update_connection!(
+      ctx.connection,
+      %{who: :projects, project_ids: [other.id]},
+      ctx.opts
+    )
+
+    {view, _workflow} = builder!(ctx, conn)
+    ask(view, "relation_focus")
+    assert ["This connection may not be used here."] = listed(view)
+    {view, _workflow} = builder!(ctx, conn, %{"connection" => "Somebody's"})
+    ask(view, "relation_focus")
+    assert ["This connection is not one you may choose here."] = listed(view)
+  end
+
+  test "the New connection form says what \"It may push\" means, and saves it off", ctx do
+    typed = %{
+      "form" => %{
+        "name" => "Our code",
+        "kind" => "github",
+        "base_url" => base(),
+        "secret" => token(),
+        "ends_in" => "never"
+      }
+    }
+
+    [master, admin] = ctx.conns
+
+    for conn <- [master, admin] do
+      {:ok, view, _html} = live(conn, Routes.settings_path("connections"))
+      render_async(view)
+      view |> element("[data-testid=settings-connections-new]") |> render_click()
+      refute has_element?(view, "#connection-window", "It may push")
+
+      html = view |> form("#connection-window form") |> render_change(typed)
+      assert html =~ "It may push"
+      assert html =~ "a token that can change the code itself is taken too"
+    end
+
+    {:ok, view, _html} = live(admin, Routes.settings_path("connections"))
+    render_async(view)
+    view |> element("[data-testid=settings-connections-new]") |> render_click()
+    view |> form("#connection-window form") |> render_change(typed)
+    view |> form("#connection-window form") |> render_submit(typed)
+    refute render(view) =~ token()
+
+    assert %{kind: "github", options: %{"may_push" => false}} =
+             ctx.opts
+             |> MishkaAutomation.list_connections!()
+             |> Enum.find(&(unmarked(to_string(&1.name)) == "Our code"))
+  end
+end

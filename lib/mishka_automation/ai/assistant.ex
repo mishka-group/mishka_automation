@@ -24,7 +24,8 @@ defmodule MishkaAutomation.AI.Assistant do
   the talk and the usage stay. It is a sandbox run whose step runs for real, so no level asks before
   it, and it can start or publish nothing.
 
-  The last #{6} messages of the talk go with it, each cut to 2,000 letters.
+  The last #{6} messages of the talk go with it, each cut to 2,000 letters, and the step the person
+  has chosen on the canvas, which is what "this step" means.
 
   ## What it may do
 
@@ -40,13 +41,13 @@ defmodule MishkaAutomation.AI.Assistant do
 
   | | |
   |---|---|
-  | model calls | 8 |
+  | model calls | the site's "Model calls one message to the assistant may make" (`MishkaAutomation.Settings.SiteLimits.assistant_calls/1`), 12 unless set and never more than 20 |
   | tool calls | 20 |
   | time | 3 minutes |
   | cost | the site's "Most one message to the assistant may cost" (`MishkaAutomation.Settings.SiteLimits.assistant_cost/1`), 0.30 US dollars unless set, checked before each model call |
 
   A message that reaches one ends `stopped` and says which. What landed stays in the draft as one
-  undo step.
+  undo step, and when nothing in it has to be fixed the answer says that it is ready to look at.
 
   ## Its answers
 
@@ -58,7 +59,8 @@ defmodule MishkaAutomation.AI.Assistant do
     * `{:error, sentence}`: the person may not edit this workflow, the page is not theirs, the
       answer before it still works, or the message is empty or too long. Nothing is kept.
 
-  `stop/2` ends the answer that works, `clear/2` the talk.
+  `stop/2` ends the answer that works, `clear/2` the talk. A page that shows the talk asks
+  `standing/1` who answers there and `talk/3` for the messages, a page of them at a time.
 
   ## Telemetry
 
@@ -75,7 +77,7 @@ defmodule MishkaAutomation.AI.Assistant do
   alias MishkaAutomation.AI.Skill.BuildingWorkflow
   alias MishkaAutomation.AI.StepType.Agent
   alias MishkaAutomation.AI.StepType.Agent.LeftOut
-  alias MishkaAutomation.{AssistantMessage, Run, Scope, Shapes, Workflow}
+  alias MishkaAutomation.{AssistantMessage, People, Run, Scope, Shapes, Workflow}
   alias MishkaAutomation.Builder.Door
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Hub.{Caller, Catalog}
@@ -89,6 +91,7 @@ defmodule MishkaAutomation.AI.Assistant do
   @asked [:mishka_cms, :automation_assistant, :asked]
   @tools ~w(workflows.read_graph workflows.step_types workflows.apply workflows.check)
   @longest 4_000
+  @page 20
   @talk 6
   @talk_letters 2_000
   @seconds 180
@@ -108,6 +111,10 @@ defmodule MishkaAutomation.AI.Assistant do
   <<<name
   {{input.name}}
   name>>>
+  The step they have chosen on the canvas, which "this step" means, is on the next line, its name and then its id.
+  <<<chosen
+  {{input.about}}
+  chosen>>>
 
   What was said before, the oldest first.
   <<<talk
@@ -121,6 +128,13 @@ defmodule MishkaAutomation.AI.Assistant do
 
   @typedoc "A document a person has open: its editor kind's key, its id and the token of the page's session."
   @type document :: %{kind: String.t(), id: String.t(), token: String.t()}
+
+  @typedoc "What the talk is about: a document by its editor kind's key and its id, whatever else it carries."
+  @type subject :: %{
+          required(:kind) => String.t(),
+          required(:id) => String.t(),
+          optional(atom()) => term()
+        }
 
   @doc "The key the assistant is installed under in the builder (`MishkaCmsBuilder.Assistant`)."
   @spec key() :: String.t()
@@ -146,19 +160,68 @@ defmodule MishkaAutomation.AI.Assistant do
   @spec missing(String.t()) :: String.t() | nil
   def missing(site_id) do
     case ready(site_id) do
-      {:ok, _job} ->
-        nil
+      {:ok, _job} -> nil
+      {:error, why} -> why(why)
+    end
+  end
 
-      {:error, :no_door} ->
-        Door.gone()
+  @doc """
+  Who answers on `site_id`: the name of the model, or why nobody does and the sentence that says so
+  (`missing/1`), for the page that shows the talk. At most three queries.
+  """
+  @spec standing(String.t()) ::
+          {:ok, String.t() | nil} | {:error, :no_door | :step_off | :no_model, String.t()}
+  def standing(site_id) do
+    case ready(site_id) do
+      {:ok, job} -> {:ok, Ask.model_name(site_id, job)}
+      {:error, why} -> {:error, why, why(why)}
+    end
+  end
 
-      {:error, :step_off} ->
-        gettext("The assistant works with the Agent step, which is turned off on this site.")
+  defp why(:no_door), do: Door.gone()
 
-      {:error, :no_model} ->
-        gettext(
-          "The site has no model for the assistant: set one in Settings, Models and providers."
+  defp why(:step_off),
+    do: gettext("The assistant works with the Agent step, which is turned off on this site.")
+
+  defp why(:no_model),
+    do:
+      gettext(
+        "The site has no model for the assistant: set one in Settings, Models and providers."
+      )
+
+  @doc """
+  A page of the talk about the document, as `person` who may edit it: its newest messages, or the
+  ones older than the message `before`, newest first, 20 a page; whether older ones are there; the
+  `names` of who wrote them, by id (`MishkaAutomation.People.by_id/2`); and the site they are on.
+  """
+  @spec talk(subject(), map(), AssistantMessage.t() | nil) ::
+          {:ok,
+           %{
+             messages: [AssistantMessage.t()],
+             more?: boolean(),
+             names: %{String.t() => %{id: String.t(), name: String.t()}},
+             site_id: String.t()
+           }}
+          | {:error, String.t()}
+  def talk(%{kind: kind, id: id}, person, before \\ nil) do
+    with {:ok, workflow} <- editable(kind, id, person) do
+      older = if before, do: [after: before.__metadata__.keyset], else: []
+
+      page =
+        AssistantMessage
+        |> Ash.Query.for_read(:of_document, %{document_kind: kind, document_id: id},
+          tenant: workflow.site_id,
+          actor: person
         )
+        |> Ash.read!(page: [limit: @page] ++ older)
+
+      {:ok,
+       %{
+         messages: page.results,
+         more?: page.more?,
+         names: page.results |> Enum.map(& &1.person_id) |> People.by_id(person),
+         site_id: workflow.site_id
+       }}
     end
   end
 
@@ -174,15 +237,25 @@ defmodule MishkaAutomation.AI.Assistant do
     end
   end
 
-  @doc "Keeps `text`, what `person` asks about `document`, and starts its answer. See the moduledoc."
-  @spec ask(document(), String.t(), map()) ::
+  @doc """
+  Keeps `text`, what `person` asks about `document`, and starts its answer. See the moduledoc.
+  `about:` names the step it is about, `%{"step" => id, "name" => name}`.
+  """
+  @spec ask(document(), String.t(), map(), keyword()) ::
           {:ok, AssistantMessage.t()} | {:error, :not_available | String.t()}
-  def ask(%{kind: kind, id: id, token: token}, text, person) do
+  def ask(%{kind: kind, id: id, token: token}, text, person, opts \\ []) do
     with {:ok, text} <- worded(text),
          {:ok, workflow} <- editable(kind, id, person),
          {:ok, job} <- job(workflow.site_id),
          {:ok, talk} <- free(workflow) do
-      asked = %{workflow: workflow, person: person, text: text, talk: talk, job: job}
+      asked = %{
+        workflow: workflow,
+        person: person,
+        text: text,
+        talk: talk,
+        job: job,
+        about: opts[:about]
+      }
 
       case rule(workflow.site_id, person) do
         :ok -> started(asked, token)
@@ -311,7 +384,7 @@ defmodule MishkaAutomation.AI.Assistant do
   # All of it or nothing: with the answer refused because another one works, no run is there.
   defp kept(asked, answer) do
     Ash.transact([AssistantMessage, Workflow, Run], fn ->
-      with {:ok, _said} <- write(:say, %{text: asked.text}, asked),
+      with {:ok, _said} <- write(:say, Map.take(asked, [:text, :about]), asked),
            {:ok, run_id} <- run(answer, asked),
            {:ok, message} <- write(:answer, Map.put(answer, :run_id, run_id), asked) do
         message
@@ -347,6 +420,7 @@ defmodule MishkaAutomation.AI.Assistant do
           "name" => workflow.name,
           "talk" => said(asked.talk),
           "text" => asked.text,
+          "about" => about(asked[:about]),
           "person" => "user:" <> person.id
         }
       }
@@ -364,6 +438,9 @@ defmodule MishkaAutomation.AI.Assistant do
       end
     end
   end
+
+  defp about(%{"step" => step, "name" => name}), do: "#{name} (#{step})"
+  defp about(_none), do: "-"
 
   defp hidden(%{workflow: workflow} = asked) do
     name = plain("default", gettext_noop("The assistant on {$workflow}"), workflow: workflow.name)
@@ -417,7 +494,7 @@ defmodule MishkaAutomation.AI.Assistant do
         tools: @tools,
         # A model that thinks spends its answer on it; what a message may cost is the cap below.
         max_tokens: 16_384,
-        rounds: 8,
+        rounds: SiteLimits.assistant_calls(site_id),
         max_tool_calls: 20,
         max_minutes: div(@seconds, 60),
         max_cost: SiteLimits.assistant_cost(site_id)
@@ -474,8 +551,7 @@ defmodule MishkaAutomation.AI.Assistant do
   Stops the answer that works on the document, as `person` who may edit it: its run is cancelled, and
   the answer ends `stopped` once the engine says so. What landed stays.
   """
-  @spec stop(document() | %{kind: String.t(), id: String.t()}, map()) ::
-          :ok | {:error, String.t()}
+  @spec stop(subject(), map()) :: :ok | {:error, String.t()}
   def stop(%{kind: kind, id: id}, person) do
     with {:ok, workflow} <- editable(kind, id, person),
          %{run_id: run_id} when is_binary(run_id) <-
@@ -502,8 +578,7 @@ defmodule MishkaAutomation.AI.Assistant do
   defp ended({:error, error}), do: {:error, Ask.sentence(error)}
 
   @doc "Clears the talk about the document as `person`, but not an answer that still works."
-  @spec clear(document() | %{kind: String.t(), id: String.t()}, map()) ::
-          :ok | {:error, String.t()}
+  @spec clear(subject(), map()) :: :ok | {:error, String.t()}
   def clear(%{kind: kind, id: id}, person) do
     with {:ok, workflow} <- editable(kind, id, person) do
       AssistantMessage

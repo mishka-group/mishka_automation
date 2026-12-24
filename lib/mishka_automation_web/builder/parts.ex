@@ -147,7 +147,7 @@ defmodule MishkaAutomationWeb.Builder.Parts do
       phx-value-form={@value}
       phx-target={@target}
       class={[
-        "h-7 rounded-[8px] border px-2.5 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-60",
+        "h-7 shrink-0 whitespace-nowrap rounded-[8px] border px-2.5 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-60",
         (@danger &&
            "border-(--pb-danger-line) bg-(--pb-float) text-(--pb-danger) enabled:hover:bg-(--pb-danger-soft-6)") ||
           "border-(--pb-border) bg-(--pb-float) text-(--pb-text-2) enabled:hover:bg-(--pb-subtle)"

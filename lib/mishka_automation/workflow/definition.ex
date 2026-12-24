@@ -76,7 +76,8 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Engine.{Branches, Origin}
   alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Triggers.{Events, Gather}
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Triggers.{Events, Gather, OnlyWhen}
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
@@ -874,6 +875,10 @@ defmodule MishkaAutomation.Workflow.Definition do
     * `rule: "trigger_event"`: a start on a CMS event no code fires and no extension described
       (`MishkaAutomation.Triggers.Events.known?/1`): a typo, or an extension that is not
       installed; shown on the trigger.
+    * `rule: "trigger_value"`: a start's "Only when" compares a field with a value it never has
+      (`MishkaAutomation.Triggers.Events.field_values/2`); shown on the trigger.
+    * `rule: "no_role"`: a step tells or asks a `role:` that is no role of a project, which then
+      counts as publisher (`MishkaAutomation.Resources.Checks.ProjectRole.roles/0`); shown on the step.
     * `rule: "gather_unread"`: a start gathers its events (`MishkaAutomation.Triggers.Gather`) and
       no For each its line reaches goes through `input.items`; shown on the trigger.
     * `rule: "gather_less"`: a start asks for more than twice the events one run can go through (`MishkaAutomation.Triggers.Gather.most/3`); shown on the trigger.
@@ -913,6 +918,8 @@ defmodule MishkaAutomation.Workflow.Definition do
       inner_reads(definition) ++
         unrun_starts(definition.triggers) ++
         unheard_events(definition.triggers) ++
+        never_values(definition.triggers) ++
+        unknown_roles(definition.steps) ++
         trigger_loops(definition, site_id) ++
         no_answers(definition) ++
         gathered_unread(definition) ++
@@ -1278,6 +1285,53 @@ defmodule MishkaAutomation.Workflow.Definition do
         message: gettext("No code fires {$event}: this start will not fire.", event: event)
       }
     end
+  end
+
+  defp never_values(triggers) do
+    for {%{type: "event", settings: %{event: event, only_when: only_when}}, n} <-
+          Enum.with_index(triggers, 1),
+        is_binary(event),
+        {:ok, %{path: field, value: value}} <- [OnlyWhen.parse(only_when)],
+        [_one | _more] = values <- [Events.field_values(event, field)],
+        value not in values do
+      message =
+        gettext(
+          "Only when compares {$field} with \"{$value}\", which it never is. It is one of: {$values}.",
+          field: field,
+          value: value,
+          values: Enum.join(values, ", ")
+        )
+
+      %{trigger: n, rule: "trigger_value", message: message}
+    end
+  end
+
+  defp unknown_roles(steps) do
+    roles = Enum.map(ProjectRole.roles(), &to_string/1)
+
+    for %{id: id, settings: %{} = settings} = step <- steps,
+        "role:" <> role <- named_people(settings),
+        role not in roles do
+      message =
+        gettext(
+          "{$step} names the role \"{$role}\", which no project has. The roles are: {$roles}.",
+          step: named(step),
+          role: role,
+          roles: Enum.join(roles, ", ")
+        )
+
+      %{step: id, rule: "no_role", message: message}
+    end
+  end
+
+  defp named_people(settings) do
+    data = Shapes.to_data(settings)
+
+    [data["to"], data["answered_by"]]
+    |> Enum.filter(&is_list/1)
+    |> Enum.concat()
+    |> Enum.filter(&is_binary/1)
+    |> Enum.uniq()
   end
 
   defp unrun_starts(triggers) do

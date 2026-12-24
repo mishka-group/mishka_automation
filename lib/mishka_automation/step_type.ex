@@ -398,6 +398,18 @@ defmodule MishkaAutomation.StepType do
       sandbox writes the step's settings, every value under a secret's name hidden.
       """
 
+    callback :dry_check,
+             [settings :: struct() | nil, context :: map()],
+             MishkaAutomation.StepType.DryCheck.answer(),
+             optional: true,
+             doc: """
+             Whether what a step of a type with an effect would do would be taken, asked in a trial of an eval
+             suite in place of doing it (`MishkaAutomation.StepType.DryCheck`, #330): `{:accepts, sentence}`,
+             `{:refuses, sentence}` or `{:unknown, sentence}` when only doing it can tell. `context` is the
+             one of `run/2`, with the run's data as `:data`; it changes nothing and reaches nothing outside.
+             Without it such a step is written down and not checked.
+             """
+
     callback :card, [settings :: struct() | nil, context :: map()], map() | nil,
       optional: true,
       doc: """

@@ -54,16 +54,51 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
     |> Enum.map(&elem(&1, 0))
   end
 
+  @doc """
+  `text` with each private shape in it written over, so what is kept of it names nobody: an email
+  address becomes `person@example.com`, a phone number `+1 555 010 0100` and a key `[key]`. It reads
+  as before, so a workflow tried on it goes the same way.
+
+      iex> MishkaAutomation.Knowledge.Enricher.PrivateShapes.written_over("Write to desk@shop.co")
+      "Write to person@example.com"
+      iex> MishkaAutomation.Knowledge.Enricher.PrivateShapes.written_over("Refunds take 14 days.")
+      "Refunds take 14 days."
+  """
+  @spec written_over(String.t()) :: String.t()
+  def written_over(text) do
+    text
+    |> String.replace(bearer(), "Bearer [key]")
+    |> String.replace(web_token(), "[key]")
+    |> String.replace(~r/\S{12,}/u, &if(SecretShapes.secret_shaped?(&1), do: "[key]", else: &1))
+    |> String.replace(email(), &if(mailbox?(&1), do: "person@example.com", else: &1))
+    |> then(&Enum.reduce(phones(), &1, fn shape, text -> without_phones(text, shape) end))
+  end
+
+  defp mailbox?(address),
+    do: not Regex.match?(reserved(), address |> String.split("@") |> List.last())
+
+  defp without_phones(text, shape),
+    do: String.replace(text, shape, &if(digits(&1) in 9..15, do: "+1 555 010 0100", else: &1))
+
+  defp bearer, do: ~r/\bBearer\s+[A-Za-z0-9._~+\/-]{16,}/
+  defp web_token, do: ~r/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/
+  defp email, do: ~r/[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/u
+
+  defp phones,
+    do: [
+      ~r/(?<![\w+])\+\d[\d\s().-]{7,18}\d(?![\w-])/u,
+      ~r/(?<![\w.-])\(?\d{2,4}\)?[\s.-]\d{3,4}[\s.-]\d{3,4}(?![\w-])/u
+    ]
+
   defp key?(text) do
-    Regex.match?(~r/\bBearer\s+[A-Za-z0-9._~+\/-]{16,}/, text) or
-      Regex.match?(~r/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, text) or
+    Regex.match?(bearer(), text) or Regex.match?(web_token(), text) or
       text
       |> String.split()
       |> Enum.any?(&(String.length(&1) >= 12 and SecretShapes.secret_shaped?(&1)))
   end
 
   defp email?(text) do
-    ~r/[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/u
+    email()
     |> Regex.scan(text, capture: :all_but_first)
     |> Enum.any?(fn [domain] -> not Regex.match?(reserved(), domain) end)
   end
@@ -71,17 +106,11 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
   defp reserved, do: ~r/(?:^|\.)(?:example\.(?:com|net|org)|example|test|invalid|localhost)$/i
 
   defp phone?(text) do
-    Enum.any?(
-      [
-        ~r/(?<![\w+])\+\d[\d\s().-]{7,18}\d(?![\w-])/u,
-        ~r/(?<![\w.-])\(?\d{2,4}\)?[\s.-]\d{3,4}[\s.-]\d{3,4}(?![\w-])/u
-      ],
-      fn pattern ->
-        pattern
-        |> Regex.scan(text)
-        |> Enum.any?(fn [found | _groups] -> digits(found) in 9..15 end)
-      end
-    )
+    Enum.any?(phones(), fn pattern ->
+      pattern
+      |> Regex.scan(text)
+      |> Enum.any?(fn [found | _groups] -> digits(found) in 9..15 end)
+    end)
   end
 
   defp digits(found), do: found |> String.replace(~r/\D/, "") |> String.length()

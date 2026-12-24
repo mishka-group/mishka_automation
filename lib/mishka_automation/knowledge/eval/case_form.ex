@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
   the person on the page, so the case's own rules and policies decide.
 
   It is the `case_form` of `MishkaAutomation.Knowledge.Eval.Subject`: a suite's page opens it with the
-  suite's `suite_id` and `site_id` and with `defaults/1` of the case it edits; the answer is the
+  suite's `suite_id` and `site_id` and with `defaults/2` of the case it edits; the answer is the
   case, its `kept`.
   """
 
@@ -181,10 +181,10 @@ defmodule MishkaAutomation.Knowledge.Eval.CaseForm do
   end
 
   @doc "What the form starts with for the case it edits, or for a new one."
-  @spec defaults(MishkaAutomation.EvalCase.t() | nil) :: map()
-  def defaults(nil), do: %{within: "3", held: false}
+  @spec defaults(MishkaAutomation.EvalCase.t() | nil, map()) :: map()
+  def defaults(nil, _context), do: %{within: "3", held: false}
 
-  def defaults(kase) do
+  def defaults(kase, _context) do
     options = found_within(kase.expect)
 
     %{

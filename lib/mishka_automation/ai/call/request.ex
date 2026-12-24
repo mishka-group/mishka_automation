@@ -94,6 +94,12 @@ defmodule MishkaAutomation.AI.Call.Request do
         "validate(enum=Atom[person::bot::schedule::event::webhook::chat::signal::source::workflow])"
 
     field :attended?, boolean(), default: true, derives: "validate(boolean)"
+
+    field :trial?, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether it is asked for a trial of an eval suite: its usage row is the site's, under Evals."
   end
 
   @doc false

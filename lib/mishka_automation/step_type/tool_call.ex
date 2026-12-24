@@ -101,7 +101,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Shapes
-  alias MishkaAutomation.StepType.{Helpers, Human, Made, Since}
+  alias MishkaAutomation.StepType.{DryCheck, Helpers, Human, Made, Since}
   alias MishkaAutomation.Tools
   alias MishkaAutomation.Tools.{Handed, Run}
   alias MishkaAutomation.Triggers.Events
@@ -267,6 +267,24 @@ defmodule MishkaAutomation.StepType.ToolCall do
   end
 
   @impl MishkaAutomation.StepType
+  @doc """
+  Whether its tool's own action would take what the step hands it, as the person the run acts for
+  (`MishkaAutomation.Tools.DryCheck`). A tool that is off or no workflow may use refuses with that
+  sentence; one of an outside server only it knows.
+  """
+  def dry_check(settings, context) do
+    tool = Tools.of(settings.tool, context[:site_id])
+    args = Helpers.filled(settings.args, context[:data] || %{})
+    opts = Origin.opts(context, tenant: context[:site_id], actor: context[:actor])
+
+    case {usable(tool, args, context), by_door?(tool.name)} do
+      {{:error, %{message: why}}, _door} -> {:refuses, why}
+      {{:ok, _rule}, true} -> {:unknown, DryCheck.untried()}
+      {{:ok, _rule}, false} -> Tools.DryCheck.check(tool, args, opts)
+    end
+  end
+
+  @impl MishkaAutomation.StepType
   @doc "Why no yes lets it run now: its tool is gone, off, never allowed here or a person's only."
   def cannot(settings, context) do
     args = Helpers.filled(settings.args, context[:data] || %{})
@@ -296,6 +314,13 @@ defmodule MishkaAutomation.StepType.ToolCall do
     case {usable(tool, args, context), context[:resume]} do
       {{:ok, %{cap: cap}}, nil} when cap == :alone or is_map_key(context, :let) ->
         call(tool, settings, data, context)
+
+      {{:ok, _asks}, nil} when is_map_key(context, :trial) ->
+        refused(
+          gettext(
+            "This tool asks a person first, so a trial does not call it. Give the example its answer."
+          )
+        )
 
       {{:ok, _asks_or_answered}, resume} ->
         asked(tool, settings, data, context, resume)

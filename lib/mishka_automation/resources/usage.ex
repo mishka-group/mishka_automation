@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Usage do
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @kinds [:model, :knowledge, :tool, :agent]
+  @kinds [:model, :knowledge, :tool, :agent, :eval]
   @cost_from [:provider, :price_list, :partial, :none]
   @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source, :workflow]
   @readers [
@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Usage do
     "admin:api:automation:run"
   ]
 
-  @doc "The kinds of call that spend: a model's, Knowledge's (an embed or a rerank), a tool's and a coding agent's."
+  @doc "The kinds of call that spend: a model's, Knowledge's (an embed or a rerank), a tool's, a coding agent's, and a model's for a trial of an eval suite."
   @spec kinds() :: [atom()]
   def kinds, do: @kinds
 

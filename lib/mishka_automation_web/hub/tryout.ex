@@ -165,7 +165,10 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
     case {found_by(found), q != "" and caller(found)} do
       {:meaning, {:ok, caller}} ->
-        {:noreply, start_async(found, :search, fn -> {q, Catalog.search(caller, @group, q)} end)}
+        {:noreply,
+         MishkaGervaz.Messages.start_async(found, :search, fn ->
+           {q, Catalog.search(caller, @group, q)}
+         end)}
 
       _by_words ->
         {:noreply, found}

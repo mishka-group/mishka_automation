@@ -728,8 +728,9 @@ defmodule MishkaAutomationWeb.Components do
     """
   end
 
-  @doc "A small neutral chip: a fact, a tag, a name."
+  @doc "A small neutral chip: a fact, a tag, a name; `title` says more of it."
   attr(:class, :any, default: nil)
+  attr(:title, :string, default: nil)
   attr(:testid, :string, default: nil)
   slot(:inner_block, required: true)
 
@@ -740,6 +741,7 @@ defmodule MishkaAutomationWeb.Components do
         "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold text-[#3a382f]",
         @class
       ]}
+      title={@title}
       data-testid={@testid}
     >
       {render_slot(@inner_block)}
@@ -892,7 +894,7 @@ defmodule MishkaAutomationWeb.Components do
   attr(:class, :any, default: nil)
 
   attr(:rest, :global,
-    include: ~w(disabled form name value aria-pressed aria-expanded target rel)
+    include: ~w(disabled form name value aria-pressed aria-expanded target rel download)
   )
 
   slot(:inner_block)

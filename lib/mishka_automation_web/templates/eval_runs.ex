@@ -85,7 +85,7 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
         </span>
         <div class="text-[13px] font-bold text-[#17161a]">{gettext("It has not run yet")}</div>
         <div class="text-xs font-medium text-[#6f6d68]">
-          {gettext("Run it now, or it runs by itself when notes are added and each night.")}
+          {gettext("Run it once. After that it runs by itself when something it tests changes.")}
         </div>
       </div>
       <div :if={@state.has_more?} class="mt-2 flex justify-center" data-testid="eval-runs-more">

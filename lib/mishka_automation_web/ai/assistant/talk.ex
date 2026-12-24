@@ -1,0 +1,605 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.AI.Assistant.Talk do
+  @moduledoc """
+  What the Assistant tab draws (`MishkaAutomationWeb.AI.AssistantTab`), as the board Editor draws it:
+  the head, a message of each kind, and the sentences of a site or a page where nobody can ask.
+  """
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Actions.EndAnswer
+  alias MishkaAutomation.Scope
+  alias MishkaAutomation.Spend.Words
+  alias MishkaAutomationWeb.Builder.Parts
+  alias MishkaAutomationWeb.{Components, Routes}
+
+  attr(:model, :string, default: nil, doc: "the name of the model that answers, once it is read")
+
+  @doc "The head: who answers, and that it works on this workflow."
+  def head(assigns) do
+    ~H"""
+    <div class="flex items-center gap-[11px]" data-testid="assistant-head">
+      <span class="flex size-9 flex-none items-center justify-center rounded-[10px] bg-(--pb-focus) text-(--pb-on-signal)">
+        <Components.glyph name="bolt" size={17} />
+      </span>
+      <div class="min-w-0">
+        <h3 class="m-0 text-[14px] font-extrabold text-(--pb-ink)">{gettext("AI Assistant")}</h3>
+        <p class="truncate text-[11.5px] font-medium text-(--pb-text-hint)">
+          {if @model,
+            do: gettext("{$model} · works on this workflow", model: @model),
+            else: gettext("Works on this workflow")}
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:testid, :string, required: true)
+  slot(:inner_block, required: true)
+  slot(:way)
+
+  @doc "A sentence on why something is not there, with the way on."
+  def notice(assigns) do
+    ~H"""
+    <div
+      data-testid={@testid}
+      role="note"
+      class="rounded-[12px] border border-(--pb-border) bg-(--pb-subtle) px-3 py-2.5 text-[12.5px] font-medium text-(--pb-text-2)"
+    >
+      <p>{render_slot(@inner_block)}</p>
+      <div :if={@way != []} class="mt-2 flex flex-wrap gap-2">{render_slot(@way)}</div>
+    </div>
+    """
+  end
+
+  attr(:standing, :any, required: true)
+  attr(:person, :map, required: true)
+  attr(:site_id, :string, required: true)
+
+  @doc "Why nobody answers on this site, and where it is set, for who may set it."
+  def missing(%{standing: {:error, why, sentence}} = assigns) do
+    way = way(why, may_set?(why, assigns.person, assigns.site_id))
+    assigns = assign(assigns, why: why, sentence: sentence, way: way)
+
+    ~H"""
+    <.notice testid="assistant-missing">
+      {@sentence}
+      {if is_nil(@way) and @why != :no_door,
+        do: gettext("Ask someone who may change Automation's settings.")}
+      <:way :if={@way}>
+        <.link navigate={elem(@way, 1)} class={link_class()}>{elem(@way, 0)}</.link>
+      </:way>
+    </.notice>
+    """
+  end
+
+  defp way(:no_model, true),
+    do: {gettext("Set a model for the assistant"), Routes.settings_path("models")}
+
+  defp way(:step_off, true),
+    do: {gettext("Open the Agent step"), Routes.step_type_path("ai.agent")}
+
+  defp way(_why, _may_set?), do: nil
+
+  defp may_set?(:no_model, person, site_id),
+    do: Scope.may?(MishkaAutomation.ModelJob, :set, person, site_id)
+
+  defp may_set?(:step_off, person, site_id),
+    do: Ash.can?({MishkaAutomation.StepTypeSwitch, :turn_on}, person, tenant: site_id)
+
+  defp may_set?(_why, _person, _site_id), do: false
+
+  defp link_class,
+    do:
+      "inline-flex h-7 items-center rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-focus) no-underline hover:bg-(--pb-subtle) max-md:h-11"
+
+  @doc "A talk with nothing said yet: what can be asked."
+  def empty(assigns) do
+    ~H"""
+    <div
+      data-testid="assistant-empty"
+      class="rounded-[12px] border border-dashed border-(--pb-border-dashed) px-3 py-3 text-[12.5px] font-medium text-(--pb-text-hint)"
+    >
+      <p>
+        {gettext(
+          "Say what the workflow should do, in your own words. The assistant writes it into this draft, and nothing goes live until you publish."
+        )}
+      </p>
+      <p class="mt-2">
+        {gettext(~s(Such as: "Every Monday collect the new posts and send me a summary to approve."))}
+      </p>
+    </div>
+    """
+  end
+
+  attr(:message, :map, required: true)
+  attr(:writer, :string, required: true)
+  attr(:newest?, :boolean, required: true, doc: "whether it is the newest answer")
+  attr(:undo, :atom, required: true, doc: "`:there`, `:undone`, `:gone` or nil")
+  attr(:may_undo?, :boolean, required: true)
+  attr(:sure, :any, required: true)
+  attr(:budget, :string, default: nil, doc: "where the budget is that held it")
+  attr(:turns, :map, required: true)
+  attr(:writes, :map, default: nil)
+  attr(:slow?, :boolean, required: true)
+  attr(:may_stop?, :boolean, required: true)
+  attr(:target, :any, required: true)
+  slot(:answer, doc: "the box that answers a question back")
+
+  @doc "One message: what a person asked, or what the assistant answered."
+  def message(%{message: %{role: :person}} = assigns) do
+    ~H"""
+    <li
+      id={"assistant-message-#{@message.id}"}
+      data-testid="assistant-message"
+      data-role="person"
+      class="max-w-[88%] self-end rounded-[12px] border border-(--pb-focus-line) bg-(--pb-focus-soft) px-3 py-2.5"
+    >
+      <p class="text-[11px] font-bold text-(--pb-focus)">{@writer}</p>
+      <p
+        :if={is_map(@message.about)}
+        class="mt-0.5 text-[11px] font-semibold text-(--pb-text-hint)"
+      >
+        {gettext("About \"{$step}\"", step: @message.about["name"])}
+      </p>
+      <p
+        class="mt-1 whitespace-pre-wrap break-words text-[12.5px] font-medium text-(--pb-ink)"
+        phx-no-format
+      >{@message.text}</p>
+    </li>
+    """
+  end
+
+  def message(assigns) do
+    ~H"""
+    <li
+      id={"assistant-message-#{@message.id}"}
+      data-testid="assistant-message"
+      data-role="assistant"
+      data-state={@message.state}
+      class={[
+        "max-w-[94%] rounded-[12px] border px-3 py-2.5",
+        look(@message.state)
+      ]}
+    >
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span class="text-[11px] font-bold text-(--pb-focus)">{@writer}</span>
+        <span
+          :if={mark(@message)}
+          class={["rounded-[20px] px-2 py-0.5 text-[10.5px] font-bold", mark_look(@message.state)]}
+        >
+          {mark(@message)}
+        </span>
+      </div>
+
+      <.work
+        :if={@message.state == :working}
+        turns={@turns}
+        writes={@writes}
+        slow?={@slow?}
+        may_stop?={@may_stop?}
+        target={@target}
+      />
+
+      <p
+        :if={@message.text not in [nil, ""]}
+        data-testid="assistant-text"
+        class="mt-1 whitespace-pre-wrap break-words text-[12.5px] font-medium text-(--pb-ink)"
+        phx-no-format
+      >{bare(@message.text)}</p>
+
+      <.changed :if={@message.changed != []} {assigns} />
+      <.tried :if={@message.note || @message.tried != []} message={@message} />
+      <.next :if={@message.state != :working} {assigns} />
+
+      <div :if={@answer != []} class="mt-2.5">{render_slot(@answer)}</div>
+
+      <p
+        :if={paid?(@message.cost)}
+        data-testid="assistant-cost"
+        class="mt-2 text-[10.5px] font-semibold text-(--pb-text-hint)"
+      >
+        {gettext("This answer cost {$cost}", cost: Words.cost(@message.cost, 0, 3))}
+      </p>
+    </li>
+    """
+  end
+
+  defp look(:asks), do: "border-(--pb-focus-line-3) bg-(--pb-focus-soft-4)"
+
+  defp look(state) when state in [:stopped, :failed],
+    do: "border-(--pb-warning-line) bg-(--pb-float)"
+
+  defp look(_state), do: "border-(--pb-border) bg-(--pb-float)"
+
+  defp mark(%{state: :asks}), do: gettext("It asks you")
+  defp mark(%{state: :stopped}), do: gettext("Stopped before it was done")
+  defp mark(%{state: :failed}), do: gettext("It could not finish")
+  defp mark(_message), do: nil
+
+  defp mark_look(:asks), do: "bg-(--pb-focus-soft-2) text-(--pb-focus)"
+  defp mark_look(_state), do: "bg-(--pb-warning-soft) text-(--pb-warning)"
+
+  defp paid?(%Decimal{} = cost), do: Decimal.positive?(cost)
+  defp paid?(_none), do: false
+
+  ## What it does now
+
+  attr(:turns, :map, required: true)
+  attr(:writes, :map, default: nil)
+  attr(:slow?, :boolean, required: true)
+  attr(:may_stop?, :boolean, required: true)
+  attr(:target, :any, required: true)
+
+  defp work(assigns) do
+    ~H"""
+    <div class="mt-1.5 flex flex-col gap-1.5">
+      <ul class="m-0 flex list-none flex-col gap-1 p-0" data-testid="assistant-doing">
+        <li
+          :for={line <- doing(@turns)}
+          class="flex items-start gap-1.5 text-[12px] font-medium text-(--pb-text-3)"
+        >
+          <span class="mt-0.5 flex-none text-(--pb-success)">
+            <Components.glyph name="check" size={12} />
+          </span>
+          {line}
+        </li>
+      </ul>
+      <p
+        :if={@writes && String.trim(@writes.text) != ""}
+        class="whitespace-pre-wrap break-words text-[12.5px] font-medium text-(--pb-ink)"
+        phx-no-format
+      >{bare(@writes.text)}</p>
+      <div class="flex items-center gap-2 text-[12px] font-semibold text-(--pb-text-hint)">
+        <span class="size-[13px] flex-none animate-spin rounded-full border-2 border-(--pb-focus-line-5) border-t-(--pb-focus-from) motion-reduce:animate-none" />
+        <span class="flex-auto">
+          {gettext("The assistant reads the workflow and writes a change…")}
+        </span>
+        <button
+          :if={@may_stop?}
+          type="button"
+          phx-click="stop"
+          phx-target={@target}
+          data-testid="assistant-stop"
+          class={[quiet(), "phx-click-loading:opacity-60"]}
+        >
+          {gettext("Stop")}
+        </button>
+      </div>
+      <p
+        :if={@slow?}
+        data-testid="assistant-slow"
+        class="text-[11.5px] font-medium text-(--pb-text-hint)"
+      >
+        {gettext(
+          "It takes longer than most. It ends by itself after 3 minutes, and what it changed by then stays in the draft."
+        )}
+      </p>
+    </div>
+    """
+  end
+
+  defp quiet,
+    do:
+      "h-[30px] flex-none rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-3 text-[11.5px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle) max-md:h-11"
+
+  # One line for each thing it did, two alike in a row once.
+  defp doing(turns) do
+    turns
+    |> Enum.sort()
+    |> Enum.flat_map(&elem(&1, 1))
+    |> Enum.map(&did/1)
+    |> Enum.dedup()
+  end
+
+  defp did(%{"tool" => "workflows.read_graph"}), do: gettext("Read the draft")
+  defp did(%{"tool" => "workflows.step_types"}), do: gettext("Looked for the steps it needs")
+  defp did(%{"tool" => "workflows.check"}), do: gettext("Checked the draft")
+
+  defp did(%{"tool" => "workflows.apply", "state" => state}) when state in ["ran", "approved"],
+    do: gettext("Changed the draft")
+
+  defp did(%{"tool" => "workflows.apply", "state" => "started"}),
+    do: gettext("Sends a change to the draft")
+
+  defp did(%{"tool" => "workflows.apply"}),
+    do: gettext("A change was not right, and it tries again")
+
+  defp did(_call), do: gettext("Looked something up")
+
+  ## What changed
+
+  defp changed(assigns) do
+    lines = Enum.zip_with(assigns.message.changed, parts(assigns.message), &{&1, place(&2)})
+    assigns = assign(assigns, lines: lines, asks?: match?({:undo, _id, _more}, assigns.sure))
+
+    ~H"""
+    <section
+      class="mt-2.5 rounded-[10px] border border-(--pb-border) bg-(--pb-subtle) px-[11px] py-[9px]"
+      data-testid="assistant-changed"
+    >
+      <h4 class="m-0 text-[10.5px] font-bold text-(--pb-text-hint)">
+        {gettext("What changed in the draft")}
+      </h4>
+      <.lines lines={@lines} target={@target} />
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <span
+          :if={@undo != :undone}
+          class="rounded-[20px] bg-(--pb-success-soft-3) px-2.5 py-0.5 text-[10.5px] font-bold text-(--pb-success)"
+        >
+          {gettext("Applied to the draft")}
+        </span>
+        <span
+          :if={@undo == :undone}
+          data-testid="assistant-undone"
+          class="rounded-[20px] border border-(--pb-border) px-2.5 py-0.5 text-[10.5px] font-bold text-(--pb-text-3)"
+        >
+          {gettext("Taken back")}
+        </span>
+        <span class="flex-auto"></span>
+        <button
+          :if={
+            @undo == :there and @may_undo? and @message.state != :working and
+              not sure?(@sure, @message)
+          }
+          type="button"
+          phx-click="undo"
+          phx-value-id={@message.id}
+          phx-target={@target}
+          data-testid="assistant-undo"
+          class={quiet()}
+        >
+          {gettext("Undo")}
+        </button>
+      </div>
+      <div
+        :if={sure?(@sure, @message)}
+        data-testid="assistant-undo-sure"
+        role="alert"
+        class="mt-2 border-t border-(--pb-divider) pt-2"
+      >
+        <p class="text-[12px] font-medium text-(--pb-text-2)">
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{One change was made after this one. It is taken back too.}}\n* {{{$count} changes were made after this one. They are taken back too.}}",
+            count: elem(@sure, 2)
+          )}
+        </p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            phx-click="undo_all"
+            phx-value-id={@message.id}
+            phx-target={@target}
+            class={[quiet(), "text-(--pb-danger)"]}
+          >
+            {gettext("Take them back")}
+          </button>
+          <button type="button" phx-click="keep" phx-target={@target} class={quiet()}>
+            {gettext("Keep them")}
+          </button>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp sure?({:undo, id, _more}, %{id: id}), do: true
+  defp sure?(_sure, _message), do: false
+
+  # One part a sentence; a message kept without them has none to choose.
+  defp parts(%{parts: parts, changed: changed}),
+    do: parts ++ List.duplicate(%{}, max(length(changed) - length(parts), 0))
+
+  defp place(%{"step" => id}) when is_binary(id), do: {"step", id}
+  defp place(%{"group" => id}) when is_binary(id), do: {"group", id}
+  defp place(%{"pipe" => id}) when is_binary(id), do: {"pipe", id}
+  defp place(_none), do: nil
+
+  attr(:lines, :list, required: true, doc: "`{sentence, {part, id} | nil}`")
+  attr(:target, :any, required: true)
+
+  # Lines on parts of the draft: a press chooses the part on the canvas.
+  defp lines(assigns) do
+    ~H"""
+    <ul class="m-0 mt-1 flex list-none flex-col p-0">
+      <li :for={{sentence, place} <- @lines}>
+        <button
+          :if={place}
+          type="button"
+          phx-click="show"
+          phx-value-part={elem(place, 0)}
+          phx-value-id={elem(place, 1)}
+          phx-target={@target}
+          title={gettext("Show it on the canvas")}
+          class="-mx-1.5 w-[calc(100%+12px)] rounded-[7px] border-none bg-transparent px-1.5 py-1 text-start text-[12px] font-semibold text-(--pb-text-2) underline decoration-(--pb-border-hover) underline-offset-2 hover:bg-(--pb-focus-soft) hover:text-(--pb-focus) max-md:min-h-11"
+        >
+          {sentence}
+        </button>
+        <span :if={is_nil(place)} class="block py-1 text-[12px] font-medium text-(--pb-text-2)">
+          {sentence}
+        </span>
+      </li>
+    </ul>
+    """
+  end
+
+  ## What it could not do
+
+  attr(:message, :map, required: true)
+
+  defp tried(assigns) do
+    ~H"""
+    <section class="mt-2.5" data-testid="assistant-tried">
+      <h4 class="m-0 text-[10.5px] font-bold text-(--pb-text-hint)">
+        {if @message.state == :working,
+          do: gettext("What it tried last"),
+          else: gettext("What it could not do, and why")}
+      </h4>
+      <p :if={@message.note} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">
+        {@message.note}
+      </p>
+      <p :for={line <- @message.tried} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">
+        {line}
+      </p>
+    </section>
+    """
+  end
+
+  ## What the person does next
+
+  # The lines are the Audit's when the answer ended, so only the newest answer shows them; the Audit
+  # tab always has today's.
+  # What holds nothing up is told in three lines at most: "See all in Audit" has the rest.
+  defp next(assigns) do
+    to_do = if assigns.undo == :undone, do: [], else: assigns.message.to_do
+    {tries, rest} = Enum.split_with(to_do, & &1["try"])
+    {first, later} = Enum.split_with(rest, &EndAnswer.missing?/1)
+
+    assigns =
+      assign(assigns,
+        first: held(first),
+        later: later |> held() |> Enum.take(3),
+        try?: tries != [] and first == []
+      )
+
+    ~H"""
+    <section
+      :if={@newest? and (said_next(@message) || @first != [] || @later != [] || @budget)}
+      class="mt-2.5"
+      data-testid="assistant-next"
+    >
+      <h4 class="m-0 text-[10.5px] font-bold text-(--pb-text-hint)">
+        {gettext("What you do next")}
+      </h4>
+      <p :if={said_next(@message)} class="mt-1 text-[12px] font-medium text-(--pb-text-2)">
+        {said_next(@message)}
+      </p>
+      <div :if={@first != []} class="mt-1.5" data-testid="assistant-to-do" data-holds="true">
+        <p class="text-[12px] font-bold text-(--pb-warning)">
+          {gettext("Set this up before you publish")}
+        </p>
+        <.lines lines={@first} target={@target} />
+      </div>
+      <div :if={@later != []} class="mt-1.5" data-testid="assistant-to-do" data-holds="false">
+        <p class="text-[12px] font-bold text-(--pb-text-3)">{gettext("Worth a look")}</p>
+        <.lines lines={@later} target={@target} />
+      </div>
+      <div class="mt-1.5 flex flex-wrap gap-2 empty:hidden">
+        <button
+          :if={@try? and @may_undo?}
+          type="button"
+          phx-click="audit_fix"
+          phx-value-rule="sandbox"
+          phx-value-fix="try"
+          data-testid="assistant-try"
+          class={quiet()}
+        >
+          {gettext("Try it in the sandbox")}
+        </button>
+        <button
+          :if={@first != [] or @later != []}
+          type="button"
+          phx-click={Phoenix.LiveView.JS.push("set_rail_tab", value: %{tab: "audit"})}
+          class={quiet()}
+        >
+          {gettext("See all in Audit")}
+        </button>
+      </div>
+      <.link
+        :if={@budget}
+        navigate={@budget}
+        data-testid="assistant-budget"
+        class={[link_class(), "mt-1.5"]}
+      >
+        {gettext("Open the budget")}
+      </.link>
+    </section>
+    """
+  end
+
+  defp held(lines), do: Enum.map(lines, &{&1["message"], place(&1)})
+
+  defp said_next(%{next: next}) when is_binary(next), do: next
+
+  defp said_next(%{state: :done, changed: [_one | _more], to_do: to_do}) do
+    case Enum.any?(to_do, &EndAnswer.missing?/1) do
+      true -> nil
+      false -> gettext("Look at it on the canvas, try it in the sandbox, then publish it.")
+    end
+  end
+
+  defp said_next(_message), do: nil
+
+  ## Around the box
+
+  attr(:about, :map, required: true)
+  attr(:target, :any, required: true)
+
+  @doc "The step the next message is about, and the way to mean the whole workflow."
+  def about(assigns) do
+    ~H"""
+    <div
+      data-testid="assistant-about"
+      class="flex items-center gap-2 text-[11.5px] font-semibold text-(--pb-text-3)"
+    >
+      <span class="min-w-0 truncate">{gettext("About \"{$step}\"", step: @about["name"])}</span>
+      <Parts.small
+        id="assistant-whole"
+        click={Phoenix.LiveView.JS.push("whole", value: %{step: @about["step"]}, target: @target)}
+      >
+        {gettext("The whole workflow")}
+      </Parts.small>
+    </div>
+    """
+  end
+
+  attr(:sure?, :boolean, required: true)
+  attr(:target, :any, required: true)
+
+  @doc "Clear the talk, which asks first."
+  def clear(assigns) do
+    ~H"""
+    <button
+      :if={not @sure?}
+      type="button"
+      phx-click="ask_clear"
+      phx-target={@target}
+      data-testid="assistant-clear"
+      class="self-start border-none bg-transparent p-0 text-[11.5px] font-bold text-(--pb-text-hint) underline underline-offset-2 hover:text-(--pb-ink) max-md:min-h-11"
+    >
+      {gettext("Clear the talk")}
+    </button>
+    <div
+      :if={@sure?}
+      role="alert"
+      data-testid="assistant-clear-sure"
+      class="rounded-[12px] border border-(--pb-border) bg-(--pb-subtle) px-3 py-2.5"
+    >
+      <p class="text-[12px] font-medium text-(--pb-text-2)">
+        {gettext(
+          "The talk is deleted for everyone who edits this workflow. The draft stays as it is."
+        )}
+      </p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <button
+          type="button"
+          phx-click="clear"
+          phx-target={@target}
+          class={[quiet(), "text-(--pb-danger)"]}
+        >
+          {gettext("Clear the talk")}
+        </button>
+        <button type="button" phx-click="keep" phx-target={@target} class={quiet()}>
+          {gettext("Keep it")}
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  # A model asked for plain sentences still marks a word now and then; the marks are not words.
+  defp bare(text), do: String.replace(text, ["**", "`"], "")
+end

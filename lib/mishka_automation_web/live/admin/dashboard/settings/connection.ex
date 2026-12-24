@@ -344,7 +344,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp tested_tone(%{outcome: :refused}), do: :error
   defp tested_tone(_test), do: :warn
 
-  defp tested_text(%{outcome: :answered, status: nil, message: message}), do: message
+  defp tested_text(%{outcome: :answered, message: message}) when is_binary(message), do: message
 
   defp tested_text(%{outcome: :answered, ms: ms, status: status}),
     do: gettext("The test passed. It answered {$status} in {$ms} ms.", status: status, ms: ms)

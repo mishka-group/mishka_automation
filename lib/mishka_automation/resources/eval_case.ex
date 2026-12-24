@@ -51,6 +51,8 @@ defmodule MishkaAutomation.EvalCase do
     :master_edit,
     :hold,
     :master_hold,
+    :fetch_again,
+    :master_fetch_again,
     :remove,
     :master_remove
   ]
@@ -120,6 +122,29 @@ defmodule MishkaAutomation.EvalCase do
       change TenantFromSite
       change EvalCaseFits
       change set_attribute(:origin, :hand)
+    end
+
+    update :keep_reads do
+      description "Keeps the answers of the steps that read outside, so the tries after this one read the same: the suite's run's own."
+      accept [:kept]
+    end
+
+    update :fetch_again do
+      description "Forgets what a case of the person's own site keeps of outside pages and tools; its next run fetches them again."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      change set_attribute(:kept, %{})
+    end
+
+    update :master_fetch_again do
+      description "Forgets what a case of any site keeps of outside pages and tools: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:kept, %{})
     end
 
     create :copy do
@@ -206,7 +231,7 @@ defmodule MishkaAutomation.EvalCase do
   end
 
   policies do
-    policy action([:copy, :ship, :unship]) do
+    policy action([:copy, :ship, :unship, :keep_reads]) do
       forbid_if always()
     end
 
@@ -298,6 +323,13 @@ defmodule MishkaAutomation.EvalCase do
       default false
 
       description "Held back: it runs and counts, and is never shown to a lesson or a prompt proposal."
+    end
+
+    attribute :kept, :map do
+      allow_nil? false
+      default %{}
+
+      description "What a step that reads outside answered, by the step's key: every try reads this and nothing outside is asked (`MishkaAutomation.Evals.Trial`). Its private details are written over."
     end
 
     create_timestamp :inserted_at, public?: true

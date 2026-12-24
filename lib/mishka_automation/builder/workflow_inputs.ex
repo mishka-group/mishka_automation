@@ -11,16 +11,17 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
   The rail moves a field up or down with `moved/3`, one undo step too.
 
   The shape rides in the builder graph's `meta` under `"draft"` (`MishkaAutomationWeb.Builder.Document`),
-  so each change is the graph with its new shape (`op/2`). What a field holds beyond the five
-  columns (its help, format, bounds, choices, or the fields of a group or a list, set in the Code
-  view) stays with it while it keeps its type, found by its name, or by its place when it was
+  so each change is the graph with its new shape (`op/2`). A list or a group opens the fields of its
+  item under it (`MishkaAutomation.Builder.ItemFields`), and a choice opens a box with one choice on
+  each line. What a field holds beyond the form's columns (its help, format, bounds, or fields two
+  levels deep, set in the Code view) stays with it while it keeps its type, found by its name, or by its place when it was
   renamed. A row with no name is left out, and no row at all takes the shape away. The Audit
   refuses a shape `MishkaAutomation.Schema.builder/1` refuses, through the draft's definition.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{Typed, WorkflowInputs}
+  alias MishkaAutomation.Builder.{ItemFields, Typed, WorkflowInputs}
 
   @columns ~w(name label type required default)
   @as_text ~w(string text date datetime select)
@@ -56,7 +57,7 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "A run reads each one as input.<name>: small letters, digits and _. Choices and the fields of a group or a list are set in the Code view."
+                "A run reads each one as input.<name>: small letters, digits and _. A list or a group opens the fields of its item. A choice is read in small letters, with _ for a space."
               )
             end
           end
@@ -105,8 +106,29 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
               label fn -> dgettext("mishka_gervaz", "Default") end
             end
           end
+
+          nested_field :choices, :textarea do
+            visible &ItemFields.chooses?/1
+
+            ui do
+              label fn -> dgettext("mishka_gervaz", "Choices, one on each line") end
+            end
+          end
+
+          nested_field :fields, :key_list do
+            visible &ItemFields.holds?/1
+            options ItemFields.keys()
+
+            ui do
+              label fn -> dgettext("mishka_gervaz", "What one item holds") end
+              add_label fn -> dgettext("mishka_gervaz", "+ Add a field of the item") end
+              remove_label fn -> dgettext("mishka_gervaz", "Remove") end
+            end
+          end
         end
       end
+
+      events ItemFields
 
       hooks do
         on_validate &Typed.changed/2
@@ -139,7 +161,7 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
 
   @doc """
   The form's rows of an input shape: each field's five columns, its default as the text the box
-  shows (JSON for a value that is not text).
+  shows (JSON for a value that is not text), and the rows of the fields its item holds.
   """
   @spec rows(map() | nil) :: [map()]
   def rows(inputs) do
@@ -149,7 +171,29 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
         "label" => field["label"],
         "type" => field["type"] || "string",
         "required" => field["required"] == true,
-        "default" => shown(field["default"])
+        "default" => shown(field["default"]),
+        "choices" => choice_lines(field),
+        "fields" => item_rows(field)
+      }
+    end
+  end
+
+  @doc "The words of a field's choices as the form's box holds them, one on each line."
+  @spec choice_lines(map()) :: String.t() | nil
+  def choice_lines(%{"options" => [_first | _more] = options}),
+    do: Enum.map_join(options, "\n", &(&1["label"] || &1["value"]))
+
+  def choice_lines(_field), do: nil
+
+  @doc "The rows of the fields a list's item or a group holds, as the form draws them."
+  @spec item_rows(map()) :: [map()]
+  def item_rows(field) do
+    for inner <- fields(field) do
+      %{
+        "name" => inner["name"],
+        "label" => inner["label"],
+        "type" => inner["type"] || "string",
+        "required" => inner["required"] == true
       }
     end
   end
@@ -163,17 +207,15 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
   `stored` one: `nil` when no row has a name.
   """
   @spec from_rows(map() | list() | nil, map() | nil) :: map() | nil
-  def from_rows(rows, stored) do
+  def from_rows(rows, stored), do: rows |> made(fields(stored)) |> shaped(stored)
+
+  defp made(rows, was) do
     rows = rows |> listed() |> Enum.filter(&named?/1)
-    was = fields(stored)
     names = MapSet.new(rows, &String.trim(&1["name"]))
 
-    fields =
-      rows
-      |> Enum.with_index()
-      |> Enum.map(fn {row, at} -> field(row, kept(was, row, at, names)) end)
-
-    shaped(fields, stored)
+    rows
+    |> Enum.with_index()
+    |> Enum.map(fn {row, at} -> field(row, kept(was, row, at, names)) end)
   end
 
   defp shaped([], _stored), do: nil
@@ -185,6 +227,7 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
   def listed(%{} = rows),
     do:
       rows
+      |> Map.delete("_empty")
       |> Enum.sort_by(fn {index, _row} -> String.to_integer(index) end)
       |> Enum.map(&elem(&1, 1))
 
@@ -226,16 +269,68 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
       "type" => type,
       "required" => row["required"] in [true, "true", "on"]
     })
-    |> inner(row, type)
+    |> inner(row, stored, type)
+    |> choices(row, type)
     |> default(row, stored, type)
   end
 
-  # The fields one item of a list or a group holds, for a row that says them (an agent's; the form
-  # has no column for them).
-  defp inner(field, %{"fields" => [_one | _more] = rows}, type) when type in ~w(group list),
-    do: Map.put(field, "fields", rows |> Enum.filter(&named?/1) |> Enum.map(&field(&1, %{})))
+  # The fields one item of a list or a group holds, for a row that says them. A field that becomes a
+  # list or a group from another type sends none yet.
+  defp inner(field, %{"fields" => rows}, stored, type) when type in ~w(group list),
+    do: Map.put(field, "fields", made(rows, fields(stored)))
 
-  defp inner(field, _row, _type), do: field
+  defp inner(field, _row, _stored, _type), do: field
+
+  # The choices of a select: the lines a person types, or the list an agent says, each its words or a
+  # map with its value. A choice that keeps its words keeps the value and the note it was stored with.
+  defp choices(field, row, type) when type in ~w(select multi_select) do
+    case row["options"] || row["choices"] do
+      lines when is_binary(lines) ->
+        put_choices(field, lines |> String.split("\n") |> Enum.map(&String.trim/1))
+
+      list when is_list(list) ->
+        put_choices(field, list)
+
+      _unsaid ->
+        field
+    end
+  end
+
+  defp choices(field, _row, _type), do: field
+
+  defp put_choices(field, said) do
+    stored = Map.new(field["options"] || [], &{&1["label"], &1})
+
+    options =
+      said
+      |> Enum.reject(&(&1 in ["", nil]))
+      |> Enum.with_index(1)
+      |> Enum.map(fn {choice, at} -> choice(choice, at, stored) end)
+      |> Enum.uniq_by(&(is_map(&1) && &1["value"]))
+
+    Map.put(field, "options", options)
+  end
+
+  defp choice(words, at, stored) when is_binary(words),
+    do: stored[words] || %{"value" => value(words, at), "label" => words}
+
+  defp choice(%{"value" => value} = choice, _at, _stored),
+    do: Map.put_new(choice, "label", to_string(value))
+
+  defp choice(other, _at, _stored), do: other
+
+  # Words with no letter a value may hold (Arabic, say) are read by their place.
+  defp value(words, at) do
+    words
+    |> String.downcase()
+    |> String.replace(~r/[^a-z0-9]+/, "_")
+    |> String.trim("_")
+    |> String.slice(0, 64)
+    |> case do
+      "" -> "choice_#{at}"
+      value -> value
+    end
+  end
 
   # Rows with no column for a default (a question's form) leave the field's own as it was.
   defp default(field, %{"default" => typed}, _stored, type),

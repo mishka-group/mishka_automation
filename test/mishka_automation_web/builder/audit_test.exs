@@ -540,6 +540,37 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              MishkaAutomation.Resources.Changes.Draft.problems(draft)
   end
 
+  test "a condition of a start on a value its field never has, and a role no project has, are told",
+       ctx do
+    found = fn only_when, role ->
+      settings = %{"event" => "cms_core:media:any_create", "only_when" => only_when}
+
+      tell = %{
+        "id" => "tell",
+        "group" => "collect",
+        "type" => "cms.notify",
+        "name" => "Tell them",
+        "settings" => %{"to" => ["role:" <> role], "title" => "New"}
+      }
+
+      [tell]
+      |> with_steps()
+      |> Map.put("triggers", [%{"type" => "event", "settings" => settings}])
+      |> document()
+      |> Audit.findings(ctx(ctx))
+    end
+
+    wrong = found.(~s(type is "image"), "editors")
+    assert [%{level: :warning, message: never}] = ruled(wrong, "trigger_value")
+    assert unmarked(never) =~ "It is one of: images, videos, documents."
+    assert [%{node: "tell", group: "People", message: nobody}] = ruled(wrong, "no_role")
+    assert unmarked(nobody) =~ "The roles are: viewer, runner, editor, publisher."
+
+    right = found.(~s(type is not "videos"), "editor")
+    assert ruled(right, "trigger_value") ++ ruled(right, "no_role") == []
+    assert ruled(found.(~s(name is "image"), "editor"), "trigger_value") == []
+  end
+
   describe "an outcome no path follows" do
     defp typed(id, type, settings),
       do: %{
@@ -1746,7 +1777,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       MishkaAutomation.Test.BlogDesk.install!()
     end
 
-    defp input_findings(ctx, tool, args) do
+    defp input_findings(ctx, tool, args, rule \\ "tool_input") do
       call = %{
         "id" => "make",
         "group" => "collect",
@@ -1759,7 +1790,22 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       |> with_steps()
       |> document()
       |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
-      |> ruled("tool_input")
+      |> ruled(rule)
+    end
+
+    test "makes one record each run: a slug with nothing of the run in it is told", ctx do
+      made = fn slug ->
+        args = %{"title" => "Roundup", "slug" => slug, "content" => "Words"}
+        input_findings(ctx, "blog:blog_post:create", args, "same_again")
+      end
+
+      assert [%{level: :warning, node: "make", message: message, suggestion: way}] =
+               made.("daily-roundup")
+
+      assert unmarked(message) == "Every run would make it with the same slug"
+      assert unmarked(way) =~ "daily-roundup-{{run.number}}"
+      assert made.("daily-roundup-{{run.number}}") == []
+      assert made.("") == []
     end
 
     test "is a warning that names what the tool needs, and not what it fills itself", ctx do

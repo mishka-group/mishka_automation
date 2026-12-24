@@ -7,7 +7,8 @@ defmodule MishkaAutomation.AI.SecondBrainRecordedTest do
   The three "Second brain" templates (#317) once each on a real model, OpenCode Go's
   `deepseek-v4.1-flash`, on ordinary texts written for this test: the news page of a shop that
   changes its delivery prices, the talk of a weekly shop meeting with a proposal nobody took and a
-  task nobody has, three meetings written by others, and a question that two of three notes answer. The tests hold what makes each
+  task nobody has, three meetings written by others, and a question that two of three notes answer. The three meetings are cases of the workflow's eval suite
+  too (#330), on the same recordings. The tests hold what makes each
   result worth keeping: the numbers are the page's, a proposal is no decision, two things said are
   linked only when a speaker linked them, and an answer names its sources.
 
@@ -23,7 +24,7 @@ defmodule MishkaAutomation.AI.SecondBrainRecordedTest do
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.Test.{AI, AIStandIn, GoGateway, KnowledgePageCase}
+  alias MishkaAutomation.Test.{AI, AIStandIn, Evals, GoGateway, KnowledgePageCase}
 
   @fixtures "test/fixtures/ai/opencode_go/openai_chat"
   @model "deepseek-v4.1-flash"
@@ -243,6 +244,59 @@ defmodule MishkaAutomation.AI.SecondBrainRecordedTest do
       assert Enum.any?(noted.tasks, &(&1 =~ ~r/^Cem: .*bremsschuhe.*Freitag/i))
       assert Enum.any?(noted.tasks, &(&1 =~ ~r/^Doris: .*Versicherung.*heute/))
       assert Enum.any?(noted.tasks, &(&1 =~ ~r/^Noch niemand: .*Website/))
+    end
+  end
+
+  describe "the same meetings as cases of the workflow's own suite" do
+    @links_named ["because", "since", "so that", "weil", "wegen", "damit"]
+    @decisions "steps.lines.output.decisions"
+    @tasks "steps.lines.output.tasks"
+
+    for {file, call, rules} <- [
+          {"bakery", "meeting_bakery",
+           [
+             {@decisions, ["Hill Mill", "until March"]},
+             {@tasks, ["Bo:", "Cy:", "Nobody yet:"]}
+           ]},
+          {"museum", "meeting_museum",
+           [{@decisions, ["potluck", "dehumidifier"]}, {@tasks, ["Priya:", "Lena:"]}]},
+          {"club_de", "meeting_club",
+           [
+             {@decisions, ["Sommerfest"]},
+             {@tasks, ["Erik:", "Cem:", "Doris:", "Noch niemand:"]}
+           ]}
+        ] do
+      @tag call: call
+      test "#{file}: its people and its decisions are there, no reason is made up, and no note is kept",
+           ctx do
+        workflow = made!(ctx, "meeting_notes")
+        suite = Evals.workflow_suite!(workflow, ctx.admin, tries: 1, cap: nil)
+        said = File.read!("test/fixtures/meetings/#{unquote(file)}.txt")
+
+        Evals.example!(suite, unquote(file),
+          input: %{"start" => %{"text" => said}},
+          expect:
+            [
+              {"rule.holds_none", %{path: @decisions, texts: @links_named}, must: true},
+              {"rule.shape", %{step: "facts"}, must: true}
+            ] ++
+              for(
+                {path, texts} <- unquote(Macro.escape(rules)),
+                do: {"rule.holds", %{path: path, texts: texts}}
+              )
+        )
+
+        run = Evals.try!(suite, ctx.admin)
+        Evals.assert_example(run, unquote(file), state: :pass)
+
+        assert [%{kind: :eval, tokens_in: tokens}] =
+                 Ash.read!(MishkaAutomation.Usage, tenant: ctx.site.id, authorize?: false)
+
+        assert tokens > 500
+
+        assert Ash.read!(MishkaAutomation.KnowledgeNote, tenant: ctx.site.id, authorize?: false) ==
+                 []
+      end
     end
   end
 

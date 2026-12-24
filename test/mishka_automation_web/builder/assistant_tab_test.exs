@@ -1,0 +1,453 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
+  @moduledoc """
+  The Assistant tab of the workflow builder (#324), on the builder's own page, with a scripted model:
+  asked by a site admin and by a master, what an answer says and what a press on it does, and each
+  state a site, a page or a person can be in.
+  """
+  # serve_localhost!/1 caches the master site, and the tab asks from the builder's page.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaAutomation.Test.EditorSession
+  import MishkaAutomation.Test.Spend, only: [budget!: 2, usage!: 2]
+  import MishkaCmsCore.Test.Admin
+  import MishkaCmsCore.Test.Text
+
+  alias MishkaAutomation.AI.Assistant
+  alias MishkaAutomation.{AssistantMessage, StepTypeSwitch}
+  alias MishkaAutomation.Test.{AI, AssistantPage}
+  alias MishkaAutomationWeb.Builder.WorkflowKind
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
+
+  @box "[data-testid=assistant-tab] form"
+  @newest "[data-testid=assistant-message][data-role=assistant]:last-of-type"
+
+  setup :serve_localhost!
+
+  setup %{site: site} = ctx do
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    master = create_admin("assistant-master@example.com")
+    AdminSite.keep(master, site.id)
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    opts = [actor: admin, tenant: site.id]
+    project = create_project!(%{name: "Desk"}, opts)
+    stand_in = AI.stand_in!()
+    if ctx[:model] != false, do: AI.provider!(stand_in, opts ++ (ctx[:provider] || []))
+    on_exit(&AssistantPage.close_all/0)
+
+    ctx = %{admin: admin, master: master, project: project, opts: opts, stand_in: stand_in}
+    Map.put(ctx, :workflow, workflow!(ctx, "Weekly posts"))
+  end
+
+  defp workflow!(ctx, name) do
+    draft = %{
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "wait",
+          "group" => "main",
+          "type" => "delay",
+          "name" => "Wait",
+          "settings" => %{"seconds" => 5}
+        }
+      ]
+    }
+
+    create_workflow!(%{name: name, project_id: ctx.project.id, draft: draft}, ctx.opts)
+  end
+
+  # The builder of `workflow` as `person` has it open, on its Assistant tab.
+  defp tab(person, workflow) do
+    {:ok, view, _html} =
+      build_conn_for_host() |> log_in(person) |> live(Routes.builder_path(workflow.id))
+
+    render_async(view)
+    render_hook(view, "set_rail_tab", %{"tab" => "assistant"})
+    render_async(view)
+    view
+  end
+
+  # The page after what it was told: a message goes to the page, and from there to its tab.
+  defp seen(view) do
+    render(view)
+    render(view)
+    view
+  end
+
+  defp send!(view, text) do
+    view |> form(@box, %{"form" => %{"text" => text}}) |> render_submit()
+    seen(view)
+  end
+
+  defp asked!(view, text) do
+    send!(view, text)
+    drain()
+    seen(view)
+  end
+
+  defp says(ctx, text), do: AI.expect_call(ctx.stand_in, {:text, text})
+
+  defp applies(ctx, ops) do
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_call, "workflows-apply",
+       %{"input" => %{"id" => ctx.workflow.id, "label" => "As asked", "ops" => ops}}}
+    )
+  end
+
+  defp note(id, name) do
+    %{
+      "op" => "add_step",
+      "group" => "main",
+      "type" => "flow.log",
+      "id" => id,
+      "name" => name,
+      "settings" => %{"message" => "Hello"}
+    }
+  end
+
+  defp steps(workflow), do: Enum.map(session(workflow).document.nodes, & &1.id)
+
+  # What the page's parts with the test id `id` say, as a person reads it.
+  defp said(view, id) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=#{id}]")
+    |> LazyHTML.text()
+    |> unmarked()
+    |> String.replace(~r/\s+/, " ")
+  end
+
+  defp messages(ctx),
+    do: AssistantMessage |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+  for who <- [:admin, :master] do
+    describe "a #{who}" do
+      @describetag who: who
+
+      test "asks, sees what changed, presses it, and takes it back", ctx do
+        view = tab(ctx[ctx.who], ctx.workflow)
+        assert said(view, "assistant-head") =~ "works on this workflow"
+        assert has_element?(view, "[data-testid=assistant-empty]")
+
+        applies(ctx, [note("first", "Say hello"), note("second", "Say bye")])
+        says(ctx, "It now says **hello** and `bye`.")
+        send!(view, "Say hello and bye.")
+        assert has_element?(view, "#{@newest}[data-state=working]")
+        assert has_element?(view, "[data-testid=assistant-stop]")
+        refute has_element?(view, @box), "one answer at a time"
+
+        drain()
+        seen(view)
+        assert has_element?(view, "#{@newest}[data-state=done]", "It now says hello and bye.")
+        assert said(view, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)
+        assert said(view, "assistant-next") =~ "Look at it on the canvas"
+        assert steps(ctx.workflow) == ["trigger", "wait", "first", "second"]
+        view |> element("[data-testid=assistant-try]") |> render_click()
+        assert has_element?(view, "[data-testid=builder-preview-window]")
+
+        view
+        |> element("[data-testid=assistant-changed] li:nth-child(2) button")
+        |> render_click()
+
+        assert has_element?(view, "[data-testid=assistant-about]", "Say bye")
+
+        view |> element("[data-testid=assistant-undo]") |> render_click()
+        assert steps(ctx.workflow) == ["trigger", "wait"]
+        assert has_element?(view, "[data-testid=assistant-undone]")
+        refute has_element?(view, "[data-testid=assistant-undo]")
+      end
+
+      test "reads the question back as a question, and answers it in its own box", ctx do
+        view = tab(ctx[ctx.who], ctx.workflow)
+        says(ctx, "Two channels could take it. Which one do you mean?")
+        asked!(view, "Tell the team.")
+
+        assert has_element?(view, "#{@newest}[data-state=asks] form label", "Your answer")
+        assert said(view, "assistant-message") != ""
+        refute has_element?(view, "[data-testid=assistant-changed]")
+
+        applies(ctx, [note("tell", "Tell the team")])
+        says(ctx, "It tells the team by e-mail now.")
+        asked!(view, "By e-mail.")
+        assert has_element?(view, "#{@newest}[data-state=done]")
+        refute has_element?(view, "[data-state=asks] form"), "an answered question has no box"
+        assert has_element?(view, "#{@box} label", "Ask for a change")
+      end
+
+      @tag model: false
+      test "on a site with no model reads why, and where one is set", ctx do
+        view = tab(ctx[ctx.who], ctx.workflow)
+        assert said(view, "assistant-missing") =~ "The site has no model for the assistant"
+
+        assert has_element?(
+                 view,
+                 ~s([data-testid=assistant-missing] a[href*="settings?section=models"])
+               )
+
+        refute has_element?(view, @box)
+      end
+    end
+  end
+
+  test "an answer names what waits for the person, each line on its part", ctx do
+    view = tab(ctx.admin, ctx.workflow)
+
+    applies(ctx, [
+      %{"op" => "add_step", "group" => "main", "type" => "http", "id" => "get", "name" => "Get"}
+    ])
+
+    says(ctx, "It fetches a page now.")
+    asked!(view, "Fetch a page.")
+
+    assert has_element?(view, "[data-testid=assistant-to-do][data-holds=true] button")
+
+    view
+    |> element("[data-testid=assistant-to-do][data-holds=true] li:first-child button")
+    |> render_click()
+
+    assert has_element?(view, "[data-testid=assistant-about]", "Get")
+
+    render_hook(view, "set_rail_tab", %{"tab" => "audit"})
+    refute has_element?(view, "[data-testid=assistant-tab]")
+  end
+
+  test "an answer that was refused says what it tried and why it is not there", ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    applies(ctx, [%{"op" => "remove_step", "step" => "nobody"}])
+    says(ctx, "That step is gone.")
+    asked!(view, "Remove the last step.")
+
+    tried = said(view, "assistant-tried")
+    assert tried =~ "What it could not do, and why"
+    refute has_element?(view, "[data-testid=assistant-changed]")
+  end
+
+  test "Undo says how many later changes go with it, and Keep them leaves the draft", ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    applies(ctx, [note("first", "Say hello")])
+    says(ctx, "It says hello.")
+    asked!(view, "Say hello.")
+
+    {:ok, _session} =
+      DocumentSession.apply_op(
+        session(ctx.workflow).token,
+        %{"kind" => "rename", "id" => "wait", "label" => "Pause"},
+        actor: ctx.admin,
+        params: %{"id" => ctx.workflow.id}
+      )
+
+    seen(view)
+    view |> element("[data-testid=assistant-undo]") |> render_click()
+    assert said(view, "assistant-undo-sure") =~ "One change was made after this one"
+    assert steps(ctx.workflow) == ["trigger", "wait", "first"]
+
+    view |> element("[data-testid=assistant-undo-sure] button", "Keep them") |> render_click()
+    refute has_element?(view, "[data-testid=assistant-undo-sure]")
+    assert steps(ctx.workflow) == ["trigger", "wait", "first"]
+
+    view |> element("[data-testid=assistant-undo]") |> render_click()
+
+    view
+    |> element("[data-testid=assistant-undo-sure] button", "Take them back")
+    |> render_click()
+
+    assert steps(ctx.workflow) == ["trigger", "wait"]
+  end
+
+  test "Stop ends the answer that works, and the box is there again", ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    send!(view, "Say hello.")
+    view |> element("[data-testid=assistant-stop]") |> render_click()
+    drain()
+    seen(view)
+    assert has_element?(view, "#{@newest}[data-state=stopped]")
+    assert said(view, "assistant-tried") =~ "A person stopped it"
+    assert has_element?(view, @box)
+  end
+
+  test "what the model writes is shown as it writes, with a line for each thing it does", ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    send!(view, "Say hello.")
+    %{run_id: run_id} = Enum.find(messages(ctx), &(&1.state == :working))
+
+    Phoenix.PubSub.broadcast(
+      MishkaCmsCore.PubSub,
+      MishkaAutomation.Topics.agent(run_id),
+      {:agent_text, %{step_id: "assistant", visit: 1, turn: 1, text: "I add a step"}}
+    )
+
+    seen(view)
+    assert has_element?(view, @newest, "I add a step")
+    refute has_element?(view, "[data-testid=assistant-slow]")
+
+    Phoenix.LiveView.send_update(view.pid, MishkaAutomationWeb.AI.AssistantTab,
+      id: "pb-kind-rail-assistant",
+      slow: run_id
+    )
+
+    seen(view)
+    assert said(view, "assistant-slow") =~ "ends by itself after 3 minutes"
+
+    applies(ctx, [note("first", "Say hello")])
+    says(ctx, "It says hello.")
+    drain()
+    seen(view)
+    refute has_element?(view, "[data-testid=assistant-slow]")
+    assert has_element?(view, "#{@newest}[data-state=done]")
+  end
+
+  test "a message is about the step chosen on the canvas, or the whole workflow by a press",
+       ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    render_hook(view, "select", %{"type" => "node", "id" => "wait"})
+    assert said(view, "assistant-about") =~ ~s(About "Wait")
+    says(ctx, "It waits five seconds.")
+    asked!(view, "What does this step do?")
+
+    assert %{about: %{"step" => "wait", "name" => "Wait"}} =
+             Enum.find(messages(ctx), &(&1.role == :person))
+
+    %{body: body} = AI.assert_asked(ctx.stand_in)
+    assert inspect(body) =~ "Wait (wait)"
+    assert has_element?(view, "[data-role=person]", ~s(About))
+
+    view |> element("#assistant-whole") |> render_click()
+    refute has_element?(view, "[data-testid=assistant-about]")
+  end
+
+  test "a refused message stays in the box with its reason under it", ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    send!(view, "   ")
+    assert has_element?(view, @box, "Write what you want first.")
+    assert messages(ctx) == []
+  end
+
+  @tag provider: [prices: %{"stand-in-small" => {"0", "10000"}}], capture_log: true
+  test "a budget that is spent says so, with the way to it", ctx do
+    budget!(ctx.site, cap: 20)
+    usage!(ctx.site, cost: "19.99")
+    view = tab(ctx.admin, ctx.workflow)
+    asked!(view, "Say hello.")
+    render_async(view)
+    assert has_element?(view, "#{@newest}[data-state=failed]")
+    assert has_element?(view, ~s([data-testid=assistant-budget][href*="trust?budget="]))
+  end
+
+  @tag capture_log: true
+  test "a provider that fails says so, and asking again is one press away", ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    # Nothing is scripted, so the provider answers 500.
+    asked!(view, "Say hello.")
+    assert has_element?(view, "#{@newest}[data-state=failed]")
+    assert said(view, "assistant-next") =~ "ask again later"
+    assert has_element?(view, @box)
+  end
+
+  test "a site that turned the Agent step off says so", ctx do
+    StepTypeSwitch
+    |> Ash.Changeset.for_create(:turn_off, %{key: "ai.agent", reason: "Not now"},
+      actor: ctx.master,
+      tenant: ctx.site.id
+    )
+    |> Ash.create!()
+
+    view = tab(ctx.admin, ctx.workflow)
+    assert said(view, "assistant-missing") =~ "turned off on this site"
+    assert has_element?(view, ~s([data-testid=assistant-missing] a[href$="steps/ai.agent"]))
+  end
+
+  test "a page closed in the middle leaves an answer that says so, read on the next page", ctx do
+    view = tab(ctx.admin, ctx.workflow)
+    applies(ctx, [note("first", "Say hello")])
+    says(ctx, "I could not change it.")
+    send!(view, "Say hello.")
+    ref = Process.monitor(view.pid)
+    GenServer.stop(view.pid)
+    assert_receive {:DOWN, ^ref, _, _, _}
+    drain()
+
+    again = tab(ctx.admin, ctx.workflow)
+    assert said(again, "assistant-tried") =~ "What it could not do, and why"
+    refute has_element?(again, "[data-testid=assistant-changed]")
+    assert has_element?(again, @box)
+  end
+
+  test "a second person sees the talk and the work live, with who asked, and no box", ctx do
+    first = tab(ctx.admin, ctx.workflow)
+    second = tab(ctx.master, ctx.workflow)
+    assert has_element?(second, "[data-testid=assistant-held]")
+    refute has_element?(second, @box)
+
+    applies(ctx, [note("first", "Say hello")])
+    says(ctx, "It says hello.")
+    asked!(first, "Say hello.")
+    seen(second)
+    assert has_element?(second, "[data-role=person]", "Say hello.")
+    refute has_element?(second, "[data-role=person]", "You")
+    assert has_element?(second, "#{@newest}[data-state=done]")
+    refute has_element?(second, "[data-testid=assistant-undo]")
+  end
+
+  test "the talk is read 20 at a time, and cleared for everyone after a question", ctx do
+    for n <- 1..12 do
+      page = %{kind: WorkflowKind.key(), id: ctx.workflow.id, person: ctx.admin}
+      said!(ctx, page, "Wish #{n}")
+    end
+
+    view = tab(ctx.admin, ctx.workflow)
+    refute has_element?(view, "[data-role=person]", ~r/Wish 1$/)
+    view |> element("[data-testid=assistant-earlier]") |> render_click()
+    render_async(view)
+    assert has_element?(view, "[data-role=person]", ~r/Wish 1$/)
+    refute has_element?(view, "[data-testid=assistant-earlier]")
+
+    view |> element("[data-testid=assistant-clear]") |> render_click()
+    assert said(view, "assistant-clear-sure") =~ "for everyone"
+
+    view
+    |> element("[data-testid=assistant-clear-sure] button", "Clear the talk")
+    |> render_click()
+
+    seen(view)
+    refute has_element?(view, "[data-testid=assistant-message]")
+    assert messages(ctx) == []
+  end
+
+  defp said!(ctx, page, text) do
+    about = %{document_kind: page.kind, document_id: page.id, person_id: page.person.id}
+    opts = [tenant: ctx.site.id, authorize?: false]
+
+    AssistantMessage
+    |> Ash.Changeset.for_create(:say, Map.put(about, :text, text), opts)
+    |> Ash.create!()
+
+    AssistantMessage
+    |> Ash.Changeset.for_create(:answer, Map.merge(about, %{state: :failed, note: "No."}), opts)
+    |> Ash.create!()
+  end
+
+  test "a person who may not change the workflow reads that instead of the talk", ctx do
+    said!(
+      ctx,
+      %{kind: WorkflowKind.key(), id: ctx.workflow.id, person: ctx.admin},
+      "Secret plans"
+    )
+
+    viewer =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    assert {:error, sentence} =
+             Assistant.talk(%{kind: WorkflowKind.key(), id: ctx.workflow.id}, viewer)
+
+    assert sentence =~ "not one you may change"
+  end
+end

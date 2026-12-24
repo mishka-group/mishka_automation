@@ -186,6 +186,7 @@ mail service) helps its users try it there with these, each optional (the "In th
 | `sample/2` | later steps read an output like a real one (`steps.<id>.output.message_id`) |
 | `need/0` | the card and the setup window of every template with a step of it, one a person saved too, say what the site has to set up first ("A model key"), and lead there. When what is missing depends on what the steps are set to, its `check` answers for them with `connected?/2` |
 | `sandbox_warnings/2` | the Builder says what to set up before a try ("No test chat is set."), once, with the names of the steps it is about |
+| `dry_check/2` | a case of an eval suite says whether the action would take it, with nothing done |
 | `sandbox_runs: true` | its author may pick "Run it for real", and its `run/2` sees `sandbox: true` to go to its test place |
 
 ### On the card before it

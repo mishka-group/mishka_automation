@@ -178,24 +178,30 @@ end
 defmodule MishkaAutomation.Builder.TryDraft.Check do
   @moduledoc """
   The manual create of `MishkaAutomation.Builder.TryDraft`: the workflow read as the actor, the
-  input checked by its draft's input shape. A draft with no shape takes its input as given, a value
-  its steps read into as JSON (`MishkaAutomation.Schema.read_groups/2`). Nothing is written.
+  input read by its draft's input shape (`MishkaAutomation.Helpers.RunStart.read/4`). Nothing is
+  written.
   """
   use Ash.Resource.ManualCreate
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidAttribute
-  alias MishkaAutomation.{Schema, Workflow}
-  alias MishkaAutomation.Workflow.{Definition, Draft}
+  alias MishkaAutomation.Helpers.RunStart
+  alias MishkaAutomation.Workflow
 
   @impl true
   def create(changeset, _opts, %{actor: actor}) do
     id = Changeset.get_attribute(changeset, :workflow_id)
-    given = drop_blank(Changeset.get_attribute(changeset, :input) || %{})
+    given = Changeset.get_attribute(changeset, :input) || %{}
 
     with {:ok, workflow} <- workflow(id, actor),
-         {:ok, input} <- checked(workflow, given, Changeset.get_attribute(changeset, :file_id)) do
+         {:ok, input} <-
+           RunStart.read(
+             workflow.draft,
+             workflow.site_id,
+             given,
+             Changeset.get_attribute(changeset, :file_id)
+           ) do
       {:ok,
        struct(changeset.resource,
          id: Ash.UUID.generate(),
@@ -221,32 +227,4 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
          )}
     end
   end
-
-  defp checked(workflow, given, file_id) do
-    case Draft.definition(workflow.draft, workflow.site_id) do
-      {:ok, %{inputs: %{} = shape}} ->
-        shape |> Schema.cast(Schema.with_file(shape, given, file_id)) |> read()
-
-      _no_shape ->
-        given |> Schema.read_groups(Definition.input_groups(workflow.draft["steps"])) |> read()
-    end
-  end
-
-  defp read({:ok, input}), do: {:ok, input}
-  defp read({:error, errors}), do: {:error, Enum.map(errors, &refused/1)}
-
-  defp refused(%{field: "", message: message}),
-    do: InvalidAttribute.exception(field: :input, message: message)
-
-  defp refused(%{field: path, message: message}) do
-    [name | _inner] = String.split(path, ".")
-
-    InvalidAttribute.exception(
-      field: name,
-      path: [:input],
-      message: message
-    )
-  end
-
-  defp drop_blank(input), do: Map.reject(input, fn {_name, value} -> value in [nil, ""] end)
 end

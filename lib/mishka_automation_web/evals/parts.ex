@@ -189,12 +189,26 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   defp night_note(_off), do: gettext("the night run is off")
 
   defp full_note(%{why: "night"} = full, _user),
-    do: gettext("in the night, {$time}", time: Words.time(full.ms))
+    do: gettext("in the night, {$time}", time: lasted(full))
 
   defp full_note(%{by_id: id} = full, %{id: id}),
-    do: gettext("by you, {$time}", time: Words.time(full.ms))
+    do: gettext("by you, {$time}", time: lasted(full))
 
-  defp full_note(full, _user), do: gettext("by hand, {$time}", time: Words.time(full.ms))
+  defp full_note(full, _user), do: gettext("by hand, {$time}", time: lasted(full))
+
+  defp lasted(%{cases: 0}), do: gettext("no case ran")
+
+  defp lasted(%{could_not: could_not, ms: ms}) when could_not > 0,
+    do: gettext("{$time}, {$count} could not run", time: Words.time(ms), count: could_not)
+
+  defp lasted(%{ms: ms}), do: Words.time(ms)
+
+  @doc "Which suite of the full run `full` has its turn, counted from 1."
+  @spec turn(map()) :: pos_integer()
+  def turn(%{ended: ended, suite_ids: suites, state: :running}),
+    do: ended |> Kernel.+(1) |> min(max(length(suites), 1))
+
+  def turn(%{ended: ended}), do: max(ended, 1)
 
   ## The strip
 
@@ -215,10 +229,10 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
     assigns =
       assigns
-      |> assign(:share, div(full.ran * 100 + share, max(of, 1)))
+      |> assign(:share, div(full.ended * 100 + share, max(of, 1)))
       |> assign(
         :title,
-        gettext("Running every suite: {$at} of {$of}", at: min(full.ran + 1, of), of: of) <>
+        gettext("Running every suite: {$at} of {$of}", at: turn(full), of: of) <>
           name_of(current)
       )
 
@@ -282,10 +296,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   defp ended(_assigns), do: nil
 
   defp ended_strip(assigns) do
-    counted = assigns.full.cases - assigns.full.no_result
-    clean? = assigns.full.state == :done and assigns.full.worse == 0
-
-    assigns = assign(assigns, title: ended_title(assigns.full, counted), clean?: clean?)
+    assigns = assign(assigns, title: ended_title(assigns.full), clean?: clean?(assigns.full))
 
     ~H"""
     <section
@@ -294,6 +305,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         (@clean? && "border-[#cfe9dc] bg-[#f6fbf8]") || "border-[#f0e1b8] bg-[#fffdf6]"
       ]}
       data-testid="evals-strip-ended"
+      data-tone={if(@clean?, do: "ok", else: "warn")}
     >
       <span class={[
         "flex h-9 w-9 flex-none items-center justify-center rounded-[10px]",
@@ -317,6 +329,14 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         {gettext("Show what got worse")}
       </Components.action_button>
       <Components.action_button
+        :if={@full.could_not > 0}
+        phx-click="tile"
+        phx-value-tile="full"
+        data-testid="evals-show-each"
+      >
+        {gettext("Show each suite")}
+      </Components.action_button>
+      <Components.action_button
         variant={:icon}
         icon="x"
         icon_size={13}
@@ -329,39 +349,76 @@ defmodule MishkaAutomationWeb.Evals.Parts do
     """
   end
 
-  defp ended_title(%{state: :stopped} = full, counted),
+  # Green only when every suite ran to its end and gave a result, and nothing got worse.
+  defp clean?(%{state: :done, worse: 0, no_result: 0, ran: ran, ended: ran, cases: cases}),
+    do: cases > 0
+
+  defp clean?(_full), do: false
+
+  defp ended_title(%{state: :stopped} = full),
     do:
-      gettext(
-        "The run was stopped after {$ran} of {$of} suites: {$passing} of {$counted} cases pass",
-        ran: full.ran,
+      gettext("The run was stopped at suite {$at} of {$of}: {$cases}",
+        at: turn(full),
         of: length(full.suite_ids),
-        passing: full.passing,
-        counted: counted
+        cases: cases_pass(full)
       )
 
-  defp ended_title(full, counted),
+  defp ended_title(%{ran: ran, ended: ran} = full),
+    do: gettext("Every suite ran: {$cases}", cases: cases_pass(full))
+
+  defp ended_title(%{ran: ran, ended: ended} = full),
     do:
-      gettext("Every suite ran: {$passing} of {$counted} cases pass",
-        passing: full.passing,
-        counted: counted
+      gettext("{$ran} of {$of} suites ran: {$cases}",
+        ran: ran,
+        of: ended,
+        cases: cases_pass(full)
       )
+
+  defp cases_pass(%{cases: cases, no_result: cases}), do: gettext("no case gave a result")
+
+  defp cases_pass(%{passing: passing, cases: cases, no_result: none}),
+    do: gettext("{$passing} of {$counted} cases pass", passing: passing, counted: cases - none)
 
   defp ended_text(full, numbers) do
     [
-      worse_text(full, numbers),
+      could_not_text(full),
+      cut_text(full),
+      full.ran > 0 && worse_text(full, numbers),
       full.no_result > 0 &&
         gettext(
           ".input {$count :number}\n.match $count\none {{1 case gave no result.}}\n* {{{$count} cases gave no result.}}",
           count: full.no_result
         ),
-      gettext("It took {$time}.", time: Words.time(full.ms)),
+      full.cases > 0 && gettext("It took {$time}.", time: Words.time(full.ms)),
       full.cost && gettext("It cost {$cost}.", cost: Words.cost(full.cost))
     ]
     |> Enum.filter(& &1)
     |> Enum.join(" ")
   end
 
-  defp worse_text(%{worse: 0}, _numbers), do: gettext("Nothing got worse.")
+  defp could_not_text(%{could_not: 0}), do: nil
+
+  defp could_not_text(%{could_not: count}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 suite could not run, so it is not checked.}}\n* {{{$count} suites could not run, so they are not checked.}}",
+        count: count
+      )
+
+  # A suite that was stopped before its last case, by itself or with the whole run.
+  defp cut_text(%{ended: ended, ran: ran, could_not: could_not}) when ended > ran + could_not,
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 suite was stopped before its last case and keeps the result of its run before.}}\n* {{{$count} suites were stopped before their last case and keep the result of their run before.}}",
+        count: ended - ran - could_not
+      )
+
+  defp cut_text(_full), do: nil
+
+  defp worse_text(%{worse: 0, could_not: 0}, _numbers), do: gettext("Nothing got worse.")
+
+  defp worse_text(%{worse: 0}, _numbers),
+    do: gettext("Nothing got worse in the suites that ran.")
 
   defp worse_text(%{worse: worse}, numbers) do
     names =
@@ -1031,11 +1088,12 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   end
 
   defp sources(cases),
-    do: [
-      {cases.run, gettext("from runs a person approved or rejected")},
-      {cases.hand, gettext("written by hand")},
-      {cases.plugin, gettext("shipped by plugins")}
-    ]
+    do:
+      [
+        {cases.run, gettext("from runs a person approved or rejected")},
+        {cases.hand, gettext("written by hand")},
+        {cases.plugin, gettext("shipped by plugins")}
+      ] ++ if(cases.sample > 0, do: [{cases.sample, gettext("samples")}], else: [])
 
   ## The drawers
 
@@ -1125,6 +1183,9 @@ defmodule MishkaAutomationWeb.Evals.Parts do
              passing: @full.passing,
              cases: @full.cases - @full.no_result
            ), "evals-full-passing"},
+          {gettext("Suites that ran"),
+           gettext("{$ran} of {$of}", ran: @full.ran, of: length(@full.suite_ids)), "evals-full-ran"},
+          {gettext("Could not run"), @full.could_not, "evals-full-could-not"},
           {gettext("Got worse"), @full.worse},
           {gettext("No result"), @full.no_result},
           {gettext("Took"), Words.time(@full.ms)},

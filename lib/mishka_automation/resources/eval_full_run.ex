@@ -106,6 +106,8 @@ defmodule MishkaAutomation.EvalFullRun do
                   :cost,
                   :ms,
                   :ran,
+                  :ended,
+                  :could_not,
                   current: [suite: [:shown_name]]
                 ]
               )
@@ -272,22 +274,36 @@ defmodule MishkaAutomation.EvalFullRun do
       description "How many of its suites finished."
     end
 
-    sum :cases, :runs, :cases do
+    count :ended, :runs do
+      public? true
+      filter expr(state != :running and not replaced)
+
+      description "How many of its suites had their turn: finished, could not run, or were stopped."
+    end
+
+    count :could_not, :runs do
+      public? true
+      filter expr(state == :failed)
+      description "How many of its suites could not run, so nothing says they pass."
+    end
+
+    sum :cases, :runs, :ran do
       public? true
       default 0
-      filter expr(state == :done)
+      filter expr(state in [:done, :stopped] and not replaced)
+      description "How many examples ran, those of a suite that was stopped as well."
     end
 
     sum :passing, :runs, :passing do
       public? true
       default 0
-      filter expr(state == :done)
+      filter expr(state in [:done, :stopped] and not replaced)
     end
 
     sum :no_result, :runs, :no_result do
       public? true
       default 0
-      filter expr(state == :done)
+      filter expr(state in [:done, :stopped] and not replaced)
     end
 
     sum :worse, :runs, :worse do
@@ -298,13 +314,13 @@ defmodule MishkaAutomation.EvalFullRun do
 
     sum :cost, :runs, :cost do
       public? true
-      filter expr(state == :done)
+      filter expr(state in [:done, :stopped])
     end
 
     sum :ms, :runs, :ms do
       public? true
       default 0
-      filter expr(state == :done)
+      filter expr(state in [:done, :stopped])
     end
   end
 

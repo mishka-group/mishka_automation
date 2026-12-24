@@ -13,13 +13,14 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
 
   Every run replays `test/fixtures/ai/opencode_go/openai_chat/assistant/<wish>/` with no key and no
   network. A recording run (`mix mishka_automation.ai.record`) forwards the calls, 8 a wish at most
-  as the assistant's own limit is, and writes them again, scrubbed; it stops at $0.05. The committed
+  as the site here lets one message make, and writes them again, scrubbed; it stops at $0.05. The committed
   files leave out the model's thinking, which nothing reads. The workflow
   has the same id in every run, since the model's calls name it.
   """
   # Recording runs share one budget of real calls; editor sessions and plugins are the node's.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaAutomation.Test.Receipts, only: [setting!: 3]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.AI.Assistant
@@ -59,9 +60,9 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
         site_id: site.id
       )
 
+    setting!(site.id, "automation.assistant.max_calls", @most)
     BlogDesk.install!()
     plug_in("automation:models", GoGateway.Models)
-    AssistantPage.install!()
     :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
     :ok = Extensions.mark_installed!(site.id, :mishka_blog, "0.0.0")
     automation_site(%{site: site, admin: admin})

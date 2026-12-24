@@ -26,25 +26,18 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
     assert Sample.kind(%{"type" => "delay", "id" => "ai_wait"}) != :ai
   end
 
-  test "a draft with an AI step lists its eval cases and its checks as samples around its own items" do
-    workflow = %{id: "01a251d8-903e-753b-993e-d83805ff477a", shown_state: :draft}
+  test "a draft with an AI step ends its list with its checks, as a sample" do
     own = [%{key: "sandbox", label: "Try it once in the sandbox", done: false, action: "try"}]
 
-    assert Sample.draft_items(workflow, [%{kind: :auto}], own) == own
+    assert Sample.draft_items([%{kind: :auto}], own) == own
 
-    items = Sample.draft_items(workflow, [%{kind: :ai}], own)
-    assert Enum.map(items, & &1.key) == ["evals", "sandbox", "checks"]
-    assert for(%{sample?: true, key: key} <- items, do: key) == ["evals", "checks"]
+    assert [%{key: "sandbox"}, %{key: "checks", sample?: true}] =
+             Sample.draft_items([%{kind: :ai}], own)
   end
 
-  test "the newest version's evals say what the suite's last run says" do
-    workflow = %{id: "01a251d8-903e-753b-993e-d83805ff477a", shown_state: :failing}
-    lane = [%{kind: :ai}]
-    %{passed: passed, total: total} = Sample.suite(workflow, lane)
-
-    assert passed < total
-    assert unmarked(Sample.version_evals(workflow, lane, 0)) == "#{passed} of #{total} passed"
-    assert unmarked(Sample.version_evals(workflow, lane, 1)) == "#{total} of #{total} passed"
+  test "a version's evals are a sample for a workflow with an AI step, and none without" do
+    workflow = %{id: "01a251d8-903e-753b-993e-d83805ff477a"}
+    assert unmarked(Sample.version_evals(workflow, [%{kind: :ai}], 0)) =~ ~r/^(\d+) of \1 passed$/
     assert unmarked(Sample.version_evals(workflow, [%{kind: :auto}], 0)) == "no AI part"
   end
 end

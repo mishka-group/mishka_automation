@@ -121,11 +121,14 @@ defmodule MishkaAutomation.Evals.Sentences do
     {_low, high} = Numbers.range(passing, of)
 
     cond do
-      passing * 100 >= bar * of -> gettext("It is at its bar of {$bar}%.", bar: bar)
+      passing * 100 >= bar * of -> reached(div(passing * 100, of), bar)
       high * 100 < bar -> gettext("It is under its bar of {$bar}%.", bar: bar)
       true -> under(of, bar)
     end
   end
+
+  defp reached(share, bar),
+    do: gettext("{$share}% passed here, and the bar is {$bar}%.", share: share, bar: bar)
 
   defp under(1, bar),
     do: gettext("It is under its bar of {$bar}%, but 1 example cannot prove it.", bar: bar)
@@ -188,6 +191,34 @@ defmodule MishkaAutomation.Evals.Sentences do
     do:
       gettext(
         "If both versions were equally good, a split this uneven would turn up less than 1 time in 20."
+      )
+
+  @doc """
+  What a run at its cap says: how many of its examples ran.
+
+      iex> MishkaAutomation.Evals.Sentences.capped(14, 40) |> unmarked()
+      "It ran 14 of 40. The cap was reached."
+  """
+  @spec capped(non_neg_integer(), pos_integer()) :: String.t()
+  def capped(ran, of),
+    do: gettext("It ran {$ran} of {$of}. The cap was reached.", ran: ran, of: of)
+
+  @doc """
+  How many examples answer now one way and now another; nil for none.
+
+      iex> MishkaAutomation.Evals.Sentences.unsteady(1) |> unmarked()
+      "1 is unsteady: it passes on some tries and not on others."
+      iex> MishkaAutomation.Evals.Sentences.unsteady(0)
+      nil
+  """
+  @spec unsteady(non_neg_integer()) :: String.t() | nil
+  def unsteady(0), do: nil
+
+  def unsteady(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 is unsteady: it passes on some tries and not on others.}}\n* {{{$count} are unsteady: they pass on some tries and not on others.}}",
+        count: count
       )
 
   @doc """

@@ -40,8 +40,8 @@ defmodule MishkaAutomation.Evals do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalRun, EvalSuite, Events, Plugins}
+  alias MishkaAutomation.Evals.{Example, Grader, Subject, Verdict}
   alias MishkaAutomation.Evals.Example.Expected
-  alias MishkaAutomation.Evals.{Grader, Subject, Verdict}
   alias MishkaAutomation.Helpers.Chain
 
   @doc "The settings in force (see the moduledoc)."
@@ -92,6 +92,7 @@ defmodule MishkaAutomation.Evals do
   end
 
   defp why("hand"), do: gettext("By hand")
+  defp why("case"), do: gettext("One case, by hand")
   defp why("changes"), do: gettext("What it tests changed")
   defp why("settings"), do: gettext("The settings changed")
   defp why("night"), do: gettext("Each night")
@@ -298,6 +299,39 @@ defmodule MishkaAutomation.Evals do
       end
     end
   end
+
+  ## What a run may cost
+
+  @doc """
+  The most a run of `suite` may cost, in US dollars: each of its examples at its dearest, as often as it
+  is tried, held to the suite's cap. Nil for a suite that asks no model, has no example or cannot
+  run now. One read of its examples, and what its subject reads
+  (`c:MishkaAutomation.Evals.Subject.rehearsed/2`).
+  """
+  @spec at_most(EvalSuite.t()) :: Decimal.t() | nil
+  def at_most(suite) do
+    with {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),
+         true <- function_exported?(subject, :rehearsed, 2),
+         [_first | _rest] = examples <- examples(suite),
+         {:ok, state} <- subject.rehearsed(suite, %{}) do
+      examples
+      |> Enum.reduce(Decimal.new(0), &Decimal.add(&2, subject.worst(&1, state)))
+      |> Decimal.mult(suite.tries || Plugins.values(subject).tries)
+      |> capped(suite.cap)
+    else
+      _none -> nil
+    end
+  end
+
+  defp examples(suite) do
+    EvalCase
+    |> Ash.Query.filter(suite_id == ^suite.id)
+    |> Ash.read!(tenant: suite.site_id, authorize?: false)
+    |> Enum.map(&Example.of/1)
+  end
+
+  defp capped(sum, nil), do: sum
+  defp capped(sum, cap), do: Decimal.min(sum, cap)
 
   ## What an example says
 

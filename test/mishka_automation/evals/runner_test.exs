@@ -322,6 +322,8 @@ defmodule MishkaAutomation.Evals.RunnerTest do
       assert %{state: :stopped, done: 20, cases: 25, passed: nil, report: %{}} = run
       assert run.failure == "A person stopped it."
       assert map_size(results(run)) == 20
+      assert %{passing: 20, no_result: 0} = run
+      assert run.ms > 0
 
       assert %{"said" => "not_checked", "why" => why} = run.gates["probe.change"]
       assert why == "Not checked: it ended after 20 of 25. A person stopped it."
@@ -369,6 +371,7 @@ defmodule MishkaAutomation.Evals.RunnerTest do
 
       assert [stopped, run] = runs(suite)
       assert %{state: :stopped, failure: "What it tests changed while it ran."} = stopped
+      assert stopped.passing == 20
       assert %{state: :done, why: "night", version: "3", cases: 21, against_id: nil} = run
     end
 

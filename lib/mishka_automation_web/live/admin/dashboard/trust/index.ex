@@ -746,7 +746,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     new_socket =
       socket
       |> assign(:prices_trying?, true)
-      |> start_async(:prices, fn -> MishkaAutomation.refresh_prices(actor: user) end)
+      |> MishkaGervaz.Messages.start_async(:prices, fn ->
+        MishkaAutomation.refresh_prices(actor: user)
+      end)
 
     {:noreply, new_socket}
   end

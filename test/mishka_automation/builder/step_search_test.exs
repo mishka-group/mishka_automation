@@ -146,6 +146,13 @@ defmodule MishkaAutomation.Builder.StepSearchTest do
     first = events |> Enum.take(4) |> Enum.map(& &1.value)
     assert "cms_core:media:any_create" in first
     refute "cms_core:media:after_create" in first
+
+    media = for %{value: "cms_core:media:" <> _action} = event <- events, do: event
+
+    assert [%{"type" => "images, videos, documents", "format" => format}] =
+             for(%{fields_hold: words} <- media, do: words)
+
+    assert format =~ "pdf"
   end
 
   test "an answer is small enough to be read", ctx do

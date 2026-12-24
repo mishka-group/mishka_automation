@@ -58,7 +58,8 @@ defmodule MishkaAutomation.Evals.SentencesTest do
   end
 
   test "the bar is said for sure only when the examples say so" do
-    assert unmarked(Sentences.bar(9, 10, 90)) == "It is at its bar of 90%."
+    assert unmarked(Sentences.bar(9, 10, 90)) == "90% passed here, and the bar is 90%."
+    assert unmarked(Sentences.bar(12, 12, 90)) == "100% passed here, and the bar is 90%."
     assert unmarked(Sentences.bar(10, 30, 90)) == "It is under its bar of 90%."
 
     assert unmarked(Sentences.bar(8, 10, 90)) ==

@@ -162,6 +162,8 @@ defmodule MishkaAutomation.Builder.AgentOp do
       "required" => "true or false",
       "fields" =>
         "a group or a list: what one item holds, each said as here; a list of addresses has one field address, read as {{item.address}} in a loop over input.<name>",
+      "options" =>
+        "a select or multi_select: its choices, each a word or {value, label}; a step reads the value",
       "default" => "its value when none is given"
     }
 
@@ -530,14 +532,36 @@ defmodule MishkaAutomation.Builder.AgentOp do
   defp new_group(%{id: nil, name: nil} = op, _document),
     do: {:error, {:name, needed("name", op.op).message}}
 
-  defp new_group(op, document) do
+  # A draft keeps a group under its id, so one the draft would not take is refused here: given
+  # another, the later ops of the call would name a group that is not there.
+  defp new_group(%{id: "" <> id} = op, document) do
+    case id =~ ~r/^[a-z][a-z0-9_]{0,23}$/ do
+      true ->
+        made_group(op, document)
+
+      false ->
+        {:error,
+         {:id,
+          plain(
+            "default",
+            gettext_noop(
+              "A group's id is lower case letters, digits and _, starts with a letter and has at most 24 characters."
+            ),
+            []
+          )}}
+    end
+  end
+
+  defp new_group(op, document), do: made_group(op, document)
+
+  defp made_group(op, document) do
     base =
       (op.id || op.name)
       |> String.downcase()
       |> String.replace(~r/[^a-z0-9]+/, "_")
       |> String.trim("_")
-      |> String.slice(0, 30)
       |> then(&if(Regex.match?(~r/^[a-z]/, &1), do: &1, else: "group_" <> &1))
+      |> String.slice(0, if(op.id, do: 24, else: 20))
 
     %{
       "id" => Document.free_id(base, document),

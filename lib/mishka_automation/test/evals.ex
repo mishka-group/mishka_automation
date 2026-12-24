@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Test.Evals do
     Scope
   }
 
-  alias MishkaAutomation.Evals.{Example, Gates, Kept, Verdict}
+  alias MishkaAutomation.Evals.{Example, Gates, Kept, Provide, Trial, Verdict}
 
   @doc """
   The suite of `subject` on `site`, made when it has none; `opts` change its settings (`bar:`,
@@ -118,6 +118,56 @@ defmodule MishkaAutomation.Test.Evals do
   end
 
   @doc """
+  The suite of `workflow` (`workflow.steps`, #330), made when it has none, which acts as `reader`;
+  `opts` change its settings, as `suite!/3` does.
+  """
+  @spec workflow_suite!(map(), map(), keyword()) :: EvalSuite.t()
+  def workflow_suite!(workflow, reader, opts \\ []) do
+    Provide.missing(workflow.site_id)
+
+    EvalSuite
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.read_one!(tenant: workflow.site_id, authorize?: false, not_found_error?: true)
+    |> Ash.Changeset.for_update(:configure, Map.new(opts), authorize?: false)
+    |> Ash.Changeset.force_change_attribute(:reader_id, reader.id)
+    |> Ash.update!()
+  end
+
+  @doc """
+  Asks a run of a workflow's suite as `actor` ("Run it now") and runs it to its end: its job waits
+  for each trial (`MishkaAutomation.Evals.Trial`), so it runs in a task while the test runs the
+  engine's queues each time a trial starts. Answers the run, its results loaded.
+  """
+  @spec try!(EvalSuite.t(), map()) :: EvalRun.t()
+  def try!(suite, actor) do
+    {:ok, _asked} = Scope.update(suite, :ask, %{}, actor)
+    tried!(suite)
+  end
+
+  @doc "Runs a run of a workflow's `suite` that was asked already, a press on its page, as `try!/2` does."
+  @spec tried!(EvalSuite.t()) :: EvalRun.t()
+  def tried!(suite) do
+    [event] = events = [Trial.event()]
+    ref = :telemetry_test.attach_event_handlers(self(), events)
+    task = Task.async(&drain!/0)
+    :ok = engine_runs(event, ref, task)
+    :telemetry.detach(ref)
+    last_run(suite)
+  end
+
+  defp engine_runs(event, ref, %{ref: ended} = task) do
+    receive do
+      {^event, ^ref, _count, _trial} ->
+        MishkaAutomation.Test.Engine.drain()
+        engine_runs(event, ref, task)
+
+      {^ended, _ran} ->
+        Process.demonitor(ended, [:flush])
+        :ok
+    end
+  end
+
+  @doc """
   Runs every suite of `site` as `actor` ("Run every suite", `MishkaAutomation.EvalFullRun`) through
   the real jobs, one suite after the other, to its end. Answers it with its sums loaded.
   """
@@ -141,7 +191,7 @@ defmodule MishkaAutomation.Test.Evals do
     Ash.get!(EvalFullRun, full.id,
       tenant: full.site_id,
       authorize?: false,
-      load: [:ran, :cases, :passing, :no_result, :worse, :cost, :ms]
+      load: [:ran, :ended, :could_not, :cases, :passing, :no_result, :worse, :cost, :ms]
     )
   end
 
