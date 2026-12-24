@@ -36,6 +36,8 @@ defmodule MishkaAutomation.Evals.Publish do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import Ash.Expr, only: [expr: 1]
+
   require Ash.Query
 
   alias MishkaAutomation.{EvalRun, EvalSuite, Plugins, Workflow}
@@ -186,21 +188,34 @@ defmodule MishkaAutomation.Evals.Publish do
     |> Ash.read_one!(tenant: suite.site_id, authorize?: false)
   end
 
-  # The newest run of this very draft: the draft's own, the one before it that asks the live version,
-  # or one that could not begin.
+  # The newest run of this very draft: the draft's own, one that tried the same model on it, the one
+  # before it that asks the live version, or one that could not begin.
   defp run(suite, mark) do
     EvalRun
-    |> Ash.Query.filter(
-      suite_id == ^suite.id and
-        ((why == "publish" and
-            (fragment("?->>'mark' = ?", about, ^mark) or
-               (state == :failed and fragment("?->>'mark' = ?", asked_for, ^mark)))) or
-           (why == "baseline" and fragment("?->>'mark' = ?", asked_for, ^mark)))
-    )
+    |> Ash.Query.filter(suite_id == ^suite.id)
+    |> Ash.Query.filter(^drafts_own(mark) or ^same_model(mark) or ^before_it(mark))
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(1)
     |> Ash.read_one!(tenant: suite.site_id, authorize?: false)
   end
+
+  defp drafts_own(mark),
+    do:
+      expr(
+        why == "publish" and
+          (fragment("?->>'mark' = ?", about, ^mark) or
+             (state == :failed and fragment("?->>'mark' = ?", asked_for, ^mark)))
+      )
+
+  defp same_model(mark),
+    do:
+      expr(
+        why == "model" and state in [:running, :apart] and
+          is_nil(fragment("?->'only'", asked_for)) and fragment("?->>'mark' = ?", about, ^mark)
+      )
+
+  defp before_it(mark),
+    do: expr(why == "baseline" and fragment("?->>'mark' = ?", asked_for, ^mark))
 
   defp state(%{state: :running}, _suite, _mark), do: :running
 
@@ -208,7 +223,7 @@ defmodule MishkaAutomation.Evals.Publish do
     if Map.get(asked || %{}, "mark") == mark, do: :waits, else: state(run, nil, mark)
   end
 
-  defp state(%{why: "publish"}, _suite, _mark), do: :tried
+  defp state(%{why: why}, _suite, _mark) when why in ["publish", "model"], do: :tried
   defp state(%{why: "baseline", state: ended}, _suite, _mark) when ended != :apart, do: :tried
   defp state(_none, _suite, _mark), do: :to_try
 
@@ -347,13 +362,8 @@ defmodule MishkaAutomation.Evals.Publish do
          %{state: state, changed: changed, mark: mark}
          when state not in [:nothing, :no_example] and is_binary(mark) <-
            look(workflow, definition, live(workflow)) do
-      {:ok,
-       %{
-         "draft" => true,
-         "mark" => mark,
-         "changed" => touched(changed, live(workflow)),
-         "live" => live_marks(suite, workflow)
-       }}
+      asked = beside(mark, changed, live(workflow), live_marks(suite, workflow))
+      {:ok, Map.put(asked, "draft", true)}
     else
       {:error, sentence} -> {:error, sentence}
       %{state: :nothing} -> {:error, gettext("Nothing its models are sent changed.")}
@@ -361,6 +371,15 @@ defmodule MishkaAutomation.Evals.Publish do
       %{why: why} -> {:error, Enum.join(why, " ")}
     end
   end
+
+  @doc """
+  What a run is asked for that puts what it tries beside what runs now: the `mark` of all its models are
+  sent, the steps that `changed` since `now`, the definition that runs (nil when every example is
+  asked), and the `marks` of that one, nil when they are not known.
+  """
+  @spec beside(String.t(), [map()], map() | nil, map() | nil) :: map()
+  def beside(mark, changed, now, marks),
+    do: %{"mark" => mark, "changed" => touched(changed, now), "live" => marks}
 
   # An example passes through a new step only on the draft, so with one every example is asked.
   defp touched(changed, live) do

@@ -6,7 +6,7 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
   @moduledoc """
   What each step of a workflow that asks a model sends it, as one fingerprint a step (#332): its
   settings (the prompt, the system text, the job, the shape of the answer, its tools), the model and the
-  effort that answer it now, the version of each skill it names, and, for a step that reads notes, the
+  effort that answer it now, whichever of a job or its own setting names them, the version of each skill it names, and, for a step that reads notes, the
   lessons in its reach. Two results are of the same work only when these are the same, so a result
   whose fingerprint is not today's is out of date.
 
@@ -31,27 +31,37 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
     Map.new(steps, fn step ->
       {step.id,
        Comparison.key(%{
-         settings: Shapes.to_data(step.settings),
-         model: step.answer.model.model_id,
-         provider: step.answer.provider.slug,
-         effort: step.answer.effort,
+         settings: own(step.settings),
+         answers: Enum.map(step.answers, &answer(&1, step.settings)),
          skills: Enum.map(named(step), &{&1, skills[&1]}),
          lessons: if(notes?(step), do: lessons, else: [])
        })}
     end)
   end
 
-  defp skills(steps, site_id) do
-    slugs = steps |> Enum.flat_map(&named/1) |> Enum.uniq()
+  defp answer(answer, settings),
+    do: {answer.model.model_id, answer.provider.slug, settings.effort || to_string(answer.effort)}
 
-    case Skills.live(site_id, slugs) do
+  # What a step asks for beside its words is said once, by what answers it: a job, a model's row and a
+  # skill's version are not part of its settings here, so a step moved to a model by its job or by its
+  # own setting sends the same.
+  defp own(settings),
+    do: settings |> Shapes.to_data() |> Map.drop(~w(job model_id candidates effort skills))
+
+  defp skills(steps, site_id) do
+    slugs = steps |> Enum.flat_map(&pinned/1) |> Enum.uniq()
+
+    case Skills.tried(site_id, slugs) do
       {:ok, skills} -> Map.new(skills, &{&1.slug, {&1.version, &1.off?}})
       {:error, _missing} -> %{}
     end
   end
 
-  defp named(%{settings: %{skills: skills}}) when is_list(skills), do: Enum.sort(skills)
-  defp named(_step), do: []
+  defp named(step),
+    do: step |> pinned() |> Enum.map(&(&1 |> String.split("@") |> hd())) |> Enum.sort()
+
+  defp pinned(%{settings: %{skills: skills}}) when is_list(skills), do: skills
+  defp pinned(_step), do: []
 
   defp notes?(%{settings: %{notes: %{on: true}}}), do: true
   defp notes?(_step), do: false

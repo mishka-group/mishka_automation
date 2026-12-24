@@ -93,6 +93,7 @@ defmodule MishkaAutomation.EvalFullRun do
     read :newest do
       description "The newest full run of the site, running or over, with its sums and the run that runs now."
       get? true
+      filter expr(why != "model")
 
       prepare build(
                 sort: [inserted_at: :desc],
@@ -110,6 +111,18 @@ defmodule MishkaAutomation.EvalFullRun do
                   :could_not,
                   current: [suite: [:shown_name]]
                 ]
+              )
+    end
+
+    read :newest_trial do
+      description "The newest trial of a model on many suites of the site, running or over, with the run that runs now."
+      get? true
+      filter expr(why == "model")
+
+      prepare build(
+                sort: [inserted_at: :desc],
+                limit: 1,
+                load: [:by, :ended, :cost, current: [suite: [:shown_name]]]
               )
     end
 
@@ -136,6 +149,36 @@ defmodule MishkaAutomation.EvalFullRun do
       change TenantFromSite
       change set_attribute(:why, "hand")
       change relate_actor(:by)
+      change FullRuns.Start
+    end
+
+    create :try_model do
+      description "Tries another model on the suites a person names of their own site, one after the other (Try a model): it changes nothing. On one example in five with `share` `fifth`, on the steps of one `job` alone when named, for `cap` US dollars at most together."
+      accept [:suite_ids]
+      argument :model, :uuid, allow_nil?: false
+      argument :job, :string, constraints: [max_length: 80]
+      argument :share, :atom, constraints: [one_of: [:all, :fifth]], default: :all
+      argument :cap, :decimal, allow_nil?: false, constraints: [min: 0, max: 1000]
+      validate {TenantContext, require_master: false}
+      change set_attribute(:why, "model")
+      change relate_actor(:by)
+      change FullRuns.TryModel
+      change FullRuns.Start
+    end
+
+    create :master_try_model do
+      description "Tries another model of the site a master names on suites of that site: it changes nothing."
+      accept [:site_id, :suite_ids]
+      argument :model, :uuid, allow_nil?: false
+      argument :job, :string, constraints: [max_length: 80]
+      argument :share, :atom, constraints: [one_of: [:all, :fifth]], default: :all
+      argument :cap, :decimal, allow_nil?: false, constraints: [min: 0, max: 1000]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change set_attribute(:why, "model")
+      change relate_actor(:by)
+      change FullRuns.TryModel
       change FullRuns.Start
     end
 
@@ -212,7 +255,7 @@ defmodule MishkaAutomation.EvalFullRun do
       allow_nil? false
       public? true
       constraints max_length: 40
-      description "What started it: `hand` or `night`."
+      description "What started it: `hand`, `night`, or `model` for the trial of another model."
     end
 
     attribute :state, :atom do
@@ -227,6 +270,13 @@ defmodule MishkaAutomation.EvalFullRun do
       public? true
       default []
       description "The suites it asks, in order."
+    end
+
+    attribute :asked_for, :map do
+      public? true
+      default %{}
+
+      description "What a trial tries on each suite: the `model`, one `job`, the `share` of the examples, and the `cap`."
     end
 
     attribute :finished_at, :utc_datetime_usec, public?: true
@@ -276,7 +326,7 @@ defmodule MishkaAutomation.EvalFullRun do
 
     count :ended, :runs do
       public? true
-      filter expr(state != :running and not replaced)
+      filter expr(state != :running and not replaced and (why != "baseline" or state != :done))
 
       description "How many of its suites had their turn: finished, could not run, or were stopped."
     end
@@ -314,7 +364,7 @@ defmodule MishkaAutomation.EvalFullRun do
 
     sum :cost, :runs, :cost do
       public? true
-      filter expr(state in [:done, :stopped])
+      filter expr(state != :running)
     end
 
     sum :ms, :runs, :ms do
@@ -327,6 +377,6 @@ defmodule MishkaAutomation.EvalFullRun do
   identities do
     identity :one_running, [:state],
       where: expr(state == :running),
-      message: "Every suite is running already."
+      message: "Every suite is running already, or a model is being tried."
   end
 end

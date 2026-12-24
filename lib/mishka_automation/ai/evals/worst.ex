@@ -20,7 +20,7 @@ defmodule MishkaAutomation.AI.Evals.Worst do
     * `of/3` is pure.
   """
 
-  alias MishkaAutomation.AI.{Models, WorstCase}
+  alias MishkaAutomation.AI.{Judge, Models, WorstCase}
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Definition
@@ -29,8 +29,8 @@ defmodule MishkaAutomation.AI.Evals.Worst do
   @byte 4
   @page 100_000
 
-  @typedoc "The steps with a model of a workflow, each with what answers it."
-  @type steps :: [%{id: String.t(), module: module(), settings: struct(), answer: map()}]
+  @typedoc "The steps with a model of a workflow, each with what answers it: more than one for a step that compares models."
+  @type steps :: [%{id: String.t(), module: module(), settings: struct(), answers: [map()]}]
 
   @doc """
   The steps of `definition` with a model and the model of each on `site_id`; the sentence of the first
@@ -44,24 +44,32 @@ defmodule MishkaAutomation.AI.Evals.Worst do
           Plugins.values(module).kind in [:ai, :agent],
           do: %{id: step.id, module: module, settings: step.settings}
 
-    answers = Map.new(Enum.uniq_by(asking, &asks/1), &{asks(&1), answer(site_id, &1.settings)})
+    answers =
+      asking |> Enum.flat_map(&asks/1) |> Enum.uniq() |> Map.new(&{&1, answer(site_id, &1)})
 
     Enum.reduce_while(asking, {:ok, []}, fn step, {:ok, steps} ->
-      case answers[asks(step)] do
-        {:ok, answer} -> {:cont, {:ok, steps ++ [Map.put(step, :answer, answer)]}}
+      found = step |> asks() |> Enum.map(&answers[&1])
+
+      case Enum.find(found, &match?({:error, _why}, &1)) do
+        nil -> {:cont, {:ok, steps ++ [Map.put(step, :answers, Enum.map(found, &elem(&1, 1)))]}}
         {:error, why} -> {:halt, {:error, Models.unusable(why)}}
       end
     end)
   end
 
-  defp asks(%{settings: settings}), do: {settings.model_id, settings.job}
+  # A step that compares models asks each of them, and then the judge of the site.
+  defp asks(%{settings: %{candidates: candidates}}),
+    do: Enum.map(candidates, &{&1.model_id, &1.job}) ++ [{nil, Judge.job()}]
 
-  defp answer(site_id, %{model_id: id}) when is_binary(id), do: Models.for_model(site_id, id)
-  defp answer(site_id, %{job: job}), do: Models.for_job(site_id, job)
+  defp asks(%{settings: settings}), do: [{settings.model_id, settings.job}]
+
+  defp answer(site_id, {id, _job}) when is_binary(id), do: Models.for_model(site_id, id)
+  defp answer(site_id, {nil, job}), do: Models.for_job(site_id, job)
 
   @doc "The names of the models `steps` ask, each once."
   @spec models(steps()) :: [String.t()]
-  def models(steps), do: steps |> Enum.map(& &1.answer.model.model_id) |> Enum.uniq()
+  def models(steps),
+    do: steps |> Enum.flat_map(& &1.answers) |> Enum.map(& &1.model.model_id) |> Enum.uniq()
 
   @doc """
   The most one trial costs from `data`, what its steps read (`"input"`, and `"steps"` with the answers
@@ -79,13 +87,14 @@ defmodule MishkaAutomation.AI.Evals.Worst do
     steps
     |> Enum.reject(&is_map_key(given, &1.id))
     |> Enum.reduce({Decimal.new(0), unread}, fn step, {sum, more} ->
-      {Decimal.add(sum, once(step, data, more, opts[:site_id])),
-       more + (step.settings.max_tokens || 0) * @byte}
+      {step.answers
+       |> Enum.map(&once(step, &1, data, more, opts[:site_id]))
+       |> Enum.reduce(sum, &Decimal.add/2), more + (step.settings.max_tokens || 0) * @byte}
     end)
     |> elem(0)
   end
 
-  defp once(%{module: module, settings: settings, answer: answer}, data, more, site_id) do
+  defp once(%{module: module, settings: settings}, answer, data, more, site_id) do
     would =
       settings
       |> module.preview(%{site_id: site_id, data: data, sandbox: true})

@@ -1,0 +1,410 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Evals.OnModel do
+  @moduledoc """
+  The same examples on another model, before anyone switches to it (#334): "Try it now" on a suite's
+  Models tab, "Try a model" on Evals and "Try it first" on a job of the settings.
+
+    * `asking/3` is what a suite is asked for (`MishkaAutomation.EvalSuite :ask` with `model`): its
+      workflow as it runs now with that model on its steps, each example beside its answer of now
+      (`MishkaAutomation.Evals.Runner`). It changes nothing.
+    * `table/2` is the Models tab: the model in use and each one tried, with the share that passes, its
+      counts, what a run costs and takes.
+    * `standing/2` reads one of them against the suite's bar. A model that is under it for sure
+      (`:under`) cannot be used; one under it that so few examples cannot prove (`:unsure`), and one not
+      tried, asks first.
+    * `take/3` writes the model into the workflow's draft, the very draft the trial ran, so its publish
+      finds these answers and asks nothing again.
+
+  Only a suite whose subject says how (`c:MishkaAutomation.Evals.Subject.with_tried/3`) is tried on another
+  model: a search asks none.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{EvalRun, EvalSuite, Plugins, Scope, Workflow}
+  alias MishkaAutomation.Evals.{Comparison, Numbers, Publish, Trial}
+  alias MishkaAutomation.Settings.Providers
+  alias MishkaAutomation.Workflow.{Definition, Draft}
+
+  @fifth 5
+
+  @typedoc "Where a run stands at the bar of its suite."
+  @type standing :: :above | :unsure | :under | :none
+
+  @typedoc "A model on the Models tab: `run` is its newest whole trial, or the suite's last run for the one in use."
+  @type row :: %{
+          id: String.t(),
+          name: String.t(),
+          note: String.t() | nil,
+          in_use?: boolean(),
+          run: EvalRun.t() | nil,
+          standing: standing(),
+          pale?: boolean(),
+          old?: boolean()
+        }
+
+  @doc "Whether the examples of `suite` can be tried on another model."
+  @spec tries?(EvalSuite.t()) :: boolean()
+  def tries?(%{workflow_id: id} = suite), do: is_binary(id) and subject(suite) != nil
+
+  defp subject(suite) do
+    with {:ok, subject} <- Plugins.fetch(:eval_subjects, suite.subject),
+         true <- Code.ensure_loaded?(subject) and function_exported?(subject, :with_tried, 3) do
+      subject
+    else
+      _none -> nil
+    end
+  end
+
+  @doc """
+  The models of `site_id` an AI job may take (on, of a provider that is on, and past its first test) as
+  `{label, row id}`. Two reads.
+  """
+  @spec models(String.t() | nil) :: [{String.t(), String.t()}]
+  def models(site_id), do: site_id |> Providers.connected() |> Providers.job_models()
+
+  ## Asking
+
+  @doc """
+  What `suite` is asked for to try the model `id`, or the sentence of why there is nothing to try. Of one
+  `job` of the settings when `opts` names it; with `share: :fifth`, on one example in five.
+  """
+  @spec asking(EvalSuite.t(), String.t(), keyword()) :: {:ok, map()} | {:error, String.t()}
+  def asking(suite, id, opts \\ []) do
+    tried = %{"model" => id} |> with_job(opts[:job])
+
+    with :ok <- known(suite.site_id, id),
+         {:ok, asked} <- asked(suite, tried) do
+      {:ok, only(asked, suite, opts[:share])}
+    else
+      :same -> {:error, gettext("Its steps use this model already.")}
+      :none -> {:error, nothing(opts[:job])}
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
+  defp nothing(nil), do: gettext("Its steps use this model already.")
+  defp nothing(_job), do: gettext("None of its steps does this job.")
+
+  defp with_job(tried, nil), do: tried
+  defp with_job(tried, job), do: Map.put(tried, "job", job)
+
+  defp known(site_id, id) do
+    case List.keymember?(models(site_id), id, 1) do
+      true -> :ok
+      false -> {:error, gettext("This model is off, or did not pass its first test.")}
+    end
+  end
+
+  @doc """
+  What `suite` is asked for to try `tried` (`c:MishkaAutomation.Evals.Subject.with_tried/3`) in its
+  workflow as it runs now, beside that; `:same` when the models would be sent nothing else, `:none` when
+  no step takes it.
+  """
+  @spec asked(EvalSuite.t(), map()) :: {:ok, map()} | :same | :none | {:error, String.t()}
+  def asked(suite, tried) do
+    with %{} = workflow <- workflow(suite),
+         {draft, _tested} = Trial.tested(workflow, %{}),
+         changed when changed != draft <- put(draft, suite, tried),
+         {:ok, now} <- definition(draft, workflow),
+         {:ok, other} <- definition(changed, workflow),
+         {:ok, marks} <- Publish.fingerprints(suite, now, workflow),
+         {:ok, others} when others != marks <- Publish.fingerprints(suite, other, workflow) do
+      {now, other} = {Definition.dump(now), Definition.dump(other)}
+
+      beside =
+        others |> Comparison.key() |> Publish.beside(Publish.changed(other, now), now, marks)
+
+      {:ok, Map.merge(tried, beside)}
+    else
+      {:ok, _same} -> :same
+      %{} -> :none
+      nil -> {:error, gettext("Only the suite of a workflow is tried on another model.")}
+      {:error, sentence} when is_binary(sentence) -> {:error, sentence}
+      {:error, _errors} -> {:error, gettext("The workflow is not ready to run.")}
+    end
+  end
+
+  defp workflow(%{workflow_id: nil}), do: nil
+
+  defp workflow(suite) do
+    if tries?(suite),
+      do:
+        Ash.get!(Workflow, suite.workflow_id,
+          tenant: suite.site_id,
+          load: [:live_version],
+          authorize?: false
+        )
+  end
+
+  defp definition(draft, workflow),
+    do: Draft.definition(draft, workflow.site_id, step_retries: workflow.step_retries)
+
+  defp put(draft, suite, tried), do: subject(suite).with_tried(draft, tried, suite.site_id)
+
+  # The first look: one example in five, spread over all of them, never fewer than one.
+  defp only(asked, suite, :fifth) do
+    ids =
+      MishkaAutomation.EvalCase
+      |> Ash.Query.filter(suite_id == ^suite.id)
+      |> Ash.Query.sort(name: :asc)
+      |> Ash.Query.select([:id])
+      |> Ash.read!(tenant: suite.site_id, authorize?: false)
+      |> Enum.take_every(@fifth)
+      |> Enum.map(& &1.id)
+
+    Map.put(asked, "only", ids)
+  end
+
+  defp only(asked, _suite, _every), do: asked
+
+  ## Reading
+
+  @doc """
+  The rows of the Models tab of `suite`, read with its `last_run`: the models in use, the ones tried,
+  the newest first, then the rest by name. Four reads.
+  """
+  @spec table(EvalSuite.t(), map()) :: [row()]
+  def table(suite, actor) do
+    trials = trials([suite.id], actor, suite.site_id)
+    now = {in_use(suite), now(suite, trials)}
+
+    rows =
+      for provider <- Providers.connected(suite.site_id),
+          model <- provider.models,
+          row = row(model, provider, trials[{suite.id, model.key}], suite, now),
+          row.in_use? or row.run != nil or (model.conformed? and not model.off?),
+          do: row
+
+    Enum.sort_by(rows, &{not &1.in_use?, is_nil(&1.run), -tried_at(&1.run), &1.name})
+  end
+
+  defp tried_at(nil), do: 0
+  defp tried_at(run), do: DateTime.to_unix(run.finished_at || run.started_at, :second)
+
+  # The models its workflow would ask now, which may be others than those of its last run.
+  defp in_use(suite) do
+    with %{} = _suite <- tries?(suite) && suite,
+         {:ok, %{models: models}} <- subject(suite).rehearsed(suite, %{}) do
+      models
+    else
+      _cannot_run -> used(suite.last_run)
+    end
+  end
+
+  # The newest whole run of what runs now: the suite's own, or the one a trial was put beside.
+  defp now(suite, trials) do
+    [suite.last_run, trials[{suite.id, :now}]]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.max_by(&tried_at/1, fn -> nil end)
+  end
+
+  defp row(model, provider, trial, suite, {used, now}) do
+    in_use? = model.id in used
+    run = if(in_use? and model.id in used(now), do: now, else: trial)
+
+    %{
+      id: model.key,
+      name: model.name || model.id,
+      note: model.good || provider.name,
+      in_use?: in_use?,
+      run: run,
+      standing: standing(run, suite.bar),
+      pale?: pale?(run, suite.bar),
+      old?: not in_use? and old?(run, suite.last_run)
+    }
+  end
+
+  # The provider's ids of the models that answered a run.
+  defp used(%EvalRun{about: %{"models" => models}}) when is_list(models), do: models
+  defp used(_never_run), do: []
+
+  # The newest whole trial of each model on each suite, and under `:now` the newest whole run of what a
+  # trial was put beside.
+  defp trials(suite_ids, actor, site_id) do
+    EvalRun
+    |> Ash.Query.for_read(:everywhere, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.filter(
+      suite_id in ^suite_ids and state == :apart and
+        ((why == "model" and is_nil(fragment("?->>'job'", asked_for)) and
+            is_nil(fragment("?->'only'", asked_for))) or
+           (why == "baseline" and cases >= suite.cases_count))
+    )
+    |> Ash.Query.sort(finished_at: :desc)
+    |> Ash.Query.limit(200)
+    |> Ash.read!(actor: actor, tenant: site_id)
+    |> Enum.reduce(%{}, &Map.put_new(&2, {&1.suite_id, tried_model(&1)}, &1))
+  end
+
+  defp tried_model(%{why: "model", asked_for: asked}), do: asked["model"]
+  defp tried_model(_baseline), do: :now
+
+  # What the workflow sends changed since the trial, so its share is of other work.
+  defp old?(%{asked_for: %{"live" => %{} = then}}, %{about: %{"steps" => now}}), do: then != now
+  defp old?(_run, _last), do: false
+
+  @doc """
+  Where `run` stands at `bar`, a percent.
+
+      iex> run = &%{passing: &1, cases: &2, no_result: 0, left_out: 0}
+      iex> for {p, of} <- [{58, 60}, {11, 12}, {8, 20}],
+      ...>   do: MishkaAutomation.Evals.OnModel.standing(run.(p, of), 95)
+      [:above, :unsure, :under]
+  """
+  @spec standing(map() | nil, pos_integer()) :: standing()
+  def standing(nil, _bar), do: :none
+  def standing(%{cases: cases, no_result: cases}, _bar), do: :none
+
+  def standing(run, bar) do
+    of = run.cases - run.no_result
+    {_low, high} = Numbers.range(run.passing, of)
+
+    cond do
+      run.passing * 100 >= bar * of -> :above
+      high * 100 < bar -> :under
+      true -> :unsure
+    end
+  end
+
+  # Drawn pale while the examples are too few to say on which side of the bar it is.
+  defp pale?(nil, _bar), do: true
+
+  defp pale?(run, bar) do
+    {low, high} = Numbers.range(run.passing, run.cases - run.no_result)
+    low * 100 < bar and high * 100 >= bar
+  end
+
+  ## Evals
+
+  @typedoc "A row of \"Try a model before you switch\": a suite and its cell on each of `models`."
+  @type matrix :: %{
+          models: [%{id: String.t(), name: String.t()}],
+          rows: [%{suite: EvalSuite.t(), cells: %{optional(String.t()) => map()}}]
+        }
+
+  @doc """
+  The suites of the person's site that can be tried on another model, each with its share on up to
+  `columns` models: those in use and those tried last. The suites tried last come first, `limit` of them.
+  Four reads; empty on All sites, where models are each site's own.
+  """
+  @spec matrix(map(), keyword()) :: matrix()
+  def matrix(user, opts \\ [])
+  def matrix(%{site_id: nil}, _opts), do: %{models: [], rows: []}
+
+  def matrix(%{site_id: site_id} = user, opts) do
+    suites = suites(user)
+    trials = suites |> Enum.map(& &1.id) |> trials(user, site_id)
+    by_name = for {name, id} <- models(site_id), into: %{}, do: {id, name}
+
+    rows = Enum.map(suites, &%{suite: &1, cells: cells(&1, trials, by_name)})
+    models = columns(rows, by_name, opts[:columns] || 4)
+
+    %{
+      models: models,
+      rows:
+        rows
+        |> Enum.sort_by(&{&1.cells == %{}, -newest(&1), &1.suite.shown_name})
+        |> Enum.take(opts[:limit] || 10)
+    }
+  end
+
+  @doc "The suites of the person's site that can be tried on another model, by name. One read."
+  @spec suites(map()) :: [EvalSuite.t()]
+  def suites(user) do
+    subjects =
+      for subject <- Plugins.all(:eval_subjects),
+          function_exported?(subject, :with_tried, 3),
+          do: Plugins.key(subject)
+
+    EvalSuite
+    |> Ash.Query.for_read(:to_run, %{subjects: subjects}, actor: user, tenant: user.site_id)
+    |> Ash.Query.ensure_selected([:bar, :workflow_id, :subject])
+    |> Ash.Query.load([:shown_name, :cases_count, :last_run])
+    |> Ash.read!(actor: user, tenant: user.site_id)
+    |> Enum.sort_by(& &1.shown_name)
+  end
+
+  defp cells(suite, trials, by_name) do
+    now = now(suite, trials)
+    used = used(now)
+
+    in_use =
+      for {id, name} <- by_name,
+          Enum.any?(used, &names?(name, &1)),
+          into: %{},
+          do: {id, cell(now, suite, true)}
+
+    tried =
+      for {{suite_id, model}, run} <- trials,
+          suite_id == suite.id and is_map_key(by_name, model),
+          into: %{},
+          do: {model, cell(run, suite, false)}
+
+    Map.merge(tried, in_use)
+  end
+
+  # A name is the provider's id of the model, with the provider behind it when two offer the same.
+  defp names?(name, model), do: name == model or String.starts_with?(name, model <> " · ")
+
+  defp cell(run, suite, in_use?),
+    do: %{
+      run: run,
+      in_use?: in_use?,
+      standing: standing(run, suite.bar),
+      pale?: pale?(run, suite.bar),
+      old?: not in_use? and old?(run, suite.last_run)
+    }
+
+  defp newest(%{cells: cells}),
+    do: cells |> Map.values() |> Enum.map(&tried_at(&1.run)) |> Enum.max(fn -> 0 end)
+
+  defp columns(rows, by_name, most) do
+    rows
+    |> Enum.flat_map(& &1.cells)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.sort_by(fn {_id, cells} ->
+      {not Enum.any?(cells, & &1.in_use?), -Enum.max(Enum.map(cells, &tried_at(&1.run)))}
+    end)
+    |> Enum.take(most)
+    |> Enum.map(fn {id, _cells} -> %{id: id, name: by_name[id]} end)
+  end
+
+  ## Using one
+
+  @doc """
+  Writes the model `id` into the draft of `suite`'s workflow, as `actor` may: each of its steps with one
+  model answers on it, with the effort it has now. Refused for a model that is under the bar for sure.
+  """
+  @spec take(EvalSuite.t(), String.t(), map()) :: {:ok, Workflow.t()} | {:error, String.t()}
+  def take(suite, id, actor) do
+    with :ok <- known(suite.site_id, id),
+         %{} = workflow <- workflow(suite),
+         %{standing: standing} when standing != :under <- tried(suite, id, actor),
+         draft = put(workflow.draft, suite, %{"model" => id}),
+         {:ok, workflow} <- Scope.update(workflow, :save_draft, %{draft: draft}, actor) do
+      {:ok, workflow}
+    else
+      {:error, sentence} when is_binary(sentence) ->
+        {:error, sentence}
+
+      {:error, error} ->
+        {:error, MishkaAutomation.Workflow.States.message(error)}
+
+      %{standing: :under} ->
+        {:error, gettext("This model is under the bar of its suite, so it cannot be used here.")}
+
+      nil ->
+        {:error, gettext("Only the suite of a workflow is tried on another model.")}
+    end
+  end
+
+  defp tried(suite, id, actor) do
+    run = [suite.id] |> trials(actor, suite.site_id) |> Map.get({suite.id, id})
+    %{standing: standing(run, suite.bar)}
+  end
+end

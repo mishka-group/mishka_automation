@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomation.Evals.Report.Publish do
   @moduledoc """
-  What a run that tried a draft before its publish found (`publish`, #332): how many answers are as
+  What a run that tried a draft before its publish, another model or a skill's draft version found
+  (`publish`, #332, #334): how many answers are as
   good, better, worse or new, which examples were asked again, and which that must pass fail on every
   try, each with the check's sentence. Any other run keeps nothing.
   """
@@ -16,12 +17,14 @@ defmodule MishkaAutomation.Evals.Report.Publish do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomation.Evals.Why
+
   alias MishkaAutomation.Evals.{Comparison, Sentences}
 
   @shown 5
 
   @impl true
-  def measure(results, %{run: %{why: "publish"}}) do
+  def measure(results, %{run: %{why: why}}) when is_tried(why) do
     asked = Enum.filter(results, &is_nil(&1.reused_id))
     counts = Enum.frequencies_by(results, & &1.change)
     fallen = Enum.flat_map(asked, &fallen/1)

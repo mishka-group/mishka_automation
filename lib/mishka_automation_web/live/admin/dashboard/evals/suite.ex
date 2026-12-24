@@ -85,7 +85,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     Workflow
   }
 
-  alias MishkaAutomation.Evals.{Candidates, FromTemplate, OfRun, Overview, Proposals, Publish}
+  alias MishkaAutomation.Evals.{
+    Candidates,
+    FromTemplate,
+    OfRun,
+    OnModel,
+    Overview,
+    Proposals,
+    Publish,
+    Sentences
+  }
+
   alias MishkaAutomation.Evals.Page.{CheckForm, ImportForm, MarkForm, SettingsForm}
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.Features
@@ -467,6 +477,83 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {:noreply, new_socket}
   end
 
+  def handle_event(
+        "eval_try_model",
+        %{"id" => id},
+        %{assigns: %{suite: %{} = suite, may_manage?: true}} = socket
+      ) do
+    new_socket =
+      case MishkaAutomation.ask_eval_run(suite, %{model: Helpers.uuid(id)}, opts(socket)) do
+        {:ok, _suite} ->
+          text =
+            gettext("Trying \"{$name}\" on {$model}. It changes nothing.",
+              name: suite.shown_name,
+              model: model_name(suite, id)
+            )
+
+          socket |> load() |> Toast.push(:info, text)
+
+        {:error, error} ->
+          Toast.push(socket, :error, MishkaAutomation.Workflow.States.message(error))
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(
+        "eval_use_model",
+        %{"id" => id},
+        %{assigns: %{suite: %{} = suite, may_manage?: true, reader: user}} = socket
+      ) do
+    new_socket =
+      case Enum.find(OnModel.table(suite, user), &(&1.id == id)) do
+        nil ->
+          Toast.push(socket, :warn, gettext("This model is gone."))
+
+        row ->
+          confirm = [
+            title:
+              gettext("Use {$model} for \"{$name}\"?", model: row.name, name: suite.shown_name),
+            body:
+              Enum.join(
+                [
+                  use_text(row, suite),
+                  gettext(
+                    "It goes into the workflow's draft. The live version changes when you publish it."
+                  )
+                ],
+                " "
+              ),
+            tone: if(row.standing == :above, do: :info, else: :danger),
+            confirm_label: gettext("Put it in the draft")
+          ]
+
+          Ask.ask(socket, confirm, suite, "eval_use_model_yes", %{"id" => id, "name" => row.name})
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(
+        "eval_use_model_yes",
+        %{"id" => id, "name" => name},
+        %{assigns: %{suite: %{} = suite, may_manage?: true, reader: user}} = socket
+      ) do
+    new_socket =
+      case OnModel.take(suite, id, user) do
+        {:ok, workflow} ->
+          Toast.push(socket, :ok, gettext("The draft uses {$model} now.", model: name),
+            navigate: Routes.workflow_path(workflow.id),
+            link_label: gettext("Publish it")
+          )
+
+        {:error, sentence} ->
+          Toast.push(socket, :error, sentence)
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("eval_case_fetch", _params, %{assigns: %{drawer: {:case, kase}}} = socket) do
     new_socket =
       case MishkaAutomation.fetch_eval_case_again(kase, opts(socket)) do
@@ -734,6 +821,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     query = socket.assigns.filters |> Map.merge(changes) |> UrlNames.query()
     path = Routes.eval_suite_path(socket.assigns.at)
     push_patch(socket, to: (query == "" && path) || path <> "?" <> query)
+  end
+
+  defp model_name(suite, id) do
+    Enum.find_value(OnModel.models(suite.site_id), gettext("another model"), fn {name, key} ->
+      key == id && name
+    end)
+  end
+
+  # What is known of a model before it goes into the draft.
+  defp use_text(%{run: nil}, _suite),
+    do: gettext("It was not tried on these cases, so nobody knows how it does.")
+
+  defp use_text(%{old?: true}, _suite),
+    do: gettext("It was tried before the workflow changed. Try it again to be sure.")
+
+  defp use_text(%{run: run}, suite) do
+    of = run.cases - run.no_result
+
+    [
+      gettext("{$passing} of {$of} cases pass on it.", passing: run.passing, of: of),
+      Sentences.bar(run.passing, of, suite.bar)
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
   end
 
   defp opts(%{assigns: %{reader: user, suite: suite}}), do: [actor: user, tenant: suite.site_id]

@@ -46,7 +46,7 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
 
   require Ash.Query
 
-  alias MishkaAutomation.AI.Evals.{Fingerprint, Worst}
+  alias MishkaAutomation.AI.Evals.{Fingerprint, Tried, Worst}
   alias MishkaAutomation.AI.Models
   alias MishkaAutomation.Evals.Check.Read
   alias MishkaAutomation.Evals.Comparison
@@ -90,16 +90,20 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
 
   @impl true
   def reason("publish"), do: gettext("Before a publish")
-  def reason("baseline"), do: gettext("The live version, to compare a draft with")
+  def reason("baseline"), do: gettext("What runs now, to compare with")
+  def reason("model"), do: gettext("On another model")
+  def reason("skill"), do: gettext("A skill's new version")
   def reason(_other), do: nil
 
   @impl true
   def prepare(suite, asked) do
-    asked = if(is_map_key(asked, "case_ids"), do: Map.delete(asked, "draft"), else: asked)
+    asked =
+      if(is_map_key(asked, "case_ids"), do: Map.drop(asked, ~w(draft model skills)), else: asked)
 
     with {:ok, reader} <- reader(suite),
          {:ok, workflow} <- workflow(suite),
          {draft, tested} = Trial.tested(workflow, asked),
+         draft = Tried.put(draft, asked, suite.site_id),
          {:ok, definition} <- definition(draft, workflow),
          {:ok, steps} <- Worst.steps(definition, suite.site_id),
          {:ok, copy} <- copied(workflow, draft) do
@@ -116,7 +120,7 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
            reads: Trial.reads(definition, suite.site_id),
            steps: steps
          },
-         version: {tested, models},
+         version: {tested, asked["skills"], models},
          reader_id: reader.id,
          model: models |> Enum.join(", ") |> String.slice(0, 200),
          about: %{
@@ -134,6 +138,9 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
     with {:ok, steps} <- Worst.steps(definition, workflow.site_id),
          do: {:ok, Fingerprint.of(steps, workflow)}
   end
+
+  @impl true
+  def with_tried(draft, asked, site_id), do: Tried.put(draft, asked, site_id)
 
   defp reader(%{reader_id: nil}),
     do: {:error, said(gettext_noop("It acts as nobody yet. Run it once by hand to act as you."))}
@@ -179,13 +186,15 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
   def rehearsed(suite, asked) do
     with {:ok, workflow} <- workflow(suite),
          {draft, _tested} = Trial.tested(workflow, asked),
+         draft = Tried.put(draft, asked, suite.site_id),
          {:ok, definition} <- definition(draft, workflow),
          {:ok, steps} <- Worst.steps(definition, suite.site_id) do
       {:ok,
        %{
          site_id: suite.site_id,
          reads: Trial.reads(definition, suite.site_id),
-         steps: steps
+         steps: steps,
+         models: Worst.models(steps)
        }}
     end
   end

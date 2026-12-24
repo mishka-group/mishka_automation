@@ -14,6 +14,8 @@ defmodule MishkaAutomationWeb.Evals.Words do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Evals, EvalSuite, Plugins}
+  import MishkaAutomation.Evals.Why
+
   alias MishkaAutomation.Evals.{Numbers, Runner, Sentences, Verdict}
   alias MishkaAutomationWeb.Design
 
@@ -138,7 +140,7 @@ defmodule MishkaAutomationWeb.Evals.Words do
 
   def result(%{cases: cases, no_result: none}) when cases == none, do: gettext("No result")
 
-  def result(%{why: why, state: :apart} = run) when why in ["publish", "baseline"],
+  def result(%{why: why, state: :apart} = run) when is_aside(why),
     do: result(%{run | why: nil, state: :done})
 
   def result(%{state: :apart, unsteady: 1}), do: gettext("One case: unsteady")

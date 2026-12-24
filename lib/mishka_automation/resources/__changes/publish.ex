@@ -331,8 +331,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   # The run that tried the draft is what its suite says of the version that is live now.
   defp own_result(
          %{valid?: true} = changeset,
-         {%{run: %{state: :apart, why: "publish"} = run}, _given}
-       ) do
+         {%{run: %{state: :apart, why: why} = run}, _given}
+       )
+       when why in ["publish", "model"] do
     Changeset.after_action(changeset, fn _changeset, workflow ->
       with {:ok, _run} <-
              run

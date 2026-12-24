@@ -17,12 +17,15 @@ defmodule MishkaAutomation.Evals.Gate.MustPass do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomation.Evals.Why
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   @impl true
-  def decide(%{why: "publish", report: %{"publish" => %{"must_count" => 0}}}), do: {:open, ""}
+  def decide(%{why: why, report: %{"publish" => %{"must_count" => 0}}}) when is_tried(why),
+    do: {:open, ""}
 
-  def decide(%{why: "publish", report: %{"publish" => %{"must" => must} = kept}}) do
+  def decide(%{why: why, report: %{"publish" => %{"must" => must} = kept}})
+      when is_tried(why) do
     said = Enum.map(must, &one/1) ++ more(kept["must_count"] - length(must)) ++ [rule(must)]
     {:stop, Enum.join(said, " ")}
   end

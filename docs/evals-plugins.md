@@ -156,6 +156,9 @@ time the page is opened, with no example yet, and a suite of your own needs no l
   needs with nothing made ready. With them the suite says "A run costs at most $0.12" before a run,
   and a run over its cap asks the examples that did not pass last time first, then the newest, and
   says "It ran 14 of 40. The cap was reached."
+- `with_tried/3` puts what a person tries (another model, a skill's draft) into the definition it is
+  given; with it the suite has the Models tab and "Try a model". `rehearsed/2` then also answers
+  `models`, the provider's ids of the models in use now.
 - An outcome may hand back `kept`, what it read outside: the example keeps it and hands it to its
   other tries and to later runs (`example.kept`), so each try is asked the same thing.
   `first_alone?/2` says that the first try has to be made before the others for that. `once: true`

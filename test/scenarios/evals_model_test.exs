@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Scenarios.EvalsModelTest do
+  @moduledoc """
+  A model is tried before anyone switches to it (#334), on a workflow that writes a title with twelve
+  examples: the other model answers beside the one in use, nothing changes, and once it is taken the
+  publish finds its answers and asks nothing again. A model that is under the bar for sure is refused, and
+  a trial over many suites says each one's share. The models are the stand-in's, answered by which was asked.
+  """
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.{Evals, Titles}
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  alias MishkaAutomation.{EvalFullRun, EvalSuite, Scope, Workflow}
+  alias MishkaAutomation.Evals.{OnModel, Overview, Publish}
+
+  setup :automation_site
+  setup :set_req_test_to_shared
+
+  setup ctx do
+    ctx = ready!(ctx)
+    {workflow, suite} = titles!(ctx, "Titles", 12)
+    Map.merge(ctx, %{workflow: workflow, suite: suite})
+  end
+
+  defp ask(ctx, input, suite \\ nil), do: Scope.update(suite || ctx.suite, :ask, input, ctx.admin)
+
+  defp shown(suite, ctx) do
+    EvalSuite |> Ash.Query.for_read(:shown, %{id: suite.id}, opts(ctx)) |> Ash.read_one!()
+  end
+
+  defp row(ctx, id, suite \\ nil),
+    do:
+      (suite || ctx.suite) |> shown(ctx) |> OnModel.table(ctx.admin) |> Enum.find(&(&1.id == id))
+
+  defp look(ctx) do
+    Workflow
+    |> Ash.get!(ctx.workflow.id, [load: [:live_version]] ++ opts(ctx))
+    |> Publish.look()
+  end
+
+  test "it answers beside the model in use, changes nothing, and its publish asks nothing again",
+       ctx do
+    assert %{in_use?: false, standing: :none, run: nil} = row(ctx, ctx.large)
+
+    answers!(ctx, 24, &large?(&1, [7]))
+    assert {:ok, _asked} = ask(ctx, %{model: ctx.large})
+    run = tried!(ctx.suite)
+
+    assert %{why: "model", state: :apart, cases: 12, passing: 11} = run
+    assert %{"same" => 11, "worse" => 1} = run.report["publish"]
+    assert %{in_use?: false, standing: :above, pale?: true, old?: false} = row(ctx, ctx.large)
+    assert %{in_use?: true, standing: :above, run: %{passing: 12}} = row(ctx, ctx.small)
+    assert %{state: :nothing} = look(ctx)
+
+    assert {:ok, _workflow} = OnModel.take(ctx.suite, ctx.large, ctx.admin)
+    assert %{state: :tried, said: :warn, run: %{id: id}} = look(ctx)
+    assert id == run.id
+  end
+
+  test "a model under the bar for sure cannot be used, one nobody tried can", ctx do
+    assert {:ok, _workflow} = OnModel.take(ctx.suite, ctx.large, ctx.admin)
+
+    answers!(ctx, 24, &large?(&1, 1..9))
+    assert {:ok, _asked} = ask(ctx, %{model: ctx.large})
+    assert %{passing: 3} = tried!(ctx.suite)
+
+    assert %{standing: :under, pale?: false} = row(ctx, ctx.large)
+    assert {:error, said} = OnModel.take(ctx.suite, ctx.large, ctx.admin)
+    assert said =~ "under the bar"
+  end
+
+  test "the model in use, one of no provider, and a job no step does have nothing to try", ctx do
+    for {input, said} <- [
+          {%{model: ctx.small}, "already"},
+          {%{model: Ash.UUID.generate()}, "is off"},
+          {%{model: ctx.large, job: "fast_cheap"}, "this job"}
+        ] do
+      assert {:error, error} = ask(ctx, input)
+      assert Exception.message(error) =~ said
+    end
+
+    viewer =
+      create_user_with_permissions!(["admin:dashboard:automation:evals"], site_id: ctx.site.id)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             Scope.update(ctx.suite, :ask, %{model: ctx.large}, viewer)
+  end
+
+  test "a trial of two suites, one case in five, says each one's share", ctx do
+    {_workflow, cups} = titles!(ctx, "Cups", 12)
+    input = %{suite_ids: [ctx.suite.id, cups.id], model: ctx.large, share: :fifth, cap: 1}
+    {:ok, full} = Scope.create(EvalFullRun, :try_model, input, ctx.admin, ctx.site.id)
+    assert %{state: :running, model: "stand-in-large", tried: []} = Overview.trial(ctx.admin)
+    assert Overview.full(ctx.admin) == nil
+
+    # Both models on three of the twelve of each.
+    answers!(ctx, 60)
+    turns!(full, [ctx.suite, cups])
+
+    assert %{state: :done, tried: [_one, _two] = tried} = trial = Overview.trial(ctx.admin)
+
+    assert for(run <- tried, do: {run.why, run.cases, run.standing}) ==
+             [{"model", 3, :above}, {"model", 3, :above}]
+
+    assert Decimal.compare(trial.cost, 0) == :gt
+
+    # A first look is no whole trial, so it is no share of the table.
+    assert %{run: nil} = row(ctx, ctx.large)
+  end
+
+  defp turns!(full, suites) do
+    for _turn <- 0..length(suites) do
+      Oban.drain_queue(queue: :automation, with_safety: false)
+      tried!(hd(suites))
+    end
+
+    Ash.get!(EvalFullRun, full.id, tenant: full.site_id, authorize?: false)
+  end
+end

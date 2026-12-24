@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Settings.Providers
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.{Frame, ModelPick}
 
   # Five columns while the field is 780px wide or more, the two selects 190px at least so a model's
@@ -184,6 +184,20 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             <.label>{gettext("Calls today")}</.label>
             {(@calls && Frame.number(Map.get(@calls, row.job.id, 0))) || "—"}
           </span>
+          <p
+            :if={row.model not in [nil, "", row.job.model]}
+            class="col-span-full m-0 text-[11.5px] font-medium text-[#6f6d68]"
+          >
+            {gettext("Not sure about this model?")}
+            <.link
+              href={Routes.evals_path(%{"job" => row.job.id, "try" => row.model})}
+              target="_blank"
+              class="font-bold text-[#4f4bcc] no-underline"
+              data-testid={"settings-job-" <> row.job.id <> "-try"}
+            >
+              {gettext("Try it first")}
+            </.link>
+          </p>
           <p
             :if={row.cleared?}
             class="col-span-full m-0 text-[11.5px] font-semibold text-[#8a5a00]"

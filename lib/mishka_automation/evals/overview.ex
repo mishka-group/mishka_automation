@@ -24,13 +24,14 @@ defmodule MishkaAutomation.Evals.Overview do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalFullRun, EvalResult, EvalRun, Evals, EvalSuite}
+  alias MishkaAutomation.Evals.{OnModel, Why}
   alias MishkaAutomation.Resources.Preparations.EvalSuiteList
 
   @worse 20
   @template MishkaAutomation.Evals.FromTemplate.source()
   @suite [:id, :site_id, :subject, :part, :kind, :name, :stops, :workflow_id]
   @run [:id, :site_id, :suite_id, :state, :why, :cases, :done, :passing, :no_result, :worse, :bar] ++
-         [:passed, :finished_at, :ms]
+         [:passed, :finished_at, :ms, :failure]
 
   @typedoc "What `numbers/1` answers."
   @type numbers :: %{
@@ -147,7 +148,7 @@ defmodule MishkaAutomation.Evals.Overview do
   defp latest(opts) do
     EvalRun
     |> Ash.Query.for_read(:everywhere, %{}, opts)
-    |> Ash.Query.filter(state != :running and not is_nil(finished_at))
+    |> Ash.Query.filter(state != :running and not is_nil(finished_at) and why not in ^Why.aside())
     |> Ash.Query.sort(finished_at: :desc)
     |> Ash.Query.limit(1)
     |> Ash.Query.select(@run)
@@ -210,6 +211,38 @@ defmodule MishkaAutomation.Evals.Overview do
       true -> EvalFullRun |> Ash.Query.for_read(:newest, %{}, opts) |> Ash.read_one!(opts)
       false -> nil
     end
+  end
+
+  @doc """
+  The newest trial of a model on the suites of the person's site (`MishkaAutomation.EvalFullRun
+  :try_model`): its `model` by name, and once it is over `tried`, each of its runs the person may read with
+  its suite and where it stands at the bar (`MishkaAutomation.Evals.OnModel.standing/2`). Nil on All sites
+  and without Evals.
+  """
+  @spec trial(map()) :: map() | nil
+  def trial(%{site_id: nil}), do: nil
+
+  def trial(user) do
+    opts = reader(user)
+
+    with true <- Ash.can?({EvalFullRun, :newest_trial}, user, tenant: user.site_id),
+         %{} = trial <-
+           EvalFullRun |> Ash.Query.for_read(:newest_trial, %{}, opts) |> Ash.read_one!(opts) do
+      trial |> Map.from_struct() |> Map.merge(%{model: model(trial), tried: tried(trial, user)})
+    else
+      _none -> nil
+    end
+  end
+
+  defp model(%{site_id: site_id, asked_for: %{"model" => id}}),
+    do: Enum.find_value(OnModel.models(site_id), fn {name, key} -> key == id && name end)
+
+  defp tried(%{state: :running}, _user), do: []
+
+  defp tried(trial, user) do
+    for run <- full_run(user, trial.id),
+        run.why == "model",
+        do: Map.put(run, :standing, OnModel.standing(run, run.bar))
   end
 
   @doc "The runs of the full run `id` the person may read, in the order they ended, with their suites."

@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Evals.Gate.ProvenDrop do
     summary: "A publish stops when it made more examples worse than luck would.",
     subjects: ["workflow.steps"]
 
+  import MishkaAutomation.Evals.Why
+
   alias MishkaAutomation.Evals.{Numbers, Sentences}
   alias MishkaCmsCore.Localized
 
@@ -22,9 +24,10 @@ defmodule MishkaAutomation.Evals.Gate.ProvenDrop do
 
   @impl true
   def decide(%{
-        why: "publish",
+        why: why,
         report: %{"publish" => %{"worse" => worse, "better" => better, "compared" => of}}
-      }) do
+      })
+      when is_tried(why) do
     if of >= @least and worse > better and Numbers.proven?(worse, better),
       do: {:stop, worse |> Sentences.comparison(better, of) |> Localized.unmark()},
       else: {:open, ""}

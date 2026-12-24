@@ -72,6 +72,7 @@ defmodule MishkaAutomation.EvalSuite do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Evals
+  alias MishkaAutomation.Evals.Why
   alias MishkaAutomation.Resources.Changes.EvalAskedFor
   alias MishkaAutomation.Resources.Checks.{EvalReach, Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -337,21 +338,25 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     update :ask do
-      description "Asks a run of the suite of the person's own site now (Run it now), of its one example `case_id` (Run it again), or of its workflow's draft before a publish (`draft`); it reads as them when it reads as nobody yet."
+      description "Asks a run of the suite of the person's own site now (Run it now), of its one example `case_id` (Run it again), of its workflow's draft before a publish (`draft`), or of its workflow on another model of the site (`model`, a model's id; `job` for the steps of one job alone); it reads as them when it reads as nobody yet."
       require_atomic? false
       accept []
       argument :case_id, :uuid
       argument :draft, :boolean, default: false
+      argument :model, :uuid
+      argument :job, :string, constraints: [max_length: 80]
       validate {TenantContext, require_master: false}
       change Evals.Ask
     end
 
     update :master_ask do
-      description "Asks a run of a suite of any site now, of its one example `case_id`, or of its workflow's draft (`draft`): a master."
+      description "Asks a run of a suite of any site now, of its one example `case_id`, of its workflow's draft (`draft`), or on another model (`model`, `job`): a master."
       require_atomic? false
       accept []
       argument :case_id, :uuid
       argument :draft, :boolean, default: false
+      argument :model, :uuid
+      argument :job, :string, constraints: [max_length: 80]
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
@@ -408,7 +413,11 @@ defmodule MishkaAutomation.EvalSuite do
 
       change atomic_update(
                :asked_why,
-               expr(if is_nil(asked_at) or asked_why == "case", do: ^arg(:why), else: asked_why)
+               expr(
+                 if is_nil(asked_at) or asked_why == "case" or ^arg(:why) == "model",
+                   do: ^arg(:why),
+                   else: asked_why
+               )
              )
 
       change {EvalAskedFor, do: :set}
@@ -749,7 +758,7 @@ defmodule MishkaAutomation.EvalSuite do
       read_action :everywhere
       destination_attribute :suite_id
       from_many? true
-      filter expr(state == :done or (state == :failed and why not in ["publish", "baseline"]))
+      filter expr(state == :done or (state == :failed and why not in ^Why.aside()))
       sort finished_at: :desc
       description "Its newest run that nobody stopped, whether it finished or could not run."
     end
@@ -761,7 +770,7 @@ defmodule MishkaAutomation.EvalSuite do
 
       filter expr(
                state == :done or
-                 (state in [:failed, :stopped] and why not in ["publish", "baseline"])
+                 (state in [:failed, :stopped] and why not in ^Why.aside())
              )
 
       sort finished_at: :desc

@@ -11,8 +11,8 @@ defmodule MishkaAutomationWeb.Evals.Parts do
   of the page (`MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index`) or a link.
 
   Every share stands beside its counts. What Automation cannot do yet is drawn pale, with what it
-  waits for in its words, never as a number: the parts with no suite yet (`later_rows/1`), trying a
-  model, and the changes that do not start a run yet.
+  waits for in its words, never as a number: the parts with no suite yet (`later_rows/1`) and the
+  changes that do not start a run yet.
   """
 
   use Phoenix.Component
@@ -732,8 +732,25 @@ defmodule MishkaAutomationWeb.Evals.Parts do
 
   ## Under the table
 
-  @doc ~s("Try a model before you switch", pale until a suite can run on another model.)
+  @doc """
+  "Try a model before you switch": the suites tried last with their share on each model, the model in use
+  framed; the trial that runs now, with Stop; and what the last one gave until it is closed.
+  """
+  attr(:matrix, :map, default: nil)
+  attr(:trial, :map, default: nil)
+  attr(:closed, :string, default: nil)
+  attr(:busy?, :boolean, default: false, doc: "a run of every suite is on")
+  attr(:may?, :boolean, required: true)
+  attr(:all_sites, :boolean, required: true)
+
   def models(assigns) do
+    assigns =
+      assign(assigns,
+        cannot: cannot_try(assigns),
+        running: running_trial(assigns.trial),
+        ended: ended_trial(assigns.trial, assigns.closed)
+      )
+
     ~H"""
     <section id="models" class={[card(), "p-5"]} data-testid="evals-models">
       <div class="flex flex-wrap items-start justify-between gap-2.5">
@@ -742,26 +759,346 @@ defmodule MishkaAutomationWeb.Evals.Parts do
             {gettext("Try a model before you switch")}
           </h2>
           <div class={["mt-[3px]", muted()]}>
-            {gettext("The same cases on each model, side by side.")}
+            {gettext("The same cases on each model, side by side. A trial changes nothing.")}
           </div>
         </div>
-        <Components.action_button
-          icon="beaker"
-          disabled
-          title={gettext("Comes when a suite can run on another model")}
-          data-testid="evals-try-model"
-        >
-          {gettext("Try a model")}
-        </Components.action_button>
+        <span :if={@may? or @all_sites} title={@cannot}>
+          <Components.action_button
+            icon="beaker"
+            phx-click="try_model"
+            disabled={is_binary(@cannot)}
+            data-testid="evals-try-model"
+          >
+            {gettext("Try a model")}
+          </Components.action_button>
+        </span>
       </div>
-      <div class="mt-3.5 rounded-xl border border-dashed border-[#dedcd5] bg-[#faf9f6] px-3.5 py-3 text-[12px] font-medium leading-[1.55] text-[#6f6d68]">
-        {gettext(
-          "Not here yet. It comes when a suite can run on a model that is not in use, and changes nothing by itself. Until then each suite runs on the model its part uses now."
-        )}
+      <.trial_running :if={@running} trial={@running} may?={@may?} />
+      <.trial_ended :if={@ended} trial={@ended} />
+      <div :if={is_nil(@matrix)} class="mt-3.5 flex flex-col gap-1.5" aria-busy="true">
+        <div :for={_ <- 1..4} class="mk-skel h-[30px] rounded-lg"></div>
       </div>
+      <p
+        :if={@matrix && (@matrix.rows == [] or @matrix.models == [])}
+        class="m-0 mt-3.5 rounded-xl border border-dashed border-[#dedcd5] bg-[#faf9f6] px-3.5 py-3 text-[12px] font-medium leading-[1.55] text-[#6f6d68]"
+        data-testid="evals-models-none"
+      >
+        {none_text(@matrix, @all_sites)}
+      </p>
+      <.matrix :if={@matrix && @matrix.rows != [] && @matrix.models != []} matrix={@matrix} />
     </section>
     """
   end
+
+  defp cannot_try(%{all_sites: true}),
+    do: gettext("Pick a site in the head to try a model on its suites")
+
+  defp cannot_try(%{trial: %{state: :running}}), do: gettext("A trial is running")
+  defp cannot_try(%{busy?: true}), do: gettext("Every suite is running")
+  defp cannot_try(%{matrix: %{rows: []}}), do: gettext("No workflow's suite has a case to run")
+  defp cannot_try(_ready), do: nil
+
+  defp none_text(_matrix, true),
+    do: gettext("Models are each site's own. Pick a site in the head to see its suites on them.")
+
+  defp none_text(%{rows: []}, _all_sites),
+    do: gettext("The suite of a workflow with an AI step can be tried here once it has a case.")
+
+  defp none_text(_no_model, _all_sites),
+    do: gettext("No suite ran yet, so there is nothing to put side by side.")
+
+  defp running_trial(%{state: :running} = trial), do: trial
+  defp running_trial(_none), do: nil
+
+  # A trial that ended within the day, until its note is closed.
+  defp ended_trial(%{id: id}, id), do: nil
+
+  defp ended_trial(%{state: state, finished_at: %DateTime{} = at} = trial, _closed)
+       when state != :running do
+    if DateTime.diff(DateTime.utc_now(), at, :hour) < 24, do: trial
+  end
+
+  defp ended_trial(_trial, _closed), do: nil
+
+  attr(:trial, :map, required: true)
+  attr(:may?, :boolean, required: true)
+
+  defp trial_running(%{trial: trial} = assigns) do
+    current = loaded(trial.current)
+    of = max(length(trial.suite_ids), 1)
+
+    assigns =
+      assign(assigns,
+        share: div(trial.ended * 100 + part_share(current), of),
+        title:
+          gettext("Trying {$model}: suite {$at} of {$of}",
+            model: trial.model || gettext("another model"),
+            at: turn(trial),
+            of: of
+          ) <> name_of(current)
+      )
+
+    ~H"""
+    <div
+      class="mt-3.5 rounded-xl border border-[#dcdaf7] bg-[#faf9ff] px-[13px] py-[11px]"
+      data-testid="evals-trial-running"
+    >
+      <div class="flex items-center justify-between gap-2.5">
+        <span class="text-[12.5px] font-bold text-[#17161a]">{@title}</span>
+        <button
+          :if={@may?}
+          type="button"
+          phx-click="stop_trial"
+          class="cursor-pointer border-none bg-transparent p-0 text-[11.5px] font-extrabold text-[#a23a52]"
+          data-testid="evals-trial-stop"
+        >
+          {gettext("Stop")}
+        </button>
+      </div>
+      <div
+        class="mt-2 h-1.5 overflow-hidden rounded bg-[#e4e2f7]"
+        role="progressbar"
+        aria-label={gettext("Suites that were tried")}
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={@share}
+      >
+        <div
+          class="h-full rounded bg-[#6d69e6] transition-[width] duration-700"
+          style={"width: #{@share}%"}
+        >
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:trial, :map, required: true)
+
+  defp trial_ended(%{trial: trial} = assigns) do
+    {tone, title, text} = trial_said(trial)
+    assigns = assign(assigns, tone: tone, title: title, text: text)
+
+    ~H"""
+    <div
+      class={[
+        "mt-3.5 rounded-xl border px-[13px] py-3",
+        (@tone == :ok && "border-[#cfe9dc] bg-[#f3f8f4]") || "border-[#f0e1b8] bg-[#fffdf6]"
+      ]}
+      data-testid="evals-trial-ended"
+      data-tone={@tone}
+    >
+      <div class="text-[13px] font-bold text-[#17161a]">{@title}</div>
+      <div class="mt-[3px] text-[12px] font-medium leading-[1.55] text-[#5c5a54]">{@text}</div>
+      <div class="mt-[9px] flex flex-wrap gap-2">
+        <Components.action_button
+          :for={run <- Enum.take(@trial.tried, 3)}
+          class="h-8!"
+          navigate={Routes.eval_suite_path(run.suite_id, "models")}
+          data-testid="evals-trial-open"
+        >
+          {run.suite.shown_name}
+        </Components.action_button>
+        <Components.action_button
+          class="h-8!"
+          phx-click="close_trial"
+          phx-value-id={@trial.id}
+          data-testid="evals-trial-close"
+        >
+          {gettext("Close the result")}
+        </Components.action_button>
+      </div>
+    </div>
+    """
+  end
+
+  # What a trial that is over says: how many suites stay at their bar, which do not, which gave nothing.
+  defp trial_said(%{tried: tried} = trial) do
+    by = Enum.group_by(tried, & &1.standing)
+    above = Enum.count(tried, &(&1.standing == :above))
+    judged = Enum.count(tried, &(&1.standing != :none))
+
+    text =
+      [
+        fall_text(by[:under]),
+        unsure_text(by[:unsure]),
+        nothing_text(by[:none]),
+        first_look(trial.asked_for),
+        cost_text(trial.cost),
+        gettext("Nothing was changed.")
+      ]
+      |> Enum.filter(& &1)
+      |> Enum.join(" ")
+
+    tone = if(judged > 0 and above == length(tried), do: :ok, else: :warn)
+    {tone, trial_title(trial, above, judged), text}
+  end
+
+  defp trial_title(%{model: nil} = trial, above, judged),
+    do: trial_title(%{trial | model: gettext("another model")}, above, judged)
+
+  defp trial_title(%{state: :stopped, model: model}, _above, _judged),
+    do: gettext("The trial of {$model} was stopped", model: model)
+
+  defp trial_title(%{model: model}, _above, 0),
+    do: gettext("The trial of {$model} gave no result", model: model)
+
+  defp trial_title(%{model: model}, above, judged), do: above_text(model, above, judged)
+
+  defp cost_text(nil), do: nil
+  defp cost_text(cost), do: gettext("It cost {$cost}.", cost: Words.cost(cost))
+
+  defp above_text(model, above, judged),
+    do:
+      gettext("On {$model}: {$above} of {$of} suites stay at their bar",
+        model: model,
+        above: above,
+        of: judged
+      )
+
+  defp fall_text(nil), do: nil
+  defp fall_text(runs), do: gettext("Under their bar: {$suites}.", suites: shares(runs))
+
+  defp unsure_text(nil), do: nil
+
+  defp unsure_text(runs),
+    do:
+      gettext("Under their bar, but with too few cases to be sure: {$suites}.",
+        suites: shares(runs)
+      )
+
+  # Each reason once, with the suites it holds for.
+  defp nothing_text(nil), do: nil
+
+  defp nothing_text(runs) do
+    runs
+    |> Enum.group_by(&(&1.failure || gettext("no case gave a result")), & &1.suite.shown_name)
+    |> Enum.map_join(" ", fn {why, names} ->
+      gettext("Not tried: {$suites}. {$why}", suites: Enum.join(names, ", "), why: why)
+    end)
+  end
+
+  defp first_look(%{"share" => "fifth"}),
+    do: gettext("One case in five was tried, so this is a first look.")
+
+  defp first_look(_every), do: nil
+
+  defp shares(runs),
+    do:
+      Enum.map_join(runs, ", ", fn run ->
+        "#{run.suite.shown_name} #{Words.floored(run.passing, run.cases - run.no_result)}"
+      end)
+
+  attr(:matrix, :map, required: true)
+
+  defp matrix(assigns) do
+    assigns =
+      assign(assigns, :columns, "132px repeat(#{length(assigns.matrix.models)}, minmax(0, 1fr))")
+
+    ~H"""
+    <div class="overflow-x-auto" data-testid="evals-matrix">
+      <div
+        class="mt-3.5 grid min-w-[360px] gap-[5px] text-[10.5px] font-bold text-[#5c5a54]"
+        style={"grid-template-columns: #{@columns}"}
+      >
+        <span></span>
+        <span
+          :for={model <- @matrix.models}
+          class="overflow-hidden text-ellipsis whitespace-nowrap text-center"
+          title={model.name}
+        >
+          {model.name}
+        </span>
+      </div>
+      <div class="mt-1.5 flex min-w-[360px] flex-col gap-[5px]">
+        <div
+          :for={row <- @matrix.rows}
+          class="grid items-center gap-[5px]"
+          style={"grid-template-columns: #{@columns}"}
+          data-testid="evals-matrix-row"
+        >
+          <.link
+            navigate={Routes.eval_suite_path(row.suite.id, "models")}
+            class="overflow-hidden text-ellipsis whitespace-nowrap text-[12px] font-bold text-[#17161a] no-underline"
+            title={row.suite.shown_name}
+          >
+            {row.suite.shown_name}
+          </.link>
+          <.cell :for={model <- @matrix.models} cell={row.cells[model.id]} suite={row.suite} />
+        </div>
+      </div>
+    </div>
+    <div class={["mt-3 flex flex-wrap items-center gap-3 text-[11px]", muted()]}>
+      <.key class="border border-[#cfe9dc] bg-[#edf7f1]">{gettext("at its bar")}</.key>
+      <.key class="border border-[#f0e1b8] bg-[#fdf3dc]">{gettext("under it, not proven")}</.key>
+      <.key class="border border-[#f0d5dc] bg-[#fbeef1]">{gettext("under it for sure")}</.key>
+      <.key class="border-2 border-[#17161a]">{gettext("the model in use")}</.key>
+    </div>
+    """
+  end
+
+  attr(:class, :string, required: true)
+  slot(:inner_block, required: true)
+
+  defp key(assigns) do
+    ~H"""
+    <span class="inline-flex items-center gap-[5px]">
+      <span class={["h-2.5 w-2.5 rounded-[3px]", @class]}></span>{render_slot(@inner_block)}
+    </span>
+    """
+  end
+
+  attr(:cell, :map, default: nil)
+  attr(:suite, :map, required: true)
+
+  defp cell(%{cell: cell} = assigns) when is_nil(cell) or cell.standing == :none do
+    ~H"""
+    <span
+      class="flex h-[30px] items-center justify-center rounded-lg border border-dashed border-[#e2e0da] text-[11px] text-[#8b8983]"
+      title={gettext("Not tried on this model")}
+    >
+      –
+    </span>
+    """
+  end
+
+  defp cell(%{cell: %{run: run}} = assigns) do
+    of = run.cases - run.no_result
+    assigns = assign(assigns, share: Words.floored(run.passing, of), of: of)
+
+    ~H"""
+    <.link
+      navigate={Routes.eval_suite_path(@suite.id, "models")}
+      class={[
+        "flex h-[30px] items-center justify-center rounded-lg text-[11px] font-semibold no-underline",
+        Components.mono_font(),
+        cell_class(@cell.standing),
+        (@cell.in_use? && "border-2 border-[#17161a]") || "border",
+        @cell.old? && "opacity-50"
+      ]}
+      title={cell_title(@cell, @of)}
+      data-testid="evals-matrix-cell"
+      data-standing={@cell.standing}
+      data-in-use={@cell.in_use?}
+    >
+      {@share}
+    </.link>
+    """
+  end
+
+  defp cell_title(%{run: run, old?: true}, of),
+    do:
+      gettext("{$passing} of {$of} cases pass. Tried before the workflow changed.",
+        passing: run.passing,
+        of: of
+      )
+
+  defp cell_title(%{run: run}, of),
+    do: gettext("{$passing} of {$of} cases pass", passing: run.passing, of: of)
+
+  defp cell_class(:above), do: "border-[#cfe9dc] bg-[#edf7f1] text-[#177a53]"
+  defp cell_class(:unsure), do: "border-[#f0e1b8] bg-[#fdf3dc] text-[#8a5a00]"
+  defp cell_class(:under), do: "border-[#f0d5dc] bg-[#fbeef1] text-[#a23a52]"
 
   @doc "The examples that passed in the run before and do not in the newest one, each a button."
   attr(:broke, :list, required: true)

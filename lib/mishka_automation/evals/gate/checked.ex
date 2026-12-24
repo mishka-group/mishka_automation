@@ -17,12 +17,14 @@ defmodule MishkaAutomation.Evals.Gate.Checked do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaAutomation.Evals.Why
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Evals.Publish
 
   @impl true
-  def decide(%{why: "publish", report: %{"publish" => %{"compared" => compared}}} = run) do
+  def decide(%{why: why, report: %{"publish" => %{"compared" => compared}}} = run)
+      when is_tried(why) do
     [no_result(run), capped(run), few(run, compared)]
     |> Enum.reject(&is_nil/1)
     |> case do

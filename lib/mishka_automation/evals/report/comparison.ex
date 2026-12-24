@@ -15,11 +15,13 @@ defmodule MishkaAutomation.Evals.Report.Comparison do
     label: "What changed",
     summary: "What got better and worse since the run before, and whether that can be luck."
 
+  import MishkaAutomation.Evals.Why
+
   alias MishkaAutomation.Evals.{Comparison, Sentences}
 
   @impl true
   def measure(_results, %{run: %{against_id: nil}}), do: %{}
-  def measure(_results, %{run: %{why: "publish"}}), do: %{}
+  def measure(_results, %{run: %{why: why}}) when is_tried(why), do: %{}
 
   def measure(results, _context) do
     counts = Enum.frequencies_by(results, & &1.change)
