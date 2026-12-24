@@ -191,6 +191,11 @@ defmodule MishkaAutomation.Template do
         "The budgets of the workflow made from it: `%{period: :month | :day, cap: dollars}` each; none when left out.",
       optional: true
 
+    callback :examples, [], [map()],
+      doc:
+        "Examples for the eval suite of a workflow made from it (`MishkaAutomation.Evals.Example`), so it is checked before its first run (#331); none when left out.",
+      optional: true
+
     callback :describe, [answers :: struct()], String.t(),
       doc:
         "What it does with these answers, in one sentence (\"Every hour it checks ...\"); its `summary` when left out.",

@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Evals.Provide do
   its suite along.
 
   A suite with no example yet takes those its sources ship (`MishkaAutomation.Evals.Shipped`), so an
-  extension's examples are counted before the first run.
+  extension's examples are counted before the first run. A workflow's suite takes those its template
+  ships as it is made (`MishkaAutomation.Evals.FromTemplate`).
 
   For one site, or, for a master on All sites, for every site that has a project. Two reads when
   nothing is missing, three on All sites, and one insert for the suites that are.
@@ -21,7 +22,7 @@ defmodule MishkaAutomation.Evals.Provide do
   require Ash.Query
 
   alias MishkaAutomation.{Evals, EvalSuite, Plugins, Project, Workflow}
-  alias MishkaAutomation.Evals.Shipped
+  alias MishkaAutomation.Evals.{FromTemplate, Shipped}
 
   @doc """
   Makes what is missing on `site_id`, on every site that has a project for nil, and answers the ids
@@ -93,7 +94,7 @@ defmodule MishkaAutomation.Evals.Provide do
         fragment("? && ?::text[]", step_types, ^keys) and
         not exists(eval_suites, kind == :workflow)
     )
-    |> Ash.Query.select([:id, :name, :site_id])
+    |> Ash.Query.select([:id, :name, :site_id, :template_key, :draft])
     |> Ash.Query.unset([:load])
     |> Ash.read!(authorize?: false, page: false)
     |> Enum.group_by(& &1.site_id)
@@ -126,6 +127,8 @@ defmodule MishkaAutomation.Evals.Provide do
         return_errors?: true
       )
 
+    of = Map.new(workflows, &{&1.id, &1})
+    Enum.each(suites, &FromTemplate.bring(&1, of[&1.workflow_id]))
     Enum.map(suites, & &1.id)
   end
 end

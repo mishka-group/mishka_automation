@@ -67,18 +67,35 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
   @spec written_over(String.t()) :: String.t()
   def written_over(text) do
     text
+    |> without_keys()
+    |> without_emails("person@example.com")
+    |> without_phones("+1 555 010 0100")
+  end
+
+  @doc "`text` with each secret's shape in it as `[key]`."
+  @spec without_keys(String.t()) :: String.t()
+  def without_keys(text) do
+    text
     |> String.replace(bearer(), "Bearer [key]")
     |> String.replace(web_token(), "[key]")
     |> String.replace(~r/\S{12,}/u, &if(SecretShapes.secret_shaped?(&1), do: "[key]", else: &1))
-    |> String.replace(email(), &if(mailbox?(&1), do: "person@example.com", else: &1))
-    |> then(&Enum.reduce(phones(), &1, fn shape, text -> without_phones(text, shape) end))
+  end
+
+  @doc "`text` with `word` in place of each email address that may be a real mailbox."
+  @spec without_emails(String.t(), String.t()) :: String.t()
+  def without_emails(text, word),
+    do: String.replace(text, email(), &if(mailbox?(&1), do: word, else: &1))
+
+  @doc "`text` with `word` in place of each phone number."
+  @spec without_phones(String.t(), String.t()) :: String.t()
+  def without_phones(text, word) do
+    Enum.reduce(phones(), text, fn shape, text ->
+      String.replace(text, shape, &if(digits(&1) in 9..15, do: word, else: &1))
+    end)
   end
 
   defp mailbox?(address),
     do: not Regex.match?(reserved(), address |> String.split("@") |> List.last())
-
-  defp without_phones(text, shape),
-    do: String.replace(text, shape, &if(digits(&1) in 9..15, do: "+1 555 010 0100", else: &1))
 
   defp bearer, do: ~r/\bBearer\s+[A-Za-z0-9._~+\/-]{16,}/
   defp web_token, do: ~r/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/

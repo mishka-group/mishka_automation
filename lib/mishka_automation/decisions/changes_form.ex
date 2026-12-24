@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Decisions.ChangesForm do
   @moduledoc """
   "Ask for changes" on the Decisions page (#30): one gervaz form over a resource with no table,
-  what should change, the earlier step of the run to send it back to, and whether the words are
+  what should change, whether the answer was wrong or only too early, the earlier step of the run to send it back to, and whether the words are
   kept as a lesson (`"lesson"` on the answer, on by default).
 
   The page opens it with `card_id`, `steps` (the card's steps it may go back to, each
@@ -53,6 +53,14 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
           end
         end
 
+        field :reason_kind, :segmented do
+          options &MishkaAutomation.Decisions.ChangesForm.reasons/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "What was it?") end
+          end
+        end
+
         field :back_to, :select do
           options &MishkaAutomation.Decisions.ChangesForm.steps/1
 
@@ -95,7 +103,7 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
     defaults [:read]
 
     create :save do
-      accept [:card_id, :note, :back_to, :keep_lesson]
+      accept [:card_id, :note, :reason_kind, :back_to, :keep_lesson]
       manual MishkaAutomation.Decisions.ChangesForm.Save
     end
   end
@@ -104,10 +112,19 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
     uuid_primary_key :id
     attribute :card_id, :string, public?: true
     attribute :note, :string, public?: true, constraints: [max_length: 2000]
+    attribute :reason_kind, :string, public?: true, default: "wrong"
     attribute :back_to, :string, public?: true
     attribute :keep_lesson, :boolean, public?: true, default: true
     attribute :run_id, :uuid, public?: true
   end
+
+  @doc "Whether the answer was wrong, which makes an example of its run (#331), or fine but too early."
+  @spec reasons() :: [{String.t(), String.t()}]
+  def reasons,
+    do: [
+      {dgettext("mishka_gervaz", "The answer was wrong"), "wrong"},
+      {dgettext("mishka_gervaz", "Fine, but not now"), "not_now"}
+    ]
 
   @doc "The steps the form's `defaults` name (`steps`) as choices, by name."
   @spec steps(map()) :: [{String.t(), String.t()}]
@@ -146,6 +163,7 @@ defmodule MishkaAutomation.Decisions.ChangesForm.Save do
     do: %{
       "answer" => "changes",
       "back_to" => Ash.Changeset.get_attribute(changeset, :back_to),
+      "reason_kind" => Ash.Changeset.get_attribute(changeset, :reason_kind) || "wrong",
       "note" => Ash.Changeset.get_attribute(changeset, :note) || "",
       "lesson" =>
         Card.lesson?(card) and Ash.Changeset.get_attribute(changeset, :keep_lesson) != false

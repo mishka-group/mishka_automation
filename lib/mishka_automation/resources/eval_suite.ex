@@ -352,6 +352,28 @@ defmodule MishkaAutomation.EvalSuite do
       change Evals.Ask
     end
 
+    update :take_check do
+      description "Adds the check of one kind of problem to the examples made from the runs of a suite of the person's own site, or notes that they want none (`check` empty)."
+      require_atomic? false
+      accept []
+      argument :problem, :string, allow_nil?: false, constraints: [max_length: 120]
+      argument :check, :map
+      validate {TenantContext, require_master: false}
+      change Evals.TakeCheck
+    end
+
+    update :master_take_check do
+      description "Adds the check of one kind of problem to the examples made from the runs of a suite of any site, or notes that none is wanted: a master."
+      require_atomic? false
+      accept []
+      argument :problem, :string, allow_nil?: false, constraints: [max_length: 120]
+      argument :check, :map
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Evals.TakeCheck
+    end
+
     update :asked do
       description "Asks a run for a reason the system names (`hand`, `changes`, `settings`, `night`, or one of its part's own), with what to try in `for`; on one site when a tenant is given, on every site at night and as a node starts: the system's own."
       multitenancy :allow_global

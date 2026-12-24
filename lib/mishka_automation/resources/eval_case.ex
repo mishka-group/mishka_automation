@@ -18,8 +18,9 @@ defmodule MishkaAutomation.EvalCase do
 
   `origin` says where it comes from: written by a person (`:hand`), offered by a source
   (`:plugin`, its key in `source`, `MishkaAutomation.Evals.Source`), kept in step by
-  `MishkaAutomation.Evals.Shipped`, or made from a run (`:run`). A person adds, changes and removes
-  the ones written by hand; one a source offers can only be held back (`held`), never changed or
+  `MishkaAutomation.Evals.Shipped`, or made from a run a person read (`:run`, `MishkaAutomation.Evals.Keep`, #331), without
+  its private details; that one goes when its run (`from_run`) goes. A person adds, changes and removes
+  the ones written by hand and those made from a run; one a source offers can only be held back (`held`), never changed or
   removed by hand. A held-back example still runs and counts; it is never shown to a lesson or a
   prompt proposal.
 
@@ -76,10 +77,12 @@ defmodule MishkaAutomation.EvalCase do
     references do
       reference :site, on_delete: :delete
       reference :suite, on_delete: :delete
+      reference :from_run, on_delete: :delete
     end
 
     custom_indexes do
       index [:suite_id, :name], all_tenants?: true
+      index [:from_run_id], where: "from_run_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -149,8 +152,22 @@ defmodule MishkaAutomation.EvalCase do
 
     create :copy do
       description "Takes an example of another suite along into a new one, as one written by hand: the suite's making's own."
-      accept [:suite_id | @fields]
+      accept [:suite_id, :source | @fields]
       change set_attribute(:origin, :hand)
+    end
+
+    create :from_run do
+      description "Makes an example of a run a person read: what its candidate's `:keep` writes."
+      accept [:suite_id, :name, :input, :expect, :held, :kept, :source, :from_run_id]
+      change EvalCaseFits
+      change set_attribute(:origin, :run)
+    end
+
+    update :expect_more do
+      description "Adds the check of a kind of problem to an example made from a run: the suite's own (`MishkaAutomation.Evals.Proposals`)."
+      require_atomic? false
+      accept [:expect]
+      change EvalCaseFits
     end
 
     create :ship do
@@ -169,7 +186,7 @@ defmodule MishkaAutomation.EvalCase do
       accept @fields
       validate {TenantContext, require_master: false}
 
-      validate attribute_equals(:origin, :hand),
+      validate attribute_in(:origin, [:hand, :run]),
         message: "A case a plugin ships can only be held back."
 
       change EvalCaseFits
@@ -183,7 +200,7 @@ defmodule MishkaAutomation.EvalCase do
       validate {TenantContext, require_master: true}
       change TenantFromSite
 
-      validate attribute_equals(:origin, :hand),
+      validate attribute_in(:origin, [:hand, :run]),
         message: "A case a plugin ships can only be held back."
 
       change EvalCaseFits
@@ -209,7 +226,7 @@ defmodule MishkaAutomation.EvalCase do
       require_atomic? false
       validate {TenantContext, require_master: false}
 
-      validate attribute_equals(:origin, :hand),
+      validate attribute_in(:origin, [:hand, :run]),
         message: "A case a plugin ships can only be held back."
     end
 
@@ -220,7 +237,7 @@ defmodule MishkaAutomation.EvalCase do
       validate {TenantContext, require_master: true}
       change TenantFromSite
 
-      validate attribute_equals(:origin, :hand),
+      validate attribute_in(:origin, [:hand, :run]),
         message: "A case a plugin ships can only be held back."
     end
 
@@ -231,7 +248,7 @@ defmodule MishkaAutomation.EvalCase do
   end
 
   policies do
-    policy action([:copy, :ship, :unship, :keep_reads]) do
+    policy action([:copy, :from_run, :expect_more, :ship, :unship, :keep_reads]) do
       forbid_if always()
     end
 
@@ -346,6 +363,11 @@ defmodule MishkaAutomation.EvalCase do
     end
 
     belongs_to :suite, MishkaAutomation.EvalSuite, allow_nil?: false, public?: true
+
+    belongs_to :from_run, MishkaAutomation.Run do
+      public? true
+      description "The run it was made from; nil for one written by hand or offered by a source."
+    end
 
     has_one :last_result, MishkaAutomation.EvalResult do
       public? true

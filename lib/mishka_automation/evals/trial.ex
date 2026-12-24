@@ -254,27 +254,40 @@ defmodule MishkaAutomation.Evals.Trial do
   end
 
   defp tried(run, steps, usage, failed, opts) do
-    written = Map.new((run.definition || %{})["steps"] || [], &{&1["id"], &1})
-    names = Map.new(written, fn {id, step} -> {id, step["name"] || id} end)
-    last = Map.new(steps, &{&1.step_id, &1})
-
-    data =
-      %{
-        "ended" => to_string(run.state),
-        "steps" =>
-          Map.new(last, fn {id, step} -> {id, step_read(step, names[id] || id, written[id])} end)
-      }
+    data = seen(run, steps, (run.definition || %{})["steps"] || [], failed)
 
     %{
       data:
         if(run.state == :succeeded,
           do: data,
-          else: Map.put(data, "failed", why(run, failed, names))
+          else: Map.put_new(data, "failed", why(run, nil, %{}))
         ),
       cost: cost(usage),
       asked: usage != [],
-      kept: kept(last, opts)
+      kept: kept(Map.new(steps, &{&1.step_id, &1}), opts)
     }
+  end
+
+  @doc """
+  What the checks read of `run`: its `steps` (its step runs, the oldest first), each under the name
+  it has in `written`, the steps of its definition. `failed` is the step it stopped at.
+  """
+  @spec seen(Run.t(), [StepRun.t()], [map()], StepRun.t() | nil) :: map()
+  def seen(run, steps, written, failed) do
+    written = Map.new(written, &{&1["id"], &1})
+    names = Map.new(written, fn {id, step} -> {id, step["name"] || id} end)
+
+    data = %{
+      "ended" => to_string(run.state),
+      "steps" =>
+        Map.new(steps, fn %{step_id: id} = step ->
+          {id, step_read(step, names[id] || id, written[id])}
+        end)
+    }
+
+    if failed || run.state == :failed,
+      do: Map.put(data, "failed", why(run, failed, names)),
+      else: data
   end
 
   defp step_read(step, name, written) do

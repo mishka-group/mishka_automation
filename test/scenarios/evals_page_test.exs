@@ -75,14 +75,14 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
 
   defp tone(row), do: row |> LazyHTML.attribute("data-tone") |> List.first()
 
-  test "Knowledge search has its numbers, the workflow no example, then no model, then no row",
+  test "Knowledge search has its numbers, the workflow its template's examples, then no model, then no row",
        ctx do
     name = ctx.workflow.name
     assert %{"Knowledge search" => search, ^name => workflow} = first = rows(ctx)
     assert map_size(first) == 2
     assert search.says =~ "1 of 1"
     assert search.tone == "ok"
-    assert workflow.says =~ "no example yet"
+    assert workflow.says =~ "Cases 5"
     refute workflow.share =~ "%"
 
     for provider <- Ash.read!(ModelProvider, opts(ctx)) do

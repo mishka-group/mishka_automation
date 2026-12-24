@@ -344,7 +344,15 @@ defmodule MishkaAutomationWeb.Evals.Words do
 
   def origin(%{origin: :plugin}), do: gettext("A plugin")
   def origin(%{origin: :run}), do: gettext("From a run")
+  def origin(%{source: "workflow.template"}), do: gettext("Its template")
   def origin(_case), do: gettext("By hand")
+
+  @doc "Why a run waits to be read (`MishkaAutomation.EvalCandidate`)."
+  @spec waits(map()) :: String.t()
+  def waits(%{why: :rejected}), do: gettext("A person refused it")
+  def waits(%{why: :changes}), do: gettext("A person sent it back")
+  def waits(%{why: :picked}), do: gettext("Approved, picked at random")
+  def waits(_candidate), do: gettext("One of its runs")
 
   @doc "Who checks a case: a rule, a judge or a verifier, each once."
   @spec grader(map()) :: String.t()

@@ -15,6 +15,7 @@ an outside developer writes one (`test/support/outside_shop/`, its tests in `tes
 | read an answer in a new way | check (`MishkaAutomation.Evals.Grader`) | `"automation:checks"` | `Test.CheckCase` | `knowledge.found_within`, `cms.receipt` |
 | test a part of your own | subject (`MishkaAutomation.Evals.Subject`) | `"automation:eval:subjects"` | `Test.Evals` | `knowledge.search` |
 | ship examples | source (`MishkaAutomation.Evals.Source`) | `"automation:eval:sources"` | `Test.Evals.assert_part/2` | `knowledge.shipped` |
+| take a private detail out of an example made from a run | cleaner (`MishkaAutomation.Evals.Cleaner`) | `"automation:eval:clean"` | your own test of `clean/2` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.phones`, `eval.numbers`, `eval.names` |
 | say more of a run | report (`MishkaAutomation.Evals.Report`) | `"automation:eval:reports"` | `Test.Evals.assert_part/2` | `range`, `comparison`, `knowledge.ranks` |
 | hold a change until a run passes | gate (`MishkaAutomation.Evals.Gate`) | `"automation:eval:gates"` | `Test.Evals.assert_part/2` | `knowledge.space` |
 
@@ -169,6 +170,19 @@ It changes nothing and reaches nothing outside. A case with a step that `refuses
 whatever its rules; `unknown` is "Not checked". An Ash action a "Use a CMS tool" step calls needs no
 callback: its own validations and policies are asked, and what only a save can tell (a unique value,
 a rule with `before_action?`) is said (`MishkaAutomation.Tools.DryCheck`).
+
+## Examples from runs
+
+A person reads a run and says what it was before it is an example (#331). Two optional callbacks and
+one part reach that:
+
+- `candidates/1` of a source names runs a person may read, each `%{run_id:, why:}`. It copies nothing:
+  the row waits as a `MishkaAutomation.EvalCandidate` until it is read, and a run is offered once.
+- `examples/0` of a template (`MishkaAutomation.Template`) ships the first examples of a workflow made
+  from it, so its suite has something to run before its first run.
+- A cleaner writes a fixed word over one kind of private detail, `clean(text, context)` answering
+  `{:ok, text}`, before a person sees the text and again when it is kept. `context.people`
+  holds the names the run's people are known by. A cleaner that fails stops the save and is named.
 
 ## A gate
 

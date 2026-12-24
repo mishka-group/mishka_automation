@@ -1108,6 +1108,11 @@ defmodule MishkaAutomationWeb.Evals.Parts do
           for {count, words} <- sources(@cases),
               do: %{label: words, value: count, share: share(count, @cases.all), tone: :ok}
         } />
+        <p class="m-0 mt-2 text-[11.5px] text-[#6f6d68]">
+          {gettext(
+            "Addresses, numbers, keys and names in the ones from runs were taken out by rules, and read by a person before saving."
+          )}
+        </p>
       </Components.drawer_section>
       <Components.drawer_section title={gettext("How they are split")}>
         <Components.drawer_rows rows={[

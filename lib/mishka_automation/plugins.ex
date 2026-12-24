@@ -37,8 +37,9 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_embedders` | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
   | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
-  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped` |
+  | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `workflow.runs`, `workflow.answers` |
   | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, the `rule.*` ones |
+  | `:eval_cleaners` | `"automation:eval:clean"` | `MishkaAutomation.Evals.Cleaner` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.numbers`, `eval.phones`, `eval.names` |
   | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `knowledge.ranks` |
   | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space` |
   | `:theme_parts` | `"automation:theme_parts"` | `MishkaAutomation.Theme.Part` | `stylesheets`, `js_hooks`, `components`, `layouts`, `error_pages`, `head_code`, `redirects`, `translations`, `pages` |
@@ -98,6 +99,7 @@ defmodule MishkaAutomation.Plugins do
     BudgetStart,
     CardClasses,
     Drafter,
+    EvalChecks,
     EvalSubjects,
     KeyCheck,
     KnowledgeEnrichers,
@@ -114,7 +116,8 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.Channels.Platform
   alias MishkaAutomation.Coding.{Agent, Box, Checks, Host}
   alias MishkaAutomation.Coding.Hosts.GitHub
-  alias MishkaAutomation.Evals.{Check, Gate, Grader, Report, Subject}
+  alias MishkaAutomation.Evals.{Check, Clean, Gate, Grader, Report, Subject}
+  alias MishkaAutomation.Evals.Source.{Answers, Runs}
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
 
@@ -347,7 +350,12 @@ defmodule MishkaAutomation.Plugins do
     eval_sources: %{
       event: Events.eval_sources(),
       behaviour: MishkaAutomation.Evals.Source,
-      core: [Eval.Source]
+      core: [Eval.Source, Runs, Answers]
+    },
+    eval_cleaners: %{
+      event: Events.eval_clean(),
+      behaviour: MishkaAutomation.Evals.Cleaner,
+      core: [Clean.Keys, Clean.Emails, Clean.Profiles, Clean.Numbers, Clean.Phones, Clean.Names]
     },
     checks: %{
       event: Events.checks(),
@@ -485,6 +493,7 @@ defmodule MishkaAutomation.Plugins do
           | :knowledge_rerankers
           | :eval_subjects
           | :eval_sources
+          | :eval_cleaners
           | :checks
           | :eval_reports
           | :eval_gates
@@ -522,7 +531,7 @@ defmodule MishkaAutomation.Plugins do
   Library (`"builder:components"`), the assistant and its tab (`"builder:rails"`, #324), the templates with
   AI steps on `"automation:templates"`, the skills they use on `"automation:skills"` and who answers
   `MishkaAutomation.ask/1` on `"automation:ask"` (#269), the eval suite of a workflow's AI steps on
-  `"automation:eval:subjects"` (#329), and the summary and tags of a captured
+  `"automation:eval:subjects"` (#329) and the check a judge reads on `"automation:checks"` (#331), and the summary and tags of a captured
   note on `"knowledge:enrichers"` (#312).
   """
   @spec ai_hooks() :: [module()]
@@ -544,6 +553,7 @@ defmodule MishkaAutomation.Plugins do
       Asks,
       Drafter,
       EvalSubjects,
+      EvalChecks,
       KnowledgeEnrichers,
       KnowledgeParsers,
       ToDo

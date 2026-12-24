@@ -117,7 +117,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       (#242, #328, #329) made once and asked by the system (`EvalSuite :provide`,
       `:provide_workflow`, `:asked`, `:unasked`, `:changed`, `:begun`, its jobs, and those of
       `EvalFullRun`), a source's cases (`EvalCase :ship`, `:unship`), the ones a new suite takes
-      along (`:copy`), what a try read outside (`:keep_reads`) and a run's rows
+      along (`:copy`), what a try read outside (`:keep_reads`), the runs that wait to be read and the cases made of them (`EvalCandidate`, `EvalCase :from_run`, `:expect_more`, `EvalSuite :take_check`, #331), which a person reads and says what they are, and a run's rows
       (`EvalRun`, `EvalResult`), its run's own; what a source that captures by itself remembers of its pages (`KnowledgeSourceEntry`, #238) and
       its run's captures (`KnowledgeCapture :from_source`); the triggers' read,
       `:mark_old`, `:purge`, `:index`, `:give_up`, `:forget` and `:embed`.
@@ -237,6 +237,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     ConnectionChange,
     DurableRecord,
     Effect,
+    EvalCandidate,
     EvalCase,
     EvalFullRun,
     EvalResult,
@@ -409,6 +410,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Evals.Page.WhenForm, "the site's night of the evals (Evals.Night.put/3)"},
     {MishkaAutomation.Evals.Page.WorkflowCaseForm, "EvalCase :add and :edit"},
     {MishkaAutomation.Evals.Page.ImportForm, "EvalCase :add and :edit, once a case"},
+    {MishkaAutomation.Evals.Page.MarkForm, "EvalCandidate :keep"},
+    {MishkaAutomation.Evals.Page.CheckForm, "EvalSuite :take_check"},
     {MishkaAutomation.Knowledge.Page.EmbeddingForm,
      "KnowledgeSpace :start, after Settings shows what it costs"},
     {MishkaAutomation.Knowledge.Page.RerankerForm,
@@ -856,6 +859,17 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {EvalCase, [:keep_reads],
            "what a try of a workflow's case read outside, kept only by its suite's run"},
           {EvalCase, [:ship, :unship], "a source's case, kept in step only by its suite's run"},
+          {EvalCase, [:from_run, :expect_more],
+           "an example made from a run a person read, written only by what they said of it"},
+          {EvalSuite, [:take_check, :master_take_check],
+           "the check a person takes for a problem they named while reading runs"},
+          {EvalCandidate, [:read], @primary},
+          {EvalCandidate, [:offer, :checked],
+           "a run that waits to be read, written only by its source and its suite"},
+          {EvalCandidate, [:waiting],
+           "runs that wait for a person to read them, with what a card's answer said"},
+          {EvalCandidate, [:keep, :master_keep, :put_aside, :master_put_aside],
+           "a person reads a run and says whether it was good; an agent never says it for them"},
           {EvalRun, [:read], @primary},
           {EvalRun, [:everywhere], @every_site},
           {EvalRun, [:begin, :progress, :finish, :finish_apart, :fail, :halt],

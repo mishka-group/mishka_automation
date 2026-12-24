@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   @moduledoc """
   Keeps how a card was answered (#30) on its wait's `:answer`: the kind of answer (`approved`,
-  `rejected` or `answered`), the kind of reason of a refusal, where it was answered (`admin`
+  `rejected` or `answered`), the kind of reason of a refusal or of a request for changes that names one, where it was answered (`admin`
   unless the answer says), how long the run waited, and one sentence of what the run does next, read from the card
   (`MishkaAutomation.Decisions.Card.then_text/3`: the run went on or stopped, took its path for a
   rejection, or the group counted it). What a plugin then did with it, such as a lesson kept from
@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   defp kind(_form), do: :answered
 
   defp reason(:rejected, answer), do: Map.get(@reasons, answer["reason_kind"], :other)
+  defp reason(:changes, %{"reason_kind" => kind}), do: @reasons[kind]
   defp reason(_kind, _answer), do: nil
 
   @doc """

@@ -43,6 +43,8 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
     * Like every template it starts at level 1, where each step waits for a person; from level 2
       the page is read alone and the approval covers the draft post.
 
+  It ships five pages as examples for the workflow's evals (`MishkaAutomation.AI.Template.UrlToDraft.Examples`, #331).
+
   It needs the blog extension: where that is not installed the Templates page says so on its card
   and offers it to nobody.
   """
@@ -108,6 +110,7 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
 
   alias MishkaAutomation.AI.Skill.BlogPost
   alias MishkaAutomation.AI.Template.Parts
+  alias MishkaAutomation.AI.Template.UrlToDraft.Examples
   alias MishkaAutomation.Template.Questions
 
   @page_prompt """
@@ -138,6 +141,9 @@ defmodule MishkaAutomation.AI.Template.UrlToDraft do
 
   @impl true
   def sample_input, do: %{"url" => "https://example.com/"}
+
+  @impl true
+  def examples, do: Examples.all()
 
   @impl true
   def setup_keys(context) do

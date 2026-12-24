@@ -33,6 +33,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     * A run's drawer shows what its reports say and its numbers, against words alone in a hybrid
       run and without the reranker when the site picked one (#243), and its cases that do not pass
       or have no result.
+    * **Read your runs** (#331), on a workflow's suite, offers the runs of the workflow
+      (`MishkaAutomation.Evals.Candidates.offer/1`) and opens them one at a time
+      (`MishkaAutomationWeb.Evals.CandidateDrawer`): good, not good, cannot tell or skip. After ten, or at
+      Done for now, each kind of problem that was named is offered as a check
+      (`MishkaAutomation.Evals.Page.CheckForm`). The runs a card's answer brought wait under "Wait for
+      you" on the Cases tab.
     * Delete this suite, in Settings, removes one a person made; the suite of a part and of a
       workflow stay, and say so.
 
@@ -50,7 +56,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   `eval-suite-cases-count`, `eval-suite-stops`, `eval-suite-add`, `eval-suite-run`,
   `eval-suite-stop`, `eval-suite-progress`, `eval-suite-part`, `eval-suite-delete`,
   `eval-suite-banner-<kind>`, `eval-suite-at-most`, `eval-suite-workflow`, `eval-case-window`,
-  `eval-case-save`, `eval-case-drawer`, `eval-run-drawer`; the case drawer's own in
+  `eval-case-save`, `eval-case-drawer`, `eval-run-drawer`, `eval-suite-read`, `eval-read-drawer`,
+  `eval-check-window`, `eval-check-save`, `eval-check-later`; the case drawer's own in
   `MishkaAutomationWeb.Evals.CaseDrawer`, the tabs' in
   `MishkaAutomationWeb.Evals.SuiteTabs` and the tables' templates.
   """
@@ -66,14 +73,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   require Ash.Query
 
-  alias MishkaAutomation.{EvalCase, EvalResult, EvalRun, Evals, EvalSuite, Plugins, Scope, Topics}
-  alias MishkaAutomation.Evals.Overview
-  alias MishkaAutomation.Evals.Page.{ImportForm, SettingsForm}
+  alias MishkaAutomation.{
+    EvalCase,
+    EvalResult,
+    EvalRun,
+    Evals,
+    EvalSuite,
+    Plugins,
+    Scope,
+    Topics,
+    Workflow
+  }
+
+  alias MishkaAutomation.Evals.{Candidates, FromTemplate, OfRun, Overview, Proposals}
+  alias MishkaAutomation.Evals.Page.{CheckForm, ImportForm, MarkForm, SettingsForm}
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Design, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Evals.{CaseDrawer, Words}
+  alias MishkaAutomationWeb.Evals.{CandidateDrawer, CaseDrawer, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, UrlNames, Windows}
   alias MishkaGervaz.Toast
@@ -87,6 +106,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   @import_window "eval-import-window"
   @case_drawer "eval-case-drawer"
   @run_drawer "eval-run-drawer"
+  @read_drawer "eval-read-drawer"
+  @check_window "eval-check-window"
+  @a_sitting 10
+  @reading %{read: nil, done: 0, form: nil, round: 0, shipped: 0}
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -104,6 +127,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(evals?: AccessPermissions.match?(user, %{}, permissions: @evals))
     |> assign(window: nil, form_round: 0, opened: nil, drawer: nil, cases_state: nil)
     |> assign(may_manage?: false, case_form: nil, at_most: nil)
+    |> assign(waiting: 0, reading: @reading, proposals: [])
     |> Ask.attach()
     |> Windows.attach(start_over: :form_round)
     |> Toast.attach()
@@ -169,7 +193,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     |> assign(suite: suite, missing: nil, page_title: suite.shown_name, context: context)
     |> assign(reader: user, may_manage?: may_manage?(suite, user), case_form: case_form(suite))
     |> assign(tabs: PageParts.all(@page, :tab, context), remedy: remedy(suite))
+    |> waiting()
   end
+
+  # How many runs wait to be read, for who may say what they are.
+  defp waiting(%{assigns: %{suite: %{kind: :workflow} = suite, may_manage?: true}} = socket),
+    do: assign(socket, :waiting, Candidates.waiting(suite, socket.assigns.reader))
+
+  defp waiting(socket), do: assign(socket, :waiting, 0)
 
   defp remedy(%{unready: nil, could_not: nil}), do: nil
   defp remedy(suite), do: Evals.remedy(suite)
@@ -449,6 +480,92 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {:noreply, new_socket}
   end
 
+  def handle_event("eval_read_runs", _params, %{assigns: %{may_manage?: true}} = socket) do
+    :ok = Candidates.offer(socket.assigns.suite)
+    {:noreply, socket |> assign(:reading, @reading) |> read_next() |> opened_reading()}
+  end
+
+  def handle_event("eval_read", %{"id" => id}, %{assigns: %{may_manage?: true}} = socket) do
+    {:noreply,
+     socket |> assign(:reading, @reading) |> read_next(Helpers.uuid(id)) |> opened_reading()}
+  end
+
+  def handle_event(
+        "eval_read_good",
+        _params,
+        %{assigns: %{reading: %{read: {:ok, %{candidate: %{why: :picked}}}}}} = socket
+      ),
+      do: {:noreply, marking(socket, :good)}
+
+  def handle_event(
+        "eval_read_good",
+        _params,
+        %{assigns: %{reading: %{read: {:ok, read}}}} = socket
+      ) do
+    given = %{input: read.input["start"], reason: read.said}
+
+    new_socket =
+      case MishkaAutomation.keep_eval_candidate(read.candidate, :good, given, opts(socket)) do
+        {:ok, kept} -> kept_run(socket, kept)
+        {:error, error} -> refused_run(socket, error)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event(
+        "eval_read_form",
+        %{"mark" => mark},
+        %{assigns: %{reading: %{read: {:ok, _read}}}} = socket
+      ),
+      do: {:noreply, marking(socket, if(mark == "good", do: :good, else: :not_good))}
+
+  def handle_event("eval_read_back", _params, socket),
+    do: {:noreply, update(socket, :reading, &%{&1 | form: nil})}
+
+  def handle_event(
+        "eval_read_aside",
+        %{"why" => why},
+        %{assigns: %{reading: %{read: read}}} = socket
+      )
+      when not is_nil(read) do
+    why = if(why == "skipped", do: :skipped, else: :cannot_tell)
+
+    new_socket =
+      case MishkaAutomation.put_eval_candidate_aside(candidate(read), why, opts(socket)) do
+        {:ok, _aside} -> read_on(socket)
+        {:error, error} -> refused_run(socket, error)
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("eval_read_template", _params, %{assigns: %{may_manage?: true}} = socket) do
+    case FromTemplate.bring(socket.assigns.suite, workflow(socket)) do
+      0 ->
+        {:noreply, socket}
+
+      added ->
+        {:noreply,
+         socket
+         |> Windows.close(@read_drawer)
+         |> load()
+         |> priced()
+         |> Toast.push(
+           :ok,
+           gettext(
+             ".input {$count :number}\n.match $count\none {{1 example is in the suite.}}\n* {{{$count} examples are in the suite.}}",
+             count: added
+           )
+         )}
+    end
+  end
+
+  def handle_event("eval_read_done", _params, socket), do: {:noreply, sat(socket)}
+
+  def handle_event("eval_check_later", _params, socket),
+    do: {:noreply, socket |> Windows.close(@check_window) |> assign(window: nil, proposals: [])}
+
   def handle_event("eval_delete", _params, %{assigns: %{suite: %{kind: :made} = suite}} = socket) do
     confirm = [
       title: gettext("Delete \"{$name}\"?", name: suite.shown_name),
@@ -477,6 +594,90 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp candidate({:ok, %{candidate: candidate}}), do: candidate
+  defp candidate({:error, _cleaner, candidate}), do: candidate
+
+  # The run to read now: the one of `id`, else the newest that waits.
+  defp read_next(%{assigns: %{suite: suite, reader: user}} = socket, id \\ nil) do
+    read =
+      with %{} = candidate <- Candidates.next(suite, user, id),
+           {:error, cleaner} <- OfRun.read(candidate) do
+        {:error, cleaner, candidate}
+      end
+
+    update(socket, :reading, &%{&1 | read: read, form: nil})
+  end
+
+  # With no run to read and no example yet, the template's own examples are offered.
+  defp opened_reading(%{assigns: %{reading: %{read: nil}, suite: %{cases_count: 0}}} = socket) do
+    shipped = socket |> workflow() |> FromTemplate.of() |> length()
+
+    socket
+    |> waiting()
+    |> update(:reading, &Map.put(&1, :shipped, shipped))
+    |> Windows.open(@read_drawer, :drawer)
+  end
+
+  defp opened_reading(socket),
+    do: socket |> waiting() |> Windows.open(@read_drawer, :drawer)
+
+  defp workflow(%{assigns: %{suite: suite}} = socket) do
+    case Ash.get(Workflow, suite.workflow_id, opts(socket)) do
+      {:ok, workflow} -> workflow
+      {:error, _gone} -> nil
+    end
+  end
+
+  defp marking(%{assigns: %{reading: %{read: {:ok, read}}, suite: suite}} = socket, mark) do
+    defaults = MarkForm.defaults(read, suite, mark)
+    update(socket, :reading, &%{&1 | form: defaults, round: &1.round + 1})
+  end
+
+  defp kept_run(socket, kept) do
+    text =
+      if kept.state == :good,
+        do: gettext("Kept as a good example."),
+        else: gettext("Kept as an example of what was wrong.")
+
+    socket |> Toast.push(:ok, text) |> read_on()
+  end
+
+  defp refused_run(socket, error) do
+    text =
+      error |> Ash.Error.to_error_class() |> MishkaGervaz.Errors.extract_error_message(EvalRun)
+
+    Toast.push(socket, :error, text)
+  end
+
+  # One more is read. Ten are one sitting, then what was named is looked at.
+  defp read_on(socket) do
+    read = socket |> update(:reading, &%{&1 | done: &1.done + 1}) |> load() |> priced()
+
+    case read.assigns.reading.done do
+      @a_sitting -> sat(read)
+      _more -> read_next(read)
+    end
+  end
+
+  defp sat(socket) do
+    closed = socket |> Windows.close(@read_drawer) |> assign(:reading, @reading)
+
+    case Proposals.of(socket.assigns.suite) do
+      [] -> closed
+      proposals -> closed |> assign(proposals: proposals) |> next_check()
+    end
+  end
+
+  defp next_check(%{assigns: %{proposals: []}} = socket),
+    do: socket |> Windows.close(@check_window) |> assign(window: nil)
+
+  defp next_check(socket) do
+    socket
+    |> assign(window: :check)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(@check_window)
+  end
 
   # Evals for who may open it, else the overview.
   defp back(%{evals?: true}), do: Routes.evals_path()
@@ -556,6 +757,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
     {:noreply, new_socket}
   end
 
+  def handle_info({:form_saved, :create, %MarkForm{kept: kept}}, socket),
+    do: {:noreply, kept_run(socket, kept)}
+
+  def handle_info({:form_saved, :create, %CheckForm{}}, socket) do
+    new_socket =
+      socket
+      |> update(:proposals, &Enum.drop(&1, 1))
+      |> load()
+      |> priced()
+      |> Toast.push(:ok, gettext("Noted. The next run looks at it."))
+      |> next_check()
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:form_cancelled, ImportForm}, socket),
     do: {:noreply, socket |> Windows.close(@import_window) |> assign(window: nil)}
 
@@ -628,7 +844,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           cases_state: assigns.cases_state,
           may_manage?: assigns.may_manage?,
           form_round: assigns.form_round,
-          at: assigns.at
+          at: assigns.at,
+          waiting: assigns.waiting
         })
       )
 
@@ -699,6 +916,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
               {gettext("Add a case")}
             </Components.action_button>
           </span>
+          <Components.action_button
+            :if={@may_manage? and @suite.kind == :workflow}
+            class="h-10!"
+            icon="eye"
+            phx-click="eval_read_runs"
+            phx-disable-with={gettext("Looking…")}
+            data-testid="eval-suite-read"
+          >
+            {gettext("Read your runs")}
+          </Components.action_button>
           <span :if={@may_manage?} title={@cannot}>
             <Components.action_button
               variant={:primary}
@@ -765,11 +992,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         <.run_drawer :if={match?({:run, _}, @drawer)} suite={@suite} run={elem(@drawer, 1)} />
       </Windows.drawer>
 
+      <Windows.drawer
+        id="eval-read-drawer"
+        title={reading_title(@reading.read)}
+        sub={reading_sub(@reading, @waiting)}
+        icon="hero-eye"
+      >
+        <CandidateDrawer.body reading={@reading} suite={@suite} user={@reader} />
+      </Windows.drawer>
+
+      <.check_window
+        :if={@window == :check and @proposals != []}
+        round={@form_round}
+        user={@reader}
+        suite={@suite}
+        proposals={@proposals}
+      />
+
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
     """
   end
+
+  defp reading_title({:ok, %{candidate: %{run: run}}}),
+    do: gettext("Run {$number}", number: RunWords.number(run))
+
+  defp reading_title({:error, _cleaner, _candidate}), do: gettext("A run")
+  defp reading_title(nil), do: gettext("Read your runs")
+
+  defp reading_sub(%{read: nil}, _waiting), do: gettext("Say which runs were good")
+
+  defp reading_sub(%{done: done}, waiting),
+    do: gettext("{$done} read, {$waiting} wait", done: done, waiting: waiting)
 
   defp loaded(%Ash.NotLoaded{}), do: nil
   defp loaded(value), do: value
@@ -1014,6 +1269,67 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           data-testid="eval-import-save"
         >
           {gettext("Import cases")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:suite, :map, required: true)
+  attr(:proposals, :list, required: true)
+
+  defp check_window(%{proposals: [proposal | others], suite: suite} = assigns) do
+    assigns =
+      assign(assigns,
+        proposal: proposal,
+        left: length(others),
+        form_id: "eval-check-form-#{assigns.round}",
+        defaults: CheckForm.defaults(proposal, suite)
+      )
+
+    ~H"""
+    <UIAdapter.window
+      id="eval-check-window"
+      icon="check"
+      title={gettext("Make a check for \"{$problem}\"?", problem: @proposal.problem)}
+      sub={
+        gettext(
+          ".input {$count :number}\n.match $count\none {{You named it for 1 run.}}\n* {{You named it for {$count} runs.}}",
+          count: @proposal.runs
+        )
+      }
+      request_close="eval_check_later"
+      class="sm:w-[min(600px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={CheckForm}
+        current_user={@user}
+        submit={:external}
+        defaults={@defaults}
+      />
+      <:footer>
+        <span class="flex-auto text-[12px] font-medium text-[#6f6d68]">
+          {@left > 0 &&
+            gettext(
+              ".input {$count :number}\n.match $count\none {{1 more kind after this}}\n* {{{$count} more kinds after this}}",
+              count: @left
+            )}
+        </span>
+        <Components.action_button phx-click="eval_check_later" data-testid="eval-check-later">
+          {gettext("Later")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          phx-disable-with={gettext("Saving…")}
+          data-testid="eval-check-save"
+        >
+          {gettext("Save it")}
         </Components.action_button>
       </:footer>
     </UIAdapter.window>
