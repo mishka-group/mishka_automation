@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Connection.SkipsTest do
   number of times in a row, its triggers' next start is kept as a `skipped` run that names the
   connection; a passed "Test it", a new secret, a call the other side takes or the trial every 15
   minutes make it run again; the workflow's own number beats the site's, and a run started by
-  hand still runs. A workflow that keeps its starts waiting (#357, ADR 0062) holds them instead, and
+  hand still runs. A workflow that keeps its starts waiting (#357, ADR 0063) holds them instead, and
   they go on in order.
   """
   # Req.Test's stub is shared with the engine's job process; the settings cache is every test's.
