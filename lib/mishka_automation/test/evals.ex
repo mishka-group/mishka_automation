@@ -32,7 +32,8 @@ defmodule MishkaAutomation.Test.Evals do
       end
 
   A check has a contract of its own, held by one `use` line (`MishkaAutomation.Test.CheckCase`);
-  a source's, a report's and a gate's is `assert_part/2`.
+  a source's, a report's and a gate's is `assert_part/2`, and shipped examples are proven by
+  `assert_baselines/2`.
   """
 
   import ExUnit.Assertions
@@ -50,7 +51,7 @@ defmodule MishkaAutomation.Test.Evals do
     Scope
   }
 
-  alias MishkaAutomation.Evals.{Example, Gates, Kept, Provide, Trial, Verdict}
+  alias MishkaAutomation.Evals.{Baseline, Example, Gates, Kept, Provide, Trial, Verdict}
 
   @doc """
   The suite of `subject` on `site`, made when it has none; `opts` change its settings (`bar:`,
@@ -66,6 +67,18 @@ defmodule MishkaAutomation.Test.Evals do
     |> Ash.Changeset.force_change_attribute(:reader_id, (reader && reader.id) || suite.reader_id)
     |> Ash.update!()
     |> Ash.load!(:cases_count, tenant: site.id, authorize?: false)
+  end
+
+  @doc """
+  Takes the examples the core ships for its own parts (`automation.shipped`) out of the calling test, so a
+  new site's suites hold only what the test puts there. The event is the node's: `async: false`.
+  """
+  @spec without_shipped!() :: :ok
+  def without_shipped! do
+    hook = Module.concat(MishkaAutomation, "AI.Hooks.EvalSources")
+    {:ok, _stopped} = MishkaInstaller.Event.Event.stop(:name, hook, false)
+    ExUnit.Callbacks.on_exit(fn -> MishkaInstaller.Event.Event.enable(hook, false) end)
+    :ok
   end
 
   @doc """
@@ -276,6 +289,23 @@ defmodule MishkaAutomation.Test.Evals do
       {:decide, 1} -> gate!(part, run, suite)
       nil -> flunk("#{inspect(part)} is no source, report or gate")
     end
+  end
+
+  @doc """
+  That each of `examples`, as a source offers them, tells good work from none
+  (`MishkaAutomation.Evals.Baseline`): its `reference` passes every check, and doing nothing does not,
+  unless it is `quiet`. `context` is what the checks read besides, such as a `site_id`.
+  """
+  @spec assert_baselines([map()], map()) :: :ok
+  def assert_baselines(examples, context \\ %{}) do
+    assert examples != [], "there is no example to prove"
+
+    for shape <- examples do
+      assert {:ok, example} = Example.builder(shape), "an example does not build"
+      assert Baseline.broken([example], context) == nil
+    end
+
+    :ok
   end
 
   defp source!(source, suite) do

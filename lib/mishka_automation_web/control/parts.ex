@@ -291,9 +291,12 @@ defmodule MishkaAutomationWeb.Control.Parts do
           <select
             name={pick.name}
             aria-label={pick.label}
+            disabled={is_binary(pick[:off])}
+            title={pick[:off]}
             class={[
               "mk-field h-[30px] max-w-[190px] cursor-pointer rounded-[9px] border px-2 text-[11.5px] font-bold text-[#3a382f] outline-none",
               pick_width(pick.name),
+              pick[:off] && "cursor-default! opacity-55",
               (pick.hot && "border-[#c3c1f0] bg-[#f2f1fc]") || "border-[#ecebe6] bg-white"
             ]}
           >

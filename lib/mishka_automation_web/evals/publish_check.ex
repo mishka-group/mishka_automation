@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   alias MishkaAutomation.Evals.Page.AnywayForm
   alias MishkaAutomation.Evals.Publish
   alias MishkaAutomationWeb.Evals.Words
+  alias MishkaAutomationWeb.Routes
 
   @impl true
   def update(%{saved: %AnywayForm{reason: reason}}, socket),
@@ -212,13 +213,21 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
           {gettext("Publish without the check")}
         </.press>
         <.press
-          :if={@choice == %{} and @look.said == :stop and @may_anyway? and not @why?}
+          :if={@may_anyway? and stopped?(@look, @choice) and not @why?}
           phx-click="why"
           phx-target={@myself}
           data-testid="publish-examples-anyway"
         >
           {gettext("Publish anyway")}
         </.press>
+        <.link
+          :if={@look.state == :unsafe}
+          navigate={Routes.eval_suite_path("safety", "models")}
+          class="inline-flex h-9 items-center text-[12px] font-bold text-[var(--pb-focus,#4f4bcc)]"
+          data-testid="publish-examples-safety"
+        >
+          {gettext("Open Safety")}
+        </.link>
         <.link
           :if={@look.suite}
           navigate={suite_path(@look)}
@@ -232,8 +241,13 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
     """
   end
 
+  # Stopped by its examples, which a reason may answer; a model that failed Safety stops it for everyone.
+  defp stopped?(%{state: :unsafe}, _choice), do: false
+  defp stopped?(%{said: said}, choice), do: said == :stop and choice == %{}
+
   @doc "The title of the box at `look`."
   @spec title(Publish.t()) :: String.t()
+  def title(%{state: :unsafe}), do: gettext("A model of it did not pass Safety")
   def title(%{state: :no_example}), do: gettext("No example checks its AI steps")
   def title(%{state: :to_try}), do: gettext("Its examples did not try this draft yet")
   def title(%{state: :waits}), do: gettext("Its examples are about to start")
@@ -252,6 +266,9 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
   def title(%{said: :warn}), do: gettext("Look before you publish")
   def title(%{said: :stop}), do: gettext("Its examples stop this publish")
   def title(_not_checked), do: gettext("Not checked")
+
+  defp line(%{state: :unsafe}, _cost),
+    do: gettext("Nobody publishes it like this. What is live goes on.")
 
   defp line(%{state: :no_example}, _cost),
     do:
@@ -293,7 +310,7 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
 
   # What the counts already say is not said again.
   defp whys(%{state: :tried, why: why}), do: why
-  defp whys(%{state: :to_try, why: why}), do: why
+  defp whys(%{state: state, why: why}) when state in [:to_try, :unsafe], do: why
   defp whys(_look), do: []
 
   defp again?(%{state: :tried, said: said}), do: said in [:not_checked, :warn]

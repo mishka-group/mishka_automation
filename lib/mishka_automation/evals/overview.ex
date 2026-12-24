@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Evals.Overview do
   require Ash.Query
 
   alias MishkaAutomation.{EvalCase, EvalFullRun, EvalResult, EvalRun, Evals, EvalSuite}
-  alias MishkaAutomation.Evals.{Month, OnModel, Why}
+  alias MishkaAutomation.Evals.{FullRuns, Month, OnModel, Why}
   alias MishkaAutomation.Resources.Preparations.EvalSuiteList
   alias MishkaAutomation.Settings.SiteLimits
 
@@ -138,7 +138,12 @@ defmodule MishkaAutomation.Evals.Overview do
                 origin == :plugin or (origin == :hand and source == ^@template)
               ),
             run: Ash.Query.filter(EvalCase, origin == :run),
-            held: Ash.Query.filter(EvalCase, held)
+            held: Ash.Query.filter(EvalCase, held),
+            night:
+              Ash.Query.filter(
+                EvalCase,
+                suite.runs_on == :always and suite.subject not in ^FullRuns.by_hand()
+              )
           ],
           do: {key, :count, query: query}
 

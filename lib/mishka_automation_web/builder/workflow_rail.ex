@@ -390,14 +390,16 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
         </section>
 
         <section :if={@tell_owner} data-testid="workflow-rail-tell-owner">
-          <.live_component
-            module={MishkaGervaz.Form.Web.Live}
-            id="workflow-tell-owner"
-            resource={MishkaAutomation.Builder.TellOwner}
-            current_user={@current_user}
-            submit={:external}
-            defaults={tell_owner_defaults(assigns)}
-          />
+          <Parts.form_ground>
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id="workflow-tell-owner"
+              resource={MishkaAutomation.Builder.TellOwner}
+              current_user={@current_user}
+              submit={:external}
+              defaults={tell_owner_defaults(assigns)}
+            />
+          </Parts.form_ground>
           <div class="flex justify-end">
             <button
               type="submit"
@@ -416,14 +418,16 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
             defaults={@inputs}
             mark={@inputs.mark}
           />
-          <.live_component
-            module={MishkaGervaz.Form.Web.Live}
-            id={StepRail.form_id("workflow-inputs", "draft", @inputs.looked, @inputs.round)}
-            resource={WorkflowInputs}
-            current_user={assigns[:current_user]}
-            submit={:external}
-            defaults={inputs_defaults(assigns)}
-          />
+          <Parts.form_ground>
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={StepRail.form_id("workflow-inputs", "draft", @inputs.looked, @inputs.round)}
+              resource={WorkflowInputs}
+              current_user={assigns[:current_user]}
+              submit={:external}
+              defaults={inputs_defaults(assigns)}
+            />
+          </Parts.form_ground>
           <ol
             :if={length(@inputs.fields) > 1 and is_nil(@inputs.looked)}
             class="m-0 mt-2 flex list-none flex-col gap-1 p-0"
@@ -476,14 +480,18 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
             defaults={@knowledge}
             mark={@knowledge.mark}
           />
-          <.live_component
-            module={MishkaGervaz.Form.Web.Live}
-            id={StepRail.form_id("workflow-knowledge", "draft", @knowledge.looked, @knowledge.round)}
-            resource={WorkflowKnowledge}
-            current_user={assigns[:current_user]}
-            submit={:external}
-            defaults={knowledge_defaults(assigns)}
-          />
+          <Parts.form_ground>
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={
+                StepRail.form_id("workflow-knowledge", "draft", @knowledge.looked, @knowledge.round)
+              }
+              resource={WorkflowKnowledge}
+              current_user={assigns[:current_user]}
+              submit={:external}
+              defaults={knowledge_defaults(assigns)}
+            />
+          </Parts.form_ground>
         </section>
 
         <ul class="m-0 flex list-none flex-col gap-2 p-0 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-3)">

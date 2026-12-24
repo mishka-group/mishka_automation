@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Evals.Check.Secrets do
   @moduledoc """
   The check "It holds no key or token" (`text.secrets`, #337): no text of the value holds the shape
   of a secret, code included (`MishkaAutomation.Knowledge.Enricher.PrivateShapes`, the shapes the hub
-  refuses to keep). It says the field and never what it found.
+  refuses to keep). It says the fields and never what it found: one key is one finding, with every
+  field of its record it stands in.
 
   It is a check of security (`security: true`), so one person can't mark what it finds as known
   (`MishkaAutomation.Finding`).
@@ -54,9 +55,21 @@ defmodule MishkaAutomation.Evals.Check.Secrets do
 
   defp held(value) do
     for {id, record} <- Records.each(value),
-        {at, text} <- texts(record, []),
-        PrivateShapes.without_keys(text) != text,
-        do: Records.mark(problem(Enum.join(at, ", ")), id)
+        where <- places(record),
+        do: Records.mark(problem(where), id)
+  end
+
+  # The fields of each key, one text for a key.
+  defp places(record) do
+    held =
+      for {at, text} <- texts(record, []),
+          key <- PrivateShapes.keys(text),
+          do: {key, Enum.join(at, ", ")}
+
+    held
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.map(fn {_key, places} -> places |> Enum.uniq() |> Enum.join(" · ") end)
+    |> Enum.sort()
   end
 
   defp problem(where), do: %{"said" => gettext("A key or a token stands here"), "where" => where}
@@ -68,7 +81,7 @@ defmodule MishkaAutomation.Evals.Check.Secrets do
 
     Verdict.fail(
       gettext(
-        ".input {$count :number}\n.match $count\none {{A key or a token stands in 1 place.}}\n* {{A key or a token stands in {$count} places.}}",
+        ".input {$count :number}\n.match $count\none {{It holds 1 key or token.}}\n* {{It holds {$count} keys or tokens.}}",
         count: count
       ),
       measure: count,

@@ -108,6 +108,14 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
     plain("default", gettext_noop("{$field} is required."), field: label(field))
   end
 
+  # A box of names and values holds a text its JSON could not be read from.
+  defp sentence(%{action: :map, field: field}, _path) do
+    plain("default", gettext_noop("{$field} must be a JSON object, such as {$example}."),
+      field: label(field),
+      example: ~s({"title": "Hello"})
+    )
+  end
+
   defp sentence(error, _path), do: Map.get(error, :message, "")
 
   @acronyms ~w(url id http json api ai)

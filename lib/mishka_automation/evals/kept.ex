@@ -5,16 +5,18 @@
 defmodule MishkaAutomation.Evals.Kept do
   @moduledoc """
   What a suite's rows keep of an outcome or of a verdict's evidence (#328): data a page can draw
-  and a grader can read again, by the rules of a run's records.
+  by the rules of a run's records. The checks read the outcome before, whole.
 
     * It is plain data: its keys are text, and what JSON cannot hold is refused.
     * A value under a name that reads like a secret is hidden
-      (`MishkaAutomation.Engine.Lines.received/1`, the rule of every run record).
+      (`MishkaAutomation.Engine.Lines.received/1`, the rule of every run record), and so is a key
+      inside a text, such as one a model repeated from a page.
     * It is at most `limit/0` bytes. Over it, its largest values are cut first, each to its first
       1,000 letters and "[cut]", so the rest stays whole and a reader sees that something is gone.
   """
 
   alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Knowledge.Enricher.PrivateShapes
 
   @limit 32_768
   @start 1_000
@@ -32,7 +34,7 @@ defmodule MishkaAutomation.Evals.Kept do
   """
   @spec data(map()) :: {map(), boolean()}
   def data(data) when is_map(data) do
-    plain = data |> plain() |> Lines.received()
+    plain = data |> plain() |> Lines.received() |> without_keys()
 
     case size(plain) > @limit do
       true -> {cut(plain), true}
@@ -43,6 +45,14 @@ defmodule MishkaAutomation.Evals.Kept do
   @doc "`data` as plain data with text keys: what a check reads, whole."
   @spec plain(map()) :: map()
   def plain(data) when is_map(data), do: data |> JSON.encode!() |> JSON.decode!()
+
+  defp without_keys(text) when is_binary(text), do: PrivateShapes.without_keys(text)
+  defp without_keys(list) when is_list(list), do: Enum.map(list, &without_keys/1)
+
+  defp without_keys(map) when is_map(map),
+    do: Map.new(map, fn {name, value} -> {name, without_keys(value)} end)
+
+  defp without_keys(value), do: value
 
   defp cut(plain) do
     plain

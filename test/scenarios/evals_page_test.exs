@@ -52,7 +52,10 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
     {:ok, view, _html} =
       live(log_in(build_conn_for_host(), ctx.admin), Routes.evals_path())
 
+    # The first look makes the suites while the table reads. The table then reads once for what the page
+    # made and once for what it heard of it, each after the one before.
     _first = render_async(view)
+    _made = render_async(view)
 
     view
     |> render_async()
@@ -79,7 +82,10 @@ defmodule MishkaAutomation.Scenarios.EvalsPageTest do
        ctx do
     name = ctx.workflow.name
     assert %{"Knowledge search" => search, ^name => workflow} = first = rows(ctx)
-    assert map_size(first) == 2
+    assert map_size(first) == 4
+    assert %{"Safety" => safety, "Agents and tools" => agents} = first
+    assert safety.says =~ "Cases 6"
+    assert agents.says =~ "Cases 5"
     assert search.says =~ "1 of 1"
     assert search.tone == "ok"
     assert workflow.says =~ "Cases 5"

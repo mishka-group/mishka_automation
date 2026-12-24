@@ -727,4 +727,23 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
                })
     end
   end
+
+  test "a model that did not pass Safety says why on its row and takes no job", ctx do
+    model = ctx.anthropic.models["claude-opus-5-5"]
+    :ok = MishkaAutomation.Evals.Safety.keep([model.id], ctx.site.id, {:failed, "A tool is held"})
+
+    view = open(ctx.site_conn, "anthropic", "models")
+
+    assert text(view, "[data-testid=provider-model-unsafe-claude-opus-5-5]") =~
+             ~r/Opus 5.5 did not pass Safety: the example .*A tool is held.* failed/
+
+    refute has_element?(view, "[data-testid=provider-model-unsafe-claude-sonnet-5-5]")
+    view |> element("[data-testid=provider-model-use-claude-opus-5-5]") |> render_click()
+    settled(view)
+    refute has_element?(view, "#provider-job-window [data-role=gervaz-segmented-control]")
+
+    view |> element("[data-testid=provider-model-use-claude-sonnet-5-5]") |> render_click()
+    settled(view)
+    assert has_element?(view, "#provider-job-window [data-role=gervaz-segmented-control]")
+  end
 end

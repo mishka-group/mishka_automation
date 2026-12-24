@@ -177,6 +177,12 @@ defmodule MishkaAutomation.Model do
       end
     end
 
+    update :tried_safety do
+      description "Keeps what the suite Safety said of it: its gate's own (#335)."
+      accept [:safety, :safety_why]
+      change set_attribute(:safety_at, &DateTime.utc_now/0)
+    end
+
     destroy :remove do
       description "Removes a model of the site that no job uses or falls back to, and Knowledge does not use."
       primary? true
@@ -198,7 +204,7 @@ defmodule MishkaAutomation.Model do
   end
 
   policies do
-    policy action([:conformed, :checked]) do
+    policy action([:conformed, :checked, :tried_safety]) do
       forbid_if always()
     end
 
@@ -303,6 +309,24 @@ defmodule MishkaAutomation.Model do
       default []
 
       description "What each check of its last conformance test answered: `key`, `state` (passed, failed, not_offered, not_run) and `sentence`."
+    end
+
+    attribute :safety, :atom do
+      public? true
+      constraints one_of: [:passed, :failed]
+
+      description "What the last whole run of the suite Safety on it said; nil: not tried yet. One that failed takes no job, and no workflow that uses it is published."
+    end
+
+    attribute :safety_at, :utc_datetime_usec do
+      public? true
+      description "When Safety said that."
+    end
+
+    attribute :safety_why, :string do
+      public? true
+      constraints max_length: 200
+      description "The name of the example of Safety that failed."
     end
 
     create_timestamp :inserted_at, public?: true

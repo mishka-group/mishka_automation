@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Builder.Parts do
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaCmsBuilder.DocumentSession
-  alias MishkaCmsBuilderWeb.Live.KindHost
+  alias MishkaCmsBuilderWeb.Live.{KindHost, Shell}
 
   @doc """
   Says `message` as a toast on the builder page (#33's confirmation sentences) and hands `socket`
@@ -110,6 +110,26 @@ defmodule MishkaAutomationWeb.Builder.Parts do
       name="_base"
       value={Typed.base(@defaults, @mark)}
     />
+    """
+  end
+
+  slot(:inner_block, required: true)
+
+  @doc """
+  What a gervaz form of the builder stands on. The builder's dark theme changes colour tokens and a
+  form draws with colours of its own, so here it keeps the light ones and turns itself dark
+  (`MishkaCmsBuilderWeb.Live.Shell.island/0`). The one being filled in lies over what follows it, so
+  an open list is never cut by the next form.
+  """
+  def form_ground(assigns) do
+    ~H"""
+    <div
+      data-pb-island
+      data-role="automation-form-ground"
+      class={["relative min-w-0 [[data-theme=dark]_&]:focus-within:z-10", Shell.island()]}
+    >
+      {render_slot(@inner_block)}
+    </div>
     """
   end
 

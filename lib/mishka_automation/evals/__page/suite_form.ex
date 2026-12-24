@@ -217,7 +217,7 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
 
         field :runs_on, :select do
           default "always"
-          options &SettingsForm.runs_options/0
+          options &SettingsForm.runs_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "It runs") end
@@ -344,7 +344,8 @@ defmodule MishkaAutomation.Evals.Page.SuiteForm do
         [
           value: "tool",
           label: dgettext("mishka_gervaz", "A tool or a skill"),
-          description: dgettext("mishka_gervaz", "Comes with the cases of agents and tools."),
+          description:
+            dgettext("mishka_gervaz", "The suite Agents and tools tries them for now."),
           disabled: true
         ],
         [

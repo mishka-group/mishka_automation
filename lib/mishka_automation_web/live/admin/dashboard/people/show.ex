@@ -110,7 +110,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   alias MishkaAutomation.{Events, ProjectMember, Removal, Scope, Topics}
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
@@ -1129,6 +1129,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           </span>
         </:sub>
         <:actions>
+          <Components.action_button
+            :if={
+              @usage && not @person.removed? && SidebarMenu.opens?(@current_user, "automation.trust")
+            }
+            icon="coin"
+            navigate={MishkaAutomationWeb.Trust.Budgets.Form.path(person: @person.id)}
+            data-testid="person-change-budget"
+          >
+            {gettext("Change the budget")}
+          </Components.action_button>
           <Components.action_button
             :if={@manage? and may_add?(@person)}
             variant={:primary}

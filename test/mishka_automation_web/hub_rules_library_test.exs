@@ -186,6 +186,27 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     refute has_element?(library, "[data-testid=library-tool][data-name='#{@update}'] [data-lock]")
   end
 
+  test "a tool that a rule makes Never names no address of the hub on its open page", ctx do
+    {:ok, view, _html} = live(ctx.site_admin_conn, Routes.tool_path(@update))
+    assert has_element?(view, "[data-testid=tool-hub-group][data-key=all]")
+    refute has_element?(view, "[data-testid=tool-hub-closed]")
+
+    :ok = Rules.follow(ctx.site.id)
+    {:ok, rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})
+    assert_receive {:hub_rules, _site, :site}
+
+    assert has_element?(view, "[data-testid=tool-hub-closed]", "No agent finds or calls it here")
+    refute has_element?(view, "[data-testid=tool-hub-group]")
+    refute has_element?(view, "[data-testid=tool-hub-try]")
+    assert has_element?(view, "[data-testid=tool-ways]", "At no address here")
+
+    :ok = Rules.remove(ctx.site_admin, ctx.site.id, rule.id, "Agents may update again")
+    assert_receive {:hub_rules, _site, :site}
+
+    assert has_element?(view, "[data-testid=tool-hub-group][data-key=all]")
+    refute has_element?(view, "[data-testid=tool-hub-closed]")
+  end
+
   defp library(conn, name) do
     {:ok, view, _html} = live(conn, Routes.library_path(q: name))
     render_async(view)

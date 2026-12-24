@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Resources.Validations.ScriptWriter
+  alias MishkaAutomationWeb.Builder.Parts
   alias Phoenix.LiveView.JS
 
   @sample %{"input" => %{}, "steps" => %{}, "trigger" => %{}, "run" => %{"number" => 1}}
@@ -74,13 +75,15 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
           )}
         </span>
       </p>
-      <.live_component
-        module={MishkaGervaz.Form.Web.Live}
-        id={"#{@id}-form-#{@round}"}
-        resource={MishkaAutomation.Builder.ScriptTry}
-        current_user={@current_user}
-        defaults={@defaults}
-      />
+      <Parts.form_ground>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={"#{@id}-form-#{@round}"}
+          resource={MishkaAutomation.Builder.ScriptTry}
+          current_user={@current_user}
+          defaults={@defaults}
+        />
+      </Parts.form_ground>
       <p
         :if={not @writer?}
         id={"#{@id}-refused"}

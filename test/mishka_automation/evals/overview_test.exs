@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Evals.OverviewTest do
     :ok = plug_in(:eval_subjects, ProbeEvals.Subjects)
     :ok = plug_in(:checks, ProbeEvals.Checks)
     on_exit(&ProbeEvals.reset/0)
+    without_shipped!()
   end
 
   defp rows(user, args \\ %{}) do

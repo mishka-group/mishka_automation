@@ -86,6 +86,12 @@ defmodule MishkaAutomation.Hub.ThemeToolsTest do
 
   defp caller_of(ctx, person), do: caller(person, ctx.there)
 
+  defp put_theme_limits(nil),
+    do: Application.delete_env(:mishka_automation, MishkaAutomation.Theme)
+
+  defp put_theme_limits(limits),
+    do: Application.put_env(:mishka_automation, MishkaAutomation.Theme, limits)
+
   # The card a call opened, answered by `person`, and what the call answers then.
   defp card!(ctx, call_id) do
     row = Ash.get!(HubCall, call_id, authorize?: false, tenant: ctx.there.id)
@@ -229,6 +235,29 @@ defmodule MishkaAutomation.Hub.ThemeToolsTest do
       assert Ash.read!(Wait, authorize?: false, tenant: ctx.here.id) == []
     end
 
+    test "from_site reads a theme bigger than one call, piece by piece on the server", ctx do
+      kept = Application.get_env(:mishka_automation, MishkaAutomation.Theme)
+      on_exit(fn -> put_theme_limits(kept) end)
+      put_theme_limits(call_bytes: 1_500)
+
+      key = caller_of(ctx, ctx.master)
+      from = %{"from_site" => ctx.here.id}
+
+      assert {:ok, %{"counts" => %{"create" => 10, "blocked" => 0}}} =
+               call(key, "themes.import", from)
+
+      put_theme_limits(call_bytes: 1_500, items: 4)
+      assert {:failed, said} = call(key, "themes.compare", from)
+      assert unmarked(said) =~ ~r/\Afrom_site: A theme holds at most 4 items at once/
+
+      put_theme_limits(call_bytes: 1_500)
+      bundle = bundle!(ctx, nil, %{"parts" => ["layouts", "pages", "components"]})
+      assert {:failed, said} = call(key, "themes.compare", %{"bundle" => bundle})
+
+      assert unmarked(said) =~
+               ~r/\Abundle: A call carries at most 1 KiB.*themes.export with after/
+    end
+
     test "a script hands the bundle on as it was exported, its empty lists with it", ctx do
       key = caller(ctx.master, ctx.here)
 
@@ -256,11 +285,18 @@ defmodule MishkaAutomation.Hub.ThemeToolsTest do
 
       key = caller(ctx.from, ctx.here)
       assert {:failed, sentence} = call(key, "themes.export", %{})
-      assert unmarked(sentence) =~ ~r/more than an agent reads well \(29 KiB\).*whole: true/
+      assert unmarked(sentence) =~ ~r/\Aparts: This theme is \d+ KiB.*send after "".*whole: true/
       assert unmarked(sentence) =~ ~r/components 2 \(\d+ KiB\)/
 
       assert {:ok, %{"bundle" => _bundle}} =
                call(key, "themes.export", %{"parts" => ["layouts", "pages"]})
+
+      # Up to that component it comes in pieces.
+      assert {:ok, %{"next" => "components/brand-bar" = next}} =
+               call(key, "themes.export", %{"after" => ""})
+
+      assert {:failed, alone} = call(key, "themes.export", %{"after" => next})
+      assert unmarked(alone) =~ ~r/components\/long-block alone is \d+ KiB/
 
       {:ok, %{"bundle" => bundle}} = call(key, "themes.export", %{"whole" => true})
       parts = bundle["parts"]["components"]
@@ -330,6 +366,16 @@ defmodule MishkaAutomation.Hub.ThemeToolsTest do
       bundle = bundle!(ctx, nil, %{"parts" => ["components", "layouts"]})
       key = caller_of(ctx, layouts)
 
+      # The layout calls it: with none here it would be held back too.
+      create_component!(
+        site_id: ctx.there.id,
+        name: "brand-bar",
+        template: "<p>Ours</p>",
+        attrs: [],
+        slots: [],
+        helpers: []
+      )
+
       assert {:failed, said} = call(key, "themes.import", %{"bundle" => bundle})
       assert unmarked(said) =~ "Components brand-bar: You may not change this part on this site."
 
@@ -382,6 +428,10 @@ defmodule MishkaAutomation.Hub.ThemeToolsTest do
       end
 
     one = &put_in(bundle, ["parts", "layouts"], [&1])
+
+    kept = Application.get_env(:mishka_automation, MishkaAutomation.Theme)
+    on_exit(fn -> put_theme_limits(kept) end)
+    put_theme_limits(items: 500)
 
     for {wrong, sentence} <- [
           {%{}, "This is not a theme"},

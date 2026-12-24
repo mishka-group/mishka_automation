@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.{Components, Design, Routes}
+  alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu}
   alias MishkaCmsCoreWeb.Live.Admin.RecordPage
 
   @doc "The platform an address names, `{module, its info}`, or nil when none has that key."
@@ -51,6 +51,16 @@ defmodule MishkaAutomationWeb.Channels.Parts do
           key: "discord",
           label: "Discord",
           summary: gettext("People will talk to a bot on a Discord server, by a command.")
+        },
+        %{
+          key: "github",
+          label: "GitHub",
+          summary: gettext("People will ask a bot under an issue or a pull request.")
+        },
+        %{
+          key: "x",
+          label: "X",
+          summary: gettext("People will ask a bot in a post that names it.")
         }
       ],
       &(&1.key in installed)
@@ -99,7 +109,15 @@ defmodule MishkaAutomationWeb.Channels.Parts do
 
   attr(:testid, :string, default: "channels-platforms")
 
-  @doc "The chat platforms this installation has, each a link to its page, with how this site is on it."
+  attr(:user, :map,
+    default: nil,
+    doc: "who reads the page: the links of the head are the ones they may open"
+  )
+
+  @doc """
+  The chat platforms, each a card that opens its page: the ones this installation has, with how this
+  site is on each, then the planned ones, pale.
+  """
   def platforms(assigns) do
     standings =
       assigns.accounts
@@ -110,17 +128,41 @@ defmodule MishkaAutomationWeb.Channels.Parts do
       assign(assigns,
         platforms: Plugins.infos(:platforms),
         planned: planned(),
-        standings: standings
+        standings: standings,
+        connects: connects(assigns.user)
       )
 
     ~H"""
     <Components.card
       icon="hash"
-      title={gettext("Chat platforms")}
-      sub={gettext("Where people can reach a bot, besides this admin.")}
-      body_class="px-2 pt-3 pb-2"
+      title={gettext("Social channels")}
+      sub={
+        gettext("Connect a platform once. Then people reach a bot there as well as in this admin.")
+      }
+      body_class="p-5 pt-3.5"
       testid={@testid}
     >
+      <:tools>
+        <Components.action_button
+          :if={@connects}
+          navigate={is_binary(@connects) && Routes.channel_connect_path(@connects)}
+          disabled={@connects == :none}
+          title={@connects == :none && gettext("No chat platform is installed.")}
+          icon="plus"
+          icon_stroke="2.2"
+          data-testid="channels-connect"
+        >
+          {gettext("Connect a platform")}
+        </Components.action_button>
+        <.link
+          :if={@user && SidebarMenu.opens?(@user, "automation.settings")}
+          navigate={Routes.settings_path("connections")}
+          class="text-xs font-bold text-[#4f4bcc] no-underline hover:underline"
+          data-testid="channels-connections"
+        >
+          {gettext("Connections")}
+        </.link>
+      </:tools>
       <Components.list_state
         :if={@platforms == []}
         status={:empty}
@@ -132,37 +174,64 @@ defmodule MishkaAutomationWeb.Channels.Parts do
         }
         testid={@testid <> "-none"}
       />
-      <Components.list_row
-        :for={platform <- @platforms}
-        cols="grid-cols-[minmax(0,1fr)_auto]"
-        navigate={Routes.channel_path(platform.key)}
-        data-testid="channels-platform"
-        data-platform={platform.key}
-      >
-        <span class="min-w-0">
-          <span class="block text-[13.5px] font-bold text-[#17161a]">{platform.label}</span>
-          <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">
-            {platform.summary}
-          </span>
-        </span>
-        <.state_pill state={Map.get(@standings, platform.key, :disconnected)} />
-      </Components.list_row>
-      <Components.list_row
-        :for={platform <- @planned}
-        cols="grid-cols-[minmax(0,1fr)_auto]"
-        navigate={Routes.channel_path(platform.key)}
-        data-testid="channels-planned"
-        data-platform={platform.key}
-      >
-        <span class="min-w-0">
-          <span class="block text-[13.5px] font-bold text-[#5c5a54]">{platform.label}</span>
-          <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">
-            {platform.summary}
-          </span>
-        </span>
-        <.unbuilt_pill />
-      </Components.list_row>
+      <div class="grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-2 max-[640px]:grid-cols-1">
+        <.platform_card
+          :for={platform <- @platforms}
+          platform={platform}
+          testid="channels-platform"
+          line="border-[#ecebe6] bg-white"
+        >
+          <.state_pill state={Map.get(@standings, platform.key, :disconnected)} />
+        </.platform_card>
+        <.platform_card
+          :for={platform <- @planned}
+          platform={platform}
+          testid="channels-planned"
+          line="border-dashed border-[#cfcdc6] bg-[#faf9f6]"
+        >
+          <.unbuilt_pill />
+        </.platform_card>
+      </div>
     </Components.card>
+    """
+  end
+
+  # The platform "Connect a platform" begins with: the first installed one, `:none` when there is
+  # none, and nil for a person who may not connect.
+  defp connects(user) do
+    case SidebarMenu.opens?(user, "automation.channel.connect") do
+      true -> :platforms |> Plugins.infos() |> List.first(%{key: :none}) |> Map.fetch!(:key)
+      false -> nil
+    end
+  end
+
+  attr(:platform, :map, required: true)
+  attr(:testid, :string, required: true)
+  attr(:line, :string, required: true)
+  slot(:inner_block, required: true)
+
+  defp platform_card(assigns) do
+    ~H"""
+    <.link
+      navigate={Routes.channel_path(@platform.key)}
+      class={["mk-card flex min-w-0 flex-col rounded-[14px] border p-[13px] no-underline", @line]}
+      data-testid={@testid}
+      data-platform={@platform.key}
+    >
+      <span class="flex items-center gap-[9px]">
+        <span
+          aria-hidden="true"
+          class="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[10px] bg-[#f2f1ec] text-[15px] font-semibold text-[#5c5a54]"
+        >
+          {String.first(@platform.label)}
+        </span>
+        <span class="min-w-0 truncate text-[13px] font-bold text-[#17161a]">{@platform.label}</span>
+      </span>
+      <span class="mt-[11px] mb-2.5 block flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+        {@platform.summary}
+      </span>
+      <span class="flex items-center justify-between gap-2">{render_slot(@inner_block)}</span>
+    </.link>
     """
   end
 

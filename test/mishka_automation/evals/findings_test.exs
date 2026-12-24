@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Evals.FindingsTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{CheckPack, Finding, Scope, StepCheck, Wait}
+  alias MishkaAutomation.{CheckPack, Finding, RunEvent, Scope, StepCheck, Wait}
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Test.BlogDesk
 
@@ -84,6 +84,17 @@ defmodule MishkaAutomation.Evals.FindingsTest do
 
   defp findings(ctx) do
     Finding |> Ash.Query.sort([:inserted_at, :id]) |> Ash.read!(opts(ctx))
+  end
+
+  # What the table of Checks and learning shows under Known.
+  defp known(ctx),
+    do: Finding |> Ash.Query.for_read(:rows, %{seen: :known}, opts(ctx)) |> Ash.read!()
+
+  defp said_known(ctx, run) do
+    RunEvent
+    |> Ash.Query.filter(run_id == ^run.id and kind == "check_known")
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    |> Enum.map(&unmarked(&1.message))
   end
 
   defp card(ctx, run) do
@@ -193,6 +204,11 @@ defmodule MishkaAutomation.Evals.FindingsTest do
       drain()
       assert reload(ctx, run).state == :succeeded
 
+      # It stays in the list after its run, and the run's journal says who did it.
+      assert [%{seen: :known, known_by_id: ^by, known_why: "It is decoration."}] = known(ctx)
+      [line] = said_known(ctx, run)
+      assert line =~ "marked \"Image has no alt text\" as known: It is decoration."
+
       assert %{seen: :new, known_why: nil, known_by_id: nil} =
                update!(known, :block_again, %{}, ctx.admin)
     end
@@ -259,6 +275,10 @@ defmodule MishkaAutomation.Evals.FindingsTest do
       assert %{seen: :new, asked_why: "A sample key."} = asked
 
       [card] = asks(ctx)
+
+      assert unmarked(card.decision["prompt"]) =~
+               "a security finding, so one person can't mark it as known"
+
       yes = %{"answer" => "approved"}
       assert {:error, error} = MishkaAutomation.answer_wait(card, yes, opts(ctx))
       assert unmarked(Exception.message(error)) =~ "a second person answers it"
@@ -269,6 +289,9 @@ defmodule MishkaAutomation.Evals.FindingsTest do
       assert [%{seen: :known, known_by_id: by, known_why: "A sample key."}] = findings(ctx)
       assert by == ctx.second.id
       assert reload(ctx, ctx.run).state == :succeeded
+      assert [%{known_by_id: ^by}] = known(ctx)
+      assert [line] = said_known(ctx, ctx.run)
+      assert line =~ "agreed that \"A key or a token stands here\" is known: A sample key."
     end
 
     test "stays new when the second person says no", ctx do

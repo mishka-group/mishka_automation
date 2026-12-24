@@ -102,13 +102,19 @@ defmodule OutsideShop.Evals.Shipped do
   def offer(_suite) do
     {:ok,
      for words <- ["red shoes", "raincoat", "leather"] do
-       %{name: words, input: %{"words" => words}, expect: [%{check: "outside_shop.in_stock"}]}
+       %{
+         name: words,
+         input: %{"words" => words},
+         expect: [%{check: "outside_shop.in_stock"}],
+         reference: %{"products" => [%{"name" => words, "stock" => 3}]}
+       }
      end}
   end
 end
 ```
 
-Its hook is on `"automation:eval:sources"`. The subject and the check are in
+`reference` is a good answer, which proves the checks (`Test.Evals.assert_baselines/2`). Its hook is on
+`"automation:eval:sources"`. The subject and the check are in
 [evals-plugins.md](evals-plugins.md).
 
 ## A block on the Overview

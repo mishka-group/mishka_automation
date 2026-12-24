@@ -50,16 +50,23 @@ event, so the tools live here and the core's own actions do the work.
     first site's rules hold, and its log has the row. An agent that carried a theme of 900 KiB itself
     took 85 steps and 9 minutes.
 
+11. **What would break stays behind** (2026-12-24). An item that calls a component which is neither on the
+    second site nor written with it is blocked, and so is what needs that item: a page would show an error
+    in its place. The held import keeps what every call of it left out, and the card says how many and why.
+12. **A large theme has a cursor** (2026-12-24). `themes.export` with `after` answers a piece and `next`
+    (`MishkaAutomation.Theme.Cut`). Each item stands after what it needs, so no piece waits for a later one.
+    `from_site` reads the same pieces on the server.
+
 ## Limits
 
-One bundle is at most 921,600 bytes of JSON, since the hub's door takes a call of 1 MiB. One import holds at most
-500 items, 4 MiB and 40 levels. A larger theme comes in several calls, each with the `import_id` the one
-before answered. A host may change them (`config :mishka_automation, MishkaAutomation.Theme`).
+One bundle that a call carries is at most 921,600 bytes of JSON, since the hub's door takes a call of 1 MiB. One
+import holds at most 2,000 items, 16 MiB and 40 levels. A larger theme comes in several calls, each with the
+`import_id` the one before answered. A host may change them (`config :mishka_automation, MishkaAutomation.Theme`).
 
 A model that carries the bundle pays for every letter of it twice, so `themes.export` answers at most what an
-agent reads well (30,000 bytes, `MishkaAutomation.Hub.AnswerSize`) and refuses more with the size of each part.
-It is never cut, as other answers are: half a bundle would write half a theme. `whole: true` lifts that for a
-program.
+agent reads well (nine tenths of `MishkaAutomation.Hub.AnswerSize`'s 30,000 bytes) and refuses more with the way
+to take it in pieces. It is never cut, as other answers are: half a bundle would write half a theme. `whole: true`
+lifts that to a call's size for a program.
 
 A theme of 61 components and 302 pages, in four bundles of 2, 418, 78 and 78 KiB, on a laptop busy with other
 work (load 50), each through the hub's door (`test/mishka_automation/theme/scale_test.exs`):

@@ -740,13 +740,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         </:sub>
         <:actions>
           <MishkaAutomationWeb.Live.switch held={@live_held} />
-          <Components.action_button
-            icon="back"
-            navigate={MishkaAutomationWeb.Routes.workflows_path()}
-            data-testid="workflow-back"
-          >
-            {gettext("Back to Workflows")}
-          </Components.action_button>
           <Parts.actions workflow={@workflow} may={@may} refusal={@start_refusal} />
           <Components.action_button
             :for={part <- @header_parts}

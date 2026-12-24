@@ -101,8 +101,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
                   do: gettext("It has not run yet."),
                   else:
                     gettext(
-                      "{$n} runs in all. Runs that failed in the last day, wait for a person or are running come first, then the newest.",
-                      n: @workflow.run_count
+                      ".input {$count :number}\n.match $count\none {{1 run in all.}}\n* {{{$count} runs in all. Runs that failed in the last day, wait for a person or are running come first, then the newest.}}",
+                      count: @workflow.run_count
                     )}
               </div>
             </div>

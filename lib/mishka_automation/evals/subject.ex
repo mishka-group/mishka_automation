@@ -140,7 +140,20 @@ defmodule MishkaAutomation.Evals.Subject do
     field :stops, list(atom()),
       default: [],
       derives: "validate(list)",
-      doc: "What a failure of its suite can stop, besides nothing: `:space`, `:publish`."
+      doc:
+        "What a failure of its suite can stop, besides nothing: `:space`, `:publish`. `[:everything]` always stops: nobody may turn it into a warning."
+
+    field :tries_models, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether its runs ask the model they are asked to try (`%{\"model\" => id}`) with no workflow in between, so its suite is tried on another model as a workflow's is (`c:with_tried/3`)."
+
+    field :by_hand, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether its suite asks a model only when a person presses it or tries a model with it. The night, \"Run every suite\" and a change leave it out, and nobody may set it otherwise."
 
     field :provided, boolean(),
       default: true,
@@ -163,9 +176,11 @@ defmodule MishkaAutomation.Evals.Subject do
              %{
                required(:name) => String.t(),
                optional(:proves) => String.t(),
-               optional(:stops) => atom()
+               optional(:stops) => atom(),
+               optional(:runs_on) => :always | :change | :hand
              },
-             doc: "The first settings of its suite on a site."
+             doc:
+               "The first settings of its suite on a site. One whose examples you ship runs `:hand` first, so no night spends on it before a person said so."
 
     callback :prepare,
              [suite :: struct(), asked :: map()],

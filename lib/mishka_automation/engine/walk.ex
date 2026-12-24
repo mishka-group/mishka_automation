@@ -1322,7 +1322,8 @@ defmodule MishkaAutomation.Engine.Walk do
       "on" => "checks",
       "outcome" => outcome,
       "found" => asked.found,
-      "round" => asked.round
+      "round" => asked.round,
+      "by_hand" => asked.by_hand
     }
 
     look_at(state, piece, step_run, review, asked.card)
@@ -1444,11 +1445,12 @@ defmodule MishkaAutomation.Engine.Walk do
   defp tried_again(%{current: id} = state, step, review, answer) do
     case sent_back(state.run, state.data) do
       {:ok, sent} ->
-        Lines.run_resumed(state.run, step, sent)
+        Lines.run_resumed(state.run, step, sent, answer["note"])
 
         state
         |> Map.update!(:data, &Map.put(&1, "sent_back", sent))
         |> put_in_data(["fixing", id], review["round"] + 1)
+        |> put_in_data(["by_hand", id], (review["by_hand"] || 0) + 1)
         |> covers_next(step, true)
         |> move(id, StepChecks.back(step, review, answer["note"]))
 
@@ -1509,10 +1511,10 @@ defmodule MishkaAutomation.Engine.Walk do
   defp woke_by(%{resume: %{"answer" => _answer}}, outcome, _state), do: {:answered, outcome}
   defp woke_by(_piece, _outcome, _state), do: nil
 
-  defp go_on(%{current: id} = state, "changes", %{"back_to" => to})
+  defp go_on(%{current: id} = state, "changes", %{"back_to" => to} = answer)
        when is_binary(to) and is_map_key(state.steps, to) do
     case edge(state, id, "changes") do
-      nil -> send_back(state, to)
+      nil -> send_back(state, to, answer["note"])
       _edge -> follow(state, "changes")
     end
   end
@@ -1521,13 +1523,14 @@ defmodule MishkaAutomation.Engine.Walk do
 
   @doc """
   Sends the cursor back to step `to`, one more round of the run's sent-back count, or fails it
-  when the count reached `loops.default` (`MishkaAutomation.Settings.Defaults`).
+  when the count reached `loops.default` (`MishkaAutomation.Settings.Defaults`). `note` is what the
+  person said about it, for the journal.
   """
-  @spec send_back(state(), String.t()) :: term()
-  def send_back(state, to) do
+  @spec send_back(state(), String.t(), String.t() | nil) :: term()
+  def send_back(state, to, note \\ nil) do
     case sent_back(state.run, state.data) do
       {:ok, round} ->
-        Lines.run_resumed(state.run, state.steps[to], round)
+        Lines.run_resumed(state.run, state.steps[to], round, note)
 
         state
         |> Map.update!(:data, &Map.put(&1, "sent_back", round))

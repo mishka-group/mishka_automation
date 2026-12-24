@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Settings.Roles do
 
   require Ash.Query
 
+  alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.Settings.Store
 
   @key "automation.roles"
@@ -149,8 +150,9 @@ defmodule MishkaAutomation.Settings.Roles do
   @doc """
   The people of `site_id` (every site's for nil) who hold the CMS permission `key`, or anything
   under the prefix of `{:under, prefix}` (such as `{:under, "admin:dashboard:automation"}`): it,
-  anything under it, or a wildcard above it (`*`, `admin:*`, `admin:dashboard:*`). One query;
-  `:count` is all of them, `:names` the first `limit`, by email.
+  anything under it, or a wildcard above it (`*`, `admin:*`, `admin:dashboard:*`). A bot's account is
+  nobody of them (`MishkaAutomation.Bots.Account.person_expr/0`). One query; `:count` is all of
+  them, `:names` the first `limit`, by email.
   """
   @spec holders(String.t() | {:under, String.t()}, String.t() | nil, pos_integer()) :: %{
           count: non_neg_integer(),
@@ -168,6 +170,7 @@ defmodule MishkaAutomation.Settings.Roles do
       MishkaCmsCore.Accounts.User
       |> Ash.Query.select([:id, :email])
       |> Ash.Query.filter(exists(permissions, name in ^covering or like(name, ^under)))
+      |> Ash.Query.filter(^Account.person_expr())
       |> in_site(site_id)
       |> Ash.Query.sort(email: :asc)
       |> Ash.read!(authorize?: false, tenant: nil)

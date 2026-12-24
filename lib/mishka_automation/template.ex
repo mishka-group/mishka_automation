@@ -373,9 +373,20 @@ defmodule MishkaAutomation.Template do
   defp words(nil), do: []
   defp words(query), do: query |> String.downcase() |> String.split(~r/\s+/, trim: true)
 
+  @groups [
+    "Content",
+    "Second brain",
+    "Engineering",
+    "Support",
+    "Commerce",
+    "Marketing",
+    "Operations"
+  ]
+
   @doc """
-  The group chips of `entries`: "All" first with every template, then each group that has one in
-  the order it first appears, and "Saved here" last when a template was saved. Each is
+  The group chips of `entries`: "All" first with every template, then each group that has one, the
+  design's own groups in its order and any other after them in the order it first appears, and
+  "Saved here" last when a template was saved. Each is
   `%{value:, label:, count:}`.
   """
   @spec groups([Entry.t()]) :: [%{value: String.t(), label: String.t(), count: pos_integer()}]
@@ -389,7 +400,8 @@ defmodule MishkaAutomation.Template do
       |> Enum.reject(&is_nil/1)
       |> Enum.frequencies()
 
-    order = others |> Enum.map(& &1.group) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    named = others |> Enum.map(& &1.group) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    order = Enum.filter(@groups, &(&1 in named)) ++ (named -- @groups)
 
     [%{value: @all, label: gettext("All"), count: length(entries)}] ++
       Enum.map(order, &%{value: &1, label: &1, count: counted[&1]}) ++

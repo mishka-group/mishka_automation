@@ -217,8 +217,45 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
             "A site's own account on this platform: its rooms, the people who linked theirs, and what was said."
           )}
         </:sub>
-        <:actions :if={@key == "practice" and @may_connect?}>
+        <:actions :if={@may_connect? and not @all_sites}>
           <Components.action_button
+            :if={live(@accounts) != []}
+            icon="link"
+            disabled
+            title={gettext("Linking a person to their chat account is not built yet.")}
+            data-testid="channel-head-code"
+          >
+            {gettext("Make a link code")}
+          </Components.action_button>
+          <Components.action_button
+            :if={match?([%{state: state}] when state in [:connected, :failing], live(@accounts))}
+            icon="pause"
+            phx-click="pause"
+            phx-value-id={hd(live(@accounts)).id}
+            data-testid="channel-head-pause"
+          >
+            {gettext("Pause here")}
+          </Components.action_button>
+          <Components.action_button
+            :if={match?([_only], live(@accounts))}
+            variant={:danger_outline}
+            phx-click="disconnect"
+            phx-value-id={hd(live(@accounts)).id}
+            data-testid="channel-head-disconnect"
+          >
+            {gettext("Disconnect")}
+          </Components.action_button>
+          <Components.action_button
+            :if={shown(@accounts) != []}
+            variant={:primary}
+            navigate={Routes.channel_connect_path(@key) <> "?new=1"}
+            icon="plus"
+            data-testid="channel-add"
+          >
+            {gettext("Add an account")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@key == "practice"}
             navigate={Routes.practice_path()}
             icon="chat"
             data-testid="channel-practice"
@@ -261,16 +298,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
         body_class="px-2 pt-3 pb-2"
         testid="channel-accounts"
       >
-        <:tools>
-          <Components.action_button
-            :if={@may_connect?}
-            navigate={Routes.channel_connect_path(@key) <> "?new=1"}
-            icon="plus"
-            data-testid="channel-add"
-          >
-            {gettext("Add an account")}
-          </Components.action_button>
-        </:tools>
         <div
           :for={account <- shown(@accounts)}
           id={"channel-account-" <> account.id}
@@ -364,6 +391,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   # One whose connect page was opened and nothing done is not an account yet.
   defp shown(accounts), do: Enum.reject(accounts, &(&1.state == :connecting and &1.step == 0))
+  defp live(accounts), do: accounts |> shown() |> Enum.reject(&(&1.state == :disconnected))
 
   defp said(%{state: :connecting}), do: gettext("Its steps are not finished.")
   defp said(%{state: :connected}), do: gettext("What is meant for it is read as it arrives.")

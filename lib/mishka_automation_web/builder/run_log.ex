@@ -1267,19 +1267,21 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
           <p class="m-0 mb-2 text-[12px] font-medium text-(--pb-text-hint)">
             {gettext("It takes effect at once. Going up again needs evidence.")}
           </p>
-          <.live_component
-            module={MishkaGervaz.Form.Web.Live}
-            id={@form_id}
-            resource={MishkaAutomation.Workflow.Page.LowerForm}
-            current_user={@current_user}
-            submit={:external}
-            defaults={
-              Map.merge(
-                WorkflowParts.lower_defaults(%{id: @session.resource_id, level: @level}),
-                %{token: @session.token, notify: {__MODULE__, @id}}
-              )
-            }
-          />
+          <Parts.form_ground>
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={@form_id}
+              resource={MishkaAutomation.Workflow.Page.LowerForm}
+              current_user={@current_user}
+              submit={:external}
+              defaults={
+                Map.merge(
+                  WorkflowParts.lower_defaults(%{id: @session.resource_id, level: @level}),
+                  %{token: @session.token, notify: {__MODULE__, @id}}
+                )
+              }
+            />
+          </Parts.form_ground>
           <div class="mt-3 flex justify-end gap-2">
             <button
               type="button"

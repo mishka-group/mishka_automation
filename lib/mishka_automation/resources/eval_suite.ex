@@ -252,7 +252,7 @@ defmodule MishkaAutomation.EvalSuite do
       argument :subjects, {:array, :string}, allow_nil?: false, default: []
       filter expr(subject in ^arg(:subjects) and exists(cases, true) and not rests?)
 
-      prepare build(select: [:id, :site_id, :part, :name, :kind])
+      prepare build(select: [:id, :site_id, :subject, :part, :name, :kind])
     end
 
     read :engine_read do
@@ -263,7 +263,7 @@ defmodule MishkaAutomation.EvalSuite do
 
     create :provide do
       description "Makes the suite of a subject on a site once, with its first settings; a second call keeps the first: the system's own."
-      accept [:subject, :part, :name, :proves, :stops]
+      accept [:subject, :part, :name, :proves, :stops, :runs_on]
       upsert? true
       upsert_identity :one_subject
       upsert_fields []
@@ -323,6 +323,7 @@ defmodule MishkaAutomation.EvalSuite do
       accept @settings
       argument :read_as_me, :boolean, default: false
       validate {TenantContext, require_master: false}
+      validate MishkaAutomation.Resources.Validations.SuiteStops
       change relate_actor(:reader), where: [argument_equals(:read_as_me, true)]
     end
 
@@ -334,6 +335,7 @@ defmodule MishkaAutomation.EvalSuite do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate MishkaAutomation.Resources.Validations.SuiteStops
       change relate_actor(:reader), where: [argument_equals(:read_as_me, true)]
     end
 

@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Theme.Source do
   The export is a call of its own through the hub's door (`MishkaAutomation.Hub.Call.run/4`) as the
   same caller, with `site`: only a master names another site, the rules and the switches of that site
   hold, a run stays on its own site, and that site's log has the row. An export that asks a person
-  first there is refused in words here, since no card could hand its bundle on.
+  first there is refused in words here, since no card could hand its bundle on. A theme bigger than one
+  bundle is read piece by piece (`MishkaAutomation.Theme.Cut`), a call each, up to what one import
+  holds (`MishkaAutomation.Theme.Bundle.limits/0`).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -33,7 +35,10 @@ defmodule MishkaAutomation.Theme.Source do
 
     case {asked[:bundle], asked[:from_site]} do
       {%{} = bundle, nil} when narrowed == %{} ->
-        {:ok, bundle}
+        case Bundle.carried(bundle) do
+          :ok -> {:ok, bundle}
+          {:error, sentence} -> {:error, {:bundle, sentence}}
+        end
 
       {%{}, nil} ->
         {:error,
@@ -43,7 +48,7 @@ defmodule MishkaAutomation.Theme.Source do
           )}}
 
       {nil, site} when is_binary(site) ->
-        read(site, narrowed, shared)
+        read(site, narrowed, shared, nil)
 
       _both_or_none ->
         {:error,
@@ -54,15 +59,24 @@ defmodule MishkaAutomation.Theme.Source do
     end
   end
 
-  defp read(site, narrowed, %{hub: %{caller: caller}}) do
-    input = for {key, value} <- narrowed, into: %{"whole" => true}, do: {to_string(key), value}
+  # `held` is what was read so far and where the next piece begins.
+  defp read(site, narrowed, %{hub: %{caller: caller}} = shared, held) do
+    {read, last} = held || {nil, ""}
+    asked = %{"whole" => true, "after" => last}
+    input = for {key, value} <- narrowed, into: asked, do: {to_string(key), value}
     args = %{"site" => site, "input" => input}
 
     with {:alone, _tool} <- Call.verdict(caller, @export, args),
-         {:ok, %{"bundle" => bundle}} <-
-           Call.run(caller, @export, args, most: Bundle.limits()[:bytes]) do
-      {:ok, bundle}
+         {:ok, %{"bundle" => piece} = said} <-
+           Call.run(caller, @export, args, most: 2 * Bundle.limits()[:call_bytes]),
+         {:ok, bundle} <- together(read, piece) do
+      if next = said["next"],
+        do: read(site, narrowed, shared, {bundle, next}),
+        else: {:ok, bundle}
     else
+      {:error, sentence} when is_binary(sentence) ->
+        {:error, {:from_site, sentence}}
+
       {:ask, _tool} ->
         {:error,
          {:from_site,
@@ -79,6 +93,9 @@ defmodule MishkaAutomation.Theme.Source do
     end
   end
 
-  defp read(_site, _narrowed, _not_by_hub),
+  defp read(_site, _narrowed, _not_by_hub, _held),
     do: {:error, {:from_site, gettext("Only a call of the MCP hub names from_site.")}}
+
+  defp together(nil, piece), do: {:ok, piece}
+  defp together(read, piece), do: Bundle.merge(read, piece)
 end

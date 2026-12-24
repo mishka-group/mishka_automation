@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
 
     * `:key`: a secret's shape, the leads the hub refuses to keep
       (`MishkaCmsCore.Agent.SecretShapes`: `sk_`, `ghp_`, `xoxb-`, a plugin's own on
-      `"agent:secret_shapes"`), a `Bearer` value or a JSON Web Token;
+      `"agent:secret_shapes"`), a `Bearer` value, a JSON Web Token or a private key's block;
     * `:email`: an email address, unless its domain is kept for examples and can never be a real
       mailbox (RFC 2606, RFC 6761): `example.com`, `example.net`, `example.org` and their
       subdomains, a name ending in `.example`, `.test`, `.invalid` or `.localhost`, and
@@ -76,9 +76,29 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
   @spec without_keys(String.t()) :: String.t()
   def without_keys(text) do
     text
+    |> String.replace(private_key(), "[key]")
     |> String.replace(bearer(), "Bearer [key]")
     |> String.replace(web_token(), "[key]")
     |> String.replace(words(), &if(SecretShapes.secret_shaped?(&1), do: "[key]", else: &1))
+  end
+
+  @doc """
+  The secrets `text` holds, each once, for telling one from another: never kept or shown.
+  """
+  @spec keys(String.t()) :: [String.t()]
+  def keys(text) do
+    {found, rest} =
+      Enum.reduce([private_key(), bearer(), web_token()], {[], text}, fn shape, {found, text} ->
+        {found ++ List.flatten(Regex.scan(shape, text)), String.replace(text, shape, " ")}
+      end)
+
+    words()
+    |> Regex.scan(rest)
+    |> List.flatten()
+    |> Enum.filter(&SecretShapes.secret_shaped?/1)
+    |> then(&(found ++ &1))
+    |> Enum.map(&(&1 |> String.replace(~r/\ABearer\s+/, "") |> String.trim_trailing(".")))
+    |> Enum.uniq()
   end
 
   @doc "`text` with `word` in place of each email address that may be a real mailbox."
@@ -101,6 +121,12 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
   defp words, do: ~r/[^\s"'`,;:=?&()\[\]{}<>|]{12,}/u
   defp bearer, do: ~r/\bBearer\s+[A-Za-z0-9._~+\/-]{16,}/
   defp web_token, do: ~r/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/
+
+  # A PEM block, or what is left of one that was cut before its end.
+  defp private_key,
+    do:
+      ~r/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:.*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+\/=\s]*)/s
+
   defp email, do: ~r/[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/u
 
   defp phones,
@@ -110,7 +136,7 @@ defmodule MishkaAutomation.Knowledge.Enricher.PrivateShapes do
     ]
 
   defp key?(text) do
-    Regex.match?(bearer(), text) or Regex.match?(web_token(), text) or
+    Enum.any?([private_key(), bearer(), web_token()], &Regex.match?(&1, text)) or
       words()
       |> Regex.scan(text)
       |> Enum.any?(fn [word] -> SecretShapes.secret_shaped?(word) end)

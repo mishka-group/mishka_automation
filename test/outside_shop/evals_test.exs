@@ -55,6 +55,11 @@ defmodule OutsideShop.EvalsTest do
     end
   end
 
+  test "each example it ships can tell good work from none", ctx do
+    {:ok, examples} = OutsideShop.Evals.Shipped.offer(nil)
+    assert_baselines(examples, %{site_id: ctx.site.id})
+  end
+
   test "its shipped examples, its report and its gate need no line of Automation", ctx do
     :ok = plug_in(:eval_sources, OutsideShop.Evals.Hooks.Sources)
     :ok = plug_in(:eval_reports, OutsideShop.Evals.Hooks.Reports)

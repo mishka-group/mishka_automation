@@ -148,7 +148,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
           {gettext("Ask to mark it as known")}
         </Components.action_button>
         <Components.action_button
-          :if={@may? and @finding.seen == :known}
+          :if={@may? and @finding.seen == :known and stands?(@finding)}
           phx-click="block"
           phx-target={@myself}
           data-testid="checks-finding-block"
@@ -159,6 +159,11 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
     </div>
     """
   end
+
+  # Whether its work is still there to be checked again: a record, or a run that goes on.
+  defp stands?(%{lasting: true}), do: true
+  defp stands?(%{last_run: %{state: state}}), do: state in [:queued, :running, :waiting]
+  defp stands?(_gone), do: false
 
   defp seen(%{seen: :known}), do: gettext("Known: it blocks nothing")
   defp seen(%{when_fails: :note}), do: gettext("New: only written down")
@@ -182,6 +187,13 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
   defp tone(%{seen: :known}), do: :mute
   defp tone(%{keeps: true}), do: :danger
   defp tone(_new), do: :warn
+
+  defp note(%{seen: :known, lasting: false} = finding, _names) do
+    case stands?(finding) do
+      true -> gettext("It keeps its run no more. The next run is new work and is checked anew.")
+      false -> gettext("Its run is over. The next run is new work and is checked anew.")
+    end
+  end
 
   defp note(%{seen: :known}, _names),
     do:

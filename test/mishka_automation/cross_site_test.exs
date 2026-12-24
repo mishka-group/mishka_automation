@@ -906,7 +906,8 @@ defmodule MishkaAutomation.CrossSiteTest do
       connection_id: hd(rows[MishkaAutomation.Connection]).id,
       slug: hd(rows[MishkaAutomation.Connection]).slug,
       draft_id: hd(rows[MishkaAutomation.WorkflowDraft]).id,
-      version_id: hd(rows[MishkaAutomation.Version]).id,
+      version_id:
+        Enum.find(rows[MishkaAutomation.Version], &(&1.workflow_id == world.workflow.id)).id,
       receipt_id: hd(rows[MishkaAutomation.Receipt]).receipt_id,
       receipt_ids: Enum.map(rows[MishkaAutomation.Receipt], & &1.receipt_id),
       api_key: world.api_key,

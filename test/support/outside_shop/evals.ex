@@ -97,7 +97,12 @@ defmodule OutsideShop.Evals.Shipped do
   def offer(_suite) do
     {:ok,
      for words <- ["red shoes", "raincoat", "leather"] do
-       %{name: words, input: %{"words" => words}, expect: [%{check: "outside_shop.in_stock"}]}
+       %{
+         name: words,
+         input: %{"words" => words},
+         expect: [%{check: "outside_shop.in_stock"}],
+         reference: %{"products" => [%{"name" => words, "stock" => 3}]}
+       }
      end}
   end
 end

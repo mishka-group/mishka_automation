@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Resources.Actions.ThemeCopy do
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.Hub.AnswerSize
   alias MishkaAutomation.Theme
-  alias MishkaAutomation.Theme.Source
+  alias MishkaAutomation.Theme.{Bundle, Source}
   alias MishkaCmsCore.Localized
 
   @impl true
@@ -31,11 +31,19 @@ defmodule MishkaAutomation.Resources.Actions.ThemeCopy do
 
   # In a field of its own: the hub adds its own words beside an answer.
   defp step(:export, asked, context, _shared) do
-    most = if asked.whole, do: nil, else: AnswerSize.limits()[:bytes]
-    opts = [parts: asked[:parts], names: asked[:names], most: most]
+    # Under the hub's own cap, which would shorten a long text of the bundle.
+    most =
+      if asked.whole,
+        do: Bundle.limits()[:call_bytes],
+        else: div(AnswerSize.limits()[:bytes] * 9, 10)
 
-    with {:ok, bundle} <- Theme.export(context.tenant, context.actor, opts),
-         do: {:ok, %{"bundle" => bundle}}
+    opts = [parts: asked[:parts], names: asked[:names], after: asked[:after], most: most]
+
+    case Theme.export(context.tenant, context.actor, opts) do
+      {:ok, {bundle, next}} -> {:ok, %{"bundle" => bundle, "next" => next}}
+      {:ok, bundle} -> {:ok, %{"bundle" => bundle}}
+      refused -> refused
+    end
   end
 
   defp step(:compare, asked, context, shared) do

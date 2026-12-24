@@ -195,13 +195,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
         </:sub>
         <:actions>
           <Components.action_button
+            :if={MishkaAutomation.Settings.Features.on?(:evals)}
+            icon="check"
+            class="h-10!"
+            disabled
+            title={gettext("Evals of bots are not built yet.")}
+            data-testid="bots-evals"
+          >
+            {gettext("Evals")}
+          </Components.action_button>
+          <Components.action_button
             :if={@may_write?}
-            variant={:primary}
             icon="bot"
+            class="h-10!"
             phx-click="new_bot"
             data-testid="bots-new"
           >
             {gettext("New bot")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@may_write?}
+            icon="plus"
+            icon_stroke="2.2"
+            class="h-10!"
+            disabled
+            title={gettext("Teams are not built yet.")}
+            data-testid="bots-new-team"
+          >
+            {gettext("New team")}
           </Components.action_button>
         </:actions>
       </Components.page_head>
@@ -230,7 +251,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
         </Components.list_row>
       </Components.card>
 
-      <Platforms.platforms />
+      <Platforms.platforms user={@current_user} />
 
       <Parts.bot_window
         :if={@making?}

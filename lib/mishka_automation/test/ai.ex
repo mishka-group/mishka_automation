@@ -137,7 +137,7 @@ defmodule MishkaAutomation.Test.AI do
       `prices`: `%{id => {price_in, price_out}}` in dollars a million tokens, or a map of the
       model's own `price_*` fields for each id;
     * `job` (`"default"`): set to the first model with the second as its fallback (`fallback:
-      false` for none) and `effort` (`:medium`); `conformed: false` leaves the models untested,
+      false` for none) and `effort` (`:medium`); `safe: false` leaves the models untried by Safety, `conformed: false` leaves the models untested,
       as a model added by hand is, and sets no job (an untested model may not take one);
     * `headers`, `session_header` and `limits` of the row.
 
@@ -221,6 +221,7 @@ defmodule MishkaAutomation.Test.AI do
     |> Generator.model()
     |> Generator.generate()
     |> then(&if(Keyword.get(opts, :conformed, true), do: Generator.conformed(&1), else: &1))
+    |> then(&if(Keyword.get(opts, :safe, true), do: Generator.safe(&1), else: &1))
   end
 
   defp prices(nil), do: []

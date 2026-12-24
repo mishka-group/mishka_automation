@@ -64,7 +64,7 @@ defmodule MishkaAutomation.Resources.Changes.AskKnown do
         plain(
           "default",
           gettext_noop(
-            "{$check} found: {$said}. A yes lets it stand here, and it stops no run until it gets worse."
+            "{$check} found: {$said}. It is a security finding, so one person can't mark it as known alone: a second one looks at it. A yes lets it stand here, and it stops no run until it gets worse."
           ),
           check: finding.check_name,
           said: finding.said

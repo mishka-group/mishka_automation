@@ -196,7 +196,8 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
 
     assert %{purpose: :review, decision: %{"review" => "checks"} = card} = card(ctx, run)
     body = unmarked(card["body"])
-    assert body =~ "The step tried to fix it once."
+    assert body =~ "The step tried to fix it once by itself."
+    refute body =~ "A person asked for"
     assert body =~ "Has at most this many letters: "
     assert body =~ "Holds every one of these texts: "
     assert unmarked(card["prompt"]) == "2 checks keep this step from going on."
@@ -265,9 +266,19 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     assert run.state == :waiting
     assert run.data["sent_back"] == 1
     assert length(verdicts(ctx, run)) == 3
-    assert {"run_resumed", "Sent back to The write"} in journal(ctx, run)
+    assert {"run_resumed", "Sent back to The write: Three words, please."} in journal(ctx, run)
+
+    # Its own round and the person's try are told apart.
+    %{decision: card} = card(ctx, run)
+    body = unmarked(card["body"])
+    assert body =~ "The step tried to fix it once by itself.\nA person asked for 1 more try."
+    assert unmarked(card["why"]) =~ "its one round to fix it is used"
 
     run = answer!(ctx, run, again)
+
+    assert unmarked(card(ctx, run).decision["body"]) =~
+             "once by itself.\nA person asked for 2 more"
+
     assert %{decision: %{"may_send_back" => false}} = wait = card(ctx, run)
     assert unmarked(Card.rounds_text(wait.decision)) =~ "All 2 rounds of changes are used."
     assert {:error, _refused} = MishkaAutomation.answer_wait(wait, again, opts(ctx))

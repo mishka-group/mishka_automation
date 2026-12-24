@@ -200,6 +200,24 @@ defmodule MishkaAutomation.Evals.Page.RuleRows do
     end
   end
 
+  @doc "What the value of a row still needs, in a sentence of its own, or nil when it is enough."
+  @spec needs(map()) :: String.t() | nil
+  def needs(%{"rule" => rule} = row) do
+    case built(rule, "output", row) do
+      {:ok, _check, _options} ->
+        nil
+
+      {:error, _why} when is_map_key(@lengths, rule) ->
+        gettext("Write a number here, such as 60.")
+
+      {:error, _why} when is_map_key(@lists, rule) ->
+        gettext("Write the texts here, one a line.")
+
+      {:error, _why} ->
+        gettext("Write what it is compared with.")
+    end
+  end
+
   defp started(rule, path, _value) when is_map_key(@lists, rule),
     do: %{"check" => @lists[rule], "options" => %{"path" => path, "texts" => []}}
 

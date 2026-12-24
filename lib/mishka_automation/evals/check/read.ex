@@ -33,6 +33,15 @@ defmodule MishkaAutomation.Evals.Check.Read do
     with {:ok, value} <- value(data, path), do: {:ok, said(value)}
   end
 
+  @doc "What `read` says of the tool calls of the step `id` (`MishkaAutomation.Evals.Calls`), or that it did not run."
+  @spec calls(map(), String.t(), ([map()] -> Verdict.answer())) :: Verdict.answer()
+  def calls(data, id, read) do
+    case get_in(data, ["steps", id]) do
+      nil -> missing(data, "steps." <> id)
+      step -> read.(step["calls"] || [])
+    end
+  end
+
   @doc "The verdict of a rule about something that is not there."
   @spec missing(map(), String.t()) :: Verdict.answer()
   def missing(%{"failed" => failed}, path),

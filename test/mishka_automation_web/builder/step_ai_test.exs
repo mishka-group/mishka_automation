@@ -1071,6 +1071,8 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
                checks(view, workflow)
 
       assert has_element?(view, "#step-checks-set-standard[aria-pressed=true]")
+      running = "[data-testid=step-checks-running]"
+      assert text(view, running) =~ ~r/Content: \d+ of \d+ checks run on Standard\./
 
       view |> element("#step-checks-set-light") |> render_click()
       render_async(view)
@@ -1079,6 +1081,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
                checks(view, workflow)
 
       assert has_element?(view, "#step-checks-set-light[aria-pressed=true]")
+      assert text(view, running) =~ ~r/Content: \d+ of \d+ checks run on Light\./
       assert found(ctx, workflow, :error) == []
     end
 
@@ -1090,6 +1093,12 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         assert has_element?(view, "input[type=hidden][name='form[checks][_empty]']")
 
         add_check(view)
+
+        # The form's own light colours turn dark with the builder: its box, its heading and its Add.
+        ground = "[data-testid=step-checks] [data-role=automation-form-ground]"
+        assert has_element?(view, ground <> " [phx-click=add_nested]", "+ Add a check")
+        assert has_element?(view, ground, "Checks of this step only")
+        assert has_element?(view, ground <> " [role=group]", "Check")
         type(view, %{"checks" => %{"0" => %{"value" => "tea"}}}, "step-checks")
         assert checks(view, workflow) in [nil, []]
         assert has_element?(view, "[name='form[checks][0][value]']", "tea")

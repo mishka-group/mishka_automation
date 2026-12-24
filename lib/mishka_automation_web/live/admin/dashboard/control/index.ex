@@ -1378,8 +1378,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     ]
   end
 
-  # Nothing to pick from until the site has a team.
-  defp team_pick([], _picked), do: []
+  # Nothing to pick from until the site has a team: the field is there, pale, and says why.
+  defp team_pick([], _picked) do
+    [
+      %{
+        name: "team",
+        label: gettext("Team or bot"),
+        value: "",
+        options: [{"", gettext("Any team or bot")}],
+        hot: false,
+        off: gettext("Teams are not built yet.")
+      }
+    ]
+  end
 
   defp team_pick(teams, picked) do
     [

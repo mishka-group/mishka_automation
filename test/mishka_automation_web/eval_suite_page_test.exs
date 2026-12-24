@@ -92,6 +92,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
              Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
 
     assert text(view, "[data-testid=eval-suite-cases-count]") == "1 case"
+    assert text(view, "[data-testid=eval-suite-part-page]") == "Open Knowledge"
 
     view |> element("[data-testid=eval-suite-run]") |> render_click()
     drain!()
@@ -245,8 +246,8 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
     assert [] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
 
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
-    assert [%{held: true}] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
     assert render(view) =~ "The case is back."
+    assert [%{held: true}] = Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
   end
 
   test "a case's drawer says where its note came and names every hit above it", ctx do

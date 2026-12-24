@@ -42,6 +42,10 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
 
     assert unmarked(Live.line(overlay.run)) =~ ~s(running "Fetch the page")
 
+    held = unmarked(Live.line(%{overlay.run | state: :held}))
+    assert held =~ "waits its turn"
+    refute held =~ "running"
+
     other = %{heard | payload: %{data: %{run | workflow_id: Ash.UUID.generate()}}}
     assert :ignore = Live.overlay(other, overlay, ctx)
   end

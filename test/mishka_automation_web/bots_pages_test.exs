@@ -98,6 +98,8 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     assert later(view) == []
     assert has_element?(view, "[data-testid=bots-teams-open] [data-testid=unbuilt]")
     refute has_element?(view, "[data-testid=bots-new]")
+    refute has_element?(view, "[data-testid=channels-connect]")
+    refute has_element?(view, "[data-testid=channels-connections]")
     refute has_element?(view, "[data-testid=channels-platforms-none]")
     assert has_element?(view, "[data-testid=channels-platform][data-platform=practice]")
     refute has_element?(view, "[data-testid=channels-platform][data-platform='#{@chat}']")
@@ -133,10 +135,16 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
   test "a page nobody has begun has its address, its trail and its title, and nothing to press",
        ctx do
     conn = as(ctx, ["admin:dashboard:automation:*"])
+    bots = open(conn, Routes.bots_path())
+    settings = Routes.settings_path("connections")
+
+    assert has_element?(bots, "[data-testid=bots-new-team][disabled]", "New team")
+    assert has_element?(bots, "[data-testid=bots-evals][disabled]", "Evals")
+    assert has_element?(bots, "a[data-testid=channels-connect]", "Connect a platform")
+    assert has_element?(bots, "[data-testid=channels-connections][href='#{settings}']")
 
     {:ok, team, _html} =
-      conn
-      |> open(Routes.bots_path())
+      bots
       |> element("[data-testid=bots-teams-open]")
       |> render_click()
       |> follow_redirect(conn, Routes.teams_path())
@@ -144,7 +152,13 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     assert unbuilt(team) == {"Team", ["Automation", "Bots", "Team"], 0}
     assert unbuilt(open(conn, Routes.team_path("desk"))) == unbuilt(team)
 
-    for {key, label} <- [{"telegram", "Telegram"}, {"slack", "Slack"}, {"discord", "Discord"}] do
+    for {key, label} <- [
+          {"telegram", "Telegram"},
+          {"slack", "Slack"},
+          {"discord", "Discord"},
+          {"github", "GitHub"},
+          {"x", "X"}
+        ] do
       {:ok, page, _html} =
         conn
         |> open(Routes.bots_path())

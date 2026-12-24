@@ -25,6 +25,8 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       workflow's owner hear when it is spent or near its line (`MishkaAutomation.Spend.Alert`);
     * `automation:provider:capped`, what those who set up the model providers and the stopped step's
       owner hear when a provider reached its monthly cap (`MishkaAutomation.Spend.Alert`);
+    * `automation:model:unsafe`, what those who set up the models hear when one did not pass the
+      suite Safety (`MishkaAutomation.Evals.Safety`);
     * `automation:hub:key_ending`, what the maker of an MCP key hears 14 days before it ends
       (`MishkaAutomation.Resources.Changes.HubRemind`);
     * `automation:hub:open_made`, what every master hears when a site opens an MCP to anyone
@@ -188,6 +190,16 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
           "Once a day or month of the budget, when it reaches its warning line: the same people."
         ),
       own: gettext_noop("Budgets of mine that are near their limit")
+    },
+    %{
+      type: "automation:model:unsafe",
+      permission: @runs,
+      label: gettext_noop("Tell people when a model does not pass Safety"),
+      description:
+        gettext_noop(
+          "Once, until it passes again: those who set up the models. It takes no new job, and no workflow that uses it is published."
+        ),
+      own: gettext_noop("Models that did not pass Safety")
     },
     %{
       type: "automation:provider:capped",

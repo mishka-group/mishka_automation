@@ -18,8 +18,9 @@ defmodule MishkaAutomation.Theme.Compare do
   | `blocked` | it cannot be written, with the one sentence why |
 
   An item is blocked when the person may not write its part, when another row already holds its
-  path, when a row or a file it names is neither here nor in the bundle, when a new item it names is
-  blocked itself, and when the resource's own action refuses it: with `check: true` the changeset of each change is built as an agent's
+  path, when a row or a file it names is neither here nor in the bundle, when it calls a component that
+  is neither (a page would show an error in its place), when a new item it names or calls is blocked
+  itself, and when the resource's own action refuses it: with `check: true` the changeset of each change is built as an agent's
   (`MishkaCmsCore.Runtime.AgentHeex`, no Elixir the row did not already hold), which runs the core's
   validations and writes nothing, and the part's own `c:MishkaAutomation.Theme.Part.refusal/2` and
   what the resource checks only as it writes (`MishkaAutomation.Theme.Late`) are asked.
@@ -40,8 +41,6 @@ defmodule MishkaAutomation.Theme.Compare do
   alias MishkaAutomation.Theme.{Carry, Late, Part, Read}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCore.Runtime.{Component, Languages}
-
-  @called ~r/component_name=(?:"([^"]+)"|\{\s*"([^"]+)"\s*\})/
 
   @typedoc """
   One item as it stands: its `part`, `name` and `item`, the `row` it is about, the `change`, the
@@ -94,15 +93,21 @@ defmodule MishkaAutomation.Theme.Compare do
         check: opts[:check] == true
       }
 
+      called = Carry.called(bundle["parts"])
+      standing = MapSet.new(components(called, site_id))
+      missing = missing(bundle, called, standing)
+
       steps =
-        read |> Enum.flat_map(fn {part, found} -> steps(part, found, facts) end) |> leaning(ids)
+        read
+        |> Enum.flat_map(fn {part, found} -> steps(part, found, facts) end)
+        |> leaning(ids, standing, MapSet.new(missing, &{"components", &1}))
 
       {:ok,
        %{
          steps: steps,
          ground: ground,
          ids: ids,
-         missing: missing(bundle, site_id),
+         missing: missing,
          settings: settings(bundle, site_id)
        }}
     end
@@ -243,24 +248,26 @@ defmodule MishkaAutomation.Theme.Compare do
     end
   end
 
-  # What names a new item that cannot be written cannot be written either, and so on down.
-  defp leaning(steps, ids) do
+  # What names or calls a new item that cannot be written cannot be written either, and so on down;
+  # `gone` holds what is nowhere to begin with.
+  defp leaning(steps, ids, standing, gone) do
     lost =
       for %{change: :blocked, part: part, name: name} <- steps,
-          ids[{part.key, name}] == :coming,
-          into: MapSet.new(),
+          ids[{part.key, name}] == :coming or
+            (part.key == "components" and not MapSet.member?(standing, name)),
+          into: gone,
           do: {part.key, name}
 
     next = Enum.map(steps, &with_lost(&1, lost))
-    if next == steps, do: steps, else: leaning(next, ids)
+    if next == steps, do: steps, else: leaning(next, ids, standing, gone)
   end
 
-  defp with_lost(%{change: :blocked} = step, _lost), do: step
+  defp with_lost(%{change: change} = step, _lost) when change in [:blocked, :same], do: step
 
   defp with_lost(%{part: part, item: item} = step, lost) do
     case Enum.find(part.links, &MapSet.member?(lost, {&1.part, item["links"][&1.as]})) do
       nil ->
-        step
+        calling_lost(step, lost)
 
       link ->
         blocked(
@@ -268,6 +275,23 @@ defmodule MishkaAutomation.Theme.Compare do
           gettext("Its {$link} {$name} cannot be written here.",
             link: link.as,
             name: item["links"][link.as]
+          )
+        )
+    end
+  end
+
+  defp calling_lost(step, lost) do
+    called = Carry.called(step.item["fields"])
+
+    case Enum.filter(called, &MapSet.member?(lost, {"components", &1})) do
+      [] ->
+        step
+
+      names ->
+        blocked(
+          step,
+          gettext("It calls {$names}, which is not on this site and is not copied.",
+            names: Enum.join(names, ", ")
           )
         )
     end
@@ -489,18 +513,9 @@ defmodule MishkaAutomation.Theme.Compare do
   end
 
   # The components the texts call that this site, every site and the theme all lack.
-  defp missing(bundle, site_id) do
+  defp missing(bundle, called, standing) do
     brought = MapSet.new(bundle["parts"]["components"] || [], & &1["name"])
-
-    called =
-      bundle["parts"]
-      |> Carry.all_texts()
-      |> Enum.flat_map(&Regex.scan(@called, &1, capture: :all_but_first))
-      |> Enum.map(&List.last/1)
-      |> Enum.uniq()
-      |> Enum.reject(&MapSet.member?(brought, &1))
-
-    called -- components(called, site_id)
+    Enum.reject(called, &(MapSet.member?(brought, &1) or MapSet.member?(standing, &1)))
   end
 
   defp components([], _site_id), do: []

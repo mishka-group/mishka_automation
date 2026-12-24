@@ -96,6 +96,7 @@ defmodule MishkaAutomation.Evals do
   defp why("changes"), do: gettext("What it tests changed")
   defp why("settings"), do: gettext("The settings changed")
   defp why("night"), do: gettext("Each night")
+  defp why("model"), do: gettext("On another model")
   defp why(_other), do: gettext("By the system")
 
   ## A suite and its asks

@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Theme do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Theme.{Bundle, Carry, Compare, Part, Read, Write}
+  alias MishkaAutomation.Theme.{Bundle, Carry, Compare, Cut, Part, Read, Write}
   alias MishkaAutomation.ThemeImport
   alias MishkaCmsCore.Localized
 
@@ -62,10 +62,14 @@ defmodule MishkaAutomation.Theme do
   @doc """
   The theme of the site `site_id` as `actor` may read it. `opts`: `:parts`, the keys of the parts
   (every one when none), `:names`, only the rows of these names, and `:most`, the bytes its reader
-  can take. A bundle over it or over the limits is refused with the size of each part, so the caller
-  takes them in turns: half a bundle would write half a theme.
+  can take. A bundle over it or over the limits is refused with the way to take it in pieces, never
+  cut: half a bundle would write half a theme.
+
+  With `:after` it answers `{bundle, next}`, one piece of at most `:most` bytes: `""` for the first,
+  then the `next` of the one before, nil after the last (`MishkaAutomation.Theme.Cut`).
   """
-  @spec export(String.t(), map(), keyword()) :: {:ok, map()} | {:error, String.t()}
+  @spec export(String.t(), map(), keyword()) ::
+          {:ok, map()} | {:ok, {map(), String.t() | nil}} | {:error, String.t()}
   def export(site_id, actor, opts \\ []) do
     measured(:export, site_id, fn ->
       with {:ok, parts} <- asked(opts[:parts]),
@@ -73,7 +77,7 @@ defmodule MishkaAutomation.Theme do
         parts
         |> Enum.map(&{&1, Read.rows(&1, site_id, actor, names: opts[:names])})
         |> bundled(site, actor)
-        |> readable(opts[:most])
+        |> taken(opts[:after], opts[:most])
       end
     end)
   end
@@ -81,7 +85,15 @@ defmodule MishkaAutomation.Theme do
   defp bundled(read, site, actor) do
     forbidden = for {part, :forbidden} <- read, do: left(part, nil, nil, not_yours())
     rows = for {part, {:ok, rows}} <- read, do: {part, rows}
-    site |> carried(rows, forbidden, Read.ground(site, rows, actor)) |> fits()
+    carried(site, rows, forbidden, Read.ground(site, rows, actor))
+  end
+
+  defp taken(bundle, nil, most), do: bundle |> fits() |> readable(most)
+
+  defp taken(bundle, last, most) do
+    with {:ok, piece, next} <- Cut.piece(bundle, last, most || Bundle.limits()[:call_bytes]),
+         {:ok, piece} <- fits(piece),
+         do: {:ok, {piece, next}}
   end
 
   @doc """
@@ -102,7 +114,8 @@ defmodule MishkaAutomation.Theme do
   Checks `bundle` as `compare/4` and holds what it changes, to be published as one import. `opts`:
   `:import_id` names an import of the same person that is still held: the new one holds both and
   takes its place, under a new id, so what a person approved is never added to; and `:leave_blocked`
-  leaves the blocked items out, each named; without it one blocked item refuses all of it.
+  leaves the blocked items out, each named, those of the calls before with them, and the card says
+  which; without it one blocked item refuses all of it.
   """
   @spec bring(String.t(), map(), map(), keyword()) :: {:ok, map()} | {:error, String.t()}
   def bring(site_id, actor, bundle, opts \\ []) do
@@ -113,10 +126,29 @@ defmodule MishkaAutomation.Theme do
            plan = [check: true, shared: opts[:shared]],
            {:ok, plan} <- Compare.plan(bundle, site_id, actor, plan),
            :ok <- open(plan, opts[:leave_blocked]),
-           {:ok, kept} <- hold(held, bundle, plan, site_id, actor) do
-        {:ok, Map.put(said(plan), "import_id", kept && kept.id)}
+           earlier = earlier(held, plan),
+           {:ok, kept} <- hold(held, bundle, plan, earlier, {site_id, actor}) do
+        {:ok, plan |> said() |> with_earlier(earlier) |> Map.put("import_id", kept && kept.id)}
       end
     end)
+  end
+
+  # What the calls before left out and this one does not bring again.
+  defp earlier(nil, _plan), do: []
+
+  defp earlier(held, plan) do
+    again = MapSet.new(plan.steps, &{&1.part.key, &1.name})
+
+    Enum.reject(
+      held.bundle["blocked"] || [],
+      &MapSet.member?(again, {&1["part"], &1["name"]})
+    )
+  end
+
+  defp with_earlier(said, earlier) do
+    said
+    |> Map.update!("items", &(earlier ++ &1))
+    |> update_in(["counts", "blocked"], &(&1 + length(earlier)))
   end
 
   @doc "Writes the held import `id` on the site, all of it or nothing (`Write.publish/3`)."
@@ -141,8 +173,8 @@ defmodule MishkaAutomation.Theme do
 
   @doc """
   What a decision card says before a person publishes `brought` (`:publish`) or takes it back
-  (`:undo`): where it came from, then every change by name, part by part, the code that will run in
-  visitors' browsers in a line of its own. In the site's default language, as every card.
+  (`:undo`): where it came from, what stays behind and why, then every change by name, part by part,
+  the code that will run in visitors' browsers in a line of its own. In the site's default language, as every card.
   """
   @spec card(struct(), :publish | :undo) :: String.t()
   def card(brought, what) do
@@ -157,10 +189,35 @@ defmodule MishkaAutomation.Theme do
           (parts[item["part"]] || %{runs: false}).runs,
           do: one_line(item["name"])
 
-    [from_line(brought) | lines]
-    |> Kernel.++(runs_line(what, runs))
+    [
+      from_line(brought),
+      left_lines(what, brought.bundle["blocked"] || []),
+      lines,
+      runs_line(what, runs)
+    ]
+    |> List.flatten()
     |> Enum.join("\n")
   end
+
+  # One line a reason: many pages stay behind for the same component.
+  defp left_lines(:publish, [_one | _more] = blocked) do
+    reasons = Enum.group_by(blocked, & &1["why"])
+    more = map_size(reasons) - @spelled
+
+    lines =
+      for {why, items} <- Enum.take(reasons, @spelled),
+          do: "#{names(items)}: #{one_line(why)}"
+
+    [
+      words(gettext_noop("Left out, and not on the site after it: {$count}."),
+        count: length(blocked)
+      ),
+      lines,
+      if(more > 0, do: words(gettext_noop("And {$count} more reasons."), count: more), else: [])
+    ]
+  end
+
+  defp left_lines(_what, _blocked), do: []
 
   defp grouped(items) do
     items
@@ -289,7 +346,7 @@ defmodule MishkaAutomation.Theme do
       true ->
         {:error,
          gettext(
-           "This theme is {$size} KiB, more than an agent reads well ({$most} KiB). Take it part by part with parts and names, or send whole: true when a program and not a model hands it on. {$sizes}",
+           "This theme is {$size} KiB, and one answer holds {$most} KiB. Take it in pieces: send after \"\", then after with each answer's next. A program that hands it on without a model sends whole: true too. {$sizes}",
            size: div(size, 1024),
            most: div(most, 1024),
            sizes: sizes(bundle)
@@ -368,17 +425,18 @@ defmodule MishkaAutomation.Theme do
   end
 
   # Only what changes is held: a row that is the same is left alone, and a blocked one was named.
-  defp hold(held, bundle, plan, site_id, actor) do
+  defp hold(held, bundle, plan, earlier, {site_id, actor}) do
     case Enum.filter(plan.steps, &(&1.change in [:create, :update])) do
       [] when is_nil(held) ->
         {:ok, nil}
 
       steps ->
         parts = Enum.group_by(steps, & &1.part.key, & &1.item)
+        blocked = for %{change: :blocked} = step <- plan.steps, do: said_item(step)
 
         params = %{
           from: bundle["from"]["site"],
-          bundle: %{bundle | "parts" => parts},
+          bundle: bundle |> Map.put("parts", parts) |> Map.put("blocked", earlier ++ blocked),
           items: Enum.map(steps, &held_item/1)
         }
 
@@ -430,6 +488,7 @@ defmodule MishkaAutomation.Theme do
     end)
   end
 
+  defp size({:ok, {bundle, _next}}), do: Bundle.count(bundle)
   defp size({:ok, %{"parts" => _parts} = bundle}), do: Bundle.count(bundle)
   defp size({:ok, %{"items" => items}}), do: length(items)
   defp size(_refused), do: 0

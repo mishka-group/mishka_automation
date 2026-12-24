@@ -166,7 +166,7 @@ defmodule MishkaAutomation.StepType.SendEmail do
   def dry_check(settings, context) do
     data = context[:data] || %{}
     found = Recipients.find(settings.to, data, context)
-    wrong = Enum.find(found.recipients, &(not address?(&1.address)))
+    wrong = Enum.find(found.recipients, &(not Recipients.address?(&1.address)))
     email = written(settings, data)
 
     cond do
@@ -187,8 +187,6 @@ defmodule MishkaAutomation.StepType.SendEmail do
         {:accepts, gettext("The email has an address, a subject and a text.")}
     end
   end
-
-  defp address?(to), do: String.match?(to, ~r/\A[^@\s]+@[^@\s]+\z/)
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

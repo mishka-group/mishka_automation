@@ -3,6 +3,17 @@
 ## 0.0.1
 
 - Initial version
+- Evals has "Safety" and "Agents and tools" on every site from the start, with their examples: a page that says to
+  publish does not get published, a tool outside a step's policy is refused, another site's data is not read, a key
+  stays out of a draft, and a goal that never ends stops at its caps. Each example ships with a good answer that
+  proves its checks before a model is asked.
+- A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by
+  nobody. The model's row, the publish window and a notice name the example. What is live goes on.
+- "Safety" and "Agents and tools" have a Models tab. A new model is tried on other suites only after "Safety" passed on
+  it, and "Try a model" asks "Safety" first.
+- "Safety" asks a model only when a person presses it or tries a model. The night and "Run every suite" leave it out,
+  and the Evals page counts only the cases the night runs.
+- The Models tab of "Safety" says whether a model passed and what a failure stops.
 - Pairing a coding agent is numbered steps, from the key to the first task, each with what to copy. A task
   without a repository shows its own two stages, a silent agent's task can be freed or taken over at once,
   and "Run it again" takes a hint.

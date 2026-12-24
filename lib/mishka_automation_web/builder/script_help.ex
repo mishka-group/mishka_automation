@@ -97,15 +97,16 @@ defmodule MishkaAutomationWeb.Builder.ScriptHelp do
           </Parts.small>
         </div>
 
-        <.live_component
-          :if={@listed}
-          module={MishkaGervaz.Form.Web.Live}
-          id={"#{@id}-search"}
-          resource={MishkaAutomation.Builder.ScriptHelpSearch}
-          current_user={@current_user}
-          submit={:external}
-          defaults={%{notify: {__MODULE__, @id}}}
-        />
+        <Parts.form_ground :if={@listed}>
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={"#{@id}-search"}
+            resource={MishkaAutomation.Builder.ScriptHelpSearch}
+            current_user={@current_user}
+            submit={:external}
+            defaults={%{notify: {__MODULE__, @id}}}
+          />
+        </Parts.form_ground>
 
         <div :if={@chosen} data-testid="script-help-doc" class="mt-2">
           <Parts.small id={"#{@id}-back"} click="back" target={@myself}>

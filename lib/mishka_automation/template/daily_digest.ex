@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
     @moduledoc "Its questions: whom the digest goes to, the tool it reads and when it starts."
     use GuardedStruct
 
+    alias MishkaAutomation.StepType.SendEmail.Recipients
     alias MishkaAutomation.Template.Questions
 
     guardedstruct authorized_fields: true, main_validator: {__MODULE__, :check} do
@@ -55,7 +56,17 @@ defmodule MishkaAutomation.Template.DailyDigest do
     end
 
     @doc false
-    def check(attrs), do: Questions.check_schedule(attrs)
+    def check(attrs) do
+      with {:ok, attrs} <- receiver(attrs), do: Questions.check_schedule(attrs)
+    end
+
+    # Whom the step it makes would refuse, said under the question.
+    defp receiver(attrs) do
+      case attrs |> Questions.given(:to) |> to_string() |> Recipients.refused() do
+        nil -> {:ok, attrs}
+        sentence -> {:error, %{field: :to, action: :email, message: sentence}}
+      end
+    end
   end
 
   use MishkaAutomation.Template,

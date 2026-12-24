@@ -196,6 +196,7 @@ defmodule MishkaAutomation.Test.Factory do
           |> Generator.model()
           |> Generator.generate()
           |> Generator.conformed()
+          |> Generator.safe()
 
         {id, model}
       end)

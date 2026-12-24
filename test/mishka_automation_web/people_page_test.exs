@@ -1455,6 +1455,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       view = open(as(master), @path <> "/" <> leaver.id)
       assert has_element?(view, "[data-testid=person-add-role]")
+      assert has_element?(view, "[data-testid=person-change-budget][href*='person=#{leaver.id}']")
       assert has_element?(view, "[data-testid=person-remove]")
 
       view |> element("[data-testid=person-remove]") |> render_click()

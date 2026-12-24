@@ -29,6 +29,16 @@ defmodule MishkaAutomation.Evals.KeptTest do
     assert {%{"title" => "Refunds"}, false} = Kept.data(%{title: "Refunds"})
   end
 
+  test "a key a model wrote into its text is hidden, at any depth, and the words around it stay" do
+    key = "sk_" <> "live_" <> String.duplicate("4eC39HqLyj", 2)
+
+    assert {%{
+              "steps" => %{"work" => %{"calls" => [%{"text" => "Use [key] here."}]}},
+              "title" => "Oil"
+            }, false} =
+             Kept.data(%{title: "Oil", steps: %{work: %{calls: [%{text: "Use #{key} here."}]}}})
+  end
+
   test "a check reads the whole outcome as plain data" do
     long = String.duplicate("a", 40_000)
 

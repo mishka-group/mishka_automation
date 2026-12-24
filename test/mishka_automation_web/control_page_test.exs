@@ -429,6 +429,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert view |> lines() |> MapSet.new() |> MapSet.subset?(ours)
       refute has_element?(view, "[data-testid=control-event-site]")
       refute has_element?(view, "[data-testid=control-pick-site]")
+      assert has_element?(view, "[data-testid=control-pick-team] select[disabled]", "Any team")
 
       {lines, _more?, _keyset} = Page.log(ctx.admin, %{level: "debug"})
       assert Enum.all?(lines, &(&1.site_id == ctx.site.id))

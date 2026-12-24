@@ -94,6 +94,47 @@ defmodule MishkaAutomation.Evals.PacksTest do
     end
   end
 
+  test "the same check of two packs is asked once, names both and does the strictest of the two",
+       ctx do
+    refs =
+      for {name, when_fails, most} <- [{"House rules", "note", 60}, {"Titles", "hold", 60}] do
+        pack = make!(ctx, :make, %{name: name})
+        rule = %{"path" => "output.title", "unit" => "letters", "most" => most}
+        links = %{check: "text.links", from: "light", when_fails: when_fails}
+        length = %{check: "rule.length", name: "Title", from: "light", options: rule}
+        act!(ctx, pack, :add_check, %{check: links})
+        act!(ctx, pack, :add_check, %{check: length})
+        Packs.ref(pack.key, "light")
+      end
+
+    own = %{"check" => "text.links"}
+    assert {[links, title, ^own], []} = Packs.expand(refs ++ [own], ctx.site.id)
+    assert %{"check" => "text.links", "when_fails" => "hold"} = links
+    assert unmarked(links["name"]) =~ "(in House rules, Titles)"
+    assert unmarked(title["name"]) == "Title (in House rules, Titles)"
+
+    # With another option it is another check.
+    third = make!(ctx, :make, %{name: "Short"})
+    rule = %{"path" => "output.title", "unit" => "letters", "most" => 20}
+    short = %{check: "rule.length", name: "Short title", from: "light", options: rule}
+    act!(ctx, third, :add_check, %{check: short})
+    refs = refs ++ [Packs.ref(third.key, "light")]
+    assert {[_links, _title, %{"name" => "Short title"}], []} = Packs.expand(refs, ctx.site.id)
+  end
+
+  test "how many checks of a pack run says its profile, and none of a pack that is off", ctx do
+    pack = make!(ctx, :make, %{name: "House rules"})
+    act!(ctx, pack, :add_check, %{check: %{check: "text.links", from: "standard"}})
+    act!(ctx, pack, :add_check, %{check: %{check: "text.alt_text", from: "strict"}})
+    running = &Packs.running([Packs.ref(pack.key, &1)], Packs.all(ctx.site.id))
+
+    assert [%{name: "House rules", on: 0, all: 2, profile: :light}] = running.("light")
+    assert [%{on: 1, all: 2}] = running.("standard")
+    assert [%{on: 2, all: 2}] = running.("strict")
+    act!(ctx, pack, :switch_off, %{reason: "It moves."})
+    assert [%{on: 0, all: 2}] = running.("strict")
+  end
+
   test "a pack that is off opens to nothing and says its name", ctx do
     pack = make!(ctx, :own, %{key: "content"})
     assert %{off_reason: "It moves."} = act!(ctx, pack, :switch_off, %{reason: "It moves."})

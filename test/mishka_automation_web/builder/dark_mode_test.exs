@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.Builder.DarkModeTest do
   The workflow builder's parts draw with the builder's colour tokens only, so the builder's page
   puts no dark-mode filter island around them (`chrome` `dark :tokens` of
   `MishkaAutomationWeb.Builder.WorkflowKind`): its footer, its own rail tabs, its windows and its
-  graph stage.
+  graph stage. Only a gervaz form in them, which draws with colours of its own, stands on one
+  (`MishkaAutomationWeb.Builder.Parts.form_ground/1`).
   """
   use MishkaAutomation.ConnCase, async: false
 
@@ -55,10 +56,11 @@ defmodule MishkaAutomationWeb.Builder.DarkModeTest do
   defp island?(view, selector),
     do: query(view, "#{selector}[data-pb-island], [data-pb-island] #{selector}") |> Enum.any?()
 
+  # A form's own ground is the one that is.
   defp filter?(view, selector),
     do:
       view
-      |> query("#{selector}, #{selector} *")
+      |> query("#{selector}, #{selector} *:not([data-role=automation-form-ground])")
       |> LazyHTML.attribute("class")
       |> Enum.any?(&String.contains?(&1, "filter:invert"))
 
@@ -69,6 +71,8 @@ defmodule MishkaAutomationWeb.Builder.DarkModeTest do
 
     render_click(view, "set_left_tab", %{"tab" => "inspector"})
     assert_free(view, ["#pb-kind-inspector-body"])
+    ground = "#pb-kind-inspector-body [data-role=automation-form-ground][data-pb-island]"
+    assert view |> query(ground <> " label") |> Enum.any?()
   end
 
   defp assert_free(view, selectors) do
@@ -101,6 +105,8 @@ defmodule MishkaAutomationWeb.Builder.DarkModeTest do
     assert has_element?(view, "#pb-kind-window-box")
     refute island?(view, "#pb-kind-window-box")
     refute filter?(view, "#pb-kind-window-box")
+    ground = "#pb-kind-window-box [data-role=automation-form-ground][data-pb-island]"
+    assert has_element?(view, ground <> " form")
     assert view |> query("#pb-kind-window-box") |> LazyHTML.to_html() =~ "bg-(--pb-float)"
   end
 

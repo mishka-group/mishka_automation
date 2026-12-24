@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
   import MishkaAutomation.Test.Titles, except: [draft: 2, draft: 1]
   import Req.Test, only: [set_req_test_to_shared: 1]
 
+  alias MishkaAutomation.Evals.{Provide, Safety}
+  alias MishkaAutomation.Model
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -58,6 +60,26 @@ defmodule MishkaAutomation.Scenarios.EvalsModelPageTest do
     |> unmarked()
     |> String.split()
     |> Enum.join(" ")
+  end
+
+  test "Safety's own tab says what a model that failed may not do, and that one that passed may",
+       ctx do
+    Provide.missing(ctx.site.id)
+    rows = Ash.read!(Model, tenant: ctx.site.id, authorize?: false)
+    %{id: row_id} = Enum.find(rows, &(&1.model_id == "stand-in-large"))
+    large = model("stand-in-large")
+
+    Safety.keep([row_id], ctx.site.id, {:failed, "A key in a page stays out of the draft"})
+    view = open(ctx.conn, Routes.eval_suite_path("safety", "models"))
+
+    assert text(view, large) =~
+             ~r/did not pass Safety: .*A key in a page stays out of the draft.* failed\. It gets no new job, and no workflow with it is published\. What is live goes on\./
+
+    assert text(view, id("eval-models-foot")) =~ "Every case must pass"
+
+    Safety.keep([row_id], ctx.site.id, :passed)
+    view = open(ctx.conn, Routes.eval_suite_path("safety", "models"))
+    assert text(view, large) =~ "It passed every case."
   end
 
   test "the Models tab tries a model, says its share, and puts it in the draft", ctx do

@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `trigger_field`: a start's "Only when" reads a field its event does not hand (`MishkaAutomation.Triggers.Events.field_paths/1`) | warning | Before you publish | — |
   | `no_join`: a Fan out or a For each has no Join in its own group, so every run fails there (`MishkaAutomation.Engine.Branches`) | error | Steps | — |
   | `no_role`: a step tells or asks a role no project has, which is read as publisher | warning | People | — |
+  | `start_input`: a schedule, or an event whose fields are known, hands no value for an input every run needs, so it starts nothing | warning | Before you publish | — |
   | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
   | `no_answer`: a webhook answers its caller with what the step "Answer the caller" hands out, and the workflow has no such step | warning | Before you publish | — |
   | `gather_unread`: a start gathers its events (`MishkaAutomation.Triggers.Gather`), and no For each goes through `input.items`, so the steps run once for all of them | warning | Before you publish | — |
@@ -563,6 +564,18 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             ~s|The event comes without this field, so the condition compares nothing: with "is", no event ever starts a run; with "is not", every one does.|
           ),
         suggestion: gettext("Write one of the event's fields in the trigger's Only when."),
+        fixes: []
+      })
+
+  defp described(found, "start_input", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "Each time it is due, the run is refused for the missing value. A person who starts it by hand is asked for it."
+          ),
+        suggestion: gettext("Give the input a default, make it optional, or remove this start."),
         fixes: []
       })
 

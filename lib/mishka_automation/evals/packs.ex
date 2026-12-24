@@ -17,6 +17,10 @@ defmodule MishkaAutomation.Evals.Packs do
   leaves its line as it is, so the step waits for a person as for any check nobody can ask.
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
 
   alias MishkaAutomation.{CheckPack, Plugins, Scope, Workflow}
@@ -26,6 +30,9 @@ defmodule MishkaAutomation.Evals.Packs do
   @ref "pack:"
   @made "made."
   @profiles ~w(light standard strict)
+  @strictest ~w(hold ask note)
+  # An option that says what a check does without it.
+  @unsaid [{"path", "output"}]
 
   @typedoc "One check of a pack: `check` is its grader's key, `id` its own when the site made it."
   @type check :: %{
@@ -286,12 +293,31 @@ defmodule MishkaAutomation.Evals.Packs do
 
   defp rank(profile), do: Enum.find_index(@profiles, &(&1 == to_string(profile))) || 1
 
+  @doc """
+  How many checks of each pack `checks` name run on the profile their line is on, of `packs`: the
+  form of a step says it under them. One that is switched off runs none.
+  """
+  @spec running([map()], [t()]) :: [
+          %{name: String.t(), on: non_neg_integer(), all: non_neg_integer(), profile: atom()}
+        ]
+  def running(checks, packs) do
+    for check <- checks,
+        {key, profile} <- List.wrap(named(check)),
+        pack = Enum.find(packs, &(&1.key == key)) do
+      on = if pack.off, do: 0, else: Enum.count(pack.checks, &on?(&1, profile))
+      %{name: pack.name, on: on, all: length(pack.checks), profile: Profile.named(profile)}
+    end
+  end
+
   ## Running
 
   @doc """
   The checks of a step with each pack's line opened, in their order, and the names of the packs that
   are switched off. A check of a pack carries `"pack"`, its `"name"` and, for one the site made, its
   `"id"` and since when it is there (`"since"`).
+
+  The same check with the same options in two packs is asked once: its name says the packs, it does
+  the strictest of what they do when it fails, and it counts for the first.
   """
   @spec expand([map()], String.t()) :: {[map()], [String.t()]}
   def expand(checks, site_id) do
@@ -305,8 +331,40 @@ defmodule MishkaAutomation.Evals.Packs do
     {lines, off} =
       Enum.map_reduce(checks, [], fn check, off -> line(named(check), check, packs, off) end)
 
-    {Enum.concat(lines), Enum.reverse(off)}
+    {lines |> Enum.concat() |> once(packs), Enum.reverse(off)}
   end
+
+  defp once(checks, packs) do
+    same = Enum.group_by(checks, &asks/1)
+
+    checks
+    |> Enum.uniq_by(&asks/1)
+    |> Enum.map(&merged(&1, same[asks(&1)], packs))
+  end
+
+  # A line of the step's own is never taken for a pack's.
+  defp asks(%{"pack" => _key} = check) do
+    options = Map.reject(check["options"] || %{}, &(&1 in @unsaid or elem(&1, 1) in [nil, ""]))
+    {:pack, check["check"], options}
+  end
+
+  defp asks(check), do: check
+
+  defp merged(%{"pack" => _key} = check, [_one, _two | _more] = same, packs) do
+    names = same |> Enum.map(&packs[&1["pack"]].name) |> Enum.uniq() |> Enum.join(", ")
+
+    named =
+      plain("default", gettext_noop("{$check} (in {$packs})"), check: check["name"], packs: names)
+
+    Map.merge(check, %{
+      "name" => String.slice(named, 0, 160),
+      "when_fails" =>
+        Enum.find(@strictest, &(&1 in Enum.map(same, fn one -> one["when_fails"] end))),
+      "timeout_seconds" => same |> Enum.map(& &1["timeout_seconds"]) |> Enum.max()
+    })
+  end
+
+  defp merged(check, _same, _packs), do: check
 
   defp line(nil, check, _packs, off), do: {[check], off}
 

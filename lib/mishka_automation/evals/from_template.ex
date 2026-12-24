@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Evals.FromTemplate do
   defp step(%{"path" => "steps." <> rest}), do: rest |> String.split(".") |> hd()
   defp step(_options), do: nil
 
-  @doc "Adds the examples of `workflow`'s template to its `suite`; answers how many. One insert for all."
+  @doc "Adds the examples of `workflow`'s template to its `suite`; answers how many. One insert for all; one the suite holds already stays as it is, so two pages may bring them at once."
   @spec bring(struct(), struct()) :: non_neg_integer()
   def bring(suite, workflow) do
     rows =
@@ -78,6 +78,9 @@ defmodule MishkaAutomation.Evals.FromTemplate do
       Ash.bulk_create(rows, EvalCase, :copy,
         tenant: suite.site_id,
         authorize?: false,
+        upsert?: true,
+        upsert_identity: :one_name,
+        upsert_fields: [],
         notify?: true,
         return_errors?: true
       )

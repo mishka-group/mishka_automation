@@ -131,6 +131,21 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a tool's values that are no JSON are refused in words, with an example" do
+    settings = %{"tool" => "automation:project:read", "args" => ~s({"title": )}
+    step = %{"id" => "read", "group" => "main", "type" => "cms.tool_call", "name" => "Read"}
+    draft = Map.put(@draft, "steps", [Map.put(step, "settings", settings)])
+
+    assert {:error, errors} = MishkaAutomation.Workflow.Draft.definition(draft)
+
+    said =
+      errors
+      |> MishkaAutomation.Resources.Changes.Draft.listed()
+      |> Enum.map_join("\n", & &1["message"])
+
+    assert unmarked(said) =~ ~s(Args must be a JSON object, such as {"title": "Hello"}.)
+  end
+
   test "a Write to the log step offers its level, info first, and keeps the text typed",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
@@ -377,6 +392,10 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     view |> form(form, %{"form" => %{"to" => "role:king"}}) |> render_change()
     assert unmarked(render(view)) =~ "is no role of a project"
+
+    view |> form(form, %{"form" => %{"to" => "not an address"}}) |> render_change()
+    assert unmarked(render(view)) =~ "This is no email address"
+    assert step_line(view, "send_email") =~ "not set up yet"
   end
 
   test "looking at an older version shows its step's fields, and leaving shows the draft's again",

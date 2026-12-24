@@ -30,11 +30,15 @@ defmodule MishkaAutomation.Evals.Profile do
   def label(:standard), do: gettext("Standard")
   def label(:strict), do: gettext("Strict")
 
+  @doc "The profile a line of a step names, as `names/0` has it."
+  @spec named(String.t()) :: atom() | nil
+  def named(name), do: Enum.find(@names, &(to_string(&1) == name))
+
   @doc "The profile of every pack `checks` name, or nil: no pack, or not the same for each."
   @spec of([map()]) :: atom() | nil
   def of(checks) do
     case for(check <- checks, {_key, name} <- List.wrap(Packs.named(check)), uniq: true, do: name) do
-      [one] -> Enum.find(@names, &(to_string(&1) == one))
+      [one] -> named(one)
       _none_or_more -> nil
     end
   end

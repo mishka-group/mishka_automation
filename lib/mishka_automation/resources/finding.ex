@@ -23,7 +23,9 @@ defmodule MishkaAutomation.Finding do
   until somebody else agrees.
 
   It is over (`state: :over`) once its work has it no more (`:fixed`), a person let the run go on with
-  it (`:let_through`) or stopped the run (`:stopped`).
+  it (`:let_through`) or stopped the run (`:stopped`). What a person marked as known of a run's own
+  work stays known, with why, who and when, also after the run: only a finding nobody judged ends with
+  it.
 
   Only the engine writes one (`note`, `MishkaAutomation.Evals.Findings`), never of a sandbox run. Who may
   read its workflow reads it, and who may publish that workflow marks it. A run's own goes with the run.
@@ -424,9 +426,10 @@ defmodule MishkaAutomation.Finding do
   calculations do
     calculate :stands,
               :boolean,
-              expr(state == :open and (lasting or run.state in ^@live)) do
+              expr(state == :open and (lasting or run.state in ^@live or not is_nil(known_at))) do
       public? true
-      description "It is open, and its work is still there: a run's own is over with the run."
+
+      description "It is open, and its work is still there: a run's own is over with the run, unless a person marked it as known."
     end
 
     calculate :keeps,

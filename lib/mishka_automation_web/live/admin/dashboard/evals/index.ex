@@ -462,6 +462,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         cases: cases,
         suites: suites
       ),
+      Words.by_hand(),
       took_text(last),
       gettext("Nothing is published or changed by it.")
     ]
@@ -734,7 +735,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
       <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
         <Parts.whens
           night={@night}
-          cases={(@numbers && @numbers.cases.all) || 0}
+          cases={(@numbers && @numbers.cases.night) || 0}
           may_change?={@may_change?}
         />
         <Parts.developer :if={@numbers} cases={@numbers.cases} />
@@ -792,7 +793,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         user={@reader}
         icon="beaker"
         title={gettext("Try a model")}
-        sub={gettext("The same cases, on a model that is not in use. It changes nothing.")}
+        sub={
+          gettext("The same cases, on a model that is not in use. No job and no workflow changes.")
+        }
         width="sm:w-[min(700px,calc(100vw-48px))]"
         note={gettext("A switch is a separate step, on the page of each suite.")}
         submit={gettext("Start the trial")}

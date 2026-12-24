@@ -138,16 +138,16 @@ the parts are names, so ids that differ on each site do not matter.
 
 | Tool | Where | What it does |
 |---|---|---|
-| `themes.export` | the first site | the bundle: stylesheets, JS hooks, components, layouts, error pages, head code, redirects, translations and pages, with what was left out and why. `parts` and `names` take less, and over 30,000 bytes it is refused with the size of each part, unless `whole` says a program hands it on |
+| `themes.export` | the first site | the bundle: stylesheets, JS hooks, components, layouts, error pages, head code, redirects, translations and pages, with what was left out and why. `parts` and `names` take less. Over 27,000 bytes it is refused, never cut: it comes in pieces with `after`, `""` first and then each answer's `next`, or in bigger ones when `whole` says a program hands it on |
 | `themes.compare` | the second | item by item what would be new, changed (with its fields), the same, or blocked with why; the files to upload first and the settings that differ. It writes nothing |
-| `themes.import` | the second | checks the bundle and holds it; nothing of it is on the site. A large theme comes in several calls, each with the `import_id` the one before answered |
+| `themes.import` | the second | checks the bundle and holds it; nothing of it is on the site. A large theme comes in several calls, each with the `import_id` the one before answered. An item that calls a component this site would not have is blocked like any other that cannot be written; with `leave_blocked` it stays behind, and the card names it with its reason |
 | `themes.publish` | the second | always asks a person, on a card that names every change; then all of it is written, or nothing |
 | `themes.undo` | the second | always asks a person; takes all of it back, or nothing |
 
 When both sites are on one CMS, a master's key needs no bundle: `themes.compare` and `themes.import` take
 `from_site`, the first site's id or host, beside `site`, the second's, and `parts` and `names` as the
 export does. The theme is read there through the same door, by that site's rules, and never passes
-through the agent.
+through the agent. One of any size up to an import's limits is read piece by piece, with no more to send.
 
 ```json
 {"site": "second.example", "input": {"from_site": "first.example"}}

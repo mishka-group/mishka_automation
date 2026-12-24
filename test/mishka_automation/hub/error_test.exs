@@ -25,6 +25,11 @@ defmodule MishkaAutomation.Hub.ErrorTest do
              } = Error.failed("title: is required")
     end
 
+    test "a whole sentence stands alone, with its field beside it" do
+      assert %{"errors" => [%{"fields" => ["from_site"], "message" => "The theme was not read."}]} =
+               Error.failed("from_site: The theme was not read.")
+    end
+
     test "each line is one error, and the class says the worst of them" do
       assert %{
                "class" => "not_found",

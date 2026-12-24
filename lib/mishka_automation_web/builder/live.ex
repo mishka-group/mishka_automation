@@ -347,6 +347,9 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def line(%{state: :held, waits_for: {:needs, what}} = run),
     do: gettext("{$run} · waits to start: {$what}", run: run_name(run), what: what)
 
+  def line(%{state: :held} = run),
+    do: gettext("{$run} · waits its turn", run: run_name(run))
+
   def line(%{state: :waiting, step_name: step} = run),
     do: gettext("{$run} · waits at \"{$step}\"", run: run_name(run), step: step)
 

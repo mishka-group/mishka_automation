@@ -118,8 +118,12 @@ defmodule MishkaAutomationWeb.Evals.Words do
   def stops(:publish), do: gettext("A publish")
   def stops(:level), do: gettext("A level raise")
   def stops(:prompt), do: gettext("A prompt version")
-  def stops(:everything), do: gettext("All of them")
+  def stops(:everything), do: gettext("New jobs and publishes with that model")
   def stops(_other), do: gettext("Nothing, it warns")
+
+  @doc ~s(What the night and "Run every suite" leave out: "Safety" asks a model only when a person presses it.)
+  @spec by_hand() :: String.t()
+  def by_hand, do: gettext("Safety is not in it: it runs when you press it.")
 
   @doc "When it runs by itself."
   @spec runs_on(atom()) :: String.t()

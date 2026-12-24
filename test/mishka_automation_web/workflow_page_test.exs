@@ -106,12 +106,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   defp banner(view, kind),
     do: has_element?(view, "[data-testid=workflow-banner][data-kind=#{kind}]")
 
-  test "the back arrow in the head goes back to the workflows list", ctx do
+  test "the trail over the title goes back to the workflows list", ctx do
     view = open(ctx.conn, draft!(ctx))
+    refute has_element?(view, "[data-testid=workflow-back]")
 
-    assert has_element?(view, "[data-testid=workflow-back][href='#{@root}']", "Back to Workflows")
-
-    view |> element("[data-testid=workflow-back]") |> render_click()
+    view |> element("[data-testid=page-trail] a", "Workflows") |> render_click()
     assert_redirect(view, @root)
   end
 
@@ -338,6 +337,16 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-phone-status]", words("Paused"))
     assert has_element?(view, "[data-testid=workflow-phone-resume]")
     refute has_element?(view, "[data-testid=workflow-phone-run-now]")
+  end
+
+  test "on a phone a workflow archived after a pause says that nothing starts it", ctx do
+    paused = MishkaAutomation.pause_workflow!(live!(ctx), %{reason: "Quiet"}, ctx.opts)
+    archived = MishkaAutomation.archive_workflow!(paused, %{reason: "Old"}, ctx.opts)
+    view = open(ctx.conn, archived)
+
+    assert has_element?(view, "[data-testid=workflow-phone-status]", words("Archived"))
+    assert has_element?(view, "[data-testid=workflow-phone-status]", "Nothing starts it")
+    refute has_element?(view, "[data-testid=workflow-phone-status]", "On again")
   end
 
   test "healthy: Run now, Pause and Edit in the builder, and the green line", ctx do

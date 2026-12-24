@@ -58,8 +58,9 @@ defmodule MishkaAutomation.Hooks.HubPage do
   One tool of the Library (`automation.tool`, `MishkaAutomation.Events.tool_page/0`):
 
     * `:panel`: `automation.tool.hub` (10, `MishkaAutomationWeb.Hub.ToolHub`), under the
-      Overview, given the tool as `record` and `%{actor:, site_id:, origin:}` as its context. An
-      extension's own part of a tool's page is a `:panel` part of this page too.
+      Overview, given the tool as `record` and `%{actor:, site_id:, origin:, closed?:}` as its
+      context (`closed?`: off here, or Never by a rule, so no agent finds it). An extension's own
+      part of a tool's page is a `:panel` part of this page too.
   """
 
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}

@@ -252,6 +252,15 @@ defmodule MishkaAutomation.TemplatesTest do
     assert length(Template.filter(entries, "Testing", nil)) == 1
   end
 
+  test "the groups stand in the design's order, any other after them" do
+    entries =
+      for group <- ["Zoo", "Operations", "Content", "Marketing"],
+          do: %Entry{key: group, name: group, origin: :plugin, group: group}
+
+    assert ["All", "Content", "Marketing", "Operations", "Zoo"] ==
+             Enum.map(Template.groups(entries), & &1.label)
+  end
+
   test "answers are built by the template's questions, with the page's sentences" do
     :ok = plug_in(:templates, MishkaAutomation.Test.Hooks.Templates)
     {:ok, entry} = Template.fetch("test_ext.ping", %{})

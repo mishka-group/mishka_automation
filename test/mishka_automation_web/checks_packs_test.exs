@@ -136,8 +136,22 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
       press(view, "checks-head-automation.checks.new_check")
       form = "#checks-packs-form-2-form"
 
-      typed = %{"pack" => key, "name" => "Title length", "check" => "letters_most"}
-      view |> form(form, %{"form" => typed}) |> render_change()
+      view
+      |> element("[id^='search-select-checks-packs-form-2'][id$='check']")
+      |> render_hook("relation_select", %{
+        "filter" => "check",
+        "id" => "letters_most",
+        "label" => "has at most this many letters"
+      })
+
+      # The box says the check in words, and the value it needs is asked for at its own box.
+      assert has_element?(view, form <> " [value='has at most this many letters']")
+      refute has_element?(view, form <> " input[type=text][value=letters_most]")
+      typed = %{"pack" => key, "name" => "Title length"}
+
+      view |> form(form, %{"form" => Map.put(typed, "value", "short")}) |> render_submit()
+      settled(view)
+      assert render(view) =~ "Write a number here, such as 60."
 
       view
       |> form(form, %{"form" => Map.merge(typed, %{"path" => "output.title", "value" => "60"})})
@@ -226,6 +240,14 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
 
     reader = person(ctx, ["admin:dashboard:automation:run"])
     assert %{n: "—", rows: []} = boxes.(reader)["checks"]
+
+    {:ok, _known} =
+      Finding
+      |> Ash.read_one!(opts(ctx))
+      |> Scope.update(:know, %{why: "It is decoration."}, ctx.admin)
+
+    assert %{n: "0", state: :ok, rows: [_new, {_known_label, "1"} | _runs]} =
+             boxes.(ctx.admin)["checks"]
   end
 
   describe "the findings" do
@@ -248,6 +270,13 @@ defmodule MishkaAutomationWeb.ChecksPacksTest do
         assert has_element?(view, "[data-testid=checks-findings-gate][data-state=open]")
         drain()
         assert reload(ctx, run).state == :succeeded
+
+        view = page(conn, findings: "known")
+        assert has_element?(view, "[data-testid=check-finding][data-seen=known]")
+        view |> element("[data-testid=check-finding]:first-of-type") |> render_click()
+        settled(view)
+        assert has_element?(view, "[data-testid=checks-finding-why]", "It is decoration.")
+        refute has_element?(view, "[data-testid=checks-finding-block]")
       end
     end
 
