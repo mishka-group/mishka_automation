@@ -793,6 +793,32 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
           Map.put(set, :inserted_at, DateTime.add(DateTime.utc_now(), -minutes, :minute))
         )
 
+    test "the banner opens the card that waits longest, also behind many newer runs", ctx do
+      workflow = live!(ctx)
+
+      [oldest | _newer] =
+        for minutes <- [9, 6, 3] do
+          run = older!(ctx, workflow, %{state: "waiting", current_step_id: "ask"}, minutes)
+
+          Ash.Seed.seed!(MishkaAutomation.Wait, %{
+            run_id: run.id,
+            site_id: ctx.site.id,
+            step_id: "ask",
+            kind: :decision,
+            decision: %{"prompt" => "Send it?", "step_name" => "Ask"},
+            inserted_at: DateTime.add(DateTime.utc_now(), -minutes, :minute)
+          })
+        end
+
+      for _newer <- 1..6, do: run!(ctx, workflow, %{state: "held"})
+      view = open(ctx.conn, workflow)
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-answer-card][href$='/decisions?card=#{oldest.id}']"
+             )
+    end
+
     test "a card on an older run shows the workflow waiting while a newer run runs", ctx do
       workflow = live!(ctx)
       older = older!(ctx, workflow, %{state: "waiting", current_step_id: "ask", steps_done: 1}, 5)

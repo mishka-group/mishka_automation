@@ -999,6 +999,21 @@ defmodule MishkaAutomation.Workflow do
       description "Its newest 5 runs outside the sandbox that have not ended, newest first: the runs One workflow's lane may show."
     end
 
+    has_one :asking_card, MishkaAutomation.Wait do
+      public? true
+      no_attributes? true
+      from_many? true
+
+      filter expr(
+               run.workflow_id == parent(id) and not run.sandbox and kind == :decision and
+                 state == :open
+             )
+
+      sort inserted_at: :asc
+
+      description "The open card of its runs outside the sandbox that waits longest, however many newer runs there are."
+    end
+
     has_many :recent_runs, MishkaAutomation.Run do
       public? true
       read_action :read_any

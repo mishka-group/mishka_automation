@@ -148,11 +148,6 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc "What `read/2` loads."
   @spec loads() :: list()
   def loads do
-    cards =
-      Wait
-      |> Ash.Query.filter(state == :open and kind == :decision)
-      |> Ash.Query.sort(inserted_at: :desc)
-
     [
       :shown_state,
       :actor_role,
@@ -183,7 +178,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       paused_by: [:email, :name],
       live_version: [:number, :published_at, :definition],
       latest_run: run_loads(),
-      open_runs: [:number, :shown_state, :current_step_name, waits: cards]
+      open_runs: [:number, :shown_state, :current_step_name],
+      asking_card: [run: [:number, :shown_state, :current_step_name]]
     ]
   end
 
@@ -795,13 +791,6 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   def card(_workflow), do: nil
 
-  # The run the waiting banner names: the newest run with an open card, as the card may be on an
-  # older run while a newer one runs.
-  defp asking_run(%{open_runs: runs, latest_run: newest}) when is_list(runs),
-    do: Enum.find(runs, newest, &match?([_ | _], &1.waits))
-
-  defp asking_run(%{latest_run: newest}), do: newest
-
   @doc """
   The design's entry of the state of `workflow`, for its page's pill: a workflow whose runs all wait
   their turn (`going_count` is 0) says so, as nothing of it runs.
@@ -877,8 +866,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(%{shown_state: :waiting} = workflow, _viewer) do
-    run = asking_run(workflow)
-    card = card(%{latest_run: run})
+    card = loaded(workflow.asking_card)
+    run = if card, do: card.run, else: workflow.latest_run
     step = asking_step(card) || run.current_step_name || gettext("a step")
 
     %{
@@ -986,6 +975,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp budget_item(_workflow), do: []
 
   defp loaded(%MishkaAutomation.Connection{} = connection), do: connection
+  defp loaded(%Wait{} = card), do: card
   defp loaded(_not_loaded), do: nil
 
   @detail_lines 12

@@ -436,11 +436,19 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         {gettext("{$left} left", left: MishkaAutomationWeb.Decisions.Parts.left(@banner.until))}
       </span>
       <Components.action_button
+        :if={@banner.card}
         variant={:primary}
-        navigate={card_path(@banner.card)}
+        navigate={Routes.decisions_path(@banner.card.id)}
         data-testid="workflow-answer-card"
       >
         {gettext("Answer the card")}
+      </Components.action_button>
+      <Components.action_button
+        :if={!@banner.card}
+        navigate={Routes.runs_path(workflow: @workflow.id, state: "waiting")}
+        data-testid="workflow-asking-runs"
+      >
+        {gettext("Show the runs that wait")}
       </Components.action_button>
     </section>
     """
@@ -740,9 +748,6 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     </span>
     """
   end
-
-  defp card_path(%{id: id}), do: "/admin/dashboard/automation/decisions?card=#{id}"
-  defp card_path(_card), do: "/admin/dashboard/automation/decisions"
 
   ## The "Run now" window
 
