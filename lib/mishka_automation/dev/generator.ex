@@ -333,6 +333,7 @@ defmodule MishkaAutomation.Dev.Generator do
         project_id: nil,
         draft: nil,
         start_with: nil,
+        wish: nil,
         template: nil,
         description: nil,
         level: nil,
