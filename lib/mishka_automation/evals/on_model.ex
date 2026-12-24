@@ -231,7 +231,7 @@ defmodule MishkaAutomation.Evals.OnModel do
   defp only(asked, suite, :fifth) do
     ids =
       MishkaAutomation.EvalCase
-      |> Ash.Query.filter(suite_id == ^suite.id)
+      |> Ash.Query.filter(suite_id == ^suite.id and is_nil(wrong_at))
       |> Ash.Query.sort(name: :asc)
       |> Ash.Query.select([:id])
       |> Ash.read!(tenant: suite.site_id, authorize?: false)

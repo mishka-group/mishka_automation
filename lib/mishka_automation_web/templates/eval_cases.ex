@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
 
   ## Test ids
 
-  `eval-cases`, `eval-case` (with `data-state`, `data-change`, `data-origin`, `data-held`), `eval-cases-skeleton`,
+  `eval-cases`, `eval-case` (with `data-state`, `data-change`, `data-origin`, `data-held`, `data-wrong`), `eval-cases-skeleton`,
   `eval-cases-empty`, `eval-cases-more`.
   """
 
@@ -121,6 +121,7 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
       data-change={@result && @result.change}
       data-origin={@record.origin}
       data-held={to_string(@record.held)}
+      data-wrong={to_string(not is_nil(@record.wrong_at))}
     >
       <span class="min-w-0">
         <span class="block truncate text-[13px] font-bold text-[#17161a]">{@record.name}</span>
@@ -131,8 +132,14 @@ defmodule MishkaAutomationWeb.Templates.EvalCases do
       <span class="text-[12px] font-semibold text-[#3a382f]">{Words.grader(@record)}</span>
       <span class="truncate text-[12px] font-semibold text-[#3a382f]">{Words.origin(@record)}</span>
       <span>
-        <Components.chip :if={@record.held}>{gettext("Held back")}</Components.chip>
-        <span :if={!@record.held} class="text-[12px] font-medium text-[#6f6d68]">
+        <Components.chip :if={@record.wrong_at}>{gettext("Wrong")}</Components.chip>
+        <Components.chip :if={@record.held and is_nil(@record.wrong_at)}>
+          {gettext("Held back")}
+        </Components.chip>
+        <span
+          :if={!@record.held and is_nil(@record.wrong_at)}
+          class="text-[12px] font-medium text-[#6f6d68]"
+        >
           {gettext("Training")}
         </span>
       </span>

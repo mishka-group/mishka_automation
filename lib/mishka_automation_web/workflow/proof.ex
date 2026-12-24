@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Workflow.Proof do
 
   def cases(suite, actor) do
     EvalCase
-    |> Ash.Query.filter(suite_id == ^suite.id)
+    |> Ash.Query.filter(suite_id == ^suite.id and is_nil(wrong_at))
     |> Ash.Query.select([:id, :name, :inserted_at])
     |> Ash.Query.load(
       last_result: Ash.Query.select(MishkaAutomation.EvalResult, [:state, :run_id])

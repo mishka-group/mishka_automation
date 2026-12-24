@@ -63,12 +63,12 @@ defmodule MishkaAutomation.Evals.CasesFile do
     end
   end
 
-  @doc "What the file of `suite` holds: one read of its cases, by name."
+  @doc "What the file of `suite` holds: one read of its cases, by name, without those marked as wrong."
   @spec written(EvalSuite.t()) :: map()
   def written(suite) do
     cases =
       EvalCase
-      |> Ash.Query.filter(suite_id == ^suite.id)
+      |> Ash.Query.filter(suite_id == ^suite.id and is_nil(wrong_at))
       |> Ash.Query.select([:name, :input, :expect, :held])
       |> Ash.Query.sort(name: :asc)
       |> Ash.read!(tenant: suite.site_id, authorize?: false)

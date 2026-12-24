@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
   `eval-case-drawer-body`, `eval-case-input`, `eval-case-check`, `eval-case-names`, `eval-case-try`,
   `eval-case-said`, `eval-case-answered`, `eval-case-expected`, `eval-case-above`, `eval-case-history`,
   `eval-case-kept`, `eval-case-run`, `eval-case-edit`, `eval-case-fetch`, `eval-case-hold`,
-  `eval-case-remove`.
+  `eval-case-remove`, `eval-case-wrong`, `eval-case-wrong-said`, `eval-case-right`.
   """
 
   use Phoenix.Component
@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
       |> assign(:names, kase.__metadata__[:names] || [])
       |> assign(:history, kase.__metadata__[:history] || %{})
       |> assign(:kept, kept(kase))
+      |> assign(:whole?, Evals.every_case?(assigns.suite.subject))
 
     ~H"""
     <div class="flex flex-col gap-4 text-[12.5px]" data-testid="eval-case-drawer-body">
@@ -182,12 +183,32 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
           when: WorkflowParts.ago(@kept)
         )}
       </Components.drawer_note>
-      <Components.drawer_note :if={@kase.origin == :plugin} tone={:info}>
+      <Components.drawer_note :if={@kase.wrong_at} tone={:warn} testid="eval-case-wrong-said">
+        {gettext("Marked as wrong {$when}: \"{$why}\" It does not run and does not count.",
+          when: WorkflowParts.ago(@kase.wrong_at),
+          why: @kase.wrong_why
+        )}
+        <span :if={@kase.origin == :plugin and @kase.source}>
+          {gettext("{$plugin} ships it: tell its author. When they change it, it counts again.",
+            plugin: shipper(@kase.source)
+          )}
+        </span>
+      </Components.drawer_note>
+      <Components.drawer_note :if={@kase.origin == :plugin and is_nil(@kase.wrong_at)} tone={:info}>
         {gettext("A plugin ships this case. It can be held back, never changed or removed here.")}
       </Components.drawer_note>
 
       <div :if={@may?} class="flex flex-wrap gap-2">
         <Components.action_button
+          :if={@kase.wrong_at}
+          variant={:primary}
+          phx-click="eval_case_right"
+          data-testid="eval-case-right"
+        >
+          {gettext("It is right")}
+        </Components.action_button>
+        <Components.action_button
+          :if={is_nil(@kase.wrong_at)}
           variant={:primary}
           icon="play"
           phx-click="eval_case_run"
@@ -214,6 +235,13 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
         </Components.action_button>
         <Components.action_button phx-click="eval_case_hold" data-testid="eval-case-hold">
           {(@kase.held && gettext("Use it for training again")) || gettext("Hold it back")}
+        </Components.action_button>
+        <Components.action_button
+          :if={is_nil(@kase.wrong_at) and not @whole?}
+          phx-click="eval_case_wrong"
+          data-testid="eval-case-wrong"
+        >
+          {gettext("This example is wrong")}
         </Components.action_button>
         <Components.action_button
           :if={@kase.origin in [:hand, :run]}
@@ -365,6 +393,13 @@ defmodule MishkaAutomationWeb.Evals.CaseDrawer do
       end
 
     Evals.checks(kase.expect ++ always)
+  end
+
+  defp shipper(key) do
+    case Plugins.fetch(:eval_sources, key) do
+      {:ok, source} -> Plugins.values(source).label
+      :error -> key
+    end
   end
 
   # When the oldest of its kept answers was read; nil when it keeps none.

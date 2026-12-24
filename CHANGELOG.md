@@ -34,6 +34,9 @@
 - Evals has "Builder assistant", eight wishes told to the real assistant on a hidden draft: the draft holds what was
   asked and nothing else changed, nothing stops its publish, and Undo gives the draft before back. A question and a
   wish the site cannot do change nothing. It asks a model when a person runs it.
+- An example can be marked as wrong, with the reason, also one a plugin ships: it stays in the list, and the runs and
+  the numbers leave it out until somebody says it is right or its plugin changes it. Not in "Safety", and never by an
+  agent.
 - A search of the hub's tools puts one written for agents before an equally good one made from an Ash action, so
   "search the notes" finds the search of the notes first.
 - A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by

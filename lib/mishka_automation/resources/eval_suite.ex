@@ -732,7 +732,8 @@ defmodule MishkaAutomation.EvalSuite do
       public? true
       read_action :everywhere
       destination_attribute :suite_id
-      filter expr(is_nil(removed_at))
+      description "The examples that run and count: neither removed nor marked as wrong."
+      filter expr(is_nil(removed_at) and is_nil(wrong_at))
     end
 
     has_many :runs, MishkaAutomation.EvalRun do

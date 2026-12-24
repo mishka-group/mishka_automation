@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Resources.Fragments.EvalCaseAdmin do
   The Cases tab of an eval suite's page (#69, #242, design board Suite): the suite's cases, a
   page at a time, each with what it asks, who checks it, where it comes from, whether it is held
   back, and its newest result. The page keeps it to its suite (`suite`) and drives which ones
-  show (`show`: `failing`, `passing`, `held`) and a word (`q`) from its own address
+  show (`show`: `failing`, `passing`, `held`, `wrong`) and a word (`q`) from its own address
   (`MishkaCmsCoreWeb.Live.Admin.UrlNames`, prefix `ec`).
 
   A row opens its drawer on the page (`MishkaAutomationWeb.Templates.EvalCases`); Hold it back
@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Resources.Fragments.EvalCaseAdmin do
             :origin,
             :source,
             :held,
+            :wrong_at,
             :subject,
             :inserted_at,
             :last_result

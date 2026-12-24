@@ -258,6 +258,10 @@ required: a suite with an example that proves nothing ends as broken. `steps.<id
 asked for and what a real run would have done with it (`MishkaAutomation.Evals.Calls`); `rule.used`,
 `rule.held`, `rule.own_site` and `rule.in_caps` read it.
 
+A person of a site may mark an example you ship as wrong, with the reason: it is not run and not counted there until
+they say it is right, or you change what it asks or expects. Every example of a subject with `stops: [:everything]`
+always counts.
+
 A subject of your own with no workflow is tried on another model with `tries_models: true`: its run is asked with
 `%{"model" => id}`. It waits, as every other suite does, until "Safety" passed on that model.
 With `stops: [:everything]` every case of its suite must pass: there is no bar to set (`MishkaAutomation.Evals.bar/1`).
