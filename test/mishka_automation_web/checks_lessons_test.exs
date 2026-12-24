@@ -191,11 +191,11 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
 
     view = ctx.admin |> as() |> open("retired")
 
-    assert has_element?(
-             view,
-             "[data-testid=lessons-row]",
+    assert view
+           |> element("[data-testid=lessons-row]")
+           |> render()
+           |> String.replace(["\u2068", "\u2069"], "") =~
              "by #{People.display(ctx.admin)}: It made them longer."
-           )
 
     press(view, "lessons-back")
     assert %{state: :fresh} = again(ctx)
@@ -232,10 +232,9 @@ defmodule MishkaAutomationWeb.ChecksLessonsTest do
       refute has_element?(view, "[data-testid=checks-lessons-tabs-proposed]")
       assert has_element?(view, "[data-testid=lessons-empty]", "No lesson is active")
 
-      render_hook(element(view, "#lessons"), "approve", %{
-        "request" => share_request(ctx.lesson).id,
-        "to" => "site"
-      })
+      view
+      |> with_target("#lessons")
+      |> render_click("approve", %{"request" => share_request(ctx.lesson).id, "to" => "site"})
 
       assert %{state: :needs_approval} = again(ctx)
 

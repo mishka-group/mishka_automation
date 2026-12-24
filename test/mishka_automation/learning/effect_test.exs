@@ -23,14 +23,17 @@ defmodule MishkaAutomation.Learning.EffectTest do
   test "with ten on both sides it tells the two counts, and that other things changed" do
     effect = %{before: {7, 10}, since: {9, 10}}
 
-    assert Effect.sentence(effect) ==
+    assert plain(Effect.sentence(effect)) ==
              "9 of 10 approved the first time since, 7 of 10 before. Other things changed too."
 
-    assert Effect.short(effect) == "9 of 10 the first time"
+    assert plain(Effect.short(effect)) == "9 of 10 the first time"
   end
 
   test "a smaller share since asks whether to retire it, whatever the sizes of the two sides" do
     assert Effect.short(%{before: {8, 10}, since: {30, 50}}) == "Retire it?"
-    assert Effect.short(%{before: {8, 10}, since: {40, 50}}) == "40 of 50 the first time"
+    assert plain(Effect.short(%{before: {8, 10}, since: {40, 50}})) == "40 of 50 the first time"
   end
+
+  # Without the marks that keep a value's own direction.
+  defp plain(text), do: String.replace(text, ["\u2068", "\u2069"], "")
 end

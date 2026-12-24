@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Learning.ProposalsTest do
   use MishkaAutomation.Test.Case, async: false
 
   import MishkaAutomation.Test.Knowledge,
-    only: [decide_share: 3, decide_share: 4, share_request: 1]
+    only: [decide_share: 4, share_request: 1]
 
   require Ash.Query
 
