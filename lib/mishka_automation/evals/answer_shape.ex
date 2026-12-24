@@ -118,7 +118,7 @@ defmodule MishkaAutomation.Evals.AnswerShape do
   defp changed(%{"path" => path, "kinds" => kinds, "empty" => empty?} = was, seen) do
     now = seen.paths[path]
 
-    case {MapSet.to_list(now.kinds) -- kinds, now.empty} do
+    case {now.kinds -- kinds, now.empty} do
       {[_one | _more] = other, _empty} when kinds != [] ->
         [difference(was, :kind, {now.seen, now.seen}, other)]
 
@@ -229,12 +229,12 @@ defmodule MishkaAutomation.Evals.AnswerShape do
 
     update_in(seen.paths[path], fn
       nil ->
-        %{seen: 1, kinds: MapSet.new(List.wrap(kind)), empty: empty}
+        %{seen: 1, kinds: List.wrap(kind), empty: empty}
 
       found ->
         %{
           seen: found.seen + 1,
-          kinds: Enum.into(List.wrap(kind), found.kinds),
+          kinds: Enum.uniq(List.wrap(kind) ++ found.kinds),
           empty: found.empty + empty
         }
     end)
