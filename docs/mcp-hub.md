@@ -168,13 +168,14 @@ npx @modelcontextprotocol/inspector --cli https://<site>/mcp/content --transport
   --method tools/list --header "Authorization: Bearer $KEY"
 
 npx @modelcontextprotocol/inspector --cli https://<site>/mcp/content --transport http \
-  --method tools/call --tool-name find_tools --tool-arg query=posts \
+  --method tools/call --tool-name find_tools --tool-arg 'input={"query":"posts"}' \
   --header "Authorization: Bearer $KEY"
 ```
 
 Keep the key in an environment variable, so it is not in the shell's history. `call_tool` runs a
-tool by its name: `--tool-name call_tool --tool-arg name=runtime:page:read
---tool-arg 'arguments={"limit":5}'`.
+tool by its name: `--tool-name call_tool
+--tool-arg 'input={"name":"runtime:page:read","arguments":{"limit":5}}'`. A refused call prints its
+error table and ends with exit code 5.
 
 ## What `describe_tool` says of the inputs
 
