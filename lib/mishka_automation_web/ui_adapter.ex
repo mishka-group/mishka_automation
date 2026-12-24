@@ -243,6 +243,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
   (`MishkaAutomationWeb.Templates.ToolsPick`), so the stock copy under it is hidden.
   A unit of an input (its `ui` `prefix` or `suffix`) is gervaz's addon joined to it in one white
   box with one border, the whole box red while the field is in error.
+  A refused field of more than one control (`:group`, such as the rules of an eval case) says why
+  between its label and its first control, not under the last one: a refused save puts the focus on
+  that first control, and the reason is then in view beside it.
   """
   def field_wrapper(assigns) do
     assigns
@@ -250,7 +253,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
       [
         "flex flex-col gap-[5px] [&:has([role=switch])>label]:hidden [&:has([role=switch])_[data-role=gervaz-boolean-control]]:py-0 [&:has([data-role=automation-template-cards])>label]:hidden [&:has([data-role=automation-limit-rows])>label]:hidden [&:has([data-role=automation-job-rows])>label]:hidden [&:has([data-role=automation-setting-fields])>label]:hidden [&:has([data-role=automation-tools-pick])>[data-invalid]~div]:hidden [&:has([data-role=automation-own-label])>label]:hidden",
         "[&_[data-role=gervaz-multi-select]]:flex-row [&_[data-role=gervaz-multi-select]]:flex-wrap [&_[data-role=gervaz-multi-select]]:gap-[7px] [&_[data-role=gervaz-multi-select]]:py-0",
-        "[&_[data-role=gervaz-input-units]]:bg-white [&_[data-role=gervaz-input-prefix]]:text-xs [&_[data-role=gervaz-input-prefix]]:text-[#6f6d68] [&_[data-role=gervaz-input-suffix]]:text-xs [&_[data-role=gervaz-input-suffix]]:text-[#6f6d68]"
+        "[&_[data-role=gervaz-input-units]]:bg-white [&_[data-role=gervaz-input-prefix]]:text-xs [&_[data-role=gervaz-input-prefix]]:text-[#6f6d68] [&_[data-role=gervaz-input-suffix]]:text-xs [&_[data-role=gervaz-input-suffix]]:text-[#6f6d68]",
+        assigns[:group] && assigns[:errors] not in [nil, []] &&
+          "[&>[data-invalid]]:order-1 [&>[data-role=gervaz-field-description]]:order-2 [&_:is(input,select,textarea,button)]:scroll-mt-24"
       ]
     end)
     |> assign_new(:label_class, fn ->

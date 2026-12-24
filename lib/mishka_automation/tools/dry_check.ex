@@ -121,12 +121,14 @@ defmodule MishkaAutomation.Tools.DryCheck do
     names =
       for %{name: name, keys: keys} <- Info.identities(changeset.resource),
           name != over,
-          key <- keys,
-          key not in own,
-          key != Info.multitenancy_attribute(changeset.resource),
-          Ash.Changeset.changing_attribute?(changeset, key),
+          written =
+            Enum.filter(
+              keys -- [Info.multitenancy_attribute(changeset.resource) | own],
+              &Ash.Changeset.changing_attribute?(changeset, &1)
+            ),
+          written != [],
           uniq: true,
-          do: key |> to_string() |> String.replace("_", " ")
+          do: written |> Enum.map(&(&1 |> to_string() |> String.replace("_", " "))) |> together()
 
     case names do
       [] ->
@@ -136,10 +138,19 @@ defmodule MishkaAutomation.Tools.DryCheck do
         [
           plain(
             "default",
-            gettext_noop("Not checked: only saving can tell whether its {$fields} is free."),
+            gettext_noop(
+              "Not checked: only saving can tell whether another one has the same {$fields}."
+            ),
             fields: Enum.join(names, ", ")
           )
         ]
     end
+  end
+
+  defp together([one]), do: one
+
+  defp together(many) do
+    {head, [last]} = Enum.split(many, -1)
+    plain("default", gettext_noop("{$head} and {$last}"), head: Enum.join(head, ", "), last: last)
   end
 end

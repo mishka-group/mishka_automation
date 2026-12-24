@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Tools.DryCheckTest do
   test "a rule that waits for the save and a unique value are said, never passed over" do
     assert {:accepts, said} = asked(:publish, %{"title" => "Mugs", "slug" => "mugs"})
     assert said =~ "one of its rules runs only when it is saved"
-    assert said =~ "whether its slug is free"
+    assert said =~ "whether another one has the same slug"
 
     assert {:accepts, without} = asked(:publish, %{"title" => "Mugs"})
     refute without =~ "slug"
