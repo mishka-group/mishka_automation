@@ -90,6 +90,17 @@ On the page of the plugin, Settings, Plugins, Coding agents, for each site; `Cod
 the sandbox by default (container), the fix rounds after a failed check (2, at most 5) and the hours a step
 waits for a machine (2, at most 72). Off, the three pages say so and nothing takes work.
 
+### Workspace rules
+
+The page Coding agents shows the box a new run starts in and the names it may reach
+(`Coding.Workspace`); whoever holds `automation:settings` changes them, with a reason for a new name.
+
+- A name is exact and lower case, like `registry.npmjs.org`. An address, a port, a path, and a name of the
+  machine's own network are refused. A site has at most 200.
+- Every site starts from the list of All sites, which a master changes. A site's own changes come after it.
+- What runs keeps the list and the box it started with.
+- Each change is a row (`CodingHostChange`) and a line of the activity log.
+
 ## Machines and pairing
 
 A machine (`MishkaAutomation.CodingMachine`) is one site's. How work reaches it is its kind: `:mcp`, a person

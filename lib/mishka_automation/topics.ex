@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Topics do
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
   | `{site}:events` | `events/1` | `automation:<site>:events` (each agent receipt saved, `MishkaAutomation.Receipt`) |
   | `{site}:bots` | `bots/1` | `automation:<site>:bots` (a bot, a team, an item of its mailbox, a hold, or a site's account or room on a chat platform changed, #38) |
-  | `{site}:agents` | `coding/1` | `automation:<site>:agents` (a machine, a task, or a line, message or round of checks of one changed, #40) |
+  | `{site}:agents` | `coding/1` | `automation:<site>:agents` (a machine, a task, a host the box may reach, or a line, message or round of checks of a task changed, #40) |
   | `{site}:spend` | `spend/1` | `automation:<site>:spend` (each usage row kept, `MishkaAutomation.Usage`, #257) |
   | `budgets` | `budgets/1` | `automation:budget:<site>:changed` (a budget set, changed or removed, #267) |
   | `log` | `log/1` | `automation:run_event:<site>:created` (every line a site's runs write) |

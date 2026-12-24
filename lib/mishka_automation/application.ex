@@ -165,15 +165,16 @@ defmodule MishkaAutomation.Application do
   # What the admin top bar's search finds in Automation (`topbar:search`).
   @topbar_search [MishkaAutomation.Hooks.TopbarSearch]
 
-  # Runs, tool changes, memory presses, webhook secrets and script language sites lists in the
-  # core's activity log (`activity:sources`).
+  # Runs, tool changes, memory presses, webhook secrets, script language sites lists and the
+  # hosts the coding agents' box may reach, in the core's activity log (`activity:sources`).
   @activity_sources [
     MishkaAutomation.Activity,
     MishkaAutomation.Activity.ToolChanges,
     MishkaAutomation.Activity.MemoryActions,
     MishkaAutomation.Activity.TriggerChanges,
     MishkaAutomation.Activity.ScriptSitesChanges,
-    MishkaAutomation.Activity.ThemeImports
+    MishkaAutomation.Activity.ThemeImports,
+    MishkaAutomation.Activity.CodingHosts
   ]
 
   # What the mail provider answered to a "Send an email" step (`mail:delivered`, `mail:failed`,

@@ -769,6 +769,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Generator.coding_message()
     |> Generator.generate()
 
+    {:ok, _host} = MishkaAutomation.Coding.Workspace.allow("cdn.test", "Assets", site.id, admin)
+
     # A round of the checks of what its agent handed in, as the hand-in opens one.
     submit = %{
       task_id: task.id,
