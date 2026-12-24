@@ -138,6 +138,7 @@ defmodule MishkaAutomation.PluginPointsTest do
     wait_reasons: {"test/outside_shop/warehouse_test.exs", "plug_in(:wait_reasons, "},
     eval_subjects: {"test/outside_shop/evals_test.exs", "plug_in(:eval_subjects, "},
     eval_sources: {"test/outside_shop/evals_test.exs", "plug_in(:eval_sources, "},
+    eval_clean: {"test/mishka_automation/evals/clean_test.exs", "plug_in(:eval_cleaners, "},
     checks: {"test/outside_shop/evals_test.exs", "plug_in(:checks, "},
     eval_reports: {"test/outside_shop/evals_test.exs", "plug_in(:eval_reports, "},
     eval_gates: {"test/outside_shop/evals_test.exs", "plug_in(:eval_gates, "},
