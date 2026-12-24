@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
     "/automation/knowledge/notes/:id" => ["Read in 0 runs", "Found 0 times"],
     "/automation/evals/:id" => ["0 cases"],
     "/automation/hub/clients/:id" => ["0 of its tools ask", "0 tools of its group"],
-    "/automation/hub/mcps/:key" => ["read, 0 change", "0 across its keys"],
+    "/automation/hub/mcps/:key" => ["read, 0 change", "0 across its keys", "Showing 0 Tool"],
     "/automation/hub/servers/:id" => ["People signed in 0"],
     "/automation/runs/:id" => ["Tokens so far 0"],
     "/automation/settings" => ["Calls today 0"],

@@ -1,8 +1,8 @@
 # MCP hub: security review of the whole CMS surface
 
 The review #205 asks for, of the hub once every CMS section is reachable (#197). It covers
-the tools that Automation, the core and the builder give the hub in the suite: 1,943 Ash actions,
-1,018 run by a hub tool and 925 skipped with a reason (counted 2026-12-24)
+the tools that Automation, the core and the builder give the hub in the suite: 1,967 Ash actions,
+1,026 run by a hub tool and 941 skipped with a reason (counted 2026-12-24)
 (`test/mishka_automation/hub/coverage_test.exs` prints the table). Reviewed 2026-12-18 on
 `fix/hub-key-window`.
 

@@ -2494,7 +2494,6 @@ defmodule MishkaAutomation.Hub.Call do
   defp reason({:blocked, _sentence}), do: "rule:blocked"
   defp reason({:invalid, _sentence, _table}), do: "invalid"
   defp reason({:lapsed, _sentence}), do: "lapsed"
-  defp reason({:too_many_waiting, _sentence}), do: "too_many_waiting"
   defp reason({:changed, _sentence}), do: "changed"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
 
