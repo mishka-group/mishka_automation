@@ -136,7 +136,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
   The open trace of `receipt` for a page in `zone`: `%{receipt_id:, operation:, status:,
   status_word:, chips:, groups:, timed?:, subject_id:, link:, json:}`. `groups` are
   `%{layer:, label:, rows:}` in the order of the stages; `link` is the record's page
-  (`MishkaAutomation.Receipts.Links.link/1`), nil when no extension answers. `site` names the
+  (`MishkaAutomation.Receipts.Links.link/2`), `:deleted` when the record is gone, nil for none. `site` names the
   site in the chips (a master on All sites), nil for none.
   """
   @spec build(map(), String.t(), keyword()) :: map()

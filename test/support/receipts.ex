@@ -33,8 +33,8 @@ defmodule MishkaAutomation.Test.Receipts do
   end
 
   @doc """
-  A core receipt of `site_id`. `opts`: `:operation`, `:visibility`, `:source`, `:failed` (the
-  read-back found another value), `:ui` (`:pending` adds a `:ui_observed` stage still waiting),
+  A core receipt of `site_id`. `opts`: `:operation`, `:resource`, `:subject_id`, `:visibility`,
+  `:source`, `:failed` (the read-back found another value), `:ui` (`:pending` adds a `:ui_observed` stage still waiting),
   `:required` (the stage names the operation requires) and `:finished_at`.
   """
   @spec receipt(String.t() | nil, keyword()) :: Receipt.t()
@@ -56,9 +56,9 @@ defmodule MishkaAutomation.Test.Receipts do
     %Receipt{
       id: Receipt.new_id(),
       operation: Keyword.get(opts, :operation, "blog:blog_post:publish"),
-      resource: MishkaAutomation.Workflow,
+      resource: Keyword.get(opts, :resource, MishkaAutomation.Workflow),
       action: :publish,
-      subject_id: Ecto.UUID.generate(),
+      subject_id: Keyword.get(opts, :subject_id, Ecto.UUID.generate()),
       site_id: site_id,
       actor: %{id: Ecto.UUID.generate(), kind: :user},
       source: Keyword.get(opts, :source, :agent),

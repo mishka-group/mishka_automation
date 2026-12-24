@@ -665,7 +665,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
           site = row_site(receipt.site_id, sites)
 
           {receipt_id,
-           {:ok, ReceiptTrace.build(receipt, zone, site: site, link: Links.link(receipt))}}
+           {:ok, ReceiptTrace.build(receipt, zone, site: site, link: Links.link(receipt, user))}}
 
         {:error, :not_found} ->
           {receipt_id, {:error, :not_found}}

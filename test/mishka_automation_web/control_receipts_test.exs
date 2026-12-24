@@ -302,18 +302,33 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     refute has_element?(view, "[data-testid=control-receipt-trace]")
   end
 
-  test "Open the record opens the page an extension answers, copyable text when none does",
-       ctx do
-    [one | _rest] = seed!(ctx.site)
-    view = open(ctx.reader, @path <> "?receipt=#{one.receipt_id}")
-    refute has_element?(view, "[data-testid=control-receipt-open]")
-    assert has_element?(view, "[data-testid=control-receipt-subject]", one.subject_id)
+  test "a trace opens the record, lets its id be copied, or says it was deleted", ctx do
+    page = MishkaCmsCore.Test.Factory.create_page!(site_id: ctx.site.id)
 
-    :ok = plug_in(MishkaAutomation.Events.receipt_links(), MishkaAutomation.Test.Hooks.RecordLink)
-    view = open(ctx.reader, @path <> "?receipt=#{one.receipt_id}")
+    editor =
+      create_user_with_permissions!(["admin:dashboard:runtime:page" | @reader],
+        site_id: ctx.site.id
+      )
 
-    assert view |> element("[data-testid=control-receipt-open]") |> render() =~
-             "/admin/dashboard/test/records/#{one.subject_id}"
+    trace = fn user, resource, id ->
+      saved = Fixture.save!(ctx.site.id, resource: resource, subject_id: id)
+      open(user, @path <> "?receipt=#{saved.receipt_id}")
+    end
+
+    shown = trace.(editor, MishkaCmsCore.Runtime.Page, page.id)
+    open = shown |> element("[data-testid=control-receipt-open]") |> render()
+    assert open =~ "Open the record"
+    assert open =~ page.id
+    refute has_element?(shown, "[data-testid=control-receipt-subject]")
+
+    # The reader may read the receipt, and not open pages.
+    copied = trace.(ctx.reader, MishkaCmsCore.Runtime.Page, page.id)
+    refute has_element?(copied, "[data-testid=control-receipt-open]")
+    assert has_element?(copied, "[data-testid=control-receipt-subject]", page.id)
+
+    gone = trace.(editor, MishkaCmsCore.Runtime.Page, Ecto.UUID.generate())
+    refute has_element?(gone, "[data-testid=control-receipt-open]")
+    assert has_element?(gone, "[data-testid=control-receipt-deleted]", "This record was deleted.")
   end
 
   test "a new receipt arrives by itself, and an open trace gets its late stage", ctx do

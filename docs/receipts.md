@@ -86,7 +86,9 @@ they hold a permission the operation names. One that fails the rule reads as "no
 
 ## For your extension
 
-Show the record your operation changed, on the receipt's page:
+The receipt's page opens the record your operation changed. A record whose gervaz table has a
+`route` that is a page of the dashboard's menu opens that list with no code of yours ("Open its
+list"). Open the record itself, with your own words:
 
 ```elixir
 defmodule MyShop.Hooks.ReceiptLinks do
@@ -99,6 +101,9 @@ defmodule MyShop.Hooks.ReceiptLinks do
   def call(data), do: {:reply, data}
 end
 ```
+
+The link shows only to a person who may open its page, by the page's entry in the menu, and who may
+read the record; a record that is gone says it was deleted.
 
 Assert one in a test, with `{:mishka_automation, "~> 0.0", only: :test}` or as the dependency you
 have:

@@ -445,17 +445,24 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
       </div>
       <div class="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="control-receipt-record">
         <Components.action_button
-          :if={@trace.link}
+          :if={is_map(@trace.link)}
           navigate={@trace.link.path}
           icon="ext"
           icon_size={12}
           class="!h-[30px] !px-2.5 !text-[11px]"
           data-testid="control-receipt-open"
         >
-          {gettext("Open the record")}
+          {@trace.link.label}
         </Components.action_button>
         <span
-          :if={!@trace.link && @trace.subject_id}
+          :if={@trace.link == :deleted}
+          class="text-[11px] font-semibold text-[#5c5a54]"
+          data-testid="control-receipt-deleted"
+        >
+          {gettext("This record was deleted.")}
+        </span>
+        <span
+          :if={!is_map(@trace.link) && @trace.subject_id}
           class="inline-flex items-center gap-1.5 text-[11px] text-[#5c5a54]"
           data-testid="control-receipt-subject"
         >

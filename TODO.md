@@ -147,6 +147,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Alerts to Slack or Telegram**: an alert goes to the bell, a decision card or a target a plugin adds; no channel plugin adds a chat yet, so the form offers none until one delivers on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
 - [ ] **A page on another node that saw a change does not reach the saved receipt**, so "Seen by a page" stays "still waiting" when every open page is on another node: the core there finds no receipt and announces nothing. A job that ended on another node does reach it. Issue: [#350](https://github.com/mishka-group/mishka_automation/issues/350). `receipts/far_jobs.ex`
 - [ ] **A step of a "For each item" shows no line of its items' receipts** in One run: each item keeps its own (`receipt_id`), and the page draws the step once. Issue: [#359](https://github.com/mishka-group/mishka_automation/issues/359). `run/page.ex`
+- [ ] **The receipt of a blog post opens the posts list, and of a document's section nothing**: a list has no address for one record, so Blog and Document must answer `automation:receipt:links` (`receipts/links.ex`) for their own; the core's tables of media, stylesheets and JS hooks name a `route` that is no page. Issue: [#361](https://github.com/mishka-group/mishka_automation/issues/361).
 
 ## MCP hub
 
