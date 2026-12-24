@@ -123,6 +123,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @model_test Events.model_test()
   @model_key_check Events.model_key_check()
   @skills Events.skills()
+  @hub_card Events.hub_card()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1408,6 +1409,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     do: gettext("checks a model provider's key before it is sealed")
 
   defp other_event_text(@ask), do: gettext("answers an extension's question to a model")
+
+  defp other_event_text(@hub_card),
+    do: gettext("says on a decision card what an agent's call does")
+
   defp other_event_text(@skills), do: gettext("adds skills an agent can use")
 
   defp other_event_text(_event), do: gettext("an installer event")

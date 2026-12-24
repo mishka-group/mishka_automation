@@ -600,6 +600,15 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     {:ok, _featured} = MishkaAutomation.feature_template("check_addresses", opts)
 
+    # A theme that waits for its yes, as `MishkaAutomation.Theme` holds it.
+    MishkaAutomation.ThemeImport
+    |> Ash.Changeset.for_create(:hold, %{from: "Another site"},
+      actor: admin,
+      tenant: site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+
     # Knowledge: the Site memory, the project's memory its create made, a note with its version,
     # and the note's item and pieces once its index job ran.
     {:ok, site_memory} = MishkaAutomation.Knowledge.site_memory(site.id)
@@ -2024,6 +2033,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Signal, :refused},
     {LogExport, :build},
     {LogExport, :fail},
+    {MishkaAutomation.ThemeImport, :published},
+    {MishkaAutomation.ThemeImport, :undone},
     {MishkaAutomation.Receipt, :save},
     # What a call spent is the engine's (`MishkaAutomation.Spend.record/1`); its day line is
     # written only by the usage row's own write.
