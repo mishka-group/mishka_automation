@@ -71,4 +71,14 @@ defmodule MishkaAutomation.AI.PromptTest do
   test "an empty task and empty instructions are left out" do
     assert Prompt.system(%{instructions: "", skills: []}, nil) == ""
   end
+
+  test "a lesson is told once and without where it was kept from, a note with it" do
+    lesson = %{title: "Be short.", text: "Be short.", from: "From 2 answers people refused"}
+    note = %{title: "Refunds", text: "Ten days.", from: "a note for the whole site"}
+    given = Prompt.given(%{notes: %{given: %{lessons: [lesson], notes: [note]}}})
+
+    refute given =~ "people refused"
+    assert [_before, _after] = String.split(given, "Be short.")
+    assert given =~ "Refunds\n\nFrom: a note for the whole site\n\nTen days."
+  end
 end

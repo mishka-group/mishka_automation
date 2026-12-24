@@ -21,7 +21,7 @@ defmodule MishkaAutomation.AI.Prompt do
       loop or a person sent the step back for, what sent it back follows (`again/3`).
     * `given/1`: what the step was given from Knowledge for this call (`notes.given`,
       `MishkaAutomation.Knowledge.StepNotes`), after the prompt: the lessons, then the notes, each
-      fenced with its title and where it came from inside the fence
+      fenced with its title, and a note with where it came from, inside the fence
       (`MishkaAutomation.AI.Fence.blocks/1`), so no note's text is an instruction.
   """
 
@@ -133,7 +133,9 @@ defmodule MishkaAutomation.AI.Prompt do
   """
   @spec given(map()) :: String.t() | nil
   def given(%{notes: %{given: %{lessons: lessons, notes: notes}}}) do
-    told(sections(gettext("Lesson"), lessons) ++ sections(gettext("Note"), notes))
+    told(
+      sections(gettext("Lesson"), lessons, &lesson/1) ++ sections(gettext("Note"), notes, &note/1)
+    )
   end
 
   def given(_settings), do: nil
@@ -146,13 +148,18 @@ defmodule MishkaAutomation.AI.Prompt do
     ) <> "\n\n" <> Fence.blocks(sections)
   end
 
-  defp sections(heading, read) do
+  defp sections(heading, read, parts) do
     for {read, n} <- read |> List.wrap() |> Enum.with_index(1) do
-      from = if read.from not in [nil, ""], do: gettext("From:") <> " " <> read.from
-      text = Enum.reject([read.title, from, read.text], &(&1 in [nil, ""]))
+      text = read |> parts.() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.uniq()
       {"#{heading} #{n}", Enum.join(text, "\n\n")}
     end
   end
+
+  # Where a lesson was kept from is for people: "answers people refused" reads as if the lesson was.
+  defp lesson(read), do: [read.title, read.text]
+
+  defp note(%{from: from} = read) when from in [nil, ""], do: [read.title, read.text]
+  defp note(read), do: [read.title, gettext("From:") <> " " <> read.from, read.text]
 
   @doc """
   `content` with what sent the step back after it (`:sent_back` of its `context`,

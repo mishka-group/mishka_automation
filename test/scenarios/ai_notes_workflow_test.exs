@@ -473,7 +473,7 @@ defmodule MishkaAutomation.Scenarios.AINotesWorkflowTest do
     assert {:ok, _decided} = lesson |> share_request() |> decide_share("approved", ctx.person)
     {_card, content} = draft.("Dear Ada, 30 days.")
     assert content =~ ~r/# Lesson 1\n<<<.*Greet the customer by name\..*# Note 1/s
-    assert content =~ "From: Proposed from a rejected draft"
+    refute content =~ "From: Proposed from a rejected draft"
   end
 
   test "an agent reads once: every turn sends the notes in the same words, before its own", ctx do
