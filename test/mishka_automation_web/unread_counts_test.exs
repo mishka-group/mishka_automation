@@ -36,7 +36,6 @@ defmodule MishkaAutomationWeb.UnreadCountsTest do
     "/automation/settings/providers/:id" => ["0 to 1,000", "0 to 5", "0 means no cap"],
     "/automation/trust" => ["0 failed in 7 days"],
     "/automation/workflows/:id" => [
-      "Checks on steps 0",
       "0 runs at this level",
       "0 runs in a row"
     ]

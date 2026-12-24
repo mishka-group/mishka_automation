@@ -615,7 +615,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 "mt-[3px] text-[19px] font-semibold tracking-[-0.02em] text-[#17161a]",
                 Components.space_font()
               ]}>
-                {@check_count}
+                {if(@check_count == 0, do: gettext("None"), else: @check_count)}
               </div>
             </div>
           </div>
