@@ -561,6 +561,24 @@ defmodule MishkaAutomation.Builder.AgentTest do
       assert step(ctx.workflow, "wait")["name"] == "Wait"
     end
 
+    test "a step type that does not exist is unknown, and the nearest one is named", ctx do
+      add = &%{"op" => "add_step", "group" => "main", "type" => &1, "name" => "Rest"}
+
+      near =
+        [add.("delays")]
+        |> then(&apply!(ctx, &1))
+        |> refusal()
+        |> MishkaCmsCore.Localized.unmark()
+
+      assert near =~ "There is no step type delays. Did you mean delay?"
+
+      far =
+        [add.("zzz")] |> then(&apply!(ctx, &1)) |> refusal() |> MishkaCmsCore.Localized.unmark()
+
+      assert far =~ "There is no step type zzz."
+      refute far =~ "Did you mean"
+    end
+
     test "undo takes the agent's own step back", ctx do
       {:ok, %{step_id: step_id}} =
         apply!(ctx, [%{"op" => "rename_step", "step" => "wait", "name" => "Wait more"}])

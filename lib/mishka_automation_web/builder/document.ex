@@ -2542,7 +2542,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
          }}
 
       :error ->
-        {:error, gettext("This step type is not installed any more.")}
+        {:error, unknown_type(type, Plugins.nearest(:step_types, type))}
     end
   end
 
@@ -2550,6 +2550,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def new_node(%{trigger: type}, document, ctx), do: TriggerPart.set(type, document, ctx)
 
   def new_node(_entry, _document, _ctx), do: {:error, gettext("This is not a step.")}
+
+  defp unknown_type(type, nil), do: gettext("There is no step type {$type}.", type: type)
+
+  defp unknown_type(type, near),
+    do: gettext("There is no step type {$type}. Did you mean {$near}?", type: type, near: near)
 
   defp copy(%{"type" => type} = node, document) when is_binary(type) do
     case TriggerPart.trigger?(node) do

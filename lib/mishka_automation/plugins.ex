@@ -616,6 +616,25 @@ defmodule MishkaAutomation.Plugins do
 
   def fetch(_kind, _key), do: :error
 
+  @doc """
+  The key of `kind` most like `key`, for a sentence that says what was meant, or nil when none is.
+
+      Plugins.nearest(:step_types, "core.conditon")
+      #=> "core.condition"
+  """
+  @spec nearest(kind(), String.t()) :: String.t() | nil
+  def nearest(kind, key) do
+    kind
+    |> all()
+    |> Enum.map(&key/1)
+    |> Enum.map(&{String.jaro_distance(&1, key), &1})
+    |> Enum.max(fn -> {0.0, nil} end)
+    |> case do
+      {alike, near} when alike >= 0.7 -> near
+      _nothing_like_it -> nil
+    end
+  end
+
   @doc "What a page shows for every module of `kind`."
   @spec infos(kind()) :: [info()]
   def infos(kind) do
