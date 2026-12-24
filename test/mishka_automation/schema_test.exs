@@ -390,7 +390,7 @@ defmodule MishkaAutomation.SchemaTest do
   end
 
   describe "input_rows/1" do
-    test "a list or a group shows its shape as JSON; a plain field and no shape say value" do
+    test "a list or a group shows its shape as JSON in a box of more lines; a plain field and no shape say value" do
       shape = %{
         "fields" => [
           %{"name" => "addresses", "type" => "list", "fields" => [%{"name" => "address"}]},
@@ -401,9 +401,9 @@ defmodule MishkaAutomation.SchemaTest do
       }
 
       assert Schema.input_rows(shape) == [
-               %{name: "addresses", placeholder: ~s([{"address":"…"}])},
-               %{name: "tags", placeholder: ~s(["…"])},
-               %{name: "who", placeholder: ~s({"email":"…"})},
+               %{name: "addresses", placeholder: ~s([{"address":"…"}]), kind: :lines},
+               %{name: "tags", placeholder: ~s(["…"]), kind: :lines},
+               %{name: "who", placeholder: ~s({"email":"…"}), kind: :lines},
                %{name: "note", placeholder: "value"}
              ]
 
@@ -482,7 +482,7 @@ defmodule MishkaAutomation.SchemaTest do
       assert Schema.input_rows(shape) == [
                %{name: "lang", placeholder: "en"},
                %{name: "count", placeholder: "3"},
-               %{name: "tags", placeholder: ~s(["a"])},
+               %{name: "tags", placeholder: ~s(["a"]), kind: :lines},
                %{name: "note", placeholder: "value"}
              ]
     end
