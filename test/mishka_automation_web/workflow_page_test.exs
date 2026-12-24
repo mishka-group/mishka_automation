@@ -986,6 +986,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         ai.("write", %{"prompt" => "Write about tea", "skills" => ["house-style"]}),
         ai.("again", %{"prompt" => "Again", "model_id" => models["stand-in-large"].id}),
         ai.("later", %{"prompt" => "Later", "job" => "writing"}),
+        ai.("mine", %{"prompt" => "Mine", "work" => "mine"}),
         %{ai.("hand", %{"task" => "Read it", "agent" => "opencode"}) | "type" => "agent.session"}
       ]
 
@@ -994,7 +995,9 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, workflow)
       render_async(view)
 
-      for name <- ["stand-in-small", "stand-in-large", "Writing (no model yet)", "OpenCode"],
+      agents = ["Any coding agent", "OpenCode"]
+
+      for name <- ["stand-in-small", "stand-in-large", "Writing (no model yet)" | agents],
           do: assert(has_element?(view, "[data-testid=uses-models]", words(name)), name)
 
       assert has_element?(

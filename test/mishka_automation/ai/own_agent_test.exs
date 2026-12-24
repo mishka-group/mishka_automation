@@ -1,0 +1,136 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.OwnAgentTest do
+  @moduledoc """
+  The four one-call AI steps with "My own agent" (#40): the agent, a stand-in that calls the hub's
+  tools, answers in the place of the site's model, and the model answers when no machine took the
+  step in time.
+  """
+  # The stand-in provider and the hub's counts are the node's.
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Ready, only: [answers!: 2, output: 2, site!: 0]
+  import MishkaAutomation.Test.StandInAgent
+  import Req.Test, only: [set_req_test_to_shared: 1]
+
+  require Ash.Query
+
+  alias MishkaAutomation.{CodingTask, Usage, Wait}
+
+  setup :set_req_test_to_shared
+  setup do: site!()
+  setup ctx, do: agent!(ctx, at_once: 3, owner_id: ctx.admin.id)
+
+  defp run!(ctx, type, settings, input \\ %{}) do
+    step = %{
+      "id" => "ask",
+      "type" => type,
+      "name" => "Ask",
+      "group" => "main",
+      "settings" => Map.merge(%{"work" => "mine"}, settings)
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Ask"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [step]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx))
+    drain()
+    run
+  end
+
+  defp reload(ctx, run), do: MishkaAutomation.get_run!(run.id, opts(ctx))
+
+  defp works!(ctx, given) do
+    task = take!(ctx.agent)
+    hand_in!(ctx.agent, task.task_id, given)
+    drain()
+    task
+  end
+
+  # Nobody took it, and its hours are over.
+  defp nobody!(ctx) do
+    [task] = Ash.read!(CodingTask, tenant: ctx.site.id, authorize?: false)
+    Ash.Seed.update!(task, %{asked_at: DateTime.add(DateTime.utc_now(), -24, :hour)})
+
+    Wait
+    |> Ash.Query.filter(purpose == :outside and state == :open)
+    |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    |> Ash.Changeset.for_update(:expire, %{}, tenant: ctx.site.id, authorize?: false)
+    |> Ash.update!()
+
+    drain()
+  end
+
+  test "Generate goes on with the agent's words, and the site pays nothing", ctx do
+    settings = %{"prompt" => "Greet {{input.name}}.", "instructions" => "Be short."}
+    run = run!(ctx, "ai.generate", settings, %{"name" => "Ana"})
+    assert reload(ctx, run).state == :waiting
+
+    task = works!(ctx, %{"answer" => "Hi Ana"})
+    assert task.body =~ "Be short." and task.body =~ "Greet Ana."
+
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert %{"text" => "Hi Ana", "model" => "Claude Code"} = output(run, "ask")
+
+    assert ["Own agent", "Cost on the site key"] =
+             output(run, "ask")["card"]["proof"] |> Enum.map(& &1["text"])
+
+    admin = ctx.admin.id
+
+    assert [%{kind: :agent, own_agent: true, person_id: ^admin}] =
+             Ash.read!(Usage, tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "Extract gives the agent its schema, and asks once more for what does not fit", ctx do
+    fields = [%{"name" => "city"}, %{"name" => "tags", "kind" => "list"}]
+    run = run!(ctx, "ai.extract", %{"prompt" => "Read it.", "fields" => fields})
+
+    first = works!(ctx, %{"output" => %{"city" => "Dubai"}})
+    assert %{output_schema: %{required: _names}} = first.input
+
+    second = works!(ctx, %{"output" => %{"city" => "Dubai", "tags" => ["sea"]}})
+    assert second.task_id != first.task_id
+    assert second.body =~ "tags"
+
+    run = reload(ctx, run)
+    assert run.state == :succeeded
+    assert %{"city" => "Dubai", "tags" => ["sea"]} = output(run, "ask")
+  end
+
+  test "Classify takes the agent's label", ctx do
+    labels = [%{"key" => "bug", "means" => "Broken"}, %{"key" => "wish", "means" => "New"}]
+    run = run!(ctx, "ai.classify", %{"prompt" => "It crashes.", "labels" => labels})
+    works!(ctx, %{"output" => %{"label" => "bug", "why" => "It crashes.", "confidence" => 90}})
+    run = reload(ctx, run)
+    assert %{"outcome" => "bug", "output" => %{"confidence" => 90}} = run.data["steps"]["ask"]
+  end
+
+  describe "with nobody there" do
+    test "the site's model answers after the hours", ctx do
+      answers!(ctx, "Hi from the model")
+      run = run!(ctx, "ai.generate", %{"prompt" => "Greet."})
+      nobody!(ctx)
+      run = reload(ctx, run)
+      assert run.state == :succeeded
+      assert %{"text" => "Hi from the model"} = output(run, "ask")
+      assert %{ready: []} = call!(ctx.agent, "tasks.list")
+    end
+
+    @tag :capture_log
+    test "the step stops and says so, when its author wants that", ctx do
+      run = run!(ctx, "ai.generate", %{"prompt" => "Greet.", "if_off" => "stop"})
+      nobody!(ctx)
+      run = reload(ctx, run)
+      assert run.state == :failed
+      assert unmarked(run.error) =~ "No agent took it in time"
+    end
+  end
+end

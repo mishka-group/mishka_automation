@@ -6,6 +6,8 @@
 - A workflow can give a task to a coding agent on a paired machine: the step "Coding agent" waits for it and
   hands on its answer, the values it was asked for and its files. An answer that does not fit goes back to
   the agent.
+- Generate, Extract, Classify and Answer from notes can be done by your own coding agent instead of a model
+  with the site's key, which answers when no machine took the step in time.
 - A live version that no longer builds is said once, not at every event: one failed signal, one message
   to the workflow's owner, and its page and its row say why nothing starts. It starts again as soon as it
   builds.

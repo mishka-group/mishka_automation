@@ -67,9 +67,18 @@ defmodule MishkaAutomationWeb.Builder.SettingsKeptTest do
     "on_timeout" => "fail"
   }
 
+  @mine %{
+    "work" => "mine",
+    "agent" => "opencode",
+    "hours" => 4,
+    "if_off" => "api",
+    "trusted" => true
+  }
+
   @settings %{
-    "ai.generate" => @call,
-    "ai.extract" => Map.merge(@call, %{"fields" => @fields, "heading" => "title"}),
+    "ai.generate" => Map.merge(@call, %{@mine | "if_off" => "stop"}),
+    "ai.extract" =>
+      @call |> Map.merge(@mine) |> Map.merge(%{"fields" => @fields, "heading" => "title"}),
     "ai.answer" =>
       @call
       |> Map.delete("prompt")

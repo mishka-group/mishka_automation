@@ -720,9 +720,11 @@ defmodule MishkaAutomation.AI.Call do
     {:broke, error, chunks}
   end
 
-  defp json_schema(schema) when is_map(schema) and not is_struct(schema), do: {:ok, schema}
+  @doc "The JSON schema of the typed answer a request asks for: a map as it is, or a guarded_struct module's."
+  @spec json_schema(module() | map()) :: {:ok, map()} | {:error, String.t()}
+  def json_schema(schema) when is_map(schema) and not is_struct(schema), do: {:ok, schema}
 
-  defp json_schema(module) do
+  def json_schema(module) do
     case Jido.Joi.from(Jido.Joi.GuardedStruct, module) do
       {:ok, schema} ->
         {:ok, Jido.Joi.to_json_schema(schema)}

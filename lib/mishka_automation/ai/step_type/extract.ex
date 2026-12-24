@@ -80,6 +80,7 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     use GuardedStruct,
       fragments: [
         MishkaAutomation.AI.StepType.CallFields,
+        MishkaAutomation.AI.StepType.OwnAgentFields,
         MishkaAutomation.AI.StepType.PromptFields
       ]
 
@@ -549,6 +550,10 @@ defmodule MishkaAutomation.AI.StepType.Extract do
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.join(" ")
   end
+
+  @impl MishkaAutomation.StepType
+  @doc "Its run goes on without it, so an own agent's task is stopped."
+  defdelegate outside_closed(task_id, site_id), to: MishkaAutomation.Coding.Step.Job, as: :drop
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do

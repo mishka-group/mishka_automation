@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           address={@url}
           path="all"
           registration?={@context[:registration?] != false}
-          more="hub_coding_later"
+          more="hub_coding"
         />
       </div>
       <div :if={not @closed?} class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
@@ -952,7 +952,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             </h2>
             <button
               type="button"
-              phx-click="hub_coding_later"
+              phx-click="hub_coding"
               class="inline-flex cursor-pointer items-center border-0 bg-transparent p-0 text-xs font-extrabold text-[#4f4bcc] max-[640px]:min-h-11"
               data-testid="hub-workflows-coding"
             >

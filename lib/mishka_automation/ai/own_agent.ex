@@ -1,0 +1,145 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.AI.OwnAgent do
+  @moduledoc """
+  A one-call AI step done by a person's own coding agent instead of a model of the site (#40): what
+  the model would have been sent is a coding task (`MishkaAutomation.Coding.Step.Job`), and what the
+  agent hands in is the answer, which the step then reads and checks as a model's.
+
+    * A step that asks for typed values gives their JSON schema among the task's values. An answer the
+      step refuses is asked for once more, as from a model, in a task of its own.
+    * No machine took it in time: the model of the step's job answers, or the step fails, as its
+      author said (`MishkaAutomation.AI.StepType.OwnAgentFields`).
+    * The site pays nothing for it. Its usage row counts the step for the owner of the machine.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.AI.Call
+  alias MishkaAutomation.AI.Call.Answer
+  alias MishkaAutomation.Coding.Step.Job
+  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Plugins
+
+  @provider "own_agent"
+  @usage %{
+    tokens_in: 0,
+    tokens_out: 0,
+    cache_read: 0,
+    cache_write: 0,
+    reasoning: 0,
+    cost: 0.0,
+    cost_from: :provider
+  }
+
+  @doc """
+  What an own agent answers a `request` (`MishkaAutomation.AI.Step.request/5`) that names one, after
+  the step's answers `before` it: `{:outside, wait}` while it works, `:model` when the model of the
+  step is to answer instead.
+  """
+  @spec ask(map(), [Answer.t()]) ::
+          {:ok, Answer.t()} | {:outside, map()} | :model | {:error, map()}
+  def ask(%{own_agent: %{context: context} = own} = request, before) do
+    case List.last(before) do
+      # The model took over in this round, so it answers again too.
+      %Answer{provider: provider} when provider != @provider -> :model
+      _own_or_none -> asked(request, before, own, context)
+    end
+  end
+
+  @doc "What a card says of an answer an own agent gave: who, and that it cost the site nothing. nil for a model's."
+  @spec proof(Answer.t()) :: [map()] | nil
+  def proof(%Answer{provider: @provider, model: agent}),
+    do: [
+      %{"text" => gettext("Own agent"), "value" => agent, "tone" => "ok"},
+      %{"text" => gettext("Cost on the site key"), "value" => gettext("None"), "tone" => "ok"}
+    ]
+
+  def proof(_model), do: nil
+
+  defp asked(request, before, own, context) do
+    part = if before != [], do: length(before) + 1
+
+    with {:ok, schema} <- schema(request[:schema]),
+         {:ok, work} <- request |> work(schema, own) |> fits(),
+         {:ok, task} <- Job.open(work, context, trusted: own.trusted, part: part) do
+      case Job.stand(task, own.hours) do
+        {:waits, wait} -> {:outside, wait}
+        {:over, task, outcome} -> task |> Job.given() |> over(outcome, own.if_off, schema)
+      end
+    end
+  end
+
+  defp over(given, "ok", _if_off, schema), do: answered(given, schema)
+  defp over(_given, "late", "api", _schema), do: :model
+  defp over(given, _outcome, _if_off, _schema), do: {:error, final(given["why"])}
+
+  defp schema(nil), do: {:ok, nil}
+
+  defp schema(schema) do
+    with {:error, sentence} <- Call.json_schema(schema), do: {:error, final(sentence)}
+  end
+
+  @most 50_000
+
+  defp work(%{messages: messages} = request, schema, own) do
+    asked = Enum.map_join(messages, "\n\n", & &1.content)
+
+    body =
+      [
+        request.system,
+        asked,
+        schema && gettext("Hand in output as the JSON schema in input says.")
+      ]
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.join("\n\n")
+      |> Lines.received_text()
+
+    %{
+      title: Job.title(asked),
+      body: body,
+      input: if(schema, do: %{"output_schema" => schema}, else: %{}),
+      agent: own.agent
+    }
+  end
+
+  defp fits(%{body: body} = work) do
+    case String.length(body) do
+      most when most <= @most ->
+        {:ok, work}
+
+      _more ->
+        {:error,
+         final(
+           gettext(
+             "What this step asks is too long for an agent: {$most :number} letters at most.",
+             most: @most
+           )
+         )}
+    end
+  end
+
+  defp answered(given, schema) do
+    {:ok,
+     %Answer{
+       text: given["answer"],
+       object: schema && given["output"],
+       stop: :stop,
+       usage: @usage,
+       model: label(given["agent"]),
+       provider: @provider,
+       at: DateTime.utc_now()
+     }}
+  end
+
+  defp label(key) do
+    case Plugins.fetch(:coding_agents, key) do
+      {:ok, agent} -> agent.info().label
+      :error -> key
+    end
+  end
+
+  defp final(sentence), do: %{message: sentence, retryable: false}
+end

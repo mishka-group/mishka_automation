@@ -34,6 +34,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
 
   alias MishkaAutomation.AI.Builder.{Offers, PromptSetup, RowsFit}
   alias MishkaAutomation.Builder.{AskSetup, Rows, SetupForm, Typed}
+  alias MishkaAutomation.Coding.Step.SessionSetup
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Shapes
 
@@ -42,17 +43,19 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     JudgeField,
     PicksHandler,
     PromptField,
+    ReachField,
     WorkField
   }
 
+  alias MishkaAutomationWeb.FormState
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaGervaz.Errors
   alias MishkaGervaz.Form.Web.Events.{Helpers, RelationHandler}
 
   @most_candidates 3
-  @numbers ~w(max_tokens rounds max_tool_calls max_minutes timeout_hours judge_max_tokens)
-  @texts ~w(prompt question sources instructions rubric effort shape)
-  @switches ~w(unsure judge_sees_models)
+  @numbers ~w(max_tokens rounds max_tool_calls max_minutes timeout_hours judge_max_tokens hours)
+  @texts ~w(prompt question sources instructions rubric effort shape work agent if_off)
+  @switches ~w(unsure judge_sees_models trusted)
   @caps @numbers ++ ["max_cost"]
 
   mishka_gervaz do
@@ -77,6 +80,11 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
             :question,
             :sources,
             :work,
+            :agent,
+            :if_off,
+            :hours,
+            :reach,
+            :trusted,
             :candidates,
             :judge,
             :model,
@@ -152,6 +160,68 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
           end
         end
 
+        field :agent, :select do
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.mine?/1
+          options &SessionSetup.agents/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Machine and agent") end
+            placeholder fn -> dgettext("mishka_gervaz", "Any machine and agent") end
+          end
+        end
+
+        field :if_off, :select do
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.mine?/1
+
+          options [
+            {dgettext_noop("mishka_gervaz", "Wait, then use the API model"), "api"},
+            {dgettext_noop("mishka_gervaz", "Wait, then stop and say so"), "stop"}
+          ]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "If the machine is off") end
+          end
+        end
+
+        field :hours, :number do
+          live_errors true
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.mine?/1
+          min 1
+          max 72
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Hours it waits") end
+            placeholder fn -> dgettext("mishka_gervaz", "As the site says") end
+          end
+        end
+
+        field :reach, ReachField do
+          visible &PromptSetup.mine?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How the step reaches your agent") end
+          end
+        end
+
+        field :trusted, :toggle do
+          readonly &AskSetup.looking?/1
+          visible &PromptSetup.mine?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Any machine may have a stranger's words") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Off, a run started from outside, such as by a web address or a form, waits for a machine with a strict sandbox."
+              )
+            end
+          end
+        end
+
         field :candidates, :relation do
           mode :search_multi
           live_errors true
@@ -181,7 +251,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         field :model, :select do
           mode :search
           readonly &AskSetup.looking?/1
-          visible &PromptSetup.holds?(&1, :job)
+          visible &PromptSetup.model?/1
           options &PromptSetup.models/1
 
           ui do
@@ -209,7 +279,7 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
         end
 
         field :job_facts, JobField do
-          visible &PromptSetup.holds?(&1, :job)
+          visible &PromptSetup.model?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What the job says") end
@@ -546,6 +616,11 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     attribute :question, :string, public?: true
     attribute :sources, :string, public?: true
     attribute :work, :string, public?: true, default: "api"
+    attribute :agent, :string, public?: true
+    attribute :if_off, :string, public?: true, default: "api"
+    attribute :hours, :integer, public?: true, constraints: [min: 1, max: 72]
+    attribute :reach, :string, public?: true
+    attribute :trusted, :boolean, public?: true, default: false
     attribute :candidates, {:array, :string}, public?: true
     attribute :judge, :string, public?: true
     attribute :model, :string, public?: true
@@ -577,6 +652,17 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
       do: module |> struct() |> Map.has_key?(key)
 
   def holds?(_state, _key), do: false
+
+  @doc "Whether a person's own agent does the step, as the form stands."
+  @spec mine?(map()) :: boolean()
+  def mine?(state), do: holds?(state, :work) and FormState.value(state, :work, "api") == "mine"
+
+  @doc "Whether a model of the site may answer the step: always, or when no machine took it in time."
+  @spec model?(map()) :: boolean()
+  def model?(state),
+    do:
+      holds?(state, :job) and
+        not (mine?(state) and FormState.value(state, :if_off, "api") == "stop")
 
   @most_rounds 20
 
@@ -708,7 +794,8 @@ defmodule MishkaAutomation.AI.Builder.PromptSetup do
     |> Map.put_new(:unsure, true)
     |> Map.put_new(:judge_sees_models, false)
     |> Map.merge(%{
-      work: "api",
+      work: settings["work"] || "api",
+      if_off: settings["if_off"] || "api",
       model: Offers.named(settings),
       candidates: settings["candidates"] |> List.wrap() |> Enum.map(&Offers.named/1),
       fields: settings["fields"] |> List.wrap() |> Enum.map(&kinded/1),

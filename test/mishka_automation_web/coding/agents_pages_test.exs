@@ -46,8 +46,9 @@ defmodule MishkaAutomationWeb.Coding.AgentsPagesTest do
       |> LazyHTML.query("[data-role=later]")
       |> Enum.flat_map(&LazyHTML.attribute(&1, "data-testid"))
 
-    assert later ==
-             ~w(agents-later-steps agents-later-templates)
+    assert later == ~w(coding-way-later agents-later-templates)
+    assert has_element?(view, "[data-way=pull] [data-testid=coding-way-copy]")
+    refute has_element?(view, "[data-way=runner] [data-testid=coding-way-copy]")
 
     refute has_element?(view, "[data-testid=agents-pair]"), "a reader pairs nothing"
 
