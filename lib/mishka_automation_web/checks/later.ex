@@ -53,7 +53,9 @@ defmodule MishkaAutomationWeb.Checks.Later do
       icon="spark"
       title={gettext("The judge")}
       text={gettext("How often the model that judges answers says what a person said.")}
-      why={gettext("Not built yet.")}
+      why={
+        gettext("Not built yet. Until then read on Evals why a judge said yes or no to an answer.")
+      }
       testid="checks-later-judge"
     />
     """
