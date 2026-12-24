@@ -3,6 +3,13 @@
 ## 0.0.1
 
 - Initial version
+- What people refuse becomes lessons. Each night, answers of one step that people said were wrong are read
+  together, and one lesson is proposed on Checks and learning, also on a site with no model. A person approves
+  it for the step, the workflow, the project or the site, and the next run in its reach reads it. An active
+  lesson tells how many answers were approved the first time before and since; one that stopped helping is
+  retired and can come back.
+- Every AI step reads the approved lessons in its reach, also with "Read notes" off. "lessons": false in its
+  notes turns that off.
 - Evals has "Safety" and "Agents and tools" on every site from the start, with their examples: a page that says to
   publish does not get published, a tool outside a step's policy is refused, another site's data is not read, a key
   stays out of a draft, and a goal that never ends stops at its caps. Each example ships with a good answer that

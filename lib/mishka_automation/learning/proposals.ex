@@ -134,10 +134,10 @@ defmodule MishkaAutomation.Learning.Proposals do
       |> Enum.filter(&(Card.lesson?(&1) and Lesson.reason(&1.answer) != nil))
 
     held = held(site_id, cards)
-    Enum.reject(cards, &MapSet.member?(held, &1.run_id))
+    Enum.reject(cards, &(&1.run_id in held))
   end
 
-  defp held(_site_id, []), do: MapSet.new()
+  defp held(_site_id, []), do: []
 
   defp held(site_id, cards) do
     runs = cards |> Enum.map(& &1.run_id) |> Enum.uniq()
@@ -146,7 +146,7 @@ defmodule MishkaAutomation.Learning.Proposals do
     |> Ash.Query.filter(held and from_run_id in ^runs)
     |> Ash.Query.select([:id, :from_run_id])
     |> Ash.read!(tenant: site_id, authorize?: false)
-    |> MapSet.new(& &1.from_run_id)
+    |> Enum.map(& &1.from_run_id)
   end
 
   defp notes(_site_id, []), do: %{}
