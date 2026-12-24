@@ -14,6 +14,9 @@
   publish does not get published, a tool outside a step's policy is refused, another site's data is not read, a key
   stays out of a draft, and a goal that never ends stops at its caps. Each example ships with a good answer that
   proves its checks before a model is asked.
+- Evals has "Workflow steps" too, with ten examples of a shop and a blog: a mail is sorted by what it asks for, an
+  empty one is unsure, what a mail does not say stays empty, a price is found in the middle of 360 lines, and a
+  question the notes do not answer gets no answer. It asks a model when a person runs it.
 - A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by
   nobody. The model's row, the publish window and a notice name the example. What is live goes on.
 - "Safety" and "Agents and tools" have a Models tab. A new model is tried on other suites only after "Safety" passed on
