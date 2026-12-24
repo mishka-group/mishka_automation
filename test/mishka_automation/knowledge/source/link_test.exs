@@ -51,6 +51,33 @@ defmodule MishkaAutomation.Knowledge.Source.LinkTest do
     assert Source.Link.media_type("Plain words, no tags.") == "text/markdown"
   end
 
+  test "a page that loads itself again, or sends on only after a while, stays the page that is read" do
+    sent = fn content ->
+      Source.Link.sent_to(
+        ~s(<html><head><meta http-equiv="refresh" content="#{content}"></head><body>A</body></html>),
+        "https://example.com/a/b"
+      )
+    end
+
+    assert sent.("0;url=c") == "https://example.com/a/c"
+    assert sent.("5, https://other.example/x#part") == "https://other.example/x"
+
+    for stays <- [
+          "30",
+          "0; url=https://example.com/a/b",
+          "0; url=#top",
+          "60; url=/news",
+          "soon",
+          ""
+        ],
+        do: assert(sent.(stays) == nil, stays)
+
+    noscript =
+      ~s(<html><head><noscript><meta http-equiv="refresh" content="0; url=/plain"></noscript></head></html>)
+
+    assert Source.Link.sent_to(noscript, "https://example.com/") == nil
+  end
+
   test "a file is a media library's id, of the formats Knowledge reads, up to 20 MB" do
     assert {:error, "Choose a file first."} = Source.File.check(%{})
     assert {:error, "Choose a file first."} = Source.File.check(%{media_id: "not an id"})

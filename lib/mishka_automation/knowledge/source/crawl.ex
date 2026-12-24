@@ -212,7 +212,35 @@ defmodule MishkaAutomation.Knowledge.Source.Crawl do
   defp unread(state, true, _posix), do: %{state | failure: gettext("The page could not be read.")}
   defp unread(state, false, _reason), do: bump(state, :failed)
 
+  # A page that only sends its reader on is no entry: where it points is one more page to read, held to
+  # the crawl's own rules like a link on the page.
   defp kept(state, url, bytes, level, walk) do
+    case Link.sent_to(bytes, url) do
+      nil -> page_kept(state, url, bytes, level, walk)
+      next -> state |> queued(next, url, level, walk) |> started(url, next, walk)
+    end
+  end
+
+  defp started(state, url, next, %{start: url} = walk) do
+    case walk.other_sites or same_site?(next, url) do
+      true ->
+        state
+
+      false ->
+        %{
+          state
+          | failure:
+              gettext(
+                "The page sends its reader on to another site, {$address}. Add that address instead.",
+                address: String.slice(next, 0, 200)
+              )
+        }
+    end
+  end
+
+  defp started(state, _url, _next, _walk), do: state
+
+  defp page_kept(state, url, bytes, level, walk) do
     type = Link.media_type(bytes)
     {index?, follow?} = meta_robots(type, bytes)
 
