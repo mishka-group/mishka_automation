@@ -194,6 +194,55 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
       refute text(view, "[id^=hub-key-form][id$=-field-user_id]") =~ "Popon is for staff;"
     end
 
+    test "reads it for a built-in MCP too, whose way out is another MCP, and no key is made",
+         ctx do
+      buyer = buyer!(ctx)
+      view = new_key(ctx.site_admin_conn, :hub, nil)
+      pick(view, buyer)
+
+      words = text(view, "[id^=hub-key-form][id$=-field-user_id]")
+      assert words =~ "Read only is for staff;"
+      assert words =~ "Pick a person who is, or an MCP that lets"
+
+      save(view, "buyer-key", %{"group" => "read"})
+      refute key_named(ctx, "buyer-key")
+      assert text(view, "[id^=hub-key-form][id$=-field-user_id]") =~ "Read only is for staff;"
+    end
+
+    test "gets no key on a built-in MCP for staff, from a master or an admin, and one on My account once the site lets its users in",
+         ctx do
+      buyer = buyer!(ctx)
+      :ok = Hub.close_to_site_users!(ctx.site.id)
+
+      make = fn action, actor, group ->
+        HubClient
+        |> Ash.Changeset.for_create(
+          action,
+          %{name: "k#{System.unique_integer([:positive])}", group: group, user_id: buyer.id}
+          |> Map.merge((action == :master_issue && %{site_id: ctx.site.id}) || %{}),
+          actor: actor,
+          tenant: (action == :issue && ctx.site.id) || nil
+        )
+        |> Ash.create()
+      end
+
+      for {action, actor} <- [issue: ctx.site_admin, master_issue: ctx.master] do
+        for %{key: key, open_to: open_to} <- Catalog.groups(), open_to != :site_user do
+          assert {:error, %Ash.Error.Invalid{errors: errors}} = make.(action, actor, key)
+          assert Enum.any?(errors, &(&1.field == :user_id))
+        end
+
+        assert {:error, %Ash.Error.Invalid{}} = make.(action, actor, "account")
+      end
+
+      :ok = Hub.open_to_site_users!(ctx.site.id)
+
+      for {action, actor} <- [issue: ctx.site_admin, master_issue: ctx.master] do
+        assert {:ok, %HubClient{group: "account", read_only: true}} =
+                 make.(action, actor, "account")
+      end
+    end
+
     test "a save names the cause by the MCP's access", ctx do
       buyer = buyer!(ctx)
       staff = staff!(ctx)

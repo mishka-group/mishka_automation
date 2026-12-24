@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Hub.SiteUserKeysTest do
   @moduledoc """
   A site user's agent keys (#176), made only by an admin on the dashboard (owner, 2026-12-13): a
-  manager makes one acting as the person, read only; it works only while the site lets its users
-  in, and only in the groups it opens. A site user makes no key of their own, nobody reads,
+  manager makes one acting as the person, read only; it is made and works only while the site lets
+  its users in, and only in the groups it opens. A site user makes no key of their own, nobody reads,
   rotates or revokes another person's key, and the person answers only their own agent's cards.
   An Ask-first card of a site user's agent also asks the site's people who may decide, so it is
   answered even though a site user cannot open Decisions.
@@ -58,13 +58,13 @@ defmodule MishkaAutomation.Hub.SiteUserKeysTest do
   test "an admin's key acting as a site user is read only and works while the site lets them in",
        ctx do
     assert Settings.get(ctx.site.id).site_users == false
+    assert {:error, %Ash.Error.Invalid{errors: [%{field: :user_id}]}} = for_member(ctx)
+
+    :ok = open_to_site_users!(ctx.site.id)
     assert {:ok, key} = for_member(ctx)
 
     assert %HubClient{kind: :key, read_only: true, group: "account"} = key
     assert key.user_id == ctx.member.id and key.made_by_id == ctx.manager.id
-    assert {:error, _closed} = Auth.caller(conn(ctx.site, key.__metadata__.token), "account")
-
-    :ok = open_to_site_users!(ctx.site.id)
     assert {:ok, caller} = Auth.caller(conn(ctx.site, key.__metadata__.token), "account")
     assert caller.user.id == ctx.member.id and caller.read_only
 
@@ -89,6 +89,7 @@ defmodule MishkaAutomation.Hub.SiteUserKeysTest do
   end
 
   test "a person never reads, rotates or revokes another person's key", ctx do
+    :ok = open_to_site_users!(ctx.site.id)
     other = create_user_with_permissions!([], site_id: ctx.site.id)
     {:ok, theirs} = for_member(ctx, user_id: other.id, name: "for-other")
     {:ok, mine} = for_member(ctx)

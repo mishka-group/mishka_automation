@@ -12,7 +12,7 @@ defmodule MishkaAutomation.HubClientTest do
   use MishkaAutomation.Test.Case, async: false
 
   import ExUnit.CaptureLog
-  import MishkaAutomation.Test.Hub, only: [hub_key_client: 1]
+  import MishkaAutomation.Test.Hub, only: [hub_key_client: 1, open_to_site_users!: 1]
 
   require Ash.Query
 
@@ -194,8 +194,10 @@ defmodule MishkaAutomation.HubClientTest do
       api_only =
         create_user_with_permissions!(["admin:api:automation:hub:keys"], site_id: ctx.site.id)
 
+      :ok = open_to_site_users!(ctx.site.id)
+
       assert {:error, %Ash.Error.Invalid{errors: [%{field: :read_only}]}} =
-               issue(api_only, ctx.site, %{read_only: false})
+               issue(api_only, ctx.site, %{group: "account", read_only: false})
 
       assert {:error, _refused} = issue(ctx.maker, ctx.other, %{read_only: false})
       assert Ash.read!(HubClient, authorize?: false, tenant: ctx.other.id) == []
@@ -213,9 +215,11 @@ defmodule MishkaAutomation.HubClientTest do
 
     test "a key that changes things never acts as a site user, whoever makes it", ctx do
       site_user = create_user!(site_id: ctx.site.id)
+      :ok = open_to_site_users!(ctx.site.id)
+      theirs = %{group: "account", user_id: site_user.id}
 
       assert {:error, %Ash.Error.Invalid{errors: [%{field: :read_only} = error]}} =
-               issue(ctx.manager, ctx.site, %{user_id: site_user.id, read_only: false})
+               issue(ctx.manager, ctx.site, Map.put(theirs, :read_only, false))
 
       assert error.message =~ "Only staff of this site may hold a key that changes things."
 
@@ -226,7 +230,7 @@ defmodule MishkaAutomation.HubClientTest do
                  %{
                    site_id: ctx.site.id,
                    name: "x",
-                   group: "dev",
+                   group: "account",
                    user_id: site_user.id,
                    read_only: false
                  },
@@ -234,7 +238,7 @@ defmodule MishkaAutomation.HubClientTest do
                )
                |> Ash.create()
 
-      assert issue!(ctx.manager, ctx.site, %{user_id: site_user.id}).read_only
+      assert issue!(ctx.manager, ctx.site, theirs).read_only
       assert Ash.read!(HubClient, authorize?: false, tenant: ctx.site.id) |> length() == 1
     end
 
@@ -270,7 +274,8 @@ defmodule MishkaAutomation.HubClientTest do
 
     test "rescoping a site user's key to change things is refused, even to a master", ctx do
       site_user = create_user!(site_id: ctx.site.id)
-      client = issue!(ctx.manager, ctx.site, %{user_id: site_user.id})
+      :ok = open_to_site_users!(ctx.site.id)
+      client = issue!(ctx.manager, ctx.site, %{group: "account", user_id: site_user.id})
 
       for actor <- [ctx.manager, ctx.master] do
         assert {:error, %Ash.Error.Invalid{errors: [%{field: :read_only}]}} =
@@ -278,6 +283,11 @@ defmodule MishkaAutomation.HubClientTest do
       end
 
       assert Ash.get!(HubClient, client.id, authorize?: false, tenant: ctx.site.id).read_only
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{field: :group, message: message}]}} =
+               update(client, :change_scope, %{group: "content", why: "x"}, ctx.manager)
+
+      assert message =~ "is for staff"
     end
 
     test "never as someone who holds more, of another site, or a master", ctx do

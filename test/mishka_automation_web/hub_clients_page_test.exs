@@ -281,7 +281,11 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
     end
 
     test "searches by the client's name and by the person it acts as", ctx do
-      lena = create_user!(site_id: ctx.site.id, email: unique_email("lena"))
+      lena =
+        create_user_with_permissions!(["admin:dashboard:automation:project"],
+          site_id: ctx.site.id
+        )
+
       Ash.Seed.update!(lena, %{name: "Lena Fischer"})
       hub_key!(ctx, name: "nightly-report", user_id: lena.id)
       hub_key!(ctx, name: "weekly-digest")

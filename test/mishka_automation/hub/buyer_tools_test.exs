@@ -102,6 +102,8 @@ defmodule MishkaAutomation.Hub.BuyerToolsTest do
         site_id: ctx.site.id
       )
 
+    :ok = open_to_site_users!(ctx.site.id)
+
     key =
       hub_key!(
         name: "buyer-agent",
@@ -112,7 +114,6 @@ defmodule MishkaAutomation.Hub.BuyerToolsTest do
       )
 
     assert key.read_only and key.user_id == ctx.buyer.id
-    :ok = open_to_site_users!(ctx.site.id)
 
     conn =
       Plug.Test.conn(:post, "/mcp/account")
