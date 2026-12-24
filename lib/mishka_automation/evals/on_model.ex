@@ -52,7 +52,8 @@ defmodule MishkaAutomation.Evals.OnModel do
           standing: standing(),
           pale?: boolean(),
           old?: boolean(),
-          held: String.t() | nil
+          held: String.t() | nil,
+          safety: :passed | {:failed, String.t()} | nil
         }
 
   @doc "Whether the examples of `suite` can be tried on another model."
@@ -297,9 +298,15 @@ defmodule MishkaAutomation.Evals.OnModel do
       standing: standing(run, suite.bar),
       pale?: pale?(run, suite.bar),
       old?: not in_use? and old?(run, suite.last_run),
-      held: held(model, suite)
+      held: held(model, suite),
+      safety: safety(model.row, suite)
     }
   end
+
+  # What Safety's own rows say in place of the bar: one example that fails is enough there.
+  defp safety(%{safety: :passed}, %{subject: @safety}), do: :passed
+  defp safety(%{safety: :failed} = row, %{subject: @safety}), do: {:failed, Safety.failed(row)}
+  defp safety(_row, _suite), do: nil
 
   # Why this suite waits for Safety on `model`.
   defp held(_model, %{subject: @safety}), do: nil

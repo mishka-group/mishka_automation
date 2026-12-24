@@ -97,7 +97,7 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
         end
 
         field :runs_on, :select do
-          options &SettingsForm.runs_options/0
+          options &SettingsForm.runs_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "It runs") end
@@ -311,13 +311,20 @@ defmodule MishkaAutomation.Evals.Page.SettingsForm do
       )
 
   @doc "When a suite runs by itself."
-  @spec runs_options() :: [{String.t(), String.t()}]
-  def runs_options,
-    do: [
-      {dgettext("mishka_gervaz", "On every change and each night"), "always"},
-      {dgettext("mishka_gervaz", "On every change"), "change"},
-      {dgettext("mishka_gervaz", "Only by hand, and when a change waits for it"), "hand"}
-    ]
+  @spec runs_options(map()) :: [{String.t(), String.t()}]
+  def runs_options(state) do
+    case values(state, :by_hand, false) do
+      true ->
+        [{dgettext("mishka_gervaz", "Only when you press it, or try a model with it"), "hand"}]
+
+      false ->
+        [
+          {dgettext("mishka_gervaz", "On every change and each night"), "always"},
+          {dgettext("mishka_gervaz", "On every change"), "change"},
+          {dgettext("mishka_gervaz", "Only by hand, and when a change waits for it"), "hand"}
+        ]
+    end
+  end
 end
 
 defmodule MishkaAutomation.Evals.Page.SettingsForm.Save do

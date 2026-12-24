@@ -27,6 +27,9 @@ their proof (ADR 0071). `docs/evals-plugins.md`, "Examples you ship", is the way
   (`evals/on_model.ex`). `Safety.before/3` puts "Safety" first in a trial of more suites, and `Safety.unproven/1` is
   why another suite waits.
 
+- `by_hand: true` of a subject keeps its suite out of the night and of "Run every suite" (`FullRuns.by_hand/0`), and
+  `SuiteStops` refuses to set it otherwise.
+
 ## Good to know
 
 - `reference` is a `dynamic_field`: as a `map()` field guarded_struct turned its text keys into atoms, and no

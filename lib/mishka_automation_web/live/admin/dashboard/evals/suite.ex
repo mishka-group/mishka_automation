@@ -486,7 +486,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       case MishkaAutomation.ask_eval_run(suite, %{model: Helpers.uuid(id)}, opts(socket)) do
         {:ok, _suite} ->
           text =
-            gettext("Trying \"{$name}\" on {$model}. It changes nothing.",
+            gettext("Trying \"{$name}\" on {$model}. No job and no workflow changes.",
               name: suite.shown_name,
               model: model_name(suite, id)
             )

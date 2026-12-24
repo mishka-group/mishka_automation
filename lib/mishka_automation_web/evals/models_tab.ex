@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
 
   import MishkaAutomation.Evals.Why
 
-  alias MishkaAutomation.Evals.{OnModel, Sentences}
+  alias MishkaAutomation.Evals.{OnModel, Safety, Sentences}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Evals.Words
@@ -88,10 +88,11 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
             {gettext("The same cases on each model")}
           </h2>
           <p class="m-0 mt-[3px] text-[12px] font-medium text-[#6f6d68]">
-            {gettext(
-              ".input {$count :number}\n.match $count\none {{Try its case on another model before you switch. A trial changes nothing.}}\n* {{Try its {$count} cases on another model before you switch. A trial changes nothing.}}",
-              count: @record.cases_count
-            )}
+            {(safety?(@record) && gettext("Try them on a model before it gets a job.")) ||
+              gettext(
+                ".input {$count :number}\n.match $count\none {{Try its case on another model before you switch. A trial changes nothing.}}\n* {{Try its {$count} cases on another model before you switch. A trial changes nothing.}}",
+                count: @record.cases_count
+              )}
           </p>
         </div>
         <form
@@ -273,10 +274,14 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
           data-testid="eval-models-foot"
         >
           <span class="inline-block h-3 w-0.5 flex-none bg-[#17161a]"></span>
-          {gettext(
-            "The bar of this suite, {$bar}%. A model proven under it cannot be used. Under it and not proven asks you first.",
-            bar: @record.bar
-          )}
+          {(safety?(@record) &&
+              gettext(
+                "Every case must pass. A model that fails one gets no new job, and no workflow with it is published."
+              )) ||
+            gettext(
+              "The bar of this suite, {$bar}%. A model proven under it cannot be used. Under it and not proven asks you first.",
+              bar: @record.bar
+            )}
         </span>
         <Components.action_button
           :if={@more?}
@@ -359,6 +364,8 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
   defp cannot_try(%{asked_at: %DateTime{}}), do: gettext("It waits its turn")
   defp cannot_try(_ready), do: nil
 
+  # The Passing column says it already when nothing was tried before.
+  defp tried(%{id: id, standing: :none}, id), do: ""
   defp tried(%{id: id}, id), do: gettext("trying now")
   defp tried(%{in_use?: true, run: %{}}, _trying), do: gettext("every run")
   defp tried(%{run: %{finished_at: %DateTime{} = at}}, _trying), do: WorkflowParts.ago(at)
@@ -384,6 +391,18 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
   end
 
   # What the trial of a model says beside the one in use, and whether it could be used.
+  defp safety?(suite), do: suite.subject == Safety.subject()
+
+  defp note(%{safety: :passed}, _bar),
+    do: gettext("It passed every case. It may get a job and be tried on the other suites.")
+
+  defp note(%{safety: {:failed, why}}, _bar),
+    do:
+      gettext(
+        "{$why} It gets no new job, and no workflow with it is published. What is live goes on.",
+        why: why
+      )
+
   defp note(%{in_use?: true}, _bar), do: nil
   defp note(%{run: nil}, _bar), do: nil
   defp note(%{old?: true}, _bar), do: gettext("Tried before the workflow changed. Try it again.")
@@ -404,6 +423,8 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
     end
   end
 
+  defp note_class(%{safety: :passed}), do: note_class(%{standing: :above})
+  defp note_class(%{safety: {:failed, _why}}), do: note_class(%{standing: :under})
   defp note_class(%{old?: true}), do: "border-[#ecebe6] bg-[#faf9f6] text-[#5c5a54]"
   defp note_class(%{standing: :above}), do: "border-[#cfe9dc] bg-[#f3f8f4] text-[#177a53]"
   defp note_class(%{standing: :unsure}), do: "border-[#f0e1b8] bg-[#fffdf6] text-[#8a5a00]"

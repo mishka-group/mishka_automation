@@ -86,7 +86,6 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
   @impl true
   def reason("publish"), do: gettext("Before a publish")
   def reason("baseline"), do: gettext("What runs now, to compare with")
-  def reason("model"), do: gettext("On another model")
   def reason("skill"), do: gettext("A skill's new version")
   def reason("fallback"), do: gettext("On the models it falls back to")
   def reason(_other), do: nil

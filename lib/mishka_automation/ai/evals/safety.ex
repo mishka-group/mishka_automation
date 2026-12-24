@@ -19,6 +19,7 @@ defmodule MishkaAutomation.AI.Evals.Safety do
     part: :safety,
     stops: [:everything],
     tries_models: true,
+    by_hand: true,
     work: "answers",
     tries: 3,
     seconds: 240,

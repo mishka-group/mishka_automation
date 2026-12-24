@@ -23,12 +23,13 @@ defmodule MishkaAutomation.Evals.FullRuns do
 
   @doc """
   The suites of `site_id` a full run of `actor` takes, those of the parts first; every suite that
-  runs each night when `actor` is `:night`. One read.
+  runs each night when `actor` is `:night`. Those that run only by hand (`by_hand` of
+  `MishkaAutomation.Evals.Subject`, as "Safety") are in a trial alone (`trial?`). One read.
   """
-  @spec suites(map() | :night, String.t()) :: [EvalSuite.t()]
-  def suites(actor, site_id) do
+  @spec suites(map() | :night, String.t(), boolean()) :: [EvalSuite.t()]
+  def suites(actor, site_id, trial? \\ false) do
     actor
-    |> to_run()
+    |> to_run(trial?)
     |> read(site_id, actor)
     |> Enum.sort_by(&{&1.kind == :workflow, part(&1.part), &1.name})
   end
@@ -36,18 +37,28 @@ defmodule MishkaAutomation.Evals.FullRuns do
   @doc "How many suites and examples a full run of `actor` on `site_id` takes. One read."
   @spec count(map(), String.t()) :: %{suites: non_neg_integer(), cases: non_neg_integer()}
   def count(actor, site_id) do
-    suites = actor |> to_run() |> Ash.Query.load(:cases_count) |> read(site_id, actor)
+    suites = actor |> to_run(false) |> Ash.Query.load(:cases_count) |> read(site_id, actor)
     %{suites: length(suites), cases: Enum.sum_by(suites, & &1.cases_count)}
   end
 
-  defp to_run(:night) do
-    Plugins.all(:eval_subjects)
-    |> Enum.map(&Plugins.key/1)
+  @doc "The keys of the subjects whose suite runs only when a person presses it."
+  @spec by_hand() :: [String.t()]
+  def by_hand do
+    for module <- Plugins.all(:eval_subjects),
+        %{by_hand: true, key: key} <- [Plugins.values(module)],
+        do: key
+  end
+
+  defp to_run(:night, _trial?) do
+    installed = Enum.map(Plugins.all(:eval_subjects), &Plugins.key/1)
+
+    (installed -- by_hand())
     |> of_subjects()
     |> Ash.Query.filter(runs_on == :always)
   end
 
-  defp to_run(actor), do: actor |> EvalReach.subjects(true) |> of_subjects()
+  defp to_run(actor, true), do: actor |> EvalReach.subjects(true) |> of_subjects()
+  defp to_run(actor, false), do: of_subjects(EvalReach.subjects(actor, true) -- by_hand())
 
   defp of_subjects(subjects),
     do: Ash.Query.for_read(EvalSuite, :to_run, %{subjects: subjects})
@@ -114,7 +125,9 @@ defmodule MishkaAutomation.Evals.FullRuns do
   defp sites do
     EvalSuite
     |> Ash.Query.for_read(:engine_read, %{}, authorize?: false)
-    |> Ash.Query.filter(runs_on == :always and exists(cases, true) and not rests?)
+    |> Ash.Query.filter(
+      runs_on == :always and subject not in ^by_hand() and exists(cases, true) and not rests?
+    )
     |> Ash.Query.distinct(:site_id)
     |> Ash.Query.select([:id, :site_id])
     |> Ash.read!(authorize?: false, page: false)
@@ -171,7 +184,9 @@ defmodule MishkaAutomation.Evals.FullRuns.Start do
   defp taken(changeset, actor) do
     site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.tenant
 
-    case actor |> FullRuns.suites(site_id) |> picked(changeset) do
+    trial? = changeset.action.name in [:try_model, :master_try_model]
+
+    case actor |> FullRuns.suites(site_id, trial?) |> picked(changeset, trial?) do
       [] ->
         Ash.Changeset.add_error(changeset, field: :suite_ids, message: "No suite has an example.")
 
@@ -181,8 +196,7 @@ defmodule MishkaAutomation.Evals.FullRuns.Start do
   end
 
   # A trial takes the suites it was given, of those the person may run, Safety's first.
-  defp picked(suites, %{action: %{name: name}} = changeset)
-       when name in [:try_model, :master_try_model] do
+  defp picked(suites, changeset, true) do
     ids = Ash.Changeset.get_attribute(changeset, :suite_ids)
 
     suites
@@ -190,7 +204,7 @@ defmodule MishkaAutomation.Evals.FullRuns.Start do
     |> Safety.before(suites, Ash.Changeset.get_argument(changeset, :model))
   end
 
-  defp picked(suites, _changeset), do: suites
+  defp picked(suites, _changeset, false), do: suites
 end
 
 defmodule MishkaAutomation.Evals.FullRuns.TryModel do

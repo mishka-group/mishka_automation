@@ -222,11 +222,11 @@ defmodule MishkaAutomationWeb.Evals.PublishCheck do
         </.press>
         <.link
           :if={@look.state == :unsafe}
-          navigate={Routes.evals_path()}
+          navigate={Routes.eval_suite_path("safety", "models")}
           class="inline-flex h-9 items-center text-[12px] font-bold text-[var(--pb-focus,#4f4bcc)]"
           data-testid="publish-examples-safety"
         >
-          {gettext("Open Evals")}
+          {gettext("Open Safety")}
         </.link>
         <.link
           :if={@look.suite}

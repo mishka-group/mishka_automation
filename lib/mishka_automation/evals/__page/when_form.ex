@@ -64,7 +64,13 @@ defmodule MishkaAutomation.Evals.Page.WhenForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "When a tool or its policy changes") end
-            note fn -> dgettext("mishka_gervaz", "Comes with the cases of agents and tools.") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Until then the suite Agents and tools runs in the night."
+              )
+            end
           end
         end
 

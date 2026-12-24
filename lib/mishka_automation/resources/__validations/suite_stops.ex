@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Validations.SuiteStops do
   @moduledoc """
   A suite whose subject stops everything (`stops: [:everything]` of `MishkaAutomation.Evals.Subject`, as
-  "Safety") cannot be turned into one that only warns. No query.
+  "Safety") cannot be turned into one that only warns, and one that runs only by hand (`by_hand`) cannot be
+  set to run by itself. No query.
   """
 
   use Ash.Resource.Validation
@@ -15,13 +16,28 @@ defmodule MishkaAutomation.Resources.Validations.SuiteStops do
 
   @impl true
   def validate(changeset, _opts, _context) do
-    with true <- Ash.Changeset.changing_attribute?(changeset, :stops),
-         {:ok, subject} <- Plugins.fetch(:eval_subjects, changeset.data.subject),
-         %{stops: [:everything]} <- Plugins.values(subject),
-         stops when stops != :everything <- Ash.Changeset.get_attribute(changeset, :stops) do
-      {:error, field: :stops, message: gettext("A failure of this suite always stops.")}
-    else
-      _may -> :ok
+    case Plugins.fetch(:eval_subjects, changeset.data.subject) do
+      {:ok, subject} -> checked(Plugins.values(subject), changeset)
+      :error -> :ok
     end
   end
+
+  defp checked(values, changeset) do
+    cond do
+      values.stops == [:everything] and other?(changeset, :stops, :everything) ->
+        {:error, field: :stops, message: gettext("A failure of this suite always stops.")}
+
+      values.by_hand and other?(changeset, :runs_on, :hand) ->
+        {:error,
+         field: :runs_on, message: gettext("This suite runs only when a person presses it.")}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp other?(changeset, field, only),
+    do:
+      Ash.Changeset.changing_attribute?(changeset, field) and
+        Ash.Changeset.get_attribute(changeset, field) != only
 end

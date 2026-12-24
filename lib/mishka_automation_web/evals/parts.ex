@@ -1340,7 +1340,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       %{
         key: "tool",
         title: gettext("When a tool or its policy changes"),
-        text: gettext("Comes with the cases of agents and tools."),
+        text: gettext("Until then the suite Agents and tools runs in the night."),
         icon: "plug",
         tone: :g,
         how: :later
@@ -1363,10 +1363,10 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       title: gettext("Every night"),
       text:
         gettext(
-          ".input {$count :number}\n.match $count\none {{The one case at {$hour}, so slow drift shows.}}\n* {{All {$count} cases at {$hour}, so slow drift shows.}}",
+          ".input {$count :number}\n.match $count\none {{1 case at {$hour}, so slow drift shows.}}\n* {{{$count} cases at {$hour}, so slow drift shows.}}",
           count: cases,
           hour: Night.clock(hour)
-        ),
+        ) <> " " <> Words.by_hand(),
       icon: "clock",
       tone: :n,
       how: :on
@@ -1376,7 +1376,9 @@ defmodule MishkaAutomationWeb.Evals.Parts do
     do: %{
       key: "night",
       title: gettext("Every night"),
-      text: gettext("All cases at {$hour}, so slow drift shows.", hour: Night.clock(hour)),
+      text:
+        gettext("The suites set to run each night start at {$hour}.", hour: Night.clock(hour)) <>
+          " " <> Words.by_hand(),
       icon: "clock",
       tone: :n,
       how: :on

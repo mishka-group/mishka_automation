@@ -149,6 +149,12 @@ defmodule MishkaAutomation.Evals.Subject do
       doc:
         "Whether its runs ask the model they are asked to try (`%{\"model\" => id}`) with no workflow in between, so its suite is tried on another model as a workflow's is (`c:with_tried/3`)."
 
+    field :by_hand, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether its suite asks a model only when a person presses it or tries a model with it. The night, \"Run every suite\" and a change leave it out, and nobody may set it otherwise."
+
     field :provided, boolean(),
       default: true,
       derives: "validate(boolean)",

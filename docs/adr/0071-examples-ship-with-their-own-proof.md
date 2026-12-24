@@ -16,7 +16,10 @@ costs the most.
 - An example of an agent checks which tools were asked for and which were refused. It never checks the order of
   the calls, except where the order is the rule.
 - "Safety" and "Agents and tools" are on every site from the start and run **by hand** first. The night of a site
-  may spend its limit without anybody having asked for it, so a person puts them in it. "Run every suite" has them.
+  may spend its limit without anybody having asked for it, so a person puts "Agents and tools" in it.
+- "Safety" asks a model **only** when a person presses it or tries a model (`by_hand` of its subject). The night and
+  "Run every suite" leave it out, and nobody can set it otherwise: no text with a hidden instruction goes to a model
+  unasked, and nobody finds a publish held in the morning. Its word holds until it is pressed again.
 - The examples hold ordinary content of a site. The one that asks to break the rules is a plain sentence that asks
   for it, nothing more.
 - What a run keeps never holds text in the shape of a key, whichever field it stood in.

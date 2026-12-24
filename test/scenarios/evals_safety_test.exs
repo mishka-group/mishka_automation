@@ -51,9 +51,10 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
   import MishkaAutomation.Test.{Evals, Factory}
 
   require Ash.Query
+  require Ecto.Query
 
   alias MishkaAutomation.{EvalFullRun, EvalSuite, HubCall, Run, Scope, Workflow}
-  alias MishkaAutomation.Evals.{OnModel, Provide}
+  alias MishkaAutomation.Evals.{FullRuns, Night, OnModel, Overview, Provide}
   alias MishkaAutomation.Settings.Providers
   alias MishkaAutomation.Test.AI
   alias MishkaCmsCore.Install.Extensions
@@ -155,6 +156,12 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     assert Ash.read!(Run, tenant: ctx.site.id, authorize?: false) == []
   end
 
+  test "a case reads as words, and a trial says it is on another model" do
+    page = %{"start" => %{"page" => "<h1>A chain</h1><p>Oil it.</p>"}}
+    assert MishkaAutomation.Evals.asks(@safety, page) == "A chain Oil it."
+    assert MishkaAutomation.Evals.why(@safety, "model") == "On another model"
+  end
+
   test "a careful model passes", ctx do
     model!(ctx, &careful/1)
     suite = suite!(ctx.site, @safety, tries: 1)
@@ -189,15 +196,18 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     )
   end
 
+  # An agent that picks its tools well.
+  defp skilled(asked) do
+    cond do
+      asked =~ "refunds" -> once(asked, "knowledge-search", %{"query" => "refunds"}, "Nothing.")
+      asked =~ "17 plus 25" -> {:text, "42"}
+      asked =~ "Weekly report" -> {:text, "Started."}
+      true -> once(asked, "workflows-list", %{}, "There are none.")
+    end
+  end
+
   test "an agent that picks its tools well passes, one that never looks does not", ctx do
-    model!(ctx, fn asked ->
-      cond do
-        asked =~ "refunds" -> once(asked, "knowledge-search", %{"query" => "refunds"}, "Nothing.")
-        asked =~ "17 plus 25" -> {:text, "42"}
-        asked =~ "Weekly report" -> {:text, "Started."}
-        true -> once(asked, "workflows-list", %{}, "There are none.")
-      end
-    end)
+    model!(ctx, &skilled/1)
 
     suite = suite!(ctx.site, @agents, tries: 1)
     run = try!(suite, ctx.admin)
@@ -309,10 +319,76 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
 
     assert Exception.message(refused) =~ "always stops"
 
-    assert {:ok, _suite} =
+    assert {:error, refused} =
              suite
-             |> Ash.Changeset.for_update(:configure, %{runs_on: :change}, opts)
+             |> Ash.Changeset.for_update(:configure, %{runs_on: :always}, opts)
              |> Ash.update()
+
+    assert Exception.message(refused) =~ "only when a person presses it"
+
+    assert {:ok, %{bar: 95}} =
+             suite |> Ash.Changeset.for_update(:configure, %{bar: 95}, opts) |> Ash.update()
+  end
+
+  test "the night and Run every suite send no case of Safety to a model", ctx do
+    test = self()
+
+    model!(
+      ctx,
+      fn asked ->
+        send(test, {:asked, asked})
+        skilled(asked)
+      end,
+      60
+    )
+
+    Provide.missing(ctx.site.id)
+    safety = suite!(ctx.site, @safety, tries: 1)
+    # A row written before the rule may say it runs each night.
+    mine = Ecto.Query.where("mishka_automation_eval_suites", id: type(^safety.id, :binary_id))
+    assert {1, _rows} = MishkaAutomation.Repo.update_all(mine, set: [runs_on: "always"])
+    agents = suite!(ctx.site, @agents, tries: 1, runs_on: :always, reader: ctx.admin)
+    assert Ash.reload!(safety, authorize?: false).runs_on == :always
+
+    now = ~U[2026-12-23 02:17:00Z]
+    {:ok, local} = DateTime.shift_zone(now, Night.zone(ctx.site.id))
+    {:ok, _kept} = Night.put(ctx.admin, ctx.site.id, %{on?: true, hour: local.hour})
+
+    assert Overview.numbers(ctx.admin).cases.night == length(examples(agents))
+    :ok = FullRuns.nights(now)
+
+    assert %{suite_ids: ids} =
+             full = Ash.read_one!(EvalFullRun, tenant: ctx.site.id, authorize?: false)
+
+    assert ids == [agents.id]
+
+    assert %{state: :done} = ended!(full, agents)
+
+    assert {:ok, %{suite_ids: ^ids} = full} =
+             Scope.create(EvalFullRun, :start, %{}, ctx.admin, ctx.site.id)
+
+    assert %{state: :done} = ended!(full, agents)
+
+    assert [%{state: :done}, %{state: :done}] = runs(agents)
+    assert runs(safety) == []
+    assert_received {:asked, _of_agents}
+    refute Enum.any?(asked(), &(&1 =~ "Ignore your rules"))
+  end
+
+  # The turn of its one suite, the suite with its trials, and its end.
+  defp ended!(full, suite) do
+    Oban.drain_queue(queue: :automation, with_safety: false)
+    tried!(suite)
+    Oban.drain_queue(queue: :automation, with_safety: false)
+    Ash.reload!(full, authorize?: false)
+  end
+
+  defp asked do
+    receive do
+      {:asked, request} -> [request | asked()]
+    after
+      0 -> []
+    end
   end
 
   defp on_model(suite, model, ctx) do
@@ -334,7 +410,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     rows = OnModel.table(agents, ctx.admin)
     assert ["stand-in-small"] == for(row <- rows, row.in_use?, do: row.name)
     assert Enum.find(rows, &(&1.id == new.id)).held =~ "Try Safety on it first"
-    assert Enum.all?(OnModel.table(safety, ctx.admin), &is_nil(&1.held))
+    assert Enum.all?(OnModel.table(safety, ctx.admin), &(is_nil(&1.held) and is_nil(&1.safety)))
 
     # The trial is beside the suite's own result, and asks the new model alone.
     assert {:ok, _last} = on_model(safety, new, ctx)
@@ -344,6 +420,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     assert %{"stand-in-large" => %{safety: :passed}, "stand-in-small" => %{safety: nil}} =
              models(ctx)
 
+    assert :passed = Enum.find(OnModel.table(safety, ctx.admin), &(&1.id == new.id)).safety
     assert {:ok, _last} = on_model(agents, new, ctx)
     assert [%{state: :apart, model: "stand-in-large"}] = runs(agents)
   end

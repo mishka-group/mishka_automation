@@ -320,9 +320,14 @@ defmodule MishkaAutomation.AI.Evals.Small do
   @doc "What an example asks, in one line: what it is started with."
   @spec asks(map()) :: String.t()
   def asks(%{"start" => start}) when start != %{},
-    do: start |> Map.values() |> Enum.map_join(", ", &Read.said/1) |> Read.short()
+    do:
+      start |> Map.values() |> Enum.map_join(", ", &(&1 |> Read.said() |> text())) |> Read.short()
 
   def asks(_input), do: gettext("Started with nothing")
+
+  # The words of a page, one block after the other.
+  defp text(said),
+    do: said |> LazyHTML.from_fragment() |> Enum.map_join(" ", &LazyHTML.text/1)
 
   # Kept as data, so formatted with no bidi marks (`MishkaCmsCore.Localized.plain/3`).
   defp said(sentence, bindings \\ []), do: plain("default", sentence, bindings)

@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.Checks.Section
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Evals.Parts
+  alias MishkaAutomationWeb.Evals.{Parts, Words}
   alias MishkaAutomationWeb.Live.Refresh
   alias MishkaGervaz.Toast
 
@@ -121,6 +121,7 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
           cases: cases,
           suites: suites
         ),
+        Words.by_hand(),
         gettext("Nothing is published or changed by it.")
       ],
       " "
