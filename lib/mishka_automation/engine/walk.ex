@@ -641,6 +641,7 @@ defmodule MishkaAutomation.Engine.Walk do
       }
       |> Map.merge(Map.take(card || %{}, [:title, :prompt, :body, :look, :handed, :outside]))
       |> Map.merge(look)
+      |> once_more(state, piece.step)
       |> Map.merge(%{
         kind: "approval",
         level_gate: true,
@@ -660,6 +661,26 @@ defmodule MishkaAutomation.Engine.Walk do
     settled(state, piece, step_run, %{state: :waiting}, fn step_run ->
       parked(state, piece, step_run, asked)
     end)
+  end
+
+  # A step its checks sent back is asked for again only when its try can change something
+  # (`covers_next/3`): the card says which round it is and what they found.
+  defp once_more(decision, state, %{"id" => id} = step) do
+    case get_in(state.data, ["back", id]) do
+      %{"found" => found, "round" => round} ->
+        title =
+          plain("default", gettext_noop("Let \"{$step}\" run again? Fix round {$round}"),
+            step: step_name(step),
+            round: round - 1
+          )
+
+        why = plain("default", gettext_noop("Its checks sent it back for this:"), [])
+        body = [why | found] ++ List.wrap(decision[:body])
+        Map.merge(decision, %{title: title, body: Enum.join(body, "\n")})
+
+      _first_try ->
+        decision
+    end
   end
 
   defp answerers(%{answered_by: [_one | _more] = named}), do: named
@@ -1287,11 +1308,30 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
-  defp after_checks({:again, back}, state, piece, _step_run, _done),
-    do: move(state, piece.step["id"], back)
+  defp after_checks({:again, back}, state, %{step: %{"id" => id} = step} = piece, _run, _done) do
+    asked? = get_in(state.data, ["cleared", id]) == piece.visit
+    state |> covers_next(step, asked?) |> move(id, back)
+  end
 
-  defp after_checks({:ask, card}, state, piece, step_run, %{outcome: outcome}),
-    do: look_at(state, piece, step_run, %{"on" => "checks", "outcome" => outcome}, card)
+  defp after_checks({:ask, asked}, state, piece, step_run, %{outcome: outcome}) do
+    review = %{
+      "on" => "checks",
+      "outcome" => outcome,
+      "found" => asked.found,
+      "round" => asked.round
+    }
+
+    look_at(state, piece, step_run, review, asked.card)
+  end
+
+  # A person's yes covers the next try of a step that only asks its model again: the same step and
+  # the same input, with only what was found added. Any other step asks for that try, too.
+  defp covers_next(state, %{"id" => id} = step, asked?) do
+    case asked? and StepChecks.only_asks?(step, state.run.site_id) do
+      true -> put_in_data(state, ["cleared", id], (get_in(state.data, ["visits", id]) || 0) + 1)
+      false -> state
+    end
+  end
 
   # "After" and "If it fails": the step is settled, and a person looks at it before the run goes
   # on. The card is a look's (`purpose: :review`, `review` on the card), under a key of its own; what
@@ -1378,6 +1418,9 @@ defmodule MishkaAutomation.Engine.Walk do
     :ok = found_over(state, review, answer)
 
     case {review["on"], answer} do
+      {"checks", %{"answer" => "changes"}} ->
+        tried_again(state, step, review, answer)
+
       {on, %{"answer" => "approved"}} when on in ["result", "checks"] ->
         go_on(state, review["outcome"], get_in(state.data, ["steps", id, "output"]))
 
@@ -1392,7 +1435,28 @@ defmodule MishkaAutomation.Engine.Walk do
     end
   end
 
-  # What the step's checks found is over with the answer to their card.
+  # "Try again" on the card of a step's checks: one more round with the person's words, counted with
+  # every other time the run was sent back. After it a person is asked again.
+  defp tried_again(%{current: id} = state, step, review, answer) do
+    case sent_back(state.run, state.data) do
+      {:ok, sent} ->
+        Lines.run_resumed(state.run, step, sent)
+
+        state
+        |> Map.update!(:data, &Map.put(&1, "sent_back", sent))
+        |> put_in_data(["fixing", id], review["round"] + 1)
+        |> covers_next(step, true)
+        |> move(id, StepChecks.back(step, review, answer["note"]))
+
+      {:error, message} ->
+        fail(state, message)
+    end
+  end
+
+  # What the step's checks found stays open while it is tried again, and is over with any other
+  # answer to their card.
+  defp found_over(_state, %{"on" => "checks"}, %{"answer" => "changes"}), do: :ok
+
   defp found_over(%{current: id} = state, %{"on" => "checks"}, %{"answer" => "approved"}),
     do: Findings.answered(state, id, :let_through)
 

@@ -540,8 +540,8 @@ SPDX-License-Identifier: Apache-2.0
   <UIAdapter.window
     id={window_ids().changes}
     icon="undo"
-    title={gettext("Ask for changes")}
-    sub={gettext("The run goes back to an earlier step with your note, then asks again.")}
+    title={changes_title(@window_card)}
+    sub={changes_sub(@window_card)}
     request_close={Windows.ask_close(window_ids().changes)}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >

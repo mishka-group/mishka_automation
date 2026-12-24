@@ -229,13 +229,15 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     %{"from" => "agent", "to" => "done", "on" => "capped"}
   ]
 
-  defp workflow!(ctx, settings \\ %{}, level \\ 4, pipes \\ @pipes, sandbox \\ nil) do
+  defp workflow!(ctx, settings \\ %{}, level \\ 4, pipes \\ @pipes, sandbox \\ nil, checks \\ []) do
     draft = %{
       "meta" => %{"name" => "Agent desk"},
       "triggers" => [%{"type" => "manual"}],
       "groups" => [%{"key" => "agent", "name" => "agent"}, %{"key" => "done", "name" => "done"}],
       "steps" => [
-        settings |> agent() |> Map.merge(%{"group" => "agent", "sandbox" => sandbox}),
+        settings
+        |> agent()
+        |> Map.merge(%{"group" => "agent", "sandbox" => sandbox, "checks" => checks}),
         %{
           "id" => "done",
           "group" => "done",
@@ -308,6 +310,23 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     for %{"role" => "user", "content" => content} when is_list(content) <- body["messages"],
         %{"type" => "tool_result"} = result <- content,
         do: result
+  end
+
+  test "an agent that can change something is asked for again for each fix round, which says why",
+       ctx do
+    short = %{"check" => "rule.length", "options" => %{"path" => "output.text", "most" => 10}}
+    AI.expect_call(ctx.stand_in, {:text, "There is a project already."})
+    run = run!(ctx, workflow!(ctx, %{}, 1, @pipes, nil, [short]))
+
+    assert [first] = cards(ctx, run)
+    refute first.decision["body"] =~ "The rule is at most 10."
+    answer!(ctx, first, "approved")
+
+    assert [second] = cards(ctx, run)
+    assert second.purpose == :level_gate
+    assert unmarked(second.decision["title"]) == ~s(Let "Agent" run again? Fix round 1)
+    assert unmarked(second.decision["body"]) =~ "Its checks sent it back for this:"
+    assert unmarked(second.decision["body"]) =~ "The rule is at most 10."
   end
 
   describe "a write the Library asks first" do

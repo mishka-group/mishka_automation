@@ -50,6 +50,8 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Engine.StepChecks
   alias MishkaAutomation.{RunEvent, StepCheck, StepRun, Wait}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Test.AI
@@ -94,6 +96,8 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     workflow =
       published_workflow!(%{project_id: ctx.project.id, draft: draft(write, next)}, opts(ctx))
 
+    {level, attrs} = Map.pop(attrs, :level)
+    if level, do: at_level!(workflow, level)
     run = start_run!(Map.merge(%{workflow_id: workflow.id}, attrs), opts(ctx))
     drain()
     reload(ctx, run)
@@ -233,6 +237,68 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
            end)
   end
 
+  test ~s("Try again" is one more round with the person's words, while the run may be sent back),
+       ctx do
+    limit!(ctx, 1)
+
+    texts = [
+      "A long text about tea",
+      "Another long text",
+      "A third long text",
+      "A fourth one here"
+    ]
+
+    run = ctx |> answers(texts) |> run!(writes([@short]))
+
+    assert %{decision: card} = card(ctx, run)
+    assert [%{"id" => "write"}] = card["back_to"]
+    assert card["may_send_back"]
+    for _call <- 1..2, do: messages(ctx)
+
+    again = %{"answer" => "changes", "back_to" => "write", "note" => "Three words, please."}
+    run = answer!(ctx, run, again)
+    asked = messages(ctx)
+    assert asked =~ "A person says: Three words, please."
+    assert asked =~ "The rule is at most 10."
+
+    # One more round only: the fix rounds of the step do not begin anew.
+    assert run.state == :waiting
+    assert run.data["sent_back"] == 1
+    assert length(verdicts(ctx, run)) == 3
+    assert {"run_resumed", "Sent back to The write"} in journal(ctx, run)
+
+    run = answer!(ctx, run, again)
+    assert %{decision: %{"may_send_back" => false}} = wait = card(ctx, run)
+    assert unmarked(Card.rounds_text(wait.decision)) =~ "All 2 rounds of changes are used."
+    assert {:error, _refused} = MishkaAutomation.answer_wait(wait, again, opts(ctx))
+    assert length(verdicts(ctx, run)) == 4
+  end
+
+  test "a yes to a step at level 1 covers its fix rounds, and the round a person asks for", ctx do
+    limit!(ctx, 1)
+    texts = ["A long text about tea", "Another long text", "Tea"]
+    next = step("after", "flow.log", %{"message" => "Done."})
+    run = ctx |> answers(texts) |> run!(writes([@short]), next, %{level: 1})
+
+    assert %{purpose: :level_gate} = card(ctx, run)
+    run = answer!(ctx, run, %{"answer" => "approved"})
+    assert %{purpose: :review, decision: %{"review" => "checks"}} = card(ctx, run)
+    assert [{1, _, :fail}, {2, _, :fail}] = verdicts(ctx, run)
+
+    again = %{"answer" => "changes", "back_to" => "write", "note" => "Shorter."}
+    run = answer!(ctx, run, again)
+    assert [_one, _two, {3, _, :pass}] = verdicts(ctx, run)
+    assert run.state == :succeeded
+  end
+
+  test "only a step of a model that changes nothing is covered", ctx do
+    only? = &StepChecks.only_asks?(%{"type" => &1, "settings" => &2}, ctx.site.id)
+    assert only?.("ai.generate", %{"prompt" => "Hi"})
+    assert only?.("ai.agent", %{"tools" => []})
+    refute only?.("flow.log", %{"message" => "Hi"})
+    refute only?.("nobody.has_it", %{})
+  end
+
   test "a check with no answer in time holds the step and is told as unknown", ctx do
     waits = %{"check" => "probe.waits", "timeout_seconds" => 1}
     run = ctx |> answers(["Tea"]) |> run!(writes([waits]))
@@ -266,6 +332,7 @@ defmodule MishkaAutomation.Engine.StepChecksTest do
     run = run!(ctx, says)
     assert %{decision: %{"review" => "checks", "why" => why}} = card(ctx, run)
     assert unmarked(why) =~ "the step cannot fix it itself"
+    assert %{decision: %{"back_to" => [], "may_send_back" => false}} = card(ctx, run)
     assert [_one] = verdicts(ctx, run)
   end
 

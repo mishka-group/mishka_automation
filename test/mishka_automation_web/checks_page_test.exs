@@ -156,7 +156,7 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       assert to == Routes.overview_path()
     end
 
-    test "each section that is not built is pale with its reason, and the page has no menu line yet",
+    test "each section that is not built is pale with its reason, and the page has its line in the menu",
          ctx do
       for conn <- [ctx.master_conn, ctx |> person([@checks]) |> as()] do
         view = open(conn)
@@ -173,7 +173,9 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       end
 
       items = MishkaAutomationWeb.SidebarMenu.items()
-      assert %{nav: false} = Enum.find(items, &(&1.key == "automation.checks"))
+
+      assert %{nav: true, parent: "automation.trust"} =
+               Enum.find(items, &(&1.key == "automation.checks"))
     end
 
     test "a place the person may not open is drawn with no link", ctx do

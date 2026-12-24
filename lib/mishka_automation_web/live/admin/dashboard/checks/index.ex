@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
   alias MishkaAutomation.{Events, Topics}
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.Checks.Section
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Windows}
   alias MishkaGervaz.Toast
@@ -187,7 +187,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Checks.Index do
         title={gettext("Checks and learning")}
         crumbs={[
           %{label: gettext("Automation"), navigate: Routes.overview_path()},
-          %{label: gettext("Autonomy levels"), navigate: Routes.trust_path()},
+          SidebarMenu.crumb(@current_user, "automation.trust"),
           %{label: gettext("Checks and learning")}
         ]}
       >

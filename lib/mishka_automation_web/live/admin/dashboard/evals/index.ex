@@ -613,7 +613,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         title={gettext("Evals")}
         crumbs={[
           %{label: gettext("Automation"), navigate: Routes.overview_path()},
-          %{label: gettext("Autonomy levels"), navigate: Routes.trust_path()},
+          SidebarMenu.crumb(@current_user, "automation.trust"),
           %{label: gettext("Evals")}
         ]}
       >
