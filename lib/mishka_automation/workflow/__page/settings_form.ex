@@ -330,7 +330,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Waiting starts go on in order when the connection is taken again. The two limits below hold for them too."
+                "Skipped starts are kept as skipped runs and never run. Waiting starts go on in order when the connection is taken again, and the two limits below hold for them too."
               )
             end
           end
