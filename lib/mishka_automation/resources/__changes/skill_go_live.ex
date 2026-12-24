@@ -11,34 +11,23 @@ defmodule MishkaAutomation.Resources.Changes.SkillGoLive do
   summary. A version is live once: a replaced one comes back as a copy
   (`MishkaAutomation.Resources.Changes.SkillGoBack`).
 
-  Going live would run the eval suites of the steps and bots that use the skill first (#43).
-  Until they exist it says so and goes on only with `confirm` true. Its one read is the skill's
-  versions.
+  What the examples of the workflows that use it say of the version decides whether it may
+  (`MishkaAutomation.Evals.OnSkill`, #334): none uses it, or they say yes, and it goes live;
+  `unchecked` true makes live what they did not check, and `anyway`, a reason of the site's owner or a
+  master, what they stop. The version keeps what they said, and a run that tried it becomes the last
+  result of its suite.
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias MishkaAutomation.Evals.OnSkill
 
   @impl true
-  def change(changeset, _opts, _context) do
-    case Changeset.get_argument(changeset, :confirm) do
-      true ->
-        live(changeset, Changeset.get_argument(changeset, :number))
+  def change(%{data: skill} = changeset, _opts, %{actor: actor}) do
+    number = Changeset.get_argument(changeset, :number)
 
-      _not_confirmed ->
-        Changeset.add_error(changeset,
-          field: :confirm,
-          message:
-            gettext(
-              "No eval suite checks the steps that use a skill yet. Confirm to make this version live without one."
-            )
-        )
-    end
-  end
-
-  defp live(%{data: skill} = changeset, number) do
     versions =
       skill
       |> Ash.load!(:versions, authorize?: false)
@@ -64,20 +53,66 @@ defmodule MishkaAutomation.Resources.Changes.SkillGoLive do
         )
 
       target ->
-        input =
-          versions
-          |> Enum.filter(&(&1.state == :live))
-          |> Enum.map(&%{id: &1.id, state: :replaced})
-          |> Kernel.++([%{id: target.id, state: :live}])
+        checked(changeset, target, versions, actor)
+    end
+  end
 
-        changeset
-        |> Changeset.force_change_attributes(%{live_version: number, summary: target.description})
-        |> Changeset.manage_relationship(:versions, input,
-          on_lookup: :ignore,
-          on_no_match: :error,
-          on_match: {:update, :set_state},
-          on_missing: :ignore
-        )
+  # A changeset that is refused already asks nothing.
+  defp checked(%{valid?: false} = changeset, _target, _versions, _actor), do: changeset
+
+  defp checked(%{data: skill} = changeset, target, versions, actor) do
+    given = %{
+      unchecked: Changeset.get_argument(changeset, :unchecked),
+      anyway: Changeset.get_argument(changeset, :anyway),
+      by_id: actor && actor.id
+    }
+
+    look = OnSkill.look(skill, target.number)
+
+    case OnSkill.refusal(look, given, actor) do
+      nil ->
+        changeset |> live(target, versions, OnSkill.kept(look, given)) |> own_results(look)
+
+      sentence ->
+        Changeset.add_error(changeset, field: :examples, message: sentence)
+    end
+  end
+
+  defp live(changeset, target, versions, evals) do
+    replaced =
+      for %{state: :live, id: id} <- versions, do: %{id: id, state: :replaced}
+
+    changeset
+    |> Changeset.force_change_attributes(%{
+      live_version: target.number,
+      summary: target.description
+    })
+    |> Changeset.manage_relationship(
+      :versions,
+      replaced ++ [%{id: target.id, state: :live, evals: evals}],
+      on_lookup: :ignore,
+      on_no_match: :error,
+      on_match: {:update, :set_state},
+      on_missing: :ignore
+    )
+  end
+
+  # The runs that tried the version are what their suites say of what is live now.
+  defp own_results(changeset, look),
+    do:
+      Changeset.after_action(changeset, fn _changeset, skill ->
+        look |> OnSkill.runs() |> own({:ok, skill})
+      end)
+
+  defp own([], live), do: live
+
+  defp own([run | runs], live) do
+    run
+    |> Changeset.for_update(:published, %{}, tenant: run.site_id, authorize?: false)
+    |> Ash.update()
+    |> case do
+      {:ok, _run} -> own(runs, live)
+      error -> error
     end
   end
 end

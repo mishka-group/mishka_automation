@@ -79,7 +79,7 @@ defmodule MishkaAutomation.Evals.OnModel do
     tried = %{"model" => id} |> with_job(opts[:job])
 
     with :ok <- known(suite.site_id, id),
-         {:ok, asked} <- asked(suite, tried) do
+         {:ok, asked, _changed} <- asked(suite, tried) do
       {:ok, only(asked, suite, opts[:share])}
     else
       :same -> {:error, gettext("Its steps use this model already.")}
@@ -103,10 +103,14 @@ defmodule MishkaAutomation.Evals.OnModel do
 
   @doc """
   What `suite` is asked for to try `tried` (`c:MishkaAutomation.Evals.Subject.with_tried/3`) in its
-  workflow as it runs now, beside that; `:same` when the models would be sent nothing else, `:none` when
-  no step takes it.
+  workflow as it runs now, beside that, and the steps it changes; `:same` when the models would be sent
+  nothing else, `:none` when no step takes it.
   """
-  @spec asked(EvalSuite.t(), map()) :: {:ok, map()} | :same | :none | {:error, String.t()}
+  @spec asked(EvalSuite.t(), map()) ::
+          {:ok, map(), [%{id: String.t(), name: String.t()}]}
+          | :same
+          | :none
+          | {:error, String.t()}
   def asked(suite, tried) do
     with %{} = workflow <- workflow(suite),
          {draft, _tested} = Trial.tested(workflow, %{}),
@@ -117,14 +121,14 @@ defmodule MishkaAutomation.Evals.OnModel do
          {:ok, others} when others != marks <- Publish.fingerprints(suite, other, workflow) do
       {now, other} = {Definition.dump(now), Definition.dump(other)}
 
-      beside =
-        others |> Comparison.key() |> Publish.beside(Publish.changed(other, now), now, marks)
+      changed = Publish.changed(other, now)
+      beside = others |> Comparison.key() |> Publish.beside(changed, now, marks)
 
-      {:ok, Map.merge(tried, beside)}
+      {:ok, Map.merge(tried, beside), changed}
     else
       {:ok, _same} -> :same
       %{} -> :none
-      nil -> {:error, gettext("Only the suite of a workflow is tried on another model.")}
+      nil -> {:error, gettext("Only the suite of a workflow is tried this way.")}
       {:error, sentence} when is_binary(sentence) -> {:error, sentence}
       {:error, _errors} -> {:error, gettext("The workflow is not ready to run.")}
     end

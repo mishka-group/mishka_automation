@@ -10,17 +10,20 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
 
   The words say what holds today: a skill's `SKILL.md` goes with every call of a step that names it,
   after the step's own words, its other files only when the model asks for one `SKILL.md` names, and
-  no eval suite checks a skill (#43).
+  the examples of the workflows that use it try a new version before it goes live (#334).
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Evals.OnSkill
   alias MishkaAutomation.Skills
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: Ago
+  alias MishkaAutomationWeb.Evals.Words, as: Evals
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @lately_cols "grid-cols-[72px_minmax(0,1fr)_100px]"
   @file_cols "grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_100px_100px_170px]"
@@ -192,8 +195,14 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   attr(:uses, :list, required: true)
   attr(:fresh, :list, required: true)
 
+  attr(:standing, :map,
+    default: nil,
+    doc: "what the examples of the workflows that use it said last"
+  )
+
   def overview(assigns) do
-    assigns = assign(assigns, facts: about(assigns.skill), sent: sent(assigns.skill))
+    assigns =
+      assign(assigns, facts: about(assigns.skill, assigns.standing), sent: sent(assigns.skill))
 
     ~H"""
     <div class="grid grid-cols-12 items-start gap-4">
@@ -228,17 +237,37 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
     """
   end
 
-  defp about(skill) do
+  defp about(skill, standing) do
     [
       {gettext("Its description"), skill.summary, "skill-summary"},
       {gettext("Folder name"), skill.slug},
       {gettext("Category"), category(skill.category)},
       {gettext("Came from"), came_from(skill), "skill-source"},
       {gettext("Who may use it"), kept_for(skill.kept), "skill-kept"},
-      {gettext("Evals of the parts that use it"),
-       gettext("none yet: no eval suite checks a skill")}
+      {gettext("Evals of the parts that use it"), standing(skill, standing), "skill-evals"}
     ]
   end
+
+  defp standing(%{off: %{}}, _standing), do: gettext("not checked while it is off")
+
+  defp standing(_skill, nil), do: "—"
+
+  defp standing(_skill, %{parts: 0}),
+    do: gettext("none: no workflow that uses it has an example")
+
+  defp standing(_skill, %{cases: 0}), do: gettext("not run yet")
+
+  defp standing(_skill, %{untried: 0} = standing),
+    do: gettext("{$n} of {$of} pass with it", n: standing.passing, of: standing.cases)
+
+  defp standing(_skill, standing),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$n} of {$of} pass with it, and 1 workflow did not run its examples yet}}\n* {{{$n} of {$of} pass with it, and {$count} workflows did not run their examples yet}}",
+        count: standing.untried,
+        n: standing.passing,
+        of: standing.cases
+      )
 
   defp came_from(%{source: :plugin, plugin: nil}), do: gettext("A package")
 
@@ -519,6 +548,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
   @doc "Its versions, newest first, with what may be done with each."
   attr(:skill, :map, required: true)
   attr(:versions, :list, required: true)
+  attr(:tried, :map, default: nil, doc: "where the draft stands with the examples")
 
   def versions(assigns) do
     ~H"""
@@ -526,7 +556,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
       title={gettext("Versions")}
       sub={
         gettext(
-          "A run keeps the version it started with. The next run gets the live one. No eval suite checks a version yet, so read it before it goes live."
+          "A run keeps the version it started with. The next run gets the live one. The examples of the workflows that use it try a new version before it goes live."
         )
       }
       testid="skill-versions"
@@ -535,7 +565,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         <.upload_button skill={@skill} testid="skill-versions-upload" />
       </:actions>
       <div class="flex flex-col gap-2 px-5 pb-4">
-        <.version :for={version <- @versions} version={version} skill={@skill} />
+        <.version :for={version <- @versions} version={version} skill={@skill} tried={@tried} />
         <.version :if={@skill.source == :plugin} version={plugin_version(@skill)} skill={@skill} />
       </div>
       <.more shown={length(@versions)} count={@skill.versions} testid="skill-versions-more" />
@@ -556,6 +586,7 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
 
   attr(:version, :map, required: true)
   attr(:skill, :map, required: true)
+  attr(:tried, :map, default: nil)
 
   defp version(assigns) do
     ~H"""
@@ -575,6 +606,13 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         </span>
         <span class="block text-[11.5px] font-medium text-[#6f6d68] [overflow-wrap:anywhere]">
           {version_note(@version)}
+        </span>
+        <span
+          :if={examples(@version, @tried)}
+          class="block text-[11.5px] font-semibold text-[#5c5a54] [overflow-wrap:anywhere]"
+          data-testid="skill-version-examples"
+        >
+          {examples(@version, @tried)}
         </span>
       </span>
       <span class="flex flex-wrap gap-2">
@@ -607,6 +645,109 @@ defmodule MishkaAutomationWeb.Library.SkillParts do
         </.press>
       </span>
     </div>
+    """
+  end
+
+  # A draft says where the examples are with it now, an older version what they said as it went live.
+  defp examples(%{state: :draft}, %{state: :to_try}),
+    do: gettext("Examples: not tried yet")
+
+  defp examples(%{state: :draft}, %{state: state, parts: parts})
+       when state in [:waits, :running] do
+    runs = for %{look: %{run: %{} = run}} <- parts, do: run
+
+    gettext("Examples: {$done} of {$of} answered",
+      done: Enum.sum_by(runs, & &1.done),
+      of: Enum.sum_by(parts, & &1.look.suite.cases_count)
+    )
+  end
+
+  defp examples(%{state: :draft}, %{state: :tried} = tried),
+    do: tried |> OnSkill.kept(%{}) |> said()
+
+  defp examples(%{state: :draft}, _nothing), do: nil
+  defp examples(%{evals: %{} = kept} = version, _tried), do: kept |> said() |> anyway(version)
+  defp examples(_version, _tried), do: nil
+
+  defp said(%{"cases" => _cases} = kept), do: said(kept["said"], Evals.passed(kept))
+  defp said(%{"said" => _not_checked}), do: gettext("Examples: not checked")
+
+  defp said("stop", counts), do: gettext("Examples: {$counts}. They stop it", counts: counts)
+  defp said("warn", counts), do: gettext("Examples: {$counts}. Take a look", counts: counts)
+
+  defp said("not_checked", counts),
+    do: gettext("Examples: {$counts}. Not checked", counts: counts)
+
+  defp said(_open, counts), do: gettext("Examples: {$counts}", counts: counts)
+
+  defp anyway(said, %{evals: %{"anyway" => reason}, anyway_name: name}) when is_binary(name),
+    do:
+      gettext("{$said}. {$name} made it live anyway: {$reason}",
+        said: said,
+        name: name,
+        reason: reason
+      )
+
+  defp anyway(said, %{evals: %{"anyway" => reason}}),
+    do: gettext("{$said}. Live anyway: {$reason}", said: said, reason: reason)
+
+  defp anyway(said, _version), do: said
+
+  @doc "The drawer that makes the draft `number` live, with what the examples say of it."
+  attr(:skill, :map, required: true)
+  attr(:number, :integer, default: nil)
+  attr(:round, :integer, required: true)
+  attr(:workflows, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:ready?, :boolean, required: true)
+
+  def live_drawer(assigns) do
+    ~H"""
+    <Windows.drawer
+      id="skill-live-drawer"
+      title={gettext("Make version {$n :number} live?", n: @number || 0)}
+      sub={@skill.title}
+      icon="upload"
+      ui={MishkaAutomationWeb.UIAdapter}
+    >
+      <p
+        class="mt-0 mb-3 text-[12.5px] font-medium leading-[1.5] text-[#5c5a54]"
+        data-testid="skill-live-words"
+      >
+        {gettext(
+          "{$named}. The next runs get the new rules, and a run that has started keeps the version it started with.",
+          named: named(@workflows)
+        )}
+        {if @skill.live,
+          do: gettext("Version {$n :number} is kept and you can go back to it.", n: @skill.live),
+          else: gettext("Any AI step can name it from then on.")}
+      </p>
+      <.live_component
+        :if={@number}
+        module={MishkaAutomationWeb.Evals.SkillCheck}
+        id={"skill-check-#{@round}"}
+        skill={@skill.row}
+        number={@number}
+        current_user={@user}
+        on_choice={fn choice -> send(self(), {:skill_choice, choice}) end}
+      />
+      <:actions>
+        <Components.action_button
+          phx-click={Windows.ask_close("skill-live-drawer")}
+          data-testid="skill-live-close"
+        >
+          {gettext("Close")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          phx-click="do_live"
+          disabled={!@ready?}
+          data-testid="skill-live-go"
+        >
+          {gettext("Make it live")}
+        </Components.action_button>
+      </:actions>
+    </Windows.drawer>
     """
   end
 

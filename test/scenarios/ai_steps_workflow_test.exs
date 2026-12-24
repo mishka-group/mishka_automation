@@ -421,7 +421,7 @@ defmodule MishkaAutomation.Scenarios.AIStepsWorkflowTest do
         ]
       }
       |> MishkaAutomation.create_skill!(opts(ctx))
-      |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+      |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts(ctx))
 
       :ok
     end

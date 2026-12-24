@@ -17,8 +17,9 @@ defmodule MishkaAutomation.Skill do
       `:new_version`); `:go_live` makes one live in one action, and the live one before it
       replaced. `live_version` is the live one's number (nil while it has none), the one a step
       sends.
-    * Going live would run the eval suites of the steps and bots that use it (#43); until they
-      exist the action says so and goes on only when `confirm` is true.
+    * Before it goes live the examples of the workflows that use it try it
+      (`MishkaAutomation.Evals.OnSkill`): what they did not check goes live only with `unchecked`,
+      what they stop only with the reason (`anyway`) of the site's owner or a master.
     * One draft waits at most: `:new_version` writes over the one that waits, `:discard_draft`
       drops it. `:go_back` makes a copy of a replaced version live as a new version, so nothing of
       a skill's history is rewritten.
@@ -176,14 +177,20 @@ defmodule MishkaAutomation.Skill do
     end
 
     update :go_live do
-      description "Makes one version of a skill of the person's own site live, and the live one before it replaced. Until eval suites exist (#43) it asks confirm."
+      description "Makes one version of a skill of the person's own site live, and the live one before it replaced, once the examples of the workflows that use it say yes."
       require_atomic? false
       accept []
       argument :number, :integer, allow_nil?: false, constraints: [min: 1]
 
-      argument :confirm, :boolean,
+      argument :unchecked, :boolean,
         default: false,
-        description: "Make it live although no eval suite checks the steps that use it yet."
+        description:
+          "Make it live although the examples of the workflows that use it did not check it."
+
+      argument :anyway, :string,
+        constraints: [max_length: 300],
+        description:
+          "Why it goes live although the examples stop it: the site's owner or a master alone."
 
       validate {TenantContext, require_master: false}
       change Changes.SkillGoLive
@@ -195,7 +202,8 @@ defmodule MishkaAutomation.Skill do
       accept []
       multitenancy :bypass
       argument :number, :integer, allow_nil?: false, constraints: [min: 1]
-      argument :confirm, :boolean, default: false
+      argument :unchecked, :boolean, default: false
+      argument :anyway, :string, constraints: [max_length: 300]
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.SkillGoLive

@@ -330,7 +330,7 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
       ]
     }
     |> MishkaAutomation.create_skill!(opts(ctx))
-    |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+    |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts(ctx))
 
     titles(ctx)
     expect(ctx, "judge", verdict("A", ["A", "B", "C"]))
@@ -429,7 +429,7 @@ defmodule MishkaAutomation.Scenarios.AICompareWorkflowTest do
       ]
     }
     |> MishkaAutomation.create_skill!(opts(ctx))
-    |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+    |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts(ctx))
 
     read =
       {:tool_call, "read_skill_file", %{"skill" => "title-rules", "path" => "examples/good.md"}}

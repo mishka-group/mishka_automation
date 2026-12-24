@@ -67,7 +67,7 @@ defmodule MishkaAutomation.SkillsTest do
   end
 
   defp live!(ctx, skill, number \\ 1),
-    do: MishkaAutomation.skill_go_live!(skill, number, %{confirm: true}, opts(ctx))
+    do: MishkaAutomation.skill_go_live!(skill, number, %{unchecked: true}, opts(ctx))
 
   defp master, do: create_user_with_permissions!(["admin:dashboard:*"])
 
@@ -352,8 +352,7 @@ defmodule MishkaAutomation.SkillsTest do
     }
 
   describe "versions" do
-    test "a new skill is a draft; going live asks to confirm while no eval suite checks it",
-         ctx do
+    test "a new skill is a draft, and goes live at once while no example uses it", ctx do
       skill = skill!(ctx)
 
       assert skill.slug == "house-style"
@@ -363,10 +362,7 @@ defmodule MishkaAutomation.SkillsTest do
       assert {:error, said} = Skills.live(ctx.site.id, ["house-style"])
       assert unmarked(said) =~ "no live version"
 
-      assert {:error, error} = MishkaAutomation.skill_go_live(skill, 1, %{}, opts(ctx))
-      assert Enum.any?(messages(error), &(&1 =~ "No eval suite checks"))
-
-      live = live!(ctx, skill)
+      live = MishkaAutomation.skill_go_live!(skill, 1, %{}, opts(ctx))
       assert live.live_version == 1
 
       assert {:ok, [%{slug: "house-style", version: 1} = read]} =
@@ -508,7 +504,7 @@ defmodule MishkaAutomation.SkillsTest do
         actor: master()
       )
       |> Ash.create!()
-      |> Ash.Changeset.for_update(:master_go_live, %{number: 1, confirm: true}, actor: master())
+      |> Ash.Changeset.for_update(:master_go_live, %{number: 1, unchecked: true}, actor: master())
       |> Ash.update!()
 
       assert other
@@ -613,7 +609,7 @@ defmodule MishkaAutomation.SkillsTest do
     skill = live!(ctx, skill, 2)
 
     assert {:error, error} =
-             MishkaAutomation.skill_go_live(skill, 1, %{confirm: true}, opts(ctx))
+             MishkaAutomation.skill_go_live(skill, 1, %{unchecked: true}, opts(ctx))
 
     assert [said] = messages(error)
     assert said =~ "Version 1 was replaced."

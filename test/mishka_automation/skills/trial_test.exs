@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Skills.TrialTest do
     skill =
       %{title: "House style", files: files("Rule one.")}
       |> MishkaAutomation.create_skill!(opts(ctx))
-      |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+      |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts(ctx))
 
     MishkaAutomation.new_skill_version!(skill, %{files: files("Rule two.")}, opts(ctx))
   end
@@ -320,7 +320,7 @@ defmodule MishkaAutomation.Skills.TrialTest do
       |> Ash.create!()
 
     skill
-    |> Ash.Changeset.for_update(:master_go_live, %{number: 1, confirm: true}, actor: ctx.master)
+    |> Ash.Changeset.for_update(:master_go_live, %{number: 1, unchecked: true}, actor: ctx.master)
     |> Ash.update!()
 
     view = open(ctx.master_conn)

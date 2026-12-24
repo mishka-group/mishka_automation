@@ -981,7 +981,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
         )
 
       if live?,
-        do: MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, opts),
+        do: MishkaAutomation.skill_go_live!(skill, 1, %{unchecked: true}, opts),
         else: skill
     end
 

@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Evals.Page.AnywayForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Kept on the version and in the site's activity log, with the examples that got worse."
+                "Kept with the version and your name, for everyone who reads it."
               )
             end
           end

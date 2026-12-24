@@ -75,7 +75,7 @@ defmodule MishkaAutomation.SkillVersion do
     update :set_state do
       description "Makes a version live or replaced, written only by its skill's go live and go back."
       require_atomic? false
-      accept [:state]
+      accept [:state, :evals]
 
       change set_attribute(:live_at, &DateTime.utc_now/0),
         where: [attribute_equals(:state, :live)]
@@ -151,6 +151,12 @@ defmodule MishkaAutomation.SkillVersion do
       public? true
       constraints min: 1
       description "The number of the older version it is a copy of, when someone went back to it."
+    end
+
+    attribute :evals, :map do
+      public? true
+
+      description "What the examples of the workflows that use the skill said as it went live: `said`, counts, and the reason of who made it live anyway (`MishkaAutomation.Evals.OnSkill.kept/2`)."
     end
 
     create_timestamp :inserted_at, public?: true

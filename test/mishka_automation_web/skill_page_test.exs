@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.SkillPageTest do
   end
 
   defp live!(ctx, skill, number \\ 1),
-    do: MishkaAutomation.skill_go_live!(skill, number, %{confirm: true}, ctx.opts)
+    do: MishkaAutomation.skill_go_live!(skill, number, %{unchecked: true}, ctx.opts)
 
   defp global!(ctx, slug) do
     skill =
@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       |> Ash.create!()
 
     skill
-    |> Ash.Changeset.for_update(:master_go_live, %{number: 1, confirm: true}, actor: ctx.master)
+    |> Ash.Changeset.for_update(:master_go_live, %{number: 1, unchecked: true}, actor: ctx.master)
     |> Ash.update!()
   end
 
@@ -210,8 +210,10 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       assert words(view, "skill-versions") =~ "Longer"
 
       press(view, "skill-version-go-live")
-      assert view |> render() |> unmarked() =~ "No eval suite checks a skill yet"
-      confirm(view)
+      render_async(view)
+      assert view |> render() |> unmarked() =~ "No example uses this skill yet"
+      press(view, "skill-live-go")
+      render_async(view)
       assert versions(ctx) == [{2, :live}, {1, :replaced}]
 
       view |> element("[data-testid=skill-version-compare]") |> render_click()

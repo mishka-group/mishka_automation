@@ -177,7 +177,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## The AI steps
 
-- [ ] **A skill goes live without its eval suites:** `Skill :go_live` asks `confirm` because no eval suite checks the steps and bots that use a skill yet. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `resources/__changes/skill_go_live.ex`
 - [ ] **Versions and tests of a prompt:** drawn greyed on the Prompt chip, as a prompt keeps no versions and no test cases. Issue: [#43](https://github.com/mishka-group/mishka_automation/issues/43). `ai/inspector/prompt_field.ex`
 - [ ] **Server agent** under "Who does the work", and "Send it to my machine", are drawn and cannot be picked until a runner starts agents by itself. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `ai/inspector/work_field.ex`, `ai/inspector/reach_field.ex`
 - [ ] **Rows move only with mishka_gervaz 0.0.17:** the labels and fields of an AI step get "Move up" and "Move down" where the installed gervaz has them. After its release: `movable true` in the form, and this module goes. Issue: [#289](https://github.com/mishka-group/mishka_automation/issues/289). `builder/rows_move.ex`

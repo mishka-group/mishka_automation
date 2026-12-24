@@ -338,25 +338,29 @@ defmodule MishkaAutomation.EvalSuite do
     end
 
     update :ask do
-      description "Asks a run of the suite of the person's own site now (Run it now), of its one example `case_id` (Run it again), of its workflow's draft before a publish (`draft`), or of its workflow on another model of the site (`model`, a model's id; `job` for the steps of one job alone); it reads as them when it reads as nobody yet."
+      description "Asks a run of the suite of the person's own site now (Run it now), of its one example `case_id` (Run it again), of its workflow's draft before a publish (`draft`), or of its workflow on another model of the site (`model`, a model's id; `job` for the steps of one job alone), or of it with a version of a skill that is not live yet (`skill`, its name, and `skill_version`); it reads as them when it reads as nobody yet."
       require_atomic? false
       accept []
       argument :case_id, :uuid
       argument :draft, :boolean, default: false
       argument :model, :uuid
       argument :job, :string, constraints: [max_length: 80]
+      argument :skill, :string, constraints: [max_length: 40]
+      argument :skill_version, :integer, constraints: [min: 1]
       validate {TenantContext, require_master: false}
       change Evals.Ask
     end
 
     update :master_ask do
-      description "Asks a run of a suite of any site now, of its one example `case_id`, of its workflow's draft (`draft`), or on another model (`model`, `job`): a master."
+      description "Asks a run of a suite of any site now, of its one example `case_id`, of its workflow's draft (`draft`), on another model (`model`, `job`), or with a skill's draft (`skill`, `skill_version`): a master."
       require_atomic? false
       accept []
       argument :case_id, :uuid
       argument :draft, :boolean, default: false
       argument :model, :uuid
       argument :job, :string, constraints: [max_length: 80]
+      argument :skill, :string, constraints: [max_length: 40]
+      argument :skill_version, :integer, constraints: [min: 1]
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite

@@ -1058,7 +1058,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     assert [%{attempt: 1, state: :failed}] = step_runs(run, opts(ctx))
     refute_received {:ai_stand_in, _port, _seen}
 
-    MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, opts(ctx))
+    MishkaAutomation.skill_go_live!(skill, 1, %{unchecked: true}, opts(ctx))
     run = run!(ctx, workflow!(ctx, %{"skills" => ["house-style"]}))
 
     %{body: body} = AI.assert_asked(ctx.stand_in)
@@ -1085,7 +1085,7 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
 
       %{title: "House style", category: :writing, files: files}
       |> MishkaAutomation.create_skill!(opts(ctx))
-      |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+      |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts(ctx))
     end
 
     defp read(path), do: {@file_tool, %{"skill" => "house-style", "path" => path}}

@@ -14,8 +14,8 @@ defmodule MishkaAutomation.Library.SkillForm do
 
   "Who may use it" keeps it for some projects' workflows or the person's own
   (`MishkaAutomation.Skills.Access`). The design's "Tools its scripts may call" and "Check it with
-  evals" are not here: its scripts are text nothing runs, and no eval suite checks a skill yet
-  (#43).
+  evals" are not here: its scripts are text nothing runs, and no workflow uses a skill
+  before its first version is live, so no example can check it.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]

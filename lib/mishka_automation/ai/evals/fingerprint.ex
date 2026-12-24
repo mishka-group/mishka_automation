@@ -6,7 +6,7 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
   @moduledoc """
   What each step of a workflow that asks a model sends it, as one fingerprint a step (#332): its
   settings (the prompt, the system text, the job, the shape of the answer, its tools), the model and the
-  effort that answer it now, whichever of a job or its own setting names them, the version of each skill it names, and, for a step that reads notes, the
+  effort that answer it now, whichever of a job or its own setting names them, what each skill it names says, and, for a step that reads notes, the
   lessons in its reach. Two results are of the same work only when these are the same, so a result
   whose fingerprint is not today's is out of date.
 
@@ -52,10 +52,16 @@ defmodule MishkaAutomation.AI.Evals.Fingerprint do
     slugs = steps |> Enum.flat_map(&pinned/1) |> Enum.uniq()
 
     case Skills.tried(site_id, slugs) do
-      {:ok, skills} -> Map.new(skills, &{&1.slug, {&1.version, &1.off?}})
+      {:ok, skills} -> Map.new(skills, &{&1.slug, rules(&1)})
       {:error, _missing} -> %{}
     end
   end
+
+  # What is sent of it, not its number: a draft written over keeps the number.
+  defp rules(%{off?: true}), do: :off
+
+  defp rules(skill),
+    do: Comparison.key(Map.take(skill, [:title, :description, :instructions, :files]))
 
   defp named(step),
     do: step |> pinned() |> Enum.map(&(&1 |> String.split("@") |> hd())) |> Enum.sort()

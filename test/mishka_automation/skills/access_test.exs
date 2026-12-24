@@ -51,7 +51,7 @@ defmodule MishkaAutomation.Skills.AccessTest do
     }
     |> Map.merge(kept)
     |> MishkaAutomation.create_skill!(opts(ctx))
-    |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+    |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts(ctx))
   end
 
   defp keep!(ctx, skill, kept) do

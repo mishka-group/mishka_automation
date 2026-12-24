@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Skills.Page do
   }
 
   alias MishkaAutomation.Engine.Hooks
+  alias MishkaAutomation.Evals.OnSkill
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @writers ["admin:dashboard:automation:library", "admin:api:automation:library"]
@@ -406,8 +407,9 @@ defmodule MishkaAutomation.Skills.Page do
   end
 
   @doc """
-  The `shown` newest versions, each with who wrote it (`by_name`). One query, and one more when a
-  master wrote one.
+  The `shown` newest versions, each with who wrote it (`by_name`) and who made it live although the
+  examples said no (`anyway_name`). One query, one more when a master wrote one, and one for the names
+  of the latter.
   """
   @spec versions(t(), map(), pos_integer()) :: [map()]
   def versions(skill, actor, shown \\ @per)
@@ -423,8 +425,27 @@ defmodule MishkaAutomation.Skills.Page do
       |> Ash.Query.limit(shown)
       |> Ash.read!()
 
-    Enum.zip_with(versions, People.names(versions, :by, actor), &Map.put(&1, :by_name, &2))
+    anyway = for %{evals: %{"anyway_by" => id}} <- versions, do: id
+    people = if anyway == [], do: %{}, else: People.by_id(anyway, actor)
+
+    versions
+    |> Enum.zip_with(People.names(versions, :by, actor), &Map.put(&1, :by_name, &2))
+    |> Enum.map(
+      &Map.put(&1, :anyway_name, get_in(people, [(&1.evals || %{})["anyway_by"], :name]))
+    )
   end
+
+  @doc "Where the draft of `skill` stands with the examples of the workflows that use it (`MishkaAutomation.Evals.OnSkill.look/2`), nil without a draft."
+  @spec tried(t()) :: OnSkill.t() | nil
+  def tried(%{row: %Skill{} = row, draft: number}) when is_integer(number),
+    do: OnSkill.look(row, number)
+
+  def tried(_skill), do: nil
+
+  @doc "What those examples said last (`MishkaAutomation.Evals.OnSkill.standing/1`)."
+  @spec standing(t()) :: map()
+  def standing(%{slug: slug, site_id: site_id}),
+    do: OnSkill.standing(%{slug: slug, site_id: site_id})
 
   @doc """
   What changed from the version `older` to `newer`, a file at a time, `SKILL.md` first: each

@@ -106,7 +106,7 @@ defmodule MishkaAutomation.AI.SkillRecordedTest do
     skill =
       %{title: "Shop news", files: files("Fresh")}
       |> MishkaAutomation.create_skill!(opts(ctx))
-      |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+      |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts(ctx))
 
     workflow =
       %{
@@ -140,7 +140,7 @@ defmodule MishkaAutomation.AI.SkillRecordedTest do
     skill =
       skill
       |> MishkaAutomation.new_skill_version!(%{files: files("Update")}, opts(ctx))
-      |> MishkaAutomation.skill_go_live!(2, %{confirm: true}, opts(ctx))
+      |> MishkaAutomation.skill_go_live!(2, %{unchecked: true}, opts(ctx))
 
     assert {"Fresh:" <> _news, {1, :loaded}} = said(ctx, running)
     assert {"Update:" <> _news, {2, :loaded}} = said(ctx, start!(ctx, workflow))

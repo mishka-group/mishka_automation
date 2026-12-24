@@ -20,8 +20,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   policies decide: write the draft (`MishkaAutomation.Library.SkillVersionForm`), make it live or
   discard it, go back to an older version (a copy of it, live at once), turn it off and on, remove
   one no step names. A plugin's skill and, for who is not a master on All sites, a global one are
-  read only and say who changes them. No eval suite checks a skill before it goes live (#43): the
-  page says so where a version is made live.
+  read only and say who changes them. Before a draft goes live the examples of the workflows that use
+  the skill try it (`MishkaAutomation.Evals.OnSkill`, `MishkaAutomationWeb.Evals.SkillCheck`): the
+  drawer says what they answered, before and now, and the draft's row how far they are.
 
   Who may write skills can **Test it on a draft** (`MishkaAutomation.Skills.Trial`): a piece of work
   answered with one version and, beside it, with another one or none, shown in the drawer with
@@ -42,10 +43,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  alias MishkaAutomation.{EvalRun, Scope, Skill, SkillUse, Topics, Workflow}
+  alias MishkaAutomation.Evals.OnSkill
   alias MishkaAutomation.Library.{SkillFiles, SkillTrialForm, SkillVersionForm}
-  alias MishkaAutomation.{Scope, Skill, SkillUse, Topics, Workflow}
   alias MishkaAutomation.Skills.{Page, Trial}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Evals.SkillCheck
   alias MishkaAutomationWeb.Library.SkillParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
   alias MishkaAutomationWeb.Settings.Frame
@@ -59,6 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   @window "skill-version-window"
   @trial "skill-trial-window"
   @drawer "skill-drawer"
+  @live "skill-live-drawer"
   @none %{steps: 0, runs: 0, loaded: 0, workflows: 0}
 
   @impl true
@@ -71,6 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       |> assign(params: %{}, tab: "overview", slug: nil, skill: nil, sites: nil)
       |> assign(writer?: Page.writer?(socket.assigns.current_user))
       |> assign(shown: Page.per(), fresh: [], open: nil, form: nil, trial: nil, round: 0)
+      |> assign(live_number: nil, live_choice: %{}, tried: nil, standing: nil)
       |> assign(counts: @none, uses: [], files: [], versions: [], used: %{steps: [], count: 0})
       |> Ask.attach()
       |> Windows.attach(start_over: :round)
@@ -102,7 +107,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   defp skill_topics(site_id),
     do:
       Enum.uniq(Topics.skills(site_id) ++ Topics.skills(nil)) ++
-        Topics.skill_uses(site_id) ++ Topics.workflows(site_id)
+        Topics.skill_uses(site_id) ++ Topics.workflows(site_id) ++ Topics.eval_runs(site_id)
 
   @impl true
   def handle_params(%{"slug" => slug} = params, _uri, socket) do
@@ -146,9 +151,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
     fn ->
       {tab,
        case tab do
-         "overview" -> %{uses: Page.lately(skill, user)}
+         "overview" -> %{uses: Page.lately(skill, user), standing: Page.standing(skill)}
          "files" -> %{files: Page.files(skill, user)}
-         "versions" -> %{versions: Page.versions(skill, user, shown)}
+         "versions" -> %{versions: Page.versions(skill, user, shown), tried: Page.tried(skill)}
          "used" -> %{used: Page.used_by(skill, user, shown)}
        end}
     end
@@ -202,6 +207,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   end
 
   def handle_async(:trial, _no_longer_shown, socket), do: {:noreply, socket}
+
+  def handle_async(:asked, {:ok, :ok}, socket), do: {:noreply, retab(socket)}
+
+  def handle_async(:asked, _refused, socket) do
+    text =
+      gettext("The draft is saved, but the examples could not be asked. Try them from its row.")
+
+    {:noreply, Toast.push(socket, :warn, text, ms: 7000)}
+  end
 
   def handle_async(part, {:exit, reason}, socket),
     do: {:noreply, PageRead.failed(socket, part, __MODULE__, reason)}
@@ -302,49 +316,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
     end
   end
 
+  # What the examples of the workflows that use it say is read in the drawer, which holds the button.
   defp change("go_live", %{"number" => number}, socket) do
-    %{skill: skill, counts: counts} = socket.assigns
-    number = number(number)
-
-    after_words =
-      if skill.live,
-        do: gettext("Version {$n :number} is kept and you can go back to it.", n: skill.live),
-        else: gettext("Any AI step can name it from then on.")
-
-    confirm = [
-      title: gettext("Make version {$n :number} live?", n: number),
-      body:
-        Enum.join(
-          [
-            gettext(
-              "{$named}. The next runs get the new rules, and a run that has started keeps the version it started with.",
-              named: SkillParts.named(counts.workflows)
-            ),
-            after_words,
-            gettext("No eval suite checks a skill yet, so nothing but your reading does.")
-          ],
-          " "
-        ),
-      tone: :info,
-      confirm_label: gettext("Make it live")
-    ]
-
-    Ask.ask(socket, confirm, skill, "do_live", %{"number" => number})
+    socket
+    |> assign(live_number: number(number), live_choice: %{})
+    |> update(:round, &(&1 + 1))
+    |> Windows.open(@live, :drawer)
   end
 
-  defp change("do_live", %{"number" => number}, socket) do
-    number = number(number)
+  defp change("do_live", _params, %{assigns: %{live_choice: %{ready?: true} = choice}} = socket) do
+    number = socket.assigns.live_number
 
-    act(socket, :go_live, %{number: number, confirm: true}, fn read ->
-      Toast.push(
-        read,
-        :ok,
-        gettext("Version {$n :number} of \"{$title}\" is live.",
-          n: number,
-          title: read.assigns.skill.title
+    act(
+      socket,
+      :go_live,
+      choice |> Map.take([:unchecked, :anyway]) |> Map.put(:number, number),
+      fn read ->
+        read
+        |> Windows.close(@live)
+        |> assign(:live_number, nil)
+        |> Toast.push(
+          :ok,
+          gettext("Version {$n :number} of \"{$title}\" is live.",
+            n: number,
+            title: read.assigns.skill.title
+          )
         )
-      )
-    end)
+      end
+    )
   end
 
   defp change("discard", _params, socket) do
@@ -499,7 +498,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
       title: skill.title,
       category: skill.category,
       who: Atom.to_string(skill.row.who),
-      project_ids: skill.row.project_ids
+      project_ids: skill.row.project_ids,
+      examples: Page.standing(skill).parts,
+      try: true
     }
 
     socket
@@ -523,11 +524,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
   ## What the page hears
 
   @impl true
-  def handle_info({:form_saved, :create, %SkillVersionForm{}}, socket) do
+  def handle_info({:form_saved, :create, %SkillVersionForm{try: try?}}, socket) do
     new_socket =
       socket
       |> Windows.close(@window)
       |> read()
+      |> tried_at_once(try? == true)
       |> recount()
       |> to_versions()
 
@@ -578,6 +580,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
     end
   end
 
+  # How far the examples are with the draft, on its row.
+  def handle_info(%Broadcast{payload: %{data: %EvalRun{}}}, %{assigns: %{tab: tab}} = socket) do
+    case tab in ["overview", "versions"] and socket.assigns.skill != nil do
+      true -> {:noreply, LivePage.soon(socket, &examined/1)}
+      false -> {:noreply, socket}
+    end
+  end
+
+  def handle_info({:skill_choice, choice}, socket),
+    do: {:noreply, assign(socket, :live_choice, choice)}
+
   def handle_info(%Broadcast{payload: %{data: %Workflow{}}}, socket),
     do: {:noreply, LivePage.soon(socket, &reused/1)}
 
@@ -585,6 +598,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
 
   defp reused(%{assigns: %{tab: "used"}} = socket), do: socket |> recount() |> retab()
   defp reused(socket), do: recount(socket)
+
+  defp examined(%{assigns: %{live_number: nil}} = socket), do: retab(socket)
+
+  defp examined(%{assigns: %{round: round}} = socket) do
+    send_update(SkillCheck, id: "skill-check-#{round}", changed: true)
+    retab(socket)
+  end
+
+  # "Try the examples first": its row says how far they are.
+  defp tried_at_once(socket, false), do: socket
+
+  defp tried_at_once(
+         %{assigns: %{skill: %{row: row, draft: number}, current_user: user}} = socket,
+         true
+       ) do
+    MishkaGervaz.Messages.start_async(socket, :asked, fn ->
+      row |> OnSkill.look(number) |> OnSkill.ask(row, number, user)
+    end)
+  end
 
   defp to_versions(%{assigns: %{tab: "versions"}} = socket), do: retab(socket)
   defp to_versions(socket), do: push_patch(socket, to: tab_path(socket.assigns, "versions"))
@@ -738,9 +770,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
         title={gettext("This part of the skill could not be read")}
         testid="skill-tab-read"
       >
-        <SkillParts.overview :if={@tab == "overview"} skill={@skill} uses={@uses} fresh={@fresh} />
+        <SkillParts.overview
+          :if={@tab == "overview"}
+          skill={@skill}
+          uses={@uses}
+          fresh={@fresh}
+          standing={@standing}
+        />
         <SkillParts.files :if={@tab == "files"} skill={@skill} files={@files} />
-        <SkillParts.versions :if={@tab == "versions"} skill={@skill} versions={@versions} />
+        <SkillParts.versions
+          :if={@tab == "versions"}
+          skill={@skill}
+          versions={@versions}
+          tried={@tried}
+        />
         <SkillParts.used
           :if={@tab == "used"}
           used={@used}
@@ -844,6 +887,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Skill do
         <SkillParts.changes :if={match?({:changes, _changes}, @open)} changes={elem(@open, 1)} />
         <SkillParts.trial :if={match?({:trial, _tried}, @open)} tried={elem(@open, 1)} />
       </Windows.drawer>
+
+      <SkillParts.live_drawer
+        :if={@skill.editable?}
+        skill={@skill}
+        number={@live_number}
+        round={@round}
+        workflows={@counts.workflows}
+        user={@current_user}
+        ready?={@live_choice[:ready?] == true}
+      />
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />

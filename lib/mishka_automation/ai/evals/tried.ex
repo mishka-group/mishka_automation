@@ -50,7 +50,9 @@ defmodule MishkaAutomation.AI.Evals.Tried do
   def put(draft, _nothing, _site_id), do: draft
 
   defp changed(draft, mine?, change) do
-    set = &if(mine?.(&1), do: Map.update(&1, "settings", change.(%{}), change), else: &1)
+    set =
+      &if(mine?.(&1), do: Map.put(&1, "settings", change.(&1["settings"] || %{})), else: &1)
+
     Map.update(draft, "steps", [], &Enum.map(&1, set))
   end
 

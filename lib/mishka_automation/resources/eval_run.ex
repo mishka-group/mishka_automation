@@ -158,9 +158,9 @@ defmodule MishkaAutomation.EvalRun do
     end
 
     update :published do
-      description "Makes the run of a draft its suite's own result, once that draft is the live version: a publish's own."
+      description "Makes the run of a draft its suite's own result, once that draft is live: a publish's own, and a skill's go live."
       accept []
-      change filter(expr(state == :apart and why in ["publish", "model"]))
+      change filter(expr(state == :apart and why in ["publish", "model", "skill"]))
       change set_attribute(:state, :done)
     end
 

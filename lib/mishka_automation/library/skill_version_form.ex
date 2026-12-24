@@ -13,13 +13,14 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
 
   Its title, its category and who may use it are the skill's own and change with the save, not with
   the version. The
-  answer is the skill, its `skill`.
+  answer is the skill, its `skill`, and `try`, whether the page has the examples of the workflows that use
+  it try the draft at once (`MishkaAutomation.Evals.OnSkill`).
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Library.SkillFiles
+  alias MishkaAutomation.Library.{SkillFiles, SkillVersionForm}
 
   mishka_gervaz do
     form do
@@ -42,7 +43,7 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
         end
 
         group :about do
-          fields [:note, :title, :category, :who, :project_ids]
+          fields [:note, :try, :title, :category, :who, :project_ids]
 
           ui do
             columns 2
@@ -109,6 +110,23 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
             span 2
             label fn -> dgettext("mishka_gervaz", "What changed") end
             placeholder fn -> dgettext("mishka_gervaz", "Adds the rule about product names") end
+          end
+        end
+
+        field :try, :toggle do
+          default true
+          visible &SkillVersionForm.examples?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Try the examples first") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The workflows that use it answer their examples with the draft, each within what its suite may cost."
+              )
+            end
           end
         end
 
@@ -200,7 +218,7 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
     defaults [:read]
 
     create :save do
-      accept [:skill_id, :opened, :md, :files, :note, :title, :category, :who, :project_ids]
+      accept [:skill_id, :opened, :md, :files, :note, :try, :title, :category, :who, :project_ids]
       manual MishkaAutomation.Library.SkillVersionForm.Save
     end
   end
@@ -222,6 +240,8 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
       public?: true,
       constraints: [min_length: 1, max_length: 120]
 
+    attribute :try, :boolean, public?: true, default: false
+
     attribute :title, :string,
       allow_nil?: false,
       public?: true,
@@ -235,6 +255,12 @@ defmodule MishkaAutomation.Library.SkillVersionForm do
       public?: true,
       constraints: [instance_of: MishkaAutomation.Skill]
   end
+
+  @doc "Whether a workflow that uses the skill has an example, as the page read it (`examples` of its defaults)."
+  @spec examples?(map()) :: boolean()
+  def examples?(state), do: examples(state) > 0
+
+  defp examples(state), do: state |> Map.get(:defaults) |> Kernel.||(%{}) |> Map.get(:examples, 0)
 end
 
 defmodule MishkaAutomation.Library.SkillVersionForm.Save do
@@ -269,7 +295,12 @@ defmodule MishkaAutomation.Library.SkillVersionForm.Save do
              actor
            ) do
       {:ok,
-       struct(changeset.resource, %{id: Ash.UUID.generate(), skill_id: skill.id, skill: skill})}
+       struct(changeset.resource, %{
+         id: Ash.UUID.generate(),
+         skill_id: skill.id,
+         skill: skill,
+         try: form.try
+       })}
     else
       %Changeset{errors: errors} -> {:error, errors}
       {:error, error} -> {:error, error}

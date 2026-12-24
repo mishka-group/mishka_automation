@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Evals.Ask do
   With `draft` (Try its examples, in the publish drawer) it asks what a publish is to know first
   (`MishkaAutomation.Evals.Publish.asking/1`), in place of an ask that waits; one of a full run keeps
   its turn, and the draft is refused until then. With `model` (Try it now, on the Models tab) it asks the
-  same of another model (`MishkaAutomation.Evals.OnModel.asking/3`), of one `job` when named.
+  same of another model (`MishkaAutomation.Evals.OnModel.asking/3`), of one `job` when named, and with
+  `skill` and `skill_version` of a skill's version that is not live yet
+  (`MishkaAutomation.Evals.OnSkill.asking/3`).
   """
 
   use Ash.Resource.Change
@@ -27,7 +29,7 @@ defmodule MishkaAutomation.Evals.Ask do
   alias MishkaAutomation.EvalCase
   import MishkaAutomation.Evals.Why
 
-  alias MishkaAutomation.Evals.{OnModel, Publish}
+  alias MishkaAutomation.Evals.{OnModel, OnSkill, Publish}
 
   @impl true
   def change(changeset, _opts, %{actor: actor}) do
@@ -71,19 +73,22 @@ defmodule MishkaAutomation.Evals.Ask do
     end
   end
 
-  # What a person tries before they use it: the draft of the workflow, or another model.
+  # What a person tries before they use it: the draft of the workflow, another model, or a skill's draft.
   defp tries(changeset) do
     model = Ash.Changeset.get_argument(changeset, :model)
+    skill = Ash.Changeset.get_argument(changeset, :skill)
 
     cond do
       Ash.Changeset.get_argument(changeset, :draft) == true -> :draft
       is_binary(model) -> {:model, model, Ash.Changeset.get_argument(changeset, :job)}
+      is_binary(skill) -> {:skill, skill, Ash.Changeset.get_argument(changeset, :skill_version)}
       true -> nil
     end
   end
 
   defp field(:draft), do: :draft
   defp field({:model, _id, _job}), do: :model
+  defp field({:skill, _slug, _number}), do: :skill
 
   defp tried(%{data: %{full_run_id: id, asked_at: %DateTime{}}} = changeset, what)
        when is_binary(id),
@@ -109,6 +114,7 @@ defmodule MishkaAutomation.Evals.Ask do
 
   defp asking(suite, :draft), do: {"publish", Publish.asking(suite)}
   defp asking(suite, {:model, id, job}), do: {"model", OnModel.asking(suite, id, job: job)}
+  defp asking(suite, {:skill, slug, number}), do: {"skill", OnSkill.asking(suite, slug, number)}
 
   defp own_case(%{data: suite} = changeset) do
     case Ash.Changeset.get_argument(changeset, :case_id) do

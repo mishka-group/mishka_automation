@@ -16,8 +16,8 @@ defmodule Mix.Tasks.MishkaAutomation.Skill.Import do
   `--site` is the site's host, its frontend domain or its id; `--global` writes a skill every site
   reads instead. The folder's name is the skill's, the name its `SKILL.md` gives. A skill that is
   not there yet is added as a draft (version 1); one that is, gets a new draft version and its
-  live one keeps working. `--live` makes the version it wrote live: no eval suite checks the
-  steps that use a skill yet (#43), so this is the confirm the Library would ask for. `--title`
+  live one keeps working. `--live` makes the version it wrote live without the
+  check of the examples that the Library asks for (`MishkaAutomation.Evals.OnSkill`). `--title`
   and `--category` (`writing`, `engineering`, `support`) are the Library's.
 
   It prints each file with its kind and its size in tokens. A folder that does not fit (no
@@ -118,7 +118,7 @@ defmodule Mix.Tasks.MishkaAutomation.Skill.Import do
     skill
     |> Ash.Changeset.for_update(
       :master_go_live,
-      %{number: skill.last_version, confirm: true},
+      %{number: skill.last_version, unchecked: true},
       authorize?: false
     )
     |> Ash.update(authorize?: false)

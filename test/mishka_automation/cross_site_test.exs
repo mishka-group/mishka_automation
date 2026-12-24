@@ -506,7 +506,7 @@ defmodule MishkaAutomation.CrossSiteTest do
         ]
       }
       |> MishkaAutomation.create_skill!(opts)
-      |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts)
+      |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts)
 
     Ash.create!(
       MishkaAutomation.SkillUse,

@@ -789,7 +789,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
           ctx.opts
         )
 
-      if live?, do: MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, ctx.opts)
+      if live?, do: MishkaAutomation.skill_go_live!(skill, 1, %{unchecked: true}, ctx.opts)
       slug
     end
 
@@ -936,7 +936,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
         ctx.opts
       )
 
-    MishkaAutomation.skill_go_live!(skill, 1, %{confirm: true}, ctx.opts)
+    MishkaAutomation.skill_go_live!(skill, 1, %{unchecked: true}, ctx.opts)
     sent = MishkaAutomation.Skills.tokens(instructions)
     asked = MishkaAutomation.Skills.tokens(example)
 

@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Evals.Publish do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   import Ash.Expr, only: [expr: 1]
+  import MishkaAutomation.Evals.Why, only: [is_tried: 1]
 
   require Ash.Query
 
@@ -121,7 +122,7 @@ defmodule MishkaAutomation.Evals.Publish do
   def look(workflow, definition, live) do
     case definition |> Definition.dump() |> changed(live) do
       [] -> nothing([])
-      changed -> stands(changed, suite(workflow), definition, workflow)
+      changed -> drafted(changed, suite(workflow), definition, workflow)
     end
   end
 
@@ -136,23 +137,31 @@ defmodule MishkaAutomation.Evals.Publish do
       why: []
     }
 
-  defp stands(changed, suite, _definition, _workflow)
+  defp drafted(changed, suite, _definition, _workflow)
        when is_nil(suite) or suite.cases_count == 0,
        do: %{nothing(changed) | state: :no_example, suite: suite}
 
-  defp stands(changed, suite, definition, workflow) do
-    base = %{nothing(changed) | state: :to_try, suite: suite, said: :not_checked}
-
+  defp drafted(changed, suite, definition, workflow) do
     case fingerprints(suite, definition, workflow) do
-      {:ok, steps} ->
-        mark = Comparison.key(steps)
-        run = run(suite, mark)
-        read(%{base | mark: mark, run: run, state: state(run, suite, mark)})
-
-      {:error, sentence} ->
-        %{base | why: [sentence]}
+      {:ok, steps} -> stands(suite, Comparison.key(steps), changed)
+      {:error, sentence} -> %{untried(suite, changed) | why: [sentence]}
     end
   end
+
+  @doc """
+  Where `suite` stands with something that is not live yet: `mark` is the fingerprint of all its models
+  are sent by it, and `changed` the steps it changes. One query, and what its gates say.
+  """
+  @spec stands(EvalSuite.t(), String.t(), [map()]) :: t()
+  def stands(suite, mark, changed) do
+    run = run(suite, mark)
+    read(%{untried(suite, changed) | mark: mark, run: run, state: state(run, suite, mark)})
+  end
+
+  @doc "Where `suite` stands before it was asked about `changed`. No query."
+  @spec untried(EvalSuite.t(), [map()]) :: t()
+  def untried(suite, changed),
+    do: %{nothing(changed) | state: :to_try, suite: suite, said: :not_checked}
 
   defp suite(workflow) do
     EvalSuite
@@ -202,7 +211,7 @@ defmodule MishkaAutomation.Evals.Publish do
   defp drafts_own(mark),
     do:
       expr(
-        why == "publish" and
+        why in ["publish", "skill"] and
           (fragment("?->>'mark' = ?", about, ^mark) or
              (state == :failed and fragment("?->>'mark' = ?", asked_for, ^mark)))
       )
@@ -219,11 +228,12 @@ defmodule MishkaAutomation.Evals.Publish do
 
   defp state(%{state: :running}, _suite, _mark), do: :running
 
-  defp state(run, %{asked_at: %DateTime{}, asked_why: "publish", asked_for: asked}, mark) do
+  defp state(run, %{asked_at: %DateTime{}, asked_why: why, asked_for: asked}, mark)
+       when why in ["publish", "skill"] do
     if Map.get(asked || %{}, "mark") == mark, do: :waits, else: state(run, nil, mark)
   end
 
-  defp state(%{why: why}, _suite, _mark) when why in ["publish", "model"], do: :tried
+  defp state(%{why: why}, _suite, _mark) when is_tried(why), do: :tried
   defp state(%{why: "baseline", state: ended}, _suite, _mark) when ended != :apart, do: :tried
   defp state(_none, _suite, _mark), do: :to_try
 

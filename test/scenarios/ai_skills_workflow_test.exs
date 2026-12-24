@@ -59,7 +59,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
         ]
       }
       |> MishkaAutomation.create_skill!(opts(ctx))
-      |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, opts(ctx))
+      |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, opts(ctx))
 
     %{stand_in: stand_in, skill: skill}
   end
@@ -250,7 +250,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
       files: [%{path: "SKILL.md", text: String.replace(@skill_md, "house-style", "secret-style")}]
     }
     |> MishkaAutomation.create_skill!(actor: admin, tenant: other.id)
-    |> MishkaAutomation.skill_go_live!(1, %{confirm: true}, actor: admin, tenant: other.id)
+    |> MishkaAutomation.skill_go_live!(1, %{unchecked: true}, actor: admin, tenant: other.id)
 
     run = run!(ctx, draft!(ctx, ["secret-style"]), %{"topic" => "tea"})
 
@@ -281,7 +281,7 @@ defmodule MishkaAutomation.Scenarios.AISkillsWorkflowTest do
     skill =
       ctx.skill
       |> MishkaAutomation.new_skill_version!(%{files: files}, opts(ctx))
-      |> MishkaAutomation.skill_go_live!(2, %{confirm: true}, opts(ctx))
+      |> MishkaAutomation.skill_go_live!(2, %{unchecked: true}, opts(ctx))
 
     assert {sent, {1, :loaded, _tokens}} = ended.(running)
     assert sent =~ "Write short sentences"
