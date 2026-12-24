@@ -12,6 +12,7 @@ defmodule MishkaAutomation.RunNumberTest do
 
   alias MishkaAutomation.Run
   alias MishkaAutomationWeb.Decisions.Parts
+  alias MishkaAutomationWeb.Run.Parts, as: RunParts
   alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Workflow.Tabs.Trust
 
@@ -167,17 +168,12 @@ defmodule MishkaAutomation.RunNumberTest do
              "waits 6 min"
   end
 
-  test "a stopped run names who stopped it by their account's name, else their address's" do
-    named = %{email: "lena.fischer@site.test", name: "Lena F."}
-    unnamed = %{email: "jonas.berg@site.test", name: nil}
+  test "a stopped run says who stopped it: the reader themselves, or the person by name" do
+    run = %{stopped_by_id: "lena"}
 
-    assert unmarked(MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: named}, %{id: "me"})) ==
-             "Stopped by Lena F."
-
-    assert unmarked(
-             MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: unnamed}, %{id: "me"})
-           ) ==
-             "Stopped by Jonas Berg"
+    assert RunParts.stopped_why(run, %{id: "lena"}, "Lena F.") == "You stopped it"
+    assert unmarked(RunParts.stopped_why(run, %{id: "me"}, "Lena F.")) == "Stopped by Lena F."
+    assert RunParts.stopped_why(%{stopped_by_id: nil}, %{id: "me"}, nil) == "It was stopped"
   end
 
   test "a card says how long is left and what a yes leads to" do

@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Workflow.Archived do
 
   alias Ash.Error.Changes.InvalidAttribute
   alias MishkaAutomation.{Run, Workflow}
+  alias MishkaCmsCore.Accounts.User
 
   @grace 60
   @batch 200
@@ -54,7 +55,7 @@ defmodule MishkaAutomation.Workflow.Archived do
   @doc "Stops the oldest runs of the archived `workflow` that have not ended, and queues the rest."
   @spec end_runs(Workflow.t()) :: :ok
   def end_runs(workflow) do
-    %{archived_by: person} = Ash.load!(workflow, :archived_by, authorize?: false)
+    person = archived_by(workflow)
     runs = going(workflow)
     Enum.each(runs, &stop(&1, reason(workflow), person))
 
@@ -63,6 +64,12 @@ defmodule MishkaAutomation.Workflow.Archived do
       _fewer -> :ok
     end
   end
+
+  # Read of no site: a master who archived it has none.
+  defp archived_by(%{archived_by_id: nil}), do: nil
+
+  defp archived_by(%{archived_by_id: id}),
+    do: Ash.get!(User, id, tenant: nil, authorize?: false, error?: false)
 
   defp going(workflow) do
     Run

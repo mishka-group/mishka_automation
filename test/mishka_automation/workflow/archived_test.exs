@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Run, Wait}
+  alias MishkaAutomation.{People, Run, Wait}
   alias MishkaAutomation.Workflow.{Archived, PutBack}
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -179,6 +179,30 @@ defmodule MishkaAutomation.Workflow.ArchivedTest do
     for conn <- conns do
       assert read(conn, path) =~ "Why: Its workflow was archived: Replaced"
       assert read(conn, "#{@root}/runs/#{run.id}") =~ "Why: Its workflow was archived: Replaced"
+    end
+  end
+
+  test "a run it ended names who archived the workflow, as each reader may read it", ctx do
+    [admin, master] = people(ctx)
+
+    for {person, theirs, others} <- [
+          {admin, master, "Stopped by #{People.display(admin)}"},
+          {master, admin, "Stopped by A master"}
+        ] do
+      workflow = asks!(ctx, "Old #{person.id}")
+      run = run!(ctx, workflow)
+
+      MishkaAutomation.archive_workflow!(workflow, %{reason: "Replaced"},
+        actor: person,
+        tenant: ctx.site.id
+      )
+
+      minute_later(workflow)
+      path = "#{@root}/runs/#{run.id}"
+      assert read(log_in(build_conn_for_host(), person), path) =~ "You stopped it"
+      html = read(log_in(build_conn_for_host(), theirs), path)
+      assert html =~ others
+      assert html =~ "Why: Its workflow was archived: Replaced"
     end
   end
 
