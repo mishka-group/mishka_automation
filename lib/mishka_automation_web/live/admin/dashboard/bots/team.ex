@@ -4,13 +4,13 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
   @moduledoc """
-  One team of bots (#58, design board Team) at `/admin/dashboard/automation/bots/teams/:id`.
-
-  No site has a team yet, so every address says that it is not here, with the way back to the list.
+  One team of bots (#58, design board Team) at `/admin/dashboard/automation/bots/teams` and
+  `/admin/dashboard/automation/bots/teams/:id`. Nobody has begun it: every address draws the empty
+  page (`MishkaAutomationWeb.Components.unbuilt_page/1`).
 
   ## Test ids
 
-  `automation-team-page`, `team-not-here`.
+  `automation-team-page`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -22,8 +22,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomationWeb.Routes
-  alias MishkaCmsCoreWeb.Live.Admin.RecordPage
+  alias MishkaAutomationWeb.{Components, Routes}
 
   @impl true
   def mount(_params, _session, socket), do: {:ok, assign(socket, :page_title, gettext("Team"))}
@@ -31,15 +30,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="automation-team-page">
-      <RecordPage.not_here
-        title={gettext("This team is not here")}
-        text={gettext("It may have been deleted, or the address may be wrong.")}
-        back={gettext("Back to Bots")}
-        navigate={Routes.bots_path()}
-        testid="team-not-here"
-      />
-    </div>
+    <Components.unbuilt_page
+      title={gettext("Team")}
+      text={
+        gettext(
+          "A few bots with one job, one mailbox, one budget and a lead, and what waits in the mailbox."
+        )
+      }
+      crumbs={[
+        %{label: gettext("Automation"), navigate: Routes.overview_path()},
+        %{label: gettext("Bots"), navigate: Routes.bots_path()},
+        %{label: gettext("Team")}
+      ]}
+      page={__MODULE__}
+      user={@current_user}
+      nonce={assigns[:csp_nonce]}
+      counts={assigns[:sidebar_counts]}
+      testid="automation-team-page"
+    />
     """
   end
 end

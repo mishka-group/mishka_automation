@@ -16,6 +16,59 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
   alias MishkaAutomationWeb.{Routes, SidebarMenu}
   alias MishkaCmsCore.Accounts.AdminSite
 
+  defmodule Telegram do
+    @moduledoc false
+    use MishkaAutomation.Channels.Platform,
+      key: "probe.telegram",
+      label: "Telegram",
+      summary: "The Telegram an extension brings.",
+      settings: ChatPlatform.Settings,
+      secrets: [:signing],
+      makes: [:made],
+      listens: [:webhook],
+      hears: [:direct],
+      text_limit: 20
+
+    @impl true
+    defdelegate verify(one, two), to: ChatPlatform
+
+    @impl true
+    defdelegate heard(one, two), to: ChatPlatform
+
+    @impl true
+    defdelegate guide(one), to: ChatPlatform
+
+    @impl true
+    defdelegate check(one), to: ChatPlatform
+
+    @impl true
+    defdelegate setup(one), to: ChatPlatform
+
+    @impl true
+    defdelegate teardown(one), to: ChatPlatform
+
+    @impl true
+    defdelegate handshake(one, two), to: ChatPlatform
+
+    @impl true
+    defdelegate render(one, two), to: ChatPlatform
+
+    @impl true
+    defdelegate send(one, two, three), to: ChatPlatform
+
+    @impl true
+    defdelegate link_hint(one, two), to: ChatPlatform
+
+    defmodule Hook do
+      @moduledoc false
+      use MishkaInstaller.Event.Hook, event: "automation:channel:platforms", initial: %{}
+
+      @impl true
+      def call(%{modules: modules} = data),
+        do: {:reply, %{data | modules: modules ++ [MishkaAutomationWeb.BotsPagesTest.Telegram]}}
+    end
+  end
+
   @bots "admin:dashboard:automation:bots"
   @channels "admin:dashboard:automation:channels"
   @chat "probe.chat"
@@ -42,7 +95,8 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
   test "Bots says which parts are not built, and lists the platforms that are installed", ctx do
     view = ctx |> as([@bots]) |> open(Routes.bots_path())
 
-    assert later(view) == ["bots-later-teams"]
+    assert later(view) == []
+    assert has_element?(view, "[data-testid=bots-teams-open] [data-testid=unbuilt]")
     refute has_element?(view, "[data-testid=bots-new]")
     refute has_element?(view, "[data-testid=channels-platforms-none]")
     assert has_element?(view, "[data-testid=channels-platform][data-platform=practice]")
@@ -76,12 +130,68 @@ defmodule MishkaAutomationWeb.BotsPagesTest do
     assert has_element?(connect, "[data-testid=connect-step][data-at=now]")
   end
 
+  test "a page nobody has begun has its address, its trail and its title, and nothing to press",
+       ctx do
+    conn = as(ctx, ["admin:dashboard:automation:*"])
+
+    {:ok, team, _html} =
+      conn
+      |> open(Routes.bots_path())
+      |> element("[data-testid=bots-teams-open]")
+      |> render_click()
+      |> follow_redirect(conn, Routes.teams_path())
+
+    assert unbuilt(team) == {"Team", ["Automation", "Bots", "Team"], 0}
+    assert unbuilt(open(conn, Routes.team_path("desk"))) == unbuilt(team)
+
+    for {key, label} <- [{"telegram", "Telegram"}, {"slack", "Slack"}, {"discord", "Discord"}] do
+      {:ok, page, _html} =
+        conn
+        |> open(Routes.bots_path())
+        |> element("[data-testid=channels-planned][data-platform=#{key}]")
+        |> render_click()
+        |> follow_redirect(conn, Routes.channel_path(key))
+
+      connect = open(conn, Routes.channel_connect_path(key))
+
+      assert unbuilt(page) == {label, ["Automation", "Bots", label], 0}
+
+      assert unbuilt(connect) ==
+               {"Connect " <> label, ["Automation", "Bots", label, "Connect " <> label], 0}
+    end
+  end
+
+  # The title, the trail and how many things its own part has to press.
+  defp unbuilt(view) do
+    page = view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("[data-role=unbuilt]")
+    assert has_element?(view, "[data-role=unbuilt]", "Not built yet")
+
+    {page |> LazyHTML.query("h1") |> LazyHTML.text() |> plain(),
+     page
+     |> LazyHTML.query("[data-testid=page-crumbs] > span")
+     |> Enum.map(&(&1 |> LazyHTML.text() |> plain())),
+     page
+     |> LazyHTML.query("[data-testid=page-head] button, [data-testid$='-unbuilt'] :is(a, button)")
+     |> Enum.count()}
+  end
+
+  # Without the marks a translation sets around a name, and the dot between two crumbs.
+  defp plain(text), do: text |> String.replace(~r/[^\w ]/u, "") |> String.trim()
+
+  test "an installed platform stands in the place of the planned one", ctx do
+    :ok = plug_in(:platforms, Telegram.Hook)
+    view = ctx |> as([@bots, @channels]) |> open(Routes.bots_path())
+
+    refute has_element?(view, "[data-testid=channels-planned][data-platform=telegram]")
+    assert has_element?(view, "[data-testid=channels-planned][data-platform=slack]")
+    assert has_element?(view, "[data-testid=channels-platform][data-platform='probe.telegram']")
+  end
+
   test "an address that names nothing says so, with the way back", ctx do
     conn = as(ctx, ["admin:dashboard:automation:*"])
 
     for {path, testid} <- [
           {Routes.bot_path(Ash.UUID.generate()), "bot-not-here"},
-          {Routes.team_path("desk"), "team-not-here"},
           {Routes.channel_path("nobody.has_it"), "channel-not-here"},
           {Routes.channel_connect_path("nobody.has_it"), "channel-not-here"}
         ] do

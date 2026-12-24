@@ -6,7 +6,11 @@ defmodule MishkaAutomationWeb.Channels.Parts do
   @moduledoc """
   What the pages of the bots and of a chat platform draw of the installed platforms
   (`MishkaAutomation.Channels.Platform`), and what one of those pages says when the address names
-  none (`not_here/1`) or no site is picked (`pick_site/1`).
+  none (`not_here/1`), a platform that is only planned (`unbuilt/1`), or no site is picked
+  (`pick_site/1`).
+
+  A planned platform is a name and a sentence (`planned/0`), never one a site could connect. The day
+  an extension brings it, the extension's own row and pages stand in its place.
   """
 
   use Phoenix.Component
@@ -24,6 +28,41 @@ defmodule MishkaAutomationWeb.Channels.Parts do
       :error -> nil
     end
   end
+
+  @doc "The chat platforms that are planned and that no installed extension brings yet."
+  @spec planned() :: [%{key: String.t(), label: String.t(), summary: String.t()}]
+  def planned do
+    installed = :platforms |> Plugins.infos() |> MapSet.new(&short(&1.key))
+
+    Enum.reject(
+      [
+        %{
+          key: "telegram",
+          label: "Telegram",
+          summary: gettext("People will talk to a bot in Telegram, alone or in a group.")
+        },
+        %{
+          key: "slack",
+          label: "Slack",
+          summary:
+            gettext("People will talk to a bot in a Slack workspace, by its name in a channel.")
+        },
+        %{
+          key: "discord",
+          label: "Discord",
+          summary: gettext("People will talk to a bot on a Discord server, by a command.")
+        }
+      ],
+      &(&1.key in installed)
+    )
+  end
+
+  @doc "The planned platform an address names, or nil."
+  @spec planned(term()) :: map() | nil
+  def planned(key), do: Enum.find(planned(), &(&1.key == key))
+
+  # An extension's key carries its own name before the platform's: `mishka_telegram.telegram`.
+  defp short(key), do: key |> String.split(".") |> List.last()
 
   @doc "The state of a chat account, as a page says it."
   @spec state(atom()) :: String.t()
@@ -67,7 +106,12 @@ defmodule MishkaAutomationWeb.Channels.Parts do
       |> Enum.group_by(& &1.platform)
       |> Map.new(fn {key, mine} -> {key, standing(mine)} end)
 
-    assigns = assign(assigns, platforms: Plugins.infos(:platforms), standings: standings)
+    assigns =
+      assign(assigns,
+        platforms: Plugins.infos(:platforms),
+        planned: planned(),
+        standings: standings
+      )
 
     ~H"""
     <Components.card
@@ -103,7 +147,32 @@ defmodule MishkaAutomationWeb.Channels.Parts do
         </span>
         <.state_pill state={Map.get(@standings, platform.key, :disconnected)} />
       </Components.list_row>
+      <Components.list_row
+        :for={platform <- @planned}
+        cols="grid-cols-[minmax(0,1fr)_auto]"
+        navigate={Routes.channel_path(platform.key)}
+        data-testid="channels-planned"
+        data-platform={platform.key}
+      >
+        <span class="min-w-0">
+          <span class="block text-[13.5px] font-bold text-[#5c5a54]">{platform.label}</span>
+          <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]">
+            {platform.summary}
+          </span>
+        </span>
+        <.unbuilt_pill />
+      </Components.list_row>
     </Components.card>
+    """
+  end
+
+  @doc "The pill of what is planned and not built."
+  def unbuilt_pill(assigns) do
+    assigns =
+      assign(assigns, :entry, Map.put(Design.tone(:mute), :label, gettext("Not built yet")))
+
+    ~H"""
+    <Components.pill entry={@entry} testid="unbuilt" />
     """
   end
 
@@ -181,6 +250,46 @@ defmodule MishkaAutomationWeb.Channels.Parts do
       testid="channel-not-here"
     />
     """
+  end
+
+  attr(:platform, :map, required: true)
+  attr(:step, :string, default: nil, doc: "the page under the platform's own, in the trail")
+  attr(:page, :atom, required: true)
+  attr(:user, :any, required: true)
+  attr(:nonce, :string, default: nil)
+  attr(:counts, :map, default: nil)
+  attr(:testid, :string, required: true)
+
+  @doc "The empty page of a planned platform, or of connecting one."
+  def unbuilt(assigns) do
+    ~H"""
+    <Components.unbuilt_page
+      title={@step || @platform.label}
+      text={@platform.summary}
+      crumbs={trail(@platform, @step)}
+      page={@page}
+      user={@user}
+      nonce={@nonce}
+      counts={@counts}
+      testid={@testid}
+    />
+    """
+  end
+
+  defp trail(platform, step) do
+    above = [
+      %{label: gettext("Automation"), navigate: Routes.overview_path()},
+      %{label: gettext("Bots"), navigate: Routes.bots_path()}
+    ]
+
+    case step do
+      nil ->
+        above ++ [%{label: platform.label}]
+
+      step ->
+        above ++
+          [%{label: platform.label, navigate: Routes.channel_path(platform.key)}, %{label: step}]
+    end
   end
 
   @doc "What a page of one site's account says to a master who picked no site."

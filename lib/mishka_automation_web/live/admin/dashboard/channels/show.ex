@@ -10,8 +10,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   The site's accounts on it (`MishkaAutomation.ChannelAccount`) are listed with their state: one being
   connected goes on, a connected one is paused, turned on again or disconnected, and one that was
   disconnected is connected again. A paused account keeps what arrives and tells it once it is on.
-  The rooms, the people and the log are pale with what they wait for. A platform that is not
-  installed is not here; a master picks a site first, since an account is one site's.
+  The rooms, the people and the log are pale with what they wait for. A platform that is only
+  planned draws the empty page (`Parts.unbuilt/1`), any other that is not installed is not here; a master picks a site first, since an account is one site's.
 
   Live: it follows `MishkaAutomation.Topics.bots/1`, and draws a changed account from the message.
 
@@ -57,8 +57,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
 
   @impl true
   def handle_params(%{"platform" => key}, _uri, socket) do
-    {title, found} = named(Parts.platform(key))
-    {:noreply, socket |> assign(key: key, info: found, page_title: title) |> accounts()}
+    planned = Parts.planned(key)
+    {title, found} = named(Parts.platform(key) || planned)
+
+    {:noreply,
+     socket
+     |> assign(key: key, info: found, planned: planned, page_title: title)
+     |> accounts()}
   end
 
   defp accounts(%{assigns: %{info: info, all_sites: all?}} = socket) when is_nil(info) or all?,
@@ -73,6 +78,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
       )
 
   defp named({_module, info}), do: {info.label, info}
+  defp named(%{label: label}), do: {label, nil}
   defp named(nil), do: {gettext("Chat platform"), nil}
 
   @impl true
@@ -164,6 +170,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Show do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
+  def render(%{info: nil, planned: %{}} = assigns) do
+    ~H"""
+    <Parts.unbuilt
+      platform={@planned}
+      page={__MODULE__}
+      user={@current_user}
+      nonce={assigns[:csp_nonce]}
+      counts={assigns[:sidebar_counts]}
+      testid="automation-channel-page"
+    />
+    """
+  end
+
   def render(%{info: nil} = assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="automation-channel-page">

@@ -8,9 +8,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
   teams and the chat platforms people reach them on.
 
   The list is `MishkaAutomation.Bot`'s gervaz table (`MishkaAutomation.Resources.Fragments.BotAdmin`), whose
-  search and state stay in the address, and "New bot" its form. The teams are not built yet and are pale
-  with what they wait for (`MishkaAutomationWeb.Components.later/1`). The chat platforms are every one this
-  installation has (`MishkaAutomation.Channels.Platform`), each a link to its page.
+  search and state stay in the address, and "New bot" its form. The teams are not built yet and
+  lead to their empty page. The chat platforms are every one this installation has
+  (`MishkaAutomation.Channels.Platform`) and the ones still planned, each a link to its page.
 
   Whoever only holds the channels area sees the platforms alone.
 
@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
 
   ## Test ids
 
-  `automation-bots-page`, `bots-new`, `bots-later-teams`; the list's own in
+  `automation-bots-page`, `bots-new`, `bots-teams`, `bots-teams-open`; the list's own in
   `MishkaAutomationWeb.Bots.Parts` and `MishkaAutomationWeb.Templates.BotRows`, the platforms' in
   `MishkaAutomationWeb.Channels.Parts`.
   """
@@ -209,18 +209,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index do
       <Parts.tiles :if={@reads?} numbers={@numbers} />
       <Parts.table :if={@reads?} user={@reader} q={@q} state={@state} url_state={@url_state} />
 
-      <Components.later
+      <Components.card
         :if={@reads?}
         icon="users"
         title={gettext("Teams")}
-        text={
-          gettext(
-            "A few bots with one job, one mailbox, one budget and a lead, and what waits in the mailbox."
-          )
-        }
-        why={gettext("Not built yet. It comes after the first bots.")}
-        testid="bots-later-teams"
-      />
+        body_class="px-2 pt-3 pb-2"
+        testid="bots-teams"
+      >
+        <Components.list_row
+          cols="grid-cols-[minmax(0,1fr)_auto]"
+          navigate={Routes.teams_path()}
+          data-testid="bots-teams-open"
+        >
+          <span class="min-w-0 text-[12.5px] font-medium text-[#6f6d68]">
+            {gettext(
+              "A few bots with one job, one mailbox, one budget and a lead, and what waits in the mailbox."
+            )}
+          </span>
+          <Platforms.unbuilt_pill />
+        </Components.list_row>
+      </Components.card>
 
       <Platforms.platforms />
 

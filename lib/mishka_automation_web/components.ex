@@ -795,6 +795,36 @@ defmodule MishkaAutomationWeb.Components do
   end
 
   @doc """
+  A whole page of the design that nobody has begun: its trail, its title, one sentence of what it
+  will be, and "Not built yet". Nothing else stands on it. The call goes the day the page is built.
+  """
+  attr(:title, :string, required: true)
+  attr(:text, :string, required: true)
+  attr(:crumbs, :list, required: true)
+  attr(:page, :atom, required: true)
+  attr(:user, :any, required: true)
+  attr(:nonce, :string, default: nil)
+  attr(:counts, :map, default: nil)
+  attr(:testid, :string, required: true)
+
+  def unbuilt_page(assigns) do
+    ~H"""
+    <div class={["flex flex-col gap-4", design_text()]} data-testid={@testid} data-role="unbuilt">
+      <.design_styles nonce={@nonce} page={@page} user={@user} counts={@counts} />
+      <.page_head title={@title} crumbs={@crumbs} entry={false}>
+        <:sub>{@text}</:sub>
+      </.page_head>
+      <.list_state
+        status={:empty}
+        title={gettext("Not built yet")}
+        text={gettext("This page is planned. Nothing on it can be used today.")}
+        testid={@testid <> "-unbuilt"}
+      />
+    </div>
+    """
+  end
+
+  @doc """
   A part of a page that is not built yet, pale, with what it will do and why it is not here
   (`why`), so nobody takes an empty page for a finished one. The block goes the day its part comes.
   """

@@ -71,6 +71,8 @@ defmodule MishkaAutomationWeb.Routes do
       {:live, "/automation/knowledge/notes/:id",
        MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note, :show},
       {:live, "/automation/bots", MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Index, :index},
+      {:live, "/automation/bots/teams", MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team,
+       :index},
       {:live, "/automation/bots/teams/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Bots.Team,
        :show},
       # Before the platforms: the page where a person plays everybody in the practice chat.
@@ -393,6 +395,10 @@ defmodule MishkaAutomationWeb.Routes do
   @spec bot_path(String.t(), String.t() | nil) :: String.t()
   def bot_path(bot_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/bots/#{URI.encode(bot_id)}", tab)
+
+  @doc "Where the teams of bots (#58) will be."
+  @spec teams_path() :: String.t()
+  def teams_path, do: "/admin/dashboard/automation/bots/teams"
 
   @doc "The page of one team of bots (#58), on its tab when given."
   @spec team_path(String.t(), String.t() | nil) :: String.t()

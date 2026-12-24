@@ -89,10 +89,12 @@ requests and calls the site's own address, so everything meets the same door. A 
 |---|---|---|
 | `/bots` | Bots (#38) | `automation:bots` or `automation:channels` |
 | `/bots/:id` | One bot (#59) | `automation:bots` |
-| `/bots/teams/:id` | One team (#58) | `automation:bots` |
+| `/bots/teams`, `/bots/teams/:id` | One team (#58), not begun | `automation:bots` |
 | `/bots/channels/:platform` | One chat platform (#60) | `automation:channels` |
 | `/bots/channels/:platform/connect` | Connect it (#61) | `automation:channels:write` |
 | `/bots/channels/practice/chat` | The practice chat, in development | `automation:channels:write` |
 
 They follow `MishkaAutomation.Topics.bots/1`. A part that is not built is drawn pale with what it waits
-for (`MishkaAutomationWeb.Components.later/1`), never left out in silence.
+for (`MishkaAutomationWeb.Components.later/1`), never left out in silence. A page nobody has begun is
+empty and says "Not built yet" (`MishkaAutomationWeb.Components.unbuilt_page/1`): a team, and Telegram,
+Slack and Discord until an extension brings one, whose own pages then stand in that place.

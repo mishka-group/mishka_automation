@@ -82,12 +82,13 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Bots
 
-- [ ] **Teams of bots** are pale on Bots, and "Move to another team" on a bot. Real with the teams. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `live/admin/dashboard/bots/`
+- [ ] **Teams of bots** lead from Bots to an empty page (`Components.unbuilt_page/1`), and "Move to another team" on a bot. Real with the teams. Issue: [#58](https://github.com/mishka-group/mishka_automation/issues/58). `live/admin/dashboard/bots/`
 - [ ] **Only a person wakes a bot, and it only reads:** a chat, a schedule or a signal does not reach one, and no tool that writes can be given (`Bots.Tools.all/0`). Skills, single memories and rooms are pale on What it may use. Issues: [#59](https://github.com/mishka-group/mishka_automation/issues/59), [#48](https://github.com/mishka-group/mishka_automation/issues/48). `bots/tabs.ex`, `bots/tools.ex`
 - [ ] **A usage row names the account of a bot, not the bot:** `Usage.bot_id` stays empty, so a budget for one bot would count nothing. Real with that budget. Issue: [#59](https://github.com/mishka-group/mishka_automation/issues/59). `spend.ex`
 
 ## Chats
 
+- [ ] **Telegram, Slack and Discord** are rows on Bots that lead to empty pages, for the platform and for connecting it, until their extensions exist. Issues: [#60](https://github.com/mishka-group/mishka_automation/issues/60), [#61](https://github.com/mishka-group/mishka_automation/issues/61). `channels/parts.ex` `planned/0`
 - [ ] **The rooms, the people and the log of a chat are pale:** an account is connected, held and ended for real, and the rooms it is seen in are kept, but One chat platform does not draw them yet, a room has no team and no settings, and "Link people with a code" on Connect leads to People, where no code is made yet. Issues: [#48](https://github.com/mishka-group/mishka_automation/issues/48), [#60](https://github.com/mishka-group/mishka_automation/issues/60), [#61](https://github.com/mishka-group/mishka_automation/issues/61). `live/admin/dashboard/channels/`, `channels/connect_parts.ex`
 - [ ] **Only the practice chat is here:** Telegram, Slack and Discord are not. Issues: [#47](https://github.com/mishka-group/mishka_automation/issues/47), [#49](https://github.com/mishka-group/mishka_automation/issues/49), [#50](https://github.com/mishka-group/mishka_automation/issues/50). `channels/`
 - [ ] **Nothing is sent to a chat:** `Channels.deliver/4` checks the message and answers that the site has no such room. Real with the rooms and their sends. Issue: [#48](https://github.com/mishka-group/mishka_automation/issues/48). `channels.ex`

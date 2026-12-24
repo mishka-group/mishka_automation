@@ -71,7 +71,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
     {:noreply, socket |> assign(key: key) |> opened(Parts.platform(key), params)}
   end
 
-  defp opened(socket, nil, _params), do: assign(socket, info: nil)
+  defp opened(%{assigns: %{key: key}} = socket, nil, _params),
+    do: assign(socket, info: nil, planned: Parts.planned(key))
 
   defp opened(%{assigns: %{all_sites: true}} = socket, {_module, info}, _params),
     do: assign(socket, info: info)
@@ -327,6 +328,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
+  def render(%{info: nil, planned: %{}} = assigns) do
+    ~H"""
+    <Parts.unbuilt
+      platform={@planned}
+      step={gettext("Connect {$name}", name: @planned.label)}
+      page={__MODULE__}
+      user={@current_user}
+      nonce={assigns[:csp_nonce]}
+      counts={assigns[:sidebar_counts]}
+      testid="automation-channel-connect-page"
+    />
+    """
+  end
+
   def render(%{info: nil} = assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="automation-channel-connect-page">
