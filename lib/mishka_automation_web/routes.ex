@@ -123,6 +123,11 @@ defmodule MishkaAutomationWeb.Routes do
         "/automation/evals/:id/cases",
         MishkaAutomation.EvalSuite,
         {MishkaAutomation.Evals.CasesFile, :file}
+      ),
+      MishkaCmsCoreWeb.DownloadController.route(
+        "/automation/agents/submits/:id",
+        MishkaAutomation.CodingSubmit,
+        {MishkaAutomation.Coding.Checks, :file}
       )
     ]
   end
@@ -133,7 +138,8 @@ defmodule MishkaAutomationWeb.Routes do
   # site from the host, no CSRF, no sign-in): the call proves itself
   # (`MishkaAutomationWeb.Triggers.WebhookController`). The MCP hub's address and the OAuth
   # sign-in's (#174, #175) prove themselves too (`MishkaAutomationWeb.Hub.HubController`), and so
-  # does the runner of a paired machine (#71), whose calls write no log line: one holds a code.
+  # does the runner of a paired machine (#71), whose calls write no log line: one holds a code,
+  # and one the address an agent hands its commits in at.
   def routes(:api) do
     [
       {:post, "/webhooks/automation/:id/:token", MishkaAutomationWeb.Triggers.WebhookController,
@@ -155,7 +161,12 @@ defmodule MishkaAutomationWeb.Routes do
       {:post, "/oauth/revoke", @oauth, :revoke, private: %{accepts: :any}},
       {:post, "/oauth/register", @oauth, :register, private: %{accepts: :any}},
       {:post, "/automation/runner/pair", @runner, :pair, private: %{accepts: :any}, log: false},
-      {:post, "/automation/runner/poll", @runner, :poll, private: %{accepts: :any}, log: false}
+      {:post, "/automation/runner/poll", @runner, :poll, private: %{accepts: :any}, log: false},
+      {:post, "/automation/runner/patch", @runner, :patch, private: %{accepts: :any}, log: false},
+      {:post, "/automation/runner/checked", @runner, :checked,
+       private: %{accepts: :any}, log: false},
+      {:post, "/automation/coding/submits/:token", @runner, :hand_in,
+       private: %{accepts: :any}, log: false}
     ]
   end
 
@@ -406,6 +417,15 @@ defmodule MishkaAutomationWeb.Routes do
   @spec coding_job_path(String.t(), String.t() | nil) :: String.t()
   def coding_job_path(task_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/agents/jobs/#{URI.encode(task_id)}", tab)
+
+  @doc "What an agent handed in, as a file (`MishkaAutomation.Coding.Checks.file/1`)."
+  @spec coding_patch_path(String.t()) :: String.t()
+  def coding_patch_path(submit_id),
+    do: "/admin/dashboard/automation/agents/submits/#{URI.encode(submit_id)}"
+
+  @doc "Where an agent sends its commits: the address `tasks.submit` made for it (`MishkaAutomation.Coding.Checks`)."
+  @spec coding_hand_in_path(String.t()) :: String.t()
+  def coding_hand_in_path(token), do: "/automation/coding/submits/#{URI.encode(token)}"
 
   @doc "The page of one machine of the coding agents (#71), on its tab when given."
   @spec machine_path(String.t(), String.t() | nil) :: String.t()

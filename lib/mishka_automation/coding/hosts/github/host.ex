@@ -27,6 +27,12 @@ defmodule MishkaAutomation.Coding.Hosts.GitHub do
     do: asked(connection, &Repository.page(&1, search, page))
 
   @impl Host
+  def address(connection, repository) do
+    with {:error, %{message: sentence}} <- Repository.address(connection, repository),
+         do: {:error, sentence}
+  end
+
+  @impl Host
   def work(connection, repository, reference),
     do: asked(connection, &Repository.work(&1, repository, reference))
 

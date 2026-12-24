@@ -221,12 +221,15 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.CodingLine
     resource MishkaAutomation.CodingFile
+    resource MishkaAutomation.CodingHostChange
     resource MishkaAutomation.CodingMessage
+    resource MishkaAutomation.CodingSubmit
     resource MishkaAutomation.Coding.Tasks.Agent
     resource MishkaAutomation.Coding.Machines.PairForm
     resource MishkaAutomation.Coding.Machines.EditForm
     resource MishkaAutomation.Coding.Machines.UnpairForm
     resource MishkaAutomation.Coding.Tasks.TaskForm
+    resource MishkaAutomation.Coding.Workspace.HostForm
 
     resource MishkaAutomation.Theme.Agent
     resource MishkaAutomation.ThemeImport

@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   ## Test ids
 
   `automation-agents-page`, `agents-off`, `agents-pair`, `agents-new-task`, `agents-later-steps`,
-  `agents-later-rules`, `agents-later-templates`; each card names its own in its module.
+  `agents-later-templates`; each card names its own in its module.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -36,8 +36,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   alias MishkaAutomation.Coding.Floor
   alias MishkaAutomation.Coding.Machines.PairForm
   alias MishkaAutomation.Coding.Tasks.TaskForm
+  alias MishkaAutomation.Coding.Workspace.HostForm
   alias MishkaAutomationWeb.Coding.{AsksCard, FloorCard, MachinesCard, NewTask, NowCard}
-  alias MishkaAutomationWeb.Coding.{Pairing, Parts, PullCard}
+  alias MishkaAutomationWeb.Coding.{Pairing, Parts, PullCard, WorkspaceCard}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
@@ -53,11 +54,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       socket
       |> assign(page_title: gettext("Coding agents"), current_user: user)
       |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
-      |> assign(machines: nil, floor: nil, failed?: false, form_round: 0)
+      |> assign(machines: nil, floor: nil, rules: nil, failed?: false, form_round: 0)
       |> assign(q: nil, number: 1, repository: nil, mine?: false, shown: %{}, now: nil, fresh: [])
       |> Pairing.attach()
       |> NewTask.attach()
       |> PullCard.attach()
+      |> WorkspaceCard.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -95,17 +97,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   defp refresh(socket), do: Refresh.refresh(socket, &task/1)
 
   defp task(%{assigns: %{current_user: user, q: q, number: number}}) do
-    fn -> {{q, number}, MachinesCard.read(user, q, number), Floor.read(user)} end
+    fn ->
+      {{q, number}, MachinesCard.read(user, q, number), Floor.read(user),
+       WorkspaceCard.read(user)}
+    end
   end
 
   # Machines that were read for another search or page are not shown: the read after it is on its way.
   @impl true
-  def handle_async(:refresh, {:ok, {asked, page, floor}}, socket) do
+  def handle_async(:refresh, {:ok, {asked, page, floor, rules}}, socket) do
     machines = if(asked == asked(socket.assigns), do: page, else: socket.assigns.machines)
 
     new_socket =
       socket
-      |> assign(machines: machines, floor: floor, failed?: false)
+      |> assign(machines: machines, floor: floor, rules: rules, failed?: false)
       |> assign(:fresh, FloorCard.fresh(socket.assigns.floor, floor))
       |> Parts.look_again()
       |> Refresh.refreshed(&task/1)
@@ -150,7 +155,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   def handle_event(event, params, socket) do
     new_socket =
-      Enum.find_value([Pairing, NewTask, PullCard, AsksCard], socket, fn part ->
+      Enum.find_value([Pairing, NewTask, PullCard, AsksCard, WorkspaceCard], socket, fn part ->
         part.press(event, params, socket)
       end)
 
@@ -196,6 +201,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   def handle_info({:form_saved, :create, %TaskForm{task: task}}, socket),
     do: {:noreply, socket |> NewTask.made(task) |> read()}
+
+  def handle_info({:form_saved, :create, %HostForm{host: host}}, socket),
+    do: {:noreply, WorkspaceCard.added(socket, host)}
+
+  def handle_info({:toast_undo, {:coding_host_back, host}}, socket),
+    do: {:noreply, WorkspaceCard.back(socket, host)}
+
+  def handle_info({:form_cancelled, HostForm}, socket),
+    do: {:noreply, WorkspaceCard.closed(socket)}
 
   def handle_info({:form_cancelled, TaskForm}, socket), do: {:noreply, NewTask.cancelled(socket)}
 
@@ -296,15 +310,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
         <NowCard.card floor={@floor} picked={@now} />
         <div class="flex min-w-0 flex-col gap-4">
           <AsksCard.card :if={@floor} asks={@floor.asks} />
-          <Components.later
-            icon="shield"
-            title={gettext("Workspace rules")}
-            text={
-              gettext("The sandbox of a new run, and the only names on the network it may reach.")
-            }
-            why={gettext("Not built yet. It comes with the server's checks.")}
-            testid="agents-later-rules"
-          />
+          <WorkspaceCard.card rules={@rules} user={@current_user} />
         </div>
       </div>
 
@@ -323,6 +329,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       <Pairing.drawer new_code={@new_code} />
       <NewTask.window tasking={@tasking} round={@form_round} user={@current_user} />
       <PullCard.drawer verb={@verb} />
+      <WorkspaceCard.window hosting?={@hosting?} round={@form_round} user={@current_user} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

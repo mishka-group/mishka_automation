@@ -88,6 +88,22 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
     end
   end
 
+  @doc "The connections a task of the picked project may use to a place code is kept, by name."
+  @spec connections(Ash.Query.t(), map()) :: Ash.Query.t()
+  def connections(query, state) do
+    kinds = for host <- Plugins.all(:coding_hosts), do: host.info().connection_kind
+
+    case {Pickers.site_id(state), state |> FormState.value(:project_id, "") |> Ecto.UUID.cast()} do
+      {site_id, {:ok, project_id}} when is_binary(site_id) ->
+        query
+        |> Ash.Query.filter(site_id == ^site_id and kind in ^kinds)
+        |> Ash.Query.filter(who == :site or (who == :projects and ^project_id in project_ids))
+
+      _not_picked ->
+        Ash.Query.filter(query, false)
+    end
+  end
+
   @doc "Whether the work is an issue."
   @spec issue?(map()) :: boolean()
   def issue?(state), do: from(state) == "issue"

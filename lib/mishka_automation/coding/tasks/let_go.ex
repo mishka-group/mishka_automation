@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Coding.Tasks.LetGo do
   @moduledoc """
   Takes a coding task out of the hands of its machine, and closes the requests its agent still had
-  open, since nobody waits for their answers any more:
+  open and the checks that still run, since nobody waits for their answers any more:
 
     * with no option the task is ready again, from its first stage, for any machine;
     * `to: :stopped`: it is over. It keeps its machine, so that agent hears why at its next call;
@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Coding.Tasks.LetGo do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Coding.Checks
   alias MishkaAutomation.Coding.Tasks.{Ask, Stage}
   alias MishkaAutomation.CodingMessage
 
@@ -37,6 +38,7 @@ defmodule MishkaAutomation.Coding.Tasks.LetGo do
     |> Changeset.force_change_attributes(moved(opts[:to], changeset.data, context.actor))
     |> Changeset.after_action(fn _changeset, task ->
       close(task)
+      if opts[:to] != :handed, do: Checks.close(task)
       {:ok, task}
     end)
   end
@@ -56,6 +58,10 @@ defmodule MishkaAutomation.Coding.Tasks.LetGo do
     do: %{state: :done, ended_at: DateTime.utc_now()}
 
   defp moved(:handed, task, _actor), do: %{state: Stage.state(task.stage)}
+
+  # The checks it waited for were closed with it, so its agent hands in again.
+  defp moved(:before, %{stopped_from: :checking, stage: :checks}, _actor),
+    do: Map.merge(@clear, %{state: :writing, stage: :fix, last_call_at: DateTime.utc_now()})
 
   defp moved(:before, %{stopped_from: from} = task, _actor),
     do:

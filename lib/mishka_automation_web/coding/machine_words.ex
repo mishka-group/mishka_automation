@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
 
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.{CodingMachine, Plugins}
-  alias MishkaAutomationWeb.Coding.MachineChoices
+  alias MishkaAutomationWeb.Coding.{MachineChoices, TaskWords}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Templates.RunRows
 
@@ -83,6 +83,48 @@ defmodule MishkaAutomationWeb.Coding.MachineWords do
   @spec tags(CodingMachine.t()) :: [String.t()]
   def tags(%{kind: :mcp} = machine), do: [agent(machine), gettext("their login")]
   def tags(machine), do: [agent(machine), gettext("unattended")]
+
+  @doc "Where a task it took came from: its repository and number, and who or what made it."
+  @spec from(MishkaAutomation.CodingTask.t()) :: String.t()
+  def from(%{repository: nil, source: nil}), do: gettext("Made here")
+  def from(%{repository: nil, source: source}), do: source
+  def from(%{source: nil} = task), do: TaskWords.about(task)
+  def from(%{source: source} = task), do: TaskWords.about(task) <> " · " <> source
+
+  @doc "What a task it took is: the factory's or a workflow's step."
+  @spec work(MishkaAutomation.CodingTask.t()) :: String.t()
+  def work(%{kind: :step}), do: gettext("Workflow step")
+  def work(_factory), do: gettext("Factory task")
+
+  @doc "How today's tasks ended, the numbers that are not 0."
+  @spec today(MishkaAutomation.Coding.Machines.Work.t()) :: String.t()
+  def today(%{today: %{all: 0}}), do: gettext("none yet")
+
+  def today(%{today: today}) do
+    [
+      {today.done, gettext("{$count} done", count: today.done)},
+      {today.open, gettext("{$count} open", count: today.open)},
+      {today.failed, gettext("{$count} failed", count: today.failed)},
+      {today.stopped, gettext("{$count} stopped", count: today.stopped)}
+    ]
+    |> Enum.reject(fn {count, _words} -> count == 0 end)
+    |> Enum.map_join(", ", &elem(&1, 1))
+  end
+
+  @doc """
+  How far a task is, as a width: the part of its six stages it has behind it, half of the one it is in.
+
+      iex> alias MishkaAutomationWeb.Coding.MachineWords
+      iex> MachineWords.width(%{state: :planning, stage: :reproduce})
+      8
+      iex> MachineWords.width(%{state: :checking, stage: :checks})
+      42
+  """
+  @spec width(map()) :: 0..100
+  def width(task) do
+    steps = TaskWords.steps(task)
+    round((Enum.count(steps, &(&1 == :done)) + 0.5) / length(steps) * 100)
+  end
 
   @doc "The small words under its state: how much it takes, or when it was seen."
   @spec load(CodingMachine.t()) :: String.t()

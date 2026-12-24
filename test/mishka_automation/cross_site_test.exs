@@ -41,6 +41,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     CodingLine,
     CodingMachine,
     CodingMessage,
+    CodingSubmit,
     CodingTask,
     Connection,
     ConnectionCall,
@@ -767,6 +768,21 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Keyword.merge(opts)
     |> Generator.coding_message()
     |> Generator.generate()
+
+    {:ok, _host} = MishkaAutomation.Coding.Workspace.allow("cdn.test", "Assets", site.id, admin)
+
+    # A round of the checks of what its agent handed in, as the hand-in opens one.
+    submit = %{
+      task_id: task.id,
+      machine_id: machine.id,
+      attempt: task.attempt,
+      round: 1,
+      base: String.duplicate("a", 40)
+    }
+
+    MishkaAutomation.CodingSubmit
+    |> Ash.Changeset.for_create(:open, submit, tenant: site.id, authorize?: false)
+    |> Ash.create!()
 
     %{
       site: site,
@@ -2074,6 +2090,11 @@ defmodule MishkaAutomation.CrossSiteTest do
     {CodingMessage, :hint},
     {CodingMessage, :ask},
     {CodingMessage, :answer},
+    # A round of checks is opened by the hand-in of its agent, and made again by the task's own
+    # action (`CodingTask.check_again`), which reads the task of the caller's site first.
+    {CodingSubmit, :open},
+    {CodingSubmit, :rerun},
+    {CodingSubmit, :send_out},
     {CodingTask, :claim},
     {HubCall, :log},
     {MishkaAutomation.HubClaim, :start},

@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
 
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.Coding.Machines.{EditForm, UnpairForm}
+  alias MishkaAutomation.Coding.Machines.{EditForm, UnpairForm, Work}
   alias MishkaAutomationWeb.Coding.{MachineTabs, MachineWords, Pairing, Parts}
   alias MishkaAutomationWeb.{Components, Live, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.Calls
@@ -61,15 +61,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       socket
       |> assign(page_title: gettext("Machine"), current_user: user, at: Helpers.uuid(id))
       |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
-      |> assign(
-        part: nil,
-        unpairing: nil,
-        form_round: 0,
-        dirty?: false,
-        call: nil,
-        log: "all",
-        tab: nil
-      )
+      |> assign(part: nil, unpairing: nil, form_round: 0, dirty?: false, call: nil, tab: nil)
+      |> assign(work: nil, log: "all", kind: "all")
       |> Pairing.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round, inline: [MachineTabs.form()])
@@ -101,6 +94,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       machine: machine,
       page_title: to_string(machine.name),
       context: context,
+      work: Work.read(machine, user),
       may_unpair?: socket.assigns.may_write? or machine.owner_id == user.id,
       tabs: PageParts.all(@page, :tab, context)
     )
@@ -112,6 +106,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       assign(socket,
         tab: RecordPage.tab(socket.assigns.tabs, params),
         log: Helpers.pick(params["log"], ~w(all refused), "all"),
+        kind: Helpers.pick(params["kind"], ~w(all factory step), "all"),
         dirty?: false
       )
 
@@ -352,7 +347,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       |> assign(:tab_links, RecordPage.tab_links(assigns.tabs, assigns.machine, path, tab))
       |> assign(
         :part_context,
-        Map.merge(assigns.context, Map.take(assigns, [:may_write?, :form_round, :dirty?, :log]))
+        Map.merge(
+          assigns.context,
+          Map.take(assigns, [:may_write?, :form_round, :dirty?, :log, :kind, :work])
+        )
       )
 
     ~H"""
@@ -391,7 +389,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
         </:actions>
 
         <.banner machine={@machine} may_write?={@may_write?} may_unpair?={@may_unpair?} />
-        <.stats machine={@machine} />
+        <.stats machine={@machine} work={@work} />
         <RecordPage.tabs
           tabs={@tab_links}
           tab={@tab && @tab.key}
@@ -422,7 +420,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       />
       <Pairing.drawer new_code={@new_code} here={@machine.id} />
       <.runner_drawer machine={@machine} />
-      <Calls.drawer call={@call} />
+      <Calls.drawer
+        call={@call}
+        refused_note={
+          gettext("The hub refused this call. The tool policy of the site decides, not the machine.")
+        }
+      />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -500,7 +503,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       icon="refresh"
       class="h-10!"
       disabled
-      title={gettext("Not built yet. It comes with the tasks sent to a runner.")}
+      title={gettext("A runner starts no agent yet.")}
       data-testid="machine-restart"
     >
       {gettext("Restart the runner")}
@@ -646,6 +649,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
   defp says(_machine), do: nil
 
   attr(:machine, :map, required: true)
+  attr(:work, :map, required: true)
 
   defp stats(assigns) do
     ~H"""
@@ -653,8 +657,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       <Components.stat_tile
         :if={@machine.kind == :server}
         label={gettext("Sessions now")}
-        value="–"
-        note={gettext("comes with the tasks sent to a runner")}
+        value={@work.on_it}
+        note={gettext("the checks that run now")}
         testid="machine-stat-steps"
       />
       <Components.stat_tile
@@ -666,15 +670,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Machine do
       />
       <Components.stat_tile
         label={gettext("Tasks today")}
-        value="–"
-        note={gettext("comes with the tasks")}
+        value={@work.today.all}
+        note={MachineWords.today(@work)}
         testid="machine-stat-tasks"
       />
       <Components.stat_tile
         :if={@machine.kind == :server}
         label={gettext("Cost on the site key")}
-        value="–"
-        note={gettext("comes with the tasks")}
+        value="$0.00"
+        note={gettext("a runner starts no agent yet")}
         testid="machine-stat-cost"
       />
       <Components.stat_tile

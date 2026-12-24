@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Coding do
   |---|---|---|
   | an agent | `:coding_agents` | `MishkaAutomation.Coding.Agent` |
   | the box a runner puts it in | `:coding_boxes` | `MishkaAutomation.Coding.Box` |
+  | a check of what an agent hands in | `:coding_checks` | `MishkaAutomation.Coding.Check` |
   | where the code and its issues are | `:coding_hosts` | `MishkaAutomation.Coding.Host` |
 
   Two shapes pass between a site and a machine: `MishkaAutomation.Coding.Envelope`, the signed work

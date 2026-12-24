@@ -227,7 +227,7 @@ defmodule MishkaAutomation.Coding.TasksTest do
       context = call!(ctx.agent, "tasks.context", %{"task_id" => task.id})
 
       assert context |> Map.keys() |> Enum.sort() ==
-               ~w(attempt base body branch checks fix_rounds_left how input level number output_shape repository source state task_id title)a
+               ~w(attempt base body branch checks clone fix_rounds_left how input level number output_shape repository source state task_id title)a
 
       assert %{body: "GET /blog lists drafts.", checks: ["tests"], attempt: 1} = context
       assert context.branch == task.branch
@@ -282,13 +282,13 @@ defmodule MishkaAutomation.Coding.TasksTest do
       assert Exception.message(error) =~ "No agent has this task"
     end
 
-    test "can't be passed: with no place to run the checks, handing it in says so", ctx do
+    test "can't be passed: with no server runner, handing it in says so", ctx do
       task = claimed!(ctx)
 
       assert %{result: "no_result", why: why} =
                call!(ctx.agent, "tasks.submit", %{"task_id" => task.id, "summary" => "Filters"})
 
-      assert why =~ "no place to run the checks"
+      assert why =~ "no server runner"
       assert List.last(lines(task)).text =~ "Filters"
       assert %{state: :planning, answer: "Filters"} = read(task)
     end

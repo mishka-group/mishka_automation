@@ -852,6 +852,7 @@ defmodule MishkaAutomation.Dev.Generator do
       twin(CodingTask, :add, opts),
       options(opts,
         project_id: nil,
+        connection_id: nil,
         repository: "mishka-group/shop",
         source: "written by hand",
         number: nil,

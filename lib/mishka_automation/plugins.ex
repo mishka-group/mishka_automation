@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Plugins do
   | `:platforms` | `"automation:channel:platforms"` | `MishkaAutomation.Channels.Platform` | none: a chat platform is always an extension's or a folder's own |
   | `:coding_agents` | `"automation:coding:agents"` | `MishkaAutomation.Coding.Agent` | `claude_code`, `codex`, `opencode` |
   | `:coding_boxes` | `"automation:coding:boxes"` | `MishkaAutomation.Coding.Box` | `container`, `gvisor`, `microvm` |
+  | `:coding_checks` | `"automation:coding:checks"` | `MishkaAutomation.Coding.Check` | `format`, `compile`, `test`, `credo`, `dialyzer` |
   | `:coding_hosts` | `"automation:coding:hosts"` | `MishkaAutomation.Coding.Host` | `github` |
   | `:ai_conformance` | `"automation:ai:conformance"` | `MishkaAutomation.AI.Conformance.Check` | `text`, `usage`, `session_header`, `stream`, `typed_output`, `tool_call`, `thinking`, `prompt_cache`, `tool_search`, `refusal` |
 
@@ -111,7 +112,7 @@ defmodule MishkaAutomation.Plugins do
   }
 
   alias MishkaAutomation.Channels.Platform
-  alias MishkaAutomation.Coding.{Agent, Box, Host}
+  alias MishkaAutomation.Coding.{Agent, Box, Checks, Host}
   alias MishkaAutomation.Coding.Hosts.GitHub
   alias MishkaAutomation.Evals.{Check, Gate, Grader, Report, Subject}
 
@@ -441,6 +442,17 @@ defmodule MishkaAutomation.Plugins do
       behaviour: Box,
       core: [Box.Container, Box.Gvisor, Box.MicroVm]
     },
+    coding_checks: %{
+      event: Events.coding_checks(),
+      behaviour: MishkaAutomation.Coding.Check,
+      core: [
+        Checks.Format,
+        Checks.Compile,
+        Checks.Tests,
+        Checks.Credo,
+        Checks.Dialyzer
+      ]
+    },
     coding_hosts: %{
       event: Events.coding_hosts(),
       behaviour: Host,
@@ -484,6 +496,7 @@ defmodule MishkaAutomation.Plugins do
           | :platforms
           | :coding_agents
           | :coding_boxes
+          | :coding_checks
           | :coding_hosts
 
   @typedoc "What `infos/1` says about one module."

@@ -58,15 +58,22 @@ defmodule MishkaAutomation.Coding.Host do
              {:ok, %{repositories: [repository()], more?: boolean()}} | {:error, String.t()},
              doc: "One page of the repositories the connection reaches, those `search` names."
 
+    callback :address,
+             [connection :: struct(), repository :: String.t()],
+             {:ok, String.t()} | {:error, String.t()},
+             doc:
+               "The https address a machine clones the repository from, with no credential in it. It asks nobody."
+
     callback :work,
              [connection :: struct(), repository :: String.t(), reference :: String.t()],
              {:ok, work()} | {:error, String.t()},
              doc: "What `reference`, a number in the repository or a link to the host, asks for."
 
     callback :commit,
-             [connection :: struct(), repository :: String.t(), ref :: String.t()],
+             [connection :: struct(), repository :: String.t(), ref :: String.t() | nil],
              {:ok, %{sha: String.t(), tree: String.t()}} | {:error, String.t()},
-             doc: "The commit a branch or a hash names, and the hash of its tree."
+             doc:
+               "The commit a branch or a hash names, and the hash of its tree; the last one of the first branch for nil."
 
     callback :propose,
              [connection :: struct(), repository :: String.t(), proposal :: proposal()],

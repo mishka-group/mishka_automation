@@ -98,17 +98,14 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Coding agents
 
-- [ ] **What a machine does** is pale on its page until tasks and steps reach it: its tasks (they are real, and their lists are not drawn yet), the steps set to run on it, their two counts and the cost of a server runner, and "Restart the runner". Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
-- [ ] **The page of one coding task** still shows no task: the list makes them and shows them on the factory floor. Issue: [#70](https://github.com/mishka-group/mishka_automation/issues/70). `live/admin/dashboard/agents/job.ex`
+- [ ] **The steps set to run on a machine** are pale on its page with their number, and so is "Restart the runner": they come with the steps an own agent does and with a runner that starts agents. Issue: [#71](https://github.com/mishka-group/mishka_automation/issues/71). `coding/machine_tabs.ex`
+- [ ] **A coding task has half a page:** its stages, changes and checks are real; its overview, conversation, approvals and buttons are not there. Issue: [#70](https://github.com/mishka-group/mishka_automation/issues/70). `live/admin/dashboard/agents/job.ex`
 - [ ] **A runner starts no agent yet:** it checks what an agent handed in, and Codex and OpenCode say that a person starts them. Its adapters are there and not proven. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/`, `coding/agent/`
 - [ ] **"New task" takes a repository as typed text,** and neither reads the issue nor the link it is given: its agent does. The picker, the issue's title and its words come with a code host. Issues: [#24](https://github.com/mishka-group/mishka_automation/issues/24), [#40](https://github.com/mishka-group/mishka_automation/issues/40). `coding/tasks/task_form.ex`
 - [ ] **Your own agent in a workflow** and the **factory templates** are pale on the page Coding agents until a step can choose who does it and the coding step exists. Issue: [#40](https://github.com/mishka-group/mishka_automation/issues/40). `live/admin/dashboard/agents/index.ex`
-- [ ] **No work can pass:** `tasks.submit` answers `no_result` until a site has a place to run the checks. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/tasks/tool.ex`
+- [ ] **Work that passed waits:** its stage is the review, and nothing opens the pull request of a task yet. A person reads it on the task's page. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/checks/outcome.ex`
 - [ ] **The runner cannot be downloaded:** the program is in `runner/` and has no release with a checksum yet, so the page says so instead of a command to run. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding/runner_controller.ex`
-- [ ] **No task can be made:** the floor, the MCP command with its tools and "Working now" are pale, "New task" is disabled, and One task says that nothing is there. Issues: [#40](https://github.com/mishka-group/mishka_automation/issues/40), [#70](https://github.com/mishka-group/mishka_automation/issues/70). `live/admin/dashboard/agents/`
-- [ ] **The workspace rules** are pale until the server runs the checks. The three settings of the plugin are kept and nothing reads them yet. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `coding.ex`
 - [ ] **The runner's Codex has only met its stand-in:** its flags and lines are from Codex's own pages and source. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/agents/codex.ex`
-- [ ] **The site hands out no checks yet:** the runner does a round of them, and nothing makes one. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/check.ex`
 - [ ] **A box limits memory, processors, processes and the size of one file,** not the size of the whole folder it works in. Issue: [#24](https://github.com/mishka-group/mishka_automation/issues/24). `runner/lib/mishka_runner/boxes/container.ex`
 
 ## Library

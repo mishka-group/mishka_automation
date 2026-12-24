@@ -46,7 +46,9 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
     state = assigns.state
 
     assigns =
-      assign(assigns, :loading?, state.loading == :loading and state.loading_type != :more)
+      assigns
+      |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
+      |> assign(:not_done?, Helpers.filter_value(state, :outcome) == "not_done")
 
     ~H"""
     <div id={@static.id} data-testid="hub-call-table">
@@ -80,8 +82,8 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
         class="rounded-[11px] border border-dashed border-white/20 px-4 py-5 text-center text-[12.5px] font-semibold text-[#cfccc4]"
         data-testid="hub-call-empty"
       >
-        {gettext("No call yet")}
-        <span class="mt-1 block text-[11.5px] font-medium text-[#a8a5a0]">
+        {(@not_done? && gettext("Nothing was refused or sent back.")) || gettext("No call yet")}
+        <span :if={!@not_done?} class="mt-1 block text-[11.5px] font-medium text-[#a8a5a0]">
           {gettext("Each call an agent makes through the hub shows here as it happens.")}
         </span>
       </div>

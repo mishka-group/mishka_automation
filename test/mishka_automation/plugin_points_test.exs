@@ -143,6 +143,7 @@ defmodule MishkaAutomation.PluginPointsTest do
     eval_gates: {"test/outside_shop/evals_test.exs", "plug_in(:eval_gates, "},
     channel_platforms: {"test/mishka_automation/channels_test.exs", "plug_in(:platforms, "},
     coding_agents: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_agents, "},
+    coding_checks: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_checks, "},
     coding_boxes: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_boxes, "},
     coding_hosts: {"test/mishka_automation/coding/seam_test.exs", "plug_in(:coding_hosts, "},
     channel_heard:

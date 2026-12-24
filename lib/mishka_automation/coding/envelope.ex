@@ -37,6 +37,8 @@ defmodule MishkaAutomation.Coding.Envelope do
 
   use GuardedStruct
 
+  alias MishkaAutomation.Coding.Checks.Work
+
   @derive JSON.Encoder
   guardedstruct authorized_fields: true do
     field :machine, String.t(), enforce: true, derives: "validate(uuid)"
@@ -86,10 +88,14 @@ defmodule MishkaAutomation.Coding.Envelope do
     field :ends, pos_integer(), enforce: true, derives: "validate(integer, min_len=1)"
   end
 
-  @doc "What goes over the wire: the envelope's JSON and the signature of it by `private_key` (Ed25519), in Base64."
-  @spec seal(t(), binary()) :: %{body: String.t(), signature: String.t()}
-  def seal(%__MODULE__{} = envelope, private_key) do
-    body = JSON.encode!(envelope)
+  @doc """
+  What goes over the wire: the JSON of an envelope, or of a round of checks
+  (`MishkaAutomation.Coding.Checks.Work`), and the signature of it by `private_key` (Ed25519), in
+  Base64.
+  """
+  @spec seal(t() | Work.t(), binary()) :: %{body: String.t(), signature: String.t()}
+  def seal(%kind{} = work, private_key) when kind in [__MODULE__, Work] do
+    body = JSON.encode!(work)
 
     %{
       body: body,
