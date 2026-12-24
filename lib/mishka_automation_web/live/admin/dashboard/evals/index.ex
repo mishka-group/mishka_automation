@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   alias MishkaAutomation.Evals.{FullRuns, Night, OnModel, Overview, Provide}
   alias MishkaAutomation.Evals.Page.{SuiteForm, TrialForm, WhenForm}
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.{Heard, Parts, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
@@ -93,6 +93,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     |> assign(matrix: nil, trial: nil, closed_trial: nil, tries: nil)
     |> assign(window: nil, form_round: 0, night: Night.of(user.site_id))
     |> assign(may_make?: SuiteForm.subjects(user) != [], may_all?: may_all?(user))
+    |> assign(:opens_checks?, opens_checks?(user))
     |> assign(may_change?: AccessPermissions.match?(user, %{}, permissions: @settings))
     |> assign(heard: Heard.none(), none_heard: Heard.none())
     |> Ask.attach()
@@ -547,6 +548,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
+  defp opens_checks?(user),
+    do: Features.on?(:checks) and SidebarMenu.opens?(user, "automation.checks")
+
   defp closed(socket, window), do: socket |> Windows.close(window) |> assign(:window, nil)
 
   defp cases(socket, suite) do
@@ -620,10 +624,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         </:sub>
         <:actions>
           <Components.action_button
+            :if={@opens_checks?}
             icon="shield"
             class="h-10!"
-            disabled
-            title={gettext("Comes with the checks")}
+            navigate={Routes.checks_path()}
             data-testid="evals-checks"
           >
             {gettext("Checks and lessons")}

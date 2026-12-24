@@ -146,6 +146,14 @@ defmodule MishkaAutomationWeb.EvalsPageTest do
       assert "Knowledge search" in names(open(both))
     end
 
+    test "Checks and lessons is a link for who may open that page, and not there for others",
+         ctx do
+      link = "a[data-testid=evals-checks][href='#{Routes.checks_path()}']"
+      assert ctx |> admin() |> open() |> has_element?(link)
+      assert {:ok, _page, _html} = ctx |> admin() |> as() |> live(Routes.checks_path())
+      refute ctx |> person([@evals]) |> open() |> has_element?("[data-testid=evals-checks]")
+    end
+
     test "a person without Evals does not open it", ctx do
       reader = person(ctx, ["admin:dashboard:automation:knowledge"])
       assert {:error, {:redirect, _to}} = open(reader)
