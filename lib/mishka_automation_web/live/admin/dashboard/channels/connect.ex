@@ -496,7 +496,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Channels.Connect do
 
     <ConnectParts.foot guide={@guide} way={@way} />
 
-    <Windows.drawer id="connect-help" title={gettext("Nothing arrives?")} show>
+    <Windows.drawer id="connect-help" title={gettext("Nothing arrives?")}>
       <div class="text-xs font-bold text-[#3a382f]">{gettext("What to check")}</div>
       <ul class="m-0 mt-2 flex list-none flex-col gap-2 p-0">
         <li
