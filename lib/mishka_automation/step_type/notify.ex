@@ -49,7 +49,7 @@ defmodule MishkaAutomation.StepType.Notify do
 
   require Ash.Query
 
-  alias MishkaAutomation.Decisions.Notices
+  alias MishkaAutomation.Decisions.{Notices, People}
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.StepType.Helpers
   alias MishkaAutomation.Tools.Handed
@@ -127,8 +127,9 @@ defmodule MishkaAutomation.StepType.Notify do
 
   @impl MishkaAutomation.StepType
   @doc """
-  The notification as the card a person lets the step run on says it: who is told, its title and its
-  text, filled from the run, a secret hidden.
+  The notification as the card a person lets the step run on says it: who is told, by the words a
+  card says who answers it (`MishkaAutomation.Decisions.People.who/2`, a person of the site by
+  name, one query for them all), its title and its text, filled from the run, a secret hidden.
   """
   def card(settings, context) do
     data = context[:data] || %{}
@@ -137,7 +138,7 @@ defmodule MishkaAutomation.StepType.Notify do
 
     said =
       for {name, value} <- [
-            {gettext("Who is told"), shown["to"]},
+            {gettext("Who is told"), People.who(settings.to, named(settings.to, context))},
             {gettext("Title"), shown["title"]},
             {gettext("Text"), shown["text"]}
           ],
@@ -151,6 +152,17 @@ defmodule MishkaAutomation.StepType.Notify do
       handed: settings |> sent(data) |> Handed.seal()
     }
   end
+
+  # The people `to` names, by id: a card is read by others than the run's person, so a master goes
+  # by "A master", and who the notification leaves out, a person of another site, by no name.
+  defp named(to, context),
+    do:
+      for(
+        user <-
+          people(People.named_ids(%{asked: to}), context[:site_id], [:id, :email, :name, :site_id]),
+        into: %{},
+        do: {user.id, %{name: MishkaAutomation.People.shown(user, nil)}}
+      )
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, %{site_id: site_id, run_id: run_id} = context)
@@ -243,27 +255,28 @@ defmodule MishkaAutomation.StepType.Notify do
     })
   end
 
-  # The users named by id are kept only when they belong to the run's site or to none (a master),
-  # read in one query; permission holders are the site's by `Notify` itself.
+  # The users named by id are kept only when `people/3` finds them; permission holders are the
+  # site's by `Notify` itself.
   defp on_site(audience, site_id) do
-    case audience
-         |> Keyword.get(:users, [])
-         |> Enum.filter(&match?({:ok, _id}, Ecto.UUID.cast(&1))) do
+    case for id <- Keyword.get(audience, :users, []), {:ok, id} <- [Ecto.UUID.cast(id)], do: id do
       [] ->
         audience
 
       ids ->
-        kept =
-          MishkaCmsCore.Accounts.User
-          |> Ash.Query.filter(id in ^ids and (site_id == ^site_id or is_nil(site_id)))
-          |> Ash.Query.select([:id])
-          |> Ash.read!(authorize?: false)
-          |> Enum.map(& &1.id)
-
-        case kept do
+        case people(ids, site_id, [:id]) do
           [] -> Keyword.delete(audience, :users)
-          kept -> Keyword.put(audience, :users, kept)
+          kept -> Keyword.put(audience, :users, Enum.map(kept, & &1.id))
         end
     end
+  end
+
+  # Those of the accounts `ids` that belong to the site or to none (a master), in one query.
+  defp people([], _site_id, _fields), do: []
+
+  defp people(ids, site_id, fields) do
+    MishkaCmsCore.Accounts.User
+    |> Ash.Query.filter(id in ^ids and (site_id == ^site_id or is_nil(site_id)))
+    |> Ash.Query.select(fields)
+    |> Ash.read!(authorize?: false)
   end
 end

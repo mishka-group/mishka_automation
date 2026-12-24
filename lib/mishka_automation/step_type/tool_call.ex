@@ -28,9 +28,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
     * "Without asking" calls it at once.
 
   Its card says what a yes lets through (#308): the tool's readable name, the values the step will
-  hand it in words, as the tool will save them (`MishkaAutomation.Tools.Run.saved/3`: the slug
-  `my-post`, not "My post"), and the whole behind the button "What it hands the tool"
-  (`MishkaAutomation.Tools.Handed`), a secret hidden in both while the tool gets the real one. The
+  hand it in words, and the whole behind the button "What it hands the tool"
+  (`MishkaAutomation.Tools.Handed`), a secret hidden in both while the tool gets the real one. A
+  change says its values as a hub call's card does (`MishkaAutomation.Hub.DryRun.writes/4`): the
+  name of the record, each value as the tool will save it (the slug `my-post`, not "My post") and,
+  beside it, the one the record has now. What the tool's action would refuse is said as it is. The
   card also keeps a mark of what the step hands on. After the yes the step fills the values again, and
   when they are no longer the ones the card showed (a plugin before the step set it otherwise, say) it
   runs nothing: it opens a new card that says so, with the values as they are now.
@@ -96,7 +98,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Lines, Needs, Origin}
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Error, Rule, Rules, Servers}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DryRun, Error, Rule, Rules, Servers}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Hub.Tool, as: HubTool
   alias MishkaAutomation.Settings.StandIns
@@ -425,13 +427,15 @@ defmodule MishkaAutomation.StepType.ToolCall do
   # The values the tool's own inputs get: a tool the door runs may take them under "input".
   defp arranged(args, %{name: name}) do
     with true <- by_door?(name),
-         %{} = tool <- Enum.find(Catalog.tools(), &(&1.name == name)),
+         %{} = tool <- hub_tool(name),
          {:ok, %{"input" => %{} = input}} <- HubTool.arranged(tool, args) do
       input
     else
       _flat_or_refused_by_the_door -> args
     end
   end
+
+  defp hub_tool(name), do: Enum.find(Catalog.tools(), &(&1.name == name))
 
   # What the site and the hub's rules say of the tool and its values now, or why no step may use it.
   defp usable(tool, args, context) do
@@ -518,7 +522,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
         |> Kernel.++(Handed.lines(shown, place()))
         |> Kernel.++(bounds_said(tool, settings, data, context))
         |> Enum.join("\n"),
-      look: Handed.listed(about ++ Enum.sort(shown), place()),
+      look: Handed.listed(about ++ shown, place()),
       handed: seal(tool, settings, data, context),
       outside: Servers.only_prefix([tool.name])
     }
@@ -532,12 +536,29 @@ defmodule MishkaAutomation.StepType.ToolCall do
   # Filled from data whose secrets are hidden, so one stays hidden under any name it is handed by.
   defp shown(tool, settings, data, context) do
     args = settings.args |> Helpers.filled(Lines.received(data)) |> Shapes.to_data()
+    written(tool, args, context) || Handed.ordered(args)
+  end
 
-    case by_door?(tool.name) do
-      true -> args
-      false -> Run.saved(tool, args, tenant: context[:site_id], actor: context[:actor])
+  # Every value a change writes, as the card of a hub call says them, or nil: for a read, a tool of
+  # an outside server, and values the tool's action would refuse.
+  defp written(%{risk: :read}, _args, _context), do: nil
+
+  defp written(%{name: name}, args, %{site_id: site_id} = context) do
+    with %HubTool{server_id: nil} = tool <- hub_tool(name),
+         {:ok, args} <- HubTool.arranged(tool, args),
+         {tenant, sent} = on_site(tool, site_id, args),
+         {:ok, built} <- DryRun.check(tool, sent, actor: context[:actor], tenant: tenant) do
+      DryRun.writes(tool, args, built, actor: context[:actor], tenant: site_id).values
+    else
+      _not_built -> nil
     end
   end
+
+  defp written(_tool, _args, _no_site), do: nil
+
+  # The tenant and arguments the tool runs with: the door's own, or the step's site.
+  defp on_site(tool, site_id, args),
+    do: if(by_door?(tool.name), do: HubTool.on_site(tool, site_id, args), else: {site_id, args})
 
   defp bounds_said(%{risk: :read, name: name}, settings, data, context) do
     case by_door?(name) do
