@@ -575,6 +575,71 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert ruled(found.(~s(name is "image"), "editor"), "trigger_value") == []
   end
 
+  test "a condition of a start on a field its event never hands is told, with the ones it has",
+       ctx do
+    found = fn event, only_when ->
+      settings = %{"event" => event, "only_when" => only_when}
+
+      @draft
+      |> Map.put("triggers", [%{"type" => "event", "settings" => settings}])
+      |> document()
+      |> Audit.findings(ctx(ctx))
+    end
+
+    event = "cms_core:media:any_create"
+
+    assert [%{level: :warning, group: "Before you publish", message: message}] =
+             ruled(found.(event, ~s(type is "images" and headline is "Logo")), "trigger_field")
+
+    assert message =~ "Only when reads headline, which"
+    assert message =~ "It hands: " and message =~ "name"
+
+    assert ruled(found.(event, ~s(name is "Logo")), "trigger_field") == []
+    assert ruled(found.(event, nil), "trigger_field") == []
+    assert ruled(found.("shop:nobody:knows", ~s(headline is "Logo")), "trigger_field") == []
+  end
+
+  test "a For each or a Fan out with no Join in its group is an error, before a run fails on it",
+       ctx do
+    steps = fn join ->
+      each = %{
+        "id" => "each",
+        "group" => "collect",
+        "type" => "for_each",
+        "name" => "Each page",
+        "settings" => %{"times" => 2}
+      }
+
+      log = %{
+        "id" => "log",
+        "group" => "collect",
+        "type" => "flow.log",
+        "name" => "Say it",
+        "settings" => %{"message" => "One page"}
+      }
+
+      [each, log | join]
+    end
+
+    draft = with_steps(steps.([]), [hd(@draft["groups"])], [])
+    found = draft |> document() |> Audit.findings(ctx(ctx))
+
+    assert [%{level: :error, group: "Steps", node: "each", message: message}] =
+             ruled(found, "no_join")
+
+    assert message =~ "Each page has no Join step in its group"
+
+    assert Enum.any?(
+             MishkaAutomation.Resources.Changes.Draft.problems(draft),
+             &(&1["step"] == "each" and unmarked(&1["message"]) =~ "no Join step" and
+                 is_nil(&1["warning"]))
+           )
+
+    join = [%{"id" => "back", "group" => "collect", "type" => "join", "name" => "Together"}]
+    joined = with_steps(steps.(join), [hd(@draft["groups"])], [])
+    assert joined |> document() |> Audit.findings(ctx(ctx)) |> ruled("no_join") == []
+  end
+
   describe "an outcome no path follows" do
     defp typed(id, type, settings),
       do: %{
