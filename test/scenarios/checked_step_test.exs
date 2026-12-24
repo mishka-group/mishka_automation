@@ -117,6 +117,11 @@ defmodule MishkaAutomation.Scenarios.CheckedStepTest do
     view |> element(row) |> render_click()
     assert has_element?(view, "[data-testid=step-drawer-checks]", "60")
 
+    {:ok, view, _html} = live(conn, Routes.workflow_path(workflow.id, "trust"))
+    render_async(view)
+    went = "answered 4 times in the last 30 days: 3 passed, 1 failed, 0 unknown"
+    assert has_element?(view, "[data-testid=trust-step-checks]", words(went))
+
     run = answer!(ctx, run, %{"answer" => "approved"})
     assert run.state == :succeeded
     assert [%{content: @right}] = BlogDesk.posts(ctx.site.id)

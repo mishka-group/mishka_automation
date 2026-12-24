@@ -8,6 +8,9 @@ defmodule MishkaAutomation.Resources.Validations.ConnectionUsers do
   `MishkaAutomation.Connection` and `MishkaAutomation.Skill`) names what it can: "People of these
   projects" needs at least one project, and every project is one of the record's own site, read in
   one count. Everyone on the site and Only me name no project.
+
+  A record with no `who` (`MishkaAutomation.CheckPack`) is for every project while it names none:
+  `validate {ConnectionUsers, who: false}`.
   """
 
   use Ash.Resource.Validation
@@ -16,11 +19,11 @@ defmodule MishkaAutomation.Resources.Validations.ConnectionUsers do
   require Ash.Query
 
   @impl true
-  def validate(changeset, _opts, _context) do
+  def validate(changeset, opts, _context) do
     ids = changeset |> Ash.Changeset.get_attribute(:project_ids) |> List.wrap() |> Enum.uniq()
     site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.to_tenant
 
-    case {Ash.Changeset.get_attribute(changeset, :who), ids} do
+    case {who(opts[:who], ids, changeset), ids} do
       {:projects, []} ->
         {:error, field: :project_ids, message: gettext("Pick at least one project.")}
 
@@ -31,6 +34,10 @@ defmodule MishkaAutomation.Resources.Validations.ConnectionUsers do
         :ok
     end
   end
+
+  defp who(false, [], _changeset), do: nil
+  defp who(false, _ids, _changeset), do: :projects
+  defp who(_own, _ids, changeset), do: Ash.Changeset.get_attribute(changeset, :who)
 
   defp own(ids, site_id) when is_binary(site_id) do
     MishkaAutomation.Project

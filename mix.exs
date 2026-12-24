@@ -83,7 +83,7 @@ defmodule MishkaAutomation.MixProject do
           ],
           "Evals SDK": [
             MishkaAutomation.Evals,
-            ~r/^MishkaAutomation\.Evals\.(Subject|Source|Grader|Report|Gate|Verdict|Example|Example\.Expected|Comparison|Numbers|Sentences)$/
+            ~r/^MishkaAutomation\.Evals\.(Subject|Source|Grader|Packs?|Report|Gate|Verdict|Example|Example\.Expected|Comparison|Numbers|Sentences)$/
           ],
           "Themes SDK": [MishkaAutomation.Theme, MishkaAutomation.Theme.Part],
           SDK: [

@@ -38,7 +38,8 @@ defmodule MishkaAutomation.Plugins do
   | `:knowledge_rerankers` | `"knowledge:rerankers"` | `MishkaAutomation.Knowledge.Reranker` | `req_llm` (off until a site picks a model) |
   | `:eval_subjects` | `"automation:eval:subjects"` | `MishkaAutomation.Evals.Subject` | `knowledge.search` |
   | `:eval_sources` | `"automation:eval:sources"` | `MishkaAutomation.Evals.Source` | `knowledge.shipped`, `workflow.runs`, `workflow.answers` |
-  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, `text.links`, `text.spelling`, the `rule.*` ones |
+  | `:checks` | `"automation:checks"` | `MishkaAutomation.Evals.Grader` | `knowledge.found_within`, `cms.receipt`, `text.links`, `text.spelling`, `text.alt_text`, `text.secrets`, the `rule.*` ones |
+  | `:check_packs` | `"automation:checks:packs"` | `MishkaAutomation.Evals.Pack` | `content`, `cms` |
   | `:eval_cleaners` | `"automation:eval:clean"` | `MishkaAutomation.Evals.Cleaner` | `eval.keys`, `eval.emails`, `eval.profiles`, `eval.numbers`, `eval.phones`, `eval.names` |
     | `:eval_reports` | `"automation:eval:reports"` | `MishkaAutomation.Evals.Report` | `range`, `comparison`, `publish`, `knowledge.ranks` |
   | `:eval_gates` | `"automation:eval:gates"` | `MishkaAutomation.Evals.Gate` | `knowledge.space`, `publish.must_pass`, `publish.proven_drop`, `publish.checked`, `publish.looks_worse` |
@@ -117,7 +118,7 @@ defmodule MishkaAutomation.Plugins do
   alias MishkaAutomation.Channels.Platform
   alias MishkaAutomation.Coding.{Agent, Box, Checks, Host}
   alias MishkaAutomation.Coding.Hosts.GitHub
-  alias MishkaAutomation.Evals.{Check, Clean, Gate, Grader, Proofreader, Report, Subject}
+  alias MishkaAutomation.Evals.{Check, Clean, Gate, Grader, Pack, Proofreader, Report, Subject}
   alias MishkaAutomation.Evals.Source.{Answers, Runs}
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
@@ -376,8 +377,15 @@ defmodule MishkaAutomation.Plugins do
         Check.Accepts,
         Check.Links,
         Check.Spelling,
+        Check.AltText,
+        Check.Secrets,
         MishkaAutomation.Receipts.Check
       ]
+    },
+    check_packs: %{
+      event: Events.check_packs(),
+      behaviour: Pack,
+      core: [Pack.Content, Pack.Cms]
     },
     eval_reports: %{
       event: Events.eval_reports(),
@@ -506,6 +514,7 @@ defmodule MishkaAutomation.Plugins do
           | :eval_sources
           | :eval_cleaners
           | :checks
+          | :check_packs
           | :eval_reports
           | :eval_gates
           | :proofreaders

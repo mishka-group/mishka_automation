@@ -116,7 +116,8 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
       >
         <span class={["mt-[5px] size-2 flex-none rounded-full", dot(verdict.status)]}></span>
         <span class="min-w-0 flex-auto text-[12.5px] leading-[1.5] font-medium text-[#3a382f] [overflow-wrap:anywhere]">
-          <b class="font-bold text-[#17161a]">{StepChecks.label(%{"check" => verdict.check})}</b>
+          <b class="font-bold text-[#17161a]">{verdict.name ||
+            StepChecks.label(%{"check" => verdict.check})}</b>
           {verdict.reason}
           <span
             :for={place <- places(verdict)}

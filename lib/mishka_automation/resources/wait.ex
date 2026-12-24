@@ -297,6 +297,7 @@ defmodule MishkaAutomation.Wait do
       validate attribute_equals(:state, :open)
       validate attribute_equals(:kind, :decision)
       validate MishkaAutomation.Resources.Validations.MayAnswer
+      validate MishkaAutomation.Resources.Validations.SecurityChecked
       change MishkaAutomation.Resources.Changes.AsShown
       change MishkaAutomation.Resources.Changes.AnswerOnce
       change set_attribute(:state, :answered)
@@ -328,6 +329,7 @@ defmodule MishkaAutomation.Wait do
       validate attribute_equals(:state, :open)
       validate attribute_equals(:kind, :decision)
       validate MishkaAutomation.Resources.Validations.MayAnswer
+      validate MishkaAutomation.Resources.Validations.SecurityChecked
       change MishkaAutomation.Resources.Changes.AsShown
       change MishkaAutomation.Resources.Changes.AnswerOnce
       change set_attribute(:state, :answered)

@@ -603,8 +603,13 @@ defmodule MishkaAutomation.Builder.Typed do
       fallback(id, values) ++ review(id, values)
   end
 
-  def ops(StepChecks, id, values, defaults),
-    do: put(id, ["checks"], values["checks"] |> rows() |> StepChecks.kept(defaults[:had] || []))
+  def ops(StepChecks, id, values, defaults) do
+    had = defaults[:had] || []
+    own = values["checks"] |> rows() |> StepChecks.kept(had)
+    packs = StepChecks.kept_packs(values["packs"], had, defaults[:offered] || [])
+
+    put(id, ["checks"], packs ++ own)
+  end
 
   def ops(MishkaAutomation.Builder.StepSandbox, id, values, _defaults) do
     case {blank(values["mode"]), json_map(values["output"])} do

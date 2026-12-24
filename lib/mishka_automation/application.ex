@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.ThemeCards,
     MishkaAutomation.Hooks.KnowledgeLessons,
     MishkaAutomation.Hooks.EvalCandidates,
+    MishkaAutomation.Hooks.FindingAnswered,
     MishkaAutomation.Hooks.HubDefaultRules
   ]
 

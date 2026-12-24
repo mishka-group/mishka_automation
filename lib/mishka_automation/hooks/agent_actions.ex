@@ -166,7 +166,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       hold whether a webhook must be signed (`Triggers.DefaultsForm`), the sites that may write a
       script language (`ScriptSitesChange :record`), the sites and the servers' caps of memory
       runs (`MemoryAction :control_sites`, `:control_node_cap`), a step type turned on again
-      (`StepTypeSwitch :turn_on`), a block on a kind of step lifted (`BlockRule :destroy`).
+      (`StepTypeSwitch :turn_on`), a block on a kind of step lifted (`BlockRule :destroy`),
+      a pack of checks switched off or made smaller (`CheckPack`), and what a check found marked as
+      known (`Finding :know`, `:ask_known`, #337): an agent never lets its own work through.
     * `:person`: a connection's secret, which would pass through the agent to be typed
       (`Connection :create`, `:update`), and its removal; a webhook's new secret, handed back once
       (`Trigger :new_secret`).
@@ -225,6 +227,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     ChannelAccount,
     ChannelEvent,
     ChannelRoom,
+    CheckPack,
     CodingFile,
     CodingHostChange,
     CodingLine,
@@ -243,6 +246,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     EvalResult,
     EvalRun,
     EvalSuite,
+    Finding,
     GatheredEvent,
     HubCall,
     HubClaim,
@@ -885,6 +889,9 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "runs that wait for a person to read them, with what a card's answer said"},
           {EvalCandidate, [:keep, :master_keep, :put_aside, :master_put_aside],
            "a person reads a run and says whether it was good; an agent never says it for them"},
+          {Finding, [:read], @primary},
+          {Finding, [:note, :over, :agreed],
+           "what a check found, written only by the engine and by the answer of a second person"},
           {EvalRun, [:read], @primary},
           {EvalRun, [:everywhere], @every_site},
           {EvalRun, [:begin, :progress, :finish, :finish_apart, :fail, :halt],
@@ -953,6 +960,16 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MemoryAction, [:control_sites, :control_node_cap]},
     {StepTypeSwitch, [:turn_on]},
     {BlockRule, [:destroy]},
+    {CheckPack,
+     [
+       :switch_off,
+       :master_switch_off,
+       :remove_check,
+       :master_remove_check,
+       :destroy,
+       :master_destroy
+     ]},
+    {Finding, [:know, :master_know, :ask_known, :master_ask_known]},
     {Connection, [:create, :update, :destroy]},
     {MishkaAutomation.ModelProvider, [:create, :update]},
     {MishkaAutomation.ModelProviderKey, [:add, :update]},
@@ -990,6 +1007,20 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {EvalSuite, [:make, :master_make, :configure, :master_configure, :remove, :master_remove]},
     {EvalFullRun, [:start, :master_start, :try_model, :master_try_model]},
+    {CheckPack,
+     [
+       :make,
+       :master_make,
+       :own,
+       :master_own,
+       :change,
+       :master_change,
+       :add_check,
+       :master_add_check,
+       :switch_on,
+       :master_switch_on
+     ]},
+    {Finding, [:block_again, :master_block_again]},
     {EvalCase, [:remove, :master_remove, :fetch_again, :master_fetch_again]},
     {Skill,
      [

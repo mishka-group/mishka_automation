@@ -17,8 +17,8 @@ dead link or a title of two lines reached the person who approves, or the site.
   last round, ask a person ("Go on after ... though its checks did not pass?").
 - A judge may ask or note, never hold: nobody measured yet how often it is right (#333).
 - A sandbox run fixes as a live one and holds nothing.
-- Light, Standard and Strict only write a list into the step. What runs is that list; a new step has
-  none until a person picks.
+- Light, Standard and Strict say how much of its packs a step uses (ADR 0069). A new step has none until
+  a person picks.
 - Every verdict is a row (`StepCheck`) of the attempt it read.
 
 ## What it costs

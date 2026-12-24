@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
   The suite is `MishkaAutomationWeb.Workflow.Proof`'s, read off the paint and again as its cases and runs
-  change; a workflow with no AI step has none. How often the checks passed is read beside it.
+  change; a workflow with no AI step has none. How often the checks passed, and the packs its steps
+  use as the site has them, are read beside it.
   """
 
   use Phoenix.LiveComponent
@@ -56,7 +57,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   defp read(%{assigns: %{workflow: workflow, actor: actor}} = socket) do
     counted? = socket.assigns.checks != []
 
-    MishkaGervaz.Messages.assign_async(socket, [:proof, :rates], fn ->
+    MishkaGervaz.Messages.assign_async(socket, [:proof, :rates, :packs], fn ->
       suite = Proof.suite(workflow, actor)
 
       {:ok,
@@ -66,7 +67,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
            cases: Proof.cases(suite, actor),
            may?: suite != nil and Ash.can?({suite, :configure}, actor, tenant: suite.site_id)
          },
-         rates: if(counted?, do: StepChecks.rates(workflow, actor), else: %{})
+         rates: if(counted?, do: StepChecks.rates(workflow, actor), else: %{}),
+         packs: StepChecks.packs(workflow)
        }}
     end)
   end
@@ -129,7 +131,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
               <span class="text-right">{gettext("Pass")}</span>
             </div>
             <button
-              :for={row <- @checks}
+              :for={row <- StepChecks.rows(@workflow, @packs.result)}
               type="button"
               phx-click="open_step"
               phx-value-step={row.id}

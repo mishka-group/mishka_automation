@@ -30,7 +30,8 @@ defmodule MishkaAutomation.Evals.Check.Links do
     summary: "Every link in the text leads to a page that answers.",
     kind: :verifier,
     runs_on: [:example, :step],
-    profiles: [:standard, :strict],
+    profiles: [:light, :standard, :strict],
+    pack: "content",
     settings: MishkaAutomation.Evals.Check.Links.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext

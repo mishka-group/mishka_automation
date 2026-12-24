@@ -100,8 +100,6 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @assistant_calls_top 20
   @assistant_cost "automation.assistant.max_cost_cents"
   @assistant_cost_shipped 30
-  # Not obeyed yet (TODO.md, Settings): the checks plugin hands a failed check to a person after
-  # this many fix rounds
   @fix_rounds "automation.checks.fix_rounds"
   @fix_rounds_shipped 2
   @eval_days "automation.evals.keep_days"

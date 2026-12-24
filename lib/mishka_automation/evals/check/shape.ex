@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Evals.Check.Shape do
     summary: "The step answered every field it was asked for.",
     runs_on: [:example, :step],
     profiles: [:light, :standard, :strict],
+    pack: "content",
     settings: MishkaAutomation.Evals.Check.Shape.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext

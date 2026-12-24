@@ -37,6 +37,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     Bot,
     BotItem,
     Branch,
+    CheckPack,
     CodingFile,
     CodingLine,
     CodingMachine,
@@ -53,6 +54,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     EvalResult,
     EvalRun,
     EvalSuite,
+    Finding,
     HubCall,
     HubClient,
     HubKey,
@@ -212,6 +214,29 @@ defmodule MishkaAutomation.CrossSiteTest do
         payload: %{}
       },
       action: :write,
+      tenant: site.id,
+      context: @engine
+    )
+
+    {:ok, pack} = Scope.create(CheckPack, :make, %{name: "House rules"}, admin, site.id)
+    check = %{check: "rule.length", options: %{path: "output", most: 60}}
+    {:ok, _pack} = Scope.update(pack, :add_check, %{check: check}, admin)
+
+    Ash.create!(
+      Finding,
+      %{
+        mark: "a finding of #{site.id}",
+        subject: "run:#{run.id}:#{step_run.step_id}",
+        check: "text.alt_text",
+        check_name: "Every image has alt text",
+        verdict: :fail,
+        said: "Image has no alt text",
+        workflow_id: workflow.id,
+        run_id: run.id,
+        last_run_id: run.id,
+        step_id: step_run.step_id
+      },
+      action: :note,
       tenant: site.id,
       context: @engine
     )
@@ -1219,6 +1244,23 @@ defmodule MishkaAutomation.CrossSiteTest do
        fn actor, _home, there ->
          there.rows[MishkaAutomation.BulkWork] |> hd() |> MishkaAutomation.Bulk.undo(actor)
        end, control: false},
+      {CheckPack, [:make, :master_make], "offers a pack to a project of another site",
+       fn actor, home, there ->
+         told = %{name: "Theirs", project_ids: [there.project.id]}
+         Scope.create(CheckPack, :make, told, actor, home.site.id)
+       end},
+      {CheckPack, [:change, :master_change], "offers its pack to a project of another site",
+       fn actor, home, there ->
+         pack = hd(home.rows[CheckPack])
+         Scope.update(pack, :change, %{project_ids: [there.project.id]}, actor)
+       end},
+      {CheckPack, [:remove_check, :master_remove_check],
+       "takes a check out of another site's pack",
+       fn actor, _home, there ->
+         pack = hd(there.rows[CheckPack])
+         [%{"id" => id}] = pack.checks
+         Scope.update(pack, :remove_check, %{check_id: id}, actor)
+       end, only: :site},
       {MishkaAutomation.Skill, [:create, :master_create],
        "keeps a skill for a project of another site",
        fn actor, home, there ->
@@ -2117,6 +2159,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     {RunEvent, :write},
     {MishkaAutomation.Effect, :write},
     {MishkaAutomation.StepCheck, :write},
+    # What a check found, and the answer of the second person, which a hook hears (#337).
+    {Finding, :note},
+    {Finding, :over},
+    {Finding, :agreed},
     # The rows of a bulk action are kept by its own start.
     {MishkaAutomation.BulkRow, :add},
     {Connection, :sign},

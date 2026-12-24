@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   use GuardedStruct
   alias MishkaAutomation.Engine.{Branches, Origin}
-  alias MishkaAutomation.Evals.Grader
+  alias MishkaAutomation.Evals.{Grader, Packs}
   alias MishkaAutomation.PipeKind
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Checks.ProjectRole
@@ -630,15 +630,38 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp check(raw, step_id) when is_map(raw) do
     with {:ok, check} <- Step.Check.builder(raw),
-         {:ok, grader} <- grader(check.check),
+         do: check |> pack() |> check(check, step_id)
+  end
+
+  defp check(_raw, _step_id), do: error(:checks, gettext("A check must be a map."))
+
+  # A line that names a pack is opened when the step runs (`MishkaAutomation.Evals.Packs.expand/2`).
+  defp pack(%{check: key, options: options}),
+    do: Packs.named(%{"check" => key, "options" => options})
+
+  defp check({key, _profile}, check, _step_id) do
+    case Packs.may_name?(key) do
+      true ->
+        {:ok, check}
+
+      false ->
+        error(
+          :checks,
+          plain("default", gettext_noop("The pack of checks {$pack} is not installed now."),
+            pack: key
+          )
+        )
+    end
+  end
+
+  defp check(nil, check, step_id) do
+    with {:ok, grader} <- grader(check.check),
          :ok <- on_a_step(grader),
          :ok <- may_hold(grader, check.when_fails),
          {:ok, _options} <- options(grader, check, step_id) do
       {:ok, check}
     end
   end
-
-  defp check(_raw, _step_id), do: error(:checks, gettext("A check must be a map."))
 
   defp grader(key) do
     case Plugins.fetch(:checks, key) do

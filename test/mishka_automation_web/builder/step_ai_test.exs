@@ -1025,7 +1025,7 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
   end
 
   describe "Checks" do
-    test "a set and a typed rule are saved with the step, and a set of a small list is pressed",
+    test "Standard and Light are the step's packs on that profile, and which is on is pressed",
          ctx do
       workflow = workflow!(ctx, "ai.generate")
       view = ctx.conns.admin |> open(workflow) |> chip("checks")
@@ -1033,14 +1033,19 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
 
       view |> element("#step-checks-set-standard") |> render_click()
       render_async(view)
-      kept = checks(view, workflow)
-      assert "text.links" in Enum.map(kept, & &1["check"])
-      assert Enum.all?(kept, &(&1["when_fails"] in ["hold", "ask"]))
+
+      assert [%{"check" => "pack:content", "options" => %{"profile" => "standard"}}] =
+               checks(view, workflow)
+
       assert has_element?(view, "#step-checks-set-standard[aria-pressed=true]")
 
       view |> element("#step-checks-set-light") |> render_click()
       render_async(view)
-      assert length(checks(view, workflow)) < length(kept)
+
+      assert [%{"check" => "pack:content", "options" => %{"profile" => "light"}}] =
+               checks(view, workflow)
+
+      assert has_element?(view, "#step-checks-set-light[aria-pressed=true]")
       assert found(ctx, workflow, :error) == []
     end
 

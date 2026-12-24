@@ -1293,6 +1293,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:eval_sources), do: gettext("adds examples to an eval suite")
   defp kind_text_of(:eval_cleaners), do: gettext("takes private details out of new examples")
   defp kind_text_of(:checks), do: gettext("adds checks of an answer")
+  defp kind_text_of(:check_packs), do: gettext("adds packs of checks")
   defp kind_text_of(:eval_reports), do: gettext("adds numbers to an eval run")
   defp kind_text_of(:platforms), do: gettext("adds chat platforms")
   defp kind_text_of(:coding_agents), do: gettext("adds coding agents")

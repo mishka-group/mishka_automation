@@ -1325,6 +1325,22 @@ the step made its output, before anything reads it. When it fails it holds the s
 asked to fix it, a **fix round**, then a person decides), asks a person at once, or only writes down
 what it found. Each answer is a `MishkaAutomation.StepCheck`.
 
+**Check pack**:
+A name a step uses a few checks by (#337, ADR 0069, `MishkaAutomation.Evals.Pack`), brought by a plugin or
+made on a site (`MishkaAutomation.CheckPack`). A step keeps the pack and a **profile** (Light, Standard,
+Strict), which says how much of it is on; the engine opens the pack when the step runs, so a check that
+joins it is on everywhere at once.
+_Avoid_: check set, bundle, preset
+
+**Gate** (of a pack):
+One reading of a step's work by a pack: passed, failed or unknown (`MishkaAutomation.Evals.PackGates`).
+
+**Finding**, **New** and **Known**:
+One thing a check found on a live step (`MishkaAutomation.Finding`). A new one keeps its run from going
+on; a known one, which was there before its check or which a person marked with a reason, stops nothing
+until it gets worse. One of a security check is marked by two people.
+_Avoid_: issue, violation, baseline, suppression
+
 **Proofreader**:
 Who reads a text of one language for the check "Grammar and spelling"
 (`MishkaAutomation.Evals.Proofreader`, plugin kind `:proofreaders`). English ships with Automation; a

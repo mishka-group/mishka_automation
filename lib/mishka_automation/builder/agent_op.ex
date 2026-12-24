@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   alias MishkaAutomation.Builder.{AddPipe, Edits, GroupSetup, MoveStep, Rename, StepGuard, Typed}
   alias MishkaAutomation.Builder.WorkflowInputs
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.StepType.{Condition, ForEach}
   alias MishkaAutomation.Workflow.Definition
@@ -553,12 +554,19 @@ defmodule MishkaAutomation.Builder.AgentOp do
        {:setup, plain("default", gettext_noop("The checks of a step are a list of maps."), [])}}
 
   defp checks_offered do
-    for grader <- Plugins.all(:checks),
-        key = Plugins.key(grader),
-        :step in Plugins.values(grader).runs_on do
-      "#{key} (#{grader.info().summary})"
-    end
-    |> Enum.join("; ")
+    checks =
+      for grader <- Plugins.all(:checks),
+          key = Plugins.key(grader),
+          :step in Plugins.values(grader).runs_on,
+          do: "#{key} (#{grader.info().summary})"
+
+    packs =
+      for pack <- Plugins.all(:check_packs) do
+        "#{Packs.key(Plugins.key(pack))} (a pack, its option profile is " <>
+          "#{Enum.join(Packs.profiles(), ", ")}: #{pack.info().summary})"
+      end
+
+    Enum.join(packs ++ checks, "; ")
   end
 
   # A NEW GROUP is the toolbar's + Group: in order, under the key the agent names, else one made
