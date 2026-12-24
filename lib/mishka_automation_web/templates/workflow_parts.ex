@@ -185,6 +185,14 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def latest_line(%{shown_state: :waiting, latest_run: run}, _viewer, _now),
     do: gettext("Waiting for you at \"{$step}\"", step: step_name(run))
 
+  def latest_line(
+        %{shown_state: :failing, skipping_name: name, latest_run: %{state: state}},
+        _viewer,
+        _now
+      )
+      when is_binary(name) and state != :failed,
+      do: gettext("The connection \"{$name}\" is refused", name: name)
+
   def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, now),
     do:
       gettext("Failed at \"{$step}\" · {$time}",

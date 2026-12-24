@@ -12,12 +12,14 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Spend.Words
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Needs
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Page, as: RunPage
+  alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample, StepChecks}
@@ -798,6 +800,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       |> assign(
         line: Needs.line(assigns.workflow),
         older: Needs.older(assigns.workflow),
+        failed: Page.last_failure(assigns.workflow),
         waiting: (assigns.workflow.needing_starts || 0) + (assigns.workflow.needing_runs || 0)
       )
 
@@ -822,6 +825,16 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="workflow-needs-then">
             {@older || Needs.then(@workflow)}
           </p>
+          <p
+            :if={@failed}
+            class="m-0 mt-1 text-[12.5px] font-medium [overflow-wrap:anywhere]"
+            data-testid="workflow-needs-failed"
+          >
+            {gettext("The last run that ended, {$number}, failed: {$why}",
+              number: RunWords.number(@failed),
+              why: Errors.readable(@failed.error) || gettext("the step reported an error")
+            )}
+          </p>
         </div>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -835,6 +848,13 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             ".input {$count :number}\n.match $count\none {{Show the one that waits}}\n* {{Show the {$count} that wait}}",
             count: @waiting
           )}
+        </Components.action_button>
+        <Components.action_button
+          :if={@failed}
+          navigate={RunPage.path(@failed.id, %{"step" => @failed.current_step_id})}
+          data-testid="workflow-open-failed-run"
+        >
+          {gettext("Open the failed run")}
         </Components.action_button>
       </div>
     </section>

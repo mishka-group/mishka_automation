@@ -539,7 +539,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   defp state_query(state), do: Ash.Query.filter(Workflow, state == ^state)
 
   # `shown_state == :failing` written out, an active workflow whose newest run failed or that
-  # skips its runs while a connection is refused (ADR 0020), so the
+  # skips its runs while a connection is refused (ADR 0020; not once starts wait for it), so the
   # database never asks of it whether a run waits for a person (`asks_now`, a subquery): half the
   # time of the read at a thousand workflows.
   defp shown(query, :failing),
@@ -547,7 +547,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       Ash.Query.filter(
         query,
         state == :active and
-          (latest_run_state == :failed or not is_nil(skipping_connection_id))
+          (latest_run_state == :failed or starts_refused)
       )
 
   defp shown(query, state), do: Ash.Query.filter(query, shown_state == ^state)

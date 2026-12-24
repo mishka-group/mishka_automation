@@ -520,9 +520,21 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   @doc """
   Why a held run waits, as its panel says it: the site's "Runs at once on this site", or its
-  workflow's own runs at once or its starts a minute (`held_for`).
+  workflow's own runs at once or its starts a minute (`held_for`); for a trigger's start of a workflow
+  whose connection is refused (its `workflow` loaded), that connection.
   """
   @spec held_text(map()) :: String.t()
+  def held_text(%{
+        started_by_kind: kind,
+        workflow: %{skipping_connection_id: id, skipping_name: name}
+      })
+      when is_binary(id) and kind not in [:person, :workflow],
+      do:
+        gettext(
+          "The connection \"{$name}\" is refused. This run starts by itself, oldest first, once a test of the connection passes or it gets a new secret.",
+          name: name
+        )
+
   def held_text(%{held_for: :site, site_id: site_id}),
     do:
       gettext(

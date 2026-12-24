@@ -57,6 +57,17 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowSkips do
     end
   end
 
+  calculations do
+    calculate :starts_refused,
+              :boolean,
+              expr(
+                not is_nil(skipping_connection_id) and
+                  (while_refused == :skip or fragment("? = '{}'", waits_for))
+              ) do
+      description "Whether a refused connection is what its page tells first: it skips its starts, or none waits for that connection yet. One that waits is told as waiting (ADR 0065)."
+    end
+  end
+
   attributes do
     attribute :refused_before_skip, :integer do
       public? true

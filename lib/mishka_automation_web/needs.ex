@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Needs do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Triggers.Waiting
@@ -114,9 +115,13 @@ defmodule MishkaAutomationWeb.Needs do
   live one does not: they keep their version, and how to use the new one; else nil.
   """
   @spec older(map()) :: String.t() | nil
-  def older(%{needing_starts: count, live_needs: %{"starts" => starts}, waits_for: waits_for})
+  def older(
+        %{needing_starts: count, live_needs: %{"starts" => starts}, waits_for: waits_for} =
+          workflow
+      )
       when is_integer(count) and count > 0 do
-    now = starts |> Map.values() |> Enum.concat()
+    # A refused connection holds the starts of every version (`Skips.needs/1`).
+    now = starts |> Map.values() |> Enum.concat() |> Enum.concat(Skips.needs(workflow))
 
     case Enum.any?(waits_for, &(&1 in now)) do
       true ->

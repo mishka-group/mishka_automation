@@ -526,8 +526,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     )
   end
 
-  # The held runs of the workflow: all that wait for no need, those of its triggers, those held for
-  # their minute, and those held for exactly what this start needs.
+  # The held runs of the workflow: all that wait for no need and those of them started by hand, those
+  # of its triggers, those held for their minute, and those held for exactly what this start needs.
   defp waiting(workflow, needs) do
     held = Ash.Query.filter(Run, workflow_id == ^workflow.id and state == :held)
 
@@ -535,6 +535,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       held,
       [
         {:all, :count, query: [filter: expr(held_for != :needs)]},
+        {:by_hand, :count,
+         query: [filter: expr(held_for != :needs and started_by_kind in ^@by_hand)]},
         {:starts, :count, query: [filter: expr(started_by_kind not in ^@by_hand)]},
         {:minute, :count, query: [filter: expr(held_for == :per_minute)]},
         {:same, :count,
@@ -586,16 +588,22 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   (`site_free_slots/1`), nil when it starts now. `:first` is the run that opens a held spell
   (none of the workflow's runs waits yet), the one its owner is told about
   (`MishkaAutomation.Resources.Notifiers.TellOwner`). The starts of its triggers that wait for
-  their minute hold it back in nothing. Ask it under the start lock. Three reads.
+  their minute hold it back in nothing, nor do any of them while a connection is refused, since they
+  don't begin then (ADR 0020). Ask it under the start lock. Three reads.
   """
   @spec hold(map(), String.t() | nil) :: {:workflow | :site | :needs, :first | :behind} | nil
   def hold(workflow, key \\ nil) do
     needs = Needs.of_workflow(workflow, key)
     waiting = waiting(workflow, needs)
 
+    before =
+      if is_nil(workflow.skipping_connection_id),
+        do: waiting.all - waiting.minute,
+        else: waiting.by_hand
+
     hold(
       workflow,
-      %{waiting | all: waiting.all - waiting.minute},
+      %{waiting | all: before},
       Needs.missing(needs, workflow.site_id),
       true
     )

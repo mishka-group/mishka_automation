@@ -14,8 +14,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
       (UTC), and `gathering_events` and `oldest_gathering_at`, the events that wait to be gathered
       into a run (#344), all read in the row's own query (`shown/0`);
     * what a release asks of each workflow with waiting runs, in one read
-      (`MishkaAutomation.Resources.Actions.ReleaseHeld`): `oldest_held_at`, `held_for_minute`,
-      `held_with_needs`, `going_count`, `started_lately` and `oldest_started_lately`.
+      (`MishkaAutomation.Resources.Actions.ReleaseHeld`): `oldest_held_at`, `held_by_hand`,
+      `held_for_minute`, `held_with_needs`, `going_count`, `started_lately` and `oldest_started_lately`.
 
   The AshOban trigger `:start_waiting` (one job a workflow, no scheduler) runs at the time the
   next of its waiting starts may begin. It exists only while starts wait for their minute: the
@@ -235,6 +235,15 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStarts do
 
     min :oldest_held_at, :runs, :inserted_at do
       filter expr(state == :held and held_for != :needs)
+      multitenancy :bypass
+      authorize? false
+    end
+
+    count :held_by_hand, :runs do
+      filter expr(
+               state == :held and held_for != :needs and started_by_kind in [:person, :workflow]
+             )
+
       multitenancy :bypass
       authorize? false
     end

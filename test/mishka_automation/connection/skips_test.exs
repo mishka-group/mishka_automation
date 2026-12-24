@@ -230,6 +230,86 @@ defmodule MishkaAutomation.Connection.SkipsTest do
     end
   end
 
+  describe "starts that waited their turn when the connection was refused" do
+    # One run at once: the first is under way when the others come.
+    defp queued!(ctx, does) do
+      settings = %{refused_before_skip: 1, while_refused: does, max_parallel_runs: 1}
+      MishkaAutomation.update_workflow_settings!(ctx.workflow, settings, ctx.opts)
+
+      ids =
+        for number <- 1..3, do: again!(ctx, "event-#{number}").run_id
+
+      drain()
+      ids
+    end
+
+    defp again!(ctx, event_id) do
+      {:ok, signal} =
+        MishkaAutomation.fire_trigger(ctx.row, %{event_id: event_id},
+          tenant: ctx.site.id,
+          context: @engine
+        )
+
+      signal
+    end
+
+    defp by_hand!(ctx) do
+      by_hand = start_run!(%{workflow_id: ctx.workflow.id, input: %{}}, ctx.opts)
+      drain()
+      run(ctx, by_hand.id)
+    end
+
+    @tag :capture_log
+    test "wait for it from then on, and hold no run by hand", ctx do
+      [first, second, third] = queued!(ctx, :wait)
+      assert run(ctx, first).state == :failed
+
+      for id <- [second, third] do
+        assert %{state: :held, held_for: :needs, needs: ["connection:" <> connection]} =
+                 run(ctx, id)
+
+        assert connection == ctx.connection.id
+      end
+
+      # They still count as starts that wait, and an event heard before is not heard again.
+      assert Ash.load!(workflow(ctx), :waiting_starts, authorize?: false).waiting_starts == 2
+      assert again!(ctx, "event-3").outcome == :repeated
+
+      by_hand = by_hand!(ctx)
+      assert by_hand.state == :failed
+      assert by_hand.error =~ "401"
+      assert run(ctx, second).state == :held
+
+      stub_net(&Req.Test.json(&1, %{"ok" => true}))
+      MishkaAutomation.test_connection!(ctx.connection, ctx.opts)
+      drain()
+      {second, third} = {run(ctx, second), run(ctx, third)}
+      assert {second.state, third.state} == {:succeeded, :succeeded}
+      # One at once, the oldest first.
+      assert DateTime.compare(third.started_at, second.finished_at) in [:gt, :eq]
+    end
+
+    @tag :capture_log
+    test "of a workflow that skips its starts wait too, and say so; a run by hand begins", ctx do
+      [first, second, third] = queued!(ctx, :skip)
+      assert run(ctx, first).state == :failed
+      assert %{state: :held, held_for: :workflow} = waits = run(ctx, second)
+
+      assert waits
+             |> Ash.load!(:workflow, authorize?: false)
+             |> MishkaAutomationWeb.Run.Parts.held_text()
+             |> unmarked() =~ ~s(The connection "Warehouse API" is refused.)
+
+      assert by_hand!(ctx).state == :failed
+      assert run(ctx, second).state == :held
+
+      stub_net(&Req.Test.json(&1, %{"ok" => true}))
+      MishkaAutomation.test_connection!(ctx.connection, ctx.opts)
+      drain()
+      assert {run(ctx, second).state, run(ctx, third).state} == {:succeeded, :succeeded}
+    end
+  end
+
   defp try_again,
     do: AshOban.Test.schedule_and_run_triggers({MishkaAutomation.Connection, :try_again})
 

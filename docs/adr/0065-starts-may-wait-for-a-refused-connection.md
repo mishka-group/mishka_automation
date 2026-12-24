@@ -28,6 +28,12 @@ skipped rows. For a news check that is right, since an old start is worth nothin
    without the connection.
 6. **A run started by hand and a memory run do as before**: the first runs, the second is skipped with the
    reason, as it has no row to wait in. A caller that waits for its answer is told at once.
+7. **Starts that waited their turn already wait for it too.** The first release after the refusal gives them
+   the reason, so they are counted and told with the rest, and a run by hand passes them: they hold no slot
+   and no place before it. In a workflow that skips, such starts keep their place and say which connection
+   they wait for.
+8. **A start that waits is no failure.** Once one waits, the workflow shows its newest run's state, not
+   "Failing".
 
 ## What a person meets
 

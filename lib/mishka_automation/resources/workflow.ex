@@ -1049,7 +1049,7 @@ defmodule MishkaAutomation.Workflow do
                   state == :paused -> :paused
                   state == :archived -> :archived
                   latest_run_state == :failed -> :failing
-                  not is_nil(skipping_connection_id) -> :failing
+                  starts_refused -> :failing
                   asks_now -> :waiting
                   latest_run_state in [:held, :queued, :running, :waiting] -> :running
                   true -> :healthy
@@ -1058,7 +1058,7 @@ defmodule MishkaAutomation.Workflow do
       public? true
       constraints one_of: [:healthy, :running, :waiting, :failing, :paused, :draft, :archived]
 
-      description "The state the pages show (#75): its own state; for one that runs, its newest run's outside the sandbox, except that a card any of those runs waits on shows it waiting, and one that skips its runs while a connection is refused (ADR 0020) is failing."
+      description "The state the pages show (#75): its own state; for one that runs, its newest run's outside the sandbox, except that a card any of those runs waits on shows it waiting, and one that skips its runs while a connection is refused (ADR 0020) is failing. Once a start waits for that connection instead (ADR 0065) it waits: a start that waits is no failure."
     end
 
     calculate :urgency,

@@ -144,6 +144,64 @@ defmodule MishkaAutomationWeb.ConnectionSkipsPageTest do
            )
   end
 
+  # Three refused calls, so the next starts of its triggers wait for the connection.
+  defp refused!(ctx, settings) do
+    keep = Map.merge(%{refused_before_skip: 1, while_refused: :wait}, settings)
+    MishkaAutomation.update_workflow_settings!(ctx.workflow, keep, ctx.opts)
+    fire!(ctx)
+  end
+
+  defp shown(ctx, id),
+    do: Ash.get!(MishkaAutomation.Run, id, Keyword.put(ctx.opts, :load, [:shown_state]))
+
+  @tag :capture_log
+  test "starts that wait are no failure and wait for the live version's own connection", ctx do
+    %{run_id: failed} = refused!(ctx, %{})
+    [first, second] = for _start <- 1..2, do: fire!(ctx)
+
+    assert {shown(ctx, first.run_id).shown_state, shown(ctx, second.run_id).shown_state} ==
+             {:needs, :needs}
+
+    master = create_user_with_permissions!(["*"])
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+
+    for user <- [ctx.admin, master], tab <- ["", "?tab=triggers"] do
+      conn = build_conn_for_host() |> log_in(user)
+
+      {:ok, view, _html} =
+        live(conn, "/admin/dashboard/automation/workflows/#{ctx.workflow.id}#{tab}")
+
+      render_async(view)
+      assert has_element?(view, "[data-testid=workflow-needs-title]", words("2 starts wait"))
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-needs-then]",
+               words("Starts go on in order when it is back")
+             )
+
+      refute has_element?(view, "[data-testid=workflow-banner][data-kind=failing]")
+
+      # The failure before them is said and opens.
+      assert has_element?(view, "[data-testid=workflow-needs-failed]", "401")
+      assert has_element?(view, "[data-testid=workflow-open-failed-run][href*='#{failed}']")
+    end
+
+    by_hand = start_run!(%{workflow_id: ctx.workflow.id, input: %{}}, ctx.opts)
+    drain()
+    ended = shown(ctx, by_hand.id)
+    assert ended.shown_state == :fail, "a run by hand begins, and meets the refusal at its step"
+    assert ended.error =~ "401"
+
+    {:ok, view, _html} =
+      live(ctx.conn, "/admin/dashboard/automation/workflows/#{ctx.workflow.id}")
+
+    assert has_element?(
+             view,
+             "[data-testid=workflow-open-failed-run][href*='#{by_hand.id}']"
+           )
+  end
+
   @tag :capture_log
   test "a skipped run says why, can be run again, and the Runs list filters it", ctx do
     %{run_id: id, note: note} = skipped!(ctx)

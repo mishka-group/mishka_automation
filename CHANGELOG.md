@@ -38,7 +38,8 @@
 - A plugin may write what the card of an agent's call says (`"hub:card"`).
 - A workflow says what its starts do while a connection is refused: they are skipped, as before, or they
   wait and go on in order once the connection is tested or gets a new secret ("While a connection is
-  refused" on its Settings tab).
+  refused" on its Settings tab). Starts that waited their turn when it was refused wait for it as well, a run
+  by hand begins, and a workflow whose starts wait doesn't read as failing.
 - The MCP hub offers no tool that names no site, such as reading archived sites or making one: a key works
   for one site. A master does these on the Sites page.
 - "Send an email" goes to people too: somebody picked by name, everyone with a role in the project

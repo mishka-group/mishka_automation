@@ -50,10 +50,38 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   # needs is missing.
   defp needed(workflow, actor) do
     case Needs.of_workflow(workflow, actor) do
-      [] -> workflow
-      said -> Ash.Resource.put_metadata(workflow, :needs_said, said)
+      [] ->
+        workflow
+
+      said ->
+        workflow
+        |> Ash.Resource.put_metadata(:needs_said, said)
+        |> Ash.Resource.put_metadata(:last_failure, last_failure(workflow, actor))
     end
   end
+
+  # What waits is newer than the run that failed, whose own banner is gone then: one query, only for
+  # a workflow that waits, and none when that banner is there.
+  defp last_failure(%{latest_run: %{state: :failed}}, _actor), do: nil
+
+  defp last_failure(workflow, actor) do
+    Run
+    |> Ash.Query.filter(
+      workflow_id == ^workflow.id and not sandbox and state in [:succeeded, :failed]
+    )
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.Query.load(:number)
+    |> Ash.read_one(actor: actor, tenant: workflow.site_id)
+    |> case do
+      {:ok, %{state: :failed} = run} -> run
+      _went_well_or_none -> nil
+    end
+  end
+
+  @doc "The last run of a `workflow` that waits, when it failed and nothing went well since; else nil."
+  @spec last_failure(Workflow.t()) :: Run.t() | nil
+  def last_failure(%{__metadata__: metadata}), do: metadata[:last_failure]
 
   @doc "What `workflow` waits for and why (`MishkaAutomationWeb.Needs`), `[]` for nothing."
   @spec needs(Workflow.t()) :: [MishkaAutomation.WaitReason.Said.t()]
@@ -868,11 +896,14 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     do: %{kind: :none}
 
   # Its newest run has not begun: it says what it waits for, not the step of a run that stands still.
-  def banner(%{shown_state: :running, latest_run: %{shown_state: :held} = run}, _viewer) do
+  def banner(
+        %{shown_state: :running, latest_run: %{shown_state: :held} = run} = workflow,
+        _viewer
+      ) do
     %{
       kind: :held,
       title: gettext("Run {$number} waits its turn", number: Words.number(run)),
-      text: RunParts.held_text(run),
+      text: RunParts.held_text(%{run | workflow: workflow}),
       run: run
     }
   end

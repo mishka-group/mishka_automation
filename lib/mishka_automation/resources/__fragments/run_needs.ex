@@ -22,8 +22,20 @@ defmodule MishkaAutomation.Resources.Fragments.RunNeeds do
     update :needs_missing do
       description "The engine: something a start that waits its turn needs is missing now."
       accept []
+
+      argument :also, {:array, :string},
+        allow_nil?: false,
+        default: [],
+        description: "What it did not need when it came: a connection refused since."
+
       change filter(expr(state == :held and held_for != :needs))
       change set_attribute(:held_for, :needs)
+
+      change atomic_update(
+               :needs,
+               expr(fragment("? || ?::text[]", needs, ^arg(:also))),
+               cast_atomic?: false
+             )
     end
 
     update :needs_met do

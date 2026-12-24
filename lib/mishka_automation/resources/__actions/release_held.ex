@@ -12,7 +12,10 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
   A held run begins while
 
-    * its workflow is on and skips nothing for a refused connection (ADR 0020), else it waits;
+    * its workflow is on, else it waits;
+    * for a trigger's start, its workflow has no connection that is refused (ADR 0020). One of a
+      workflow that keeps its starts waiting (ADR 0065) waits for that connection from then on
+      (`held_for: :needs`), whatever held it before; a run started by hand begins, as ever;
     * its workflow has a free slot (`max_parallel_runs`) and the site has one ("Runs at once on
       this site", `Fire.site_free_slots/1`);
     * for a trigger's start, its workflow's triggers started fewer than `per_minute` runs in the
@@ -48,6 +51,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   require Ash.Query
   require Ash.Sort
 
+  alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Needs
   alias MishkaAutomation.Engine.Needs.Notice
   alias MishkaAutomation.Resources.Actions.Fire
@@ -114,11 +118,40 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
   defp able(site_id) do
     workflows = workflows(site_id)
 
-    case workflows |> Enum.filter(&(&1.held_with_needs > 0)) |> set_aside(site_id) do
+    refused = Enum.flat_map(workflows, &refused_since/1)
+    needing = workflows |> Enum.filter(&(&1.held_with_needs > 0)) |> set_aside(site_id)
+
+    case refused ++ needing do
       [] -> {workflows, []}
       aside -> {workflows(site_id), for({id, needs, true} <- aside, do: {id, needs})}
     end
   end
+
+  # The starts of its triggers that waited their turn when a connection of theirs was refused, while
+  # the workflow keeps its starts waiting: two reads, only then.
+  defp refused_since(
+         %{while_refused: :wait, skipping_connection_id: id, oldest_held_at: %DateTime{}} =
+           workflow
+       )
+       when is_binary(id) do
+    also = Skips.needs(%{workflow | waits_for: []})
+
+    starts =
+      workflow
+      |> held()
+      |> Ash.Query.filter(
+        started_by_kind not in ^@by_hand and not fragment("? && ?::text[]", needs, ^also)
+      )
+
+    with true <- Ash.exists?(starts, tenant: workflow.site_id, authorize?: false),
+         missing when missing != %{} <- Needs.missing(also, workflow.site_id) do
+      [wait_for(starts, workflow, missing, %{also: also})]
+    else
+      _none_or_back -> []
+    end
+  end
+
+  defp refused_since(_workflow), do: []
 
   defp set_aside([], _site_id), do: []
 
@@ -144,14 +177,13 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
   defp aside(workflow, missing) do
     needs = Map.keys(missing)
+    starts = workflow |> held() |> Ash.Query.filter(fragment("? && ?::text[]", needs, ^needs))
+    [wait_for(starts, workflow, missing, %{})]
+  end
 
+  defp wait_for(starts, workflow, missing, input) do
     %Ash.BulkResult{status: :success} =
-      Run
-      |> Ash.Query.filter(
-        workflow_id == ^workflow.id and state == :held and held_for != :needs and
-          fragment("? && ?::text[]", needs, ^needs)
-      )
-      |> Ash.bulk_update(:needs_missing, %{},
+      Ash.bulk_update(starts, :needs_missing, input,
         tenant: workflow.site_id,
         authorize?: false,
         strategy: :atomic,
@@ -159,7 +191,7 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
         notify?: true
       )
 
-    [{workflow.id, needs, Needs.begin(workflow, missing)}]
+    {workflow.id, Map.keys(missing), Needs.begin(workflow, missing)}
   end
 
   defp workflows(site_id) do
@@ -172,12 +204,14 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
       :max_parallel_runs,
       :max_run_seconds,
       :skipping_connection_id,
+      :while_refused,
       :starts_wait_most,
       :starts_wait_hours,
       :waits_for
     ])
     |> Ash.Query.load([
       :oldest_held_at,
+      :held_by_hand,
       :held_for_minute,
       :held_with_needs,
       :waiting_starts,
@@ -190,8 +224,13 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
 
   defp begins?(workflow),
     do:
-      workflow.state == :active and is_nil(workflow.skipping_connection_id) and
-        not is_nil(workflow.oldest_held_at) and slots(workflow) > 0
+      workflow.state == :active and slots(workflow) > 0 and
+        if(refused?(workflow),
+          do: workflow.held_by_hand > 0,
+          else: not is_nil(workflow.oldest_held_at)
+        )
+
+  defp refused?(workflow), do: not is_nil(workflow.skipping_connection_id)
 
   defp slots(workflow), do: max(workflow.max_parallel_runs - workflow.going_count, 0)
 
@@ -234,6 +273,14 @@ defmodule MishkaAutomation.Resources.Actions.ReleaseHeld do
     |> elem(0)
     |> Enum.reverse()
   end
+
+  # While a connection is refused only what a person or another workflow started begins.
+  defp oldest(%{skipping_connection_id: id} = workflow, most, _starts) when is_binary(id),
+    do:
+      workflow
+      |> held()
+      |> Ash.Query.filter(started_by_kind in ^@by_hand)
+      |> read(most, workflow)
 
   defp oldest(workflow, most, starts) when starts >= most,
     do: workflow |> held() |> read(most, workflow)
