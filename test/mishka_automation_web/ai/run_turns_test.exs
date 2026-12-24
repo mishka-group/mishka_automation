@@ -133,7 +133,7 @@ defmodule MishkaAutomationWeb.AI.RunTurnsTest do
     settings = %{answered_by: [], timeout_hours: nil}
     card = Review.decision([asked], 1, settings, %{actor: ctx.admin})
     refute inspect(card) =~ "sk-asked"
-    assert card.body == "To: me\nApi key: [hidden]"
+    assert "To: me\nApi key: [hidden]\nHidden here: Api key." <> _why = card.body
     assert card.look["code"] =~ ~s("to": "me")
 
     [turn] = Ash.read!(MishkaAutomation.AgentTurn, opts(ctx))

@@ -218,13 +218,14 @@ defmodule MishkaAutomation.AI.AgentTest do
       assert decision.chips == []
       assert decision.first == [%{"text" => "Publish a blog post", "effect" => "outside"}]
 
-      assert String.split(decision.body, "\n") == [
+      assert [
                "Title: Autumn news",
                "Body: Line one 2. Something else",
                "Api key: [hidden]",
                "Featured: yes",
-               "Tags: a, b"
-             ]
+               "Tags: a, b",
+               "Hidden here: Api key." <> _why
+             ] = String.split(decision.body, "\n")
 
       refute decision.body =~ "blog:blog_post"
       assert decision.look["code"] =~ ~s("tool": "blog:blog_post:publish")
