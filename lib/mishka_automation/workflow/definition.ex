@@ -1100,6 +1100,9 @@ defmodule MishkaAutomation.Workflow.Definition do
       (`MishkaAutomation.Triggers.Events.field_values/2`); shown on the trigger.
     * `rule: "trigger_field"`: a start's "Only when" reads a field its event does not hand
       (`MishkaAutomation.Triggers.Events.field_paths/1`); shown on the trigger.
+    * `rule: "start_input"`: a start that hands a run known values (a schedule, an event whose fields
+      are known) hands none for an input the workflow requires and gives no default, so it starts
+      nothing; shown on the trigger.
     * `rule: "no_role"`: a step tells or asks a `role:` that is no role of a project, which then
       counts as publisher (`MishkaAutomation.Resources.Checks.ProjectRole.roles/0`); shown on the step.
     * `rule: "gather_unread"`: a start gathers its events (`MishkaAutomation.Triggers.Gather`) and
@@ -1143,6 +1146,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         unknown_roles(definition.steps) ++
         trigger_loops(definition, site_id) ++
         no_answers(definition) ++
+        short_starts(definition) ++
         gathered_unread(definition) ++
         gathered_less(definition, site_id) ++
         listed_less(definition, site_id) ++
@@ -1183,6 +1187,45 @@ defmodule MishkaAutomation.Workflow.Definition do
         )
 
       %{trigger: n, rule: "no_answer", message: message}
+    end
+  end
+
+  # A start whose values are known and hold nothing for an input a run cannot begin without: each of
+  # its runs is refused (`MishkaAutomation.Resources.Changes.StartRun`).
+  defp short_starts(%{inputs: %{fields: fields}, triggers: triggers}) do
+    needed = for %{required: true, default: nil} = field <- fields, do: field
+
+    for {start, n} <- Enum.with_index(triggers, 1),
+        needed != [],
+        [_one | _more] = given <- [hands(start)],
+        [_missing | _rest] = short <- [Enum.reject(needed, &(&1.name in given))] do
+      message =
+        gettext(
+          "This start hands no {$inputs}, which every run needs, so it starts nothing.",
+          inputs: Enum.map_join(short, ", ", &"\"#{&1.label || &1.name}\"")
+        )
+
+      %{trigger: n, rule: "start_input", message: message}
+    end
+  end
+
+  defp short_starts(_no_shape), do: []
+
+  # The names a start hands its run, `[]` when nobody knows them before it comes.
+  defp hands(%{type: "event", settings: %{event: event}} = start) when is_binary(event) do
+    if Gather.gathers?(start),
+      do: [],
+      else: event |> Events.field_paths() |> Enum.map(&(&1 |> String.split(".") |> hd()))
+  end
+
+  defp hands(%{type: type}) do
+    with {:ok, module} <- Plugins.fetch(:trigger_types, type),
+         true <- function_exported?(module, :gives, 0),
+         names = Enum.map(module.gives(), & &1.name),
+         false <- Enum.any?(names, &String.contains?(&1, "<")) do
+      names
+    else
+      _unknown -> []
     end
   end
 

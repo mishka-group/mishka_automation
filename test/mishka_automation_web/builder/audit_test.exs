@@ -575,6 +575,35 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert ruled(found.(~s(name is "image"), "editor"), "trigger_value") == []
   end
 
+  test "a schedule that hands no value for an input every run needs is told", ctx do
+    found = fn field, type, settings ->
+      @draft
+      |> Map.put("triggers", [%{"type" => type, "settings" => settings}])
+      |> Map.put("inputs", %{
+        "fields" => [Map.merge(%{"name" => "message", "label" => "Message"}, field)]
+      })
+      |> document()
+      |> Audit.findings(ctx(ctx))
+      |> ruled("start_input")
+    end
+
+    nightly = %{"cron" => "0 2 * * *"}
+    needed = %{"type" => "string", "required" => true}
+
+    assert [%{level: :warning, group: "Before you publish", message: message}] =
+             found.(needed, "schedule", nightly)
+
+    assert message =~ ~s("Message") and message =~ "starts nothing"
+
+    assert [_told] = found.(needed, "event", %{"event" => "cms_core:media:any_create"})
+
+    assert found.(Map.put(needed, "default", "Hello"), "schedule", nightly) == []
+    assert found.(%{needed | "required" => false}, "schedule", nightly) == []
+    assert found.(needed, "manual", %{}) == []
+    assert found.(needed, "event", %{"event" => "shop:nobody:knows"}) == []
+    assert found.(Map.put(needed, "name", "scheduled_for"), "schedule", nightly) == []
+  end
+
   test "a condition of a start on a field its event never hands is told, with the ones it has",
        ctx do
     found = fn event, only_when ->
