@@ -192,6 +192,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     socket
     |> assign(
       page_title: gettext("Run {$number}", number: Words.number(run)),
+      # The back arrow of the core's top bar on a phone: a run goes back to its workflow (#78).
+      topbar_back: %{
+        label: run.workflow.name,
+        path: MishkaAutomationWeb.Routes.workflow_path(run.workflow_id)
+      },
       run: run,
       zone: RunList.zone(run.site_id),
       context: context,

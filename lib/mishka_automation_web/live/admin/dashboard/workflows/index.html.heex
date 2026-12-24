@@ -114,10 +114,12 @@ SPDX-License-Identifier: Apache-2.0
           data-testid="workflows-filters"
         >
           <PageFilters.filter table={table} name={:q} testid="workflows-filter-q" />
-          <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
-          <PageFilters.filter table={table} name={:owner} testid="workflows-filter-owner" />
-          <PageFilters.filter table={table} name={:level} testid="workflows-filter-level" />
-          <PageFilters.filter table={table} name={:trigger} testid="workflows-filter-trigger" />
+          <.more_filters params={@params}>
+            <PageFilters.filter table={table} name={:project} testid="workflows-filter-project" />
+            <PageFilters.filter table={table} name={:owner} testid="workflows-filter-owner" />
+            <PageFilters.filter table={table} name={:level} testid="workflows-filter-level" />
+            <PageFilters.filter table={table} name={:trigger} testid="workflows-filter-trigger" />
+          </.more_filters>
         </div>
       </PageFilters.form>
     </:filter_actions>

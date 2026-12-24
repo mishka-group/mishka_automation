@@ -210,6 +210,9 @@ defmodule MishkaAutomationWeb.Components do
   it once per page, at the top. Reduced motion is respected: every loop stops, and meaning stays
   in colour, words and icons.
 
+  A control drawn 28 or 30px high is at least 36px on a phone, where a thumb presses it (board
+  "Mobile"): one rule here, so no page writes it for each of its buttons and chips.
+
   Given the page (its LiveView module, `page={__MODULE__}`) and the reader (`user`), it also draws
   the phone's bar for the thumb (`MishkaAutomationWeb.ThumbBar`), with the page's
   `@sidebar_counts` (`counts`), which the core keeps live, so its Decisions count moves with them.
@@ -254,7 +257,7 @@ defmodule MishkaAutomationWeb.Components do
       .mk-btn{transition:filter .15s,transform .1s}.mk-btn:hover{filter:brightness(1.05)}.mk-btn:active{transform:translateY(1px)}
       .mk-b2{transition:background .15s,border-color .15s}.mk-b2:hover{background:#f7f6f3;border-color:#dcdad3}
       .mk-field:focus,.mk-field:focus-visible{border-color:#8b87ea;box-shadow:0 0 0 3px rgba(109,105,230,.16)}
-      @media (max-width: 640px){body:has([data-testid=automation-thumb-bar]) main{padding-bottom:66px}}
+      @media (max-width: 640px){body:has([data-testid=automation-thumb-bar]) main{padding-bottom:66px}main :is(a,button,label,select):is([class~="h-7"],[class*="h-[28px]"],[class*="h-[30px]"]){min-height:36px}}
       @media (prefers-reduced-motion: reduce){.mk-pulse-g,.mk-pulse-i,.mk-pulse-a,.mk-stripes,.mk-skel,.mk-in,.mk-tick,.mk-pop,.mk-new,.mk-caret,.mk-blink{animation:none}.mk-late{opacity:1}.mk-card:hover{transform:none}}
     </style>
     """
@@ -303,6 +306,10 @@ defmodule MishkaAutomationWeb.Components do
   then starts its buttons with the Live button (`MishkaAutomationWeb.Live.switch/1`) and shows the
   "Live is paused" band under itself while the page is held. A head given no `live_held` has
   neither.
+
+  On a phone the core's top bar already says the name of a page of the menu, so a head whose title
+  is its last crumb keeps both for a screen reader only and the page starts with what it holds
+  (#78). The page of one thing keeps its title: the bar names the list it belongs to.
   """
   attr(:title, :string, required: true)
   attr(:crumbs, :list, default: [])
@@ -318,12 +325,17 @@ defmodule MishkaAutomationWeb.Components do
   slot(:actions)
 
   def page_head(assigns) do
+    assigns = assign(assigns, :in_bar, in_bar?(assigns.title, List.last(assigns.crumbs)))
+
     ~H"""
     <div class="flex flex-wrap items-start justify-between gap-4" data-testid={@testid}>
       <div class="min-w-0 flex-[1_1_420px]">
         <div
           :if={@crumbs != []}
-          class="text-[11px] font-bold uppercase tracking-[0.1em] text-[#4f4bcc]"
+          class={[
+            "text-[11px] font-bold uppercase tracking-[0.1em] text-[#4f4bcc]",
+            @in_bar && "max-[640px]:sr-only"
+          ]}
           data-testid="page-crumbs"
         >
           <span :for={{crumb, index} <- Enum.with_index(@crumbs)}>
@@ -331,7 +343,7 @@ defmodule MishkaAutomationWeb.Components do
             <.link
               :if={crumb[:navigate]}
               navigate={crumb.navigate}
-              class="text-inherit no-underline hover:text-[#3b37a8]"
+              class="text-inherit no-underline hover:text-[#3b37a8] max-[640px]:inline-block max-[640px]:py-2.5"
             >
               {crumb.label}
             </.link>
@@ -341,6 +353,7 @@ defmodule MishkaAutomationWeb.Components do
         <div class="mt-1.5 flex flex-wrap items-center gap-3">
           <h1 class={[
             "m-0 text-[32px] font-medium leading-[1.1] tracking-[-0.01em] text-[#17161a]",
+            @in_bar && "max-[640px]:sr-only",
             serif()
           ]}>
             {@title}
@@ -362,6 +375,9 @@ defmodule MishkaAutomationWeb.Components do
     <LivePage.live_band :if={@live_held not in [:off, nil]} held={@live_held} testid="page-live-band" />
     """
   end
+
+  defp in_bar?(title, %{label: title} = last), do: is_nil(last[:navigate])
+  defp in_bar?(_title, _last), do: false
 
   defp serif, do: @serif
 
