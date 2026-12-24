@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Settings.RolesTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Bots.Account
   alias MishkaAutomation.People.Roster
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Settings.Roles
@@ -142,6 +143,23 @@ defmodule MishkaAutomation.Settings.RolesTest do
     %{count: 2, names: names} = Roles.holders("admin:dashboard:automation", ctx.site.id)
     assert Enum.sort(names) == Enum.sort([to_string(ctx.admin.email), to_string(holder.email)])
     assert %{count: 0} = Roles.holders("admin:api:automation", ctx.site.id)
+  end
+
+  test "a bot's account is not counted among the people a permission card names", ctx do
+    installer = create_user_with_permissions!(["*"], site_id: ctx.site.id)
+    refute MishkaAutomation.Provision.install(ctx.site.id, installer)[:error]
+    key = "admin:dashboard:automation"
+    before = Roles.holders(key, ctx.site.id)
+
+    bot =
+      MishkaAutomation.make_bot!(
+        %{name: "Site helper", job: "Answers from the notes.", tools: ["knowledge.search"]},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    :ok = Account.open(bot.account_id, ctx.site.id, ["admin:dashboard:automation:workflow"])
+    assert Roles.holders(key, ctx.site.id) == before
   end
 
   describe "the roles that answer on every site at once" do
