@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.Channels.ConnectParts do
   defp checks(_step, found, _at, _ready?), do: found
 
   defp ring(:done), do: "border-[#1f9d6b] bg-[#1f9d6b] text-white"
-  defp ring(:now), do: "mk-glow border-[#5b57d6] bg-[#5b57d6] text-white"
+  defp ring(:now), do: "mk-pulse-i border-[#5b57d6] bg-[#5b57d6] text-white"
   defp ring(:next), do: "border-[#dcdad3] bg-white text-[#6f6d68]"
 
   defp line(_at, true), do: "bg-transparent"

@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   @dots %{
     healthy: "bg-[#2fa36b]",
     slow: "bg-[#d99a2b]",
-    reading: "bg-[#d99a2b] animate-[mk-pulse_2s_infinite]",
+    reading: "bg-[#d99a2b] mk-pulse-a",
     unreachable: "bg-[#c4566f]",
     paused: "bg-[#cfcdc6]",
     off: "bg-[#cfcdc6]",

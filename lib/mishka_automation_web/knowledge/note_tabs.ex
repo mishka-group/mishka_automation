@@ -930,7 +930,7 @@ defmodule MishkaAutomationWeb.Knowledge.NoteTabs do
             <span class={[
               "mt-[5px] size-2 flex-none rounded-full",
               line.dot,
-              line[:pulse] && "[animation:mk-pulse_2s_infinite]"
+              line[:pulse] && "mk-pulse-a"
             ]}></span>
             <span class="min-w-0 flex-[1_1_200px]">
               <span class="block text-[12.5px] font-bold text-[#17161a]">{line.title}</span>

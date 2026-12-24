@@ -207,8 +207,9 @@ defmodule MishkaAutomationWeb.Components do
 
   @doc """
   The keyframes and hover rules of the design, as one `<style>` with the page's CSP nonce. Render
-  it once per page, at the top. Reduced motion is respected: every loop stops, and meaning stays
-  in colour, words and icons.
+  it once per page, at the top. For a person who asks their system for less motion everything on the
+  page, a plugin's part and a table included, stands at its end at once: no loop, no slide. Meaning
+  stays in colour, words and icons.
 
   A control drawn 28 or 30px high is at least 36px on a phone, where a thumb presses it (board
   "Mobile"): one rule here, so no page writes it for each of its buttons and chips.
@@ -258,7 +259,7 @@ defmodule MishkaAutomationWeb.Components do
       .mk-b2{transition:background .15s,border-color .15s}.mk-b2:hover{background:#f7f6f3;border-color:#dcdad3}
       .mk-field:focus,.mk-field:focus-visible{border-color:#8b87ea;box-shadow:0 0 0 3px rgba(109,105,230,.16)}
       @media (max-width: 640px){body:has([data-testid=automation-thumb-bar]) main{padding-bottom:66px}main :is(a,button,label,select):is([class~="h-7"],[class*="h-[28px]"],[class*="h-[30px]"]){min-height:36px}}
-      @media (prefers-reduced-motion: reduce){.mk-pulse-g,.mk-pulse-i,.mk-pulse-a,.mk-stripes,.mk-skel,.mk-in,.mk-tick,.mk-pop,.mk-new,.mk-caret,.mk-blink{animation:none}.mk-late{opacity:1}.mk-card:hover{transform:none}}
+      @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}.mk-card:hover{transform:none}}
     </style>
     """
   end
