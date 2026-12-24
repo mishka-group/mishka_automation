@@ -726,19 +726,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp skipped_runs(0), do: ""
 
   defp skipped_runs(count),
-    do: " " <> gettext("{$count} were skipped: paused or a draft.", count: count)
+    do:
+      " " <>
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 was skipped: paused or a draft.}}\n* {{{$count} were skipped: paused or a draft.}}",
+          count: count
+        )
 
   defp failed_runs(0), do: ""
 
   defp failed_runs(count),
-    do: " " <> gettext("{$count} could not start: open them to see why.", count: count)
+    do:
+      " " <>
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 could not start: open it to see why.}}\n* {{{$count} could not start: open them to see why.}}",
+          count: count
+        )
 
   defp drafts_skipped(0), do: ""
 
   defp drafts_skipped(count),
     do:
       " " <>
-        gettext("{$count} drafts were skipped: a draft is published from its own page.",
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 draft was skipped: a draft is published from its own page.}}\n* {{{$count} drafts were skipped: a draft is published from its own page.}}",
           count: count
         )
 

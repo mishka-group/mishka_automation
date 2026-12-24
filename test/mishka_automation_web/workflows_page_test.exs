@@ -676,7 +676,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view |> element("[data-testid=workflows-bulk-resume]") |> render_click()
 
     assert unmarked(render(view)) =~
-             "1 drafts were skipped: a draft is published from its own page."
+             "1 draft was skipped: a draft is published from its own page."
 
     states = Workflow |> Ash.read!(opts(ctx)) |> Map.new(&{&1.name, &1.state})
     assert %{"Only a draft" => :draft, "Paused" => :active} = states
