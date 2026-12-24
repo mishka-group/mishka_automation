@@ -67,16 +67,36 @@ defmodule MishkaAutomation.StepType.NetRequestTest do
                get("http://shop.example:#{port}/a?b=1", %{
                  method: "POST",
                  body: "hello",
-                 attach: &Req.merge(&1, auth: {:bearer, "t0ken"})
+                 headers: %{"x-shop" => "blue"}
                })
 
       assert_received {:asked, %{method: "POST", path: "/a?b=1", body: "hello"} = asked}
       assert asked.headers["host"] == "shop.example:#{port}"
-      assert asked.headers["authorization"] == "Bearer t0ken"
+      assert asked.headers["x-shop"] == "blue"
 
       assert_received {:resolved, "shop.example", :inet}
       assert_received {:resolved, "shop.example", :inet6}
       refute_received {:resolved, _host, _family}
+    end
+
+    test "a secret goes over https only: over http nothing is sent at all" do
+      signed = %{attach: &Req.merge(&1, auth: {:bearer, "t0ken"})}
+      test = self()
+
+      open =
+        Http.listen!(fn request ->
+          send(test, {:asked, request})
+          {200, [], "ok"}
+        end)
+
+      assert {:refused, sentence} = get("http://shop.example:#{open}/", signed)
+      assert unmarked(sentence) == "Only https: a secret is never sent in the clear."
+      refute_received {:asked, _request}
+
+      %{port: port, cacerts: cacerts} = Http.listen_tls!(~c"shop.example")
+      env!(:req_options, connect_options: [transport_opts: [cacerts: cacerts]])
+      assert {:ok, %{status: 200}} = get("https://shop.example:#{port}/", signed)
+      assert_receive {:served, ~c"shop.example"}
     end
 
     test "https checks the certificate and the server name against the host, not the address" do
