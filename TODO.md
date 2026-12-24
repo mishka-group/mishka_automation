@@ -115,11 +115,10 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## People
 
-The people, their roles, what they made, the runs they started, the cards they answered and the cards waiting for them, their spend this month against their budget (the Spend column, the Spend tile and Usage this month with its days and the steps on their own agent, read from `UsageDay` and `Budget` with the people), their level changes and versions, what they may do, Give access, a role's Edit, a role's Take this role away, Remove from Automation and Give the roles back (each with Undo) read and write real data. So do the paired machines they own. Still open:
+The people, their roles, what they made, the runs they started, the cards they answered and the cards waiting for them, their spend this month against their budget (the Spend column, the Spend tile and Usage this month with its days and the steps on their own agent, read from `UsageDay` and `Budget` with the people), their level changes and versions, what they may do, Give access, a role's Edit, a role's Take this role away, Remove from Automation and Give the roles back (each with Undo) read and write real data. So do the paired machines they own, the bots they answer for and the agent keys that act as them. Still open:
 
 - [ ] **Every site's answering roles are read through a test helper of the core:** a read of every site's cards (a master on All sites) asks which roles answer on each site from the core's settings cache, and the core has no call that lists one key's per-site values, so `Roles.answer_sets/0` filters `MishkaCmsCore.Runtime.States.SettingsState.snapshot/0`. Real once the core lists a key's per-site values from memory (issue to file in mishka_cms_core). `settings/roles.ex` `answer_sets/0` (#32, #220)
 - [ ] **Permission covering lives here, not in the core:** who may answer a card matches a held permission against an asked one in the database with `Decisions.Audience.covers/2`, a regex fragment written to agree with the core's `AccessPermissions.covers?/2` (a property test holds them together). Real once the core ships the covering as its own expression, so every extension asks one copy (issue to file in mishka_cms_core). `decisions/audience.ex` `covers/2` (#32, #219)
-- [ ] **Bots in Made**: the Made column lists a person's workflows and notes, the Made by them tab workflows only; the design's bot chip waits for bots. `templates/people_rows.ex` `made_chips/1` (#32)
 
 ## Overview
 

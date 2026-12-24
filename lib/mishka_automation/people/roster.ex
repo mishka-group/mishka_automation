@@ -11,8 +11,9 @@ defmodule MishkaAutomation.People.Roster do
   `admin:dashboard:automation` or `admin:api:automation`, or one that covers it, such as
   `admin:dashboard:*`), holds a role in one of its projects (`MishkaAutomation.ProjectMember`), or
   shows in its records: owns a workflow, started a run, answered a card, changed a level, is on
-  the list of one of its MCPs (`MishkaAutomation.HubMcpPerson`), or was removed from Automation
-  (`MishkaAutomation.Removal`). A master (a user of no site) is a person of
+  the list of one of its MCPs (`MishkaAutomation.HubMcpPerson`), has an agent key or a sign-in of the
+  MCP hub that acts as them (`MishkaAutomation.HubClient`: a buyer has no other part), or was removed
+  from Automation (`MishkaAutomation.Removal`). A master (a user of no site) is a person of
   the site only through its records. `site_id` nil is every site at once, for a master on All
   sites.
 
@@ -23,6 +24,7 @@ defmodule MishkaAutomation.People.Roster do
   `exists` and aggregates over Automation's own tables, each held to the site: workflows owned
   (`made`, a template's try left out as the Workflows list leaves it out), the notes they added to
   Knowledge that others may read (`notes`: not the ones kept for them alone, waiting or archived),
+  the bots they answer for (`bots`, archived ones left out),
   runs started this month
   (`runs`), cards answered in the last 7 days (`answered`), what they spent this month (`spent`, from
   the day lines of `MishkaAutomation.UsageDay`, the site's month) and their month budget (`cap`,
@@ -50,7 +52,9 @@ defmodule MishkaAutomation.People.Roster do
   alias MishkaAutomation.Decisions.Audience
 
   alias MishkaAutomation.{
+    Bot,
     Budget,
+    HubClient,
     HubMcpPerson,
     KnowledgeNote,
     LevelChange,
@@ -77,9 +81,11 @@ defmodule MishkaAutomation.People.Roster do
   @covering ["*", "admin:*"] ++ ~w(admin:dashboard:* admin:api:*)
   @owners @covering ++ @all
   @fields [:id, :email, :name, :site_id]
+  @counts ~w(made notes bots runs answered waiting unpriced_calls own_steps)a
   @numbers [
     :made,
     :notes,
+    :bots,
     :runs,
     :answered,
     :last_run,
@@ -144,6 +150,9 @@ defmodule MishkaAutomation.People.Roster do
         expr(added_by_id == parent(id) and state in [:fresh, :old] and scope != :personal),
         site_id
       )
+
+  defp number(query, :bots, _times, site_id),
+    do: count(query, :bots, Bot, expr(owner_id == parent(id) and is_nil(archived_at)), site_id)
 
   defp number(query, :runs, %{month: month}, site_id),
     do:
@@ -410,22 +419,17 @@ defmodule MishkaAutomation.People.Roster do
   defp person(user) do
     numbers = user.aggregates
 
-    %{
+    @counts
+    |> Map.new(&{&1, numbers[&1] || 0})
+    |> Map.merge(%{
       id: user.id,
       email: to_string(user.email),
       name: user.name,
       site_id: user.site_id,
       user: user,
-      made: numbers[:made] || 0,
-      notes: numbers[:notes] || 0,
-      runs: numbers[:runs] || 0,
-      answered: numbers[:answered] || 0,
       removed?: numbers[:removed] == true,
-      waiting: numbers[:waiting] || 0,
       spent: numbers[:spent] || Decimal.new(0),
-      unpriced_calls: numbers[:unpriced_calls] || 0,
       cap: numbers[:cap],
-      own_steps: numbers[:own_steps] || 0,
       approver?: user.calculations[:approver] == true,
       owner?: owner?(user),
       full: full(user),
@@ -435,7 +439,7 @@ defmodule MishkaAutomation.People.Roster do
         |> Enum.map(&numbers[&1])
         |> Enum.reject(&is_nil/1)
         |> Enum.max(DateTime, fn -> nil end)
-    }
+    })
   end
 
   @doc """
@@ -566,6 +570,7 @@ defmodule MishkaAutomation.People.Roster do
       expr(exists(Wait, answered_by_id == parent(id))),
       expr(exists(LevelChange, by_id == parent(id))),
       expr(exists(HubMcpPerson, user_id == parent(id))),
+      expr(exists(HubClient, user_id == parent(id))),
       expr(exists(Removal, user_id == parent(id)))
     ]
     |> Enum.map(&in_site(&1, site_id))

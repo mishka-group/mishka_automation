@@ -243,8 +243,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   end
 
   @impl true
-  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
-    do: {:noreply, socket |> gather(message) |> LivePage.heard_row(message, %{}, &refresh/1)}
+  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
+    case Follows.moves?(message) do
+      true ->
+        {:noreply, socket |> gather(message) |> LivePage.heard_row(message, %{}, &refresh/1)}
+
+      false ->
+        {:noreply, socket}
+    end
+  end
 
   def handle_info(:refresh_due, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
 
