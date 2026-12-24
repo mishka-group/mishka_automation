@@ -978,6 +978,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   ## Drawing
 
+  # The page of what the suite checks, for who may open it.
+  defp part_page(%{kind: :part, part: part}, user) do
+    with {entry, path, label} <- page_of(part),
+         true <- SidebarMenu.opens?(user, entry) do
+      %{path: path, label: label}
+    else
+      _none -> nil
+    end
+  end
+
+  defp part_page(_suite, _user), do: nil
+
+  defp page_of(:steps),
+    do: {"automation.workflows", Routes.workflows_path(), gettext("Open Workflows")}
+
+  defp page_of(:tools),
+    do: {"automation.library", Routes.library_path(), gettext("Open the Library")}
+
+  defp page_of(:bots), do: {"automation.bots", Routes.bots_path(), gettext("Open Bots")}
+
+  defp page_of(:knowledge),
+    do: {"automation.knowledge", Routes.knowledge_path(), gettext("Open Knowledge")}
+
+  defp page_of(:hub), do: {"automation.hub", Routes.hub_path(), gettext("Open the MCP hub")}
+
+  defp page_of(:coding),
+    do: {"automation.agents", Routes.agents_path(), gettext("Open Coding agents")}
+
+  defp page_of(:checks),
+    do: {"automation.checks", Routes.checks_path(), gettext("Open Checks and learning")}
+
+  defp page_of(:safety),
+    do: {"automation.trust", Routes.trust_path(), gettext("Open Autonomy levels")}
+
+  defp page_of(_builder_or_other), do: nil
+
   @impl true
   def render(%{suite: nil} = assigns) do
     ~H"""
@@ -1085,7 +1121,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           </Components.chip>
         </:pill>
         <:sub>{@suite.proves}</:sub>
-        <:actions :if={@suite.kind == :workflow or @may_manage?}>
+        <:actions :if={@suite.kind == :workflow or @may_manage? or part_page(@suite, @current_user)}>
+          <Components.action_button
+            :if={page = part_page(@suite, @current_user)}
+            class="h-10!"
+            navigate={page.path}
+            data-testid="eval-suite-part-page"
+          >
+            {page.label}
+          </Components.action_button>
           <Components.action_button
             :if={@suite.kind == :workflow}
             class="h-10!"

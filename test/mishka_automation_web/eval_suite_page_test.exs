@@ -92,6 +92,7 @@ defmodule MishkaAutomationWeb.EvalSuitePageTest do
              Ash.read!(EvalCase, tenant: ctx.site.id, authorize?: false)
 
     assert text(view, "[data-testid=eval-suite-cases-count]") == "1 case"
+    assert text(view, "[data-testid=eval-suite-part-page]") == "Open Knowledge"
 
     view |> element("[data-testid=eval-suite-run]") |> render_click()
     drain!()
