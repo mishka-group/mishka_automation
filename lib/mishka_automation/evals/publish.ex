@@ -309,7 +309,8 @@ defmodule MishkaAutomation.Evals.Publish do
 
   @doc """
   What the version published at `look` keeps of it, nil when it has no example or no step of it asks a
-  model: what the examples said, their counts, and the reason of who published it anyway.
+  model: what the examples said, their counts, the first that must pass or got worse (`worst`, at most
+  five, each `name` with what was `said`), and the reason of who published it anyway.
   """
   @spec kept(t(), map()) :: map() | nil
   def kept(%{state: :no_example}, _given), do: nil
@@ -323,11 +324,21 @@ defmodule MishkaAutomation.Evals.Publish do
       "anyway" => if(look.said in [:stop, :not_checked], do: given[:anyway])
     }
     |> Map.merge(counts(tried(look) && look.run))
+    |> Map.put("worst", worst(tried(look) && look.run))
     |> Map.reject(fn {_key, value} -> value in [nil, [], ""] end)
   end
 
   defp tried(%{state: :tried, run: %{state: :apart}}), do: true
   defp tried(_look), do: false
+
+  defp worst(%EvalRun{report: %{"publish" => kept}}) do
+    (List.wrap(kept["must"]) ++ List.wrap(kept["worst"]))
+    |> Enum.uniq_by(& &1["case_id"])
+    |> Enum.take(5)
+    |> Enum.map(&Map.take(&1, ["name", "said"]))
+  end
+
+  defp worst(_not_tried), do: nil
 
   defp counts(%EvalRun{} = run),
     do: %{

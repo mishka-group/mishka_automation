@@ -71,6 +71,18 @@ defmodule MishkaAutomation.AI.Evals.Worst do
   def models(steps),
     do: steps |> Enum.flat_map(& &1.answers) |> Enum.map(& &1.model.model_id) |> Enum.uniq()
 
+  @doc "The names of the models `steps` ask whose price nobody knows, each once: `of/3` counts them as nothing."
+  @spec unpriced(steps()) :: [String.t()]
+  def unpriced(steps) do
+    for(
+      %{answers: answers} <- steps,
+      %{provider: provider, model: model} <- answers,
+      not WorstCase.priced?(provider, model),
+      do: model.model_id
+    )
+    |> Enum.uniq()
+  end
+
   @doc """
   The most one trial costs from `data`, what its steps read (`"input"`, and `"steps"` with the answers
   the example gives), with `unread` outside pages it does not keep yet.

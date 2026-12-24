@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Evals.Check.Read do
     do: gettext("The run failed at {$step}: {$said}", step: name, said: said || "")
 
   @doc """
-  A value as a sentence shows it, cut when it is long.
+  A value as a rule reads it: a text as it is, a list or a map as its JSON.
 
       iex> MishkaAutomation.Evals.Check.Read.said("Billing")
       "Billing"
@@ -65,10 +65,36 @@ defmodule MishkaAutomation.Evals.Check.Read do
   def said(value) when is_number(value) or is_boolean(value), do: to_string(value)
   def said(value), do: JSON.encode!(value)
 
-  @doc "`said/1` in at most 80 letters."
+  @doc """
+  A value as a person reads it: a list's items and a map's fields side by side, what is empty left out.
+
+      iex> MishkaAutomation.Evals.Check.Read.shown(%{"file" => nil, "text" => "A blue mug", "tags" => ["a", "b"]})
+      "tags: a, b, text: A blue mug"
+      iex> MishkaAutomation.Evals.Check.Read.shown([%{"point" => "350 ml"}, nil, "12 euros"])
+      "point: 350 ml, 12 euros"
+  """
+  @spec shown(term()) :: String.t()
+  def shown(value) when is_list(value),
+    do: value |> Enum.reject(&empty?/1) |> Enum.map_join(", ", &shown/1)
+
+  def shown(value) when is_map(value) do
+    value
+    |> Enum.reject(fn {_name, value} -> empty?(value) end)
+    |> Enum.sort()
+    |> Enum.map_join(", ", fn {name, value} -> "#{name}: #{shown(value)}" end)
+  end
+
+  def shown(nil), do: ""
+  def shown(value), do: said(value)
+
+  @doc "Whether there is nothing in `value` for a person to read."
+  @spec empty?(term()) :: boolean()
+  def empty?(value), do: value in [nil, "", [], %{}]
+
+  @doc "`shown/1` in at most 80 letters."
   @spec short(term()) :: String.t()
   def short(value) do
-    text = value |> said() |> String.replace(~r/\s+/u, " ") |> String.trim()
+    text = value |> shown() |> String.replace(~r/\s+/u, " ") |> String.trim()
     if String.length(text) > 80, do: String.slice(text, 0, 79) <> "…", else: text
   end
 

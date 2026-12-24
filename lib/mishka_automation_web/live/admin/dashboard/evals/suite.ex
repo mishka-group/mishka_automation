@@ -100,7 +100,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Design, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Evals.{CandidateDrawer, CaseDrawer, SuiteTabs, Words}
+  alias MishkaAutomationWeb.Evals.{BesideLive, CandidateDrawer, CaseDrawer, SuiteTabs, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Run.Words, as: RunWords
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -1053,10 +1053,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           </Components.chip>
           <Components.chip
             :if={@at_most}
-            title={gettext("A page it has not read yet counts as a long one.")}
+            title={
+              (@at_most == :unpriced && Words.unpriced()) ||
+                gettext("A page it has not read yet counts as a long one.")
+            }
             testid="eval-suite-at-most"
           >
-            {gettext("A run costs at most {$cost}", cost: Words.cost(@at_most))}
+            {(@at_most == :unpriced && gettext("What a run costs isn't known")) ||
+              gettext("A run costs at most {$cost}", cost: Words.cost(@at_most))}
           </Components.chip>
         </:pill>
         <:sub>{@suite.proves}</:sub>
@@ -1526,6 +1530,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
       |> assign(:results, results)
       |> assign(:tried, Words.tried(assigns.run, results))
       |> assign(:failing, Enum.reject(results, & &1.passed))
+      |> assign(:beside?, results != [] and is_map(assigns.run.report["publish"]))
       |> assign(:said, Words.said(assigns.run, assigns.suite))
       |> assign(:ranks, ranks)
       |> assign(:words, ranks && ranks["words"])
@@ -1607,7 +1612,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
           time: Words.time(@run.ms)
         )}
       </p>
-      <section :if={@failing != []}>
+      <.live_component
+        :if={@beside?}
+        module={BesideLive}
+        id="eval-run-beside"
+        run={@run}
+        suite={@suite}
+      />
+      <section :if={@failing != [] and not @beside?}>
         <h3 class="m-0 text-[11px] font-bold text-[#6f6d68]">{gettext("Cases that do not pass")}</h3>
         <ul class="m-0 mt-1 flex list-none flex-col gap-1 p-0">
           <li :for={result <- @failing} class="flex items-center gap-2" data-testid="eval-run-failing">

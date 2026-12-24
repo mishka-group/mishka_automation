@@ -151,6 +151,31 @@ defmodule MishkaAutomationWeb.Evals.Words do
     do: gettext("{$passing} of {$cases} pass", passing: passing, cases: cases - none)
 
   @doc """
+  How many examples of those with a result passed, and how many gave none, from the counts a version
+  keeps (`MishkaAutomation.Evals.Publish.kept/2`): the counts its run says (`result/1`).
+
+      iex> kept = %{"passing" => 3, "cases" => 4, "no_result" => 0}
+      iex> kept |> MishkaAutomationWeb.Evals.Words.passed() |> unmarked()
+      "3 of 4 passed"
+      iex> kept = %{"passing" => 0, "cases" => 4, "no_result" => 3}
+      iex> kept |> MishkaAutomationWeb.Evals.Words.passed() |> unmarked()
+      "0 of 1 passed, 3 gave no result"
+  """
+  @spec passed(%{optional(String.t()) => term()}) :: String.t()
+  def passed(%{"cases" => cases, "no_result" => cases}), do: gettext("none gave a result")
+
+  def passed(%{"passing" => passing, "cases" => cases, "no_result" => none}) when none > 0,
+    do:
+      gettext("{$passed} of {$total} passed, {$none} gave no result",
+        passed: passing,
+        total: cases - none,
+        none: none
+      )
+
+  def passed(%{"passing" => passing, "cases" => cases}),
+    do: gettext("{$passed} of {$total} passed", passed: passing, total: cases)
+
+  @doc """
   What `suite` says of an example that was run by itself after its last full run, whose result the
   suite's own does not count; nil when none was, or when the runs are not loaded.
   """
@@ -391,6 +416,10 @@ defmodule MishkaAutomationWeb.Evals.Words do
   @spec cost(Decimal.t() | nil) :: String.t()
   def cost(nil), do: cost(Decimal.new(0))
   def cost(cost), do: MishkaAutomation.Spend.Words.cost(cost, 0)
+
+  @doc "What stands where a cost would, for a model whose price nobody knows."
+  @spec unpriced() :: String.t()
+  def unpriced, do: gettext("What it costs isn't known: a model it asks has no price.")
 
   @doc "A run's time, in seconds under a minute."
   @spec time(integer() | nil) :: String.t()

@@ -988,6 +988,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   attr(:workflow, :map, required: true)
   attr(:user, :map, required: true)
   attr(:ready?, :boolean, default: true)
+  attr(:tell?, :boolean, default: true)
 
   def publish_drawer(assigns) do
     items = assigns.workflow.to_do || []
@@ -1054,6 +1055,28 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           on_choice={fn choice -> send(self(), {:publish_choice, choice}) end}
         />
       </div>
+      <button
+        :if={@open == 0}
+        type="button"
+        role="switch"
+        aria-checked={to_string(@tell?)}
+        phx-click="publish_tell"
+        class="mt-3 flex w-full cursor-pointer items-center gap-3 rounded-[12px] border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-start"
+        data-testid="publish-tell"
+      >
+        <span class={[
+          "relative h-[22px] w-[38px] flex-none rounded-[12px] transition-colors",
+          (@tell? && "bg-[#5b57d6]") || "bg-[#d6d3cb]"
+        ]}>
+          <span class={[
+            "absolute top-0.5 size-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(30,28,24,0.25)] transition-[left]",
+            (@tell? && "left-[18px]") || "left-0.5"
+          ]}></span>
+        </span>
+        <span class="text-[12.5px] leading-[1.4] font-bold text-[#17161a]">
+          {gettext("Tell the owner and the people who answer its cards")}
+        </span>
+      </button>
       <:actions>
         <Components.action_button phx-click={Windows.ask_close(@id)} data-testid="publish-close">
           {gettext("Close")}
@@ -1231,6 +1254,40 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
             <MishkaAutomationWeb.Workflow.Tabs.Versions.chips changes={@open.changes} />
           </div>
         </section>
+        <section :if={kept(@open)} data-testid="version-drawer-evals">
+          <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">
+            {gettext("What its examples said")}
+          </h3>
+          <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]">
+            {version_counts(kept(@open))}
+          </p>
+          <p
+            :for={why <- kept(@open)["why"] || []}
+            class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f] [overflow-wrap:anywhere]"
+          >
+            {why}
+          </p>
+          <ul
+            :if={kept(@open)["worst"]}
+            class="mt-1.5 mb-0 flex list-none flex-col gap-1.5 p-0"
+          >
+            <li
+              :for={one <- kept(@open)["worst"]}
+              class="text-[12.5px] text-[#3a382f] [overflow-wrap:anywhere]"
+              data-testid="version-drawer-worst"
+            >
+              <b class="font-bold text-[#17161a]">{one["name"]}</b>
+              <span class="block">{one["said"]}</span>
+            </li>
+          </ul>
+          <Components.drawer_note
+            :if={kept(@open)["anyway"]}
+            tone={:warn}
+            testid="version-drawer-anyway"
+          >
+            {gettext("It went live anyway: {$reason}", reason: kept(@open)["anyway"])}
+          </Components.drawer_note>
+        </section>
         <section data-testid="version-drawer-live">
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">
             {gettext("Compared with the live version")}
@@ -1271,6 +1328,25 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     </Windows.drawer>
     """
   end
+
+  # What its examples said before it was published; nil for the draft and for one nothing was asked of.
+  defp kept(%{version: %{evals: %{} = kept}}), do: kept
+  defp kept(_none), do: nil
+
+  defp version_counts(%{"cases" => _cases} = kept) do
+    case kept["worse"] do
+      worse when worse in [nil, 0] ->
+        gettext("{$counts}.", counts: MishkaAutomationWeb.Evals.Words.passed(kept))
+
+      worse ->
+        gettext("{$counts}, {$worse} got worse.",
+          counts: MishkaAutomationWeb.Evals.Words.passed(kept),
+          worse: worse
+        )
+    end
+  end
+
+  defp version_counts(_not_tried), do: gettext("They were not asked.")
 
   # The percent of its runs' cost; a step whose calls have no known price has no share to say.
   defp cost_share(%{"cost_share" => share}) when is_integer(share) and share > 0, do: "#{share}%"

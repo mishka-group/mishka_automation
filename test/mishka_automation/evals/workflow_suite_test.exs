@@ -11,6 +11,8 @@ defmodule MishkaAutomation.Evals.WorkflowSuiteTest do
 
   import MishkaAutomation.Test.Evals
 
+  require Ash.Query
+
   alias MishkaAutomation.{EvalCase, Evals, Scope}
   alias MishkaAutomation.Test.{BlogDesk, UrlToDraft}
 
@@ -51,6 +53,23 @@ defmodule MishkaAutomation.Evals.WorkflowSuiteTest do
     thrice = %{suite | tries: 3}
     assert Decimal.equal?(Evals.at_most(thrice), Decimal.mult(one, 3))
     assert Decimal.equal?(Evals.at_most(%{thrice | cap: Decimal.new("0.01")}), "0.01")
+  end
+
+  test "a model with no known price says so, never a run that costs nothing", ctx do
+    mugs!(ctx.suite, "The mugs", "mugs")
+
+    MishkaAutomation.Model
+    |> Ash.Query.filter(true)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    |> Enum.each(fn model ->
+      model
+      |> Ash.Changeset.new()
+      |> Ash.Changeset.force_change_attributes(%{price_in: nil, price_out: nil})
+      |> Ash.Changeset.for_update(:update, %{}, opts(ctx))
+      |> Ash.update!()
+    end)
+
+    assert Evals.at_most(ctx.suite) == :unpriced
   end
 
   test "an example forgets what it read, by the people of its site and by a master alone", ctx do

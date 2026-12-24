@@ -176,6 +176,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       argument :note, :string, constraints: [max_length: 500]
       argument :unchecked, :boolean, default: false
       argument :anyway, :string, constraints: [max_length: 500]
+      argument :tell, :boolean, default: false
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
     end
@@ -189,6 +190,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       argument :note, :string, constraints: [max_length: 500]
       argument :unchecked, :boolean, default: false
       argument :anyway, :string, constraints: [max_length: 500]
+      argument :tell, :boolean, default: false
       validate MishkaAutomation.Resources.Validations.ToDoDone
       change {Changes.Publish, source: :draft}
     end

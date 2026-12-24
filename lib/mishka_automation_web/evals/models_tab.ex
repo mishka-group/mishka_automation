@@ -178,7 +178,7 @@ defmodule MishkaAutomationWeb.Evals.ModelsTab do
             "text-end text-[12px] max-[1100px]:text-start",
             Components.mono_font()
           ]}>
-            {row.run && Words.cost(row.run.cost)}
+            {row.run && ((row.run.cost && Words.cost(row.run.cost)) || gettext("not known"))}
           </span>
           <span class={["text-end text-[12px] max-[1100px]:text-start", Components.mono_font()]}>
             {row.run && Words.time(row.run.ms)}

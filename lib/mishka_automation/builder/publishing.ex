@@ -88,7 +88,8 @@ defmodule MishkaAutomation.Builder.Publishing do
     given = %{
       note: params["note"],
       unchecked: params["unchecked"] == true,
-      anyway: params["anyway"]
+      anyway: params["anyway"],
+      tell: params["tell"] == true
     }
 
     with {:ok, workflow} <- workflow(id, actor, [:to_do, :live_version]),

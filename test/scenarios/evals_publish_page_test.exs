@@ -184,6 +184,41 @@ defmodule MishkaAutomation.Scenarios.EvalsPublishPageTest do
     assert has_element?(later, "[data-testid=eval-suite-out-of-date]")
   end
 
+  test "afterwards the version says why it went live, and its run puts both answers side by side",
+       ctx do
+    {workflow, suite} = workflow!(ctx)
+    MishkaAutomation.publish_workflow!(workflow, %{unchecked: true}, opts(ctx))
+
+    draft =
+      workflow.id
+      |> MishkaAutomation.get_workflow!(opts(ctx))
+      |> MishkaAutomation.save_draft!(titles("Write freely"), opts(ctx))
+
+    answers!(ctx, 12)
+    suite |> Ash.Changeset.for_update(:ask, %{draft: true}, opts(ctx)) |> Ash.update!()
+    run = tried!(suite)
+    MishkaAutomation.publish_workflow!(draft, %{anyway: "The rule is 30 letters now."}, opts(ctx))
+
+    versions = open(ctx.conn, Routes.workflow_path(workflow.id, "versions"))
+    press(versions, "version-2-open")
+    said = text(versions, "version-drawer-evals")
+    assert said =~ "5 of 6 passed, 1 got worse."
+    assert text(versions, "version-drawer-worst") =~ ~r/Post 3.*20/
+    assert text(versions, "version-drawer-anyway") =~ "The rule is 30 letters now."
+
+    page = open(ctx.conn, Routes.eval_suite_path(suite.id, "runs") <> "&run=#{run.id}")
+    render_async(page)
+    assert text(page, "eval-beside-counts") =~ ~r"6 / 6 ?5 / 6"
+
+    assert page
+           |> element("[data-testid=eval-beside-case]:first-child")
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.text()
+           |> String.split()
+           |> Enum.join(" ") =~ ~r/^Post 3 got worse.*Before.*Mugs.*Now.*All the mugs/
+  end
+
   test "a workflow never published tries its examples in its drawer first, or goes live without",
        ctx do
     {workflow, suite} = workflow!(ctx)

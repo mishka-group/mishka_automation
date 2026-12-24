@@ -194,7 +194,8 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
          site_id: suite.site_id,
          reads: Trial.reads(definition, suite.site_id),
          steps: steps,
-         models: Worst.models(steps)
+         models: Worst.models(steps),
+         unpriced: Worst.unpriced(steps)
        }}
     end
   end
@@ -274,17 +275,10 @@ defmodule MishkaAutomation.AI.Evals.Workflow do
 
   @impl true
   def asks(%{"start" => start}) do
-    case Enum.sort(start) do
-      [] ->
-        gettext("Started with nothing")
-
-      [{_name, value}] ->
-        Read.short(value)
-
-      values ->
-        values
-        |> Enum.map_join(", ", fn {name, value} -> "#{name}: #{Read.said(value)}" end)
-        |> Read.short()
+    case Enum.reject(start, fn {_name, value} -> Read.empty?(value) end) do
+      [] -> gettext("Started with nothing")
+      [{_name, value}] -> Read.short(value)
+      values -> values |> Map.new() |> Read.short()
     end
   end
 

@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Evals.Page.AnywayForm do
           max_length 300
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Why does it go live anyway?") end
+            label fn -> dgettext("mishka_gervaz", "The reason it goes live anyway") end
 
             placeholder fn ->
               dgettext("mishka_gervaz", "The example is out of date: the rule is 80 letters now.")
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.Evals.Page.AnywayForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Kept on the version and in the workflow's activity, with the examples that got worse."
+                "Kept on the version and in the site's activity log, with the examples that got worse."
               )
             end
           end

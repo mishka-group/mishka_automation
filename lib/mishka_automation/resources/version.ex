@@ -46,6 +46,11 @@ defmodule MishkaAutomation.Version do
     custom_indexes do
       index [:workflow_id], all_tenants?: true
       index [:published_by_id], all_tenants?: true
+
+      index [:published_at],
+        name: "mishka_automation_versions_anyway_index",
+        where: "evals->>'anyway' IS NOT NULL",
+        all_tenants?: true
     end
   end
 
@@ -144,7 +149,7 @@ defmodule MishkaAutomation.Version do
     attribute :evals, :map do
       public? true
 
-      description "What its examples said before it was published (`MishkaAutomation.Evals.Publish.kept/2`): `said`, `why`, the counts, the run, and the reason it was published anyway; nil when none was asked."
+      description "What its examples said before it was published (`MishkaAutomation.Evals.Publish.kept/2`): `said`, `why`, the counts, the run, the first examples that got worse (`worst`) and the reason it was published anyway; nil when none was asked."
     end
 
     attribute :needs, :map do
