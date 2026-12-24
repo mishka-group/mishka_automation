@@ -38,6 +38,9 @@ defmodule MishkaAutomation.Hub.InputRulesContractTest do
     "../mishka_automation_web/hub/tryout.ex" => :tryout
   }
 
+  # What calls one tool of its own, a read, and never another: its test holds the rules of that tool.
+  @one_tool %{"theme/source.ex" => "test/mishka_automation/hub/theme_tools_test.exs"}
+
   # The kit other extensions test their tools with calls the door itself.
   @kit "test/"
 
@@ -74,7 +77,8 @@ defmodule MishkaAutomation.Hub.InputRulesContractTest do
           runs?(file),
           do: name
 
-    assert Enum.sort(found) == @ways |> Map.keys() |> Enum.sort()
+    assert Enum.sort(found) == Enum.sort(Map.keys(@ways) ++ Map.keys(@one_tool))
+    for {_file, test} <- @one_tool, do: assert(File.read!(test) =~ "StandIns.set_tool_policy")
   end
 
   for {file, way} <- @ways do
