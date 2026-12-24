@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(run))
+      |> assign(:kept, Words.kept(run))
       |> assign(:tone, Design.tone(Words.tone(run)))
 
     ~H"""
@@ -117,6 +118,7 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
       data-testid="eval-run"
       data-state={@record.state}
       data-passed={to_string(@record.passed)}
+      data-kept={@kept && "true"}
     >
       <span class={["text-[11.5px] text-[#3a382f]", Components.mono_font()]}>
         {Calendar.strftime(@record.inserted_at, "%-d %b %H:%M")}
@@ -130,10 +132,10 @@ defmodule MishkaAutomationWeb.Templates.EvalRuns do
       </span>
       <span class={["inline-flex items-center gap-1.5 font-bold", @tone.fg]}>
         <span class={["size-2 flex-none rounded-full", @tone.dot]}></span>
-        {Words.result(@record)}
+        <span class="min-w-0">{@kept || Words.result(@record)}</span>
       </span>
-      <span class="text-[#5c5a54]">{Words.time(@record.ms)}</span>
-      <span class="text-[#5c5a54]">{cost(@record.cost)}</span>
+      <span class="text-[#5c5a54]">{!@kept && Words.time(@record.ms)}</span>
+      <span class="text-[#5c5a54]">{(@kept && Words.cost(nil)) || cost(@record.cost)}</span>
     </button>
     """
   end

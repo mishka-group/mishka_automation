@@ -363,6 +363,9 @@ defmodule MishkaAutomationWeb.Evals.Parts do
         cases: cases_pass(full)
       )
 
+  defp ended_title(%{ran: ran, ended: ran, cases: cases, reused: cases} = full) when cases > 0,
+    do: gettext("Nothing changed, so no model was asked: {$cases}", cases: cases_pass(full))
+
   defp ended_title(%{ran: ran, ended: ran} = full),
     do: gettext("Every suite ran: {$cases}", cases: cases_pass(full))
 
@@ -389,12 +392,22 @@ defmodule MishkaAutomationWeb.Evals.Parts do
           ".input {$count :number}\n.match $count\none {{1 case gave no result.}}\n* {{{$count} cases gave no result.}}",
           count: full.no_result
         ),
+      kept_text(full),
       full.cases > 0 && gettext("It took {$time}.", time: Words.time(full.ms)),
       full.cost && gettext("It cost {$cost}.", cost: Words.cost(full.cost))
     ]
     |> Enum.filter(& &1)
     |> Enum.join(" ")
   end
+
+  defp kept_text(%{reused: kept, cases: cases}) when kept > 0 and kept < cases,
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 case did not change and was not asked again.}}\n* {{{$count} cases did not change and were not asked again.}}",
+        count: kept
+      )
+
+  defp kept_text(_full), do: nil
 
   defp could_not_text(%{could_not: 0}), do: nil
 
@@ -1542,7 +1555,11 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       <Components.drawer_section title={gettext("By suite")}>
         <Components.drawer_list items={
           for run <- @runs,
-              do: %{title: run.suite.shown_name, note: Words.result(run), tone: note_tone(run)}
+              do: %{
+                title: run.suite.shown_name,
+                note: Words.kept(run) || Words.result(run),
+                tone: note_tone(run)
+              }
         } />
       </Components.drawer_section>
     </div>

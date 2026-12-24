@@ -109,6 +109,7 @@ defmodule MishkaAutomation.EvalFullRun do
                   :ran,
                   :ended,
                   :could_not,
+                  :reused,
                   current: [suite: [:shown_name]]
                 ]
               )
@@ -153,7 +154,7 @@ defmodule MishkaAutomation.EvalFullRun do
     end
 
     create :try_model do
-      description "Tries another model on the suites a person names of their own site, one after the other (Try a model): it changes nothing. On one example in five with `share` `fifth`, on the steps of one `job` alone when named, for `cap` US dollars at most together."
+      description "Tries another model on the suites a person names of their own site, one after the other (Try a model), and switches no model. On one example in five with `share` `fifth`, on the steps of one `job` alone when named, for `cap` US dollars at most together."
       accept [:suite_ids]
       argument :model, :uuid, allow_nil?: false
       argument :job, :string, constraints: [max_length: 80]
@@ -167,7 +168,7 @@ defmodule MishkaAutomation.EvalFullRun do
     end
 
     create :master_try_model do
-      description "Tries another model of the site a master names on suites of that site: it changes nothing."
+      description "Tries another model of the site a master names on suites of that site, and switches no model."
       accept [:site_id, :suite_ids]
       argument :model, :uuid, allow_nil?: false
       argument :job, :string, constraints: [max_length: 80]
@@ -354,6 +355,13 @@ defmodule MishkaAutomation.EvalFullRun do
       public? true
       default 0
       filter expr(state in [:done, :stopped] and not replaced)
+    end
+
+    sum :reused, :runs, :reused do
+      public? true
+      default 0
+      filter expr(state in [:done, :stopped] and not replaced)
+      description "How many of them were not asked again, as nothing they depend on changed."
     end
 
     sum :worse, :runs, :worse do

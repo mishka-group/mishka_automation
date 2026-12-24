@@ -44,6 +44,11 @@ defmodule MishkaAutomation.Evals.Runner do
   example with the same input, the same checks and the same number of tries as in the last done run
   of the same version keeps that verdict (`reused_id`) and is not asked again.
 
+  A night of any other subject asks nothing when nothing changed since the last done run: the version,
+  what each step's model is sent (`about.mark`), every example, every check with its version, the
+  tries. It asks all the same once an answer is seven days old (`MishkaAutomation.Evals.Night.stale_days/0`), since
+  a provider can change a model behind its name, and when an example has no result.
+
   ## What a person tries before they use it
 
   A run asked for a draft before its publish, for another model or for a skill's draft version
@@ -474,9 +479,11 @@ defmodule MishkaAutomation.Evals.Runner do
       started: started
     }
 
+    items = examples(suite, run.asked_for, always(subject))
+    job = Map.put(job, :still?, still?(run, against, items, before))
+
     {kept, fresh} =
-      suite
-      |> examples(run.asked_for, always(subject))
+      items
       |> Enum.reject(&MapSet.member?(done, &1.example.id))
       |> Enum.split_with(&reusable?(&1, job))
 
@@ -490,6 +497,27 @@ defmodule MishkaAutomation.Evals.Runner do
 
     fresh |> affordable(job) |> Enum.reduce_while(progress, &gathered/2) |> over(job)
   end
+
+  # Whether a night has nothing to ask, as every answer of the last done run still stands.
+  defp still?(
+         %{why: "night"} = run,
+         %{version: version} = against,
+         [_one | _more] = items,
+         before
+       )
+       when version == run.version do
+    fresh = DateTime.add(run.inserted_at, -Night.stale_days(), :day)
+
+    against.about["mark"] == run.about["mark"] and
+      Enum.all?(items, fn item ->
+        answer = before[item.example.id]
+
+        comparable?(item, answer, run.tries) and answer.asked_at != nil and
+          DateTime.after?(answer.asked_at, fresh)
+      end)
+  end
+
+  defp still?(_run, _against, _items, _before), do: false
 
   # The steps a publish changed, when its draft is still the one that was asked for: an example that
   # passed through none of them keeps its answer.
@@ -511,7 +539,7 @@ defmodule MishkaAutomation.Evals.Runner do
     against =
       EvalRun
       |> Ash.Query.filter(id == ^run.against_id)
-      |> Ash.Query.select([:id, :tries, :version])
+      |> Ash.Query.select([:id, :tries, :version, :about])
       |> Ash.read_one!(tenant: run.site_id, authorize?: false)
 
     before =
@@ -993,6 +1021,8 @@ defmodule MishkaAutomation.Evals.Runner do
     same? = before != nil and before.run_tries == job.run.tries
     Map.put(row, :change, Comparison.change(row, before, same?))
   end
+
+  defp reusable?(_item, %{still?: true}), do: true
 
   defp reusable?(item, %{repeats?: true} = job) do
     before = job.before[item.example.id]

@@ -151,6 +151,25 @@ defmodule MishkaAutomationWeb.Evals.Words do
     do: gettext("{$passing} of {$cases} pass", passing: passing, cases: cases - none)
 
   @doc """
+  What a night says that asked no model, as nothing changed since its answers were given
+  (`MishkaAutomation.Evals.Runner`, "What it reuses"); nil of every other run.
+  """
+  @spec kept(map()) :: String.t() | nil
+  def kept(%{
+        why: "night",
+        state: :done,
+        cases: cases,
+        reused: cases,
+        reused_from: %DateTime{} = from
+      }),
+      do:
+        gettext("Nothing changed since {$day}. The last result is kept.",
+          day: Calendar.strftime(from, "%A")
+        )
+
+  def kept(_run), do: nil
+
+  @doc """
   How many examples of those with a result passed, and how many gave none, from the counts a version
   keeps (`MishkaAutomation.Evals.Publish.kept/2`): the counts its run says (`result/1`).
 
