@@ -668,7 +668,7 @@ defmodule MishkaAutomation.Decisions.Card do
         no_run_reject(class)
 
       {"call", _to, _rule} ->
-        gettext("The call does not run, and the agent is told no. Your reason is kept.")
+        gettext("The call does not run, and the agent is told no, with your reason.")
 
       {"told", _to, _rule} ->
         gettext("The agent is told no, with your reason, and goes on without this tool.")
@@ -856,7 +856,7 @@ defmodule MishkaAutomation.Decisions.Card do
     do: gettext("Rejected. The cap stays as it is.")
 
   defp answered({"call", _to, _rule}, :rejected),
-    do: gettext("Rejected. The call does not run, and the agent is told no.")
+    do: gettext("Rejected. The call does not run, and the agent is told no, with your reason.")
 
   defp answered({"told", _to, _rule}, :rejected),
     do: gettext("Rejected. The agent is told no and goes on without this tool.")
@@ -902,7 +902,7 @@ defmodule MishkaAutomation.Decisions.Card do
   defp rejected_then("group"), do: gettext("Counted by the group.")
   defp rejected_then("fail"), do: gettext("The failure went on.")
   defp rejected_then("path"), do: gettext("The run took its path for a rejection.")
-  defp rejected_then("told"), do: gettext("The agent was told no.")
+  defp rejected_then(kind) when kind in ["told", "call"], do: gettext("The agent was told no.")
   defp rejected_then(_stop), do: gettext("Stopped.")
 
   @doc """
@@ -935,11 +935,6 @@ defmodule MishkaAutomation.Decisions.Card do
       server: get_in(decision || %{}, ["gone", "server"]) || "—"
     )
   end
-
-  @doc "The site a card is about: where the call it asks for happens, else the site it was asked on."
-  @spec site_of(map()) :: String.t() | nil
-  def site_of(%{decision: %{"acts_on" => "" <> site_id}}), do: site_id
-  def site_of(%{site_id: site_id}), do: site_id
 
   @doc "The lines the agent that asked added under its request, oldest first, each with its writer and time."
   @spec added_lines(map() | nil) :: [%{text: String.t(), by: String.t(), at: DateTime.t() | nil}]

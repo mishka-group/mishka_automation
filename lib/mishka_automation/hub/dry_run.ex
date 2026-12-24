@@ -58,6 +58,7 @@ defmodule MishkaAutomation.Hub.DryRun do
   alias MishkaAutomation.Tools.Handed
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.InWords
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   @hidden "•••"
   @hidden_value "[hidden]"
@@ -186,10 +187,20 @@ defmodule MishkaAutomation.Hub.DryRun do
     record_named = if name, do: [{gettext("Record"), name}], else: []
 
     %{
-      values: record_named ++ values ++ Handed.ordered(options),
+      values: record_named ++ values ++ (options |> with_site(opts[:tenant]) |> Handed.ordered()),
       record: record && %{resource: tool.resource, name: name}
     }
   end
+
+  # A master names a site by its id or its host; a person knows it by its name and its host.
+  defp with_site(%{"site" => _named} = options, site_id) do
+    case SiteState.get(site_id) do
+      {:ok, %{name: name, host: host}} -> %{options | "site" => "#{name} (#{host})"}
+      _gone -> options
+    end
+  end
+
+  defp with_site(options, _site_id), do: options
 
   # What the action's own changes set beside the inputs sent: public fields only, not the site's own
   # field, not a default, and for a change only what differs. An id or data nobody sent says nothing

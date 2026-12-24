@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Hub.Error do
   | `{:slow_down, ms}` | `forbidden` | `slow_down`, with `wait_ms` | |
   | `{:person, line}`, `{:never, sentence}`, `{:blocked, sentence}`, `{:check, sentence}`, `{:uncertain, sentence}` | `forbidden` | `person`, `never`, `blocked`, `check`, `uncertain` | |
   | `:site` | `forbidden` | `site` | `site` |
+  | `{:rejected, sentence}` | `forbidden` | `rejected` | |
   | `:rejected`, `:expired`, `:taken_back`, `:server_removed`, `:window_closed` | `forbidden` | the reason | |
   | `{:too_many_waiting, sentence}` | `forbidden` | `too_many_waiting` | |
   | `{:lapsed, sentence}`, `{:changed, sentence}`, `{:paused, sentence}` | `forbidden` | `lapsed`, `changed`, `paused` | |
@@ -102,7 +103,6 @@ defmodule MishkaAutomation.Hub.Error do
   @spec no_id(String.t()) :: String.t()
   def no_id(field), do: plain("default", @no_id, field: field)
 
-  @doc "The error table of a door answer that did not run, see the moduledoc."
   @doc """
   The word of a refusal of the door (`t:MishkaAutomation.Hub.Call.refusal/0`), as a script's list of
   its calls and the call log name it.
@@ -116,6 +116,7 @@ defmodule MishkaAutomation.Hub.Error do
   def code(reason) when is_atom(reason), do: Atom.to_string(reason)
   def code(reason) when is_tuple(reason), do: reason |> elem(0) |> Atom.to_string()
 
+  @doc "The error table of a door answer that did not run, see the moduledoc."
   @spec of({:refused, term()} | {:failed, String.t() | map()}) :: t()
   def of({:failed, %{"class" => class, "errors" => errors} = table})
       when is_binary(class) and is_list(errors),
@@ -146,6 +147,7 @@ defmodule MishkaAutomation.Hub.Error do
   def of({:refused, {:person, line}}), do: table("forbidden", [entry("person", line)])
   def of({:refused, {:never, sentence}}), do: table("forbidden", [entry("never", sentence)])
   def of({:refused, {:blocked, sentence}}), do: table("forbidden", [entry("blocked", sentence)])
+  def of({:refused, {:rejected, sentence}}), do: table("forbidden", [entry("rejected", sentence)])
   def of({:refused, {:check, sentence}}), do: table("forbidden", [entry("check", sentence)])
 
   def of({:refused, {:not_waiting, sentence}}),

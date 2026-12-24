@@ -43,10 +43,10 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
         {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), :ask)
       end)
 
-  defp ask!(user, site, name, args) do
+  defp ask!(user, site, name, args, acts_on \\ nil) do
     caller = caller(user, site.id, group: "all", read_only: false)
     assert {:asked, %{card: card_id}} = call_tool(caller, name, args)
-    Ash.get!(Wait, card_id, authorize?: false, tenant: site.id)
+    Ash.get!(Wait, card_id, authorize?: false, tenant: (acts_on || site).id)
   end
 
   defp lines(card), do: card.decision["body"] |> unmarked() |> String.split("\n")
@@ -80,10 +80,10 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
     theirs = entry!(ctx.other.id, "Of the other site")
     {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@update), :ask)
     args = on_site(%{"id" => theirs.id, "input" => %{"title" => "New"}}, ctx.other)
-    card = ask!(ctx.master, ctx.site, @update, args)
+    card = ask!(ctx.master, ctx.site, @update, args, ctx.other)
 
     assert "Record: Of the other site" in lines(card)
-    assert "Site: #{ctx.other.id}" in lines(card)
+    assert "Site: #{ctx.other.name} (#{ctx.other.host})" in lines(card)
   end
 
   test "what the action sets by itself is said too, and no secret in any place", ctx do
@@ -184,15 +184,5 @@ defmodule MishkaAutomation.Hub.CardValuesTest do
     refute text =~ "Created by"
     refute text =~ "Owner id"
     refute text =~ ctx.admin.id
-  end
-
-  test "a master's call on another site stands under that site's name", ctx do
-    {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :ask)
-    args = on_site(%{"input" => %{"title" => "New"}}, ctx.other)
-    card = ask!(ctx.master, ctx.site, @create, args)
-
-    assert MishkaAutomation.Decisions.Card.site_of(card) == ctx.other.id
-    here = ask!(ctx.master, ctx.site, @create, %{"input" => %{"title" => "Here"}})
-    assert MishkaAutomation.Decisions.Card.site_of(here) == ctx.site.id
   end
 end

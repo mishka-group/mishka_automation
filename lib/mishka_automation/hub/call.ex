@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Hub.Call do
 
       Hub.Call.run(caller, "blog:blog_post:publish", %{"id" => post.id})
       #=> {:ok, %{"id" => "…", "title" => "…", "made" => […]}}  it ran as the caller's person
-      #=> {:asked, %{call: "…", card: "…", status: "waiting"}}  a person decides first
+      #=> {:asked, %{call: "…", card: "…", site: "…", status: "waiting"}}  a person decides first
       #=> {:refused, :not_found}                               not a tool this caller may use
       #=> {:refused, {:person, "Only a person …"}}              a rule keeps it for a person
       #=> {:refused, {:never, "A rule of this site says …"}}    a rule says Never
@@ -47,8 +47,11 @@ defmodule MishkaAutomation.Hub.Call do
        (ADR 0027): a site's lower-case id or its host (written in Unicode or ACE, read as its ACE form), which
        must name a site of this CMS (the core's site state, no query), else `{:refused, {:invalid, sentence, table}}` (`not_found` on `site`). The tool is then
        judged on that site too and the stricter verdict holds. A call that runs is logged on
-       that site, where it acted, so its numbers and call log show it; one that asks first keeps
-       its row and its card on the address's site, where the agent looks again. A master twin's update or removal by `id` that names a site reads the
+       that site, where it acted, so its numbers and call log show it; one that asks first has its
+       row and its card there too, so the site that would change reads the question in its own
+       Decisions, by its own hours for a card and for a yes. The agent looks again on the address
+       it asked on (`status/2` finds a master's call on any site), and its key's and its person's
+       questions are counted over every site. A master twin's update or removal by `id` that names a site reads the
        record first (one read, only for such a call) and is refused with a sentence when the
        record is of another site (`not_found` on `id`, #201); an id that is no id at all is left to the action, which
        answers it as it answers a site user (`invalid_input` on `id`). Anyone else who sends `site` is `{:refused, :site}`, with one warning in
@@ -303,6 +306,7 @@ defmodule MishkaAutomation.Hub.Call do
           | {:never, String.t()}
           | {:blocked, String.t()}
           | :rejected
+          | {:rejected, String.t()}
           | :expired
           | :taken_back
           | :server_removed
@@ -320,7 +324,7 @@ defmodule MishkaAutomation.Hub.Call do
           | {:slow_down, pos_integer()}
   @type answer ::
           {:ok, map()}
-          | {:asked, %{call: String.t(), card: String.t(), status: String.t()}}
+          | {:asked, %{call: String.t(), card: String.t(), site: String.t(), status: String.t()}}
           | {:refused, refusal()}
           | {:failed, String.t()}
 
@@ -347,17 +351,17 @@ defmodule MishkaAutomation.Hub.Call do
     meta = meta(caller, name)
 
     :telemetry.span(@event, meta, fn ->
-      answer = door(caller, name, args, Map.new(opts))
-      source = Process.delete(@source_key)
-      repeat = Process.delete(@repeat_key) || :none
-      {answer, Map.merge(meta, %{outcome: elem(answer, 0), rule_source: source, repeat: repeat})}
       # A tool may call another one (`MishkaAutomation.Theme.Source`): what the outer call keeps for
       # its own telemetry is put back.
       outer = Process.get(@source_key)
+      answer = door(caller, name, args, Map.new(opts))
+      source = Process.delete(@source_key)
+      repeat = Process.delete(@repeat_key) || :none
+      if outer, do: Process.put(@source_key, outer)
+      {answer, Map.merge(meta, %{outcome: elem(answer, 0), rule_source: source, repeat: repeat})}
     end)
   end
 
-      if outer, do: Process.put(@source_key, outer)
   @doc "The telemetry span of every dry run, see the moduledoc."
   @spec dry_run_event() :: [atom()]
   def dry_run_event, do: @dry_run
@@ -446,8 +450,9 @@ defmodule MishkaAutomation.Hub.Call do
 
   @doc """
   How the asked call `call_id` of `caller` stands: `{:asked, …}` while its card waits; once it is
-  approved, the call runs now (once, whoever asks) and this is its answer; `{:refused, :rejected}`
-  or `{:refused, :expired}` when the person said no or the card ended, `{:refused, :taken_back}`
+  approved, the call runs now (once, whoever asks) and this is its answer; `{:refused, {:rejected,
+  sentence}}` with the reason a person gave for a no, `{:refused, :rejected}` or `{:refused, :expired}`
+  when they gave none or the card ended, `{:refused, :taken_back}`
   when the agent took its question back, `{:refused, {:changed, sentence}}` when the record is no
   longer as the card showed it, `{:refused, {:lapsed, sentence}}` when the yes is older than it lasts
   (`automation.cards.yes_lasts`, a day), and `{:refused, :server_removed}` when the outside server
@@ -459,7 +464,7 @@ defmodule MishkaAutomation.Hub.Call do
   def status(%Caller{} = caller, call_id) when is_binary(call_id) do
     with {:ok, %HubCall{} = call} <- own(caller, call_id),
          {:ok, card} <-
-           Ash.get(MishkaAutomation.Wait, call.card_id, authorize?: false, tenant: caller.site_id) do
+           Ash.get(MishkaAutomation.Wait, call.card_id, authorize?: false, tenant: call.site_id) do
       settled(caller, call, card)
     else
       _none -> {:refused, :call_not_found}
@@ -472,11 +477,12 @@ defmodule MishkaAutomation.Hub.Call do
   """
   @spec card_status(Caller.t(), String.t()) :: answer() | {:done, atom()}
   def card_status(%Caller{} = caller, card_id) when is_binary(card_id) do
-    HubCall
+    caller
+    |> its_calls()
     |> Ash.Query.filter(card_id == ^card_id)
     |> Ash.Query.select([:id])
     |> Ash.Query.limit(1)
-    |> Ash.read_one!(authorize?: false, tenant: caller.site_id)
+    |> Ash.read_one!(authorize?: false)
     |> case do
       nil -> {:refused, :call_not_found}
       %{id: id} -> status(caller, id)
@@ -885,15 +891,23 @@ defmodule MishkaAutomation.Hub.Call do
     |> Ash.Query.filter(tool == ^name and fragment("?->>'mark' = ?", pending, ^mark))
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.Query.limit(1)
-    |> Ash.read_one!(authorize?: false, tenant: caller.site_id)
+    |> Ash.read_one!(authorize?: false)
   end
 
   defp marked(name, args), do: Handed.seal([name, args])
 
+  # The calls the caller may look at again: a master's on every site, since a call that names a site
+  # is kept there; anyone else's on their own.
+  defp its_calls(caller) do
+    site_id = if Caller.master?(caller), do: nil, else: caller.site_id
+    Ash.Query.for_read(HubCall, :engine_read, %{}, tenant: site_id, authorize?: false)
+  end
+
   # The calls of the caller's person whose card still waits.
   defp asked_by(caller) do
-    Ash.Query.filter(
-      HubCall,
+    caller
+    |> its_calls()
+    |> Ash.Query.filter(
       outcome == :asked and is_nil(ran_at) and not is_nil(card_id) and
         user_id == ^Caller.user_id(caller) and
         exists(MishkaAutomation.Wait, id == parent(card_id) and state == :open)
@@ -910,8 +924,7 @@ defmodule MishkaAutomation.Hub.Call do
       |> asked_by()
       |> Ash.aggregate!(
         [{:person, :count}, {:key, :count, query: of_client(HubCall, caller.client_id)}],
-        authorize?: false,
-        tenant: caller.site_id
+        authorize?: false
       )
 
     cond do
@@ -941,27 +954,39 @@ defmodule MishkaAutomation.Hub.Call do
   # Logged as asked, with no card of its own and no arguments to run, so only the first call's
   # id ever runs.
   defp asked_again(caller, tool, args, call) do
-    log(caller, tool.name, :asked, %{args: args, reason: "waiting"})
-    {:asked, %{call: call.id, card: call.card_id, status: "waiting"}}
+    caller
+    |> on_site(call.site_id)
+    |> log(tool.name, :asked, %{args: args, reason: "waiting"})
+
+    waits(call)
   end
+
+  defp waits(%HubCall{id: id, card_id: card_id, site_id: site_id}),
+    do: {:asked, %{call: id, card: card_id, site: site_id, status: "waiting"}}
 
   defp asked_anew(caller, tool, args, {verdict, site_id, built}, opts) do
     asking = asking(caller, tool, verdict)
     writes = DryRun.writes(tool, args, built, actor: actor(caller, site_id), tenant: site_id)
-    pending = %{args: args, seen: seen(tool, args, built), mark: marked(tool.name, args)}
+    there = on_site(caller, site_id)
+
+    pending = %{
+      args: args,
+      seen: seen(tool, args, built),
+      mark: marked(tool.name, args),
+      asked_on: caller.site_id
+    }
 
     with :ok <- room_for_card(caller, tool.name),
          {:ok, said} <- card_said(caller, tool, args, {site_id, writes}),
-         writes = Map.put(writes, :site_id, site_id),
-         {:ok, card} <- card(caller, tool, args, {writes, said}, {asking, opts[:tried_on]}),
+         {:ok, card} <- card(there, tool, args, {writes, said}, {asking, opts[:tried_on]}),
          {:ok, call} <-
-           log(caller, tool.name, :asked, %{
+           log(there, tool.name, :asked, %{
              args: args,
              card_id: card.id,
              pending: pending,
              reason: asking
            }) do
-      {:asked, %{call: call.id, card: card.id, status: "waiting"}}
+      waits(call)
     else
       {:refused, {:check, _why}} = refused ->
         refused(caller, tool.name, args, {System.monotonic_time(), %{}}, refused)
@@ -1097,7 +1122,6 @@ defmodule MishkaAutomation.Hub.Call do
       "tool" => tool.name,
       "about" => Asked.about(args, on_its_site(caller), writes.record),
       "what" => Asked.what(args),
-      "acts_on" => if(writes.site_id != caller.site_id, do: writes.site_id),
       "agent" => caller.client_name,
       "app" => caller.client_app,
       "via" => caller.client_kind && Atom.to_string(caller.client_kind)
@@ -1197,7 +1221,7 @@ defmodule MishkaAutomation.Hub.Call do
       |> Map.merge(said)
 
     caller
-    |> logged_on(site_id)
+    |> on_site(site_id)
     |> log(tool.name, outcome, facts)
 
     answer
@@ -1271,8 +1295,11 @@ defmodule MishkaAutomation.Hub.Call do
   # time, where `status/2` says it once.
   defp still(caller, call_id) do
     case own(caller, call_id) do
-      {:ok, %{outcome: :refused, reason: reason}} when is_map_key(@not_let, reason) ->
-        {:refused, Map.fetch!(@not_let, reason)}
+      {:ok, %{outcome: :refused, reason: reason} = call} when is_map_key(@not_let, reason) ->
+        case HubCall.refusal(call) do
+          nil -> {:refused, Map.fetch!(@not_let, reason)}
+          said -> {:refused, {:rejected, said}}
+        end
 
       _other ->
         status(caller, call_id)
@@ -1316,10 +1343,10 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp failure(_answer), do: {nil, nil}
 
-  # The site a call that ran is logged on: the one it acted on. An outside server's tool has no
-  # site of its own, so its row stays on the address's.
-  defp logged_on(caller, site_id) when is_binary(site_id), do: %{caller | site_id: site_id}
-  defp logged_on(caller, _site_id), do: caller
+  # The caller on the site a call acts on, where its row and its card are. An outside server's tool
+  # has no site of its own, so its call stays on the address's.
+  defp on_site(caller, site_id) when is_binary(site_id), do: %{caller | site_id: site_id}
+  defp on_site(caller, _site_id), do: caller
 
   # The site a call acts on (ADR 0027): the caller's own, or the one a master names with `site`,
   # by its id or its host, read from the sites in memory (no query). A site user who sends it is
@@ -2136,17 +2163,21 @@ defmodule MishkaAutomation.Hub.Call do
   defp sentence(_error), do: gettext("The tool could not run.")
 
   @doc """
-  The asked call `call_id` when it is `caller`'s own: made on this site by the same key or sign-in
-  of the same person, with a card. `:error` for any other, one of another agent too.
+  The asked call `call_id` when it is `caller`'s own: made by the same key or sign-in of the same
+  person, with a card, on this site or, for a master, on the site it named. `:error` for any other,
+  one of another agent too.
   """
   @spec own(Caller.t(), String.t()) :: {:ok, HubCall.t()} | :error
   def own(%Caller{} = caller, call_id) do
-    case Ash.get(HubCall, call_id, authorize?: false, tenant: caller.site_id) do
-      {:ok, %HubCall{outcome: _outcome, card_id: card_id} = call} when not is_nil(card_id) ->
-        mine(call, caller)
-
-      _none ->
-        :error
+    with {:ok, _id} <- Ecto.UUID.cast(call_id),
+         {:ok, %HubCall{} = call} <-
+           caller
+           |> its_calls()
+           |> Ash.Query.filter(id == ^call_id and not is_nil(card_id))
+           |> Ash.read_one(authorize?: false) do
+      mine(call, caller)
+    else
+      _none -> :error
     end
   end
 
@@ -2162,18 +2193,45 @@ defmodule MishkaAutomation.Hub.Call do
   defp settled(_caller, %HubCall{ran_at: %DateTime{}, outcome: outcome}, _card),
     do: {:done, outcome}
 
+  defp settled(_caller, %HubCall{outcome: :refused, reason: "rejected"} = call, _card) do
+    case HubCall.refusal(call) do
+      nil -> {:done, :refused}
+      said -> {:refused, {:rejected, said}}
+    end
+  end
+
   defp settled(_caller, %HubCall{outcome: outcome}, _card) when outcome != :asked,
     do: {:done, outcome}
 
-  defp settled(_caller, call, %{state: :open}),
-    do: {:asked, %{call: call.id, card: call.card_id, status: "waiting"}}
+  defp settled(_caller, call, %{state: :open}), do: waits(call)
 
   defp settled(caller, call, %{state: :answered, answer: %{"answer" => "approved"}} = card),
     do: approved(caller, call, card)
 
-  defp settled(_caller, call, %{state: :answered}), do: ended(call, :rejected)
+  defp settled(_caller, call, %{state: :answered, answer: answer}), do: said_no(call, answer)
   defp settled(_caller, call, %{state: :taken_back}), do: ended(call, :taken_back)
   defp settled(_caller, call, _card), do: ended(call, :expired)
+
+  # A no with the person's own words, so the agent does not ask the same again.
+  defp said_no(call, %{"note" => note}) when is_binary(note) do
+    case String.trim(note) do
+      "" ->
+        ended(call, :rejected)
+
+      words ->
+        said =
+          plain(
+            "default",
+            gettext_noop("A person said no, so the call was not run. Their reason: {$why}"),
+            why: words
+          )
+
+        settle(call, :refused, "rejected", HubCall.said(said, nil), nil)
+        {:refused, {:rejected, said}}
+    end
+  end
+
+  defp said_no(call, _no_words), do: ended(call, :rejected)
 
   defp approved(caller, call, card) do
     started = System.monotonic_time()
@@ -2187,7 +2245,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          :ok <- as_shown(caller, tool, args, site_id, seen),
          {:ok, _ask?} <- checked(caller, tool, args, site_id, verdict) do
-      claims = Claims.approved(call)
+      claims = Claims.approved(call, caller.site_id)
 
       how = %{
         approved: true,
@@ -2203,15 +2261,15 @@ defmodule MishkaAutomation.Hub.Call do
       answer
     else
       {:refused, {:invalid, _kind, table}} ->
-        unrun(call, "invalid", started)
+        unrun(caller, call, "invalid", started)
         {:refused, {:invalid, Error.sentence_of(table), table}}
 
       {:refused, reason, verdict} ->
-        unrun(call, ruled(verdict, reason), started)
+        unrun(caller, call, ruled(verdict, reason), started)
         {:refused, reason}
 
       {:refused, reason} = refused ->
-        unrun(call, reason(reason), started)
+        unrun(caller, call, reason(reason), started)
         refused
 
       _taken ->
@@ -2283,8 +2341,8 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   # An approved call its checks refused: its tool did not run, so its key is free again.
-  defp unrun(call, reason, started) do
-    :ok = Claims.free(call)
+  defp unrun(caller, call, reason, started) do
+    :ok = Claims.free(call, caller.site_id)
     settle(call, :refused, reason, %{}, started)
   end
 
@@ -2473,9 +2531,9 @@ defmodule MishkaAutomation.Hub.Call do
 
   # The clear arguments of an asked call wait sealed (`MishkaCmsCore.Settings.seal/2`), so a copy
   # of the database holds none of them; they are opened once, when the approved call runs.
-  defp sealed(%{args: args, seen: seen, mark: mark}) do
+  defp sealed(%{args: args, seen: seen, mark: mark, asked_on: asked_on}) do
     sealed = args |> JSON.encode!() |> Settings.seal(@pending_salt)
-    %{"sealed" => sealed, "seen" => seen, "mark" => mark}
+    %{"sealed" => sealed, "seen" => seen, "mark" => mark, "asked_on" => asked_on}
   end
 
   defp sealed(_none), do: nil
@@ -2510,9 +2568,6 @@ defmodule MishkaAutomation.Hub.Call do
   defp own?(%{source: source, id: nil}) when source in [:key, :mcp, :hub], do: true
   defp own?(_rule), do: false
 
-  defp reason({:check, _sentence}), do: "check"
-  defp reason({:person, _sentence}), do: "person"
-  defp reason({:never, _sentence}), do: "never"
   defp reason({:blocked, _sentence}), do: "rule:blocked"
   defp reason(reason), do: Error.code(reason)
 

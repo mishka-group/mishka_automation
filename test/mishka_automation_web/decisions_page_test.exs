@@ -2265,11 +2265,16 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
         view |> element("[data-testid=chosen-reject]") |> render_click()
         assert has_element?(view, "[data-testid=reject-submit]", ~r/^\s*Reject\s*$/)
-        assert render(view) =~ "The call does not run, and the agent is told no."
+
+        assert render(view) =~
+                 "The call does not run, and the agent is told no, with your reason."
 
         reject(view, %{"note" => "Not today.", "reason_kind" => "not_now"})
         html = unmarked(render(view))
-        assert html =~ "Rejected. The call does not run, and the agent is told no."
+
+        assert html =~
+                 "Rejected. The call does not run, and the agent is told no, with your reason."
+
         refute html =~ "The run was stopped"
 
         {:ok, view, _html} = live(conn, @path <> "?tab=answered&card=" <> card.id)

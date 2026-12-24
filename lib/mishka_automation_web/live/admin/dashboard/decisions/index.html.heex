@@ -166,7 +166,7 @@ SPDX-License-Identifier: Apache-2.0
               fresh={MapSet.member?(@fresh, card.id)}
               event={pick_event(card, @current_user.id)}
               patch={address(@picks, %{"tab" => @tab && @tab.key, "card" => card.id})}
-              site={deck.sites[Card.site_of(card)]}
+              site={deck.sites[card.site_id]}
               open_id={"open-" <> card.id}
               me={@current_user.id}
             />
@@ -260,12 +260,12 @@ SPDX-License-Identifier: Apache-2.0
               :if={@arrived != nil and @arrived != :empty and @arrived.id == deck.chosen.id}
               arrived={@arrived}
               card={deck.chosen}
-              site={deck.sites[Card.site_of(deck.chosen)]}
+              site={deck.sites[deck.chosen.site_id]}
               at={arrival(deck)}
             />
             <.chosen_card
               card={deck.chosen}
-              site={deck.sites[Card.site_of(deck.chosen)]}
+              site={deck.sites[deck.chosen.site_id]}
               people={deck.people}
               streak={deck.streak}
               missing={deck.missing}
@@ -418,11 +418,11 @@ SPDX-License-Identifier: Apache-2.0
             <Components.card_label>{gettext("Card")}</Components.card_label>
             {card.title}
             <span
-              :if={deck.sites[Card.site_of(card)]}
+              :if={deck.sites[card.site_id]}
               class="block text-[11px] font-semibold text-[#6f6d68]"
               data-testid="lately-site"
             >
-              {deck.sites[Card.site_of(card)]}
+              {deck.sites[card.site_id]}
             </span>
           </span>
           <span class={[

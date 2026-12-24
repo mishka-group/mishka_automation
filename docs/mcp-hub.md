@@ -44,8 +44,12 @@ Until someone answers, the agent that asked (the same key or sign-in of the same
   "Taken back" with who and why, and the call never runs. A yes or a no given first stands
   (`not_waiting`).
 
-At most 20 questions of one key and 50 of one person wait at once (Settings, Limits). One more is
-refused with that sentence and opens no card; the ones that wait stay.
+A no is final (code `rejected`), and the agent reads the reason the person gave. The card stands on the
+site the call would change: a master's call that names another site is asked in that site's Decisions,
+and the agent looks again on the address it asked on.
+
+At most 20 questions of one key and 50 of one person wait at once (Settings, Limits), a master's over
+every site together. One more is refused with that sentence and opens no card; the ones that wait stay.
 
 Another agent's call is not found, on this site or another. A card a workflow's own step opened is
 not reached: it belongs to the run. Each of the two leaves a line in the hub's log, with the call's
@@ -131,10 +135,6 @@ the parts are names, so ids that differ on each site do not matter.
 | `themes.publish` | the second | always asks a person, on a card that names every change; then all of it is written, or nothing |
 | `themes.undo` | the second | always asks a person; takes all of it back, or nothing |
 
-The first two are reads. What the person the agent acts for may not read or write is named, never
-skipped in silence. No secret, id, person or file travels, and an agent's rows hold no Elixir. An
-extension adds its own part with `MishkaAutomation.Theme.Part`.
-
 When both sites are on one CMS, a master's key needs no bundle: `themes.compare` and `themes.import` take
 `from_site`, the first site's id or host, beside `site`, the second's, and `parts` and `names` as the
 export does. The theme is read there through the same door, by that site's rules, and never passes
@@ -143,6 +143,10 @@ through the agent.
 ```json
 {"site": "second.example", "input": {"from_site": "first.example"}}
 ```
+
+The first two are reads. What the person the agent acts for may not read or write is named, never
+skipped in silence. No secret, id, person or file travels, and an agent's rows hold no Elixir. An
+extension adds its own part with `MishkaAutomation.Theme.Part`.
 
 ## Make an MCP and a key
 

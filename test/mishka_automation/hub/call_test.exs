@@ -539,9 +539,11 @@ defmodule MishkaAutomation.Hub.CallTest do
           ctx.staff
         )
 
-      assert {:refused, :rejected} = Call.status(caller(ctx), call_id)
+      assert {:refused, {:rejected, _why}} = Call.status(caller(ctx), call_id)
       assert projects(ctx) == []
-      assert {:done, :refused} = Call.status(caller(ctx), call_id)
+
+      assert {:refused, {:rejected, "A person said no" <> _why}} =
+               Call.status(caller(ctx), call_id)
     end
 
     test "the same call while its card waits answers that card's call and opens no other; another input, another key or an answered card opens its own",
@@ -588,7 +590,7 @@ defmodule MishkaAutomation.Hub.CallTest do
 
       assert {:asked, %{call: anew}} = Call.run(caller(ctx), "hub_test:project:create", args)
       assert anew != call_id and cards.() == 4
-      assert {:refused, :rejected} = Call.status(caller(ctx), call_id)
+      assert {:refused, {:rejected, _why}} = Call.status(caller(ctx), call_id)
       assert projects(ctx) == []
     end
 

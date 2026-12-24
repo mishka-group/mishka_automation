@@ -112,29 +112,30 @@ defmodule MishkaAutomation.Hub.Claims do
 
   @doc """
   The claims that waited for the asked `call`, a person's yes given: each is `:started` from here,
-  so a second call under its key runs nothing. One update, no row for a call that sent no key.
+  so a second call under its key runs nothing. `site_id` is its caller's: a claim stays on the site a
+  key was sent to, whatever site the call names. One update, no row for a call that sent no key.
   """
-  @spec approved(HubCall.t()) :: [HubClaim.t()]
-  def approved(%HubCall{} = call) do
+  @spec approved(HubCall.t(), String.t()) :: [HubClaim.t()]
+  def approved(%HubCall{} = call, site_id) do
     call
     |> waiting()
     |> Ash.bulk_update!(:run, %{},
       strategy: [:atomic],
       return_records?: true,
-      tenant: call.site_id,
+      tenant: site_id,
       authorize?: false
     )
     |> Map.fetch!(:records)
   end
 
-  @doc "Frees the keys that waited for the asked `call`, refused before its tool ran."
-  @spec free(HubCall.t()) :: :ok
-  def free(%HubCall{} = call) do
+  @doc "Frees the keys that waited on `site_id` for the asked `call`, refused before its tool ran."
+  @spec free(HubCall.t(), String.t()) :: :ok
+  def free(%HubCall{} = call, site_id) do
     call
     |> waiting()
     |> Ash.bulk_destroy!(:forget, %{},
       strategy: [:atomic],
-      tenant: call.site_id,
+      tenant: site_id,
       authorize?: false
     )
 

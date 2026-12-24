@@ -29,9 +29,16 @@ with its test.
   key.
 - **An extension on one page** (#356): `docs/plugin-in-one-page.md`, the code of `OutsideShop`.
 
+- **A card stands on the site its call changes** (ADR 0027 point 8), and a refusal's reason reaches the
+  agent (`rejected`, with the person's words).
+- **A script hands on what it read**: an empty list stays one (`Script.Tables`), every refusal has its
+  word (`Hub.Error.code/1`), and a tool that waits does not use the script's time.
+- **A theme between two sites of one CMS** goes with `from_site`, never through the agent
+  (`Theme.Source`).
+
 ## How it is held
 
-`hub/seen_test`, `hub/waiting_cards_test`, `hub/readable_cards_test`, `tools/handed_test`,
+`hub/seen_test`, `hub/cross_site_card_test`, `script/tables_test`, `hub/theme_tools_test`, `hub/waiting_cards_test`, `hub/readable_cards_test`, `tools/handed_test`,
 `hub/call_arguments_test`, `hub/coverage_test`, `hub/lua_test`, `hub_call_drawer_test`,
 `outside_shop/one_page_test`, `knowledge/sdk_boundary_test`.
 

@@ -46,8 +46,13 @@ would multiply the addresses; a second set of tools for masters would double the
    own read may run with no tenant (a skill) is read with that one. `master_tools_test.exs` walks
    the catalogue for a changing twin the door cannot hold to one site.
 7. **Judged on both sites.** A call that names another site is judged again on that site (its
-   tools turned off, its Never, its rules) and the stricter verdict holds. The row is written on
-   the address's site, whose key made the call.
+   tools turned off, its Never, its rules) and the stricter verdict holds. A call that ran is
+   logged on the site it acted on.
+8. **A question belongs to the site it would change** (2026-12-24). A call that names another site and
+   asks first has its row and its card there: that site's Decisions, bell, counts and log show it, by
+   its own hours. The agent asks how it stands on the address it asked on, and what may wait for one
+   key and one person is counted over every site by the address's limits. Before, both stayed on the
+   address's site, where nobody of the changed site saw them.
 
 ## What it costs
 

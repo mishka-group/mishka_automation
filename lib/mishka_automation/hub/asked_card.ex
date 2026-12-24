@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
   record changed since the card was drawn, the card is drawn again with the values of now.
 
   Only the agent that asked adds a line or takes its question back: the same key or sign-in of the
-  same person (`MishkaAutomation.Hub.Call.own/2`), on the site it asked on; another's call is not
+  same person (`MishkaAutomation.Hub.Call.own/2`), on the site the call acts on; another's call is not
   found, as `decision_status` says it. A card a workflow's own step opened has no call here, so
   neither reaches it. Each one that is done, and each refusal of a card that waits no more, leaves a line in
   the hub's log (`MishkaAutomation.HubCall`), with the call's id and never the words.
@@ -146,13 +146,14 @@ defmodule MishkaAutomation.Hub.AskedCard do
     |> Ash.read_first(authorize?: false, tenant: card.site_id)
   end
 
-  # Who asked, as the door knew them: the person the call acts as, read fresh, on the card's site.
+  # Who asked, as the door knew them: the person the call acts as, read fresh, on the site whose
+  # address they asked on.
   defp asker(call, card) do
     with {:ok, %{} = user} <-
            Ash.get(User, call.user_id, load: [permissions: [:name]], authorize?: false) do
       Caller.builder(%{
         user: user,
-        site_id: call.site_id,
+        site_id: call.pending["asked_on"],
         client_id: call.client_id,
         client_name: card.decision["agent"],
         client_app: card.decision["app"],
@@ -176,7 +177,7 @@ defmodule MishkaAutomation.Hub.AskedCard do
   defp own(caller, call_id) do
     with {:ok, %HubCall{} = call} <- Call.own(caller, call_id),
          {:ok, %Wait{} = card} <-
-           Ash.get(Wait, call.card_id, authorize?: false, tenant: caller.site_id) do
+           Ash.get(Wait, call.card_id, authorize?: false, tenant: call.site_id) do
       {:ok, call, card}
     else
       _none -> {:refused, :call_not_found}
@@ -186,20 +187,21 @@ defmodule MishkaAutomation.Hub.AskedCard do
   defp write(caller, call, card, {tool, action, words}) do
     started = System.monotonic_time()
     facts = %{started: started, args: %{"call" => call.id}}
+    there = %{caller | site_id: call.site_id}
 
     card
     |> Ash.Changeset.for_update(action, Map.put(words, :agent, agent(caller)),
-      tenant: caller.site_id,
+      tenant: call.site_id,
       authorize?: false
     )
     |> Ash.update()
     |> case do
       {:ok, written} ->
-        Call.log(caller, tool, :ok, facts)
+        Call.log(there, tool, :ok, facts)
         {:ok, written}
 
       {:error, error} ->
-        Call.log(caller, tool, :refused, Map.put(facts, :reason, "not_waiting"))
+        Call.log(there, tool, :refused, Map.put(facts, :reason, "not_waiting"))
         {:refused, {:not_waiting, sentence(error)}}
     end
   end
