@@ -18,6 +18,11 @@
 - Evals has "Workflow steps" too, with ten examples of a shop and a blog: a mail is sorted by what it asks for, an
   empty one is unsure, what a mail does not say stays empty, a price is found in the middle of 360 lines, and a
   question the notes do not answer gets no answer. It asks a model when a person runs it.
+- Evals has "MCP hub", twelve examples that ask no model: words find the right tool, a key that only reads is offered
+  nothing that changes, a customer and a person of another site get no tool of the staff, and what is kept for a
+  person stays so.
+- A search of the hub's tools puts one written for agents before an equally good one made from an Ash action, so
+  "search the notes" finds the search of the notes first.
 - A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by
   nobody. The model's row, the publish window and a notice name the example. What is live goes on.
 - "Safety" and "Agents and tools" have a Models tab. A new model is tried on other suites only after "Safety" passed on

@@ -711,8 +711,9 @@ defmodule MishkaAutomation.Hub.Catalog do
   @doc """
   The tools of the group `key` that `caller` may find whose words match `text`, the best first, at
   most #{@found}: a word of the name counts twice a word of the summary, and a word of three
-  letters or more matches the start of a tool's word, a shorter one only the same word. An empty `text` finds the
-  first #{@found} by name.
+  letters or more matches the start of a tool's word, a shorter one only the same word. Of two
+  equally good, one written for agents comes before one derived from an action (ADR 0026). An empty
+  `text` finds the first #{@found} by name.
   """
   @spec find(Caller.t(), String.t(), String.t() | nil) :: [Tool.t()]
   def find(%Caller{} = caller, key, text), do: find(caller, key, text, offered(caller, key))
@@ -1039,7 +1040,7 @@ defmodule MishkaAutomation.Hub.Catalog do
       {1 - (1 - by_words) * (1 - Map.get(close, tool.name, 0.0)), tool}
     end)
     |> Enum.filter(fn {score, _tool} -> score > 0 end)
-    |> Enum.sort_by(fn {score, tool} -> {-score, tool.name} end)
+    |> Enum.sort_by(fn {score, tool} -> {-score, tool.derived, tool.name} end)
     |> Enum.map(&elem(&1, 1))
   end
 

@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
 
   @safety "automation.safety"
   @agents "automation.agents"
+  @hub "automation.hub"
   @steps "automation.steps"
 
   setup :automation_site
@@ -411,29 +412,31 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     mine = Ecto.Query.where("mishka_automation_eval_suites", id: type(^safety.id, :binary_id))
     assert {1, _rows} = MishkaAutomation.Repo.update_all(mine, set: [runs_on: "always"])
     agents = suite!(ctx.site, @agents, tries: 1, runs_on: :always, reader: ctx.admin)
+    # The hub's suite asks no model, so it runs each night from the start.
+    hub = suite!(ctx.site, @hub)
     assert Ash.reload!(safety, authorize?: false).runs_on == :always
 
     now = ~U[2026-12-23 02:17:00Z]
     {:ok, local} = DateTime.shift_zone(now, Night.zone(ctx.site.id))
     {:ok, _kept} = Night.put(ctx.admin, ctx.site.id, %{on?: true, hour: local.hour})
 
-    assert Overview.numbers(ctx.admin).cases.night == length(examples(agents))
+    assert Overview.numbers(ctx.admin).cases.night == length(examples(agents) ++ examples(hub))
     :ok = FullRuns.nights(now)
 
     assert %{suite_ids: ids} =
              full = Ash.read_one!(EvalFullRun, tenant: ctx.site.id, authorize?: false)
 
-    assert ids == [agents.id]
-
-    assert %{state: :done} = ended!(full, agents)
+    assert Enum.sort(ids) == Enum.sort([agents.id, hub.id])
+    for id <- ids, do: ended!(full, Enum.find([agents, hub], &(&1.id == id)))
+    assert %{state: :done} = Ash.reload!(full, authorize?: false)
 
     steps = suite!(ctx.site, @steps, tries: 1)
 
     assert {:ok, %{suite_ids: ids} = full} =
              Scope.create(EvalFullRun, :start, %{}, ctx.admin, ctx.site.id)
 
-    assert Enum.sort(ids) == Enum.sort([agents.id, steps.id])
-    for id <- ids, do: ended!(full, Enum.find([agents, steps], &(&1.id == id)))
+    assert Enum.sort(ids) == Enum.sort([agents.id, hub.id, steps.id])
+    for id <- ids, do: ended!(full, Enum.find([agents, hub, steps], &(&1.id == id)))
     assert %{state: :done} = Ash.reload!(full, authorize?: false)
 
     assert [%{state: :done}, %{state: :done}] = runs(agents)

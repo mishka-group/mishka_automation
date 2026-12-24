@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Scenarios.EvalsModelTest do
 
   alias MishkaAutomation.{EvalFullRun, EvalSuite, Scope, Workflow}
   alias MishkaAutomation.Evals.{OnModel, Overview, Publish}
+  alias MishkaCmsCore.Install.Extensions
 
   setup :automation_site
   setup :set_req_test_to_shared
@@ -92,6 +93,9 @@ defmodule MishkaAutomation.Scenarios.EvalsModelTest do
 
   test "a night that asked tries the model it falls back to, within its cap and once a week",
        ctx do
+    # A new site's hub has its tools once the extension is installed on it.
+    :ok = Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
     night = fn ->
       EvalFullRun
       |> Ash.Changeset.for_create(:night, %{}, tenant: ctx.site.id, authorize?: false)
@@ -112,7 +116,8 @@ defmodule MishkaAutomation.Scenarios.EvalsModelTest do
 
     # It is no result of the suite, nor of the night.
     assert %{last_run: %{why: "night", passing: 12}} = shown(ctx.suite, ctx)
-    assert %{cases: 12, passing: 12, ended: 1} = Overview.full(ctx.admin)
+    # The hub's own suite ran beside it, with no model.
+    assert %{cases: 24, passing: 24, ended: 2} = Overview.full(ctx.admin)
 
     # Nothing changed, so the next night asks neither.
     _full = night.()
