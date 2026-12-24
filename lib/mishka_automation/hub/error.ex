@@ -291,8 +291,16 @@ defmodule MishkaAutomation.Hub.Error do
     entry(code, message <> more, [field])
   end
 
-  defp fielded(code, field, message),
-    do: entry(code, sentence(said_field(field) <> " " <> message), [field])
+  # Ash's own words go on from the field ("is required"); a whole sentence of a tool stands alone,
+  # its field beside it.
+  defp fielded(code, field, message) do
+    said =
+      if message =~ ~r/\A\p{Lu}.*[.?!]\z/su,
+        do: message,
+        else: said_field(field) <> " " <> message
+
+    entry(code, sentence(said), [field])
+  end
 
   # What Ash AI named, and the sentences the door said after it, each with a space before it.
   defp parted(said) do
