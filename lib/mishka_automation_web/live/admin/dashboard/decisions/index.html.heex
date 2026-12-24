@@ -530,44 +530,12 @@ SPDX-License-Identifier: Apache-2.0
     </:footer>
   </Windows.drawer>
 
-  <UIAdapter.window
+  <RejectWindow.window
     id={window_ids().reject}
-    icon="x"
-    tone={:danger}
-    title={gettext("Reject this card")}
-    sub={reject_words(@window_card, &Card.reject_text/1)}
-    request_close={Windows.ask_close(window_ids().reject)}
-    class="sm:w-[min(640px,calc(100vw-48px))]"
-  >
-    <.live_component
-      :for={card <- window_card(@window_card, window_ids().reject)}
-      module={MishkaGervaz.Form.Web.Live}
-      id={"reject-form-#{@round}"}
-      resource={MishkaAutomation.Decisions.RejectForm}
-      current_user={@current_user}
-      submit={:external}
-      notify_dirty
-      defaults={%{card_id: card.id, reason_kind: "wrong", lesson?: Card.lesson?(card)}}
-    />
-    <:footer>
-      <span class="flex-auto"></span>
-      <Components.action_button
-        phx-click={Windows.ask_close(window_ids().reject)}
-        class="h-10! rounded-[11px]! px-3.5! text-[12.5px]!"
-      >
-        {gettext("Cancel")}
-      </Components.action_button>
-      <Components.action_button
-        variant={:danger}
-        type="submit"
-        form={"reject-form-#{@round}-form"}
-        class="px-[18px]!"
-        data-testid="reject-submit"
-      >
-        {reject_words(@window_card, &Card.reject_label/1)}
-      </Components.action_button>
-    </:footer>
-  </UIAdapter.window>
+    card={@window_card |> window_card(window_ids().reject) |> List.first()}
+    round={@round}
+    user={@current_user}
+  />
 
   <UIAdapter.window
     id={window_ids().changes}

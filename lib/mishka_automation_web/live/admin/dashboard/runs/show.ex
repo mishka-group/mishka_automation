@@ -79,13 +79,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     Workflow
   }
 
-  alias MishkaAutomation.Decisions.Card
+  alias MishkaAutomation.Decisions.{Card, RejectForm}
   alias MishkaAutomation.Decisions.People, as: Answerers
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Spend.Page, as: SpendPage
   alias MishkaAutomation.Triggers.Gather
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
-  alias MishkaAutomationWeb.Decisions.Press
+  alias MishkaAutomationWeb.Decisions.{Press, RejectWindow}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
   alias MishkaAutomationWeb.Run.{Page, Parts, Words}
   alias MishkaAutomationWeb.Templates.WorkflowParts
@@ -96,6 +96,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   @page MishkaAutomation.Events.run_page()
   @run_window "run-window"
+  @reject_window "reject-window"
   @events_window "run-events-window"
   @journal 9
   @calls 20
@@ -140,6 +141,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         all: false,
         form_round: 0,
         run_open: false,
+        rejecting: nil,
         events_open: false,
         run_sandbox: false,
         run_off: nil,
@@ -433,6 +435,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
+  def handle_info({:form_saved, :create, %RejectForm{kept: card}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@reject_window)
+      |> assign(:rejecting, nil)
+      |> Toast.push(:ok, Card.answered_text(card, :rejected))
+      |> refresh()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, RejectForm}, socket),
+    do: {:noreply, socket |> Windows.close(@reject_window) |> assign(:rejecting, nil)}
+
   def handle_info({:card_guard_over, id}, socket), do: {:noreply, Press.over(socket, id)}
 
   def handle_info({:form_cancelled, Run}, socket),
@@ -694,17 +710,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     do: with_read_card(socket, params, &answer(socket, &1, %{"answer" => "approved"}))
 
   def handle_event("reject", params, socket),
-    do: with_read_card(socket, params, &ask_reject(socket, &1))
-
-  def handle_event("do_reject", params, socket) do
-    answer = %{
-      "answer" => "rejected",
-      "note" => String.trim(params["reason"] || ""),
-      "reason_kind" => "other"
-    }
-
-    with_read_card(socket, params, &answer(socket, &1, answer))
-  end
+    do: with_read_card(socket, params, &open_reject(socket, &1))
 
   def handle_event("part", %{"key" => key} = params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
@@ -736,20 +742,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   defp pressed(card), do: %{"id" => card.id, "version" => Press.version(card)}
 
-  defp ask_reject(socket, %{decision: decision} = card) do
-    confirm = [
-      title: reject_title(decision),
-      body: Card.reject_text(decision),
-      tone: :danger,
-      confirm_label: gettext("Reject"),
-      reason: [
-        label: gettext("Why"),
-        placeholder: gettext("The title promises too much"),
-        required: true
-      ]
-    ]
-
-    Ask.ask(socket, confirm, card, "do_reject", pressed(card))
+  defp open_reject(socket, card) do
+    socket
+    |> assign(:rejecting, card)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(@reject_window)
   end
 
   defp ask_approve(socket, card, nil), do: answer(socket, card, %{"answer" => "approved"})
@@ -775,7 +772,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     case Scope.update(card, :answer, %{answer: answer}, socket.assigns.current_user) do
       {:ok, _answered} ->
         socket
-        |> Toast.push(:ok, Card.answered_text(card, answered_kind(answer)))
+        |> Toast.push(:ok, Card.answered_text(card, :approved))
         |> refresh()
 
       {:error, error} ->
@@ -783,10 +780,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     end
   end
 
-  defp answered_kind(%{"answer" => "approved"}), do: :approved
-  defp answered_kind(%{"answer" => "rejected"}), do: :rejected
+  @doc "The title of the window a card is refused in: it names stopping the run only when it does."
+  @spec reject_title(map() | nil) :: String.t() | nil
+  def reject_title(nil), do: nil
 
-  defp reject_title(decision) do
+  def reject_title(%{decision: decision}) do
     case Card.on_reject(decision) do
       {"stop", _to, _rule} -> gettext("Reject and stop this run?")
       _goes_on -> gettext("Reject this step?")
@@ -1045,6 +1043,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   @doc false
   def run_window, do: @run_window
+
+  @doc false
+  def reject_window, do: @reject_window
 
   @doc false
   def events_window, do: @events_window

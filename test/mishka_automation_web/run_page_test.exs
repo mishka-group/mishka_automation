@@ -1201,17 +1201,47 @@ defmodule MishkaAutomationWeb.RunPageTest do
       assert line =~ ~r/reaches outside the site\.\s*<time[^>]*>23 h 59 min<\/time> left\./
     end
 
-    test "Reject needs a reason, then stops the run", ctx do
+    test "Reject asks the kind and the words as Decisions does, then stops the run", ctx do
       {:ok, view, _html} = live(ctx.conn, @root <> ctx.run.id)
 
       view |> element("[data-testid=run-reject]") |> render_click()
-      html = render_submit(view, "question_confirm", %{"reason" => ""})
-      assert html =~ "Please say why"
+      assert has_element?(view, "[id^=reject-form]", words("It should not do this"))
+      reject(view, %{"note" => " ", "reason_kind" => "should_not"})
+      assert has_element?(view, "[id^=reject-form]", words("A refusal needs a reason"))
       assert MishkaAutomation.get_run!(ctx.run.id, ctx.opts).state == :waiting
 
-      render_submit(view, "question_confirm", %{"reason" => "Not now"})
+      reject(view, %{"note" => "Not ours to send.", "reason_kind" => "should_not"})
+      assert %{reason_kind: :should_not, answer: %{"note" => "Not ours to send."}} = card(ctx)
       drain()
       refute MishkaAutomation.get_run!(ctx.run.id, ctx.opts).state == :waiting
+    end
+
+    test "a card that changed while its refusal was written is not answered", ctx do
+      {:ok, view, _html} = live(ctx.conn, @root <> ctx.run.id)
+      view |> element("[data-testid=run-reject]") |> render_click()
+
+      card = card(ctx)
+      changed = Map.put(card.decision, "title", "Send it to everyone?")
+      Ash.Seed.update!(card, %{decision: changed}, tenant: ctx.site.id)
+
+      reject(view, %{"note" => "Not ours to send.", "reason_kind" => "should_not"})
+
+      assert has_element?(
+               view,
+               "[id^=reject-form]",
+               words("This card changed while you read it.")
+             )
+
+      assert card(ctx).state == :open
+    end
+
+    defp reject(view, values),
+      do: view |> form("[id^=reject-form] form") |> render_submit(%{"form" => values})
+
+    defp card(ctx) do
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(run_id == ^ctx.run.id and kind == :decision)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
     end
 
     test "a person who may not answer sees who can, and no answer buttons", ctx do

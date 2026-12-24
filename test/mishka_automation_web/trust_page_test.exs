@@ -950,10 +950,11 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       view = open(as(ctx.admin)) |> open_panel()
 
       view |> element("[data-testid=trust-request-refuse]") |> render_click()
-      render_submit(view, "question_confirm", %{"reason" => ""})
+      refuse(view, "")
       assert request(ctx.workflow).state == :open
 
-      render_submit(view, "question_confirm", %{"reason" => "The undo was never tried"})
+      refuse(view, "The undo was never tried")
+      assert request(ctx.workflow).reason_kind == :not_now
       assert unmarked(render(view)) =~ "stays at level 2."
       assert [%{kind: :refused, reason: "The undo was never tried"}] = ledger(ctx.workflow)
 
@@ -961,6 +962,12 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert unmarked(render(view)) =~ "is open again."
       assert request(ctx.workflow).state == :open
       assert level(ctx.workflow) == 2
+    end
+
+    defp refuse(view, note) do
+      view
+      |> form("[id^=reject-form] form")
+      |> render_submit(%{"form" => %{"reason_kind" => "not_now", "note" => note}})
     end
 
     test "Raise anyway needs a reason, raises without full evidence, and History says what was missing",

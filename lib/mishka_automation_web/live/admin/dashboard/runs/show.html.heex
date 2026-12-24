@@ -300,6 +300,14 @@
     />
   </UIAdapter.window>
 
+  <RejectWindow.window
+    id={reject_window()}
+    card={@rejecting}
+    round={@form_round}
+    user={@current_user}
+    title={reject_title(@rejecting)}
+  />
+
   <Ask.window question={@question} />
   <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
 </div>

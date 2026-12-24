@@ -129,6 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     Wait
   }
 
+  alias MishkaAutomation.Decisions.RejectForm
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
   alias MishkaAutomation.Settings.{Installed, Store}
@@ -955,11 +956,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     do: decided(message, socket)
 
   def handle_info({:form_saved, :create, %form{}} = message, socket)
-      when form in [RecordForm, ExpiryForm],
+      when form in [RecordForm, ExpiryForm, RejectForm],
       do: decided(message, socket)
 
   def handle_info({:form_cancelled, form} = message, socket)
-      when form in [RecordForm, ExpiryForm],
+      when form in [RecordForm, ExpiryForm, RejectForm],
       do: decided(message, socket)
 
   def handle_info({:form_saved, :create, %BudgetForm{} = saved}, socket) do

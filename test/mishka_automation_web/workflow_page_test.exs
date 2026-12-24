@@ -1960,7 +1960,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=trust-check-scope][data-done=false]")
 
       view |> element("[data-testid=trust-request-refuse]") |> render_click()
-      render_submit(view, "question_confirm", %{"reason" => "Not yet"})
+
+      view
+      |> form("[id^=reject-form] form")
+      |> render_submit(%{"form" => %{"reason_kind" => "not_now", "note" => "Not yet"}})
 
       assert unmarked(render(view)) =~ "stays at level 2."
       assert wait_state(card) == :answered
