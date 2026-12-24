@@ -87,6 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @alert_deliver Events.alert_deliver()
   @channels Events.channels()
   @channel_heard Events.channel_heard()
+  @receipt_finished Events.receipt_finished()
   @receipt_links Events.receipt_links()
   @hub_tools Events.hub_tools()
   @hub_rules Events.hub_rules()
@@ -1309,6 +1310,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp other_event_text(@runs_filters), do: gettext("adds filters to the runs list")
   defp other_event_text(@tool_risks), do: gettext("sets how risky a tool is")
   defp other_event_text(@script_api), do: gettext("adds what a Lua script can call")
+
+  defp other_event_text(@receipt_finished),
+    do: gettext("hears a change the CMS has finished checking")
+
   defp other_event_text(@receipt_links), do: gettext("links a receipt to the record it changed")
 
   defp other_event_text(@alert_deliver),
