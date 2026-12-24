@@ -26,6 +26,7 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
   alias MishkaAutomation.AI.Assistant
   alias MishkaAutomation.{AssistantMessage, Run, Workflow}
   alias MishkaAutomation.Dev.Generator
+  alias MishkaAutomation.Triggers.{Events, OnlyWhen}
 
   alias MishkaAutomation.Test.{
     AI,
@@ -145,6 +146,8 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
       |> Regex.replace(JSON.encode!(draft), "user:" <> ctx.admin.id)
       |> JSON.decode!()
 
+    handed!(draft, run[:input] || %{})
+
     with {:ok, workflow} <- workflow(ctx, draft),
          {:ok, workflow} <- published(ctx, workflow) do
       at_level!(workflow, 4)
@@ -157,6 +160,27 @@ defmodule MishkaAutomation.AI.AssistantRecordedTest do
     else
       {:error, _does_not_publish} -> nil
     end
+  end
+
+  # A wish's `input` stands in for the event that starts the draft, so it holds only what that event is
+  # said to hand: under another name a draft would pass here that no real run would.
+  defp handed!(draft, input) do
+    for %{"type" => "event", "settings" => %{"event" => event}} <- draft["triggers"] || [],
+        [_one | _more] = fields <- [Events.field_paths(event)],
+        path <- paths(input) do
+      assert Enum.any?(fields, &(path == &1 or String.starts_with?(path, &1 <> "."))),
+             "#{event} hands no #{path}: #{Enum.join(fields, ", ")}"
+    end
+
+    for %{"type" => "event", "settings" => %{"only_when" => only_when}} <- draft["triggers"] || [],
+        do: assert(OnlyWhen.holds?(only_when, input), "#{only_when} keeps this run from starting")
+  end
+
+  defp paths(input) do
+    Enum.flat_map(input, fn
+      {name, %{} = part} -> part |> paths() |> Enum.map(&"#{name}.#{&1}")
+      {name, _value} -> [name]
+    end)
   end
 
   defp workflow(ctx, draft) do

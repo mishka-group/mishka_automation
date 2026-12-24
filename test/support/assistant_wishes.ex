@@ -434,7 +434,7 @@ defmodule MishkaAutomation.Test.AssistantWishes do
         "no_excerpt",
         {:run,
          %{
-           input: %{"title" => "One", "content" => "Its text.", "excerpt" => nil},
+           input: %{"post" => %{"title" => "One", "content" => "Its text.", "excerpt" => nil}},
            turns: [{:text, "Line 1"}],
            ends: ["Line 1"]
          }},
@@ -444,9 +444,9 @@ defmodule MishkaAutomation.Test.AssistantWishes do
           reads_what_ran(),
           {"starts when a post is published", &(to_string(event(&1)) =~ ~r/^blog:.*publish/)},
           {"goes on for a post with no excerpt only",
-           &(decides?(&1) and JSON.encode!(&1) =~ "input.excerpt")},
+           &(decides?(&1) and JSON.encode!(&1) =~ "post.excerpt")},
           {"a model writes from the post",
-           &(settings_of(&1, ["ai.generate"]) =~ "input.content")},
+           &(settings_of(&1, ["ai.generate"]) =~ "input.post.content")},
           {"tells the person who wished it", &tells?/1}
         ]
       ),
@@ -516,7 +516,7 @@ defmodule MishkaAutomation.Test.AssistantWishes do
   defp misses("three_addresses"), do: ["every step reads what ran before it", @runs]
 
   # The draft is right, and the calls of one message ran out before the last words.
-  defp misses(key) when key in ~w(arabic_form spam_comment spanish_posts no_excerpt),
+  defp misses(key) when key in ~w(arabic_form spam_comment spanish_posts),
     do: [@done]
 
   defp misses(_holds_all), do: []
