@@ -58,7 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   alias MishkaAutomation.Evals.{FullRuns, Night, OnModel, Overview, Provide}
   alias MishkaAutomation.Evals.Page.{SuiteForm, TrialForm, WhenForm}
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.{Heard, Parts, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
@@ -609,7 +609,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         title={gettext("Evals")}
         crumbs={[
           %{label: gettext("Automation"), navigate: Routes.overview_path()},
-          %{label: gettext("Autonomy levels"), navigate: Routes.trust_path()},
+          SidebarMenu.crumb(@current_user, "automation.trust"),
           %{label: gettext("Evals")}
         ]}
       >

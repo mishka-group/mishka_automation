@@ -310,7 +310,8 @@ defmodule MishkaAutomationWeb.Components do
 
   On a phone the core's top bar already says the name of a page of the menu, so a head whose title
   is its last crumb keeps both for a screen reader only and the page starts with what it holds
-  (#78). The page of one thing keeps its title: the bar names the list it belongs to.
+  (#78). The page of one thing keeps its title: the bar names the list it belongs to. So does a page
+  that is no entry of the menu and has its title as its last crumb: `entry={false}`.
   """
   attr(:title, :string, required: true)
   attr(:crumbs, :list, default: [])
@@ -321,12 +322,15 @@ defmodule MishkaAutomationWeb.Components do
     doc: "the page's `@live_held`; `:off` draws no Live button"
   )
 
+  attr(:entry, :boolean, default: true, doc: "whether the page is an entry of the menu")
+
   slot(:pill)
   slot(:sub)
   slot(:actions)
 
   def page_head(assigns) do
-    assigns = assign(assigns, :in_bar, in_bar?(assigns.title, List.last(assigns.crumbs)))
+    in_bar = assigns.entry and in_bar?(assigns.title, List.last(assigns.crumbs))
+    assigns = assign(assigns, :in_bar, in_bar)
 
     ~H"""
     <div class="flex flex-wrap items-start justify-between gap-4" data-testid={@testid}>

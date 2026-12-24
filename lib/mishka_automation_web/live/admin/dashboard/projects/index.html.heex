@@ -15,8 +15,10 @@ SPDX-License-Identifier: Apache-2.0
   <Components.page_head
     live_held={@live_held}
     title={gettext("Projects")}
+    entry={false}
     crumbs={[
       %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+      SidebarMenu.crumb(@current_user, "automation.people"),
       %{label: gettext("Projects")}
     ]}
   >

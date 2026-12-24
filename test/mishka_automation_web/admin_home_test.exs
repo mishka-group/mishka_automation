@@ -9,6 +9,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomationWeb.SidebarMenu
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   setup :serve_localhost!
@@ -135,67 +136,135 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              ["automation", "automation.overview", "automation.control_room"]
   end
 
-  test "the entry is a link under Plugins with its pages under it, and every page is gated" do
-    assert [
-             %{
-               key: "automation.overview",
-               parent: "automation",
-               path: "/admin/dashboard/automation"
-             },
-             %{key: "automation", group: "plugins", path: "/admin/dashboard/automation"},
-             %{
-               key: "automation.control_room",
-               parent: "automation.overview",
-               path: "/admin/dashboard/automation/control"
-             },
-             %{key: "automation.workflows", parent: "automation"},
-             %{key: "automation.workflows.show", nav: false, mark: "automation.workflows"},
-             %{key: "automation.runs", parent: "automation.workflows"},
-             %{key: "automation.runs.show", nav: false, mark: "automation.runs"},
-             %{key: "automation.templates", parent: "automation.workflows"},
-             %{key: "automation.decisions", parent: "automation"},
-             %{key: "automation.bots", parent: "automation"},
-             %{key: "automation.bot", nav: false, mark: "automation.bots"},
-             %{key: "automation.team", nav: false, mark: "automation.bots"},
-             %{key: "automation.channel", nav: false, mark: "automation.bots"},
-             %{key: "automation.channel.connect", nav: false, mark: "automation.bots"},
-             %{key: "automation.agents", parent: "automation"},
-             %{key: "automation.agents.job", nav: false, mark: "automation.agents"},
-             %{key: "automation.agents.machine", nav: false, mark: "automation.agents"},
-             %{key: "automation.channel.practice", nav: false, mark: "automation.bots"},
-             %{key: "automation.library", parent: "automation"},
-             %{
-               key: "automation.hub",
-               parent: "automation.library",
-               path: "/admin/dashboard/automation/hub"
-             },
-             %{
-               key: "automation.knowledge",
-               parent: "automation.library",
-               path: "/admin/dashboard/automation/knowledge"
-             },
-             %{key: "automation.knowledge.note", nav: false, mark: "automation.knowledge"},
-             %{key: "automation.eval_suite", nav: false, mark: "automation.evals"},
-             %{key: "automation.hub.clients", nav: false, mark: "automation.hub"},
-             %{key: "automation.hub.client", nav: false, mark: "automation.hub"},
-             %{key: "automation.hub.server", nav: false, mark: "automation.hub"},
-             %{key: "automation.hub.mcp", nav: false, mark: "automation.hub"},
-             %{key: "automation.trust", parent: "automation"},
-             %{key: "automation.checks", nav: false, mark: "automation.evals"},
-             %{key: "automation.evals", parent: "automation"},
-             %{key: "automation.people", parent: "automation"},
-             %{key: "automation.people.person", nav: false, mark: "automation.people"},
-             %{key: "automation.library.step", nav: false, mark: "automation.library"},
-             %{key: "automation.library.tool", nav: false, mark: "automation.library"},
-             %{key: "automation.library.skill", nav: false, mark: "automation.library"},
-             %{key: "automation.projects", parent: "automation"},
-             %{key: "automation.settings", parent: "automation"},
-             %{key: "automation.settings.connection", nav: false, mark: "automation.settings"},
-             %{key: "automation.settings.provider", nav: false, mark: "automation.settings"},
-             %{key: "automation.settings.plugin", nav: false, mark: "automation.settings"},
-             %{key: "automation.workflows.builder", nav: false, mark: "automation.workflows"}
-           ] = MishkaAutomationWeb.SidebarMenu.items()
+  # The menu every board of the design has, on a wide page and in a phone's sheet. The one other
+  # name: the boards say "Trust and budgets" where the owner chose "Autonomy levels" (2026-12-24).
+  @design [
+    {"Overview", ["Control room"]},
+    {"Workflows", ["Runs", "Templates"]},
+    {"Decisions", []},
+    {"Bots", []},
+    {"Library", ["MCP hub", "Knowledge"]},
+    {"Autonomy levels", ["Checks and learning", "Evals"]},
+    {"Coding agents", []},
+    {"People", []},
+    {"Settings", []}
+  ]
 
+  # The entry each other page keeps marked, as its board does.
+  @marks %{
+    "workflows.show" => "workflows",
+    "workflows.builder" => "workflows",
+    "runs.show" => "runs",
+    "bot" => "bots",
+    "team" => "bots",
+    "channel" => "bots",
+    "channel.connect" => "bots",
+    "channel.practice" => "bots",
+    "library.step" => "library",
+    "library.tool" => "library",
+    "library.skill" => "library",
+    "hub.clients" => "hub",
+    "hub.client" => "hub",
+    "hub.server" => "hub",
+    "hub.mcp" => "hub",
+    "knowledge.note" => "knowledge",
+    "eval_suite" => "evals",
+    "agents.job" => "agents",
+    "agents.machine" => "agents",
+    "people.person" => "people",
+    "projects" => "people",
+    "settings.connection" => "settings",
+    "settings.provider" => "settings",
+    "settings.plugin" => "settings"
+  }
+
+  defp tree(entries),
+    do: Enum.map(entries, &{&1.label, Enum.map(&1.children, fn e -> e.label end)})
+
+  test "the menu is the design's: its names, their order, and what stands under each" do
+    admin =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: create_site!().id)
+
+    assert %{group: "plugins", path: "/admin/dashboard/automation", children: children} =
+             MishkaCmsCore.Sidebar.menu(admin).main
+             |> Enum.flat_map(&Map.get(&1, :items, [&1]))
+             |> Enum.find(&(&1.key == "automation"))
+
+    assert tree(children) == @design
+    assert admin |> MishkaCmsCore.Sidebar.section_menu("automation") |> tree() == @design
+
+    below = for entry <- children, child <- entry.children, do: child.children
+    assert Enum.all?(below, &(&1 == []))
+
+    # The Overview's "What you may open" lists them in the same order.
+    listed = Enum.map(SidebarMenu.opened(admin), & &1.label)
+    [_overview | in_order] = Enum.flat_map(@design, fn {name, under} -> [name | under] end)
+    assert listed == in_order
+  end
+
+  test "every page that is no entry keeps the design's one marked, its group open" do
+    admin =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: create_site!().id)
+
+    marks =
+      for %{nav: false, key: "automation." <> key, mark: "automation." <> mark} <-
+            SidebarMenu.items(),
+          into: %{},
+          do: {key, mark}
+
+    assert marks == @marks
+
+    for {path, trail} <- [
+          {"evals/knowledge", ["automation.trust", "automation.evals"]},
+          {"checks", ["automation.trust", "automation.checks"]},
+          {"runs/one", ["automation.workflows", "automation.runs"]},
+          {"hub/clients/one", ["automation.library", "automation.hub"]},
+          {"settings/plugins/one", ["automation.settings"]},
+          {"projects", ["automation.people"]}
+        ],
+        do:
+          assert(
+            MishkaCmsCore.Sidebar.menu(admin, "/admin/dashboard/automation/" <> path).trail ==
+              ["automation" | trail]
+          )
+  end
+
+  test "Checks and learning and Evals each leave the menu with their feature" do
+    features = Application.get_env(:mishka_automation, :features, [])
+    on_exit(fn -> Application.put_env(:mishka_automation, :features, features) end)
+
+    for {feature, key} <- [checks: "automation.checks", evals: "automation.evals"] do
+      Application.put_env(:mishka_automation, :features, [{feature, false}])
+
+      under =
+        for %{nav: true, parent: "automation.trust"} = item <- SidebarMenu.items(), do: item.key
+
+      assert under == ["automation.checks", "automation.evals"] -- [key]
+    end
+  end
+
+  test "who may open Evals or Checks and not Autonomy levels is led there, with no link to it",
+       %{site: site} do
+    for {area, path, other} <- [{"evals", "evals", "checks"}, {"checks", "checks", "evals"}] do
+      person =
+        create_user_with_permissions!(["admin:dashboard:automation:" <> area], site_id: site.id)
+
+      refute SidebarMenu.opens?(person, "automation.trust")
+      conn = log_in(build_conn_for_host(), person)
+
+      {:ok, home, _html} = live(conn, "/admin/dashboard/automation")
+      render_async(home)
+      assert has_element?(home, "[data-testid='overview-opened-automation.#{path}']")
+      refute has_element?(home, "[data-testid='overview-opened-automation.#{other}']")
+
+      {:ok, view, _html} = live(conn, "/admin/dashboard/automation/" <> path)
+      render_async(view)
+      assert has_element?(view, "[data-testid=page-crumbs]", "Autonomy levels")
+      refute has_element?(view, "[data-testid=page-crumbs] a[href$='/automation/trust']")
+    end
+  end
+
+  test "every page is gated" do
     # A page with a record in its address is declared by the part before it, which keeps its
     # entry marked while it is open. An address that only opens a part of a page, such as
     # /settings/connections, is gated by the entry of that page.
@@ -203,7 +272,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
       static = "/admin/dashboard" <> (path |> String.split("/:") |> hd())
 
       assert Enum.any?(
-               MishkaAutomationWeb.SidebarMenu.items(),
+               SidebarMenu.items(),
                &(&1.module == module and String.starts_with?(static, &1.path))
              ),
              path

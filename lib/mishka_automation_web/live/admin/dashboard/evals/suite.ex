@@ -99,7 +99,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
   alias MishkaAutomation.Evals.Page.{CheckForm, ImportForm, MarkForm, SettingsForm}
   alias MishkaAutomation.Resources.Checks.EvalReach
   alias MishkaAutomation.Settings.Features
-  alias MishkaAutomationWeb.{Components, Design, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Evals.{BesideLive, CandidateDrawer, CaseDrawer, SuiteTabs, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Run.Words, as: RunWords
@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
 
   @page MishkaAutomation.Events.eval_suite_page()
   @parts Map.new(EvalSuite.parts(), &{to_string(&1), &1})
-  @evals MishkaAutomationWeb.SidebarMenu.permissions("automation.evals")
+  @evals SidebarMenu.permissions("automation.evals")
   @params ~w(tab show q)
   @cases [prefix: "ec", filters: [:show, :q]]
   @case_window "eval-case-window"
@@ -1020,7 +1020,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Suite do
         title={@suite.shown_name}
         trail={[
           %{label: gettext("Automation"), navigate: Routes.overview_path()},
-          %{label: gettext("Autonomy levels"), navigate: Routes.trust_path()},
+          SidebarMenu.crumb(@current_user, "automation.trust"),
           Map.merge(
             %{label: gettext("Evals")},
             (@evals? && %{navigate: Routes.evals_path()}) || %{}

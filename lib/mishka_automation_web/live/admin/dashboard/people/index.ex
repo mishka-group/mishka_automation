@@ -56,7 +56,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   alias MishkaAutomation.People.{AccessForm, Roster, Tiles}
   alias MishkaAutomation.PeopleRow
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
@@ -377,6 +377,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
           )}
         </:sub>
         <:actions>
+          <Components.action_button
+            :if={SidebarMenu.opens?(@current_user, "automation.projects")}
+            icon="folder"
+            navigate={Routes.projects_path()}
+            class="h-10"
+            data-testid="people-open-projects"
+          >
+            {gettext("Projects")}
+          </Components.action_button>
           <Components.action_button
             icon="checkc"
             navigate="/admin/dashboard/automation/decisions"

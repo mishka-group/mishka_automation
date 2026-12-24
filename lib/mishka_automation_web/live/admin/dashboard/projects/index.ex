@@ -43,7 +43,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
   alias MishkaAutomation.{Project, ProjectMember}
   alias MishkaAutomation.Project.PeopleForm
-  alias MishkaAutomationWeb.{Components, PageRead, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageRead, SidebarMenu, UIAdapter}
   alias MishkaAutomationWeb.Projects.People
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
   alias MishkaGervaz.Toast

@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   alias MishkaAutomation.Test.Knowledge
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
   alias MishkaAutomationWeb.People.Page
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
   @path "/admin/dashboard/automation/people"
@@ -269,6 +270,23 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       |> Integer.parse()
 
     number
+  end
+
+  test "the head leads to Projects for who may open them, and nobody else", ctx do
+    projects = "[data-testid=people-open-projects][href='#{Routes.projects_path()}']"
+
+    keeper =
+      create_user_with_permissions!(["admin:dashboard:automation:project"], site_id: ctx.site.id)
+
+    assert keeper |> as() |> open() |> has_element?(projects)
+    refute ctx |> person!() |> as() |> open() |> has_element?(projects)
+
+    {:ok, view, _html} = keeper |> as() |> live(Routes.projects_path())
+    crumbs = "[data-testid=page-crumbs] a[href='#{Routes.people_path()}']"
+    assert has_element?(view, crumbs, "People")
+
+    # A phone's bar names People there, so the page says its own name.
+    refute has_element?(view, "[data-testid=page-head] h1[class*='sr-only']")
   end
 
   describe "the table" do
@@ -1192,7 +1210,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
         for {kind, at, page} <- [
               {"card", "card-" <> card.id,
                "/admin/dashboard/automation/decisions?card=" <> card.id},
-              {"run", "run-" <> run.id, MishkaAutomationWeb.Routes.run_path(run.id)}
+              {"run", "run-" <> run.id, Routes.run_path(run.id)}
             ] do
           view |> element("[data-testid=person-act-#{kind}]") |> render_click()
           assert_patch(view, @path <> "/" <> runner.id <> "?act=#{kind}&tab=activity")
