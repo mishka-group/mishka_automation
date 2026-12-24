@@ -324,6 +324,15 @@ defmodule MishkaAutomation.StepType do
       judges them as any path a step reads.
       """
 
+    callback :filters, [settings :: map()], [{String.t(), String.t(), map()}],
+      optional: true,
+      doc: """
+      The lists its settings filter, from the settings as data (string keys): the name of the output
+      it keeps them under, the path of the list, and what a record must hold as
+      `MishkaAutomation.StepType.Helpers.holds?/2` takes it. The assistant and an agent are then told
+      how many of the site's records each keeps now (`MishkaAutomation.Builder.Finds`).
+      """
+
     callback :check_settings, [settings :: struct()], :ok | {:error, String.t()},
       optional: true,
       doc: """
