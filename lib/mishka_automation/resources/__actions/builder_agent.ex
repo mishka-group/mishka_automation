@@ -158,8 +158,8 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     end
   end
 
-  defp step(:undo, %{id: id, step_id: step_id}, call),
-    do: builder(:undo, %{id: id, step_id: step_id}, call)
+  defp step(:undo, %{id: id, change_id: change_id}, call),
+    do: builder(:undo, %{id: id, step_id: change_id}, call)
 
   defp step(:check, %{id: id}, call), do: builder(:check, %{id: id}, call)
 
@@ -259,9 +259,21 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
            builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call) do
       finds = finds(made, call)
       if !dry_run?, do: noted(call.answer, made, finds, landed)
-      {:ok, landed |> as_drawn() |> Map.merge(if(finds == [], do: %{}, else: %{finds: finds}))}
+
+      {:ok,
+       landed
+       |> as_drawn()
+       |> named_change()
+       |> Map.merge(if(finds == [], do: %{}, else: %{finds: finds}))}
     end
   end
+
+  # The builder's undo step is a `change_id` to an agent: beside the ids of the workflow's steps, a
+  # `step_id` reads as the step the agent has just added.
+  defp named_change(%{step_id: id} = landed),
+    do: landed |> Map.delete(:step_id) |> Map.put(:change_id, id)
+
+  defp named_change(landed), do: landed
 
   # Ops that leave the draft as it was make no undo step, and the agent is told so.
   defp changing(made) do

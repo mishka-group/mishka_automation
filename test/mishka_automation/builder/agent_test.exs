@@ -270,11 +270,11 @@ defmodule MishkaAutomation.Builder.AgentTest do
         %{"op" => "set_up_step", "step" => "pause", "settings" => %{"seconds" => 30}}
       ]
 
-      assert {:ok, %{saved: true, step_id: step_id}} = apply!(ctx, ops)
+      assert {:ok, %{saved: true, change_id: change_id}} = apply!(ctx, ops)
       assert %{"name" => "Pause", "settings" => %{"seconds" => 30}} = step(ctx.workflow, "pause")
 
       {:ok, session} = DocumentSession.resume(WorkflowKind.key(), ctx.workflow.id, ctx.admin.id)
-      assert [%{id: ^step_id, agent: "Claude Code", label: "Agent's change"} | _] = session.past
+      assert [%{id: ^change_id, agent: "Claude Code", label: "Agent's change"} | _] = session.past
     end
 
     test "a group it adds stands under the one that leads into it, and none is on another",
@@ -580,13 +580,13 @@ defmodule MishkaAutomation.Builder.AgentTest do
     end
 
     test "undo takes the agent's own step back", ctx do
-      {:ok, %{step_id: step_id}} =
+      {:ok, %{change_id: change_id}} =
         apply!(ctx, [%{"op" => "rename_step", "step" => "wait", "name" => "Wait more"}])
 
       assert step(ctx.workflow, "wait")["name"] == "Wait more"
 
-      assert {:ok, %{undone: ^step_id, saved: true}} =
-               agent(:undo, %{id: ctx.workflow.id, step_id: step_id}, ctx.admin, ctx.site.id)
+      assert {:ok, %{undone: ^change_id, saved: true}} =
+               agent(:undo, %{id: ctx.workflow.id, change_id: change_id}, ctx.admin, ctx.site.id)
 
       assert step(ctx.workflow, "wait")["name"] == "Wait"
     end

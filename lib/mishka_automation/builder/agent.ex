@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Builder.Agent do
     end
 
     action :apply, :map do
-      description "Changes a workflow's draft in the builder everyone with it open sees, as one undoable step named by label: ops are add_step, set_up_step, rename_step, move_step, remove_step, add_group, set_up_group, rename_group, remove_group, add_pipe, set_up_pipe, remove_pipe, set_trigger and set_inputs (read_graph answers the keys each needs). An op the builder's forms refuse refuses them all, with its place and field. Answers the step_id for undo and the problems. With dry_run true nothing changes: it answers the draft as it would be, the parts touched and the problems."
+      description "Changes a workflow's draft in the builder everyone with it open sees, as one undoable step named by label: ops are add_step, set_up_step, rename_step, move_step, remove_step, add_group, set_up_group, rename_group, remove_group, add_pipe, set_up_pipe, remove_pipe, set_trigger and set_inputs (read_graph answers the keys each needs). An op the builder's forms refuse refuses them all, with its place and field. Answers the change_id for undo and the problems. With dry_run true nothing changes: it answers the draft as it would be, the parts touched and the problems."
 
       argument :id, :uuid, allow_nil?: false
       argument :label, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 160]
@@ -80,10 +80,10 @@ defmodule MishkaAutomation.Builder.Agent do
     end
 
     action :undo, :map do
-      description "Takes back one of your own changes to a workflow's draft, by the step_id apply answered, while it is still the newest change in the builder."
+      description "Takes back one of your own changes to a workflow's draft, by the change_id apply answered, while it is still the newest change in the builder."
 
       argument :id, :uuid, allow_nil?: false
-      argument :step_id, :uuid, allow_nil?: false
+      argument :change_id, :uuid, allow_nil?: false
       run {Run, step: :undo}
     end
 

@@ -455,6 +455,11 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert [] = ruled(draft("probe_shop:order:paid", "input.order.anything"), "input_field")
     end
 
+    test "a field read under a wrong path is named with the path the event hands it by" do
+      assert [%{message: message}] = ruled(draft(@media, "input.media.name"), "input_field")
+      assert unmarked(message) =~ "hands it as input.name."
+    end
+
     test "a run of a draft that reads a field the event does not hand is refused with a sentence",
          ctx do
       ctx = Map.merge(ctx, live_workflow())

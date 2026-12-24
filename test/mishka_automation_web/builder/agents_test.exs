@@ -112,12 +112,12 @@ defmodule MishkaAutomationWeb.Builder.AgentsTest do
     token = stored(workflow, person).token
     :ok = DocumentSession.subscribe(token)
 
-    assert {:ok, %{step_id: step_id}} =
+    assert {:ok, %{change_id: change_id}} =
              agent(:apply, rename(workflow, "Wait it out"), person, site.id)
 
     assert_receive {:builder_session, ^token, {:op_applied, :run}}
 
-    assert [%{id: ^step_id, agent: "Claude Code", label: "Rename the wait"} | _past] =
+    assert [%{id: ^change_id, agent: "Claude Code", label: "Rename the wait"} | _past] =
              stored(workflow, person).past
 
     assert step_text(view, "wait") =~ "Wait it out"

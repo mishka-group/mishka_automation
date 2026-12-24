@@ -1034,16 +1034,29 @@ defmodule MishkaAutomation.Workflow.Definition do
     error(:steps, message, step: step.id, rule: "input_field")
   end
 
-  defp input_field(step, path, {event, _fields}) do
+  defp input_field(step, path, {event, fields}) do
     message =
-      gettext("{$step} reads input.{$path}, but {$event} hands no such field.",
-        step: named(step),
-        path: path,
-        event: event_label(event)
-      )
+      case Enum.find(fields, &(last_name(&1) == last_name(path))) do
+        nil ->
+          gettext("{$step} reads input.{$path}, but {$event} hands no such field.",
+            step: named(step),
+            path: path,
+            event: event_label(event)
+          )
+
+        near ->
+          gettext("{$step} reads input.{$path}, but {$event} hands it as input.{$near}.",
+            step: named(step),
+            path: path,
+            event: event_label(event),
+            near: near
+          )
+      end
 
     error(:steps, message, step: step.id, rule: "input_field")
   end
+
+  defp last_name(path), do: path |> String.split(".") |> List.last()
 
   defp event_label(event) do
     case Events.fetch(event) do
