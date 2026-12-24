@@ -58,7 +58,14 @@ defmodule MishkaAutomation.Coding.Floor do
           more?: boolean(),
           now: [CodingTask.t()],
           lines: %{String.t() => [CodingLine.t()]},
-          asks: [%{request: CodingMessage.t(), task: CodingTask.t(), mine?: boolean()}],
+          asks: [
+            %{
+              request: CodingMessage.t(),
+              task: CodingTask.t(),
+              mine?: boolean(),
+              card_id: String.t() | nil
+            }
+          ],
           connected: non_neg_integer()
         }
 
@@ -134,10 +141,11 @@ defmodule MishkaAutomation.Coding.Floor do
       |> Ash.read!()
 
     cards = Ask.cards(requests, user)
-    for request <- requests, do: ask(request, Map.has_key?(cards, request.id))
+    for request <- requests, do: ask(request, cards[request.id])
   end
 
-  defp ask(%{task: task} = request, mine?), do: %{request: request, task: task, mine?: mine?}
+  defp ask(%{task: task} = request, card),
+    do: %{request: request, task: task, mine?: not is_nil(card), card_id: card && card.id}
 
   defp connected(user) do
     CodingMachine

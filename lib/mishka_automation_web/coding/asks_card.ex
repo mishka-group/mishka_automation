@@ -6,12 +6,12 @@ defmodule MishkaAutomationWeb.Coding.AsksCard do
   @moduledoc """
   "The agents ask" (#40): the open requests of the agents (`MishkaAutomation.Coding.Floor`). Whoever
   may answer one does it here (`MishkaAutomation.Coding.Tasks.Ask.decide/3`); it is the same card as
-  in Decisions, so an answer there ends it here.
+  in Decisions, so an answer there ends it here. One that wants their words leads to that card.
 
   ## Test ids
 
   `coding-asks`, `coding-ask` (with `data-request`), `coding-ask-approve`, `coding-ask-refuse`,
-  `coding-ask-open`, `coding-asks-none`.
+  `coding-ask-words`, `coding-ask-open`, `coding-asks-none`.
   """
 
   use Phoenix.Component
@@ -45,7 +45,7 @@ defmodule MishkaAutomationWeb.Coding.AsksCard do
       </div>
       <div class="mt-2.5 flex flex-col gap-[9px]">
         <div
-          :for={%{request: request, task: task, mine?: mine?} <- @asks}
+          :for={%{request: request, task: task, mine?: mine?} = ask <- @asks}
           class="mk-in rounded-xl border border-[#f0e1b8] bg-white px-3 py-[11px]"
           data-testid="coding-ask"
           data-request={request.id}
@@ -58,7 +58,16 @@ defmodule MishkaAutomationWeb.Coding.AsksCard do
           </div>
           <div class="mt-2.5 flex flex-wrap gap-2">
             <Components.action_button
-              :if={mine?}
+              :if={mine? and request.wants == :words}
+              variant={:primary}
+              class="flex-1"
+              navigate={Routes.decisions_path(ask.card_id)}
+              data-testid="coding-ask-words"
+            >
+              {gettext("Answer in Decisions")}
+            </Components.action_button>
+            <Components.action_button
+              :if={mine? and request.wants == :yes}
               variant={:primary}
               class="flex-1"
               phx-click="ask_approve"
@@ -69,7 +78,7 @@ defmodule MishkaAutomationWeb.Coding.AsksCard do
               {gettext("Approve once")}
             </Components.action_button>
             <Components.action_button
-              :if={mine?}
+              :if={mine? and request.wants == :yes}
               class="flex-1"
               phx-click="ask_refuse"
               phx-value-id={request.id}

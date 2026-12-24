@@ -236,11 +236,11 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
 
   @doc """
   Answers the request `id` as `user`, on its card and so by the same rules as in Decisions: `:none`
-  when it does not wait for them.
+  when it does not wait for them, or wants their words, which only its card in Decisions takes.
   """
   @spec decide(String.t(), :approved | {:rejected, String.t()}, map()) :: :ok | :none
   def decide(id, answer, user) do
-    with %{^id => card} <- cards([%{id: id}], user),
+    with %{^id => %{decision: %{"kind" => "approval"}} = card} <- cards([%{id: id}], user),
          {:ok, _answered} <- Scope.update(card, :answer, %{answer: given(answer)}, user) do
       :ok
     else

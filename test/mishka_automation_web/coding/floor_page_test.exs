@@ -294,16 +294,25 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
     end
   end
 
+  test "a task with no repository is on the floor and says so", ctx do
+    task = task!(ctx, title: "Sort the price list", repository: nil)
+    view = open(ctx.conn)
+    assert has_element?(view, "[data-task='#{task.id}']", "Sort the price list")
+    assert has_element?(view, "[data-task='#{task.id}']", "No repository")
+  end
+
   describe "what the agents ask" do
     setup ctx do
       task = claimed!(ctx, paired!(ctx), title: "The feed shows drafts")
-      {:ok, request} = Ask.ask(task, "May I push the branch?", "The fix is ready.", 0)
+      {:ok, request} = Ask.ask(task, push("The fix is ready."), 0)
       %{task: task, request: request}
     end
 
+    defp push(why), do: %{what: "May I push the branch?", why: why, wants: :yes}
+
     defp answer_of(%{task: %{id: id, site_id: site_id}}) do
       task = Ash.get!(CodingTask, id, tenant: site_id, authorize?: false)
-      {:ok, request} = Ask.ask(task, "May I push the branch?", nil, 0)
+      {:ok, request} = Ask.ask(task, push(nil), 0)
       {request.answer, request.note}
     end
 
@@ -338,6 +347,28 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
 
       assert render_click(view, "ask_approve", %{"id" => ctx.request.id}) =~
                "does not wait for you any more"
+    end
+
+    test "for their words is answered on its card in Decisions, and a plain yes is refused",
+         ctx do
+      asked = %{what: "Which currency is the list in?", why: nil, wants: :words}
+      task = Ash.get!(CodingTask, ctx.task.id, tenant: ctx.site.id, authorize?: false)
+      {:ok, words} = Ask.ask(task, asked, 0)
+      view = open(ctx.conn)
+      ask = "[data-request='#{words.id}']"
+
+      assert has_element?(view, ask <> " [data-testid=coding-ask-words]", "Answer in Decisions")
+      refute has_element?(view, ask <> " [data-testid=coding-ask-approve]")
+      %{id: id} = words
+      %{^id => card} = Ask.cards([words], ctx.admin)
+
+      assert has_element?(
+               view,
+               ask <> " [data-testid=coding-ask-words][href='#{Routes.decisions_path(card.id)}']"
+             )
+
+      assert Ask.decide(id, :approved, ctx.admin) == :none
+      assert Ask.decide(id, {:rejected, "No"}, ctx.admin) == :none
     end
 
     test "is shown to a reader, who answers nothing", ctx do
