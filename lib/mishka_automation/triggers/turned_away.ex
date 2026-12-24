@@ -110,12 +110,12 @@ defmodule MishkaAutomation.Triggers.TurnedAway do
   end
 
   @doc """
-  Whether one more call of `trigger` that starts nothing is kept as a signal this minute; else it
-  is counted (`unlogged`).
+  Whether one more call of `trigger` that starts nothing is kept as a signal in `minute`, by the
+  clock, the one that goes on when none is given; else it is counted (`unlogged`).
   """
-  @spec logs?(map()) :: boolean()
-  def logs?(trigger) do
-    key = {:logged, trigger.id, minute()}
+  @spec logs?(map(), DateTime.t()) :: boolean()
+  def logs?(trigger, minute \\ minute()) do
+    key = {:logged, trigger.id, minute}
 
     case :ets.update_counter(@table, key, 1, {key, 0}) <= option(:logged, 60) do
       true ->

@@ -304,18 +304,38 @@ defmodule MishkaAutomation.Triggers.WaitingTest do
   end
 
   test "what starts nothing is kept as a signal 60 times a minute, and counted past that", ctx do
-    order(ctx, 1)
-    for _call <- 1..70, do: order(ctx, 1)
-
-    assert Signal
-           |> Ash.Query.filter(outcome == :repeated)
-           |> Ash.count!(authorize?: false, tenant: ctx.site.id) == 60
+    # A given minute, as the clock's may turn between two calls. The node's own flush, which forgets
+    # the minutes that are over, waits for the test.
+    :sys.suspend(TurnedAway)
+    minute = ~U[2026-12-24 07:30:00Z]
+    kept = for _call <- 1..70, do: TurnedAway.logs?(ctx.row, minute)
+    assert Enum.frequencies(kept) == %{true => 60, false => 10}
+    assert TurnedAway.logs?(ctx.row, DateTime.shift(minute, minute: 1))
+    :sys.resume(TurnedAway)
 
     TurnedAway.flush()
     assert counted(ctx) == {0, 0, 10}
 
-    assert "10 more calls started nothing today" <> _rest =
+    # An event asks the same: past the limit it is no signal and one more in the count.
+    order(ctx, 1)
+    assert repeated(ctx, fn -> order(ctx, 1) end) == 1
+    logged = Application.get_env(:mishka_automation, TurnedAway, [])
+    Application.put_env(:mishka_automation, TurnedAway, Keyword.put(logged, :logged, 0))
+    on_exit(fn -> Application.put_env(:mishka_automation, TurnedAway, logged) end)
+    assert repeated(ctx, fn -> order(ctx, 1) end) == 1
+    TurnedAway.flush()
+    assert counted(ctx) == {0, 0, 11}
+
+    assert "11 more calls started nothing today" <> _rest =
              ctx |> workflow([:unlogged_today]) |> Words.unlogged() |> unmarked()
+  end
+
+  defp repeated(ctx, call) do
+    call.()
+
+    Signal
+    |> Ash.Query.filter(outcome == :repeated)
+    |> Ash.count!(authorize?: false, tenant: ctx.site.id)
   end
 
   test "a person's run waits for no minute, is never turned away and goes before the flood",
