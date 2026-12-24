@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   Saved as it is typed: each change is one undo step of the editor
   (`MishkaAutomationWeb.Builder.Document.convert/5`), "Made it the failure path" in History. A
   kind that refuses says its sentence under the field. The form is opened with `defaults`
-  naming the session (`token`, `actor`, `workflow_id`), the pipe (`subject`), its values (`kind`,
+  naming the session (`token`, `actor`, `workflow_id`), the pipe (`part_id`), its values (`kind`,
   `on`, `max_visits`, `at_cap`, `script`, `language`, `name`, `tone`) and the choices (`kinds`,
   `languages`, `outcomes` by kind,
   `settings_modules` by kind).
@@ -334,11 +334,11 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   def settings_keys(_state), do: []
 
   @doc """
-  Makes the typed kind and fields the pipe's (`subject`) as one undo step, when they change
+  Makes the typed kind and fields the pipe's (`part_id`) as one undo step, when they change
   anything; otherwise answers the kind's sentence under its field.
   """
   @spec changed(map(), map()) :: map() | {map(), map()}
-  def changed(params, %{defaults: %{token: _token, subject: _id} = defaults} = state) do
+  def changed(params, %{defaults: %{token: _token, part_id: _id} = defaults} = state) do
     values = Map.get(params, "form", params)
 
     case {Typed.writable(params, state), picked_colour(values, defaults)} do
@@ -375,7 +375,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     end
   end
 
-  defp recoloured(params, tone, graph, %{subject: id} = defaults) do
+  defp recoloured(params, tone, graph, %{part_id: id} = defaults) do
     case Document.recolour(graph, id, tone) do
       {:ops, ops, words} ->
         made(graph, ops, words, defaults)
@@ -389,7 +389,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     end
   end
 
-  defp kind_changed(params, values, graph, %{defaults: %{subject: id} = defaults} = state) do
+  defp kind_changed(params, values, graph, %{defaults: %{part_id: id} = defaults} = state) do
     key = values["kind"] || defaults[:kind] || "always"
 
     with %{} = pipe <- Document.pipe_of(graph, id),

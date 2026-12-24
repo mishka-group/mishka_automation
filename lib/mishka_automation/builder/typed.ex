@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Builder.Typed do
   which is never submitted: its `on_validate` hook (`changed/2`) turns what was typed into ops of
   the builder's graph and makes them in the open editor's session
   (`MishkaCmsBuilder.DocumentSession.apply_ops/4`), as one undo step. The form names the session
-  and the item in its `defaults`: `token`, `actor`, `workflow_id`, `subject`.
+  and the item in its `defaults`: `token`, `actor`, `workflow_id`, `part_id`.
 
   A group's rules its mode does not use leave the draft with the mode: an in-order group keeps no
   list, join, count, parallel cap, item cap or time limit, and a together group no list or item
@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Builder.Typed do
   @spec changed(map(), map()) :: map() | {map(), map()}
   def changed(params, %{defaults: %{looked: looked}}) when is_binary(looked), do: params
 
-  def changed(params, %{defaults: %{token: _token, subject: _subject}} = state) do
+  def changed(params, %{defaults: %{token: _token, part_id: _part_id}} = state) do
     params = with_op(params, state)
 
     case writable(params, state) do
@@ -173,22 +173,22 @@ defmodule MishkaAutomation.Builder.Typed do
   defp shown_part(%{static: %{resource: WorkflowKnowledge}}, document),
     do: WorkflowKnowledge.of(document)
 
-  defp shown_part(%{static: %{resource: PipeSetup}, defaults: %{subject: id}}, document),
+  defp shown_part(%{static: %{resource: PipeSetup}, defaults: %{part_id: id}}, document),
     do: PipeSetup.shown(document, id)
 
-  defp shown_part(%{static: %{resource: PipeRule}, defaults: %{subject: id}}, document),
+  defp shown_part(%{static: %{resource: PipeRule}, defaults: %{part_id: id}}, document),
     do: PipeRule.shown(document, id)
 
-  defp shown_part(%{defaults: %{subject: id}}, document) do
+  defp shown_part(%{defaults: %{part_id: id}}, document) do
     case Graph.get(document, id) do
       %{data: data} -> data
       nil -> nil
     end
   end
 
-  defp made(params, document, %{defaults: %{token: token, subject: subject} = defaults} = state) do
+  defp made(params, document, %{defaults: %{token: token, part_id: part_id} = defaults} = state) do
     values = params |> Map.get("form", params) |> with_picks(state)
-    ops = ops(state.static.resource, subject, values, defaults)
+    ops = ops(state.static.resource, part_id, values, defaults)
 
     if ops != [] do
       {label, field} = said_as(params, ops, document, state)
@@ -244,7 +244,7 @@ defmodule MishkaAutomation.Builder.Typed do
   defp said_as(params, _ops, _document, %{static: %{resource: WorkflowKnowledge}}),
     do: {knowledge_label(), whole("knowledge", params)}
 
-  defp said_as(params, ops, document, %{defaults: %{subject: id}} = state) do
+  defp said_as(params, ops, document, %{defaults: %{part_id: id}} = state) do
     part =
       case Graph.get(document, id) do
         %{label: label} when is_binary(label) and label != "" -> label

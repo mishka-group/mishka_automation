@@ -22,6 +22,9 @@ defmodule MishkaAutomation.Builder.SetupForm do
 
   Each is optional; a form without `ops/3` saves nothing.
 
+  The Builder's own names in the `defaults` (`builder_names/0`) stand beside the form's values, so
+  no field takes one of them.
+
       defmodule MyExtension.InvoiceSetup do
         use Ash.Resource, domain: MyExtension, extensions: [MishkaGervaz.Resource]
         @behaviour MishkaAutomation.Builder.SetupForm
@@ -50,6 +53,13 @@ defmodule MishkaAutomation.Builder.SetupForm do
   @callback value_keys() :: [String.t()]
 
   @optional_callbacks values: 1, ops: 3, picks: 0, value_keys: 0
+
+  @doc "The names the Builder keeps for itself in a form's `defaults`."
+  @spec builder_names() :: [atom()]
+  def builder_names,
+    do:
+      ~w(token actor script_writer? looked site_id workflow_id part_id opened reopens round starts
+      step_type form settings_module)a
 
   @doc "The op that writes the setting `key` of the step `id`; nil takes it out."
   @spec put(String.t(), String.t(), term()) :: map()

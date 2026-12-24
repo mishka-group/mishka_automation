@@ -124,13 +124,13 @@ defmodule MishkaAutomation.Builder.PipeRule do
 
   @doc """
   Checks the typed line and, when it holds and differs from the pipe's, saves it on the pipe
-  (`subject`) as one undo step; otherwise answers the sentence under the field. A condition makes
+  (`part_id`) as one undo step; otherwise answers the sentence under the field. A condition makes
   the pipe a `condition` pipe and an empty line an `always` one
   (`MishkaAutomationWeb.Builder.Document.convert/5`), so its tone and badge follow what it means;
   a `loop` pipe stays a loop, the condition what sends the run round again (empty: always).
   """
   @spec changed(map(), map()) :: map() | {map(), map()}
-  def changed(params, %{defaults: %{token: _token, subject: _id}} = state) do
+  def changed(params, %{defaults: %{token: _token, part_id: _id}} = state) do
     case Typed.writable(params, state) do
       {:ok, graph} -> ruled(params, graph, state)
       {:error, sentence} -> Typed.refused(params, sentence, state)
@@ -145,7 +145,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
   def shown(document, id),
     do: (Document.pipe_of(document, id) || %{}) |> Map.take(["condition"])
 
-  defp ruled(params, graph, %{defaults: %{subject: id} = defaults}) do
+  defp ruled(params, graph, %{defaults: %{part_id: id} = defaults}) do
     text = get_in(params, ["form", "rule"]) || params["rule"] || ""
 
     with %Graph.Edge{} = edge <- Graph.get(graph, id),
