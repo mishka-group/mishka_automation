@@ -44,6 +44,12 @@ defmodule MishkaAutomation.Evals.ProposalsTest do
     assert options == %{"path" => "steps.write.output.points", "op" => "not_empty"}
   end
 
+  test "a run refused before its step wrote anything shows no rule, so none is offered" do
+    refused = %{"steps" => %{"write" => %{"type" => "ai.extract", "output" => %{}}}}
+    assert Proposals.checks([refused], [out("Mugs"), out("Blue mugs")]) == []
+    assert Proposals.checks([refused, out("Blue", [])], [out("Mugs")]) == []
+  end
+
   test "runs that differ in nothing a rule reads are offered none" do
     assert Proposals.checks([out("Free!!")], [out("Mugs"), out("Blue mugs")]) == []
   end

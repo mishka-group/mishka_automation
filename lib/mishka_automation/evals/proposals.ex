@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Evals.Proposals do
   A check for each kind of problem a person named while reading runs (#331).
 
   A rule is proposed only when the runs themselves show it: a value every run with the problem has too
-  long, too short or not at all, and every good run does not. Words are never guessed at, so it reads any
+  long, too short or not at all, and every good run does not. A run whose step wrote nothing because it never
+  ran, or was refused before it did, shows nothing: no rule is read from it. Words are never guessed at, so it reads any
   language. For a length the bound is the longest (or the shortest) a good run had. What no rule shows is
   offered as a rule in the person's own words, which waits for a judge
   (`MishkaAutomation.AI.Evals.Written`).
@@ -66,6 +67,8 @@ defmodule MishkaAutomation.Evals.Proposals do
       ...>   MishkaAutomation.Evals.Proposals.checks([out.("A title that goes on and on")], [out.("Short")])
       iex> {check["check"], check["options"]}
       {"rule.length", %{"path" => "steps.write.output.title", "unit" => "letters", "most" => 5}}
+      iex> MishkaAutomation.Evals.Proposals.checks([%{"steps" => %{}}], [out.("Short")])
+      []
       iex> MishkaAutomation.Evals.Proposals.checks([out.("Short")], [])
       []
   """
@@ -96,10 +99,20 @@ defmodule MishkaAutomation.Evals.Proposals do
         do: {id, field}
   end
 
-  defp value(outcome, id, field), do: get_in(outcome, ["steps", id, "output", field])
+  # `:none` while the step did not end, so nothing can be said of what it wrote.
+  defp value(outcome, id, field) do
+    case outcome["steps"][id] do
+      %{"output" => output} when is_map(output) and output != %{} -> output[field]
+      _not_run -> :none
+    end
+  end
 
   # `gap` says how far apart the two are, as a share of the bound: the clearest rule is offered first.
   defp apart(wrong, fine, path) do
+    if :none in wrong or :none in fine, do: nil, else: bounded(wrong, fine, path)
+  end
+
+  defp bounded(wrong, fine, path) do
     {bad, good} = {Enum.map(wrong, &long/1), Enum.map(fine, &long/1)}
 
     cond do
