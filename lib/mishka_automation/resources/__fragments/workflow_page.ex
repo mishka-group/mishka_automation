@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     * `refused_before_skip`: how many times in a row a connection may be refused to its runs
       before its triggers' starts are skipped, empty for the site's
       (`MishkaAutomation.Resources.Fragments.WorkflowSkips`, ADR 0020);
-    * `while_refused`: whether those starts are skipped or wait (#357, ADR 0063);
+    * `while_refused`: whether those starts are skipped or wait (#357, ADR 0065);
     * `starts_wait_most` and `starts_wait_hours`: how many of its triggers' starts may wait, and
       for how long, empty for the site's, which also caps them
       (`MishkaAutomation.Resources.Fragments.WorkflowStarts`);

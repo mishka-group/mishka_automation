@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   | The run | The answer |
   |---|---|
   | its step ended `ok` | `done`, or `asks` when nothing landed: it is the person's turn. Only a question of theirs answered with no change is `done` |
+  | its step ended `ok` after a try of the draft | `done`, or `asks` when it ends in a question and changed nothing |
   | its step ended `capped` | `stopped`, with the limit it reached |
   | its step ended `refused` or `no_tools`, or it failed | `failed`, with why |
   | a person stopped it | `stopped` |
@@ -48,6 +49,7 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   @ended [:succeeded, :failed, :cancelled, :skipped]
   @step "assistant"
   @to_do_most 20
+  @waits "waits_each_time"
   # The tools a model uses for a wish, not for a question about what is there.
   @building ~w(workflows.step_types workflows.apply)
 
@@ -171,15 +173,27 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
     |> Enum.find_value(run.error, & &1.error)
   end
 
+  # A wish whose change was refused was not done, so it can be asked again as it was: a page that was
+  # loaded again while the answer worked refuses all it sends.
   # A wish that changed nothing waits for the person, whatever the model wrote. A question of theirs
   # is answered, unless it was a wish said as one ("Can you take care of the comments?"): the answer
   # ends with a question back, or the model looked for steps to build it from and the draft had none
   # the question could be about.
+  # A try of the draft was asked for and told; a fix it proposes is a question back.
+  defp answered(_run, %{trial: %{}} = message, text) do
+    case {message.changed, ends_asking?(text)} do
+      {[], true} -> %{state: :asks}
+      _told -> %{state: :done}
+    end
+  end
+
   defp answered(%{input: %{"text" => asked}} = run, %{changed: []} = message, text) do
     cond do
-      not asks?(asked) or ends_asking?(text) -> %{state: :asks}
+      ends_asking?(text) -> %{state: :asks}
+      message.tried != [] -> %{state: :stopped, next: said(next(:refused))}
+      not asks?(asked) -> %{state: :asks}
       not built?(run) -> %{state: :done}
-      steps?(message) -> %{state: :done, next: said(next(:answered))}
+      steps?(message) -> %{state: :done, next: said(next(:as_it_was))}
       true -> %{state: :asks}
     end
   end
@@ -213,14 +227,19 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   # What it tried, and what the person can say or do now, unless it ended as they asked.
   defp led_on(%{state: :done} = ended, _run, _message, _to_do), do: ended
 
-  defp led_on(%{state: :asks, text: text} = ended, _run, _message, _to_do),
-    do: if(asks?(text), do: ended, else: Map.put(ended, :next, said(next(:asks))))
+  defp led_on(%{state: :asks, text: text} = ended, _run, message, _to_do) do
+    cond do
+      asks?(text) -> ended
+      steps?(message) -> Map.put(ended, :next, said(next(:as_it_was)))
+      true -> Map.put(ended, :next, said(next(:empty)))
+    end
+  end
 
   defp led_on(ended, run, message, to_do),
     do:
       ended
       |> Map.put_new_lazy(:tried, fn -> tried(asked?(run), message) end)
-      |> Map.put(:next, said(next(ended.state, message, to_do)))
+      |> Map.put_new_lazy(:next, fn -> said(next(ended.state, message, to_do)) end)
 
   # Whether the model was asked at all: a budget or a person may have ended it before.
   defp asked?(%{cost: %Decimal{} = cost}), do: Decimal.positive?(cost)
@@ -232,13 +251,16 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
 
   defp tried(_asked?, %{tried: tried}), do: tried
 
-  defp next(:asks),
+  defp next(:empty),
     do:
       gettext_noop(
         "Nothing was changed. What should the workflow do first, and when should it start?"
       )
 
-  defp next(:answered),
+  defp next(:refused),
+    do: gettext_noop("Nothing was changed. Ask it again, or ask for a part of it.")
+
+  defp next(:as_it_was),
     do: gettext_noop("The draft is as it was. If you want something changed in it, say what.")
 
   defp next(_state, %{changed: [_landed | _more]}, to_do) do
@@ -288,7 +310,8 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
          {:ok, %{document: document}} <- Document.load(ctx) do
       document
       |> Document.problems(ctx)
-      |> Enum.reject(&(&1.level in [:ok, :note]))
+      |> Enum.filter(&(&1.rule == @waits or &1.level not in [:ok, :note]))
+      |> Enum.sort_by(&(&1.rule != @waits))
       |> Enum.take(@to_do_most)
       |> Enum.map(&problem/1)
     else
@@ -297,6 +320,11 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   end
 
   defp to_do(_asked_by_nobody_left), do: []
+
+  # That a run nobody starts by hand waits for one at each step is told with the way to change it:
+  # an answer that says what it does every Monday would leave it out.
+  defp problem(%{rule: @waits, message: message, suggestion: suggestion} = problem),
+    do: %{"level" => to_string(problem.level), "message" => "#{message}. #{suggestion}"}
 
   defp problem(problem) do
     %{

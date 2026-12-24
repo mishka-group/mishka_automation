@@ -14,7 +14,6 @@ defmodule MishkaAutomation.Settings.Features do
   | `:evals` | the Evals page (#329), one suite's page and every pill that leads there |
   | `:checks` | Checks and learning (#41) and every link there |
   | `:chat` | chat triggers, where a card was answered in a chat |
-  | `:assistant` | "Describe what you want" |
   | `:knowledge` | tools, skills, models and knowledge chips |
 
   Evals and Checks are on, the others are off. An app says otherwise with
@@ -22,10 +21,10 @@ defmodule MishkaAutomation.Settings.Features do
   """
 
   @on [:evals, :checks]
-  @features [:spend, :evals, :checks, :chat, :assistant, :knowledge]
+  @features [:spend, :evals, :checks, :chat, :knowledge]
 
   @typedoc "A part of Automation that may be off."
-  @type feature :: :spend | :evals | :checks | :chat | :assistant | :knowledge
+  @type feature :: :spend | :evals | :checks | :chat | :knowledge
 
   @doc "Every feature."
   @spec all() :: [feature()]

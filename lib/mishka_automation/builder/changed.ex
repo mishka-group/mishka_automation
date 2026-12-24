@@ -145,6 +145,10 @@ defmodule MishkaAutomation.Builder.Changed do
     end
   end
 
+  # What a filter finds is told once, as it finds it last.
+  defp heard({_said, %{"finds" => true, "step" => id} = part} = line, told) when is_map(part),
+    do: [line | Enum.reject(told, &match?({_before, %{"finds" => true, "step" => ^id}}, &1))]
+
   defp heard(line, told), do: [line | told]
 
   defp added?(part, id), do: part["new"] == true and id in Map.values(part)

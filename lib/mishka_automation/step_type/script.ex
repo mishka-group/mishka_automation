@@ -67,7 +67,8 @@ defmodule MishkaAutomation.StepType.Script do
       field :code, String.t(),
         enforce: true,
         derives: "validate(string, not_empty, max_len=20000)",
-        doc: "The Lua code; what it returns is the step's result."
+        doc:
+          ~s[The Lua code; what it returns is the step's result. input is a function: input().input.amount is what the run started with, input().steps.read.output.count what a step before it handed on.]
 
       field :time_limit_ms, integer(),
         derives: "validate(optional=[integer, min_len=100, max_len=10000])",

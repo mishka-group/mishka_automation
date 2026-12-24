@@ -77,7 +77,12 @@ defmodule MishkaAutomation.Triggers.Events do
     * `"<app>:<resource>:any_update"`, "Media: changed (any way)": every update action;
     * `"<app>:<resource>:after_save"`, "Media: created or changed (any way)", the core's own;
     * `"<app>:<resource>:any_destroy"`, "Media: removed (any way)": every destroy action;
-    * then each `after_<action>`, "Media: after master_form_upload (one action)".
+    * then each `after_<action>`, "Media: after form_upload (one action)".
+
+  An action and the one a master runs in its place (`:publish` and `:master_publish`,
+  `MishkaAutomation.Hooks.ResourceEvents.twins/1`) are one choice, `after_publish`, as a person sees
+  one button: whichever of the two events a trigger names, it `covers/1` both, so it starts whoever
+  pressed it. A trigger that names the master's keeps its key and reads as the one choice.
 
   An "any way" key is no event: it `covers/1` the `after_<action>` events of its kind, read from
   the resource's actions, and `MishkaAutomation.Triggers.Taps` taps each of them for it. A write
@@ -134,17 +139,19 @@ defmodule MishkaAutomation.Triggers.Events do
   @spec all() :: [entry()]
   def all do
     described = described()
+    events = Enum.filter(Discovery.events(), &offered_key?(&1.event))
+    twins = events |> Enum.map(&resource/1) |> Enum.uniq() |> Enum.reduce(%{}, &twins/2)
 
     found =
-      for %{event: key} = found <- Discovery.events(), offered_key?(key), into: %{} do
-        {key, entry(key, found, described[key])}
+      for %{event: key} = found <- events, into: %{} do
+        {key, entry(key, found, described[key], Map.get(twins, key, [key]))}
       end
 
     extra =
       for {key, given} <- described,
           not is_map_key(found, key),
           into: %{},
-          do: {key, entry(key, nil, given)}
+          do: {key, entry(key, nil, given, [key])}
 
     found
     |> Map.merge(extra)
@@ -152,6 +159,9 @@ defmodule MishkaAutomation.Triggers.Events do
     |> Map.values()
     |> Enum.sort_by(& &1.key)
   end
+
+  defp twins(nil, twins), do: twins
+  defp twins(resource, twins), do: Map.merge(twins, ResourceEvents.twins(resource))
 
   defp any_ways(found) do
     for resource <- found |> Enum.map(& &1.resource) |> Enum.reject(&is_nil/1) |> Enum.uniq(),
@@ -194,7 +204,7 @@ defmodule MishkaAutomation.Triggers.Events do
          given = Map.get(described(), key),
          found = found(key),
          true <- not is_nil(given) or not is_nil(found) do
-      {:ok, entry(key, found, given)}
+      {:ok, entry(key, found, given, found |> resource() |> twins(%{}) |> Map.get(key, [key]))}
     else
       _unknown -> :error
     end
@@ -206,7 +216,8 @@ defmodule MishkaAutomation.Triggers.Events do
 
   @doc """
   The events a trigger on `key` taps: every `after_<action>` event of its kind for an "any way"
-  key (`"cms_core:media:any_create"`, see "Any way, or one action"), else `key` itself.
+  key (`"cms_core:media:any_create"`, see "Any way, or one action"), an action's and its master's
+  for either of the two, else `key` itself.
   """
   @spec covers(String.t()) :: [String.t()]
   def covers(key) do
@@ -232,6 +243,7 @@ defmodule MishkaAutomation.Triggers.Events do
           entry.kind != :before,
           entry.key not in stood_for,
           event_shaped?(entry.key),
+          not second_name?(entry) or entry.key == kept,
           on_site?(entry, site_id, extensions),
           do: entry
 
@@ -241,6 +253,10 @@ defmodule MishkaAutomation.Triggers.Events do
     |> Enum.sort_by(fn {group, _choices} -> group end)
     |> keep(kept, Enum.any?(offered, &(&1.key == kept)))
   end
+
+  # The master's name of an act its own entry stands for already.
+  defp second_name?(%{key: key, covers: [first, key]}), do: first != key
+  defp second_name?(_entry), do: false
 
   # A plugin point that collects parts ("agent:operations", "dashboard:widgets") or one named as a
   # module is not something that happened; an event reads "app:thing:what", in lower case.
@@ -285,8 +301,9 @@ defmodule MishkaAutomation.Triggers.Events do
   end
 
   @doc """
-  What the fields of event `key` hold, by name: the values a field may have ("images, videos,
-  documents"), else what its resource says of it. Only for text fields that say more than their name.
+  What the fields of event `key` hold, by name: the values a field may have and the one a new record
+  starts with ("pending, approved, spam; a new one is pending"), else what its resource says of it.
+  Only for text fields that say more than their name.
   """
   @spec field_words(String.t()) :: %{optional(String.t()) => String.t()}
   def field_words(key) do
@@ -305,11 +322,17 @@ defmodule MishkaAutomation.Triggers.Events do
 
   defp field_words_of(attribute) do
     case {values_of(attribute), attribute} do
-      {[_one | _more] = values, _attribute} -> Enum.join(values, ", ")
+      {[_one | _more] = values, %{default: new}} -> Enum.join(values, ", ") <> new(new)
       {[], %{type: Ash.Type.String, description: "" <> words}} -> words
       _else -> nil
     end
   end
+
+  # Told so that nobody starts on a new record only when it is what nothing has made it yet.
+  defp new(value) when is_atom(value) and value not in [nil, true, false],
+    do: "; a new one is #{value}"
+
+  defp new(_none), do: ""
 
   @doc """
   The values field `field` of event `key` may have, as texts: `[]` when it may have any, or when
@@ -365,21 +388,21 @@ defmodule MishkaAutomation.Triggers.Events do
     end
   end
 
-  defp entry(key, found, given) do
+  defp entry(key, found, given, covers) do
     parts = String.split(key, ":")
     resource = resource(found)
     kind = kind(List.last(parts))
 
     %{
       key: key,
-      label: label(parts, given, resource),
+      label: covers |> hd() |> String.split(":") |> label(given, resource),
       group: group(parts),
       kind: kind,
       apps: (found && found.apps) || [],
       resource: resource,
       fields: fields_of(given, resource, kind),
       id: given && Map.get(given, :id),
-      covers: [key],
+      covers: covers,
       instead_of: given |> Kernel.||(%{}) |> Map.get(:instead_of, []) |> List.wrap()
     }
   end
@@ -507,8 +530,8 @@ defmodule MishkaAutomation.Triggers.Events do
   @doc """
   The id of one event, which the trigger's dedupe compares: `"<key>:<id>:<changed at>"` with the
   record's id and its last change in microseconds. For a plain map it is the record the event's
-  `id` path names (`[:order]`), else the first value of the map, by key, that has an `id`; `nil`
-  when none has one.
+  `id` path names (`[:order]`), else the first value of the map, by key, that has an `id`, never
+  its `actor`, who may do the same to many records; `nil` when none has one.
   """
   @spec event_id(String.t(), term()) :: String.t() | nil
   def event_id(key, record) do
@@ -532,6 +555,7 @@ defmodule MishkaAutomation.Triggers.Events do
   defp own_or_inner(record) when is_map(record) do
     record
     |> plain_map()
+    |> Map.drop([:actor, "actor"])
     |> Enum.sort_by(fn {key, _value} -> to_string(key) end)
     |> Enum.find_value(fn
       {_key, %{id: id} = inner} when not is_nil(id) -> inner

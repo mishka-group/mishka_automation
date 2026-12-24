@@ -68,6 +68,13 @@ id and never the words (`MishkaAutomation.Hub.AskedCard`).
   is refused says up to eight of its faults at once, each with its place (`ops.4.to`), and leaves out
   those that only follow from another. A step or an inner group goes last in its group, or just after
   the member `after` names.
+  When `apply` touched a filter over a read of the site, `finds` in its answer says how many records it
+  keeps now, as the caller may read them: `{"step": "pick", "keeps": 0, "of": 124, "fields": {"excerpt":
+  {"empty": 120, "filled": 4}}, "said": "…"}`.
+- **`workflows.try`** tries the draft in the sandbox and waits for its end: the run's `state` and, for each
+  step, whether it is `done`, `written` down and not done, `answered` by the sandbox in a person's place,
+  `failed` with why, still `waits`, or was `skipped`. A draft with a step set to run for real is refused: a
+  person starts that try.
 
 ## A run's answer
 

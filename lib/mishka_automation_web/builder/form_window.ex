@@ -784,6 +784,14 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   defp title(%{changed?: false, live: live}), do: gettext("v{$n} is live", n: live)
   defp title(%{next: next}), do: gettext("Publish v{$n}", n: next)
 
+  defp sub(%{changed?: false, live: live}), do: Publishing.same_as(live)
+
+  defp sub(_stage),
+    do:
+      gettext(
+        "The draft becomes the next version. A version is never edited after it is published; every version is in History, under Versions."
+      )
+
   @doc """
   Whether a run is in flight when `stage` (`MishkaAutomation.Builder.Publishing.stage/1`) is
   published: "No run is in flight. New runs use v3 at once.", or how many finish on the live
@@ -812,18 +820,14 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
         id={"#{@id}-frame"}
         icon="check"
         title={title(@stage)}
-        sub={
-          gettext(
-            "The draft becomes the next version. A version is never edited after it is published; every version is in History, under Versions."
-          )
-        }
+        sub={sub(@stage)}
         form_id={@form_id}
         button={if @stage.changed?, do: gettext("Publish v{$n}", n: @stage.next)}
         note={if @stage.changed?, do: flight(@running, @stage)}
         data-flight={@running}
       >
         <section
-          :if={@refused || @waits != []}
+          :if={@refused || (@stage.changed? && @waits != [])}
           class="mb-3 rounded-[10px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) px-3 py-2.5 text-[11.5px] font-medium text-(--pb-danger)"
           data-testid="publish-waits"
         >
@@ -858,7 +862,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           </div>
         </section>
         <section
-          :if={@checks != []}
+          :if={@stage.changed? && @checks != []}
           class="mb-3 flex flex-col gap-2"
           data-testid="publish-checks"
         >
@@ -886,14 +890,15 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
           </div>
         </section>
         <.live_component
+          :if={@stage.changed?}
           module={MishkaAutomationWeb.Evals.PublishCheck}
           id={"#{@id}-examples"}
           workflow_id={@session.resource_id}
           current_user={@current_user}
           on_choice={fn choice -> send_update(__MODULE__, id: @id, choice: choice) end}
         />
-        <section class="mb-3" data-testid="publish-changes">
-          <h3 :if={@stage.changed?} class="m-0 mb-1 text-[12px] font-bold text-(--pb-ink)">
+        <section :if={@stage.changed?} class="mb-3" data-testid="publish-changes">
+          <h3 class="m-0 mb-1 text-[12px] font-bold text-(--pb-ink)">
             {(@stage.live && gettext("Since v{$n}", n: @stage.live)) ||
               gettext("Nothing is live yet")}
           </h3>
@@ -902,7 +907,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
             same={@stage.live && Publishing.same_as(@stage.live)}
           />
         </section>
-        <section :if={@warnings != []} class="mb-3" data-testid="publish-warnings">
+        <section
+          :if={@stage.changed? && @warnings != []}
+          class="mb-3"
+          data-testid="publish-warnings"
+        >
           <h3 class="m-0 mb-1 text-[12px] font-bold text-(--pb-warning)">
             {gettext(
               ".input {$count :number}\n.match $count\none {{1 warning from the Audit}}\n* {{{$count} warnings from the Audit}}",

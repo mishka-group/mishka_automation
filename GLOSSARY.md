@@ -169,8 +169,8 @@ _Avoid_: hook (the plugin that answers one), signal (a name Automation's own `si
 
 **Any-way choice**:
 A CMS event choice that covers every action of one kind on a resource, "Media: created (any way)"
-(`cms_core:media:any_create`), beside the one-action choices ("Media: after master_form_upload
-(one action)"). It is no event of its own: its trigger taps each `after_<action>` event of that kind
+(`cms_core:media:any_create`), beside the one-action choices ("Media: after form_upload
+(one action)", which stands for a site admin's action and a master's, `master_form_upload`, alike). It is no event of its own: its trigger taps each `after_<action>` event of that kind
 (`MishkaAutomation.Triggers.Events.covers/1`), and a write starts it once.
 _Avoid_: wildcard, catch-all, generic event
 

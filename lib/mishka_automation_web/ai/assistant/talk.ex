@@ -120,6 +120,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   attr(:newest?, :boolean, required: true, doc: "whether it is the newest answer")
   attr(:undo, :atom, required: true, doc: "`:there`, `:undone`, `:gone` or nil")
   attr(:may_undo?, :boolean, required: true)
+  attr(:may_ask?, :boolean, required: true, doc: "whether this page can ask now")
   attr(:sure, :any, required: true)
   attr(:budget, :string, default: nil, doc: "where the budget is that held it")
   attr(:turns, :map, required: true)
@@ -192,6 +193,7 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       >{bare(@message.text)}</p>
 
       <.changed :if={@message.changed != []} {assigns} />
+      <.trial :if={is_map(@message.trial)} trial={@message.trial} target={@target} />
       <.tried :if={@message.note || @message.tried != []} message={@message} />
       <.next :if={@message.state != :working} {assigns} />
 
@@ -298,6 +300,9 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
   defp did(%{"tool" => "workflows.read_graph"}), do: gettext("Read the draft")
   defp did(%{"tool" => "workflows.step_types"}), do: gettext("Looked for the steps it needs")
   defp did(%{"tool" => "workflows.check"}), do: gettext("Checked the draft")
+
+  defp did(%{"tool" => "workflows.try", "state" => "started"}), do: gettext("Tries the draft")
+  defp did(%{"tool" => "workflows.try"}), do: gettext("Tried the draft in the sandbox")
 
   defp did(%{"tool" => "workflows.apply", "state" => state}) when state in ["ran", "approved"],
     do: gettext("Changed the draft")
@@ -426,6 +431,88 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     """
   end
 
+  ## What a try did
+
+  attr(:trial, :map,
+    required: true,
+    doc: "`MishkaAutomation.Builder.Trial`'s, as the answer keeps it"
+  )
+
+  attr(:target, :any, required: true)
+
+  # Each step in the sandbox's own words, read from the run; the sentence above is the model's.
+  defp trial(assigns) do
+    ~H"""
+    <section
+      class="mt-2.5 rounded-[10px] border border-(--pb-border) bg-(--pb-subtle) px-[11px] py-[9px]"
+      data-testid="assistant-trial"
+      data-state={@trial["state"]}
+    >
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <h4 class="m-0 text-[10.5px] font-bold text-(--pb-text-hint)">
+          {gettext("What the try in the sandbox did")}
+        </h4>
+        <.link
+          navigate={Routes.run_path(@trial["run_id"])}
+          data-testid="assistant-trial-run"
+          class={link_class()}
+        >
+          {gettext("Run \#{$n}", n: @trial["number"])}
+        </.link>
+      </div>
+      <ol class="m-0 mt-1 flex list-none flex-col p-0">
+        <li
+          :for={step <- @trial["steps"]}
+          data-testid="assistant-trial-step"
+          data-state={step["state"]}
+          class="flex flex-col gap-0.5 border-t border-(--pb-divider) py-1.5 first:border-t-0"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <button
+              type="button"
+              phx-click="show"
+              phx-value-part="step"
+              phx-value-id={step["step"]}
+              phx-target={@target}
+              title={gettext("Show it on the canvas")}
+              class="min-w-0 border-none bg-transparent p-0 text-start text-[12px] font-semibold text-(--pb-text-2) underline decoration-(--pb-border-hover) underline-offset-2 hover:text-(--pb-focus) max-md:min-h-11"
+            >
+              {step["name"]}
+            </button>
+            <span class={["flex-none text-[11px] font-bold", trial_look(step["state"])]}>
+              {trial_word(step["state"])}
+            </span>
+          </div>
+          <p
+            :if={step["detail"]}
+            class="break-words text-[11.5px] font-medium text-(--pb-text-3)"
+          >
+            {step["detail"]}
+          </p>
+        </li>
+      </ol>
+      <p
+        :if={@trial["error"] && not Enum.any?(@trial["steps"], &(&1["state"] == "failed"))}
+        class="mt-1 text-[11.5px] font-medium text-(--pb-danger)"
+      >
+        {@trial["error"]}
+      </p>
+    </section>
+    """
+  end
+
+  defp trial_word("done"), do: gettext("Done")
+  defp trial_word("written"), do: gettext("Written down, not done")
+  defp trial_word("answered"), do: gettext("Answered by the sandbox")
+  defp trial_word("failed"), do: gettext("Failed")
+  defp trial_word("waits"), do: gettext("Still going")
+  defp trial_word(_skipped), do: gettext("Not reached")
+
+  defp trial_look("done"), do: "text-(--pb-success)"
+  defp trial_look("failed"), do: "text-(--pb-danger)"
+  defp trial_look(state) when state in ["written", "answered"], do: "text-(--pb-focus)"
+  defp trial_look(_state), do: "text-(--pb-text-hint)"
+
   ## What it could not do
 
   attr(:message, :map, required: true)
@@ -462,12 +549,18 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
       assign(assigns,
         first: held(first),
         later: later |> held() |> Enum.take(3),
-        try?: tries != [] and first == []
+        try?:
+          first == [] and assigns.undo != :undone and
+            (tries != [] or assigns.message.changed != []),
+        again?: assigns.may_ask? and is_nil(assigns.budget) and nothing_done?(assigns.message)
       )
 
     ~H"""
     <section
-      :if={@newest? and (said_next(@message) || @first != [] || @later != [] || @budget)}
+      :if={
+        @newest? and
+          (said_next(@message) || @first != [] || @later != [] || @budget || @again?)
+      }
       class="mt-2.5"
       data-testid="assistant-next"
     >
@@ -491,13 +584,23 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
         <button
           :if={@try? and @may_undo?}
           type="button"
-          phx-click="audit_fix"
-          phx-value-rule="sandbox"
-          phx-value-fix="try"
+          phx-click="try"
+          phx-target={@target}
           data-testid="assistant-try"
           class={quiet()}
         >
           {gettext("Try it in the sandbox")}
+        </button>
+        <button
+          :if={@again?}
+          type="button"
+          phx-click="ask_again"
+          phx-value-id={@message.id}
+          phx-target={@target}
+          data-testid="assistant-ask-again"
+          class={[quiet(), "phx-click-loading:opacity-60"]}
+        >
+          {gettext("Ask it again")}
         </button>
         <button
           :if={@first != [] or @later != []}
@@ -519,6 +622,14 @@ defmodule MishkaAutomationWeb.AI.Assistant.Talk do
     </section>
     """
   end
+
+  # It ended before it was done, or each change it sent was refused: the same words may do it now.
+  defp nothing_done?(%{changed: [], state: state}) when state in [:stopped, :failed], do: true
+
+  defp nothing_done?(%{changed: [], state: state, tried: [_refused | _more]})
+       when state != :working, do: true
+
+  defp nothing_done?(_message), do: false
 
   defp held(lines), do: Enum.map(lines, &{&1["message"], place(&1)})
 

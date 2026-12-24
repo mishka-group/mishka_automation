@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.WaitReason.Connection do
   @moduledoc """
-  The core's wait reason `connection` (#357, ADR 0063): the other side refuses a connection, and the
+  The core's wait reason `connection` (#357, ADR 0065): the other side refuses a connection, and the
   workflow keeps its starts waiting instead of skipping them (`while_refused`,
   `MishkaAutomation.Resources.Fragments.WorkflowSkips`).
 

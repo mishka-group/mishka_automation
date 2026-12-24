@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   @moduledoc """
-  The body of `MishkaAutomation.Builder.Agent`'s five actions, one `:step` each: `:read`, `:apply`,
-  `:undo`, `:check` (the action `:read_problems`) and `:draft`. Each runs `MishkaCmsBuilder.AgentKindDocument`'s action of the
+  The body of `MishkaAutomation.Builder.Agent`'s six actions, one `:step` each: `:read`, `:apply`,
+  `:undo`, `:check` (the action `:read_problems`), `:draft` and `:try`, the sandbox
+  (`MishkaAutomation.Builder.Trial`). Each other runs `MishkaCmsBuilder.AgentKindDocument`'s action of the
   same name on the workflow kind as the caller, with the call's context, so the builder's policy
   (the kind's permission and the switch), its session, its Presence and its History are the ones
   a person's change goes through.
@@ -24,8 +25,14 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   (`MishkaAutomation.Builder.Door`), so it needs no agents turned on: only while that answer is
   `working`, only for the document it is about, and only to read, change and check it. Any other
   call of such a run is refused. Each change that lands is written on the answer in words
-  (`MishkaAutomation.Builder.Changed`), one update. A call of any other run costs one read more, by
-  the run.
+  (`MishkaAutomation.Builder.Changed`), one update, and so is what its one try did. After a try it
+  changes nothing in that answer: a fix is the person's to say yes to first. A call of any other run
+  costs one read more, by the run.
+
+  ## What its filters find
+
+  An answer of `:apply` that touched a filter says under `finds` how many of the site's records it
+  keeps now (`MishkaAutomation.Builder.Finds`), and the assistant's answer says it to the person.
   """
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -36,10 +43,12 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.AssistantMessage
-  alias MishkaAutomation.Builder.{AgentOp, Changed, Door, Refused, Room}
+  alias MishkaAutomation.Builder.{AgentOp, Changed, Door, Finds, Publishing, Refused, Room, Trial}
   alias MishkaAutomation.Hub.Error
+  alias MishkaAutomation.People
+  alias MishkaAutomation.Shapes
   alias MishkaAutomation.Workflow
-  alias MishkaAutomationWeb.Builder.{Code, Nodes, WorkflowKind}
+  alias MishkaAutomationWeb.Builder.{Code, Helpers, Nodes, WorkflowKind}
   alias MishkaCmsBuilder.AgentKindDocument
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
@@ -50,6 +59,18 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   @page_gone gettext_noop(
                "The page this was asked on was closed or loaded again, so nothing more can be changed from here. Open the workflow and ask again."
              )
+
+  @other_tab gettext_noop(
+               "This page was loaded again, or you opened the workflow in another tab, and the page you asked on edits it no more. So nothing was changed. It is no question of rights: ask again on the page that edits it."
+             )
+
+  @other_person gettext_noop(
+                  "{$name} edits this workflow now, so nothing was changed from here. It is no question of rights: ask them to finish or to hand it over, then ask again."
+                )
+
+  @somebody gettext_noop(
+              "Someone else edits this workflow now, so nothing was changed from here. It is no question of rights: ask them to finish or to hand it over, then ask again."
+            )
 
   @impl true
   def run(input, opts, context) do
@@ -71,8 +92,11 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
       nil ->
         {:ok, call}
 
-      %{state: :working, document_id: ^id} = answer when step in [:read, :apply, :check] ->
-        {:ok, %{call | answer: answer}}
+      %{state: :working, document_id: ^id} = answer when step in [:read, :apply, :check, :try] ->
+        case step in [:apply, :try] and is_map(answer.trial) do
+          true -> invalid(:id, tried_already())
+          false -> {:ok, %{call | answer: answer}}
+        end
 
       _over_or_another ->
         invalid(
@@ -88,6 +112,16 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     end
   end
 
+  defp tried_already,
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "You tried the draft in this answer already. Say what each step did, and when one failed ask the person whether you may make your fix."
+        ),
+        []
+      )
+
   defp answer(%{context: %{shared: %{automation_origin: %{run_id: run_id}}}} = call)
        when is_binary(run_id) do
     case call.actor.site_id || call.tenant do
@@ -98,15 +132,22 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   defp answer(_call), do: nil
 
+  # An answer that could not even read the draft (its page was loaded again) did nothing for the
+  # person, who reads why and may ask it again.
   defp step(:read, %{id: id}, call) do
-    with {:ok, read} <- builder(:read_kind, %{id: id}, call) do
-      answer =
-        read
-        |> as_drawn()
-        |> Map.merge(%{ops: AgentOp.ops(), stamp: stamp(id, call)})
-        |> Map.delete(:kind)
+    case builder(:read_kind, %{id: id}, call) do
+      {:ok, read} ->
+        answer =
+          read
+          |> as_drawn()
+          |> Map.merge(%{ops: AgentOp.ops(), stamp: stamp(id, call)})
+          |> Map.delete(:kind)
 
-      {:ok, answer}
+        {:ok, answer}
+
+      {:error, refused} ->
+        if match?(%{changed: [], tried: []}, call.answer), do: tried(call.answer, nil, refused)
+        {:error, refused}
     end
   end
 
@@ -121,6 +162,17 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     do: builder(:undo, %{id: id, step_id: step_id}, call)
 
   defp step(:check, %{id: id}, call), do: builder(:check, %{id: id}, call)
+
+  defp step(:try, %{id: id, input: input}, call) do
+    with {:ok, workflow} <- Publishing.workflow(id, call.actor),
+         {:ok, trial} <- Trial.run(workflow, input, call.actor, call.context) do
+      if call.answer, do: told(call.answer, trial)
+      {:ok, trial}
+    else
+      {:error, sentence} when is_binary(sentence) -> invalid(:id, sentence)
+      {:error, error} -> {:error, error}
+    end
+  end
 
   defp step(:draft, %{id: id, draft: draft, stamp: stamp}, call) do
     with {:ok, read} <- builder(:read_kind, %{id: id}, call),
@@ -145,18 +197,52 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   defp as_drawn(answer), do: answer
 
-  # What landed, in the canvas forms' words, on the answer whose run made it.
-  defp noted(nil, _made, _landed), do: :ok
+  # What the filters this change touched find on the site now, read as the caller.
+  defp finds(made, call) do
+    site_id = if call.answer, do: call.answer.site_id, else: call.actor.site_id || call.tenant
 
-  defp noted(answer, made, landed) do
+    steps =
+      for node <- List.last(made).after.nodes,
+          %{} = data <- [node |> Helpers.field(:data) |> Shapes.to_data()],
+          do: %{
+            "id" => Helpers.field(node, :id),
+            "type" => Helpers.field(node, :type),
+            "name" => Helpers.field(node, :label),
+            "settings" => data["settings"] || %{}
+          }
+
+    changed =
+      for one <- made, step = Changed.part(one.op, one.before, one.after)["step"], do: step
+
+    Finds.of(steps, changed, %{actor: call.actor, site_id: site_id})
+  end
+
+  # What landed, in the canvas forms' words, on the answer whose run made it, then what its filters
+  # find.
+  defp noted(nil, _made, _finds, _landed), do: :ok
+
+  defp noted(answer, made, finds, landed) do
     answer
     |> Ash.Changeset.for_update(
       :landed,
       %{
-        changed: Enum.map(made, &Changed.words(&1.op, &1.before, &1.after)),
-        parts: Enum.map(made, &Changed.part(&1.op, &1.before, &1.after)),
+        changed:
+          Enum.map(made, &Changed.words(&1.op, &1.before, &1.after)) ++
+            Enum.map(finds, & &1.said),
+        parts:
+          Enum.map(made, &Changed.part(&1.op, &1.before, &1.after)) ++
+            Enum.map(finds, &%{"step" => &1.step, "finds" => true}),
         step_id: landed[:step_id]
       },
+      tenant: answer.site_id,
+      authorize?: false
+    )
+    |> Ash.update!()
+  end
+
+  defp told(answer, trial) do
+    answer
+    |> Ash.Changeset.for_update(:try_out, %{trial: trial},
       tenant: answer.site_id,
       authorize?: false
     )
@@ -171,8 +257,9 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
          graph_ops = Enum.flat_map(made, & &1.graph_ops) ++ Room.places(graph, left(made, graph)),
          {:ok, landed} <-
            builder(:apply_ops, %{id: id, label: label, ops: graph_ops, dry_run: dry_run?}, call) do
-      if !dry_run?, do: noted(call.answer, made, landed)
-      {:ok, as_drawn(landed)}
+      finds = finds(made, call)
+      if !dry_run?, do: noted(call.answer, made, finds, landed)
+      {:ok, landed |> as_drawn() |> Map.merge(if(finds == [], do: %{}, else: %{finds: finds}))}
     end
   end
 
@@ -224,9 +311,14 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
            tenant: call.tenant,
            context: call.context
          ) do
-      {:error, sentence} when is_binary(sentence) -> {:error, not_here(sentence)}
-      {:error, %Ash.Error.Forbidden{} = error} -> {:error, not_here(Error.own_words(error))}
-      answer -> answer
+      {:error, sentence} when is_binary(sentence) ->
+        {:error, not_here(sentence, args.id, call)}
+
+      {:error, %Ash.Error.Forbidden{} = error} ->
+        {:error, not_here(Error.own_words(error), args.id, call)}
+
+      answer ->
+        answer
     end
   end
 
@@ -241,12 +333,22 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     |> with_why(args.id, call)
   end
 
-  # The ask ended with the page that made it, most often because the person closed or loaded it
-  # again; the builder's own sentence, when it has another reason. The person reads it too.
-  defp not_here(sentence) do
-    case sentence in [nil, Door.over()] do
-      true -> Refused.exception(sentence: plain("default", @page_gone, []))
+  # The ask ended with the page that made it: the person or somebody else has the draft open in
+  # another page now, or closed or loaded that one again. The builder's own sentence, when it has
+  # another reason. The person reads it too, and asks again where they can.
+  defp not_here(sentence, id, %{actor: %{id: me} = person}) do
+    case sentence in [nil, Door.over()] and {:gone, Door.held_by(id)} do
       false -> Refused.exception(sentence: sentence)
+      {:gone, nil} -> Refused.exception(sentence: plain("default", @page_gone, []))
+      {:gone, ^me} -> Refused.exception(sentence: plain("default", @other_tab, []))
+      {:gone, holder} -> Refused.exception(sentence: other_person(holder, person))
+    end
+  end
+
+  defp other_person(holder, person) do
+    case People.by_id([holder], person) do
+      %{^holder => %{name: name}} -> plain("default", @other_person, name: name)
+      _unknown -> plain("default", @somebody, [])
     end
   end
 

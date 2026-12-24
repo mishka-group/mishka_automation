@@ -24,7 +24,9 @@ defmodule MishkaAutomation.StepType.Transform do
       stands alone;
     * `%{"sort" => path, "by" => field}`: a list sorted, by a field of its items when given;
     * `%{"filter" => path, "where" => %{field => value}}`: the items of a list whose fields hold
-      those values;
+      those values: `""` is an empty field (nil, `""` or none), `%{"op" => "not_empty"}` a filled
+      one, `%{"op" => "gt", "value" => 10}` any rule of "Choose a path"
+      (`MishkaAutomation.StepType.Helpers.holds?/2`);
     * `%{"words" => path, "most" => 20_000}`: the words of a web page an HTTP step read, as a
       text without its scripts, styles and menus (`MishkaAutomation.Knowledge.Parser.Html`), cut
       after `most` letters (20,000 unless given, at most 100,000); a list or a map is written as
@@ -74,7 +76,7 @@ defmodule MishkaAutomation.StepType.Transform do
     guardedstruct authorized_fields: true do
       dynamic_field :set,
         doc:
-          ~s(Each name, then its value: a text filled from the run, "{{path}}" alone keeps a list as it is, a list of texts as it is, or one rule: {"path": path}, {"length": path}, {"join": path, "as": "{{field}}: {{field}}", "with": ", "}, {"sort": path, "by": field}, {"filter": path, "where": {field: value}}, {"words": path of a page's HTML}, {"links": path of a page's HTML, "of": the page's address} for the pages of that site it links to, {"cut": path, "most": letters}. A field of an item may be a path in it, such as output.status, also in where, by and as: {"filter": "steps.each__join.output", "where": {"output.healthy": false}}, then {"join": that list, "as": "{{output.url}} {{output.reason}}"}.)
+          ~s(Each name, then its value: a text filled from the run, "{{path}}" alone keeps a list as it is, a list of texts as it is, or one rule: {"path": path}, {"length": path}, {"join": path, "as": "{{field}}: {{field}}", "with": ", "}, {"sort": path, "by": field}, {"filter": path, "where": {field: value}} where a value of "" is a field that is empty or not there, {"op": "not_empty"} one that is filled and {"op": "gt", "value": 10} a comparison: eq, neq, gt, gte, lt, lte, contains or one_of, {"words": path of a page's HTML}, {"links": path of a page's HTML, "of": the page's address} for the pages of that site it links to, {"cut": path, "most": letters}. A field of an item may be a path in it, such as output.status, also in where, by and as: {"filter": "steps.each__join.output", "where": {"output.healthy": false}}, then {"join": that list, "as": "{{output.url}} {{output.reason}}"}.)
     end
   end
 
@@ -85,6 +87,16 @@ defmodule MishkaAutomation.StepType.Transform do
   end
 
   def reads(_settings), do: []
+
+  @impl MishkaAutomation.StepType
+  @doc "The lists its `filter` rules keep a part of, by the name they are kept under."
+  def filters(%{"set" => %{} = set}) do
+    for {name, %{"filter" => path, "where" => %{} = where}} <- set,
+        path = bare(path),
+        do: {name, path, where}
+  end
+
+  def filters(_settings), do: []
 
   @impl MishkaAutomation.StepType
   @doc "Refuses the first rule that would make nothing, by the name of its value."
@@ -109,8 +121,8 @@ defmodule MishkaAutomation.StepType.Transform do
       bare(rule[key]) == nil ->
         gettext("{$rule} takes the path of a value, such as steps.fetch.output.items.", rule: key)
 
-      key == "filter" and not is_map(rule["where"]) ->
-        gettext("filter needs where, the fields an item must hold.")
+      key == "filter" ->
+        no_filter(rule["where"])
 
       key == "links" and not is_binary(rule["of"]) ->
         gettext("links needs of, the address of the page.")
@@ -121,6 +133,26 @@ defmodule MishkaAutomation.StepType.Transform do
   end
 
   defp broken(_text_or_value), do: nil
+
+  defp no_filter(%{} = where) do
+    known = Enum.map(Condition.operators(), &elem(&1, 1))
+
+    case Enum.find_value(where, fn {_field, want} -> op(want) not in [nil | known] && op(want) end) do
+      nil ->
+        nil
+
+      op ->
+        gettext("filter knows no {$op}. It takes one of: {$ops}.",
+          op: op,
+          ops: Enum.join(known, ", ")
+        )
+    end
+  end
+
+  defp no_filter(_where), do: gettext("filter needs where, the fields an item must hold.")
+
+  defp op(%{"op" => op}), do: op |> List.wrap() |> Enum.join(" ")
+  defp op(_value), do: nil
 
   @impl MishkaAutomation.StepType
   @doc "The words of its Setup's fields."
@@ -285,7 +317,7 @@ defmodule MishkaAutomation.StepType.Transform do
   end
 
   defp picked(list, field) when is_list(list) and is_binary(field),
-    do: Enum.map(list, &field(&1, field))
+    do: Enum.map(list, &Helpers.field(&1, field))
 
   defp picked(value, _field), do: value
 
@@ -332,18 +364,11 @@ defmodule MishkaAutomation.StepType.Transform do
   end
 
   defp sorted(list, nil) when is_list(list), do: Enum.sort(list)
-  defp sorted(list, by) when is_list(list), do: Enum.sort_by(list, &field(&1, by))
+  defp sorted(list, by) when is_list(list), do: Enum.sort_by(list, &Helpers.field(&1, by))
   defp sorted(_none, _by), do: nil
 
   defp kept(list, where) when is_list(list),
-    do:
-      Enum.filter(list, fn item ->
-        Enum.all?(where, fn {key, want} -> field(item, key) == want end)
-      end)
+    do: Enum.filter(list, &Helpers.holds?(&1, where))
 
   defp kept(_none, _where), do: nil
-
-  defp field(item, key) when is_map(item) and is_map_key(item, key), do: Map.fetch!(item, key)
-  defp field(item, key) when is_map(item) and is_binary(key), do: Condition.read(item, key)
-  defp field(_item, _key), do: nil
 end

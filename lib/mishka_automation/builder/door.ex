@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Builder.Door do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaCmsBuilder.Assistant
+  alias MishkaAutomationWeb.Builder.WorkflowKind
+  alias MishkaCmsBuilder.{Assistant, Hold}
 
   @doc "Whether mishka_cms_builder is installed."
   @spec there?() :: boolean()
@@ -43,6 +44,18 @@ defmodule MishkaAutomation.Builder.Door do
   @doc "The builder's sentence for an ask that is over (`MishkaCmsBuilder.Assistant.over/0`)."
   @spec over() :: String.t()
   def over, do: if(there?(), do: Assistant.over(), else: gone())
+
+  @doc """
+  Who holds the draft of the workflow `id` in an editor of this node now, by the id of the person, or
+  nil: the page an ask was made on lost it to them.
+  """
+  @spec held_by(String.t()) :: String.t() | nil
+  def held_by(id) do
+    case there?() and Hold.holder(WorkflowKind.key(), id) do
+      {_page, %{actor_id: person_id}} -> person_id
+      _nobody -> nil
+    end
+  end
 
   defp through(call) do
     case there?() do

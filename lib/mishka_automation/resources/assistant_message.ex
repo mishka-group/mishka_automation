@@ -239,6 +239,11 @@ defmodule MishkaAutomation.AssistantMessage do
       accept [:tried]
     end
 
+    update :try_out do
+      description "Its run tried the draft in the sandbox: what each step did (`MishkaAutomation.Builder.Trial`)."
+      accept [:trial]
+    end
+
     update :finish do
       description "Its run ended: how, what the model wrote, what is still to do and what it cost."
       require_atomic? false
@@ -363,6 +368,12 @@ defmodule MishkaAutomation.AssistantMessage do
       default []
 
       description "What it tried last and did not land: what it was to do, then why not, a sentence each."
+    end
+
+    attribute :trial, :map do
+      public? true
+
+      description "What a try of the draft in the sandbox did, asked for in this message: its `run_id`, `number`, `state` and `steps`, read from the run (`MishkaAutomation.Builder.Trial`)."
     end
 
     attribute :next, :string do

@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Triggers.TapsTest do
   exists only while an active trigger names its event, nothing is read or queued for a site with
   no trigger, Automation off or a paused workflow, and Publish warns on an event nothing fires
   and refuses a read of a field the event does not hand. A resource's "any way" choice starts
-  once for a write through any action of its kind, while a per-action choice stays exact.
+  once for a write through any action of its kind, while a per-action choice hears that action and
+  the one a master runs in its place.
   """
 
   # The taps, the compiled events and the settings cache are every test's.
@@ -181,8 +182,11 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert {"Media: removed (any way) · cms_core:media:any_destroy",
               "cms_core:media:any_destroy"} in choices
 
-      assert {"Media: after master_form_upload (one action) · cms_core:media:after_master_form_upload",
-              "cms_core:media:after_master_form_upload"} in choices
+      assert {"Media: after form_upload (one action) · cms_core:media:after_form_upload",
+              "cms_core:media:after_form_upload"} in choices
+
+      refute "cms_core:media:after_master_form_upload" in keys,
+             "one act is one choice, whoever is signed in"
 
       created = Events.covers("cms_core:media:any_create")
       assert "cms_core:media:after_master_form_upload" in created
@@ -211,7 +215,56 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert [%{started_by_kind: :event}, %{started_by_kind: :event}] = runs(ctx)
     end
 
-    test "an update through any update action starts one run, and a one-action choice stays exact" do
+    test "an act a master has an action of its own for is one choice, read and heard under either name" do
+      site = create_site!()
+      own = "cms_core:page:after_update"
+      masters = "cms_core:page:after_master_update"
+
+      assert Events.covers(own) == [own, masters]
+      assert Events.covers(masters) == [own, masters]
+      assert {:ok, %{label: label}} = Events.fetch(own)
+      assert {:ok, %{label: ^label}} = Events.fetch(masters)
+
+      offered = Enum.map(Events.flat_options(site.id), &elem(&1, 1))
+      assert own in offered
+      refute masters in offered
+
+      # A trigger that names the master's keeps it, in its own group and under the same words.
+      kept = Events.flat_options(site.id, masters)
+      assert {words, ^masters} = List.keyfind(kept, masters, 1)
+      assert unmarked(words) == "Page: after update (one action) · #{masters}"
+
+      # An action no master has another of, and an event of no resource, hear themselves only.
+      assert Events.covers("cms_core:media:after_save") == ["cms_core:media:after_save"]
+      assert Events.covers(@paid) == [@paid]
+    end
+
+    test "a trigger on either name starts for a site admin's change and for a master's" do
+      for event <- ["cms_core:page:after_update", "cms_core:page:after_master_update"] do
+        ctx = listening(event)
+        ref = watch_telemetry([Taps.heard_event()])
+        site_id = ctx.site.id
+
+        page = master_creates_page(site_id)
+        page |> master_updates("by a master")
+        heard_once(ref, site_id)
+
+        page
+        |> Ash.Changeset.for_update(:update, %{title: "by its admin"},
+          tenant: site_id,
+          authorize?: false
+        )
+        |> Ash.update!()
+
+        heard_once(ref, site_id)
+
+        Oban.drain_queue(queue: :automation)
+        titles = ctx |> runs() |> Enum.map(& &1.input["title"])
+        assert Enum.sort(titles) == ["by a master", "by its admin"]
+      end
+    end
+
+    test "an update through any update action starts one run of each workflow that listens" do
       ctx = listening("cms_core:page:any_update")
 
       live_workflow(
@@ -227,23 +280,19 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert Taps.reaches("cms_core:page:after_update", site_id) ==
                ["cms_core:page:after_update", "cms_core:page:any_update"]
 
-      assert Taps.reaches("cms_core:page:after_master_update", site_id) == [
-               "cms_core:page:any_update"
-             ]
+      assert Taps.reaches("cms_core:page:after_master_update", site_id) ==
+               ["cms_core:page:after_update", "cms_core:page:any_update"]
 
       assert Taps.reaches("cms_core:page:after_save", site_id) == []
 
       page = master_creates_page(site_id)
       master_updates(page, "b")
-      heard_once(ref, site_id)
+      assert_receive {_heard, ^ref, %{queued: 2}, %{site_id: ^site_id, outcome: :queued}}
 
       Oban.drain_queue(queue: :automation)
-      assert [run] = runs(ctx)
-
-      assert run.workflow_id == ctx.workflow.id,
-             "the after_update trigger does not hear :master_update"
-
-      assert run.input["title"] == "b"
+      assert [one, other] = runs(ctx)
+      assert one.workflow_id != other.workflow_id
+      assert one.input["title"] == "b" and other.input["title"] == "b"
     end
   end
 

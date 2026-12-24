@@ -190,6 +190,7 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
       assert unmarked(html) =~ "v1 is live"
       refute unmarked(html) =~ "Publish v2"
       refute html =~ "builder-window-save"
+      refute html =~ "publish-check"
 
       assert {:error, said} =
                MishkaAutomation.Builder.Publishing.publish(%{}, %{"note" => "Again"}, %{

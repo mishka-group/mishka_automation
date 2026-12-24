@@ -129,6 +129,10 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
     assert refused.(%{"path" => 12}) =~ "bad"
     assert refused.(%{"join" => "all the titles"}) =~ "takes the path of a value"
     assert refused.(%{"filter" => "input.posts"}) =~ "filter needs where"
+
+    assert refused.(%{"filter" => "p", "where" => %{"a" => %{"op" => "like"}}}) =~
+             "filter knows no"
+
     assert refused.(%{"links" => "input.page"}) =~ "links needs of"
     assert :ok = Transform.check_settings(%{set: %{"a" => %{"what" => "x"}, "b" => ["y"]}})
     assert :ok = Transform.check_settings(%{set: nil})
@@ -171,6 +175,41 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
     pages = [%{"output" => %{"ok" => true}, "n" => 1}, %{"output" => %{"ok" => false}, "n" => 2}]
     set = %{"bad" => %{"filter" => "p", "where" => %{"output.ok" => false}}}
     assert Transform.made(%{set: set}, %{"p" => pages}) == %{"bad" => [Enum.at(pages, 1)]}
+  end
+
+  test "a filter finds what is empty, filled or compared" do
+    items = [
+      %{"n" => 1, "text" => nil},
+      %{"n" => 2, "text" => ""},
+      %{"n" => 3, "text" => "Hello"},
+      %{"n" => 4}
+    ]
+
+    kept = fn where ->
+      set = %{"some" => %{"filter" => "p", "where" => where}}
+      %{"some" => some} = Transform.made(%{set: set}, %{"p" => items})
+      Enum.map(some, & &1["n"])
+    end
+
+    assert kept.(%{"text" => ""}) == [1, 2, 4]
+    assert kept.(%{"text" => nil}) == [1, 2, 4]
+    assert kept.(%{"text" => %{"op" => "empty"}}) == [1, 2, 4]
+    assert kept.(%{"text" => %{"op" => "not_empty"}}) == [3]
+    assert kept.(%{"n" => %{"op" => "gt", "value" => 2}, "text" => ""}) == [4]
+    assert kept.(%{"text" => %{"op" => "contains", "value" => "ell"}}) == [3]
+    assert kept.(%{"text" => "hello"}) == []
+  end
+
+  test "it names the lists it filters, wherever their path stands" do
+    set = %{
+      "bad" => %{"filter" => "{{steps.read.output.records}}", "where" => %{"text" => ""}},
+      "first" => %{"path" => "steps.read.output.records"}
+    }
+
+    assert Transform.filters(%{"set" => set}) ==
+             [{"bad", "steps.read.output.records", %{"text" => ""}}]
+
+    assert Transform.filters(%{}) == []
   end
 
   describe "the links of a page" do

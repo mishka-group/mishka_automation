@@ -1,4 +1,4 @@
-# 63. Starts may wait for a refused connection
+# 65. Starts may wait for a refused connection
 
 2026-12-24. #357, beside ADR 0020 (a refused connection skips runs) and ADR 0055 (what a workflow needs
 holds its starts).

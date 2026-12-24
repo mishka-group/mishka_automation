@@ -61,6 +61,39 @@ defmodule MishkaAutomation.StepType.Helpers do
   end
 
   @doc """
+  Whether a record holds all of `where`, a field each. A field may be a path of its own
+  (`"output.reason"`). Its value is one of:
+
+    * `""` or nil: the field is empty, so nil, an empty text or list, and one the record does not
+      have, all count;
+    * `%{"op" => op}` with a `"value"` where the operator takes one: as a "Choose a path" rule
+      compares (`MishkaAutomation.StepType.Condition.operators/0`);
+    * any other value: the field has that value.
+
+      iex> MishkaAutomation.StepType.Helpers.holds?(%{"title" => "One", "excerpt" => nil}, %{"excerpt" => ""})
+      true
+      iex> MishkaAutomation.StepType.Helpers.holds?(%{"views" => 12}, %{"views" => %{"op" => "gt", "value" => 10}})
+      true
+      iex> MishkaAutomation.StepType.Helpers.holds?(%{"lang" => "en"}, %{"lang" => "de"})
+      false
+  """
+  @spec holds?(term(), map()) :: boolean()
+  def holds?(record, where) when is_map(where),
+    do: Enum.all?(where, fn {field, want} -> record |> field(field) |> wanted?(want) end)
+
+  defp wanted?(value, empty) when empty in [nil, ""], do: Condition.holds?(value, "empty", nil)
+  defp wanted?(value, %{"op" => op} = rule), do: Condition.holds?(value, op, rule["value"])
+  defp wanted?(value, want), do: value == want
+
+  @doc "The value of a record's `field`, or of the path it names; nil for one it does not have."
+  @spec field(term(), term()) :: term()
+  def field(record, key) when is_map(record) and is_map_key(record, key),
+    do: Map.fetch!(record, key)
+
+  def field(record, key) when is_map(record) and is_binary(key), do: Condition.read(record, key)
+  def field(_record, _key), do: nil
+
+  @doc """
   `text` with each `{{path}}` replaced by `mask`: how a setting holding placeholders is checked
   when it is saved, before a run fills it.
 

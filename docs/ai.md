@@ -1198,8 +1198,8 @@ A person says what they want about a workflow, and one message changes its draft
 - **It is a run** with one `ai.agent` step on the model job `assistant` (falls to `default`), in the
   project of the workflow, so its cost counts there. With no model, or the step off:
   `{:error, :not_available}`, and nothing is kept.
-- **Its tools** are `workflows.read_graph`, `workflows.step_types`, `workflows.apply` and
-  `workflows.check`. It never publishes, starts a real run, raises a level or a limit, reads a secret,
+- **Its tools** are `workflows.read_graph`, `workflows.step_types`, `workflows.apply`,
+  `workflows.check` and `workflows.try`. It never publishes, starts a real run, raises a level or a limit, reads a secret,
   makes a connection or touches another workflow.
 - **Its limits**: 12 model calls and 0.30 US dollars unless the site sets them (Settings, Limits; never
   more than 20 calls), 20 tool calls, 3 minutes, and each answer at most 16,384 tokens, since a small
@@ -1210,17 +1210,41 @@ A person says what they want about a workflow, and one message changes its draft
 - **One message at a time** for a workflow. `Assistant.stop/2` ends the answer that works,
   `Assistant.clear/2` the talk. What looks like a key in a message is hidden before it is kept or sent.
 - **How it builds** is the skill `building-a-workflow`; a site's own skill of that name takes its place.
+- **It tries the draft when it is asked to**, once a message (`Builder.Trial`): in the sandbox, never with a
+  step set to run for real. `answer.trial` holds the run and what each step did, read from the run, so the
+  words above it are the model's and the list is not. After a try that message changes nothing: a fix is
+  proposed as a question, and lands after a yes.
+- **A filter says what it finds** (`Builder.Finds`): when a change touches a filter over a read of the
+  site ("Change the data" over "Use a CMS tool"), that read runs once as the person, and `changed` ends with
+  a line such as "Find the ones without" keeps 2 of the 124 records it reads now. The model gets the counts
+  under `finds`, and when nothing is kept how often each field is empty; never a record or a value.
+- **"When a post is published"** has one event, `blog:post:published` (`Hooks.PostEvents`), which hears
+  the button of a site admin and of a master, a post saved as published and its scheduled time. An act a
+  master has an action of its own for is one choice for the picker and the model alike
+  (`Triggers.Events`, "Any way, or one action").
+- **A judgement needs a step that judges** (the skill): a start's "Only when" reads what is true as the
+  event comes, so "hide the spam comments" starts on each comment and Classify decides.
+- **It says when a run waits**: something that starts by itself waits for a person at each step its
+  level holds, every time: all of them at level 1, what reaches outside at level 2. The Audit's note `waits_each_time` says so with the way to change it, and an answer
+  shows it under "What you do next". The assistant never raises a level.
+- **It answers in the language of the message**, and names the steps in it.
 - **It asks back**, or says that no step does what is wanted, and then changes nothing.
 - **An answer always says where the person stands** (`Resources.Actions.EndAnswer`):
 
   | It ended | When | What the person reads |
   |---|---|---|
   | `done` | the draft changed, or a question of theirs was answered | `text`, `changed`, `to_do` |
-  | `asks` | a wish changed nothing, or the answer ends with a question back | `text`, with a question in `next` when the model wrote none |
-  | `stopped` | a limit, or a person | `note` which one; `changed` what landed and stays; with nothing landed, `tried` (each change it sent, and why it was refused); `next` what to say now |
+  | `asks` | a wish changed nothing, or the answer ends with a question back | `text`, with a question in `next` when the model wrote none and the draft is empty |
+  | `stopped` | a limit, a person, or all it sent was refused (its page was loaded again) | `note` which one; `changed` what landed and stays; with nothing landed, `tried` (each change it sent, and why it was refused); `next` what to say now |
   | `failed` | the provider, or no answer | `note` why, `tried`, `next` |
+
+  A change refused because the page no longer holds the draft says who does: another tab of the same
+  person, or somebody by name, and that it is no question of rights. The same words are sent again with
+  "Ask it again".
 - **Queries of a message**: two inserts, one read of the last six messages, one read and one update as
   it ends, one read a tool call and one update a change that lands or is refused, beside the run's own.
+  A try costs one start, the wait's two reads, one read of its steps and one update; a filter that was
+  touched the read of its step and a count.
 
 **Which model for the job `assistant`:** a cheap one. On 2026-12-23 `deepseek-v4.1-flash` answered five
 wishes nobody had tuned the tools for, three of them right, for $0.0057 a message; Claude Haiku 5.5

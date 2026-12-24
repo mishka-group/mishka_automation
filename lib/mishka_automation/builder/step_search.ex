@@ -436,13 +436,13 @@ defmodule MishkaAutomation.Builder.StepSearch do
   defp event_rank(event) do
     case Events.fetch(event) do
       {:ok, %{resource: nil, fields: [_one | _more]}} -> 0
-      {:ok, %{covers: [^event]}} -> 2
+      {:ok, %{covers: covers}} when hd(covers) == event -> 2
       _any_way -> 1
     end
   end
 
   defp hands(%{value: value, words: words}) do
-    fields = value |> Events.field_paths() |> Enum.reject(&String.contains?(&1, "."))
+    fields = Events.field_paths(value)
 
     %{value: value, words: words |> Localized.unmark() |> String.split(" · ") |> hd()}
     |> Map.merge(if(fields == [], do: %{}, else: %{hands: Enum.take(fields, 25)}))

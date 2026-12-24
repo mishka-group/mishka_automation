@@ -32,6 +32,8 @@ defmodule MishkaAutomation.Hooks.HubTools do
     * `workflows.draft`: keeps a whole new draft of a workflow over the stamp the agent read, in
       the same session (`MishkaAutomation.Builder.Agent :draft`), never what runs: the live
       version changes only when a person publishes it;
+    * `workflows.try`: tries a workflow's draft in the sandbox and answers what each step did
+      (`MishkaAutomation.Builder.Agent :try`);
     * `workflows.dry_run`: tries a workflow's draft in the sandbox (`Run :start` with `sandbox`
       and `draft` fixed), which reaches nothing outside;
     * `runs.start`: starts a run (`Run :start`), as a bot named after the agent's client and in
@@ -219,6 +221,15 @@ defmodule MishkaAutomation.Hooks.HubTools do
         needs: @workflows,
         summary:
           "Tries a workflow's draft in the sandbox: outside actions are only written down, unless a step is set to run for real, which may cost money. Read the run with runs.read."
+      },
+      %{
+        name: "workflows.try",
+        resource: Agent,
+        action: :try,
+        default: :alone,
+        needs: @workflows,
+        summary:
+          "Tries a workflow's draft in the sandbox and waits: what each step did, wrote down instead of doing, or why it failed. Never for a draft with a step set to run for real."
       },
       %{
         name: "runs.start",

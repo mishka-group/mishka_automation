@@ -13,7 +13,8 @@ defmodule MishkaAutomation.StepType.Condition do
   A rule's value comes from a form as text, so it takes the type of the value it is compared with
   (`"200"` against a status of `200`). Ordering across types (a number against text) would follow
   Erlang's term order in `Jido.Expr`, which a person would not expect, so such a comparison is
-  false.
+  false. To be equal to nothing (an empty value) is to be empty: a field nobody filled may be nil or
+  an empty text, and a rule that told them apart would find none of them.
   """
 
   use MishkaAutomation.StepType,
@@ -284,8 +285,12 @@ defmodule MishkaAutomation.StepType.Condition do
       true
       iex> MishkaAutomation.StepType.Condition.holds?("Billing", "one_of", "Sales, Billing")
       true
+      iex> MishkaAutomation.StepType.Condition.holds?(nil, "eq", "")
+      true
   """
   @spec holds?(term(), String.t(), term()) :: boolean()
+  def holds?(left, "eq", nothing) when nothing in [nil, ""], do: empty?(left)
+  def holds?(left, "neq", nothing) when nothing in [nil, ""], do: not empty?(left)
   def holds?(left, op, value), do: compare(op, left, like(left, value))
 
   defp compare("empty", left, _right), do: empty?(left)

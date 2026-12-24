@@ -19,7 +19,8 @@ loop, a permission check or an editor of its own would be a second copy of every
    forms and the checks an outside agent's goes through (ADR 0031), and needs no agents turned on. It
    ends with the answer, with the page, or when the person loses the right to edit.
 3. **It is a sandbox run**, so no write of a tool runs in it, but for `workflows.apply` on that one draft
-   while the answer works. It has four tools: read the graph, find step types, apply, check.
+   while the answer works. It has five tools: read the graph, find step types, apply, check, and
+   try the draft in the sandbox (once a message, and only when the person asks: #326).
 4. **What it cannot do is not left to its instructions.** It has no tool to publish, start, connect or
    read a secret, and the builder refuses a raised level or limit from every agent.
 5. **The site's stricter rule wins.** A site that keeps `workflows.apply` for a person, asks first or

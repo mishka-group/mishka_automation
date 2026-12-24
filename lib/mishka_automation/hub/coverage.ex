@@ -53,6 +53,18 @@ defmodule MishkaAutomation.Hub.Coverage do
   def domains, do: Enum.flat_map(plugins(), & &1.declaration().domains) ++ configured()
 
   @doc """
+  The actions the hub offers nobody since they are above the one site a key works for
+  (`MishkaAutomation.Hub.Catalog.above_site?/1`), each with that reason.
+  """
+  @spec above() :: %{{module(), atom()} => String.t()}
+  def above do
+    for %{action: action} = map when not is_nil(action) <- Actions.all(),
+        Catalog.above_site?(map),
+        into: %{},
+        do: {{map.resource, action}, @above}
+  end
+
+  @doc """
   The coverage of `domains` by the skips of `plugins` (`"agent:actions"` plugin modules) and the
   actions `tools` run, by application. `by_app/0` hands it what is installed; a test hands its own.
   """
@@ -64,16 +76,10 @@ defmodule MishkaAutomation.Hub.Coverage do
       |> Enum.flat_map(&[{&1.resource, &1.action}, {&1.resource, Map.get(&1, :master_action)}])
       |> MapSet.new()
 
-    above =
-      for %{action: action} = map when not is_nil(action) <- Actions.all(),
-          Catalog.above_site?(map),
-          into: %{},
-          do: {{map.resource, action}, @above}
-
     skipped =
       for plugin <- plugins,
           {resource, action, reason} <- Actions.report(plugin).skipped,
-          into: above,
+          into: above(),
           do: {{resource, action}, reason}
 
     domains
