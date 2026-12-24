@@ -30,7 +30,7 @@
 - **#357, starts wait for a refused connection.** `while_refused` on a workflow (`WorkflowSkips`):
   `:skip` stays the default, `:wait` holds its triggers' starts for the reason
   `WaitReason.Connection`. `Connection.Skips.needs/1` names the need from the workflow's row, for
-  `Fire` and `StartRun`; `Skips.cleared/1` wakes them. ADR 0060. A new column.
+  `Fire` and `StartRun`; `Skips.cleared/1` wakes them. ADR 0062. A new column.
 - **#352, a master's tools.** `Catalog.above_site?/1`: the hub offers no tool that names no site.
 - **A tool step's values.** `Tools.Arguments.wrong/3` checks names, needed inputs and written values
   against the tool's own schema, in `Workflow.Draft.definition/3`, so apply, the Audit, publish and
