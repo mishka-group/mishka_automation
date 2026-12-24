@@ -46,3 +46,22 @@ New workflow, "Describe it"; the head of Templates; the empty list of Templates
 - `Drafter.ready(nil)` is `:ok` for a master who has not picked the site yet: the site is asked once it
   is picked, and again when the form is sent.
 - The Trigger part of the form stays for "Describe it", with a line that says the assistant sets it.
+
+## The second round of "Describe it" (#325)
+
+- `Triggers.Events`: an action and the one a master runs in its place (`publish`, `master_publish`) are one
+  choice, and a trigger on either name taps both (`Hooks.ResourceEvents.twins/1`). A workflow that had one
+  start on each of the two now starts twice for one press: take one of them out.
+- `Hooks.PostEvents` describes `blog:post:published`, which also hears a scheduled post and one saved as
+  published. An event's id never comes from its `actor` any more: a person's second post was dropped as the
+  same event.
+- The skill: what nobody has judged yet needs `ai.classify`. The Audit's note `waits_each_time` names the
+  steps each run waits at, and an answer shows it.
+- An answer whose page was loaded again ends as `stopped` with "Ask it again".
+
+| Said (`deepseek-v4.1-flash`, once each) | What came |
+|---|---|
+| "Make a social summary when a post is published." | right: starts on "A blog post is published (any way)", one model step, says that nothing sends it |
+| "Hide spam comments." | right: starts on each comment, Classify, then marks the spam ones; says where each run waits |
+| "Every Monday at 8 make a list of our draft posts and tell me in the bell." | right; says that no draft post is there today |
+| "كل يوم في الساعة 9 صباحا أخبرني بعدد التعليقات التي تنتظر الموافقة." | answer and step names in Arabic; its run failed: the comment tool was given an input it does not have |
