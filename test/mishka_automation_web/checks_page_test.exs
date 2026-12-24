@@ -147,19 +147,33 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
                ctx |> person(["admin:dashboard:automation:knowledge"]) |> as() |> open()
     end
 
-    test "with the feature off it is not there, nor in the menu", ctx do
+    test "with the feature off it is not there", ctx do
       features = Application.get_env(:mishka_automation, :features, [])
       on_exit(fn -> Application.put_env(:mishka_automation, :features, features) end)
       Application.put_env(:mishka_automation, :features, checks: false)
 
       assert {:error, {:live_redirect, %{to: to}}} = open(ctx.master_conn)
       assert to == Routes.overview_path()
+    end
 
-      assert %{nav: false} =
-               Enum.find(
-                 MishkaAutomationWeb.SidebarMenu.items(),
-                 &(&1.key == "automation.checks")
-               )
+    test "each section that is not built is pale with its reason, and the page has no menu line yet",
+         ctx do
+      for conn <- [ctx.master_conn, ctx |> person([@checks]) |> as()] do
+        view = open(conn)
+
+        for name <- ~w(packs findings judge lessons versions),
+            do:
+              assert(
+                has_element?(
+                  view,
+                  "[data-testid=checks-later-#{name}][data-role=later]",
+                  "Not built"
+                )
+              )
+      end
+
+      items = MishkaAutomationWeb.SidebarMenu.items()
+      assert %{nav: false} = Enum.find(items, &(&1.key == "automation.checks"))
     end
 
     test "a place the person may not open is drawn with no link", ctx do
@@ -291,10 +305,5 @@ defmodule MishkaAutomationWeb.ChecksPageTest do
       refute has_element?(view, "[data-testid=checks-loop]")
       assert has_element?(view, "[data-testid=test-checks]")
     end
-  end
-
-  test "Evals leads here", ctx do
-    view = ctx |> person(["admin:dashboard:automation:*"]) |> as() |> open(Routes.evals_path())
-    assert has_element?(view, "a[data-testid=evals-checks][href='#{Routes.checks_path()}']")
   end
 end

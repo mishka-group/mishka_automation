@@ -62,7 +62,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Checks and learning
 
-- [ ] **The page holds the learning loop alone.** The rest of its board comes as sections of `automation.checks`: the lessons ([#338](https://github.com/mishka-group/mishka_automation/issues/338)), check packs and findings ([#337](https://github.com/mishka-group/mishka_automation/issues/337)), the judge ([#333](https://github.com/mishka-group/mishka_automation/issues/333)) and prompt versions ([#339](https://github.com/mishka-group/mishka_automation/issues/339)). `hooks/checks_page.ex`
+- [ ] **The page holds the learning loop alone**, so it has no line in the menu and Evals' button "Checks and lessons" is pale. The rest of its board stands on it pale (`checks/later.ex`) until built: the lessons ([#338](https://github.com/mishka-group/mishka_automation/issues/338)), check packs and findings ([#337](https://github.com/mishka-group/mishka_automation/issues/337)), the judge ([#333](https://github.com/mishka-group/mishka_automation/issues/333)) and prompt versions ([#339](https://github.com/mishka-group/mishka_automation/issues/339)). Whoever builds the last one gives the page its menu line and Evals its button. `hooks/checks_page.ex`
 
 ## Autonomy levels
 

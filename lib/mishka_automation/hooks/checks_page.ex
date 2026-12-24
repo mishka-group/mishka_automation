@@ -15,7 +15,11 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
   page's own:
 
     * `automation.checks.loop` (10, top): the learning loop, this week
-      (`MishkaAutomationWeb.Checks.Loop`).
+      (`MishkaAutomationWeb.Checks.Loop`);
+    * pale until each is built (`MishkaAutomationWeb.Checks.Later`), in the board's order:
+      `automation.checks.packs` (20, proof), `automation.checks.findings` (30, proof),
+      `automation.checks.judge` (40, proof), `automation.checks.lessons` (50, learning) and
+      `automation.checks.versions` (60, learning).
 
   A section is a live component that reads by itself; what it is given and how it speaks with the
   page is in `MishkaAutomationWeb.Checks.Section`. A head button is a `:header_action` with
@@ -32,7 +36,7 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Checks.Loop
+  alias MishkaAutomationWeb.Checks.{Later, Loop}
 
   @page MishkaAutomation.Events.checks_page()
 
@@ -50,6 +54,20 @@ defmodule MishkaAutomation.Hooks.ChecksPage do
         order: 10,
         area: "top",
         component: Loop
-      }
+      },
+      later(:packs, gettext_noop("Check packs"), 20, "proof"),
+      later(:findings, gettext_noop("Findings"), 30, "proof"),
+      later(:judge, gettext_noop("The judge"), 40, "proof"),
+      later(:lessons, gettext_noop("Lessons"), 50, "learning"),
+      later(:versions, gettext_noop("Prompt versions"), 60, "learning")
     ]
+
+  defp later(name, label, order, area),
+    do: %{
+      key: "automation.checks.#{name}",
+      label: label,
+      order: order,
+      area: area,
+      render: {Later, name}
+    }
 end

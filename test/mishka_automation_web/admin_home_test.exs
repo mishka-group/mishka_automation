@@ -181,7 +181,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              %{key: "automation.hub.server", nav: false, mark: "automation.hub"},
              %{key: "automation.hub.mcp", nav: false, mark: "automation.hub"},
              %{key: "automation.trust", parent: "automation"},
-             %{key: "automation.checks", parent: "automation"},
+             %{key: "automation.checks", nav: false, mark: "automation.evals"},
              %{key: "automation.evals", parent: "automation"},
              %{key: "automation.people", parent: "automation"},
              %{key: "automation.people.person", nav: false, mark: "automation.people"},
