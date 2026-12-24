@@ -49,6 +49,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step changes something outside, as its own settings make it (a GET only reads), no step asks a person, and the workflow's level lets it run alone (`MishkaAutomation.Trust.Gate`) | warning | People | — |
+  | `waits_each_time`: something other than a person starts it (a schedule, an event), and at its level a person lets some of its steps go in each run, named | note | People | — |
   | `no_mail`: a step sends an email and the site has no mail provider | warning | Steps | — |
   | `mail_nobody`: a "Send an email" step names only people and roles, and none of them has a confirmed address on the site (`MishkaAutomation.StepType.SendEmail.Recipients`), so every run would fail there; it holds the publish | warning | Steps | — |
   | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed`, it sends something out: its `effect` is not `:none`, and its receiver is not marked as honouring its key) is tried more than once; an `:unsafe` step is not one, since the engine tries it once whatever its retry says | warning | Steps | "Try it once" |
@@ -145,6 +146,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         empty ++
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
+        waits_each_time(draft, workflow, Document.site_of(ctx)) ++
         no_mail(draft, Document.site_of(ctx)) ++
         mail_nobody(draft, Document.site_of(ctx), ctx[:id]) ++
         repeat_unsafe(draft) ++
@@ -893,6 +895,74 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           }
         end
     end
+  end
+
+  # Nobody sits there when a schedule or an event starts it, so it is said before it waits.
+  defp waits_each_time(draft, workflow, site_id) do
+    level = (workflow && workflow.level) || 1
+    steps = List.wrap(draft["steps"])
+    asks = Enum.filter(steps, &(info(&1["type"], :kind) == :human))
+
+    held =
+      for step <- steps,
+          step not in asks,
+          Gate.cell(own_level(draft, step, level), Gate.of(step, site_id)) == :wait,
+          not Enum.any?(asks, &after?(draft, &1, step)),
+          do: "\"#{step["name"] || step["id"]}\""
+
+    by_itself? = Enum.any?(List.wrap(draft["triggers"]), &(&1["type"] not in [nil, "manual"]))
+    if by_itself? and held != [], do: [waits_at(held)], else: []
+  end
+
+  defp waits_at(held),
+    do: %{
+      rule: "waits_each_time",
+      level: :note,
+      group: people_group(),
+      message: gettext("Each run waits for a person at {$steps}", steps: first_of(held)),
+      detail:
+        gettext(
+          "It starts by itself, and at its level a person lets these steps go, in every run."
+        ),
+      suggestion:
+        gettext(
+          "Let them go on the Decisions page. Once its runs went well, ask on its Trust tab to go up a level: then it does more by itself."
+        ),
+      fixes: []
+    }
+
+  defp first_of([_one, _two, _three, _four | _more] = held),
+    do:
+      gettext("{$steps} and {$count} more",
+        steps: held |> Enum.take(3) |> Enum.join(", "),
+        count: length(held) - 3
+      )
+
+  defp first_of(held), do: Enum.join(held, ", ")
+
+  # Whether `step` runs after `asks`, whose yes then lets it go (`Gate.covered?/4`).
+  defp after?(draft, %{"group" => group} = asks, %{"group" => group} = step) do
+    ids = for %{"group" => ^group, "id" => id} <- draft["steps"], do: id
+    Enum.find_index(ids, &(&1 == asks["id"])) < Enum.find_index(ids, &(&1 == step["id"]))
+  end
+
+  defp after?(draft, asks, step),
+    do:
+      MapSet.member?(
+        led_to([asks["group"]], List.wrap(draft["pipes"]), MapSet.new()),
+        step["group"]
+      )
+
+  defp led_to([], _pipes, seen), do: seen
+
+  defp led_to([group | rest], pipes, seen) do
+    next =
+      for %{"from" => ^group, "to" => to} <- pipes,
+          not MapSet.member?(seen, to),
+          uniq: true,
+          do: to
+
+    led_to(rest ++ next, pipes, MapSet.union(seen, MapSet.new(next)))
   end
 
   # The lowest of the workflow's level and those of the groups the step is in, as the engine takes it.

@@ -1256,6 +1256,32 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       refute level == :ok
     end
 
+    test "waits for a person in each run, which is said when nobody starts it by hand", ctx do
+      schedule = [%{"type" => "schedule", "settings" => %{"cron" => "0 9 * * 1"}}]
+      weekly = %{with_steps([@mail]) | "triggers" => schedule}
+
+      assert [] == ctx |> at_level(4, weekly) |> ruled("waits_each_time")
+      assert [] == ctx |> at_level(1, with_steps([@mail])) |> ruled("waits_each_time")
+
+      assert [%{level: :note, message: message} = said] =
+               ctx |> at_level(1, weekly) |> ruled("waits_each_time")
+
+      assert message == ~s(Each run waits for a person at "#{@mail["name"]}")
+      assert said.suggestion =~ "Trust tab"
+
+      # An approval before a step lets it go; what stands before the approval still waits.
+      asks = Enum.at(@draft["steps"], 1)
+      asked = &%{with_steps(&1) | "triggers" => schedule}
+      mail = Map.put(@mail, "group", "decide")
+      assert [] == ctx |> at_level(1, asked.([asks, mail])) |> ruled("waits_each_time")
+      assert [_said] = ctx |> at_level(1, asked.([mail, asks])) |> ruled("waits_each_time")
+
+      assert [] ==
+               ctx
+               |> at_level(1, asked.([Map.put(asks, "group", "collect"), mail]))
+               |> ruled("waits_each_time")
+    end
+
     test "is asked about at level 4 by its group's level, its own look or an approval", ctx do
       [collect, decide] = @draft["groups"]
       held = with_steps([@mail], [Map.put(collect, "level", 2), decide])
