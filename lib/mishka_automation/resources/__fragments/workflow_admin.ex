@@ -502,6 +502,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           show_when fn state -> FormState.value(state, :start_with, "template") == "empty" end
         end
 
+        notice :nobody_drafts do
+          position {:after_group, :start}
+          type :warning
+          render &WorkflowParts.nobody_drafts/1
+          show_when &WorkflowParts.nobody_drafts?/1
+        end
+
         notice :every_template do
           position {:after_group, :start}
           type :neutral
@@ -531,7 +538,24 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             dgettext("mishka_gervaz", "It runs only when someone presses Run now, in the admin.")
           end
 
-          show_when fn state -> FormState.value(state, :trigger_type, "manual") == "manual" end
+          show_when fn state ->
+            FormState.value(state, :trigger_type, "manual") == "manual" and
+              FormState.value(state, :start_with, "template") != "describe"
+          end
+        end
+
+        notice :described_start do
+          position {:after_group, :trigger}
+          type :neutral
+
+          content fn ->
+            dgettext(
+              "mishka_gervaz",
+              "Leave it as it is: the assistant sets what starts the workflow from your words."
+            )
+          end
+
+          show_when fn state -> FormState.value(state, :start_with, "template") == "describe" end
         end
 
         notice :event_fields do
@@ -544,7 +568,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       groups do
         group :start do
-          fields [:start_with, :template, :recent_template]
+          fields [:start_with, :wish, :template, :recent_template]
         end
 
         group :basics do
@@ -581,23 +605,36 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           virtual true
           default "template"
 
-          options fn ->
-            [
-              [
-                label: dgettext("mishka_gervaz", "From a template"),
-                value: "template",
-                description: dgettext("mishka_gervaz", "A ready workflow, made in one click.")
-              ],
-              [
-                label: dgettext("mishka_gervaz", "Start empty"),
-                value: "empty",
-                description: dgettext("mishka_gervaz", "An empty canvas with one trigger.")
-              ]
-            ]
-          end
+          options &WorkflowParts.start_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How do you want to start?") end
+          end
+        end
+
+        field :wish, :textarea do
+          virtual true
+          required true
+          max_length 1_000
+          visible fn state -> FormState.value(state, :start_with, "template") == "describe" end
+
+          ui do
+            rows 4
+            label fn -> dgettext("mishka_gervaz", "What should it do?") end
+
+            placeholder fn ->
+              dgettext(
+                "mishka_gervaz",
+                "When a customer writes that a parcel is late, look up the order, answer with the tracking link, and ask me before any refund."
+              )
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "One or two sentences are enough. The assistant asks back if something is unclear. What its model costs counts in the month's spend."
+              )
+            end
           end
         end
 

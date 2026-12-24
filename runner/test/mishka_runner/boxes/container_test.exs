@@ -15,8 +15,9 @@ defmodule MishkaRunner.Boxes.ContainerTest do
     env(%{"DOCKER_CONFIG" => tmp_dir, "MISHKA_RUNNER_IMAGE" => "tools:1"})
   end
 
-  defp place(folders, closed \\ []),
-    do: %{owner: "me", work: "check-1", folders: folders, closed: closed, env: ["A_KEY"]}
+  defp place(folders, closed \\ [], door \\ nil) do
+    %{owner: "me", work: "check-1", folders: folders, closed: closed, env: ["A_KEY"], door: door}
+  end
 
   # The value of every option `name` of the command.
   defp options(args, name),
@@ -58,6 +59,26 @@ defmodule MishkaRunner.Boxes.ContainerTest do
     assert options(args, "--env") == ["HOME=/home", "A_KEY"]
     refute Enum.join(args) =~ "secret-value"
     assert Container.inside(folders) == %{work: "/work", home: "/home"}
+  end
+
+  test "with a door it still has no network, and the program starts behind the way to it" do
+    place = place(%{work: "/tasks/1/work"}, [], "/tasks/1/door")
+    {"docker", args} = Container.wrap({"mix", ["test"]}, place)
+
+    assert options(args, "--network") == ["none"]
+    assert ~s(type=bind,"source=/tasks/1/door",target=/door,readonly) in options(args, "--mount")
+    assert "HTTPS_PROXY=http://127.0.0.1:41414" in options(args, "--env")
+    assert options(args, "--entrypoint") == ["sh"]
+    assert ["tools:1", "-c", way_out, "sh", "mix", "test"] = Enum.take(args, -6)
+
+    # Without its way out the program does not start at all.
+    {said, code} =
+      System.cmd("sh", ["-c", way_out, "sh", "echo", "started"],
+        env: %{"PATH" => "/nowhere"},
+        stderr_to_stdout: true
+      )
+
+    assert {code, said} == {125, "The image has no socat, so it has no way out.\n"}
   end
 
   test "it is there only with an image that is on the machine", %{tmp_dir: tmp_dir} do

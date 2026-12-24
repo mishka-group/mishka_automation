@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.Coding.Agent.OpenCode do
-  @moduledoc "OpenCode, started by a person. A runner has no adapter for it yet."
+  @moduledoc "OpenCode, started by a person. A runner starts no agent yet (#24)."
   use MishkaAutomation.Coding.Agent,
     key: "opencode",
     label: "OpenCode",

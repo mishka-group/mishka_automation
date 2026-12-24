@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.Coding.Parts do
             class="mt-1.5 mb-0 text-[11.5px] font-bold text-[#6f6d68]"
             data-testid="coding-agent-push"
           >
-            {gettext("You start it yourself. The runner has no adapter for it yet.")}
+            {gettext("You start it yourself. A runner starts no agent yet.")}
           </p>
         </div>
       </div>

@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   alias MishkaAutomation.Bulk
   alias MishkaAutomation.Bulk.Words
-  alias MishkaAutomation.{Project, Run, SavedTemplate, TemplateFeature, Topics, Workflow}
+  alias MishkaAutomation.{Drafter, Project, Run, SavedTemplate, TemplateFeature, Topics, Workflow}
   alias MishkaAutomation.Workflow.Page.{LowerManyForm, MoveForm}
   alias MishkaAutomation.Workflow.StarterPermission
   alias MishkaAutomationWeb.Components
@@ -141,9 +141,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   # `?new=1` opens the "New workflow" form, as One step type's "Use it in a new workflow" asks, and
-  # `?new=empty` opens it on "Start empty", as the Templates page's "Start empty" asks; then it leaves
+  # `?new=empty` and `?new=describe` open it on "Start empty" and "Describe it", as the Templates page's
+  # two buttons ask; then it leaves
   # the address, so a reload does not open it again.
-  defp open_new(socket, %{"new" => new}) when new in ["1", "empty"] do
+  defp open_new(socket, %{"new" => new}) when new in ["1", "empty", "describe"] do
     case connected?(socket) do
       true ->
         socket
@@ -159,7 +160,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp open_new(socket, _params), do: socket
 
-  defp start_with(defaults, "empty"), do: Map.put(defaults, :start_with, "empty")
+  defp start_with(defaults, new) when new in ["empty", "describe"],
+    do: Map.put(defaults, :start_with, new)
+
   defp start_with(defaults, _new), do: defaults
 
   ## The address
@@ -285,7 +288,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   def handle_info({:site_picked, Workflow, site_id}, socket) do
     defaults =
-      Map.merge(socket.assigns.new_defaults, site_defaults(socket.assigns.current_user, site_id))
+      socket.assigns.new_defaults
+      |> Map.merge(site_defaults(socket.assigns.current_user, site_id))
+      |> Map.put(:drafter, Drafter.ready(site_id))
 
     if defaults.project_id,
       do: Live.put_values(new_form_id(socket.assigns), %{project_id: defaults.project_id})
@@ -861,7 +866,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
           new_defaults(user)
       end
 
-    assign(socket, :new_defaults, defaults)
+    assign(socket, :new_defaults, Map.put(defaults, :drafter, Drafter.ready(was[:site_id])))
   end
 
   defp may_make_project?(%{site_id: nil}, _site_id), do: true

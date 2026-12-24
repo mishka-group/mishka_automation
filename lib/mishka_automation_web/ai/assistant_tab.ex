@@ -18,6 +18,10 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
   part on the canvas), what it could not do and why, and what the person does next: what still stops a
   publish, each line on the part it is about. A question back has its own answer box.
 
+  The sentence a workflow was made with ("Describe it", #325) is its first message, and it waits there:
+  the tab sends it when the person who wrote it opens the page, and an answer follows it from then on,
+  so a page loaded again sends nothing.
+
   An answer that changed the draft has one Undo, which takes back all it made
   (`MishkaCmsBuilder.DocumentSession.go_to/2`). When something was changed after it, that goes too, so
   the tab says how much and asks first.
@@ -190,6 +194,7 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
       )
       |> older(opened)
       |> follow()
+      |> send_kept()
 
     {:noreply, new_socket}
   end
@@ -210,6 +215,22 @@ defmodule MishkaAutomationWeb.AI.AssistantTab do
     do: {:noreply, update(socket, :budgets, &Map.merge(&1, budgets))}
 
   def handle_async({:budget, _id}, _failed, socket), do: {:noreply, socket}
+
+  # The sentence a workflow was started with ("Describe it") is sent once, by the page of who wrote it
+  # that holds the draft. The answer that then follows it is heard as any other.
+  defp send_kept(%{assigns: %{messages: messages, session: session} = assigns} = socket) do
+    %{current_user: %{id: me} = person} = assigns
+
+    with %{role: :person, person_id: ^me} <- List.last(messages),
+         {:ok, _model} <- assigns.standing,
+         nil <- DocumentSession.locked(session.token),
+         {:error, sentence} when is_binary(sentence) <-
+           Assistant.ask_kept(document(session), person) do
+      Parts.say(socket, :error, sentence)
+    else
+      _sent_or_not_to_send -> socket
+    end
+  end
 
   # Messages read. One heard while they were read is newer and stays.
   defp older(socket, %{messages: read, names: names}) do

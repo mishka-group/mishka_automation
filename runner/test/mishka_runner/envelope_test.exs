@@ -92,6 +92,10 @@ defmodule MishkaRunner.EnvelopeTest do
           [minutes: 1.5],
           [dollars: -1],
           [hosts: "all"],
+          [hosts: ["*.hex.pm"]],
+          [hosts: ["127.0.0.1"]],
+          [hosts: ["localhost"]],
+          [hosts: ["hex.pm:80"]],
           [hub: "file:///etc/passwd"],
           [ends: "soon"]
         ] do

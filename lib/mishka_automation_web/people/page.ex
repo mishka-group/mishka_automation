@@ -38,6 +38,7 @@ defmodule MishkaAutomationWeb.People.Page do
   require Ash.Query
 
   alias MishkaAutomation.Bots.Page, as: Bots
+  alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
@@ -574,7 +575,8 @@ defmodule MishkaAutomationWeb.People.Page do
           members: members,
           site_id: site,
           waiting: found.waiting,
-          bots: bots_of(person, user)
+          bots: bots_of(person, user),
+          machines: Machines.owned(person.id, site, user)
         }
     end
   end

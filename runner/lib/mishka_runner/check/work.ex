@@ -15,7 +15,7 @@ defmodule MishkaRunner.Check.Work do
   | `checks` | each with its `key`, the shell line it `run`s, the `seconds` it has, and `needs`: a line that fails when the repository has no such tool |
   | `first` | the key of the check that also runs on the first commit alone, or nothing |
   | `minutes` | how long all of it may take |
-  | `hosts` | the only names the box may reach |
+  | `hosts` | the only names the setup and the checks may reach (`MishkaRunner.Door`) |
   | `number`, `ends` | as in the envelope |
   """
 
@@ -34,7 +34,7 @@ defmodule MishkaRunner.Check.Work do
     checks: {:list, {:map, key: :word, run: :text, needs: {:maybe, :text}, seconds: :count}, 50},
     first: {:maybe, :word},
     minutes: :count,
-    hosts: {:list, :word, 200},
+    hosts: {:list, :host, 200},
     number: :word,
     ends: :count
   ]

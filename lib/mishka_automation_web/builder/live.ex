@@ -88,7 +88,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
     |> Ash.read(actor: actor, tenant: site(actor, id))
     |> case do
       {:ok, [run]} -> {:ok, drawn(overlay, run, actor)}
-      _none -> {:ok, Map.merge(overlay, %{run: nil, steps: %{}})}
+      _none -> {:ok, Map.merge(overlay, %{run: nil, steps: %{}, wish?: wish?(actor, id)})}
     end
   end
 
@@ -147,6 +147,13 @@ defmodule MishkaAutomationWeb.Builder.Live do
   defp audited(next, %{run: %{id: id}}, %Run{id: id}), do: {:ok, next}
 
   defp audited(next, _overlay, _new_run), do: {:ok, next, :audit}
+
+  # A workflow that never ran may wait for the assistant with the sentence it was started with: the page
+  # then opens on the Assistant tab, which sends it.
+  defp wish?(actor, id) do
+    site_id = site(actor, id)
+    is_binary(site_id) and AssistantMessage.waiting?(id, site_id, actor.id)
+  end
 
   # A master reads runs of the workflow's site; a site user of their own.
   defp site(%{site_id: nil}, id) do

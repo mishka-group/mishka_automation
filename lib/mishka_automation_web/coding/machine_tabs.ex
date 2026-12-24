@@ -104,6 +104,14 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
     """
   end
 
+  defp unpair_text(%{key_name: name}) when is_binary(name),
+    do:
+      gettext("Its key \"{$name}\" stops at once, unless you keep it, and it leaves the list.",
+        name: name
+      )
+
+  defp unpair_text(_machine), do: gettext("Its key stops at once and it leaves the list.")
+
   defp now_sub(%{state: :connected}), do: gettext("What its agent holds right now.")
   defp now_sub(_machine), do: gettext("Nothing moves on it right now.")
 
@@ -193,7 +201,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
       </div>
       <p class="mt-[5px] mb-0 text-xs font-medium leading-[1.5] text-[#b3b0a8]">
         {gettext(
-          "Every call of the agent goes through the hub, so it is all here, whoever owns the machine. The log keeps {$days} days.",
+          "Every call of the agent goes through the hub, so it is all here from its pairing on, whoever owns the machine. The log keeps {$days} days.",
           days: HubCall.keep_days()
         )}
       </p>
@@ -205,7 +213,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
           current_user={@context.actor}
           fixed_filters={
             Map.merge(
-              %{client: @record.hub_client_id},
+              %{client: @record.hub_client_id, since: DateTime.to_iso8601(@record.paired_at)},
               (@refused? && %{outcome: "refused"}) || %{}
             )
           }
@@ -298,7 +306,7 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
           <.danger
             :if={@record.kind != :server}
             title={gettext("Unpair this machine")}
-            text={gettext("Its key stops at once and it leaves the list.")}
+            text={unpair_text(@record)}
           >
             <Components.action_button
               class="border-[#f0d5dc]! text-[#a23a52]!"

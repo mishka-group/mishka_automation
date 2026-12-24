@@ -36,7 +36,7 @@ defmodule MishkaRunner.Envelope do
     prompt: :text,
     minutes: :count,
     dollars: {:maybe, :money},
-    hosts: {:list, :word, 200},
+    hosts: {:list, :host, 200},
     hub: ~r{\Ahttps?://[^\s@]+\z},
     number: :word,
     ends: :count

@@ -173,7 +173,7 @@ defmodule MishkaRunner.Session do
   end
 
   defp missing(what), do: "This machine does not have the #{what} the task asks for."
-  defp no_way_out, do: "The box of this machine has no way out yet, and an agent needs its model."
+  defp no_way_out, do: "An agent cannot reach its model from the box of this machine yet."
   defp no_money, do: "This agent does not say what it costs, so it can't keep a limit in dollars."
   defp too_dear, do: "It reached the most it may cost."
   defp time_is_up, do: "Its minutes were used up."
@@ -261,7 +261,8 @@ defmodule MishkaRunner.Session do
         work: try_name(session),
         folders: folders(session),
         closed: [],
-        env: agent.keeps() ++ Enum.map(env, &elem(&1, 0))
+        env: agent.keeps() ++ Enum.map(env, &elem(&1, 0)),
+        door: nil
       })
       |> Program.open(%{
         folder: session.folder,

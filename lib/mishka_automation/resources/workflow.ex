@@ -299,8 +299,13 @@ defmodule MishkaAutomation.Workflow do
       end
 
       argument :start_with, :string do
-        description "How the form asked to start: `empty`, or `template`, which the form hands to the Templates page and never creates here."
-        constraints match: ~r/^(empty|template)$/
+        description "How the form asked to start: `empty`; `describe`, with the sentence in `wish`; or `template`, which the form hands to the Templates page and never creates here."
+        constraints match: ~r/^(empty|template|describe)$/
+      end
+
+      argument :wish, :string do
+        description "What it should do, in a person's own words, for the assistant to draft (`describe`)."
+        constraints max_length: 1_000
       end
 
       argument :template, :string do
@@ -359,6 +364,7 @@ defmodule MishkaAutomation.Workflow do
       validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
+      change Changes.KeepWish
       validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
@@ -380,8 +386,13 @@ defmodule MishkaAutomation.Workflow do
       end
 
       argument :start_with, :string do
-        description "How the form asked to start: `empty`, or `template`, which the form hands to the Templates page and never creates here."
-        constraints match: ~r/^(empty|template)$/
+        description "How the form asked to start: `empty`; `describe`, with the sentence in `wish`; or `template`, which the form hands to the Templates page and never creates here."
+        constraints match: ~r/^(empty|template|describe)$/
+      end
+
+      argument :wish, :string do
+        description "What it should do, in a person's own words, for the assistant to draft (`describe`)."
+        constraints max_length: 1_000
       end
 
       argument :template, :string do
@@ -442,6 +453,7 @@ defmodule MishkaAutomation.Workflow do
       validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
+      change Changes.KeepWish
       validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)

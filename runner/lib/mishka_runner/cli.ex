@@ -74,7 +74,8 @@ defmodule MishkaRunner.CLI do
 
   defp box_says(boxes) do
     if Enum.all?(boxes, &(&1.reach() == :nothing)),
-      do: say("Its box has no way out yet, so it can run checks and no agent."),
+      do:
+        say("An agent cannot reach its model from its box yet, so it runs checks and no agent."),
       else: 0
   end
 

@@ -10,6 +10,8 @@ defmodule MishkaAutomation.Coding.Machines.Client do
     * `to: :release`: the client has that time back;
     * `to: :revoke`: the client is revoked for good.
 
+  A machine unpaired with its key kept (`key_kept`) leaves the client as it is.
+
   The hub's own door reads the client on every call, so each is felt at the next one, with no
   query of ours there. A machine with no hub client, such as a runner, changes nothing.
   """
@@ -36,7 +38,14 @@ defmodule MishkaAutomation.Coding.Machines.Client do
 
   defp on_client(%{data: %{hub_client_id: nil}} = changeset, _to), do: changeset
 
-  defp on_client(%{data: machine} = changeset, to) do
+  defp on_client(changeset, to) do
+    case Changeset.get_attribute(changeset, :key_kept) do
+      true -> changeset
+      false -> on_live(changeset, to)
+    end
+  end
+
+  defp on_live(%{data: machine} = changeset, to) do
     case Ash.get(HubClient, machine.hub_client_id, tenant: machine.site_id, authorize?: false) do
       {:ok, %{revoked_at: nil} = client} ->
         client |> done(to, machine) |> kept(changeset, client, to)

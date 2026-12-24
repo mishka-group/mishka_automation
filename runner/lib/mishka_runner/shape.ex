@@ -12,6 +12,7 @@ defmodule MishkaRunner.Shape do
   | `:id` | a UUID |
   | `:word` | letters, digits, `_ . : -`, not beginning with a sign, so it is never read as an option |
   | `:text` | a text that says something |
+  | `:host` | the full name of a host in small letters, no address and no port |
   | `:count`, `:money` | a whole number from 1, a number from 0 |
   | a list, a regex | one of these texts, a text of this pattern |
   | `{:maybe, kind}` | nothing, or that kind |
@@ -23,6 +24,7 @@ defmodule MishkaRunner.Shape do
           :id
           | :word
           | :text
+          | :host
           | :count
           | :money
           | [String.t()]
@@ -44,6 +46,12 @@ defmodule MishkaRunner.Shape do
 
   def read(_given, _shape), do: :error
 
+  @host ~r/\A(?=.{4,253}\z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]\z/
+
+  @doc "Whether `value` is the full name of a host, as `:host` takes it."
+  @spec host?(term()) :: boolean()
+  def host?(value), do: is_binary(value) and value =~ @host
+
   defp value({:maybe, _kind}, nil), do: {:ok, nil}
   defp value({:maybe, kind}, value), do: value(kind, value)
   defp value({:map, shape}, value), do: read(value, shape)
@@ -59,6 +67,7 @@ defmodule MishkaRunner.Shape do
   defp right?(:id, value), do: is_binary(value) and value =~ ~r/\A[0-9a-f-]{36}\z/
   defp right?(:word, value), do: is_binary(value) and value =~ ~r/\A\w[\w.:-]{0,199}\z/
   defp right?(:text, value), do: is_binary(value) and String.trim(value) != ""
+  defp right?(:host, value), do: host?(value)
   defp right?(:count, value), do: is_integer(value) and value > 0
   defp right?(:money, value), do: is_number(value) and value >= 0
   defp right?(choices, value) when is_list(choices), do: value in choices

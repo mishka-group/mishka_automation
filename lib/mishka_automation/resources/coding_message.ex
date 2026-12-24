@@ -69,6 +69,12 @@ defmodule MishkaAutomation.CodingMessage do
       pagination offset?: true, keyset?: true, required?: false, countable: true
     end
 
+    read :master_list do
+      description "What was said on the coding tasks of every site: a master on All sites."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+    end
+
     create :say do
       description "A person writes to the agent that has a task; it reads it at its next call."
       primary? true

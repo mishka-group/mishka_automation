@@ -13,7 +13,7 @@ defmodule MishkaAutomation.CodingTask do
 
   | `state` | When |
   |---|---|
-  | `:ready` | nobody has it: any machine it fits may take it |
+  | `:ready` | nobody has it: any machine it fits may take it, or only the one it names (`machine_id`) |
   | `:claimed` | one machine has it, and nothing was said yet |
   | `:planning`, `:writing` | its agent works |
   | `:checking` | the work was handed in, and the site checks it |
@@ -64,7 +64,7 @@ defmodule MishkaAutomation.CodingTask do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding
-  alias MishkaAutomation.Coding.Tasks.{Branch, LetGo, Log, Shape, Trim}
+  alias MishkaAutomation.Coding.Tasks.{Branch, ForMachine, LetGo, Log, Shape, Trim}
   alias MishkaAutomation.CodingMachine
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -85,6 +85,7 @@ defmodule MishkaAutomation.CodingTask do
     :body,
     :base,
     :agent,
+    :machine_id,
     :level,
     :outside,
     :rounds,
@@ -165,6 +166,12 @@ defmodule MishkaAutomation.CodingTask do
       pagination offset?: true, keyset?: true, required?: false, countable: true
     end
 
+    read :master_list do
+      description "The coding tasks of every site: a master on All sites."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
+    end
+
     read :master_get do
       description "One coding task of any site by id: a master's page."
       get? true
@@ -186,6 +193,7 @@ defmodule MishkaAutomation.CodingTask do
       validate present(:project_id)
       validate Shape
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      validate ForMachine
       change relate_actor(:made_by, allow_nil?: true)
       change Branch
     end
@@ -198,6 +206,7 @@ defmodule MishkaAutomation.CodingTask do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       validate {TenantIsolation, field: :project_id, resource: MishkaAutomation.Project}
+      validate ForMachine
       change relate_actor(:made_by, allow_nil?: true)
       change Branch
     end
@@ -333,7 +342,7 @@ defmodule MishkaAutomation.CodingTask do
       description "The site takes a task from its machine, which was unpaired."
       require_atomic? false
       accept []
-      change filter(expr(state in ^@held))
+      change filter(expr(state in ^[:ready | @held]))
       change LetGo
       change {Log, tag: :ready, say: :unpaired}
     end

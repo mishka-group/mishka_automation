@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
 
   `:hub_log` reads one site's calls, `:master_hub_log` every site's (a master on All sites), the
   newest first, a page at a time. The hidden filters `client` (`client_id`), `tool` and `outcome`
-  keep one client's, one tool's or one outcome's calls; One client fixes `client`
-  (`fixed_filters`), a tool's page `tool`. Each row loads its client's name and whom it acted as:
+  keep one client's, one tool's or one outcome's calls, and `since` those from a time on; One client
+  fixes `client` (`fixed_filters`), a tool's page `tool`, a machine's page `client` and `since`. Each row loads its client's name and whom it acted as:
   in one site as the reader may see them (`user_text`), on All sites the account itself.
 
   The policies are the resource's: a person reads the calls of their own keys, the hub's manage
@@ -156,6 +156,14 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
 
           apply fn query, value, _assigns ->
             Ash.Query.set_argument(query, :client_id, value)
+          end
+        end
+
+        filter :since, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.filter(query, inserted_at >= ^value)
           end
         end
 

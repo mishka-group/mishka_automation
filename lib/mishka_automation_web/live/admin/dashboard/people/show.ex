@@ -48,8 +48,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   person's read (`MishkaAutomation.People.Roster`), their 14 days of "Usage this month" with their
   numbers (`MishkaAutomationWeb.People.Page.usage_days/3`), shown to a reader of usage and live on
   the site's spend and budgets (`MishkaAutomation.Topics.spend/1`, `budgets/1`). The bots they answer
-  for are read with them, for a reader of the bots area. The own agent comes from
-  `MishkaAutomationWeb.People.Sample`.
+  for are read with them, for a reader of the bots area, and so are the paired machines they own
+  (`MishkaAutomation.Coding.Machines.owned/3`), for a reader of the coding agents.
 
   Another extension adds a tab after the page's own three as a `:tab` part of
   `automation.person` (`MishkaAutomation.Events.person_page/0`) on `"dashboard:page_parts"`
@@ -107,14 +107,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.{Events, ProjectMember, Removal, Scope}
+  alias MishkaAutomation.{Events, ProjectMember, Removal, Scope, Topics}
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Follows
   alias MishkaAutomationWeb.Live.Refresh
-  alias MishkaAutomationWeb.People.{Page, Parts, Sample}
+  alias MishkaAutomationWeb.People.{Page, Parts}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -161,7 +161,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> MishkaGervaz.Table.Realtime.attach()
-      |> LivePage.follow(&Follows.topics/1)
+      |> LivePage.follow(&(Follows.topics(&1) ++ Topics.coding(&1)))
 
     {:ok, new_socket}
   end
@@ -837,6 +837,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp refusal(_error), do: gettext("It could not be done.")
 
   @impl true
+  # Of the coding agents only a machine shows here, not what its tasks say.
+  def handle_info(%Phoenix.Socket.Broadcast{event: event}, socket)
+      when event in ~w(task line message),
+      do: {:noreply, socket}
+
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket) do
     tell_tab(socket, message)
     {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
@@ -1078,7 +1083,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         full_edit: CmsAccess.may_change(assigns.current_user, person.user),
         tiles: tiles(person, assigns.found, assigns.answer_time, assigns.current_user),
         usage: Page.usage(person, assigns.usage_days, assigns.current_user),
-        agent: Sample.agent(person),
         bots: assigns.found.bots,
         extras: Page.extras(person),
         cards_path: page_path(assigns, %{"tab" => "overview"}) <> "#person-cards"
@@ -1211,7 +1215,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         </div>
         <div class="flex min-w-0 flex-col gap-4">
           <Parts.usage usage={@usage} person_id={if(@person.removed?, do: nil, else: @person.id)} />
-          <Parts.agent agent={@agent} />
+          <Parts.agent :if={@found.machines} machines={@found.machines} />
           <Parts.bots_of :if={@bots} bots={@bots} />
         </div>
       </div>

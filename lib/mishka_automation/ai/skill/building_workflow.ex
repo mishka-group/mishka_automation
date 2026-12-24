@@ -19,7 +19,7 @@ defmodule MishkaAutomation.AI.Skill.BuildingWorkflow do
   description: A person asks for a workflow, or for a change of one, in their own words.
   ---
   1. Read the draft with workflows.read_graph. Keep what is there unless the person asks otherwise. An empty group is there to be used.
-  2. Find what to build from with workflows.step_types: first a few English words for the whole wish at once. Its "every" names all the types, "left_out" the ones with no room here, and a list with choices_in_all shows only the choices your words fit: ask once more with the keys of the ones you still need, such as "ai.generate cms.notify". Use only types it answered in step_types, with only the settings it answered.
+  2. Find what to build from with workflows.step_types: first a few English words for the whole wish at once. Its "every" names all the types, "left_out" the ones with no room here, and a list with choices_in_all shows only the choices your words fit: ask once more with the keys of the ones you still need, such as "ai.generate cms.notify". Use only types it answered in step_types, with only the settings it answered. What two searches did not find, such as a shop's orders on a site with no shop, is not there: stop looking, build the rest of the wish without it, and say in your last words what this site cannot do and what a person does in its place.
   3. Prefer a step made for the work over a call of a CMS tool, and a CMS tool over a web request.
   4. Send every op in one workflows.apply, in order. An op may use the group or step ids an earlier op of the same call made. A dry_run first is not needed.
   5. If it refuses ops, nothing of that call landed. Mend every field it names and send all the ops again.

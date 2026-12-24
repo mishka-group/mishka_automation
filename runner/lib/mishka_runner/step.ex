@@ -12,6 +12,7 @@ defmodule MishkaRunner.Step do
 
   @most_lines 100
   @most_letters 500
+  @most_bytes 50_000
 
   @typedoc "`folder` holds its input and errors, `seconds` is the time it has."
   @type step :: %{
@@ -25,7 +26,7 @@ defmodule MishkaRunner.Step do
 
   @type result :: %{code: non_neg_integer() | :time_is_up, lines: [String.t()]}
 
-  @doc "Runs `line`. Answers its exit code and the last #{@most_lines} lines it printed."
+  @doc "Runs `line`. Answers its exit code and the last lines it printed: #{@most_lines}, and no more than the site takes."
   @spec run(String.t(), step()) :: result()
   def run(_line, %{seconds: seconds}) when seconds <= 0, do: %{code: :time_is_up, lines: []}
 
@@ -46,7 +47,20 @@ defmodule MishkaRunner.Step do
     result = wait(port, "", %{code: nil, lines: []})
     Process.cancel_timer(timer)
     if result.code == :time_is_up, do: step.box.clear(step.place.owner, step.place.work)
-    %{result | lines: result.lines |> Enum.reverse() |> Enum.map(&readable/1)}
+    %{result | lines: last(result.lines)}
+  end
+
+  # The newest line comes first in what was read, and last in what is told.
+  defp last(lines) do
+    lines
+    |> Enum.map(&readable/1)
+    |> Enum.reduce_while({[], @most_bytes}, fn line, {kept, left} ->
+      case left - byte_size(JSON.encode!(line)) - 1 do
+        left when left < 0 -> {:halt, {kept, left}}
+        left -> {:cont, {[line | kept], left}}
+      end
+    end)
+    |> elem(0)
   end
 
   defp wait(port, part, result) do

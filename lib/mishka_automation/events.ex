@@ -65,6 +65,7 @@ defmodule MishkaAutomation.Events do
   | `people_tiles/0` | `"automation:people:tiles"` | `MishkaAutomation.People.Tiles`: the numbers a plugin adds to the top of People |
   | `decision_answered/0` | `"automation:decision:answered"` | `MishkaAutomation.Decisions.Answered`: a person answered a card; react, and say on it what you did, never change the answer |
   | `spend_recorded/0` | `"automation:spend:recorded"` | `MishkaAutomation.Spend`: each usage row kept, for a bill or an alert |
+  | `drafter/0` | `"automation:drafter"` | `MishkaAutomation.Drafter`: the module that drafts a workflow from a person's words |
   | `ask/0` | `"automation:ask"` | `MishkaAutomation.Ask`: the module that answers `MishkaAutomation.ask/1` |
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call, Knowledge's embeds, reranks and recordings too: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
@@ -266,6 +267,14 @@ defmodule MishkaAutomation.Events do
   """
   @spec ask() :: String.t()
   def ask, do: "automation:ask"
+
+  @doc """
+  Who drafts a workflow from a person's own words (`MishkaAutomation.Drafter`):
+  `"automation:drafter"`, given `%{drafter: nil, site_id:}`. A plugin answers `drafter:` with a module
+  of that behaviour; the plugins run in the site's pipeline.
+  """
+  @spec drafter() :: String.t()
+  def drafter, do: "automation:drafter"
 
   @doc ~s(Where a plugin stops or changes a model call before it is sent: `"automation:ai:before_call"`.)
   @spec ai_before_call() :: String.t()

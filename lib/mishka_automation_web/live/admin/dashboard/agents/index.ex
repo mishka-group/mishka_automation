@@ -7,20 +7,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   Coding agents (#40, design board Agents) at `/admin/dashboard/automation/agents`: where the
   agents of a site run, the tasks they do and the rules of the box they work in.
 
-  Real: the machines, read off the first paint, searched (`?q=`) and paged (`?page=`), with
-  "Pair a machine" (`MishkaAutomationWeb.Coding.Pairing`), and every agent this installation has
-  (`MishkaAutomation.Coding.Agent`). A part that is not built is pale with what it waits for
-  (`MishkaAutomationWeb.Components.later/1`), and a site whose plugin is off sees that alone.
+  `MishkaAutomation.Coding.Floor` reads the tasks and what the agents ask, off the first paint and
+  with the machines, which are searched (`?q=`) and paged (`?page=`). The floor's repository
+  (`?repo=`) and "Mine" (`?mine=1`) narrow what was read. "Pair a machine" and "New task" open their
+  windows (`MishkaAutomationWeb.Coding.Pairing`, `MishkaAutomationWeb.Coding.NewTask`). A part that
+  is not built is pale with what it waits for (`MishkaAutomationWeb.Components.later/1`), and a site
+  whose plugin is off sees that alone.
 
-  Live: it follows `MishkaAutomation.Topics.coding/1`, and reads the machines again once a minute,
-  since one that stops calling says nothing (`MishkaAutomationWeb.Coding.Parts.look_again/1`).
+  Live: it follows `MishkaAutomation.Topics.coding/1`, and reads again once a minute, since a machine
+  that stops calling says nothing (`MishkaAutomationWeb.Coding.Parts.look_again/1`).
 
   ## Test ids
 
-  `automation-agents-page`, `agents-off`, `agents-pair`, `agents-new-task`, `agents-later-mcp`,
-  `agents-later-floor`, `agents-later-now`, `agents-later-rules`; the agents' own in
-  `MishkaAutomationWeb.Coding.Parts`, the machines' in `MishkaAutomationWeb.Coding.MachinesCard`
-  and the pairing's in `MishkaAutomationWeb.Coding.Pairing`.
+  `automation-agents-page`, `agents-off`, `agents-pair`, `agents-new-task`, `agents-later-steps`,
+  `agents-later-rules`, `agents-later-templates`; each card names its own in its module.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -33,8 +33,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Coding, CodingMachine, Topics}
+  alias MishkaAutomation.Coding.Floor
   alias MishkaAutomation.Coding.Machines.PairForm
-  alias MishkaAutomationWeb.Coding.{MachinesCard, Pairing, Parts}
+  alias MishkaAutomation.Coding.Tasks.TaskForm
+  alias MishkaAutomationWeb.Coding.{AsksCard, FloorCard, MachinesCard, NewTask, NowCard}
+  alias MishkaAutomationWeb.Coding.{Pairing, Parts, PullCard}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Refresh
@@ -50,8 +53,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
       socket
       |> assign(page_title: gettext("Coding agents"), current_user: user)
       |> assign(on?: Coding.on?(user.site_id), may_write?: Pairing.may_write?(user))
-      |> assign(machines: nil, failed?: false, q: nil, number: 1, form_round: 0)
+      |> assign(machines: nil, floor: nil, failed?: false, form_round: 0)
+      |> assign(q: nil, number: 1, repository: nil, mine?: false, shown: %{}, now: nil, fresh: [])
       |> Pairing.attach()
+      |> NewTask.attach()
+      |> PullCard.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -62,13 +68,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   @impl true
   def handle_params(params, _uri, socket) do
+    asked = {Helpers.search_text(params["q"]), number(params["page"])}
+    read? = is_nil(socket.assigns.machines) or asked != asked(socket.assigns)
+
     new_socket =
       socket
-      |> assign(q: Helpers.search_text(params["q"]), number: number(params["page"]))
-      |> read()
+      |> assign(q: elem(asked, 0), number: elem(asked, 1))
+      |> assign(repository: Helpers.search_text(params["repo"]), mine?: params["mine"] == "1")
+      |> then(&if(read?, do: read(&1), else: &1))
 
     {:noreply, new_socket}
   end
+
+  defp asked(%{q: q, number: number}), do: {q, number}
 
   defp number(text) do
     case Integer.parse(text || "") do
@@ -83,19 +95,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   defp refresh(socket), do: Refresh.refresh(socket, &task/1)
 
   defp task(%{assigns: %{current_user: user, q: q, number: number}}) do
-    fn -> {{q, number}, MachinesCard.read(user, q, number)} end
+    fn -> {{q, number}, MachinesCard.read(user, q, number), Floor.read(user)} end
   end
 
-  # What was read for another search or page is not shown: the read after it is on its way.
+  # Machines that were read for another search or page are not shown: the read after it is on its way.
   @impl true
-  def handle_async(:refresh, {:ok, {asked, page}}, socket) do
-    new_socket =
-      case asked == {socket.assigns.q, socket.assigns.number} do
-        true -> assign(socket, machines: page, failed?: false)
-        false -> socket
-      end
+  def handle_async(:refresh, {:ok, {asked, page, floor}}, socket) do
+    machines = if(asked == asked(socket.assigns), do: page, else: socket.assigns.machines)
 
-    {:noreply, new_socket |> Parts.look_again() |> Refresh.refreshed(&task/1)}
+    new_socket =
+      socket
+      |> assign(machines: machines, floor: floor, failed?: false)
+      |> assign(:fresh, FloorCard.fresh(socket.assigns.floor, floor))
+      |> Parts.look_again()
+      |> Refresh.refreshed(&task/1)
+
+    {:noreply, new_socket}
   end
 
   def handle_async(:refresh, {:exit, _reason}, socket),
@@ -103,22 +118,56 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   @impl true
   def handle_event("coding_find", %{"q" => q}, socket),
-    do: {:noreply, go(socket, q: Helpers.search_text(q))}
+    do: {:noreply, go(socket, q: Helpers.search_text(q), page: 1)}
 
   def handle_event("coding_page", %{"page" => page}, socket),
-    do: {:noreply, go(socket, q: socket.assigns.q, page: number(page))}
+    do: {:noreply, go(socket, page: number(page))}
+
+  def handle_event("floor_repository", %{"option" => "all"}, socket),
+    do: {:noreply, go(socket, repo: nil)}
+
+  def handle_event("floor_repository", %{"option" => name}, socket),
+    do: {:noreply, go(socket, repo: name)}
+
+  def handle_event("floor_mine", _params, socket),
+    do: {:noreply, go(socket, mine: !socket.assigns.mine?)}
+
+  def handle_event("floor_all", _params, socket),
+    do: {:noreply, go(socket, repo: nil, mine: false)}
+
+  def handle_event("floor_more", %{"column" => column}, socket),
+    do: {:noreply, update(socket, :shown, &FloorCard.more(&1, column))}
+
+  def handle_event("floor_fewer", %{"column" => column}, socket),
+    do: {:noreply, update(socket, :shown, &Map.delete(&1, column))}
+
+  def handle_event("now_pick", %{"id" => id}, socket), do: {:noreply, assign(socket, :now, id)}
 
   def handle_event("coding_retry", _params, socket), do: {:noreply, read(socket)}
 
   def handle_event("coding_code", %{"id" => id}, %{assigns: %{may_write?: true}} = socket),
     do: {:noreply, new_code(socket, Helpers.uuid(id))}
 
-  def handle_event(event, params, socket),
-    do: {:noreply, Pairing.press(event, params, socket) || socket}
+  def handle_event(event, params, socket) do
+    new_socket =
+      Enum.find_value([Pairing, NewTask, PullCard, AsksCard], socket, fn part ->
+        part.press(event, params, socket)
+      end)
 
-  defp go(socket, query) do
-    query
-    |> Enum.reject(fn {key, value} -> value in [nil, ""] or {key, value} == {:page, 1} end)
+    {:noreply, new_socket}
+  end
+
+  # The address keeps what narrows the page; a page that is the first, or a filter that is off, is
+  # left out.
+  defp go(%{assigns: assigns} = socket, changed) do
+    [q: assigns.q, page: assigns.number, repo: assigns.repository, mine: assigns.mine?]
+    |> Keyword.merge(changed)
+    |> Enum.flat_map(fn
+      {_key, value} when value in [nil, "", false] -> []
+      {:page, 1} -> []
+      {:mine, true} -> [mine: 1]
+      kept -> [kept]
+    end)
     |> Routes.agents_path()
     |> then(&push_patch(socket, to: &1, replace: true))
   end
@@ -144,6 +193,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
   def handle_info({:form_saved, :create, %PairForm{machine: machine}}, socket),
     do: {:noreply, socket |> Pairing.made(machine) |> read()}
+
+  def handle_info({:form_saved, :create, %TaskForm{task: task}}, socket),
+    do: {:noreply, socket |> NewTask.made(task) |> read()}
+
+  def handle_info({:form_cancelled, TaskForm}, socket), do: {:noreply, NewTask.cancelled(socket)}
 
   def handle_info({:form_cancelled, PairForm}, socket), do: {:noreply, Pairing.cancelled(socket)}
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -185,10 +239,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
             {gettext("Pair a machine")}
           </Components.action_button>
           <Components.action_button
+            :if={@may_write?}
             variant={:primary}
             icon="plus"
-            disabled
-            title={gettext("Tasks cannot be made yet.")}
+            phx-click="task_new"
             data-testid="agents-new-task"
           >
             {gettext("New task")}
@@ -198,18 +252,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
 
       <Parts.off :if={!@on?} />
 
-      <div :if={@on?} class="grid grid-cols-2 items-start gap-4 max-[980px]:grid-cols-1">
-        <Components.later
-          icon="plug"
-          title={gettext("Your own agent pulls the work")}
-          text={
-            gettext(
-              "One command connects your agent to this site, and the six tools it takes a task with."
-            )
-          }
-          why={gettext("Not built yet. It comes with the tasks.")}
-          testid="agents-later-mcp"
-        />
+      <div
+        :if={@on?}
+        class="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-stretch gap-4 max-[980px]:grid-cols-1"
+      >
+        <PullCard.card floor={@floor} command={@command} />
         <MachinesCard.card
           page={@machines}
           failed?={@failed?}
@@ -217,39 +264,65 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
           user={@current_user}
           may_write?={@may_write?}
         />
-        <Components.later
-          icon="git"
-          title={gettext("The factory floor")}
-          text={
-            gettext(
-              "One card is one task on its own branch. A card moves right only when the step before it left proof."
-            )
-          }
-          why={gettext("Not built yet. It comes with the tasks.")}
-          testid="agents-later-floor"
-        />
-        <Components.later
-          icon="code"
-          title={gettext("Working now")}
-          text={
-            gettext("The sessions that are open on the runner and on paired machines, line by line.")
-          }
-          why={gettext("Not built yet. It comes with the runner.")}
-          testid="agents-later-now"
-        />
-        <Components.later
-          icon="shield"
-          title={gettext("Workspace rules")}
-          text={gettext("The sandbox of a new run, and the only names on the network it may reach.")}
-          why={gettext("Not built yet. It comes with the server's checks.")}
-          testid="agents-later-rules"
-        />
       </div>
+
+      <Components.later
+        :if={@on?}
+        icon="spark"
+        title={gettext("Use your own agent in a workflow, instead of the API")}
+        text={
+          gettext(
+            "A step of a workflow that runs on your machine: your agent pulls it, or the runner takes it."
+          )
+        }
+        why={gettext("Not built yet. The builder has no such choice for an AI step.")}
+        testid="agents-later-steps"
+      />
+
+      <FloorCard.card
+        :if={@on? and (@floor || !@failed?)}
+        floor={@floor}
+        repository={@repository}
+        mine?={@mine?}
+        shown={@shown}
+        fresh={@fresh}
+        user={@current_user}
+      />
+
+      <div
+        :if={@on? and (@floor || !@failed?)}
+        class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1"
+      >
+        <NowCard.card floor={@floor} picked={@now} />
+        <div class="flex min-w-0 flex-col gap-4">
+          <AsksCard.card :if={@floor} asks={@floor.asks} />
+          <Components.later
+            icon="shield"
+            title={gettext("Workspace rules")}
+            text={
+              gettext("The sandbox of a new run, and the only names on the network it may reach.")
+            }
+            why={gettext("Not built yet. It comes with the server's checks.")}
+            testid="agents-later-rules"
+          />
+        </div>
+      </div>
+
+      <Components.later
+        :if={@on?}
+        icon="layers"
+        title={gettext("Factory templates")}
+        text={gettext("Workflows that bring a task from an issue to its pull request.")}
+        why={gettext("Not built yet. They come with the coding step of a workflow.")}
+        testid="agents-later-templates"
+      />
 
       <Parts.agents :if={@on?} />
 
       <Pairing.window pairing={@pairing} round={@form_round} user={@current_user} />
       <Pairing.drawer new_code={@new_code} />
+      <NewTask.window tasking={@tasking} round={@form_round} user={@current_user} />
+      <PullCard.drawer verb={@verb} />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>

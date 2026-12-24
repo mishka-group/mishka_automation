@@ -20,6 +20,8 @@ defmodule MishkaAutomation.CodingLine do
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
 
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
   @tags [:turn, :git, :server, :proof, :review, :ready, :stopped, :done]
 
   postgres do
@@ -41,6 +43,12 @@ defmodule MishkaAutomation.CodingLine do
       description "The lines of the coding tasks of one site."
       primary? true
       pagination offset?: true, keyset?: true, required?: false, countable: true
+    end
+
+    read :master_list do
+      description "The lines of the coding tasks of every site: a master on All sites."
+      multitenancy :bypass_all
+      validate {TenantContext, require_master: true}
     end
 
     create :write do

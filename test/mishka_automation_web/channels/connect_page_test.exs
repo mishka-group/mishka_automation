@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Channels.ConnectPageTest do
 
     assert has_element?(view, "[data-testid=connect-platform-state]", "not started")
     assert at(view) =~ "Make a bot"
+    refute has_element?(view, "#connect-help[phx-mounted]")
     press(view, "connect-next")
 
     log =

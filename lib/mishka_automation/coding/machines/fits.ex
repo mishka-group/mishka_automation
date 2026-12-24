@@ -57,8 +57,11 @@ defmodule MishkaAutomation.Coding.Machines.Fits do
 
   defp started(ways, kind) do
     case kind == :mcp or :push in ways do
-      true -> :ok
-      false -> {:error, field: :agent, message: gettext("The runner has no adapter for it yet.")}
+      true ->
+        :ok
+
+      false ->
+        {:error, field: :agent, message: gettext("A runner does not start this agent yet.")}
     end
   end
 

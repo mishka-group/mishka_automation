@@ -23,14 +23,32 @@ defmodule MishkaRunner.Boxes.Container do
   `processes` (`512`), `file_bytes` (2 GB) and `tmp` (`"1g"`). The folder of the work has no limit
   as a whole.
 
-  It has no way out yet, so it holds checks that need nothing from outside. An agent needs its model,
-  and waits for the way to the hosts a site allows.
+  ## The way out
+
+  There is no network in it. A check that may reach hosts gets the folder of the door
+  (`MishkaRunner.Door`) at `/door`, and `socat` in the image hands port 41414 of the container to the
+  socket in it. The usual names of a proxy lead there. An image without `socat`, or a Docker that keeps
+  its containers in another machine, as on macOS, has no way out: then the check does not start.
+
+  An agent needs its model too, which the door does not reach yet, so no agent runs in it.
   """
 
   @behaviour MishkaRunner.Box
 
   @limits [memory: "4g", cpus: "2", processes: 512, file_bytes: 2_000_000_000, tmp: "1g"]
   @wait 10_000
+  @proxy "http://127.0.0.1:41414"
+  @way_out """
+  command -v socat >/dev/null || { echo 'The image has no socat, so it has no way out.' >&2; exit 125; }
+  socat -t 60 TCP-LISTEN:41414,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/door/s </dev/null >/dev/null 2>&1 &
+  tries=0
+  until printf 'GET / HTTP/1.1\\r\\n\\r\\n' | socat -t 5 - TCP:127.0.0.1:41414 2>/dev/null | grep -q ' 403 '; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 50 ] || { echo 'The way out of the box did not open.' >&2; exit 125; }
+    sleep 0.1
+  done
+  exec "$@"
+  """
 
   @impl true
   def key, do: "container"
@@ -48,7 +66,9 @@ defmodule MishkaRunner.Boxes.Container do
   def inside(folders), do: Map.new(folders, fn {name, _path} -> {name, "/#{name}"} end)
 
   @impl true
-  def wrap({program, args}, place) do
+  def wrap(command, place) do
+    {program, args} = with_door(command, place.door)
+
     {"docker",
      ~w(run --rm --init --interactive --pull never --network none --read-only) ++
        ~w(--cap-drop ALL --security-opt no-new-privileges) ++
@@ -60,6 +80,9 @@ defmodule MishkaRunner.Boxes.Container do
        ["--entrypoint", program, image() | args]}
   end
 
+  defp with_door(command, nil), do: command
+  defp with_door({program, args}, _door), do: {"sh", ["-c", @way_out, "sh", program | args]}
+
   defp labels(place),
     do: ["--label", "mishka-runner=#{place.owner}", "--label", "mishka-work=#{place.work}"]
 
@@ -70,13 +93,15 @@ defmodule MishkaRunner.Boxes.Container do
   end
 
   # A path of `--mount` that is not there is an error; `--volume` would make it, as root.
-  defp mounts(%{folders: folders, closed: closed}) do
+  defp mounts(%{folders: folders, closed: closed, door: door}) do
     open = for {name, path} <- folders, do: mount(path, "/#{name}")
 
     shut =
       for path <- closed, do: mount(Path.join(folders.work, path), "/work/#{path}", ",readonly")
 
-    List.flatten(open ++ shut)
+    way = if door, do: mount(door, "/door", ",readonly"), else: []
+
+    List.flatten([open, shut, way])
   end
 
   # Docker reads it as a line of CSV, so a path with a comma is quoted.
@@ -88,7 +113,14 @@ defmodule MishkaRunner.Boxes.Container do
 
   defp environment(place) do
     home = if place.folders[:home], do: "/home", else: "/tmp"
-    ["--env", "HOME=#{home}"] ++ Enum.flat_map(place.env, &["--env", &1])
+    ["--env", "HOME=#{home}"] ++ Enum.flat_map(place.env ++ proxy(place.door), &["--env", &1])
+  end
+
+  defp proxy(nil), do: []
+
+  defp proxy(_door) do
+    ["NODE_USE_ENV_PROXY=1", "NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1"] ++
+      for name <- ~w(HTTPS_PROXY https_proxy HTTP_PROXY http_proxy), do: "#{name}=#{@proxy}"
   end
 
   # Ending the program that started a container does not end the container.

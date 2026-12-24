@@ -1,0 +1,410 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Coding.FloorPageTest do
+  @moduledoc """
+  The coding tasks on the page Coding agents (#40): a person makes one, an agent takes it, works and
+  asks, and the page follows without a reload. What a reader, a master and another site see of it.
+  """
+
+  # The hub counts its calls on a table of the node, and the page's host is the node's.
+  use MishkaAutomation.Test.KnowledgePageCase
+
+  import MishkaAutomation.Dev.Generator,
+    only: [generate: 1, coding_machine: 1, coding_task: 1]
+
+  import MishkaAutomation.Test.Case, only: [queries: 1]
+  import MishkaAutomation.Test.Factory, only: [create_project!: 2]
+  import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
+
+  alias MishkaAutomation.Coding.{Floor, Machines, Tasks}
+  alias MishkaAutomation.Coding.Tasks.Ask
+  alias MishkaAutomation.CodingTask
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  @agents "admin:dashboard:automation:agents"
+
+  setup %{site: site} do
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = create_project!([name: "Shop"], actor: admin, tenant: site.id)
+    %{admin: admin, project: project, conn: log_in(build_conn_for_host(), admin)}
+  end
+
+  defp paired!(ctx, opts \\ []) do
+    machine =
+      [name: "Desk", at_once: 3, project_ids: [ctx.project.id], actor: ctx.admin]
+      |> Keyword.merge(tenant: ctx.site.id)
+      |> Keyword.merge(opts)
+      |> coding_machine()
+      |> generate()
+
+    key = hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id)
+    caller = %{site_id: ctx.site.id, client_id: key.id, user_id: ctx.admin.id}
+    {:ok, machine} = Machines.pair_agent(caller, machine.__metadata__.code)
+    machine
+  end
+
+  defp task!(ctx, opts \\ []),
+    do:
+      [project_id: ctx.project.id, actor: ctx.admin, tenant: ctx.site.id]
+      |> Keyword.merge(opts)
+      |> coding_task()
+      |> generate()
+
+  defp claimed!(ctx, machine, opts \\ []) do
+    {:ok, task} = Tasks.claim(machine, task!(ctx, opts).id)
+    task
+  end
+
+  # What the checks and the pull request will write, which no action does yet.
+  defp in_state!(task, state, more),
+    do: Ash.Seed.update!(task, Map.merge(%{state: state}, more))
+
+  defp open(conn, path \\ Routes.agents_path()) do
+    {:ok, view, _html} = live(conn, path)
+    _read = render_async(view)
+    view
+  end
+
+  # The page reads at once, as it does every minute; one test below waits for what it hears itself.
+  defp again(view) do
+    send(view.pid, :coding_look_again)
+    _read = render_async(view)
+    view
+  end
+
+  # Without the marks that keep a value apart in a text of another direction.
+  defp says?(view, selector, words),
+    do: view |> element(selector) |> render() |> String.replace(["\u2068", "\u2069"], "") =~ words
+
+  defp press(view, testid),
+    do: view |> element("[data-testid=#{testid}]") |> render_click()
+
+  defp card(column, task),
+    do:
+      "[data-testid=coding-floor-column][data-column=#{column}] " <>
+        "[data-testid=coding-task][data-task='#{task.id}']"
+
+  defp tasks(ctx), do: Ash.read!(CodingTask, tenant: ctx.site.id, authorize?: false)
+
+  describe "a new task" do
+    defp fill(view, values) do
+      press(view, "agents-new-task")
+
+      view
+      |> form("#coding-task-window form", %{"form" => values})
+      |> render_submit()
+      |> tap(fn _html -> render_async(view) end)
+    end
+
+    test "from an issue stands under Ready, and can be pulled", ctx do
+      view = open(ctx.conn)
+      assert has_element?(view, "[data-testid=coding-ready-none]")
+      _html = fill(view, %{"repository" => "mishka-group/shop", "issue" => "#219"})
+
+      assert [task] = tasks(ctx)
+      assert {task.number, task.state, task.level, task.rounds} == {219, :ready, 1, 2}
+      assert {task.agent, task.made_by_id} == {nil, ctx.admin.id}
+      assert task.branch =~ "219"
+
+      assert has_element?(view, card(:ready, task), "Nobody yet")
+      assert has_element?(view, "[data-testid=coding-ready][data-task='#{task.id}']", "219")
+      refute has_element?(view, "#coding-task-window")
+    end
+
+    test "says what is wrong and is not made", ctx do
+      for {values, said} <- [
+            {%{"repository" => "mishka-group/shop", "issue" => "the first"}, "like 219"},
+            {%{"repository" => "mishka-group/shop", "issue" => ""}, "219"},
+            {%{"repository" => "https://code.test/a b", "issue" => "1"}, "owner/name"}
+          ] do
+        view = open(ctx.conn)
+        assert fill(view, values) =~ said
+        assert has_element?(view, "#coding-task-window")
+      end
+
+      assert tasks(ctx) == []
+    end
+
+    test "is not a reader's to make", ctx do
+      reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+      view = open(log_in(build_conn_for_host(), reader))
+      refute has_element?(view, "[data-testid=agents-new-task]")
+      _pressed = render_click(view, "task_new", %{})
+      refute has_element?(view, "#coding-task-window")
+    end
+  end
+
+  describe "the floor" do
+    test "a card that came since the last look is tinted, the ones before it are not", ctx do
+      old = task!(ctx, title: "The feed shows drafts")
+      view = open(ctx.conn)
+      refute has_element?(view, card(:ready, old) <> ".mk-new")
+
+      new = task!(ctx, title: "The feed has no language")
+      view = again(view)
+      assert has_element?(view, card(:ready, new) <> ".mk-new")
+      refute has_element?(view, card(:ready, old) <> ".mk-new")
+    end
+
+    test "a card moves as its agent works, without a reload", ctx do
+      machine = paired!(ctx)
+      task = task!(ctx, title: "The feed shows drafts")
+      view = open(ctx.conn)
+      assert has_element?(view, card(:ready, task))
+      assert has_element?(view, "[data-testid=coding-now-none]")
+
+      :erlang.trace(view.pid, true, [:receive])
+      {:ok, task} = Tasks.claim(machine, task.id)
+      # What is heard within two seconds of the last read is read once they are up.
+      assert_receive {:trace, _view, :receive, :refresh_due}
+      _read = render_async(view)
+      assert has_element?(view, card(:claimed, task), "Desk")
+
+      {:ok, task} = Tasks.progress(task, "The test fails on the feed.", :writing)
+      view = again(view)
+      assert has_element?(view, card(:working, task))
+      refute has_element?(view, card(:claimed, task))
+
+      now = "[data-testid=coding-now-task][data-task='#{task.id}']"
+      assert has_element?(view, now, "The test fails on the feed.")
+      assert has_element?(view, now, task.branch)
+      assert has_element?(view, "[data-testid=coding-now-open][href='#{job(task)}']")
+    end
+
+    defp job(task), do: Routes.coding_job_path(task.id)
+
+    test "every state has its column and its words", ctx do
+      task = task!(ctx)
+
+      for {state, column, more, said} <- [
+            {:checking, :checks, %{stage: :checks, fix_round: 1}, "fix round 1 of 2"},
+            {:opening, :working, %{stage: :pull_request}, "Nobody yet"},
+            {:failed, :person, %{ended_at: DateTime.utc_now()}, "Needs a person"},
+            {:done, :ended, %{pull_request: "https://code.test/pull/1"}, "Pull request open"},
+            {:stopped, :ended, %{}, "Stopped"}
+          ] do
+        in_state!(task, state, more)
+        assert ctx.conn |> open() |> says?(card(column, task), said), "#{state}"
+      end
+    end
+
+    test "what ended before today is not on it, and a failed one stays a week", ctx do
+      days = fn count -> %{ended_at: DateTime.add(DateTime.utc_now(), -count, :day)} end
+      done = ctx |> task!() |> in_state!(:done, days.(2))
+      failed = ctx |> task!() |> in_state!(:failed, days.(2))
+      old = ctx |> task!() |> in_state!(:failed, days.(8))
+
+      view = open(ctx.conn)
+      assert has_element?(view, card(:person, failed))
+      for gone <- [done, old], do: refute(has_element?(view, "[data-task='#{gone.id}']"))
+    end
+
+    test "a repository and Mine narrow it together, and the address keeps both", ctx do
+      other =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      mine = task!(ctx, repository: "mishka-group/blog")
+      theirs = task!(ctx, repository: "mishka-group/blog", actor: other)
+      for _ <- 1..2, do: task!(ctx, actor: other)
+
+      view = open(ctx.conn)
+
+      view
+      |> element("[data-testid='coding-floor-repository-mishka-group/blog']")
+      |> render_click()
+
+      for task <- [mine, theirs], do: assert(has_element?(view, card(:ready, task)))
+      assert has_element?(view, "[data-column=ready] [data-testid=coding-floor-count]", "2")
+
+      press(view, "coding-floor-mine")
+      assert has_element?(view, card(:ready, mine))
+      refute has_element?(view, card(:ready, theirs))
+      assert_patch(view, Routes.agents_path(repo: "mishka-group/blog", mine: 1))
+
+      again = open(ctx.conn, Routes.agents_path(repo: "mishka-group/shop", mine: 1))
+      assert has_element?(again, "[data-testid=coding-floor-empty]")
+      press(again, "coding-floor-all")
+      assert has_element?(again, card(:ready, theirs))
+      assert has_element?(again, "[data-testid=coding-floor-mine][aria-pressed=false]")
+    end
+
+    test "a full column opens and folds", ctx do
+      for _ <- 1..5, do: task!(ctx)
+      view = open(ctx.conn)
+      cards = fn -> view |> render() |> LazyHTML.from_fragment() |> count("coding-task") end
+      assert cards.() == 3
+
+      press(view, "coding-floor-more")
+      assert cards.() == 5
+      press(view, "coding-floor-fewer")
+      assert cards.() == 3
+    end
+
+    defp count(html, testid),
+      do: html |> LazyHTML.query("[data-testid=#{testid}]") |> Enum.count()
+
+    test "costs as many reads with twenty tasks as with one", ctx do
+      machine = paired!(ctx)
+      task = claimed!(ctx, machine)
+      {:ok, _task} = Tasks.progress(task, "I look.", :planning)
+      {_floor, few} = queries(fn -> Floor.read(ctx.admin) end)
+
+      for _ <- 1..19, do: task!(ctx)
+      {floor, many} = queries(fn -> Floor.read(ctx.admin) end)
+      assert length(floor.tasks) == 20
+      assert many == few
+    end
+
+    test "holds nothing of another site", ctx do
+      site = MishkaCmsCore.Test.Factory.create_site!()
+      admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+      project = create_project!([name: "Theirs"], actor: admin, tenant: site.id)
+      theirs = task!(ctx, project_id: project.id, actor: admin, tenant: site.id)
+
+      refute ctx.conn |> open() |> has_element?("[data-task='#{theirs.id}']")
+      assert Floor.read(ctx.admin).tasks == []
+    end
+  end
+
+  describe "Working now" do
+    test "one of the sessions is picked", ctx do
+      machine = paired!(ctx)
+
+      [first, second] =
+        for name <- ["blog", "shop"] do
+          {:ok, task} =
+            ctx
+            |> claimed!(machine, repository: "mishka-group/#{name}", title: "Fix the #{name}")
+            |> Tasks.progress("I read the #{name}.", :planning)
+
+          task
+        end
+
+      view = open(ctx.conn)
+
+      for task <- [first, second] do
+        view |> element("[data-testid=coding-now-pick-#{task.id}]") |> render_click()
+        now = "[data-testid=coding-now-task][data-task='#{task.id}']"
+        assert has_element?(view, now, task.title)
+        assert has_element?(view, now, "I read the")
+      end
+    end
+  end
+
+  test "a task with no repository is on the floor and says so", ctx do
+    task = task!(ctx, title: "Sort the price list", repository: nil)
+    view = open(ctx.conn)
+    assert has_element?(view, "[data-task='#{task.id}']", "Sort the price list")
+    assert has_element?(view, "[data-task='#{task.id}']", "No repository")
+  end
+
+  describe "what the agents ask" do
+    setup ctx do
+      task = claimed!(ctx, paired!(ctx), title: "The feed shows drafts")
+      {:ok, request} = Ask.ask(task, push("The fix is ready."), 0)
+      %{task: task, request: request}
+    end
+
+    defp push(why), do: %{what: "May I push the branch?", why: why, wants: :yes}
+
+    defp answer_of(%{task: %{id: id, site_id: site_id}}) do
+      task = Ash.get!(CodingTask, id, tenant: site_id, authorize?: false)
+      {:ok, request} = Ask.ask(task, push(nil), 0)
+      {request.answer, request.note}
+    end
+
+    test "is approved once, on the page", ctx do
+      view = open(ctx.conn)
+      assert has_element?(view, "[data-testid=coding-asks]", "One request waits for a person")
+      assert has_element?(view, "[data-request='#{ctx.request.id}']", "The fix is ready.")
+      assert has_element?(view, card(:person, ctx.task), "Asks you")
+
+      press(view, "coding-ask-approve")
+      assert view |> element("a", "Follow it") |> render() =~ Routes.coding_job_path(ctx.task.id)
+      assert view |> again() |> has_element?("[data-testid=coding-asks-none]")
+      assert answer_of(ctx) == {:approved, nil}
+    end
+
+    test "is refused with a reason, which the agent hears", ctx do
+      view = open(ctx.conn)
+      press(view, "coding-ask-refuse")
+
+      view
+      |> form("[data-role=admin-question] form", %{"reason" => "The Atom feed too"})
+      |> render_submit()
+
+      assert view |> again() |> has_element?("[data-testid=coding-asks-none]")
+      assert answer_of(ctx) == {:rejected, "The Atom feed too"}
+    end
+
+    test "is gone here when it was answered elsewhere, and a late press says so", ctx do
+      view = open(ctx.conn)
+      :ok = Ask.decide(ctx.request.id, :approved, ctx.admin)
+      assert view |> again() |> has_element?("[data-testid=coding-asks-none]")
+
+      assert render_click(view, "ask_approve", %{"id" => ctx.request.id}) =~
+               "does not wait for you any more"
+    end
+
+    test "for their words is answered on its card in Decisions, and a plain yes is refused",
+         ctx do
+      asked = %{what: "Which currency is the list in?", why: nil, wants: :words}
+      task = Ash.get!(CodingTask, ctx.task.id, tenant: ctx.site.id, authorize?: false)
+      {:ok, words} = Ask.ask(task, asked, 0)
+      view = open(ctx.conn)
+      ask = "[data-request='#{words.id}']"
+
+      assert has_element?(view, ask <> " [data-testid=coding-ask-words]", "Answer in Decisions")
+      refute has_element?(view, ask <> " [data-testid=coding-ask-approve]")
+      %{id: id} = words
+      %{^id => card} = Ask.cards([words], ctx.admin)
+
+      assert has_element?(
+               view,
+               ask <> " [data-testid=coding-ask-words][href='#{Routes.decisions_path(card.id)}']"
+             )
+
+      assert Ask.decide(id, :approved, ctx.admin) == :none
+      assert Ask.decide(id, {:rejected, "No"}, ctx.admin) == :none
+    end
+
+    test "is shown to a reader, who answers nothing", ctx do
+      reader = create_user_with_permissions!([@agents], site_id: ctx.site.id)
+      view = open(log_in(build_conn_for_host(), reader))
+      assert has_element?(view, "[data-testid=coding-ask]", "May I push the branch?")
+      refute has_element?(view, "[data-testid=coding-ask-approve]")
+      assert has_element?(view, card(:person, ctx.task), "Asks a person")
+
+      _pressed = render_click(view, "ask_approve", %{"id" => ctx.request.id})
+      assert Ask.decide(ctx.request.id, :approved, reader) == :none
+      assert answer_of(ctx) == {nil, nil}
+    end
+  end
+
+  test "each of the six tools says what it takes and gives", ctx do
+    view = open(ctx.conn)
+
+    for tool <- ~w(tasks.list tasks.claim tasks.context tasks.progress tasks.ask tasks.submit) do
+      view |> element("[data-testid=coding-verb][data-tool='#{tool}']") |> render_click()
+      assert has_element?(view, "#coding-verb-drawer", tool)
+    end
+
+    _forged = render_click(view, "verb_open", %{"tool" => "tasks.none"})
+    assert has_element?(view, "[data-testid=coding-pull-command]", "/mcp/dev")
+  end
+
+  test "a master on All sites sees each task's site, and picks one for a new task", ctx do
+    AdminSite.keep(ctx.master, "all")
+    task = task!(ctx)
+    view = open(ctx.master_conn)
+    assert has_element?(view, card(:ready, task) <> " [data-role=site-label]", ctx.site.name)
+    assert has_element?(view, "[data-testid=coding-pull-site]")
+    refute has_element?(view, "[data-testid=coding-pull-command]")
+
+    press(view, "agents-new-task")
+    assert has_element?(view, "#coding-task-window [role=combobox][phx-value-filter=site_id]")
+  end
+end

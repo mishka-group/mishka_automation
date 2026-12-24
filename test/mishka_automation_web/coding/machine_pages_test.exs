@@ -17,9 +17,11 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
   import MishkaAutomation.Test.Hub, only: [hub_key!: 1]
 
   alias MishkaAutomation.Coding.Machines
-  alias MishkaAutomation.CodingMachine
+  alias MishkaAutomation.{CodingMachine, HubCall, HubClient}
+  alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Settings
 
   @agents "admin:dashboard:automation:agents"
 
@@ -81,6 +83,34 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     refute has_element?(view, "[data-testid=coding-code]")
   end
 
+  test "the command takes a key until the site lets agents register, and then signs in", ctx do
+    {view, closed} = command!(ctx, "Desk one")
+    assert closed =~ "$MISHKA_MCP_KEY"
+    assert closed =~ "Authorization: Bearer"
+
+    assert has_element?(
+             view,
+             "#coding-code-drawer [data-testid=coding-key-note] a[href='#{Routes.hub_mcp_path("dev")}']"
+           )
+
+    assert view |> element("[data-testid=coding-pull-command]") |> render() =~ "$MISHKA_MCP_KEY"
+
+    Settings.put(HubSettings.keys().registration, true, site_id: ctx.site.id)
+    {view, opened} = command!(ctx, "Desk two")
+    refute opened =~ "MISHKA_MCP_KEY"
+    refute has_element?(view, "[data-testid=coding-key-note]")
+  end
+
+  # The page after a machine was made on it, and the command it shows.
+  defp command!(ctx, name) do
+    view = open(ctx.conn, Routes.agents_path())
+    press(view, "agents-pair")
+
+    view |> form("#coding-pair-window form", %{"form" => %{"name" => name}}) |> render_submit()
+    _read = render_async(view)
+    {view, view |> element("#coding-command") |> render()}
+  end
+
   test "a wrong value keeps the window open with its sentence", ctx do
     machine!(ctx)
     view = open(ctx.conn, Routes.agents_path())
@@ -135,10 +165,51 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     assert has_element?(view, "[data-testid=machine-pill]", "Connected")
 
     press(view, "machine-unpair")
-    answer(view, "The laptop was replaced")
+    unpair(view, %{"why" => "The laptop was replaced"})
     assert has_element?(view, "[data-testid=machine-banner]", "The laptop was replaced")
     press(view, "machine-banner-act")
     assert has_element?(view, "[data-testid=machine-pill]", "Connected")
+  end
+
+  defp unpair(view, values),
+    do: view |> form("#machine-unpair-window form", %{"form" => values}) |> render_submit()
+
+  # The sentence without the marks that keep a value's own writing direction.
+  defp key_ends(view) do
+    view
+    |> element("[data-testid=machine-key-ends]")
+    |> render()
+    |> String.replace(["\u2068", "\u2069"], "")
+    |> String.replace("&quot;", "\"")
+  end
+
+  test "unpairing names the key, says what else it is used for, and can leave it", ctx do
+    key = hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id)
+
+    {:ok, machine} =
+      Machines.pair_agent(
+        %{site_id: ctx.site.id, client_id: key.id, user_id: ctx.admin.id},
+        machine!(ctx).__metadata__.code
+      )
+
+    view = open(ctx.conn, Routes.machine_path(machine.id))
+    press(view, "machine-unpair")
+    assert key_ends(view) =~ ~s("#{key.name}" stops at once. It was used for nothing else)
+
+    log!(ctx, key, "tasks.list")
+    log!(ctx, key, "blog.list_posts")
+    log!(ctx, key, "blog.get_post")
+    view = open(ctx.conn, Routes.machine_path(machine.id))
+    press(view, "machine-unpair")
+    assert key_ends(view) =~ "made 2 other calls"
+
+    assert unpair(view, %{"why" => "", "keep_key" => "true"}) =~ "is required"
+    unpair(view, %{"why" => "Only the machine", "keep_key" => "true"})
+    assert has_element?(view, "[data-testid=machine-banner]", "goes on")
+
+    kept = Ash.get!(HubClient, key.id, tenant: ctx.site.id, authorize?: false)
+    assert {kept.revoked_at, kept.ends_at} == {nil, key.ends_at}
+    assert Machines.bound(ctx.site.id, key.id) == nil
   end
 
   test "its Settings tab saves, says what is not saved and discards", ctx do
@@ -175,6 +246,50 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
             |> open(Routes.machine_path(machine.id, tab))
             |> has_element?("[data-testid=#{testid}]")
           )
+  end
+
+  test "its Activity starts at its pairing, whatever its key did before", ctx do
+    key = hub_key!(group: "dev", actor: ctx.admin, tenant: ctx.site.id)
+    log!(ctx, key, "blog.before")
+
+    {:ok, machine} =
+      Machines.pair_agent(
+        %{site_id: ctx.site.id, client_id: key.id, user_id: ctx.admin.id},
+        machine!(ctx).__metadata__.code
+      )
+
+    log!(ctx, key, "tasks.after")
+    html = ctx.conn |> open(Routes.machine_path(machine.id, "activity")) |> render()
+    assert html =~ "tasks.after"
+    refute html =~ "blog.before"
+  end
+
+  defp log!(ctx, key, tool) do
+    call = %{client_id: key.id, user_id: ctx.admin.id, group: "dev", tool: tool, outcome: :ok}
+
+    HubCall
+    |> Ash.Changeset.for_create(:log, call, tenant: ctx.site.id, authorize?: false)
+    |> Ash.create!()
+  end
+
+  test "a person's page shows the paired machines they own, and follows them", ctx do
+    path = Routes.person_path(ctx.admin.id)
+    assert ctx.conn |> open(path) |> has_element?("[data-testid=person-no-machine]")
+
+    machine = paired!(ctx, owner_id: ctx.admin.id)
+    _waiting = machine!(ctx, name: "Not paired", owner_id: ctx.admin.id)
+    view = open(ctx.conn, path)
+    link = "[data-testid=person-machine][href='#{Routes.machine_path(machine.id)}']"
+
+    assert has_element?(view, link, "Desk")
+    refute has_element?(view, "[data-testid=person-machine]", "Not paired")
+
+    {:ok, _paused} = CodingMachine.change(machine, :pause, %{}, ctx.admin)
+    send(view.pid, :refresh_due)
+    _read = render_async(view)
+    assert has_element?(view, link, "Paused")
+
+    assert ctx.master_conn |> open(path) |> has_element?(link, "Desk")
   end
 
   test "the Settings page says how many are connected, with the way here", ctx do

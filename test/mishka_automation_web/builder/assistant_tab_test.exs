@@ -377,6 +377,12 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
 
     again = tab(ctx.admin, ctx.workflow)
     assert said(again, "assistant-tried") =~ "What it could not do, and why"
+    assert said(again, "assistant-tried") =~ "The page this was asked on was closed"
+
+    _first = AI.assert_asked(ctx.stand_in)
+    told = JSON.encode!(AI.assert_asked(ctx.stand_in).body)
+    assert told =~ "The page this was asked on was closed"
+    refute told =~ "may not do this"
     refute has_element?(again, "[data-testid=assistant-changed]")
     assert has_element?(again, @box)
   end

@@ -27,14 +27,26 @@ defmodule MishkaRunner.Loop do
 
   require Logger
 
-  alias MishkaRunner.{Agent, Box, Check, Envelope, Home, Pairing, Session, Site, Try, Workspace}
+  alias MishkaRunner.{
+    Agent,
+    Box,
+    Check,
+    Door,
+    Envelope,
+    Home,
+    Pairing,
+    Session,
+    Site,
+    Try,
+    Workspace
+  }
 
   @day 86_400
   @kept_days 14
 
   @doc """
   Starts it with its sessions. `opts`: `:home`, `:pairing`, and for a test `:http` (the options of
-  Req), `:grace`, `:report_ms` and `:retry_ms`.
+  Req), `:find` (`MishkaRunner.Door.find/1`), `:grace`, `:report_ms` and `:retry_ms`.
   """
   @spec start(keyword()) :: Supervisor.on_start()
   def start(opts) do
@@ -64,6 +76,7 @@ defmodule MishkaRunner.Loop do
       owner: owner(Keyword.fetch!(opts, :home)),
       pairing: Keyword.fetch!(opts, :pairing),
       http: Keyword.get(opts, :http, []),
+      find: Keyword.get(opts, :find, &Door.find/1),
       grace: Keyword.get(opts, :grace, 10),
       report_ms: Keyword.get(opts, :report_ms, 1_000),
       retry_ms: Keyword.get(opts, :retry_ms, 5_000),

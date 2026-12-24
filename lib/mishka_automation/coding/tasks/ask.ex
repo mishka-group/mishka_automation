@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
   require Ash.Query
 
   alias Ash.Changeset
-  alias MishkaAutomation.{API, Coding, CodingMessage, CodingTask, Topics}
+  alias MishkaAutomation.{API, Coding, CodingMessage, CodingTask, Scope, Topics, Wait}
   alias MishkaAutomation.Coding.Tasks
   alias MishkaAutomation.Coding.Tasks.Stage
   alias MishkaAutomationWeb.Routes
@@ -210,6 +210,46 @@ defmodule MishkaAutomation.Coding.Tasks.Ask do
 
     :ok
   end
+
+  @doc "The cards of `requests` that wait for `user`'s own answer, by the request's id. One query, none for no request."
+  @spec cards([CodingMessage.t() | %{id: String.t()}], map()) :: %{
+          String.t() => MishkaAutomation.Wait.t()
+        }
+  def cards([], _user), do: %{}
+
+  def cards(requests, user) do
+    keys = Enum.map(requests, &(@lead <> &1.id))
+    plugin = Coding.plugin()
+
+    Wait
+    |> Ash.Query.for_read(:deck_waiting, %{}, actor: user, tenant: user.site_id)
+    |> Ash.Query.filter(
+      purpose == :extension and fragment("? ->> 'extension'", decision) == ^plugin and
+        fragment("? ->> 'key' = ANY(?)", decision, ^keys)
+    )
+    |> Ash.read(page: false)
+    |> case do
+      {:ok, cards} -> Map.new(cards, &{String.replace_prefix(&1.decision["key"], @lead, ""), &1})
+      {:error, _may_answer_no_card} -> %{}
+    end
+  end
+
+  @doc """
+  Answers the request `id` as `user`, on its card and so by the same rules as in Decisions: `:none`
+  when it does not wait for them, or wants their words, which only its card in Decisions takes.
+  """
+  @spec decide(String.t(), :approved | {:rejected, String.t()}, map()) :: :ok | :none
+  def decide(id, answer, user) do
+    with %{^id => %{decision: %{"kind" => "approval"}} = card} <- cards([%{id: id}], user),
+         {:ok, _answered} <- Scope.update(card, :answer, %{answer: given(answer)}, user) do
+      :ok
+    else
+      _not_theirs -> :none
+    end
+  end
+
+  defp given(:approved), do: %{"answer" => "approved"}
+  defp given({:rejected, why}), do: %{"answer" => "rejected", "note" => why}
 
   @doc "Closes a request nobody needs an answer to, with its card."
   @spec close(CodingMessage.t()) :: CodingMessage.t()

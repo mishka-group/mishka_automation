@@ -37,24 +37,30 @@ defmodule MishkaRunner.Box do
 
   @typedoc """
   What a box is made for: the `owner` (this runner's folder) and the `work` it belongs to, so it is
-  found again; the `folders` it gets; the paths in `work` it may only read (`closed`); and the names
-  of the `env` that are handed on. Names only: a value on a command line can be read by everyone.
+  found again; the `folders` it gets; the paths in `work` it may only read (`closed`); the names of
+  the `env` that are handed on; and the folder of its `door` (`MishkaRunner.Door`), or nothing when it
+  goes nowhere. Names only: a value on a command line can be read by everyone.
   """
   @type place :: %{
           owner: String.t(),
           work: String.t(),
           folders: folders(),
           closed: [String.t()],
-          env: [String.t()]
+          env: [String.t()],
+          door: String.t() | nil
         }
 
   @callback key() :: String.t()
   @doc "Whether this machine can use it now."
   @callback ready?() :: boolean()
-  @doc "What it reaches of the network: nothing, or the hosts the work lists."
+  @doc "What an agent in it reaches: nothing, or its model and the hosts the work lists."
   @callback reach() :: :nothing | :listed
   @doc "The same folders as the program inside sees them."
   @callback inside(folders()) :: folders()
+  @doc """
+  The command that runs `command` in it. With a `door` the program finds it as its HTTPS proxy, or
+  does not start: exit code 125.
+  """
   @callback wrap(command(), place()) :: command()
   @doc "Ends and removes what is left of the boxes of `owner`, or of one `work` of it."
   @callback clear(owner :: String.t(), work :: String.t() | nil) :: :ok

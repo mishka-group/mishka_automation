@@ -417,6 +417,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},
     {MishkaAutomation.Coding.Machines.PairForm, "CodingMachine :pair, which a person does"},
     {MishkaAutomation.Coding.Machines.EditForm, "CodingMachine :edit"},
+    {MishkaAutomation.Coding.Machines.UnpairForm, "CodingMachine :unpair, which a person does"},
+    {MishkaAutomation.Coding.Tasks.TaskForm, "CodingTask :add, which a person does"},
     {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
     {MishkaAutomation.Settings.SitesForm,
      "ScriptSitesChange :record, MemoryAction :control_sites and ToolChange :closed_sites"}
@@ -725,6 +727,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {CodingMessage, [:hint, :ask, :answer, :told, :close], @engine},
           {CodingMachine, [:read], @primary},
           {CodingMachine, [:master_get], @one_row},
+          {CodingMachine, [:pick], @pick},
           {CodingMachine, [:pair, :new_code, :new_key],
            "hands a pairing code once to the person on the page"},
           {CodingMachine, [:pair_agent], "the hand-written machines.pair"},
