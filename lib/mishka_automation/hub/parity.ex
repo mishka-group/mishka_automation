@@ -42,15 +42,16 @@ defmodule MishkaAutomation.Hub.Parity do
 
   @doc "The gaps of every installed domain with JSON:API routes, see the moduledoc."
   @spec gaps() :: [gap()]
-  def gaps, do: of(Coverage.domains(), Coverage.plugins(), Catalog.tools())
+  def gaps, do: of(Coverage.domains(), Coverage.plugins(), Catalog.tools(), Coverage.above())
 
   @doc """
   The gaps of `domains` against `tools` (each `%{resource:, action:, master_action:}`), the
-  actions `plugins` (`"agent:actions"` plugin modules) skip with a reason counting as reached.
-  `gaps/0` hands it what is installed; a test or a script hands its own.
+  actions `plugins` (`"agent:actions"` plugin modules) skip with a reason counting as reached, as do
+  those `above` the one site a key works for (`MishkaAutomation.Hub.Coverage.above/0`). `gaps/0`
+  hands it what is installed; a test or a script hands its own.
   """
-  @spec of([module()], [module()], [map()]) :: [gap()]
-  def of(domains, plugins, tools) do
+  @spec of([module()], [module()], [map()], map()) :: [gap()]
+  def of(domains, plugins, tools, above \\ %{}) do
     reached =
       tools
       |> Enum.flat_map(&[{&1.resource, &1.action}, {&1.resource, Map.get(&1, :master_action)}])
@@ -59,7 +60,7 @@ defmodule MishkaAutomation.Hub.Parity do
     skipped =
       for plugin <- plugins,
           {resource, action, _reason} <- Actions.report(plugin).skipped,
-          into: MapSet.new(),
+          into: MapSet.new(Map.keys(above)),
           do: {resource, action}
 
     domains
