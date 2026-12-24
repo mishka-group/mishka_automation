@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
   alias MishkaAutomation.Settings.StandIns
 
   @starts ["runs.start", "automation:run:start", "flow.subflow"]
-  @reads ["workflows.list", "workflows.read", "automation:workflow:read"]
+  @reads ["workflows.list", "workflows.read", "automation:workflow:list"]
   @why "A person does this."
 
   # Names of a shared action that are an act of their own.
@@ -164,8 +164,8 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
       refute Rule.covers?(rule, "workflows.dry_run", :change)
 
       {:ok, reads} = Rule.builder(%{tool: "workflows.*", cap: :never, risks: [:read]})
-      assert Rule.covers?(reads, "automation:workflow:read", :read)
-      refute Rule.covers?(reads, "automation:workflow:read", :change)
+      assert Rule.covers?(reads, "automation:workflow:list", :read)
+      refute Rule.covers?(reads, "automation:workflow:list", :change)
     end
   end
 
@@ -196,7 +196,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
     test "a Never allowed rule on one name stops the others at the door, for an admin and a master",
          ctx do
       master = create_user_with_permissions!(["*"], [])
-      {:ok, _rule} = MishkaAutomation.block_step("automation:workflow:read", @why, opts(ctx))
+      {:ok, _rule} = MishkaAutomation.block_step("automation:workflow:list", @why, opts(ctx))
 
       for user <- [ctx.admin, master], name <- @reads do
         assert {:refused, {:blocked, sentence}} = Call.run(of_run(user, ctx.site), name, %{})
@@ -262,7 +262,7 @@ defmodule MishkaAutomation.Hub.RuleNamesTest do
       assert Enum.all?(@reads, &(&1 in off))
 
       {:ok, _set} =
-        StandIns.set_tool(ctx.admin, ctx.site.id, tool("automation:workflow:read"), true)
+        StandIns.set_tool(ctx.admin, ctx.site.id, tool("automation:workflow:list"), true)
 
       assert Enum.empty?(StandIns.tools_off(ctx.site.id))
     end

@@ -172,7 +172,7 @@ defmodule MishkaAutomation.Hub.EveryReadTest do
 
     for user <- [ctx.admin, ctx.master],
         hub = caller(user, ctx.site.id, group: "all"),
-        name <- ["automation:workflow:read", "workflows.list"],
+        name <- ["automation:workflow:list", "workflows.list"],
         {:ok, tool} = Catalog.describe(hub, "all", name),
         tool = Tool.for_caller(tool, hub) do
       names = for field <- Tool.field_names(tool), plain?(tool, field), do: to_string(field)

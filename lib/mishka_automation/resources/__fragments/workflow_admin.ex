@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   ## The table
 
-  It reads with `:lanes` (one site) or `:master_read` (every site, a master on All sites), which
+  It reads with `:lanes` (one site) or `:master_list` (every site, a master on All sites), which
   load what a row draws (`MishkaAutomation.Workflow.Page.Lanes.loads/0`). Its two templates are the
   design's Lanes (`MishkaAutomationWeb.Templates.WorkflowLanes`) and Board
   (`MishkaAutomationWeb.Templates.WorkflowBoard`); the Board reads the newest four of each column
@@ -77,8 +77,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
       source do
         actions do
-          read {:master_read, :lanes}
-          get {:master_read, :lanes}
+          read {:master_list, :lanes}
+          get {:master_list, :lanes}
           destroy {:master_destroy, :destroy}
         end
       end

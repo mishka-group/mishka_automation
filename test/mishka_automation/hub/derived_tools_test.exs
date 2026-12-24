@@ -634,12 +634,12 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
               tool.name
             )
 
-      said = Enum.find(twins, &(&1.name == "automation:workflow:read")).summary
-      assert said =~ "this site's workflows"
+      said = Enum.find(twins, &(&1.name == "automation:workflow:list")).summary
+      assert said =~ "site's people"
 
       {:ok, %{"summary" => described}} =
         HubDoor
-        |> Ash.ActionInput.for_action(:describe_tool, %{name: "automation:workflow:read"},
+        |> Ash.ActionInput.for_action(:describe_tool, %{name: "automation:workflow:list"},
           context: %{hub_caller: admin}
         )
         |> Ash.run_action()

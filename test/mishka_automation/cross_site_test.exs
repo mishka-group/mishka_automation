@@ -566,7 +566,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       MishkaAutomation.Test.Hub.hub_mcp!(
         key: "shop",
         access: :people,
-        tools: ["automation:workflow:read"],
+        tools: ["automation:workflow:list"],
         actor: admin,
         tenant: site.id
       )
@@ -597,7 +597,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Ash.create!()
 
     # An MCP deleted (archived), so the reads of archived MCPs have a row of each site.
-    [key: "gone", access: :people, tools: ["automation:workflow:read"]]
+    [key: "gone", access: :people, tools: ["automation:workflow:list"]]
     |> Keyword.merge(actor: admin, tenant: site.id)
     |> MishkaAutomation.Test.Hub.hub_mcp!()
     |> Ash.Changeset.for_destroy(:remove, %{why: "Not used"}, opts)
@@ -1170,9 +1170,6 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   # The site's own read a master's read stands for: `:master_list` for `:list`, the primary read
   # when there is none.
-  # A list of workflows leaves out the one a bot runs as, which the plain read holds.
-  defp site_twin(Workflow, %{name: :master_read}), do: :lanes
-
   defp site_twin(resource, %{name: name}) do
     site = name |> Atom.to_string() |> String.replace_prefix("master_", "")
 

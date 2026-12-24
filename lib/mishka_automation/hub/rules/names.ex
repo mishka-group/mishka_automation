@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Hub.Rules.Names do
     [
       "workflows.list",
       "workflows.read",
-      "automation:workflow:read",
+      "automation:workflow:list",
       "automation.workflows.list"
     ],
     ["workflows.dry_run", "workflows.try"],

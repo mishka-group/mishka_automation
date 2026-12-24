@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Workflow do
   `trigger_kind`, `start_count`) and its steps (`step_count`), all in the page's own read: aggregates and
   calculations, and two relationship loads for the whole page.
 
-  The list reads with `:lanes` (one site) or `:master_read` (every site, for a master on All
+  The list reads with `:lanes` (one site) or `:master_list` (every site, for a master on All
   sites), a page at a time. Both take `per_state`, which keeps
   the newest few of each shown state, the Board's columns
   (`MishkaAutomation.Resources.Preparations.FirstOfEachState`).
@@ -237,6 +237,12 @@ defmodule MishkaAutomation.Workflow do
       pagination offset?: true, keyset?: true, countable: true, required?: false
     end
 
+    read :list do
+      description "Reads the workflows of the site's people, a page at a time: what an agent and a script list. A try of a template, a bot's own and a trial's copy are no such workflow."
+      pagination offset?: true, keyset?: true, countable: true, required?: false
+      filter expr(listed)
+    end
+
     action :count_workflows do
       description "Puts every site's number of workflows beside the menu entry, once a node starts (`MishkaAutomation.Resources.Notifiers.CountWorkflows.count_all/0`)."
 
@@ -260,7 +266,7 @@ defmodule MishkaAutomation.Workflow do
       prepare build(load: MishkaAutomation.Workflow.Page.Lanes.site_loads())
     end
 
-    read :master_read do
+    read :master_list do
       description "Reads the workflows of every site at once: a master on All sites."
       multitenancy :bypass
       pagination offset?: true, countable: true, default_limit: 20, required?: false

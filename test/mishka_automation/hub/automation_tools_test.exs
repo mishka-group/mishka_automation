@@ -77,6 +77,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
           do:
             assert(
               {resource, action} in [
+                {Workflow, :list},
                 {Workflow, :read},
                 {Workflow, :read_step_types},
                 {MishkaAutomation.Builder.Agent, :draft},
@@ -160,6 +161,44 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
         |> call_tool("workflows.read", %{"id" => ctx.elsewhere.id})
         |> assert_denied()
       end
+    end
+
+    test "a list leaves out the workflows no page lists, for an agent and for a script", ctx do
+      hidden =
+        Workflow
+        |> Ash.Changeset.for_create(
+          :create_ask,
+          %{name: "Trials of Safety", draft: ctx.runnable.draft},
+          tenant: ctx.site.id,
+          authorize?: false
+        )
+        |> Ash.create!()
+
+      for user <- [ctx.admin, ctx.master], name <- ~w(workflows.list automation:workflow:list) do
+        ids =
+          user
+          |> hub(ctx.site.id, group: "all")
+          |> call_tool(name)
+          |> assert_allowed()
+          |> record_ids()
+
+        assert ctx.runnable.id in ids, name
+        refute hidden.id in ids, name
+      end
+
+      code = """
+      local ids = {}
+      for _, w in ipairs(assert(automation.workflows.list({ fields = { "id" } }))) do
+        ids[#ids + 1] = w.id
+      end
+      return ids
+      """
+
+      assert {:ok, %{result: ids}} =
+               MishkaAutomation.Script.test_run(code, site_id: ctx.site.id, actor: ctx.admin)
+
+      assert ctx.runnable.id in ids
+      refute hidden.id in ids
     end
 
     test "another site's admin reads none of this site's workflows, on its key or this one",

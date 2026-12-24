@@ -42,7 +42,7 @@ defmodule MishkaAutomation do
     end
 
     namespace "automation.workflows" do
-      action :list, MishkaAutomation.Workflow, :read, labels: [:script]
+      action :list, MishkaAutomation.Workflow, :list, labels: [:script]
     end
   end
 

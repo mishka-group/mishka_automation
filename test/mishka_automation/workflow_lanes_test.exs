@@ -158,7 +158,7 @@ defmodule MishkaAutomation.WorkflowLanesTest do
 
     rows =
       Workflow
-      |> Ash.Query.for_read(:master_read, %{}, actor: master)
+      |> Ash.Query.for_read(:master_list, %{}, actor: master)
       |> Ash.Query.filter(site_id in ^[ctx.site.id, other.id])
       |> Ash.Query.load([:shown_state, :site, latest_run: [:current_step_name]])
       |> Ash.read!()
@@ -170,7 +170,7 @@ defmodule MishkaAutomation.WorkflowLanesTest do
 
     assert {:error, _} =
              Workflow
-             |> Ash.Query.for_read(:master_read, %{}, actor: ctx.admin)
+             |> Ash.Query.for_read(:master_list, %{}, actor: ctx.admin)
              |> Ash.read()
   end
 end

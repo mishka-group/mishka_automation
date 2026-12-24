@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
 
   See:
 
-    * `workflows.list`: the workflows (`Workflow :read`);
+    * `workflows.list`: the workflows of the site's people (`Workflow :list`);
     * `workflows.read`: one workflow by its `id`, with its draft;
     * `runs.read`: one run by its `id`: its state, its step and its data;
     * `runs.answer`: what a run answers whoever started it, waiting up to 25 seconds for it
@@ -117,7 +117,7 @@ defmodule MishkaAutomation.Hooks.HubTools do
       %{
         name: "workflows.list",
         resource: Workflow,
-        action: :read,
+        action: :list,
         needs: @workflows,
         summary: "The workflows you may see: their name, state, level and project."
       },

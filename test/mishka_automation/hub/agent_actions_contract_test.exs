@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Hooks.AgentActionsContractTest do
     assert %{type: :read, rule: nil} = served()["automation:settings_switches:state"]
 
     for name <-
-          ~w(workflow:lower_level workflow:read run:list wait:deck_waiting
+          ~w(workflow:lower_level workflow:list run:list wait:deck_waiting
                    trigger:send_test block_rule:create),
         do: assert(rule("automation:" <> name) == nil, name)
 

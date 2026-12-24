@@ -495,6 +495,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {ProjectMember, [:read_any], @every_site},
           {ProjectMember, [:master_get], @one_row},
           {ProjectMember, [:first], "the first publisher, written only by the project's create"},
+          {Workflow, [:read],
+           "one workflow by its id is the hand-written workflows.read; a list is Workflow :list"},
           {Workflow, [:read_any], @every_site},
           {Workflow, [:pick], @pick},
           {Workflow, [:save_draft, :master_save_draft],

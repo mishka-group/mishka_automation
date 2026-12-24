@@ -158,7 +158,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
   end
 
   describe "the shape of a read's options" do
-    @reads ["runtime:page:read", "automation:workflow:read", "blog:blog_post:read"]
+    @reads ["runtime:page:read", "automation:workflow:list", "blog:blog_post:read"]
 
     test "a sort is taken as names too, a minus the last first", ctx do
       full = [%{"field" => "name", "direction" => "desc"}]
@@ -169,7 +169,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
 
       names = fn sort ->
         assert {:ok, %{"records" => records}} =
-                 Call.run(ctx.caller, "automation:workflow:read", %{
+                 Call.run(ctx.caller, "automation:workflow:list", %{
                    "sort" => sort,
                    "fields" => ["name"]
                  })
@@ -293,7 +293,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
 
   test "every operator a field is said to take is one its read runs", ctx do
     values = %{"connections" => "shop", "name" => "a", "state" => "draft", "level" => 1}
-    read = "automation:workflow:read"
+    read = "automation:workflow:list"
 
     for {field, value} <- values,
         operator <- Tool.operators(MishkaAutomation.Workflow, field) do
@@ -319,7 +319,7 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
 
       for filter <- [asked, [asked], %{"and" => [other, %{"or" => [asked]}]}] do
         assert {:failed, sentence} =
-                 Call.run(ctx.caller, "automation:workflow:read", %{"filter" => filter})
+                 Call.run(ctx.caller, "automation:workflow:list", %{"filter" => filter})
 
         assert unmarked(sentence) =~ "connections takes has, is_nil."
         refute unmarked(sentence) =~ "name takes"

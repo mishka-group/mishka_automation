@@ -191,7 +191,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallCardTest do
   end
 
   test "a read with no values says so, and its bounds", ctx do
-    read = "automation:workflow:read"
+    read = "automation:workflow:list"
     policy!(ctx, read, :ask)
     since = "2026-12-01T00:00:00Z"
     run = run!(ctx, read, %{"since" => "{{input.since}}", "limit" => 5}, %{"since" => since})
