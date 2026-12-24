@@ -168,7 +168,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
   def handle_event("coding_retry", _params, socket), do: {:noreply, read(socket)}
 
   def handle_event("coding_code", %{"id" => id}, %{assigns: %{may_write?: true}} = socket),
-    do: {:noreply, new_code(socket, Helpers.uuid(id))}
+    do: {:noreply, ask_code(socket, Helpers.uuid(id))}
 
   def handle_event(event, params, socket) do
     new_socket =
@@ -194,17 +194,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Agents.Index do
     |> then(&push_patch(socket, to: &1, replace: true))
   end
 
-  defp new_code(socket, nil), do: socket
+  # The last code of the machine ended before it was used.
+  defp ask_code(socket, nil), do: socket
+
+  defp ask_code(%{assigns: %{current_user: user}} = socket, id) do
+    case CodingMachine.of(id, user) do
+      {:ok, machine} ->
+        confirm = [
+          title: gettext("Make a new code for \"{$name}\"?", name: machine.name),
+          body:
+            gettext(
+              "Its last code ended before it was used. The new one is shown once, works once and ends in 10 minutes."
+            ),
+          confirm_label: gettext("Make a new code")
+        ]
+
+        Ask.ask(socket, confirm, machine, &new_code(&1, id))
+
+      {:error, _error} ->
+        not_paired_any_more(socket)
+    end
+  end
 
   defp new_code(%{assigns: %{current_user: user}} = socket, id) do
     with {:ok, machine} <- CodingMachine.of(id, user),
          {:ok, machine} <- CodingMachine.change(machine, :new_code, %{}, user) do
       Pairing.show(socket, machine)
     else
-      {:error, _error} ->
-        Toast.push(socket, :warn, gettext("No new code was made. It may be paired by now."))
+      {:error, _error} -> not_paired_any_more(socket)
     end
   end
+
+  defp not_paired_any_more(socket),
+    do: Toast.push(socket, :warn, gettext("No new code was made. It may be paired by now."))
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),

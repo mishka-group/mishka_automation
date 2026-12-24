@@ -147,6 +147,32 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       assert {:ok, _task} = Tasks.claim(ctx.desk, task.id)
     end
 
+    test "opens on the agent a machine of its project runs, when none was named", ctx do
+      blog = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
+
+      [name: "Rack", agent: "opencode", project_ids: [blog.id]]
+      |> Keyword.merge(actor: ctx.admin, tenant: ctx.site.id)
+      |> coding_machine()
+      |> generate()
+      |> Ash.Seed.update!(%{paired_at: DateTime.utc_now()})
+
+      picked = fn task ->
+        view = open(ctx.conn, task)
+        press(view, "job-give")
+
+        view
+        |> element("#job-form-window form")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("input[name='form[agent]'][checked]")
+        |> LazyHTML.attribute("value")
+      end
+
+      assert picked.(task!(ctx, project_id: blog.id)) == ["opencode"]
+      assert picked.(task!(ctx, project_id: blog.id, agent: "codex")) == ["codex"]
+      assert picked.(task!(ctx)) == ["claude_code"]
+    end
+
     test "is not given to a machine its project may not use", ctx do
       task = task!(ctx)
       other = create_project!([name: "Blog"], actor: ctx.admin, tenant: ctx.site.id)
@@ -226,8 +252,46 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       {:ok, _task} = CodingTask.change(task, :stop, %{why: "Not now"}, ctx.admin)
       view = open(ctx.conn, task)
       press(view, "job-again")
+      view |> form("#job-form-window form") |> render_submit()
       assert %{state: :ready, branch: branch} = now(task)
       assert branch == task.branch
+      assert Tasks.unread(task) == []
+    end
+
+    test "that is stopped starts again with a hint, when there is one to give", ctx do
+      task = claimed!(ctx)
+      {:ok, _task} = CodingTask.change(task, :stop, %{why: "Not now"}, ctx.admin)
+      view = open(ctx.conn, task)
+      press(view, "job-banner-act")
+
+      view
+      |> form("#job-form-window form", %{"form" => %{"hint" => "Start with the feed"}})
+      |> render_submit()
+
+      assert %{state: :ready} = task = now(task)
+      assert Tasks.unread(task) == ["Start with the feed"]
+    end
+
+    test "is freed or taken over once its agent is silent, whatever it was doing", ctx do
+      for doing <- [nil, :planning, :writing] do
+        task = claimed!(ctx)
+        if doing, do: {:ok, _task} = Tasks.progress(task, "Reading", doing)
+        view = open(ctx.conn, task)
+        assert buttons(view) == ~w(job-stop)
+        assert has_element?(view, one("job-banner-act")) == is_nil(doing)
+
+        Ash.Seed.update!(now(task), %{
+          last_call_at: DateTime.add(DateTime.utc_now(), -15, :minute)
+        })
+
+        view = open(ctx.conn, task)
+        assert buttons(view) == ~w(job-take job-stop)
+        assert says?(view, one("job-banner"), "so nothing moves")
+
+        press(view, "job-banner-act")
+        yes(view)
+        assert %{state: :ready, machine_id: nil} = now(task)
+      end
     end
   end
 
@@ -236,11 +300,13 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       step = ctx |> claimed!() |> Ash.Seed.update!(%{kind: :step})
       view = open(ctx.conn, step)
       press(view, "job-stop")
+      assert render(view) =~ "a stop can&#39;t be undone"
       answer(view, "Not needed")
 
       assert %{state: :stopped} = stopped = now(step)
       assert buttons(view) == []
       refute has_element?(view, one("job-banner-act"))
+      assert has_element?(view, one("job-banner"), "it can't start again here")
       refute has_element?(view, "button", "Undo")
       assert {:error, _over} = CodingTask.change(stopped, :again, %{}, ctx.admin)
       assert {:error, _over} = CodingTask.change(stopped, :undo_stop, %{}, ctx.admin)
@@ -250,6 +316,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
       step = ctx |> failed!() |> Ash.Seed.update!(%{kind: :step})
       view = open(ctx.conn, step)
       refute has_element?(view, one("job-banner-act"))
+      assert has_element?(view, one("job-step-over"))
     end
   end
 
@@ -387,6 +454,31 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
     end
   end
 
+  test "a task with no repository has the stages it goes through, and no others", ctx do
+    task = claimed!(ctx, repository: nil, title: "Sort the price list")
+    {:ok, task} = Tasks.progress(task, "Reading the list", :planning)
+    view = open(ctx.conn, task)
+
+    names = fn view ->
+      view
+      |> element(one("coding-stages"))
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=coding-stage]")
+      |> LazyHTML.attribute("data-step")
+    end
+
+    assert names.(view) == ["run", "todo"]
+    assert has_element?(view, one("job-pill"), "Planning")
+    assert has_element?(view, one("job-progress") <> "[aria-valuemax='2']")
+
+    for words <- ["reproduces the bug", "Only checks on the server", "a person says yes"],
+        do: refute(render(view) =~ words)
+
+    {:ok, _task} = Tasks.hand_in(task, %{answer: "Done", output: nil, files: []}, "Handed in")
+    assert ctx.conn |> open(task) |> names.() == ["done", "done"]
+  end
+
   test "a task with no repository shows what its agent handed in", ctx do
     task = claimed!(ctx, repository: nil, title: "Sort the price list")
 
@@ -463,7 +555,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
           {"job_stopped", %{"reason" => "No"}},
           {"job_freed", %{}},
           {"job_taken", %{}},
-          {"job_again", %{}},
+          {"job_open", %{"part" => "again"}},
           {"job_open", %{"part" => "give"}}
         ],
         do: render_click(view, event, params)

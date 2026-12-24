@@ -143,6 +143,9 @@ defmodule MishkaAutomationWeb.Coding.MachineTabs do
     """
   end
 
+  defp unpair_text(%{paired_at: nil}),
+    do: gettext("It never connected. Its pairing code stops at once and it leaves the list.")
+
   defp unpair_text(%{key_name: name}) when is_binary(name),
     do:
       gettext("Its key \"{$name}\" stops at once, unless you keep it, and it leaves the list.",

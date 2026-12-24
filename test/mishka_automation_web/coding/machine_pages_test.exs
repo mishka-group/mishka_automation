@@ -98,12 +98,44 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
 
     assert view |> element("[data-testid=coding-key-note]", "Read only off") |> has_element?()
     assert has_element?(view, "#coding-key-command[data-copy^='export MISHKA_MCP_KEY=']")
+    assert steps(view) == ~w(key terminal add tell see work)
+    assert copied(view, "coding-work") == ["Do every task that is ready"]
     assert view |> element("[data-testid=coding-pull-command]") |> render() =~ "$MISHKA_MCP_KEY"
 
     Settings.put(HubSettings.keys().registration, true, site_id: ctx.site.id)
     {view, opened} = command!(ctx, "Desk two")
     refute opened =~ "MISHKA_MCP_KEY"
     refute has_element?(view, "[data-testid=coding-key-note]")
+    assert steps(view) == ~w(add login tell see work)
+    assert has_element?(view, "[data-step=add]", "It has no key in it")
+    assert copied(view, "coding-login") == ["claude mcp login mishka"]
+  end
+
+  defp steps(view), do: attributes(view, "#coding-code-drawer", "[data-step]", "data-step")
+  defp copied(view, id), do: attributes(view, "[data-step]:has(##{id})", "##{id}", "data-copy")
+
+  defp attributes(view, within, selector, name) do
+    view
+    |> element(within)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute(name)
+  end
+
+  test "what is copied is what goes in: no remark and no invisible mark", ctx do
+    for registration <- [false, true], agent <- ~w(claude_code codex opencode) do
+      Settings.put(HubSettings.keys().registration, registration, site_id: ctx.site.id)
+      machine = %{kind: :mcp, agent: agent, site_id: ctx.site.id, id: "m", name: "Desk"}
+      shown = Pairing.shown(machine, "ABC-234")
+
+      for text <- [shown.command, shown.login, shown.tell], is_binary(text) do
+        refute text =~ ~r/^\s*#/m
+        refute text =~ ~r/[\x{2066}-\x{2069}\x{200e}\x{200f}]/u
+      end
+
+      assert shown.tell == "Pair this machine with the code ABC-234"
+    end
   end
 
   test "the file for OpenCode is JSON as it is copied, and the code stands apart", ctx do
@@ -223,6 +255,8 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     _read = render_async(view)
     assert has_element?(view, "[data-testid=coding-machine-pair][data-machine='#{machine.id}']")
     press(view, "coding-machine-pair")
+    refute has_element?(view, "[data-testid=coding-code]")
+    view |> form("[data-role=gervaz-question] form") |> render_submit()
     assert has_element?(view, "[data-testid=coding-code]")
   end
 
@@ -299,6 +333,19 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     kept = Ash.get!(HubClient, key.id, tenant: ctx.site.id, authorize?: false)
     assert {kept.revoked_at, kept.ends_at} == {nil, key.ends_at}
     assert Machines.bound(ctx.site.id, key.id) == nil
+  end
+
+  test "one that never connected is unpaired with no word of a key", ctx do
+    machine = machine!(ctx)
+    view = open(ctx.conn, Routes.machine_path(machine.id))
+    press(view, "machine-unpair")
+    assert key_ends(view) =~ "It never connected, so it has no key."
+    refute key_ends(view) =~ "Keep the key"
+
+    unpair(view, %{"why" => "Made by mistake"})
+    banner = view |> element("[data-testid=machine-banner]") |> render()
+    assert banner =~ "It had not connected yet"
+    refute banner =~ "Its key"
   end
 
   test "its Settings tab saves, says what is not saved and discards", ctx do

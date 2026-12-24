@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Coding.TaskParts do
   attr(:task, :map, required: true)
   attr(:class, :any, default: nil)
 
-  @doc "The six stages of `task`, done, now and to come."
+  @doc "The stages of `task`, done, now and to come."
   def stages(assigns) do
     stages = assigns.task |> TaskWords.stages() |> Enum.with_index(1)
     assigns = assign(assigns, stages: stages, circles: @circles, last: length(stages))

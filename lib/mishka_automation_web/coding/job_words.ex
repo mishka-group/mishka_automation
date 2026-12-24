@@ -55,6 +55,12 @@ defmodule MishkaAutomationWeb.Coding.JobWords do
 
   @doc "What the question before \"Take it over\" says."
   @spec taken_over(CodingTask.t()) :: String.t()
+  def taken_over(%{kind: :step}) do
+    gettext(
+      "The agent is done with it, and the task is yours. Its workflow does not wait for you: the step ends as stopped. This can't be undone."
+    )
+  end
+
   def taken_over(%{branch: nil}),
     do: gettext("The agent is done with it, and the task is yours.")
 

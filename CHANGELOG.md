@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- Pairing a coding agent is numbered steps, from the key to the first task, each with what to copy. A task
+  without a repository shows its own two stages, a silent agent's task can be freed or taken over at once,
+  and "Run it again" takes a hint.
 - A step that reads a web address or an outside server's tool can remember a good answer, on its Checks
   in the Builder: the fields and their kinds, never the values. A later answer that misses a field, has
   another kind of value or an empty one keeps the run at that step, by the field's name, before anything

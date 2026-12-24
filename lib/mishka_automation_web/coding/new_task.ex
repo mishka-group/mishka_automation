@@ -112,7 +112,9 @@ defmodule MishkaAutomationWeb.Coding.NewTask do
       icon="git"
       title={gettext("New task")}
       sub={
-        gettext("One piece of coding work, on its own branch. Only checks on the server can pass it.")
+        gettext(
+          "One piece of work for an agent. On a repository it has its own branch, and only checks on the server can pass it."
+        )
       }
       request_close={Windows.ask_close("coding-task-window")}
       class="sm:w-[min(800px,calc(100vw-48px))]"

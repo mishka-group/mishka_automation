@@ -11,10 +11,13 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   shows, or nil; `shown/2`). The code is in the socket only while the drawer is open: closing it
   drops the code, and nothing can read it again, so "Show the command" makes a new one.
 
+  For a machine whose agent a person starts, the drawer is numbered steps (`steps/1`), from the key to the
+  first task; what a step copies is only what goes in the terminal, the file or the agent.
+
   ## Test ids
 
   `coding-pair-window`, `coding-pair-save`, `coding-code-drawer`, `coding-code`, `coding-command`,
-  `coding-key-command`, `coding-tell`,
+  `coding-key-command`, `coding-login`, `coding-tell`, `coding-work`, each `coding-step`,
   `coding-code-copy`, `coding-code-open`, `coding-code-close`, `coding-key-note`.
   """
 
@@ -95,8 +98,8 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
 
   @doc """
   What the drawer shows of `machine` and its clear `code`: the `command` to run, `where` it goes,
-  `key?`, whether the person makes a key for it first (`connect/1`), and `tell`, the words its agent
-  is told after that, nil for a runner. The words stand apart, since a command may be a whole file.
+  `key?`, whether the person makes a key for it first, `login`, what signs it in with the browser
+  (`connect/1`), its `agent`, and `tell`, the words that is told after that, nil for a runner. The words stand apart, since a command may be a whole file.
   """
   @spec shown(CodingMachine.t(), String.t()) :: map()
   def shown(machine, code) do
@@ -109,8 +112,9 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   end
 
   @doc """
-  What adds the hub of `site_id` to the first agent a person starts: its `command`, `where` that goes
-  and `key?`, whether it takes a key from `MISHKA_MCP_KEY`; nil with no site or no such agent.
+  What adds the hub of `site_id` to the first agent a person starts: its `command`, `where` that goes,
+  `key?`, whether it takes a key from `MISHKA_MCP_KEY`, and `login`, the command that signs it in, nil when
+  it needs none; nil with no site or no such agent.
 
   An agent signs in with the browser only where agents may register themselves, which a site has
   off until somebody turns it on (`MishkaAutomation.Hub.Settings.registration?/1`).
@@ -130,9 +134,17 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
   defp command(%{kind: :mcp, site_id: site_id} = machine, origin, code) do
     with {:ok, module} <- Plugins.fetch(:coding_agents, machine.agent),
          %{} = line <- connect(module, Facts.address(origin, @group), site_id) do
-      Map.put(line, :tell, tell(code))
+      Map.merge(line, %{tell: tell(code), agent: module.info().label})
     else
-      _gone -> %{command: nil, where: nil, key?: false, tell: tell(code)}
+      _gone ->
+        %{
+          command: nil,
+          where: nil,
+          key?: false,
+          login: nil,
+          tell: tell(code),
+          agent: gettext("the agent")
+        }
     end
   end
 
@@ -141,11 +153,17 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       command: "mishka-runner pair --site #{origin} --code #{code}",
       where: gettext("Install the runner first, then:"),
       key?: false,
-      tell: nil
+      login: nil,
+      tell: nil,
+      agent: nil
     }
   end
 
-  defp tell(code), do: gettext("Pair this machine with the code {$code}", code: code)
+  # It is copied, so without the marks that keep a value's own writing direction.
+  defp tell(code) do
+    gettext("Pair this machine with the code {$code}", code: code)
+    |> String.replace(["\u2068", "\u2069"], "")
+  end
 
   defp connect(module, address, site_id) do
     registration? = Hub.Settings.registration?(site_id)
@@ -158,8 +176,15 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
       registration?: registration?
     }
 
-    with %{text: text} = line <- setup |> module.connect() |> Enum.find(&(!&1[:note])),
-         do: %{command: text, where: line[:sub] || line.title, key?: not registration?}
+    # With a key the lines after the first are other places for the same thing.
+    case Enum.reject(module.connect(setup), & &1[:note]) do
+      [%{text: text} = line | others] ->
+        login = if registration?, do: List.first(others)[:text]
+        %{command: text, where: line[:sub] || line.title, key?: not registration?, login: login}
+
+      [] ->
+        nil
+    end
   end
 
   attr(:class, :any, default: nil)
@@ -247,7 +272,7 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     <UIAdapter.drawer
       id="coding-code-drawer"
       title={(@new_code && gettext("Pair \"{$name}\"", name: @new_code.name)) || ""}
-      sub={gettext("Run this on the machine. The code works once and ends in 10 minutes.")}
+      sub={gettext("Do this on the machine. The code works once and ends in 10 minutes.")}
       icon="laptop"
       request_close={JS.push("coding_code_done")}
       data-testid="coding-code-drawer"
@@ -260,27 +285,13 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
           <Components.chip>{gettext("ends in 10 min")}</Components.chip>
         </div>
         <Components.drawer_section title={gettext("On the machine")}>
-          <div :if={@new_code.key?} class="mb-3">
-            <.key_note class="mb-2 text-[#6f6d68]" />
-            <Components.drawer_code
-              id="coding-key-command"
-              title={gettext("First the key, in the same terminal")}
-              code={"export #{Hub.Connect.key_variable()}='#{gettext("paste the key here")}'"}
-            />
-          </div>
+          <.steps :if={@new_code.tell} new_code={@new_code} />
           <Components.drawer_code
-            :if={@new_code.command}
+            :if={is_nil(@new_code.tell)}
             id="coding-command"
             title={@new_code.where}
             code={@new_code.command}
           />
-          <div :if={@new_code.tell} class="mt-3">
-            <Components.drawer_code
-              id="coding-tell"
-              title={gettext("Then start the agent and tell it")}
-              code={@new_code.tell}
-            />
-          </div>
           <p
             :if={@new_code.kind != :mcp}
             class="mt-2 mb-0 text-[11.5px] font-bold text-[#6f6d68]"
@@ -326,6 +337,160 @@ defmodule MishkaAutomationWeb.Coding.Pairing do
     </UIAdapter.drawer>
     """
   end
+
+  attr(:new_code, :map, required: true)
+
+  defp steps(assigns) do
+    steps = assigns.new_code |> steps_of() |> Enum.with_index(1)
+    {_step, starts} = Enum.find(steps, fn {step, _number} -> step.key == :tell end)
+    assigns = assign(assigns, steps: steps, starts: starts, group: @group)
+
+    ~H"""
+    <p class="m-0 mb-3 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">
+      {gettext("Did you add this site to {$agent} before? Then start at step {$number}.",
+        agent: @new_code.agent,
+        number: @starts
+      )}
+    </p>
+    <ol class="m-0 flex list-none flex-col gap-3.5 p-0">
+      <li
+        :for={{step, number} <- @steps}
+        class="flex gap-2.5"
+        data-testid="coding-step"
+        data-step={step.key}
+      >
+        <span
+          class="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#eeedfb] text-[11px] font-extrabold text-[#4f4bcc]"
+          aria-hidden="true"
+        >
+          {number}
+        </span>
+        <div class="min-w-0 flex-1" data-testid={step.key == :key && "coding-key-note"}>
+          <div class="text-[12.5px] font-bold leading-6 text-[#17161a]">{step.title}</div>
+          <p class="m-0 text-[11.5px] font-medium leading-[1.5] text-[#6f6d68]">
+            {step.note}
+            <.link
+              :if={step.key == :key}
+              navigate={Routes.hub_mcp_path(@group)}
+              class="font-bold text-inherit underline"
+            >
+              {gettext("Make a key for it in the hub")}
+            </.link>
+          </p>
+          <div :if={step[:code]} class="mt-2">
+            <Components.drawer_code id={step.id} title={step.where} code={step.code} />
+          </div>
+        </div>
+      </li>
+    </ol>
+    """
+  end
+
+  defp steps_of(%{key?: key?, login: login} = new_code) do
+    keyed = if key?, do: [key_step(), terminal_step()], else: []
+    login = if login, do: [login_step(login)], else: []
+
+    keyed ++ [add_step(new_code)] ++ login ++ [tell_step(new_code), see_step(), work_step()]
+  end
+
+  defp key_step,
+    do: %{
+      key: :key,
+      title: gettext("Make a key, with Read only off"),
+      note:
+        gettext(
+          "A key that only reads can take no task. It is shown once, so copy it. Use it for this machine alone."
+        )
+    }
+
+  defp terminal_step,
+    do: %{
+      key: :terminal,
+      title: gettext("Open a terminal and set the key there"),
+      note: gettext("Only this terminal knows the key, so stay in it for the next steps."),
+      id: "coding-key-command",
+      where: gettext("In the terminal"),
+      code: "export #{Hub.Connect.key_variable()}='#{gettext("paste the key here")}'"
+    }
+
+  defp add_step(new_code),
+    do: %{
+      key: :add,
+      title: gettext("Add this site to {$agent}", agent: new_code.agent),
+      note: new_code |> added() |> Enum.reject(&is_nil/1) |> Enum.join(" "),
+      id: "coding-command",
+      where: new_code.where,
+      code: new_code.command
+    }
+
+  defp added(%{key?: key?, where: where}) do
+    [
+      if(!key?,
+        do:
+          gettext(
+            "It has no key in it: agents may register themselves on this site, so you sign in with the browser."
+          )
+      ),
+      file(where)
+    ]
+  end
+
+  # A command is said to go in a terminal; anything else is the name of the file it goes in.
+  defp file("~" <> _path = where),
+    do: gettext("Put it in the file {$file}, and make the file if there is none.", file: where)
+
+  defp file(where) do
+    if is_binary(where) and Path.extname(where) in [".json", ".toml"],
+      do:
+        gettext(
+          "Put it in the file {$file} of the folder you start the agent in, and make the file if there is none.",
+          file: where
+        )
+  end
+
+  defp login_step(login),
+    do: %{
+      key: :login,
+      title: gettext("Sign in"),
+      note:
+        gettext("A browser opens on this site. The agent then acts as whoever signs in there."),
+      id: "coding-login",
+      where: gettext("In the terminal"),
+      code: login
+    }
+
+  defp tell_step(new_code),
+    do: %{
+      key: :tell,
+      title: gettext("Start {$agent} in the same terminal and tell it", agent: new_code.agent),
+      note: gettext("It asks whether it may use the tool machines.pair: say yes."),
+      id: "coding-tell",
+      where: gettext("To the agent"),
+      code: new_code.tell
+    }
+
+  defp see_step,
+    do: %{
+      key: :see,
+      title: gettext("See that it worked"),
+      note:
+        gettext(
+          ~s(The agent says that it is paired, and here the machine turns from "Waiting for its first call" to "Connected".)
+        )
+    }
+
+  defp work_step,
+    do: %{
+      key: :work,
+      title: gettext("Give it the work"),
+      note:
+        gettext(
+          "It takes the tasks of its projects one after the other. Each one shows on the page Coding agents while it works."
+        ),
+      id: "coding-work",
+      where: gettext("To the agent"),
+      code: gettext("Do every task that is ready")
+    }
 
   defp next(new_code),
     do: [
