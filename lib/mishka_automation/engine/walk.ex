@@ -150,6 +150,7 @@ defmodule MishkaAutomation.Engine.Walk do
   }
 
   alias MishkaAutomation.Engine.Needs.Notice
+  alias MishkaAutomation.Evals.Findings
   import MishkaAutomation.Engine.Helpers, only: [moved: 1, step_name: 1, step_name: 2]
   alias MishkaAutomation.{BlockRule, People, Shapes, StepType}
   alias MishkaAutomation.Hub.Rules.Kept
@@ -1369,6 +1370,8 @@ defmodule MishkaAutomation.Engine.Walk do
 
     step = state.steps[id]
 
+    :ok = found_over(state, review, answer)
+
     case {review["on"], answer} do
       {on, %{"answer" => "approved"}} when on in ["result", "checks"] ->
         go_on(state, review["outcome"], get_in(state.data, ["steps", id, "output"]))
@@ -1383,6 +1386,15 @@ defmodule MishkaAutomation.Engine.Walk do
         failed_on(state, step, review["message"])
     end
   end
+
+  # What the step's checks found is over with the answer to their card.
+  defp found_over(%{current: id} = state, %{"on" => "checks"}, %{"answer" => "approved"}),
+    do: Findings.answered(state, id, :let_through)
+
+  defp found_over(%{current: id} = state, %{"on" => "checks"}, _answer),
+    do: Findings.answered(state, id, :stopped)
+
+  defp found_over(_state, _review, _answer), do: :ok
 
   defp not_let_on(step, %{"note" => note}) when is_binary(note) and note != "",
     do:

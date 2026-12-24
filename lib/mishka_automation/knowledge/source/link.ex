@@ -16,6 +16,11 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   `MishkaAutomation.Knowledge.Source.Feed.parse/1` reads it) is not kept as one page: the fetch
   answers that it belongs under the sources that capture by themselves, with no second request.
 
+  A page that sends its reader on by itself (`sent_to/2`: `<meta http-equiv="refresh">`, as a moved page
+  of a static site is) is not the page that was asked for: the address it names is fetched instead,
+  through `check/1` and `SafeFetch` like a link of its own, at most 3 times in a row. The note's source
+  is the address that was read.
+
       config :mishka_automation, MishkaAutomation.Knowledge.Source.Link,
         fetch: [max_bytes: 5_000_000, timeout: 15_000, max_redirects: 3]
 
@@ -61,6 +66,12 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
       "application/xml"
     ]
   ]
+
+  # How often one page may send on to the next, how soon (in seconds) a page does that itself, and how
+  # it says so: `0; url=https://example.com/new`.
+  @sends 3
+  @soon 5
+  @refresh ~r/^\s*(\d{1,4})(?:\.\d*)?\s*[;,]\s*(?:url\s*=\s*)?["']?([^"'\s]+)/i
 
   @impl true
   def check(%{url: url}) when is_binary(url) do
@@ -110,13 +121,8 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
   defp refused, do: {:error, gettext("A link starts with https:// and names a site.")}
 
   @impl true
-  # sobelow_skip ["Traversal.FileModule"]
   def fetch(%{url: url}, _context) do
-    url = String.trim(url)
-
-    with {:ok, path} <- SafeFetch.download(url, options()),
-         {:ok, bytes} <- File.read(path),
-         File.rm(path),
+    with {:ok, url, bytes} <- url |> String.trim() |> read(@sends),
          :ok <- not_a_feed(bytes) do
       uri = URI.parse(url)
 
@@ -132,6 +138,67 @@ defmodule MishkaAutomation.Knowledge.Source.Link do
       {:error, sentence} when is_binary(sentence) -> {:error, sentence}
       {:error, _posix} -> {:error, gettext("The page could not be read.")}
     end
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp read(url, sends) do
+    with {:ok, path} <- SafeFetch.download(url, options()),
+         {:ok, bytes} <- File.read(path) do
+      File.rm(path)
+      bytes |> sent_to(url) |> follow(url, bytes, sends)
+    end
+  end
+
+  defp follow(nil, url, bytes, _sends), do: {:ok, url, bytes}
+
+  defp follow(_next, _url, _bytes, 0),
+    do: {:error, gettext("The page sends its reader on too many times.")}
+
+  defp follow(next, _url, _bytes, sends) do
+    case check(%{url: next}) do
+      :ok ->
+        read(next, sends - 1)
+
+      {:error, why} ->
+        {:error,
+         gettext("The page sends its reader on to {$address}. {$why}",
+           address: String.slice(next, 0, 200),
+           why: why
+         )}
+    end
+  end
+
+  @doc """
+  The address a web page at `url` sends its reader on to by itself within #{@soon} seconds
+  (`<meta http-equiv="refresh">` in its head), or nil: a page that only loads itself again sends
+  nobody on.
+
+      iex> page = ~s(<html><head><meta http-equiv="refresh" content="0; url=/new"></head></html>)
+      iex> MishkaAutomation.Knowledge.Source.Link.sent_to(page, "https://example.com/old")
+      "https://example.com/new"
+      iex> MishkaAutomation.Knowledge.Source.Link.sent_to("<html><body>Hi</body></html>", "https://example.com")
+      nil
+  """
+  @spec sent_to(binary(), String.t()) :: String.t() | nil
+  def sent_to(bytes, url) do
+    with "text/html" <- media_type(bytes),
+         [content | _rest] <- refresh(bytes),
+         [_all, seconds, target] when seconds != "" <- Regex.run(@refresh, content),
+         true <- String.to_integer(seconds) <= @soon,
+         {:ok, target} <- URI.new(target),
+         next = url |> URI.merge(target) |> Map.put(:fragment, nil) |> URI.to_string(),
+         true <- next != url |> URI.parse() |> Map.put(:fragment, nil) |> URI.to_string() do
+      next
+    else
+      _stays -> nil
+    end
+  end
+
+  defp refresh(bytes) do
+    bytes
+    |> LazyHTML.from_document()
+    |> LazyHTML.query(~s(head > meta[http-equiv="refresh" i]))
+    |> LazyHTML.attribute("content")
   end
 
   defp not_a_feed(bytes) do

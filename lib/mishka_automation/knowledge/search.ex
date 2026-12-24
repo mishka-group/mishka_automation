@@ -160,6 +160,7 @@ defmodule MishkaAutomation.Knowledge.Search do
   @plugin_failed [:mishka_cms, :automation_knowledge, :plugin, :failed]
   @arm_limit 50
   @k 60
+  @title 0.1
   @ladder [:step, :run, :workflow, :project, :site]
   @depth %{step: 4, run: 3, workflow: 2, personal: 2, project: 1, site: 0}
   @passage 300
@@ -178,6 +179,7 @@ defmodule MishkaAutomation.Knowledge.Search do
           score: float(),
           share: %{meaning: float(), words: float()},
           weak: boolean(),
+          found: %{held: non_neg_integer(), asked: pos_integer()} | nil,
           heading_path: [String.t()],
           passages: [String.t()],
           cite: map()
@@ -741,6 +743,10 @@ defmodule MishkaAutomation.Knowledge.Search do
   arm says nothing, so a piece that holds one word of a long question, or is barely closer than
   an average piece, adds little however high its arm placed it.
 
+  A title that holds the question's words weighs up to a tenth more (the `:titled` metadata of the
+  words arm, 0 to 1): more than the narrowest scope's bonus, so a note named what was asked comes
+  before a narrower one that only says those words.
+
   Answers `{piece, fused, share, score}` best first:
 
     * `share`, each kind of arm's part of the fused score, 0 to 1: `words` the words arm (and an
@@ -782,7 +788,8 @@ defmodule MishkaAutomation.Knowledge.Search do
     |> Enum.with_index(1)
     |> Enum.map(fn {piece, place} ->
       strength = strength(piece)
-      {piece, kind, weight * strength / (@k + place), strength * weight}
+      titled = 1 + @title * titled(piece)
+      {piece, kind, weight * strength * titled / (@k + place), strength * weight}
     end)
   end
 
@@ -802,6 +809,11 @@ defmodule MishkaAutomation.Knowledge.Search do
     do: strength |> max(0.0) |> min(1.0)
 
   defp strength(_piece), do: 1.0
+
+  defp titled(%{__metadata__: %{titled: titled}}) when is_number(titled),
+    do: titled |> max(0.0) |> min(1.0)
+
+  defp titled(_piece), do: 0.0
 
   defp share(by_kind, fused) when fused > 0 do
     words = by_kind |> Map.get("words", {0.0, 0.0}) |> elem(0)
@@ -871,6 +883,7 @@ defmodule MishkaAutomation.Knowledge.Search do
         score: score,
         share: share,
         weak: weak?(best, share),
+        found: found(best, share),
         heading_path: best.heading_path,
         passages:
           pieces
@@ -893,6 +906,12 @@ defmodule MishkaAutomation.Knowledge.Search do
 
   # A hit only the words arm found, whose best piece holds under a third of the question's words.
   defp weak?(best, %{meaning: meaning}), do: meaning <= 0 and strength(best) < 1 / 3
+
+  # How many of the question's words the best piece of a hit only the words arm found holds.
+  defp found(%{__metadata__: %{found: {held, asked}}}, %{meaning: meaning}) when meaning <= 0,
+    do: %{held: held, asked: asked}
+
+  defp found(_best, _share), do: nil
 
   # A question that names something exactly trusts its words, so none of its hits is weak.
   defp weakened(hits, %{exact?: true}), do: Enum.map(hits, &Map.put(&1, :weak, false))

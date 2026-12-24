@@ -413,14 +413,14 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
           >
             <div
               class="w-[46px] flex-none"
-              title={
-                gettext(
-                  "How well it answers the question, 0.00 to 1.00; the bar is what meaning and exact words each found"
-                )
-              }
+              title={hit.about}
             >
               <div
-                class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
+                class={[
+                  "font-semibold text-[#17161a]",
+                  (hit.counted? && "whitespace-nowrap text-[12px]") || "text-[15px]",
+                  Components.space_font()
+                ]}
                 data-testid="knowledge-hit-score"
               >
                 {hit.score}
@@ -429,7 +429,7 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
                 class="text-[9.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]"
                 data-weak={to_string(hit.weak)}
               >
-                {(hit.weak && gettext("weak match")) || gettext("match")}
+                {hit.label}
               </div>
               <div class="mt-[5px] flex h-[5px] overflow-hidden rounded-[3px] bg-[#ecebe6]">
                 <span class="bg-[#5b57d6]" style={"width: #{hit.meaning}%"}></span>
@@ -528,21 +528,51 @@ defmodule MishkaAutomationWeb.Knowledge.Sections do
         question: question
       )
 
-  # A hit as Find by meaning draws it: its score, how well it answers the question from 0.00 to
-  # 1.00 (`Search.fuse/2`, not its place), the part of its fused rank each arm gave, in
+  # A hit as Find by meaning draws it: how many of the question's words it holds when only the words
+  # found it, else its score, how well it answers the question from 0.00 to 1.00
+  # (`Search.fuse/2`, not its place); the part of its fused rank each arm gave, in
   # percent (a hit only meaning found is 100/0), and whether it is a weak match.
   defp hit(hit) do
+    found = Map.get(hit, :found)
+    weak = Map.get(hit, :weak, false)
+
     %{
-      score: :erlang.float_to_binary(:erlang.float(hit.score), decimals: 2),
+      score: scored(found, hit.score),
+      counted?: found != nil,
+      label: hit_label(weak, found),
+      about: about(found),
       meaning: round(hit.share.meaning * 100),
       words: round(hit.share.words * 100),
-      weak: Map.get(hit, :weak, false),
+      weak: weak,
       title: hit.title,
       passage: List.first(hit.passages) || "",
       scope: hit.scope,
       path: (hit.note_id && Routes.knowledge_note_path(hit.note_id)) || Routes.knowledge_path()
     }
   end
+
+  defp scored(%{held: held, asked: asked}, _score),
+    do: gettext("{$held} of {$asked}", held: held, asked: asked)
+
+  defp scored(nil, score), do: :erlang.float_to_binary(:erlang.float(score), decimals: 2)
+
+  defp hit_label(true, _found), do: gettext("weak match")
+  defp hit_label(false, nil), do: gettext("match")
+  defp hit_label(false, _found), do: gettext("words")
+
+  defp about(nil),
+    do:
+      gettext(
+        "How well it answers the question, 0.00 to 1.00; the bar is what meaning and exact words each found"
+      )
+
+  defp about(%{held: held, asked: asked}),
+    do:
+      gettext(
+        "It holds {$held} of the {$asked} words that count in the question. Small words such as \"for\" are left out.",
+        held: held,
+        asked: asked
+      )
 
   # "Looked in": the ladder from the step out to the site, each with the hits found there, and
   # the reader's own notes after it when one was found. No number before a question is answered.

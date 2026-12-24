@@ -64,5 +64,8 @@ restart. The price list has no table; its job starts with the restart.
 
 - #9: the pages stay open while Automation is off, as #31 designs it (runs finish, cards wait). The
   issue's own test steps never asked for more.
-- #345 waits for #336 (checks on a live step).
+- **#345, second stage.** The first is in: a step keeps the shape of its good answers
+  (`Evals.AnswerShape`, `Check.AnswerShape`, `Builder.AnswerShapePart`) and an answer that changed holds
+  the run at that step. Left: one card for a spell of changed answers instead of one a run, later starts
+  that wait, and a try every 15 minutes. The idea is a `WaitReason`, so the fire stays as it is.
 - #37: what a bot spends (#58), and the level that drops after failed checks (#336, #41).

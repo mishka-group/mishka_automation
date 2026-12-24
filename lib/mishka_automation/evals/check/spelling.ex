@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Evals.Check.Spelling do
     label: "Grammar and spelling",
     summary: "The text has none of the mistakes its language's proofreader knows.",
     runs_on: [:example, :step],
-    profiles: [:strict],
+    profiles: [:standard, :strict],
+    pack: "content",
     settings: MishkaAutomation.Evals.Check.Spelling.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext

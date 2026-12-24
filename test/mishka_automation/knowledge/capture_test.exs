@@ -148,6 +148,36 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       assert capture.failure == "The address points inside a private network."
     end
 
+    test "a page that only sends its reader on is not kept: where it points is, by its own address",
+         ctx do
+      stub = fn to ->
+        {"text/html",
+         ~s(<!DOCTYPE html><html><head><title>Moved</title><meta http-equiv="Refresh" content="0; URL='#{to}'"></head><body>Redirecting to: #{to}</body></html>)}
+      end
+
+      serve_site(%{
+        "/old" => stub.("/older"),
+        "/older" => stub.("https://docs.example.com/new"),
+        "/new" => {"text/html", @page},
+        "/round" => stub.("/round-again"),
+        "/round-again" => stub.("/round"),
+        "/inside" => stub.("https://inside.example.com/secret")
+      })
+
+      read = &capture!("link", %{url: "https://docs.example.com" <> &1}, ctx.admin)
+
+      kept = read.("/old")
+      assert kept.title == "Your app already has an MCP server"
+      assert note(kept).source == "docs.example.com/new"
+      refute text(note(kept)) =~ "Redirecting to"
+
+      assert %{state: :failed, note_id: nil, failure: round} = read.("/round")
+      assert round == "The page sends its reader on too many times."
+
+      assert %{state: :failed, note_id: nil, failure: inside} = read.("/inside")
+      assert inside =~ "The address points inside a private network."
+    end
+
     test "a page larger than the cap, or of a kind that is not a page, is refused", ctx do
       serve_page(String.duplicate("a", 5_000_001), "text/plain")
       big = capture!("link", %{url: "https://docs.example.com/huge"}, ctx.admin)

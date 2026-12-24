@@ -44,6 +44,8 @@ defmodule MishkaAutomation.Receipts.Check do
     summary: "The receipt of the change says it is really there.",
     kind: :verifier,
     runs_on: [:example, :step],
+    profiles: [:light, :standard, :strict],
+    pack: "cms",
     settings: MishkaAutomation.Receipts.Check.Options
 
   use Gettext, backend: MishkaCmsCore.Gettext

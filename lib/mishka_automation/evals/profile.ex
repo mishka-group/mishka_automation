@@ -4,66 +4,60 @@
 
 defmodule MishkaAutomation.Evals.Profile do
   @moduledoc """
-  The sets of checks a step of a model can start from (#336): `:light`, `:standard` and `:strict`,
-  each what the last one has and more. A check says itself which it is part of (`profiles` of its
-  `MishkaAutomation.Evals.Grader`), so one an extension brings joins them with no line here. What
-  runs is the step's own list: picking a set writes its checks there, and a person changes them.
+  How much of its packs a step uses (#336, #337): `:light`, `:standard` or `:strict`, each what the
+  last one has and more. A check says itself from which on it is on (`profiles` of its
+  `MishkaAutomation.Evals.Grader`), so one an extension brings joins them with no line here.
+
+  Picking one for a step that has no pack gives it the packs a step starts from (`starts` of
+  `MishkaAutomation.Evals.Pack`); for a step that has some it changes how much of each is on. The
+  step's own checks stay as they are.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Evals.Grader
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Plugins
 
   @names [:light, :standard, :strict]
 
-  @doc "The sets, the lightest first."
+  @doc "The profiles, the lightest first."
   @spec names() :: [atom()]
   def names, do: @names
 
-  @doc "A set's name as a person reads it."
+  @doc "A profile's name as a person reads it."
   @spec label(atom()) :: String.t()
   def label(:light), do: gettext("Light")
   def label(:standard), do: gettext("Standard")
   def label(:strict), do: gettext("Strict")
 
-  @doc """
-  The checks of the set `name`, as a step keeps them. A model's judgement asks a person; every other
-  check holds the step.
-  """
-  @spec checks(atom()) :: [map()]
-  def checks(name) when name in @names do
-    for grader <- Plugins.all(:checks),
-        key = Plugins.key(grader),
-        name in Plugins.values(grader).profiles do
-      %{
-        "check" => key,
-        "options" => %{},
-        "when_fails" => if(Grader.source(grader) == :judge, do: "ask", else: "hold")
-      }
+  @doc "The profile of every pack `checks` name, or nil: no pack, or not the same for each."
+  @spec of([map()]) :: atom() | nil
+  def of(checks) do
+    case for(check <- checks, {_key, name} <- List.wrap(Packs.named(check)), uniq: true, do: name) do
+      [one] -> Enum.find(@names, &(to_string(&1) == one))
+      _none_or_more -> nil
     end
   end
 
-  @doc "The set whose checks `checks` has, each as the set has it, or nil: a list of the step's own."
-  @spec of([map()]) :: atom() | nil
-  def of(checks) do
-    keys = same(checks)
-    Enum.find(@names, &(keys != [] and same(checks(&1)) == keys))
+  @doc "`checks` with its packs on the profile `name`, those a step starts from when it has none."
+  @spec put([map()], atom()) :: [map()]
+  def put(checks, name) when name in @names do
+    case Packs.keys(checks) do
+      [] -> Enum.map(starts(), &Packs.ref(&1, to_string(name))) ++ checks
+      _some -> Enum.map(checks, &on(&1, to_string(name)))
+    end
   end
 
-  defp same(checks),
-    do: checks |> Enum.map(&{&1["check"], &1["when_fails"] || "hold"}) |> Enum.sort()
+  defp starts do
+    for module <- Plugins.all(:check_packs),
+        %{key: key, starts: true} <- [Plugins.values(module)],
+        do: key
+  end
 
-  @doc "`checks` with those of the set `name` in place of any set's, the step's own checks kept."
-  @spec put([map()], atom()) :: [map()]
-  def put(checks, name) do
-    set =
-      for grader <- Plugins.all(:checks),
-          key = Plugins.key(grader),
-          Plugins.values(grader).profiles != [],
-          into: MapSet.new(),
-          do: key
-
-    checks(name) ++ Enum.reject(checks, &(&1["check"] in set))
+  defp on(check, name) do
+    case Packs.named(check) do
+      nil -> check
+      {_key, _was} -> Map.put(check, "options", %{"profile" => name})
+    end
   end
 end

@@ -614,6 +614,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:step:confidence"` | `%{step:, facts:, level:, site_id:, run_id:, workflow_id:, sure: false}` | `sure: true` when the step a level-3 gate holds (outside or permanent) is sure, so it runs alone; nothing plugged in, it waits for a person | `trust/level_gate_test.exs` |
 | `"automation:tool_risks"` | `%{risks: %{tool_name => key}}` | the map, a class named for its own tools | `trust/risk_class_test.exs` |
 | `"automation:script_api"` | `%{site_id:, modules: []}` | `Lua.API` modules a script may call | `script_test.exs` |
+| `"automation:checks:packs"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Pack` modules, a name for checks a step uses together | `../outside_shop/packs_test.exs` |
 | `"automation:eval:proofreaders"` | `%{modules: [...]}` | `MishkaAutomation.Evals.Proofreader` modules, who read a text of one language for mistakes | `evals/content_checks_test.exs` |
 | `"automation:script_languages"` | `%{modules: [...]}` | `MishkaAutomation.ScriptLanguage` modules, a language a workflow's code is written in | `script_languages_test.exs` |
 | `"mishka_automation:receipt:finished"` | `%{id:, operation:, status:, source:, subject_id:, stopped_at:}`, ids and names, never evidence | nothing: it is told once a saved receipt has its answer (`MishkaAutomation.Receipts.Finished`), in a task of its own; a workflow starts on it as on any CMS event | `scenarios/receipt_reaches_person_test.exs` |

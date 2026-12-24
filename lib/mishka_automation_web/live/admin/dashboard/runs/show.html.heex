@@ -148,6 +148,10 @@
           builder={@may.edit && builder(@run, @step)}
         />
         <StepVerdicts.verdicts read={@verdicts} />
+        <StepVerdicts.good_answer
+          :if={@may.edit and StepVerdicts.good_answer?(definition(@run, @step), @step.step_run)}
+          href={MishkaAutomationWeb.Routes.builder_path(@run.workflow_id, step: @step.id)}
+        />
         <div
           class="-mx-5 mt-3.5 border-y border-[#ecebe6] bg-[#f2f1ec] px-[18px] py-1.5"
           data-testid="run-tabs-strip"

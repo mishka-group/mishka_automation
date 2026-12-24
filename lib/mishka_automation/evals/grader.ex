@@ -69,6 +69,17 @@ defmodule MishkaAutomation.Evals.Grader do
       doc:
         "The sets of a step's checks it is part of, `:light`, `:standard` and `:strict` (`MishkaAutomation.Evals.Profile`)."
 
+    field :pack, String.t(),
+      derives: "validate(optional=[string, not_empty, max_len=80])",
+      doc:
+        "The pack it is in (`MishkaAutomation.Evals.Pack`), on from the lightest of its `profiles`."
+
+    field :security, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether what it finds takes two people to be marked as known (`MishkaAutomation.Finding`)."
+
     field :cost, atom(),
       default: :free,
       derives: "validate(enum=Atom[free::model])",

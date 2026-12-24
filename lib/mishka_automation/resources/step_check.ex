@@ -21,6 +21,8 @@ defmodule MishkaAutomation.StepCheck do
     authorizers: [Ash.Policy.Authorizer],
     fragments: [MishkaAutomation.Resources.Fragments.RunRecordPolicies]
 
+  require Ash.Query
+
   alias MishkaAutomation.Evals.Verdict
 
   @statuses [:pass, :fail, :no_result, :skipped]
@@ -40,6 +42,8 @@ defmodule MishkaAutomation.StepCheck do
       index [:run_id, :step_id], all_tenants?: true
       index [:step_run_id], all_tenants?: true
       index [:site_id, :check, :inserted_at], all_tenants?: true
+
+      index [:site_id, :pack, :inserted_at], where: "pack IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -69,6 +73,9 @@ defmodule MishkaAutomation.StepCheck do
         :round,
         :check,
         :check_version,
+        :pack,
+        :name,
+        :work,
         :when_fails,
         :status,
         :reason,
@@ -133,6 +140,24 @@ defmodule MishkaAutomation.StepCheck do
       constraints max_length: 120
     end
 
+    attribute :pack, :string do
+      public? true
+      constraints max_length: 120
+      description "The pack it was read for; nil for a check of the step's own."
+    end
+
+    attribute :name, :string do
+      public? true
+      constraints max_length: 160
+      description "Its name in that pack, when the site gave it one."
+    end
+
+    attribute :work, :string do
+      public? true
+      constraints max_length: 64
+      description "The output it read, as a hash: two answers on the same work are unsteady."
+    end
+
     attribute :when_fails, :atom do
       allow_nil? false
       public? true
@@ -185,11 +210,15 @@ defmodule MishkaAutomation.StepCheck do
   end
 
   @doc """
-  Writes the verdicts of `read`, each check of a step with what it said, in one insert; `state` is the
-  engine's cursor.
+  Writes the verdicts of `read`, each check of a step with what it said of `output`, in one insert;
+  `state` is the engine's cursor. None when every pack of the step is switched off.
   """
-  @spec write(map(), struct(), [{map(), Verdict.t()}], pos_integer()) :: :ok
-  def write(state, step_run, read, round) do
+  @spec write(map(), struct(), [{map(), Verdict.t()}], pos_integer(), term()) :: :ok
+  def write(_state, _step_run, [], _round, _output), do: :ok
+
+  def write(state, step_run, read, round, output) do
+    work = work(output)
+
     rows =
       for {{check, verdict}, place} <- Enum.with_index(read, 1) do
         verdict
@@ -210,7 +239,10 @@ defmodule MishkaAutomation.StepCheck do
           step_id: step_run.step_id,
           place: place,
           round: round,
-          when_fails: check["when_fails"] || "hold"
+          when_fails: check["when_fails"] || "hold",
+          pack: check["pack"],
+          name: check["name"],
+          work: work
         })
       end
 
@@ -223,5 +255,32 @@ defmodule MishkaAutomation.StepCheck do
       )
 
     :ok
+  end
+
+  @doc "How often the checks of `query` answered on live runs, and how many answers were no and unknown: one aggregate."
+  @spec answered(Ash.Query.t(), keyword()) :: %{
+          asked: non_neg_integer(),
+          failed: non_neg_integer(),
+          unknown: non_neg_integer()
+        }
+  def answered(query, opts) do
+    query
+    |> Ash.Query.filter(run.sandbox == false and status != :skipped)
+    |> Ash.aggregate!(
+      [
+        {:asked, :count},
+        {:failed, :count, query: Ash.Query.filter(__MODULE__, status == :fail)},
+        {:unknown, :count, query: Ash.Query.filter(__MODULE__, status == :no_result)}
+      ],
+      opts
+    )
+  end
+
+  # Maps are written in the order of their keys, so equal work has one hash.
+  defp work(output) do
+    output
+    |> :erlang.term_to_binary([:deterministic])
+    |> then(&:crypto.hash(:sha256, &1))
+    |> Base.encode16(case: :lower)
   end
 end

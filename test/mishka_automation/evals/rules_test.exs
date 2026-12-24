@@ -101,6 +101,19 @@ defmodule MishkaAutomation.Evals.RulesTest.Shape do
     skipped: %{"steps" => %{"take" => %{"name" => "Take", "output" => %{}}}}
 end
 
+defmodule MishkaAutomation.Evals.RulesTest.AnswerShape do
+  @moduledoc "The rule `MishkaAutomation.Evals.Check.AnswerShape` holds the contract of a check."
+  use MishkaAutomation.Test.CheckCase,
+    check: MishkaAutomation.Evals.Check.AnswerShape,
+    options: %{
+      step: "take",
+      shape: MishkaAutomation.Evals.AnswerShape.remember(nil, %{"price" => 3}, ~D[2026-12-24])
+    },
+    pass: MishkaAutomation.Evals.RulesTest.Outcomes.fields(%{"price" => 5}),
+    fail: MishkaAutomation.Evals.RulesTest.Outcomes.fields(%{"amount" => 5}),
+    no_result: %{"steps" => %{}}
+end
+
 defmodule MishkaAutomation.Evals.RulesTest.Called do
   @moduledoc "The rule `MishkaAutomation.Evals.Check.Called` holds the contract of a check."
   use MishkaAutomation.Test.CheckCase,

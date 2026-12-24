@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
   ## Test ids
 
   `run-checks`, `run-check` (with `data-check` and `data-state`), `run-check-place`,
-  `run-checks-before`.
+  `run-checks-before`, `run-good-answer`.
   """
 
   use Phoenix.Component
@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
 
   alias MishkaAutomation.Engine.StepChecks
   alias MishkaAutomation.StepCheck
+  alias MishkaAutomationWeb.Builder.AnswerShapePart
 
   @most 100
   @places 10
@@ -76,6 +77,31 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
     """
   end
 
+  @doc """
+  Whether the answer of `step_run` is one of an outside service a person can call good
+  (`MishkaAutomationWeb.Builder.AnswerShapePart`, #345): it came, and no sandbox wrote it down instead.
+  """
+  @spec good_answer?(map() | nil, struct() | nil) :: boolean()
+  def good_answer?(%{"type" => type} = step, %{outcome: "ok", recorded: false, output: %{}}),
+    do: AnswerShapePart.for?(%{type: type, data: step})
+
+  def good_answer?(_step, _step_run), do: false
+
+  attr(:href, :string, required: true)
+
+  @doc "The way from an answer to the Checks of its step in the Builder, where it is remembered."
+  def good_answer(assigns) do
+    ~H"""
+    <p class="mt-3 mb-0 text-[12.5px] font-medium text-[#6f6d68]">
+      {gettext("Is this answer as it should be?")}
+      <.link navigate={@href} class="font-bold text-[#4f4bcc]" data-testid="run-good-answer">
+        {gettext("Remember it as a good one")}
+      </.link>
+      {gettext("in the Builder, on the step's Checks. Later answers are compared with it.")}
+    </p>
+    """
+  end
+
   attr(:read, :list, required: true)
 
   defp lines(assigns) do
@@ -90,7 +116,8 @@ defmodule MishkaAutomationWeb.Run.StepVerdicts do
       >
         <span class={["mt-[5px] size-2 flex-none rounded-full", dot(verdict.status)]}></span>
         <span class="min-w-0 flex-auto text-[12.5px] leading-[1.5] font-medium text-[#3a382f] [overflow-wrap:anywhere]">
-          <b class="font-bold text-[#17161a]">{StepChecks.label(%{"check" => verdict.check})}</b>
+          <b class="font-bold text-[#17161a]">{verdict.name ||
+            StepChecks.label(%{"check" => verdict.check})}</b>
           {verdict.reason}
           <span
             :for={place <- places(verdict)}

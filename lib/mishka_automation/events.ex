@@ -124,6 +124,7 @@ defmodule MishkaAutomation.Events do
   | `eval_subjects/0` | `"automation:eval:subjects"` | `MishkaAutomation.Plugins`: the `:eval_subjects` kind, what a suite tests |
   | `eval_sources/0` | `"automation:eval:sources"` | `MishkaAutomation.Plugins`: the `:eval_sources` kind, where a suite's examples come from |
   | `checks/0` | `"automation:checks"` | `MishkaAutomation.Plugins`: the `:checks` kind, what reads an outcome |
+  | `check_packs/0` | `"automation:checks:packs"` | `MishkaAutomation.Plugins`: the `:check_packs` kind, the packs a step's checks come in |
   | `eval_clean/0` | `"automation:eval:clean"` | `MishkaAutomation.Plugins`: the `:eval_cleaners` kind, what takes private details out of an example made from a run (#331) |
   | `eval_reports/0` | `"automation:eval:reports"` | `MishkaAutomation.Plugins`: the `:eval_reports` kind, what is said of a run |
   | `eval_gates/0` | `"automation:eval:gates"` | `MishkaAutomation.Plugins`: the `:eval_gates` kind, what a run means for the change that waits for it |
@@ -646,6 +647,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:proofreaders` kind: `"automation:eval:proofreaders"`.)
   @spec proofreaders() :: String.t()
   def proofreaders, do: "automation:eval:proofreaders"
+
+  @doc ~s(The event of the `:check_packs` kind: `"automation:checks:packs"`.)
+  @spec check_packs() :: String.t()
+  def check_packs, do: "automation:checks:packs"
 
   @doc ~s(The event of the `:eval_gates` kind: `"automation:eval:gates"`.)
   @spec eval_gates() :: String.t()

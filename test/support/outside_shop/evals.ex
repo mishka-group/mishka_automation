@@ -162,12 +162,23 @@ defmodule OutsideShop.Evals.Hooks do
   end
 
   defmodule Checks do
-    @moduledoc "Adds the shop's check."
+    @moduledoc "Adds the shop's checks."
     use MishkaInstaller.Event.Hook, event: "automation:checks", initial: %{priority: 50}
 
     @impl true
     def call(%{modules: modules} = data),
-      do: {:reply, %{data | modules: modules ++ [OutsideShop.Evals.InStock]}}
+      do:
+        {:reply,
+         %{data | modules: modules ++ [OutsideShop.Evals.InStock, OutsideShop.Offers.Priced]}}
+  end
+
+  defmodule Packs do
+    @moduledoc "Adds the shop's pack of checks."
+    use MishkaInstaller.Event.Hook, event: "automation:checks:packs", initial: %{priority: 50}
+
+    @impl true
+    def call(%{modules: modules} = data),
+      do: {:reply, %{data | modules: modules ++ [OutsideShop.Offers]}}
   end
 
   defmodule Sources do

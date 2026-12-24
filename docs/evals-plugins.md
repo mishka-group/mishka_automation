@@ -24,12 +24,14 @@ and, when it has them, options as a guarded_struct (`settings:`). A hook adds it
 
 ```elixir
   defmodule Checks do
-    @moduledoc "Adds the shop's check."
+    @moduledoc "Adds the shop's checks."
     use MishkaInstaller.Event.Hook, event: "automation:checks", initial: %{priority: 50}
 
     @impl true
     def call(%{modules: modules} = data),
-      do: {:reply, %{data | modules: modules ++ [OutsideShop.Evals.InStock]}}
+      do:
+        {:reply,
+         %{data | modules: modules ++ [OutsideShop.Evals.InStock, OutsideShop.Offers.Priced]}}
   end
 ```
 
@@ -82,13 +84,45 @@ end
 the run as it stands right after its step, `data["output"]` the step's own output, and what it says
 keeps the run from going on, asks a person or is written down, as the step says.
 
-- `profiles: [:standard, :strict]` puts it into the sets a step can start from. Its options must build
-  with nothing given then.
+- `pack: "content"` puts it into a pack of checks, and `profiles: [:standard, :strict]` says from which
+  profile on it is on there (ADR 0069). Its options must build with nothing given then.
+- `security: true` says that what it finds is marked as known by two people, never by one.
 - It has the seconds the step gives it (30 when it gives none). No answer holds the step as "unknown".
 - `evidence: %{"problems" => [%{"said" => "...", "where" => "paragraph 2"}]}` is shown a line each, on
   the card, in One run and to the model that is asked to fix it.
 - A language "Grammar and spelling" cannot read yet: a `MishkaAutomation.Evals.Proofreader` on
   `"automation:eval:proofreaders"`.
+
+A check may be added by a part of the step's own panel instead of by its row. The core's
+`rule.answer_shape` is one (#345): "A good answer" on the Checks of a step that reads an outside service
+(`Builder.AnswerShapePart`) keeps the fields of the answers a person called good
+(`Evals.AnswerShape`) in the check's `shape` option, so they are versioned and restored with the
+workflow. It keeps names and kinds, no values.
+
+### A pack of checks
+
+A pack is a name steps use a few checks by. A step keeps the pack and a profile, so a check you add to
+your pack in a new version is on in every workflow that uses it.
+
+```elixir
+defmodule OutsideShop.Offers do
+  use MishkaAutomation.Evals.Pack,
+    key: "outside_shop.offers",
+    label: "Offers",
+    summary: "Every text that names a price.",
+    icon: "tag"
+end
+```
+
+A pack can also ask a check that is there with options of its own: `checks/0`, an optional callback.
+
+Register it on `"automation:checks:packs"`, and give each check of it `pack: "outside_shop.offers"`. A
+check may name a pack of somebody else, such as the core's `content` and `cms`. With `starts: true` a
+step that starts from Light, Standard or Strict gets the pack too.
+
+What a check finds is new or known (`MishkaAutomation.Finding`): known findings stop nothing until they
+get worse. A step type whose output holds records of the CMS says which (`records_of/2`), so the same
+problem of the same record is one finding, and one that was there before the check is known by itself.
 
 ## A subject
 

@@ -3,6 +3,10 @@
 ## 0.0.1
 
 - Initial version
+- A step that reads a web address or an outside server's tool can remember a good answer, on its Checks
+  in the Builder: the fields and their kinds, never the values. A later answer that misses a field, has
+  another kind of value or an empty one keeps the run at that step, by the field's name, before anything
+  reads it.
 - A workflow can give a task to a coding agent on a paired machine: the step "Coding agent" waits for it and
   hands on its answer, the values it was asked for and its files. An answer that does not fit goes back to
   the agent.
@@ -12,8 +16,6 @@
   reach, and can give a task back with the reason. A task nobody can check ends and says why.
 - The page of a run that waits for a coding agent says which machine has the task, or that any may take it,
   opens the task, and follows it live.
-- A workflow whose start holds no step and leads nowhere is not published any more: the Audit names the
-  group nothing leads to.
 - A live version that no longer builds is said once, not at every event: one failed signal, one message
   to the workflow's owner, and its page and its row say why nothing starts. It starts again as soon as it
   builds.
@@ -41,6 +43,14 @@
   confirmed address is left out and the run says so; a step nobody could get is not published.
 - People shows the bots a person answers for among what they made. Whoever an agent key acts as, a buyer
   too, has a page there, where an admin revokes the key.
+- A note whose title holds the question's words comes before one that only says them. A hit found by words
+  alone shows how many of the question's words it holds, not a score.
+- The Audit names every kind of fault at once: a For each without a Join, a group nothing leads to and an
+  "Only when" that never holds stand beside a start without its event, not after it is mended.
+- The search on the Templates page answers while a person types, and the setup beside it goes with the
+  card the search hides; what was typed in it stays.
+- A captured link and a website's page that only sends its reader on (`<meta http-equiv="refresh">`) is
+  read where it points, each address checked again, at most three in a row. The note names the address read.
 - "Who may use it" on the Settings page counts the site's agent keys and its bots, and "Open the bots" opens
   their page.
 - A "Use a CMS tool" step asks a tool's rules with the values it hands over, as the hub does. A

@@ -12,12 +12,16 @@ defmodule MishkaAutomation.Builder.StepChecks do
   (`MishkaAutomation.Builder.Typed`), so a row that says too little yet is kept as it is and the Audit
   names it (`MishkaAutomation.Workflow.Definition.checks/1`).
 
+  Above them are the packs of checks of the site the step uses (`packs`, #337): each is one line of
+  the step's checks (`MishkaAutomation.Evals.Packs.ref/2`), with the profile the step is on.
+
   A value is named from the step itself, `output.title`, so a copy of the step checks its own.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.{StepChecks, Typed}
+  alias MishkaAutomation.Evals.{Packs, Profile}
   alias MishkaAutomation.Evals.Page.RuleRows
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.StepType.Output
@@ -40,12 +44,27 @@ defmodule MishkaAutomation.Builder.StepChecks do
       end
 
       fields do
+        field :packs, :multi_select do
+          options &StepChecks.pack_options/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Packs of checks") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Shared checks. One that joins a pack is on here from the next run."
+              )
+            end
+          end
+        end
+
         field :checks, :key_list do
           options &StepChecks.row_keys/1
           row_label fn _row, index -> dgettext("mishka_gervaz", "Check {$n}", n: index + 1) end
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "What its output has to pass") end
+            label fn -> dgettext("mishka_gervaz", "Checks of this step only") end
             add_label fn -> dgettext("mishka_gervaz", "+ Add a check") end
             remove_label fn -> dgettext("mishka_gervaz", "Remove") end
           end
@@ -66,15 +85,32 @@ defmodule MishkaAutomation.Builder.StepChecks do
     defaults [:read]
 
     create :keep do
-      accept [:checks]
+      accept [:packs, :checks]
       manual Typed.Kept
     end
   end
 
   attributes do
     uuid_primary_key :id
+    attribute :packs, {:array, :string}, public?: true, default: []
     attribute :checks, {:array, :map}, public?: true, default: []
   end
+
+  @doc """
+  The packs the step may use (`offered` of the form's defaults, as
+  `MishkaAutomation.Evals.Packs.offered/2` reads them), and those it uses that are gone.
+  """
+  @spec pack_options(map()) :: [{String.t(), String.t()}]
+  def pack_options(%{defaults: defaults}) do
+    offered = defaults[:offered] || []
+    gone = (defaults[:packs] || []) -- Enum.map(offered, & &1.key)
+
+    for(pack <- offered, do: {pack_name(pack), pack.key}) ++
+      for key <- gone, do: {dgettext("mishka_gervaz", "A pack that is gone"), key}
+  end
+
+  defp pack_name(%{off: nil} = pack), do: pack.name
+  defp pack_name(pack), do: dgettext("mishka_gervaz", "{$pack} (off)", pack: pack.name)
 
   @doc "What one row asks."
   @spec row_keys(map()) :: [keyword()]
@@ -159,9 +195,13 @@ defmodule MishkaAutomation.Builder.StepChecks do
   end
 
   @doc "The rows of `checks`, as the form shows them, and `looks` with every value they read."
-  @spec opened([map()], [{String.t(), String.t()}]) :: %{checks: [map()], looks: list()}
+  @spec opened([map()], [{String.t(), String.t()}]) :: %{
+          packs: [String.t()],
+          checks: [map()],
+          looks: list()
+        }
   def opened(checks, looks) do
-    rows = Enum.flat_map(checks, &row/1)
+    rows = checks |> Enum.reject(&Packs.named/1) |> Enum.flat_map(&row/1)
     known = MapSet.new(looks, &elem(&1, 1))
 
     more =
@@ -171,7 +211,7 @@ defmodule MishkaAutomation.Builder.StepChecks do
           uniq: true,
           do: {path, path}
 
-    %{checks: rows, looks: looks ++ more}
+    %{packs: Packs.keys(checks), checks: rows, looks: looks ++ more}
   end
 
   defp row(%{"check" => key} = check) do
@@ -197,6 +237,25 @@ defmodule MishkaAutomation.Builder.StepChecks do
       |> check(rule)
       |> with_options(was)
       |> Map.put("when_fails", blank(row["when_fails"]) || "hold")
+    end
+  end
+
+  @doc """
+  The lines of the picked `packs`, those the step had as they were (`was`), all of them when the form
+  sent none (`nil`). A new one starts on the profile the step is on, else on its own (`offered`).
+  """
+  @spec kept_packs([String.t()] | nil, [map()], [Packs.t()]) :: [map()]
+  def kept_packs(nil, was, _offered), do: Enum.filter(was, &Packs.named/1)
+
+  def kept_packs(packs, was, offered) do
+    had =
+      for check <- was, {key, _name} <- List.wrap(Packs.named(check)), into: %{}, do: {key, check}
+
+    own = Map.new(offered, &{&1.key, &1.profile})
+    on = Profile.of(was)
+
+    for key <- packs, blank(key) do
+      had[key] || Packs.ref(key, to_string(on || own[key] || :standard))
     end
   end
 

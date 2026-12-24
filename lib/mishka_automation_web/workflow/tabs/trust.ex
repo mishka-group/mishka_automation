@@ -24,7 +24,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   raise it, when the rule holds, else what is missing in a toast. The evidence is measured from
   its runs (`MishkaAutomationWeb.Workflow.Page.evidence/1`). Under it, read after the tab opened,
   how many of the changes its tools made the CMS verified (`MishkaAutomation.Receipts.counts/2`, one
-  query, #84), only for a workflow that left a receipt: it is there to read, and moves no level.
+  query, #84), only for a workflow that left a receipt, and how the checks on its steps went
+  (`MishkaAutomationWeb.Workflow.StepChecks.month/2`, one more, none without a check, #337): both are
+  there to read, and move no level.
 
   The words of a level history entry (`entry_title/1`, `entry_note/2`, `entry_dot/1`) are
   `MishkaAutomationWeb.Trust.History`'s, shared with the builder's Level drawer
@@ -33,7 +35,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   ## Test ids
 
   `workflow-trust`, `trust-level`, `trust-lower`, `trust-raise`, `trust-ladder-<n>`,
-  `trust-evidence`, `trust-checks`, `trust-check`, `trust-receipts`, `trust-group-levels`, `workflow-trust-requests`
+  `trust-evidence`, `trust-checks`, `trust-check`, `trust-receipts`, `trust-step-checks`, `trust-group-levels`, `workflow-trust-requests`
   (the request table), `workflow-trust-matrix` (with `trust-cell` each, `data-current` on the
   workflow's level), `workflow-trust-budget` (`trust-change-budget`, `trust-budget-used`,
   `trust-budget-of`, `trust-budget-bar`, `trust-budget-uncounted`, and its lines
@@ -49,7 +51,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Trust.Budgets.{Cells, Form}
   alias MishkaAutomationWeb.Trust.{History, Parts, Rules}
-  alias MishkaAutomationWeb.Workflow.Page
+  alias MishkaAutomationWeb.Workflow.{Page, StepChecks}
   alias MishkaCmsCoreWeb.Live.Admin.Panel
 
   @impl true
@@ -69,7 +71,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   end
 
   defp read_once(%{assigns: %{budget: _read}} = socket), do: socket
-  defp read_once(socket), do: socket |> read_budget() |> read_receipts()
+  defp read_once(socket), do: socket |> read_budget() |> read_receipts() |> read_checks()
+
+  defp read_checks(%{assigns: %{workflow: workflow, context: %{actor: actor}}} = socket) do
+    MishkaGervaz.Messages.assign_async(socket, :step_checks, fn ->
+      {:ok, %{step_checks: StepChecks.month(workflow, actor)}}
+    end)
+  end
 
   defp read_receipts(%{assigns: %{workflow: workflow, context: %{actor: actor}}} = socket) do
     MishkaGervaz.Messages.assign_async(socket, :receipts, fn ->
@@ -93,6 +101,18 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
       verified: verified,
       failed: failed,
       open: open
+    )
+  end
+
+  defp checks_line(%{asked: 0}), do: nil
+
+  defp checks_line(%{asked: asked, failed: failed, unknown: unknown}) do
+    gettext(
+      ".input {$all :number}\n.match $all\none {{The checks on its steps answered once in the last 30 days: {$passed} passed, {$failed} failed, {$unknown} unknown.}}\n* {{The checks on its steps answered {$all} times in the last 30 days: {$passed} passed, {$failed} failed, {$unknown} unknown.}}",
+      all: asked,
+      passed: asked - failed - unknown,
+      failed: failed,
+      unknown: unknown
     )
   end
 
@@ -218,6 +238,13 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
             :if={line = @receipts.ok? && receipts_line(@receipts.result)}
             class="m-0 mt-2.5 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]"
             data-testid="trust-receipts"
+          >
+            {line}
+          </p>
+          <p
+            :if={line = @step_checks.ok? && checks_line(@step_checks.result)}
+            class="m-0 mt-2.5 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]"
+            data-testid="trust-step-checks"
           >
             {line}
           </p>

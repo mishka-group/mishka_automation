@@ -275,6 +275,59 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   @impl MishkaAutomation.StepType
   @doc """
+  The records its tool read, each as old as its last change, or the one it wrote, which is as new as
+  the run. A tool of an outside server names none: what it answers is that server's word.
+  """
+  def records_of(%{"tool" => name}, output) do
+    case {by_door?(name), output} do
+      {true, _output} ->
+        []
+
+      {false, %{"records" => records}} when is_list(records) ->
+        Enum.flat_map(records, &read_one/1)
+
+      {false, %{"id" => id}} when is_binary(id) ->
+        [%{id: id, label: titled(output), made_at: nil}]
+
+      _no_record ->
+        []
+    end
+  end
+
+  def records_of(_settings, _output), do: []
+
+  defp read_one(%{"id" => id} = record) when is_binary(id),
+    do: [%{id: id, label: titled(record), made_at: last_changed(record)}]
+
+  defp read_one(_no_record), do: []
+
+  defp titled(record) do
+    ["title", "name", "slug"]
+    |> Enum.find_value(&(is_binary(record[&1]) and record[&1] != "" and record[&1]))
+    |> then(&if(&1, do: String.slice(&1, 0, 200)))
+  end
+
+  # Its last change when the record shows it; many resources do not, and the id says when it was made.
+  defp last_changed(%{"id" => id} = record) do
+    with at when is_binary(at) <- record["updated_at"] || record["inserted_at"],
+         {:ok, at, _offset} <- DateTime.from_iso8601(at) do
+      at
+    else
+      _not_shown -> made_at(Ecto.UUID.dump(id))
+    end
+  end
+
+  defp made_at({:ok, <<ms::48, 7::4, _rest::76>>}) do
+    case DateTime.from_unix(ms, :millisecond) do
+      {:ok, at} -> at
+      {:error, _no_date} -> nil
+    end
+  end
+
+  defp made_at(_no_time), do: nil
+
+  @impl MishkaAutomation.StepType
+  @doc """
   Whether its tool's own action would take what the step hands it, as the person the run acts for
   (`MishkaAutomation.Tools.DryCheck`). A tool that is off or no workflow may use refuses with that
   sentence; one of an outside server only it knows.

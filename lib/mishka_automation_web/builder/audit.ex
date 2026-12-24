@@ -173,11 +173,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   # The draft's problems with the rule each error names (`Draft`'s and `Definition`'s errors carry
-  # it where they can); its warnings when it builds.
+  # it where they can); its warnings when it builds, and
+  # those of its starts beside its errors when it does not.
   defp problems(draft, site_id) do
     case Draft.definition(draft) do
-      {:ok, definition} -> draft |> Draft.warnings(definition, site_id) |> Enum.map(&warning/1)
-      {:error, errors} -> Enum.flat_map(errors, &listed/1)
+      {:ok, definition} ->
+        draft |> Draft.warnings(definition, site_id) |> Enum.map(&warning/1)
+
+      {:error, errors} ->
+        Enum.flat_map(errors, &listed/1) ++ Enum.map(Draft.start_warnings(draft), &warning/1)
     end
   end
 
@@ -544,7 +548,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         group: publish_group(),
         detail:
           gettext(
-            "The event comes, and its condition reads another value than the ones this field has: with is, no event ever starts a run; with is not, every one does."
+            ~s|The event comes, and its condition reads another value than the ones this field has: with "is", no event ever starts a run; with "is not", every one does.|
           ),
         suggestion: gettext("Write one of its values in the trigger's Only when."),
         fixes: []
@@ -556,7 +560,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         group: publish_group(),
         detail:
           gettext(
-            "The event comes without this field, so the condition compares nothing: with is, no event ever starts a run; with is not, every one does."
+            ~s|The event comes without this field, so the condition compares nothing: with "is", no event ever starts a run; with "is not", every one does.|
           ),
         suggestion: gettext("Write one of the event's fields in the trigger's Only when."),
         fixes: []

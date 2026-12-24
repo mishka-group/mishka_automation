@@ -8,6 +8,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   answer it (`MishkaAutomation.Decisions.Audience`, the deck's own): the card is read once more
   with its `waits_for` and `hub_lock` calculations for the actor, and the database answers.
 
+  A card that takes two people (`not_by`, `MishkaAutomation.API.Card`) is never answered by the one it
+  names, a master included.
+
   A refusal says why: an MCP hub card locked for the actor (`:rights`: "Only someone with at
   least the rights of the person it acts as can answer this one."; `:master_only`: "Only a master
   can answer this one."); a level card the actor may not raise that far
@@ -27,6 +30,13 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   alias MishkaAutomation.Workflow.Archived
 
   @impl true
+  def validate(%{data: %{decision: %{"not_by" => id}}}, _opts, %{actor: %{id: id}})
+      when is_binary(id),
+      do:
+        {:error,
+         field: :answer,
+         message: gettext("You asked this yourself, so a second person answers it.")}
+
   def validate(changeset, _opts, %{actor: %{id: id} = actor}) when is_binary(id) do
     args = Audience.args(actor)
     reads_all = MishkaAutomation.Resources.Preparations.MayAnswer.reads_all?(actor)

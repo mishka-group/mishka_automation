@@ -229,6 +229,9 @@ defmodule MishkaAutomation.StepType do
   @typedoc "What running a step of it a second time does."
   @type repeat :: :harmless | :ours | :keyed | :unsafe
 
+  @typedoc "A record of the CMS a step's output holds (`records_of/2`): its id, what a person calls it and since when it is so."
+  @type held_record :: %{id: String.t(), label: String.t() | nil, made_at: DateTime.t() | nil}
+
   guardedstruct using: {__MODULE__, :jido_action}, main_validator: {__MODULE__, :check} do
     field :kind, atom(),
       enforce: true,
@@ -315,6 +318,18 @@ defmodule MishkaAutomation.StepType do
       built settings: `%{"records" => ["id", "title"]}`. The Audit then knows a field no record has,
       inside a loop over the list too. A list it does not name is not judged.
       """
+
+    callback :records_of,
+             [settings :: map(), output :: map()],
+             [MishkaAutomation.StepType.held_record()],
+             optional: true,
+             doc: """
+             The records of the CMS its `output` holds, from its settings as data: what a check finds in
+             one is told by that record, so the same problem is one finding in every run
+             (`MishkaAutomation.Evals.Findings`). `made_at` says since when the record is as it was read, and
+             is nil for one the step wrote itself. Only what the CMS answered may be named here: never what
+             a model or another server says of its own text.
+             """
 
     callback :reads, [settings :: map()], [String.t()],
       optional: true,

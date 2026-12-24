@@ -19,6 +19,11 @@ defmodule MishkaAutomation.Engine.StepChecks do
       asks a person, or it had no answer. A check with no result (it took too long, a site did not
       answer) holds the step as a failed one does, and is told as "unknown".
 
+  A line that names a pack is opened first (`MishkaAutomation.Evals.Packs.expand/2`, #337), and a pack
+  that is switched off says so in the log. What the checks found is kept
+  (`MishkaAutomation.Evals.Findings.note/4`): a check whose every finding is known keeps nothing, is not
+  asked to be fixed and is told by one line.
+
   A sandbox run fixes as a live one and is never held by a card: what was found is written down and
   it goes on. A step it only wrote down has no output, so nothing is checked.
 
@@ -41,7 +46,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.Evals.{Grader, Grading, Runner, Trial, Verdict}
+  alias MishkaAutomation.Evals.{Findings, Grader, Grading, Packs, Runner, Trial, Verdict}
   alias MishkaAutomation.{Plugins, StepCheck, StepType}
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Tools.Handed
@@ -75,8 +80,14 @@ defmodule MishkaAutomation.Engine.StepChecks do
   defp looked(checks, state, step, step_run, done) do
     started = System.monotonic_time(:millisecond)
     round = round(state, step)
-    read = Enum.zip(checks, verdicts(checks, state, step, done, round))
-    :ok = StepCheck.write(state, step_run, read, round)
+    {checks, off} = Packs.expand(checks, state.run.site_id)
+
+    read =
+      checks
+      |> Enum.zip(verdicts(checks, state, step, done, round))
+      |> then(&Findings.note(state, step, &1, done))
+
+    :ok = StepCheck.write(state, step_run, read, round, done.output)
     went = went(read, state, step, round)
 
     told(read, state, step, %{
@@ -86,7 +97,7 @@ defmodule MishkaAutomation.Engine.StepChecks do
     })
 
     {answer(went, read, step, done, round), kept(state, step, read, round, went),
-     lines(read, step, round, went)}
+     lines(read, off, step, round, went)}
   end
 
   defp round(state, %{"id" => id}), do: get_in(state.data, ["fixing", id]) || 1
@@ -181,7 +192,8 @@ defmodule MishkaAutomation.Engine.StepChecks do
     end
   end
 
-  # It fails, or nobody knows: either one keeps the step, unless it is only written down.
+  # It fails, or nobody knows: either one keeps the step, unless it is known or only written down.
+  defp open?(%{"known" => true}, _verdict), do: false
   defp open?(%{"when_fails" => "note"}, _verdict), do: false
   defp open?(_check, %{status: status}), do: status in [:fail, :no_result]
 
@@ -235,11 +247,13 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
   @doc """
   What the checks that did not pass found, one line each, for a person or for the model that is
-  asked again: the check's name, its sentence, and the places it names.
+  asked again: the check's name, its sentence, and the places it names. What is known is left out.
   """
   @spec found([{map(), Verdict.t()}]) :: [String.t()]
   def found(read) do
-    for {check, %{status: status} = verdict} <- read, status in [:fail, :no_result] do
+    for {check, %{status: status} = verdict} <- read,
+        status in [:fail, :no_result],
+        check["known"] != true do
       [label(check), ": ", verdict.reason | places(verdict)] |> IO.iodata_to_binary()
     end
   end
@@ -257,14 +271,9 @@ defmodule MishkaAutomation.Engine.StepChecks do
 
   defp place(_problem, said), do: said
 
-  @doc "The name of `check` as a person reads it: its grader's label, or its key once that is gone."
+  @doc "The name of `check` as a person reads it (`MishkaAutomation.Evals.Findings.name/1`)."
   @spec label(map()) :: String.t()
-  def label(%{"check" => key}) do
-    case Plugins.fetch(:checks, key) do
-      {:ok, grader} -> grader.info().label
-      :error -> key
-    end
-  end
+  def label(check), do: Findings.name(check)
 
   defp card(read, step, done, round) do
     found = found(read)
@@ -336,14 +345,47 @@ defmodule MishkaAutomation.Engine.StepChecks do
     end
   end
 
-  # One line for each check that did not pass, and one for all that did.
-  defp lines(read, step, round, went) do
+  # One line for each check that did not pass, one for all that did and one for all that is known.
+  defp lines(read, off, step, round, went) do
     passed = Enum.count(read, fn {_check, verdict} -> verdict.status == :pass end)
     failed = for line <- found(read), do: %{level: "warn", message: line}
 
-    Enum.with_index(passed(passed) ++ failed ++ again(went, round), fn line, index ->
+    lines =
+      passed(passed) ++
+        failed ++ known(Enum.count(read, &known?/1)) ++ off(off) ++ again(went, round)
+
+    Enum.with_index(lines, fn line, index ->
       Map.merge(line, %{key: "check:#{step["id"]}:#{round}:#{index}"})
     end)
+  end
+
+  defp known?({check, _verdict}), do: check["known"] == true
+
+  defp known(0), do: []
+
+  defp known(count) do
+    message =
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{1 check found only what is known, so it stops nothing}}\n* {{{$count} checks found only what is known, so they stop nothing}}"
+        ),
+        count: count
+      )
+
+    [%{level: "info", message: message}]
+  end
+
+  defp off(packs) do
+    for name <- packs do
+      %{
+        level: "warn",
+        message:
+          plain("default", gettext_noop("Not checked by \"{$pack}\": the pack is switched off"),
+            pack: name
+          )
+      }
+    end
   end
 
   defp passed(0), do: []

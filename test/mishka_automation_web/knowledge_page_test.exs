@@ -328,7 +328,8 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
       view |> form("#knowledge-find-form") |> render_change(%{"q" => "refund fourteen days"})
       render_async(view)
       assert [hit | _rest] = text(view, "[data-testid=knowledge-hit]")
-      assert hit =~ "match" and hit =~ "Refund policy"
+      assert hit =~ "3 of 3" and hit =~ "words" and hit =~ "Refund policy"
+      refute hit =~ "1.00"
     end
 
     Kit.stub_embedder(ctx.site, [["refund", "money back"]])
@@ -435,6 +436,7 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
       render_async(view)
       assert [strong, weak] = text(view, "[data-testid=knowledge-hit]")
       assert strong =~ "Refund policy" and not (strong =~ "weak match")
+      assert strong =~ "4 of 5" and weak =~ "1 of 5"
       assert weak =~ "Boxes" and weak =~ "weak match"
     end
   end

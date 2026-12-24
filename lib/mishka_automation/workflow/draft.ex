@@ -1182,8 +1182,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   @doc """
   Builds the draft into a `MishkaAutomation.Workflow.Definition`, through `compile/1`. An error the
   Definition finds on a step or an edge `compile/1` made names its group or pipe instead. A draft
-  that does not compile still says each step that is not set up and each rule path that reads
-  nothing (`MishkaAutomation.Workflow.Definition.path_errors/1`). `site_id`
+  that does not compile still says each step that is not set up, each For each and Fan out without
+  a Join, and each rule path that reads nothing
+  (`MishkaAutomation.Workflow.Definition.path_errors/1`). `site_id`
   is the workflow's site, whose defaults fill what the draft leaves out (`compile/2`), and whose
   rows a step type's `c:MishkaAutomation.StepType.check_site/2` reads once the definition builds.
 
@@ -1199,19 +1200,37 @@ defmodule MishkaAutomation.Workflow.Draft do
     draft = tried(draft, opts[:step_retries])
 
     case {compile(draft, site_id), starts_errors(draft, site_id) ++ tool_errors(draft, site_id)} do
-      {{:ok, attrs}, []} ->
+      {{:ok, attrs}, over} ->
         attrs
         |> Definition.builder()
-        |> led(attrs)
         |> on_site(site_id)
         |> built(attrs)
-
-      {{:ok, _attrs}, over} ->
-        {:error, over}
+        |> beside(over)
 
       {{:error, errors}, over} ->
-        {:error, errors ++ over ++ settings_errors(draft, errors) ++ path_errors(draft)}
+        {:error,
+         errors ++
+           over ++ settings_errors(draft, errors) ++ join_errors(draft) ++ path_errors(draft)}
     end
+  end
+
+  defp beside(built, []), do: built
+  defp beside({:ok, _definition}, over), do: {:error, over}
+  defp beside({:error, errors}, over), do: {:error, Enum.uniq(over ++ errors)}
+
+  # Only a group in order: every other mode joins its branches by itself.
+  defp join_errors(draft) do
+    in_order =
+      for group <- draft |> Shapes.to_data() |> Map.get("groups") |> List.wrap(),
+          is_map(group),
+          group["mode"] in [nil, "in_order"],
+          do: group["key"]
+
+    draft
+    |> raw_steps()
+    |> Enum.filter(&(is_map(&1) and field(&1, :group) in in_order))
+    |> Enum.map(&Map.new([:id, :name, :type, :group], fn key -> {key, field(&1, key)} end))
+    |> Definition.join_errors()
   end
 
   defp tried(%{} = draft, retries)
@@ -1263,29 +1282,6 @@ defmodule MishkaAutomation.Workflow.Draft do
         []
     end
   end
-
-  # A main start whose groups hold no step leads nowhere, while the Definition would take the first
-  # step for its entry: every run would then skip them all, so that step's group is said as one
-  # nothing leads to.
-  defp led(result, attrs) do
-    pairs = for pipe <- attrs["pipes"] || [], do: {pipe["from"], pipe["to"]}
-
-    with [%{group: start} | _others] when is_binary(start) <- starts(attrs),
-         [first | _steps] <- attrs["steps"],
-         true <-
-           start
-           |> line_of(pairs)
-           |> MapSet.disjoint?(filled(attrs["groups"], attrs["steps"])) do
-      message = gettext("Nothing leads to {$step}.", step: first["name"] || first["id"])
-      lost = error(:steps, message, step: first["id"], group: first["group"], rule: "unreached")
-      {:error, found(lost) ++ errors(result)}
-    else
-      _led -> result
-    end
-  end
-
-  defp errors({:error, errors}), do: errors
-  defp errors({:ok, _definition}), do: []
 
   # A step type's own rules on the site's rows (`c:MishkaAutomation.StepType.check_site/2`), asked
   # once the definition builds, each refusal said on its step.
@@ -1499,6 +1495,13 @@ defmodule MishkaAutomation.Workflow.Draft do
   @spec warnings(map() | t(), Definition.t(), String.t() | nil) :: [map()]
   def warnings(draft, %Definition{} = definition, site_id \\ nil),
     do: warnings(draft) ++ Definition.warnings(definition, site_id)
+
+  @doc """
+  The warnings of a draft that does not build: those that read its starts alone
+  (`MishkaAutomation.Workflow.Definition.start_warnings/1`), shown beside its errors.
+  """
+  @spec start_warnings(map() | t()) :: [map()]
+  def start_warnings(draft), do: draft |> raw_triggers() |> Definition.start_warnings()
 
   defp retried?(%{rules: %{retry: %{times: times}}}) when is_integer(times) and times > 0,
     do: true

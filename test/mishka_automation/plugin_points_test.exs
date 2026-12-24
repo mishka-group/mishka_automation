@@ -140,6 +140,7 @@ defmodule MishkaAutomation.PluginPointsTest do
     eval_sources: {"test/outside_shop/evals_test.exs", "plug_in(:eval_sources, "},
     eval_clean: {"test/mishka_automation/evals/clean_test.exs", "plug_in(:eval_cleaners, "},
     checks: {"test/outside_shop/evals_test.exs", "plug_in(:checks, "},
+    check_packs: {"test/outside_shop/packs_test.exs", "plug_in(:check_packs, "},
     eval_reports: {"test/outside_shop/evals_test.exs", "plug_in(:eval_reports, "},
     eval_gates: {"test/outside_shop/evals_test.exs", "plug_in(:eval_gates, "},
     proofreaders:

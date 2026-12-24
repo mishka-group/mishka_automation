@@ -68,12 +68,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
-  alias MishkaAutomation.Evals.Profile
+  alias MishkaAutomation.Evals.{Packs, Profile}
   alias MishkaAutomation.Knowledge.{StepMemories, Systems}
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
   alias MishkaAutomation.StepType
+  alias MishkaAutomationWeb.Builder.AnswerShapePart
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaAutomationWeb.Builder.Values
   alias MishkaAutomationWeb.Design.Icons
@@ -105,6 +106,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       |> assign(:step, selected(assigns.session))
       |> keep_defaults()
       |> known_chip()
+      |> offering()
       |> Parts.close_when_watching(form: nil, removing?: false)
 
     {:ok, new_socket}
@@ -126,9 +128,18 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   defp chosen(%{assigns: %{step: step, kept: %{typed?: true, round: round}}} = socket, chip)
        when is_map(step),
-       do: socket |> assign(:chip, chip) |> keep_defaults(round)
+       do: socket |> assign(:chip, chip) |> keep_defaults(round) |> offering()
 
-  defp chosen(socket, chip), do: assign(socket, :chip, chip)
+  defp chosen(socket, chip), do: socket |> assign(:chip, chip) |> offering()
+
+  # The packs of checks the site has are read as the Checks are opened, once for each opening.
+  defp offering(%{assigns: %{chip: "checks", kept: %{checks: checks} = kept}} = socket)
+       when not is_map_key(checks, :offered) do
+    offered = Packs.offered(checks.site_id, checks.workflow_id)
+    assign(socket, :kept, %{kept | checks: Map.put(checks, :offered, offered)})
+  end
+
+  defp offering(socket), do: socket
 
   defp selected(%{selection: {:node, id}, document: graph}) do
     case Graph.get(graph, id) do
@@ -1016,7 +1027,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <div
           :if={@info && @info.kind in [:ai, :agent] && is_nil(@kept.checks.looked)}
           role="group"
-          aria-label={gettext("Start from a set of checks")}
+          aria-label={gettext("How much of its packs is on")}
           class="flex gap-[3px] rounded-[10px] border border-(--pb-border) bg-(--pb-subtle) p-[3px]"
         >
           <button
@@ -1055,6 +1066,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         >
           {fails_line(@info)}
         </p>
+        <.live_component
+          :if={AnswerShapePart.for?(@step)}
+          module={AnswerShapePart}
+          id={"answer-shape-#{@step.id}"}
+          step={@step}
+          session={@session}
+          current_user={@current_user}
+        />
       </div>
 
       <div :if={@chip == "guard"} class="px-4 py-3" data-testid="step-guard">

@@ -307,6 +307,8 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.Effect
     resource MishkaAutomation.StepCheck
+    resource MishkaAutomation.CheckPack
+    resource MishkaAutomation.Finding
     resource MishkaAutomation.MemoryStat
 
     resource MishkaAutomation.Branch do

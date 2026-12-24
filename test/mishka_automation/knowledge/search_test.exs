@@ -142,6 +142,34 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
              |> Enum.find(&(&1.note_id == boxes.id))
   end
 
+  test "a note named what was asked comes before a narrower one that only says those words",
+       ctx do
+    said =
+      note!(ctx.memory,
+        title: "Refund answer",
+        text: "The rules for comments and the rules for refunds are kept apart. Comments wait.",
+        scope: :project,
+        project_id: ctx.project.id,
+        actor: ctx.admin
+      )
+
+    named =
+      note!(ctx.memory,
+        title: "Rules for comments",
+        text: "Be kind. Links wait for a look.",
+        actor: ctx.admin
+      )
+
+    index!(ctx.site)
+    hits = search(ctx.admin, "rules for comments").hits
+
+    assert Enum.map(hits, & &1.note_id) == [named.id, said.id]
+    assert Enum.map(hits, & &1.found) == [%{held: 2, asked: 2}, %{held: 2, asked: 2}]
+
+    assert [%{found: %{held: 1, asked: 3}} | _] =
+             search(ctx.admin, "kind parcels tomorrow").hits
+  end
+
   test "a hit shows the first lines of its piece, and hands on the whole piece when asked", ctx do
     filler = for n <- 1..12, do: "Refund case #{n} was looked at by the desk on its own day. "
     text = Enum.join(filler) <> "The refund code of the year is BLUE-42."

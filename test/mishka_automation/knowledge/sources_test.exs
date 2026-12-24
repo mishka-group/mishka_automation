@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
   use Oban.Testing, repo: MishkaAutomation.Repo
 
   import MishkaAutomation.Test.Knowledge
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   doctest MishkaAutomation.Knowledge.Sources
 
@@ -192,6 +193,41 @@ defmodule MishkaAutomation.Knowledge.SourcesTest do
       serve_site(changed)
       again = run_source!(Ash.reload!(source, authorize?: false))
       assert %{"kept" => 0, "changed" => 0, "unchanged" => 2} = again.last_run
+    end
+
+    test "a page that only sends its reader on is never kept: its target is read in its place",
+         ctx do
+      stub = fn to ->
+        {"text/html",
+         ~s(<html><head><meta http-equiv="refresh" content="0; url=#{to}"></head><body>Redirecting</body></html>)}
+      end
+
+      serve_site(
+        Map.merge(ctx.site, %{
+          "/old" => stub.("/docs"),
+          "/moved" => stub.("/docs/private/keys"),
+          "/away" => stub.("https://other.example.org/here")
+        })
+      )
+
+      run = fn path, depth ->
+        address = "https://docs.example.com" <> path
+
+        ctx.memory
+        |> source!(ctx.admin, kind: "crawl", address: address, depth: depth)
+        |> run_source!()
+      end
+
+      assert %{"found" => 1, "kept" => 1} = run.("/old", :page).last_run
+      assert Enum.map(notes(ctx.memory), & &1.title) == ["Docs"]
+
+      assert %{"found" => 0, "refused" => 1} = run.("/moved", :page).last_run
+      refute "/docs/private/keys" in served()
+
+      assert unmarked(run.("/away", :near).last_run["sentence"]) =~
+               "sends its reader on to another site, https://other.example.org"
+
+      assert length(notes(ctx.memory)) == 1
     end
 
     test "only this page reads the one page", ctx do
