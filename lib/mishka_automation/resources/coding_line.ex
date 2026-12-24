@@ -16,11 +16,9 @@ defmodule MishkaAutomation.CodingLine do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
+    fragments: [MishkaAutomation.Resources.Fragments.CodingOfTask],
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub]
-
-  alias MishkaAutomation.CodingMachine
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @tags [:turn, :git, :server, :proof, :review, :ready, :stopped, :done]
 
@@ -56,27 +54,12 @@ defmodule MishkaAutomation.CodingLine do
     policy action(:write) do
       forbid_if always()
     end
-
-    policy action_type(:read) do
-      authorize_if {AccessPermissions, permissions: CodingMachine.readers()}
-    end
-
-    policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
-      authorize_if expr(site_id == ^actor(:site_id))
-    end
   end
 
   pub_sub do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation"
     publish_all :create, [[nil, :site_id], "agents"], event: "line"
-  end
-
-  multitenancy do
-    strategy :attribute
-    attribute :site_id
-    global? false
   end
 
   attributes do
@@ -100,17 +83,6 @@ defmodule MishkaAutomation.CodingLine do
 
     attribute :text, :string, allow_nil?: false, public?: true, constraints: [max_length: 2000]
     create_timestamp :inserted_at, public?: true
-  end
-
-  relationships do
-    belongs_to :site, MishkaCmsCore.Runtime.Site do
-      domain MishkaCmsCore.Runtime
-      read_action :read_any
-      allow_nil? false
-      public? true
-    end
-
-    belongs_to :task, MishkaAutomation.CodingTask, allow_nil?: false, public?: true
   end
 
   identities do

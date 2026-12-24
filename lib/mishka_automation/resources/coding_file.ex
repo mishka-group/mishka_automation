@@ -14,10 +14,8 @@ defmodule MishkaAutomation.CodingFile do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
+    fragments: [MishkaAutomation.Resources.Fragments.CodingOfTask],
     authorizers: [Ash.Policy.Authorizer]
-
-  alias MishkaAutomation.CodingMachine
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   postgres do
     table "mishka_automation_coding_files"
@@ -57,21 +55,6 @@ defmodule MishkaAutomation.CodingFile do
     policy action([:write, :replaced]) do
       forbid_if always()
     end
-
-    policy action_type(:read) do
-      authorize_if {AccessPermissions, permissions: CodingMachine.readers()}
-    end
-
-    policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
-      authorize_if expr(site_id == ^actor(:site_id))
-    end
-  end
-
-  multitenancy do
-    strategy :attribute
-    attribute :site_id
-    global? false
   end
 
   attributes do
@@ -85,16 +68,5 @@ defmodule MishkaAutomation.CodingFile do
     end
 
     create_timestamp :inserted_at, public?: true
-  end
-
-  relationships do
-    belongs_to :site, MishkaCmsCore.Runtime.Site do
-      domain MishkaCmsCore.Runtime
-      read_action :read_any
-      allow_nil? false
-      public? true
-    end
-
-    belongs_to :task, MishkaAutomation.CodingTask, allow_nil?: false, public?: true
   end
 end

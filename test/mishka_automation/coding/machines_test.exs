@@ -23,10 +23,10 @@ defmodule MishkaAutomation.Coding.MachinesTest do
 
   import MishkaCmsCore.Test.Factory, only: [create_user_with_permissions!: 2]
 
-  alias MishkaAutomation.{Coding, CodingMachine, HubClient, Topics}
+  alias MishkaAutomation.{Coding, CodingMachine, HubCall, HubClient, Topics}
   alias MishkaAutomation.Coding.Machines
   alias MishkaAutomation.Coding.Machines.{Code, Hello}
-  alias MishkaAutomation.Hub.Catalog
+  alias MishkaAutomation.Hub.{Catalog, Tool}
   alias MishkaAutomation.Settings.Installed
 
   @hello %{"version" => "0.1.0", "agents" => ["claude_code"], "boxes" => ["container"]}
@@ -188,6 +188,19 @@ defmodule MishkaAutomation.Coding.MachinesTest do
       assert {"machines.pair", :pair_agent} in reach
       making = [:pair, :master_pair, :new_code, :new_key]
       assert Enum.filter(reach, fn {_name, action} -> action in making end) == []
+    end
+
+    test "reads what the tool takes, and the log keeps no code", ctx do
+      tool = Enum.find(Catalog.tools(), &(&1.name == "machines.pair"))
+
+      assert %{"pairing_token" => %{"description" => _such_as}} =
+               Tool.schema(tool)["properties"]["input"]["properties"]
+
+      code = machine!(ctx).__metadata__.code
+      ctx.agent |> call_tool("machines.pair", %{"pairing_token" => code}) |> assert_allowed()
+      calls = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
+      assert calls != []
+      refute inspect(calls, limit: :infinity, printable_limit: :infinity) =~ code
     end
 
     test "hears the same words for a used, an ended, another site's and a wrong code, five times",
