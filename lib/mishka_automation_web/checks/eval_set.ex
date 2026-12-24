@@ -51,16 +51,10 @@ defmodule MishkaAutomationWeb.Checks.EvalSet do
   defp may?(%{actor: actor, site_id: site_id}),
     do: Scope.may?(EvalFullRun, :start, actor, site_id)
 
-  defp first(%{assigns: %{started?: true}} = socket), do: socket
   defp first(%{assigns: %{may?: false}} = socket), do: socket
   defp first(%{assigns: %{context: %{site_id: nil}}} = socket), do: socket
 
-  defp first(socket) do
-    case connected?(socket) do
-      true -> socket |> assign(started?: true) |> refresh()
-      false -> socket
-    end
-  end
+  defp first(socket), do: Section.first(socket, &read/1)
 
   defp refresh(socket), do: Refresh.refresh(socket, &read/1, now: true)
 

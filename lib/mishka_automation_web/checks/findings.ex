@@ -74,15 +74,9 @@ defmodule MishkaAutomationWeb.Checks.Findings do
   defp check(name) when is_binary(name) and name != "", do: String.slice(name, 0, 160)
   defp check(_none), do: nil
 
-  defp first(%{assigns: %{started?: true}} = socket), do: socket
   defp first(%{assigns: %{may?: false}} = socket), do: socket
 
-  defp first(socket) do
-    case connected?(socket) do
-      true -> socket |> assign(started?: true) |> Refresh.refresh(&read/1, now: true)
-      false -> socket
-    end
-  end
+  defp first(socket), do: Section.first(socket, &read/1)
 
   # How many are new and known, and how many runs the new ones keep, as the person may read them.
   defp read(%{assigns: %{context: %{actor: actor, site_id: site_id}}}),

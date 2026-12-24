@@ -80,15 +80,9 @@ defmodule MishkaAutomationWeb.Checks.Packs do
 
   defp profile(name), do: Enum.find(Profile.names(), :standard, &(to_string(&1) == name))
 
-  defp first(%{assigns: %{started?: true}} = socket), do: socket
   defp first(%{assigns: %{context: %{site_id: nil}}} = socket), do: socket
 
-  defp first(socket) do
-    case connected?(socket) do
-      true -> socket |> assign(started?: true) |> Refresh.refresh(&read/1, now: true)
-      false -> socket
-    end
-  end
+  defp first(socket), do: Section.first(socket, &read/1)
 
   defp read(%{assigns: %{context: %{site_id: site_id}}}) do
     fn ->

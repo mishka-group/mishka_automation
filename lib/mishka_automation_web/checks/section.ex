@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Checks.Section do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Live.Refresh
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
   alias Phoenix.LiveView.Socket
 
@@ -61,6 +62,20 @@ defmodule MishkaAutomationWeb.Checks.Section do
   @spec moved?(MapSet.t(String.t()) | :all, [String.t()]) :: boolean()
   def moved?(:all, _topics), do: true
   def moved?(heard, topics), do: Enum.any?(topics, &MapSet.member?(heard, &1))
+
+  @doc """
+  Starts a section's first read (`MishkaAutomationWeb.Live.Refresh.refresh/3`) once its page is
+  connected, once however often the section is updated; `started?` says it began.
+  """
+  @spec first(Socket.t(), (Socket.t() -> (-> term()))) :: Socket.t()
+  def first(%{assigns: %{started?: true}} = socket, _read), do: socket
+
+  def first(socket, read) do
+    case Phoenix.LiveView.connected?(socket) do
+      true -> socket |> assign(started?: true) |> Refresh.refresh(read, now: true)
+      false -> socket
+    end
+  end
 
   @doc "Opens (`:open`) or closes (`:close`) the window or drawer `id` of a section."
   @spec window(:open | :close, String.t()) :: :ok

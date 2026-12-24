@@ -56,14 +56,7 @@ defmodule MishkaAutomationWeb.Checks.Loop do
         {page, AccessPermissions.match?(actor, %{}, permissions: SidebarMenu.permissions(page))}
       end)
 
-  defp first(%{assigns: %{started?: true}} = socket), do: socket
-
-  defp first(socket) do
-    case connected?(socket) do
-      true -> socket |> assign(started?: true) |> Refresh.refresh(&read/1, now: true)
-      false -> socket
-    end
-  end
+  defp first(socket), do: Section.first(socket, &read/1)
 
   defp read(%{assigns: %{context: %{actor: actor}}}), do: fn -> Week.numbers(actor) end
 
