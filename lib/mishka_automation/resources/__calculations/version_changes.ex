@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   require Ash.Query
 
-  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Workflow.Draft
 
   @impl true
   def load(_query, _opts, _context), do: [:workflow_id, :number, :definition]
@@ -47,20 +47,19 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   """
   @spec diff(map() | nil, map() | nil) :: [map()]
   def diff(before, now) do
+    before = read(before)
+    now = read(now)
     old = steps(before)
     new = steps(now)
-    kept = Map.keys(old) -- (Map.keys(old) -- Map.keys(new))
 
     [
       steps_added: length(Map.keys(new) -- Map.keys(old)),
       steps_removed: length(Map.keys(old) -- Map.keys(new)),
-      steps_changed: Enum.count(kept, &(old[&1] != new[&1])),
-      trigger_changed:
-        if(before && field(before, "triggers") != field(now, "triggers"), do: 1, else: 0),
-      pipes_changed:
-        if(before && length(list(before, "pipes")) != length(list(now, "pipes")), do: 1, else: 0),
-      settings_changed: changed(before, now, ~w(limits metadata)),
-      about_changed: changed(before, now, ~w(meta))
+      steps_changed: Enum.count(new, fn {id, step} -> old[id] && old[id] != step end),
+      trigger_changed: count(before, now, ~w(triggers)),
+      pipes_changed: count(before, now, ~w(pipes)),
+      settings_changed: count(before, now, ~w(limits inputs metadata)),
+      about_changed: count(before, now, ~w(meta))
     ]
     |> Enum.reject(fn {_kind, count} -> count == 0 end)
     |> Enum.map(fn {kind, count} -> %{kind: kind, count: count} end)
@@ -70,25 +69,32 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   What `now` changed against `before` (two definitions, `before` nil for the first), by name: a
   list of `%{kind: kind, names: names}` in a fixed order, a kind with nothing left out. The steps
   are a person's own, by id (the steps `MishkaAutomation.Workflow.Draft.compile/2` makes are left
-  out), and a step changed when anything but its place on the canvas did; the groups by key, their
-  place left out; the pipes as a whole, the way they are drawn left out; the triggers; the limits
-  and inputs (`settings_changed`); the name and description (`about_changed`). Steps and groups
-  carry their names; the other kinds an empty list. The Publish window and Compare read it.
+  out), and a step changed when it runs after another one of its group, or when anything but its place
+  on the canvas did; the groups by key, their place left out; the pipes as a whole, the way they are
+  drawn left out; the triggers; the limits and inputs (`settings_changed`); the name and description
+  (`about_changed`). Steps and groups carry their names; the other kinds an empty list. The Publish
+  window and Compare read it.
+
+  What a save writes in other words and means the same is no change: a field left out and an empty
+  one, the group a trigger starts in when it is the first anyway, the step `compile/2` enters it by. Nor
+  is the level, which is the workflow's own and changes without a publish. With `built?: false`, `now`
+  is a draft that does not build yet: it has none of the defaults a definition is filled with, so only
+  what it says itself is compared.
   """
-  @spec named(map() | nil, map() | nil) :: [%{kind: atom(), names: [String.t()]}]
-  def named(before, now) do
+  @spec named(map() | nil, map() | nil, keyword()) :: [%{kind: atom(), names: [String.t()]}]
+  def named(before, now, opts \\ []) do
+    now = read(now)
+    before = before |> read() |> said(now, Keyword.get(opts, :built?, true))
     old = own_steps(before)
     new = own_steps(now)
-    old_groups = keyed(before, "groups", "key", ~w(x y))
-    new_groups = keyed(now, "groups", "key", ~w(x y))
 
     [
       steps_added: names(new, Map.keys(new) -- Map.keys(old)),
       steps_removed: names(old, Map.keys(old) -- Map.keys(new)),
-      steps_changed: names(new, Enum.filter(Map.keys(new), &(old[&1] && old[&1] != new[&1]))),
-      groups_changed: groups_changed(before, old_groups, new_groups),
+      steps_changed: names(new, changed_steps(old, new)),
+      groups_changed: groups_changed(before, keyed(before, "groups"), keyed(now, "groups")),
       trigger_changed: flag(before, now, ~w(triggers)),
-      pipes_changed: flag(drawn(before), drawn(now), ~w(pipes)),
+      pipes_changed: flag(before, now, ~w(pipes)),
       settings_changed: flag(before, now, ~w(limits inputs)),
       about_changed: flag(before, now, ~w(meta))
     ]
@@ -99,21 +105,109 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
     end)
   end
 
+  ## One way to say a thing
+
+  defp read(nil), do: nil
+
+  defp read(definition) do
+    definition = filled(definition)
+    first = Draft.start_group(definition["groups"] || [])
+
+    definition
+    |> each("triggers", &trigger(&1, first))
+    |> each("groups", &Map.drop(&1, ~w(x y)))
+    |> each("steps", &Map.delete(&1, "position"))
+    |> each("pipes", &pipe/1)
+    |> without("limits", ~w(level))
+    |> without("metadata", ~w(placed pipe_ids))
+  end
+
+  # What is empty says nothing: the builder writes it, a template leaves it out.
+  defp filled(value) when is_map(value) and not is_struct(value) do
+    value
+    |> Enum.map(fn {key, value} -> {to_string(key), filled(value)} end)
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", [], %{}] end)
+    |> Map.new()
+  end
+
+  defp filled(value) when is_list(value), do: Enum.map(value, &filled/1)
+  defp filled(value), do: value
+
+  defp each(definition, key, fun) do
+    case definition do
+      %{^key => items} when is_list(items) -> Map.put(definition, key, Enum.map(items, fun))
+      _none -> definition
+    end
+  end
+
+  defp without(definition, key, dropped) do
+    case Map.drop(definition[key] || %{}, dropped) do
+      left when left == %{} -> Map.delete(definition, key)
+      left -> Map.put(definition, key, left)
+    end
+  end
+
+  # The main one has its key only once it is built.
+  defp trigger(%{"key" => "trigger"} = trigger, first),
+    do: trigger |> Map.delete("key") |> trigger(first)
+
+  defp trigger(trigger, first),
+    do: trigger |> Map.delete("entry") |> Map.put_new("group", first)
+
+  defp pipe(%{"condition" => %{"value" => _asked}} = pipe), do: Map.drop(pipe, ~w(route tone))
+  defp pipe(pipe), do: Map.drop(pipe, ~w(route tone condition))
+
+  # Of `before` only what `now` says something of: a map's fields it has too, a list's items by their id
+  # or else their place, those it does not have as they are.
+  defp said(before, _now, true), do: before
+
+  defp said(before, now, false) when is_map(before) and is_map(now),
+    do: before |> Map.take(Map.keys(now)) |> Map.new(fn {k, v} -> {k, said(v, now[k], false)} end)
+
+  defp said([%{} | _more] = before, [%{} | _others] = now, false) do
+    by_id = now |> Enum.with_index() |> Map.new(fn {item, at} -> {id(item) || at, item} end)
+
+    before
+    |> Enum.with_index()
+    |> Enum.map(fn {item, at} -> said(item, by_id[id(item) || at], false) end)
+  end
+
+  defp said(before, _now, false), do: before
+
+  defp id(%{"from" => from, "to" => to}), do: {from, to}
+  defp id(item), do: item["id"] || item["key"]
+
+  ## The differences
+
   defp own_steps(definition) do
     definition
     |> list("steps")
-    |> Enum.map(&Value.string_keys/1)
-    |> Enum.reject(&MishkaAutomation.Workflow.Draft.made?/1)
-    |> Enum.with_index()
-    |> Map.new(fn {step, at} -> {step["id"], {at, Map.drop(step, ["position"])}} end)
+    |> Enum.reject(&Draft.made?/1)
+    |> indexed("id")
   end
 
-  defp keyed(definition, list, key, dropped) do
-    definition
-    |> list(list)
-    |> Enum.map(&Value.string_keys/1)
+  defp keyed(definition, list), do: definition |> list(list) |> indexed("key")
+
+  defp indexed(items, key) do
+    items
     |> Enum.with_index()
-    |> Map.new(fn {item, at} -> {item[key], {at, Map.drop(item, dropped)}} end)
+    |> Map.new(fn {item, at} -> {item[key], {at, item}} end)
+  end
+
+  defp changed_steps(old, new) do
+    both = Enum.filter(Map.keys(new), &is_map_key(old, &1))
+    was = after_which(old, both)
+    is = after_which(new, both)
+    Enum.filter(both, &(data(old[&1]) != data(new[&1]) or was[&1] != is[&1]))
+  end
+
+  # The step each of `ids` runs after in its group, those left out that only one side has.
+  defp after_which(steps, ids) do
+    ids
+    |> Enum.sort_by(&elem(steps[&1], 0))
+    |> Enum.group_by(&data(steps[&1])["group"])
+    |> Enum.flat_map(fn {_group, ids} -> Enum.zip(ids, [nil | ids]) end)
+    |> Map.new()
   end
 
   defp names(by_id, ids) do
@@ -134,40 +228,19 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   defp data(nil), do: nil
   defp data({_at, item}), do: item
 
-  defp drawn(nil), do: nil
-
-  defp drawn(definition) do
-    pipes =
-      Enum.map(list(definition, "pipes"), &(&1 |> Value.string_keys() |> Map.delete("route")))
-
-    %{"pipes" => pipes}
-  end
+  defp count(before, now, keys), do: if(flag(before, now, keys) == [], do: 0, else: 1)
 
   defp flag(nil, _now, _keys), do: []
 
   defp flag(before, now, keys),
-    do: if(Enum.any?(keys, &(field(before, &1) != field(now, &1))), do: :changed, else: [])
-
-  defp changed(nil, _now, _keys), do: 0
-
-  defp changed(before, now, keys),
-    do: if(Enum.any?(keys, &(field(before, &1) != field(now, &1))), do: 1, else: 0)
-
-  defp steps(nil), do: %{}
+    do: if(Enum.any?(keys, &(before[&1] != now[&1])), do: :changed, else: [])
 
   defp steps(definition) do
     definition
     |> list("steps")
-    |> Map.new(&{field(&1, "id"), Map.take(Value.string_keys(&1), ~w(name type settings group))})
+    |> Map.new(&{&1["id"], Map.take(&1, ~w(name type settings group))})
   end
 
-  defp list(map, key) do
-    case field(map, key) do
-      list when is_list(list) -> list
-      _none -> []
-    end
-  end
-
-  defp field(nil, _key), do: nil
-  defp field(map, key), do: Map.get(map, key) || Map.get(map, String.to_existing_atom(key))
+  defp list(%{} = map, key), do: Map.get(map, key, [])
+  defp list(nil, _key), do: []
 end
