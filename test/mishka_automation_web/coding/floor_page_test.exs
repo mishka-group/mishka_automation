@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
   alias MishkaAutomation.Coding.{Floor, Machines, Tasks}
   alias MishkaAutomation.Coding.Tasks.Ask
   alias MishkaAutomation.CodingTask
+  alias MishkaAutomation.Test.CodeShelf
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -156,6 +157,75 @@ defmodule MishkaAutomationWeb.Coding.FloorPageTest do
       assert html =~ "A link starts with https:// and has no spaces."
       refute html =~ "Link A link"
       assert tasks(ctx) == []
+    end
+
+    test "without a repository has values, and the fields its answer must fit", ctx do
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+      form = "#coding-task-window form"
+      send_form = &(view |> element(form) |> render_submit(%{"form" => &1}))
+
+      view |> form(form, %{"form" => %{"from" => "plain"}}) |> render_change()
+      refute has_element?(view, form <> " [name='form[repository]']")
+      refute has_element?(view, "#coding-task-window", "are not built yet")
+
+      assert send_form.(%{"from" => "plain", "title" => ""}) =~ "Say what you want back."
+
+      work = %{
+        "from" => "plain",
+        "title" => "Sort the price list",
+        "wanted" => "Sort it by country.",
+        "input" => %{"0" => %{"name" => "Price list", "value" => "tea;4.20"}},
+        "fields" => %{
+          "0" => %{
+            "name" => "total",
+            "kind" => "number",
+            "help" => "In euros",
+            "needed" => "true"
+          },
+          "1" => %{"name" => "", "kind" => "text", "help" => ""}
+        }
+      }
+
+      assert send_form.(work) =~ "a name of small letters"
+      assert tasks(ctx) == []
+
+      _html = send_form.(put_in(work, ["input", "0", "name"], "rows"))
+      _read = render_async(view)
+      refute has_element?(view, "#coding-task-window")
+
+      assert [%{state: :ready, repository: nil, branch: nil} = task] = tasks(ctx)
+      assert task.input == %{"rows" => "tea;4.20"}
+
+      assert %{"fields" => [%{"name" => "total", "type" => "float", "required" => true}]} =
+               task.output_shape
+
+      assert has_element?(view, card(:ready, task), "No repository")
+
+      {:ok, page, _html} = live(ctx.conn, Routes.coding_job_path(task.id))
+      _read = render_async(page)
+      assert has_element?(page, "[data-testid=job-input]", "tea;4.20")
+      assert has_element?(page, "[data-testid=job-asked]", "Total")
+
+      # The same work, in the hands of an agent.
+      {:ok, held} = Tasks.claim(paired!(ctx), task.id)
+      assert %{state: :claimed, input: %{"rows" => "tea;4.20"}, branch: nil} = held
+    end
+
+    test "keeps the connection that was picked", ctx do
+      connection = CodeShelf.connection!(actor: ctx.admin, tenant: ctx.site.id)
+      view = open(ctx.conn)
+      press(view, "agents-new-task")
+
+      values = %{
+        "repository" => "mishka-group/shop",
+        "issue" => "4",
+        "connection_id" => connection.id
+      }
+
+      _html = view |> element("#coding-task-window form") |> render_submit(%{"form" => values})
+      assert [%{connection_id: id}] = tasks(ctx)
+      assert id == connection.id
     end
 
     test "keeps the checks that stayed ticked, and names none when all did", ctx do

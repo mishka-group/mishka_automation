@@ -38,6 +38,11 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
         value: "text",
         label: gettext("I describe it"),
         description: gettext("What is wrong, in your words.")
+      ],
+      [
+        value: "plain",
+        label: gettext("No repository"),
+        description: gettext("Any other work: words, values and files come back.")
       ]
     ]
 
@@ -154,6 +159,14 @@ defmodule MishkaAutomationWeb.Coding.TaskChoices do
   @doc "Whether a person describes the work."
   @spec text?(map()) :: boolean()
   def text?(state), do: from(state) == "text"
+
+  @doc "Whether the work has no repository."
+  @spec plain?(map()) :: boolean()
+  def plain?(state), do: from(state) == "plain"
+
+  @doc "Whether the work is on a repository."
+  @spec repository?(map()) :: boolean()
+  def repository?(state), do: not plain?(state)
 
   defp from(state), do: FormState.value(state, :from, "issue")
 
