@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{ItemFields, Typed, WorkflowInputs}
+  alias MishkaAutomation.Builder.{ItemFields, Rows, Typed, WorkflowInputs}
 
   @columns ~w(name label type required default)
   @as_text ~w(string text date datetime select)
@@ -210,7 +210,7 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
   def from_rows(rows, stored), do: rows |> made(fields(stored)) |> shaped(stored)
 
   defp made(rows, was) do
-    rows = rows |> listed() |> Enum.filter(&named?/1)
+    rows = rows |> Rows.rows() |> Enum.filter(&named?/1)
     names = MapSet.new(rows, &String.trim(&1["name"]))
 
     rows
@@ -221,18 +221,6 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
   defp shaped([], _stored), do: nil
   defp shaped(fields, %{} = stored), do: Map.put(stored, "fields", fields)
   defp shaped(fields, _none), do: %{"fields" => fields}
-
-  @doc "The rows of a nested field as the browser sends them, in their order: a map by index, or a list."
-  @spec listed(map() | list() | nil) :: [map()]
-  def listed(%{} = rows),
-    do:
-      rows
-      |> Map.delete("_empty")
-      |> Enum.sort_by(fn {index, _row} -> String.to_integer(index) end)
-      |> Enum.map(&elem(&1, 1))
-
-  def listed(rows) when is_list(rows), do: rows
-  def listed(_none), do: []
 
   defp named?(%{"name" => name}) when is_binary(name), do: String.trim(name) != ""
   defp named?(_row), do: false

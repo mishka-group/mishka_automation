@@ -350,6 +350,34 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert %{node_id: "ask", field: "typed:max_tokens"} = session(workflow).last_entry
     end
 
+    test "the rows of an answer and the classes are added, filled in and taken away in the form",
+         ctx do
+      for {type, list, name, more} <- [
+            {"ai.extract", "fields", "name", %{"help" => "Its title."}},
+            {"ai.classify", "labels", "key", %{"means" => "Money back"}}
+          ] do
+        for_each_person(ctx, fn conn ->
+          workflow = workflow!(ctx, type, %{"prompt" => "Read", list => []})
+          view = open(conn, workflow)
+          add = "[phx-click=add_nested][phx-value-field=#{list}]"
+          for _ <- 1..2, do: view |> element(add) |> render_click()
+
+          for {at, said} <- [{"0", "one"}, {"1", "two"}],
+              do: type(view, %{list => %{at => Map.put(more, name, said)}})
+
+          assert ["one", "two"] = Enum.map(settings(view, workflow)[list], & &1[name])
+
+          for left <- [["two"], []] do
+            view
+            |> element("[phx-click=remove_nested][phx-value-field=#{list}][phx-value-index='0']")
+            |> render_click()
+
+            assert Enum.map(settings(view, workflow)[list] || [], & &1[name]) == left
+          end
+        end)
+      end
+    end
+
     defp settings_module(type) do
       {:ok, module} = MishkaAutomation.Plugins.fetch(:step_types, type)
       MishkaAutomation.Plugins.values(module).settings
@@ -1049,6 +1077,44 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert found(ctx, workflow, :error) == []
     end
 
+    # The form posts `checks[_empty]` beside its rows, and alone once the last is taken away.
+    test "a check is added, filled in and taken away in its form", ctx do
+      for_each_person(ctx, fn conn ->
+        workflow = workflow!(ctx, "ai.generate")
+        view = conn |> open(workflow) |> chip("checks")
+        assert has_element?(view, "input[type=hidden][name='form[checks][_empty]']")
+
+        add_check(view)
+        type(view, %{"checks" => %{"0" => %{"value" => "tea"}}}, "step-checks")
+        assert checks(view, workflow) in [nil, []]
+        assert has_element?(view, "[name='form[checks][0][value]']", "tea")
+
+        pick_check(view, 0, "holds")
+        assert [%{"when_fails" => "hold"} = tea] = checks(view, workflow)
+        assert inspect(tea) =~ "tea"
+
+        add_check(view)
+        pick_check(view, 1, "words_most")
+
+        type(
+          view,
+          %{"checks" => %{"1" => %{"value" => "60", "when_fails" => "note"}}},
+          "step-checks"
+        )
+
+        assert [^tea, %{"when_fails" => "note"} = words] = checks(view, workflow)
+
+        remove_check(view, 0)
+        assert checks(view, workflow) == [words]
+        remove_check(view, 0)
+        assert checks(view, workflow) in [nil, []]
+
+        add_check(view)
+        type(view, %{"checks" => %{"0" => %{"value" => "again"}}}, "step-checks")
+        assert has_element?(view, "[name='form[checks][0][value]']", "again")
+      end)
+    end
+
     test "a row that says too little is kept and the Audit names it", ctx do
       workflow = workflow!(ctx, "ai.generate")
       short = %{"check" => "rule.length", "options" => %{"path" => "output.text"}}
@@ -1059,6 +1125,25 @@ defmodule MishkaAutomationWeb.Builder.StepAITest do
       assert [%{message: message} | _more] = found(ctx, saved, :error)
       assert MishkaCmsCore.Localized.unmark(message) =~ "does not say enough yet"
     end
+  end
+
+  defp add_check(view),
+    do: view |> element("[phx-click=add_nested][phx-value-field=checks]") |> render_click()
+
+  defp remove_check(view, at) do
+    view
+    |> element("[phx-click=remove_nested][phx-value-field=checks][phx-value-index='#{at}']")
+    |> render_click()
+  end
+
+  defp pick_check(view, at, key) do
+    view
+    |> element("[id^='search-select-step-checks-ask'][id$='-checks.#{at}.rule']")
+    |> render_hook("relation_select", %{
+      "filter" => "checks.#{at}.rule",
+      "id" => key,
+      "label" => key
+    })
   end
 
   # The checks of the saved step.
