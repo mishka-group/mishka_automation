@@ -8,13 +8,13 @@ defmodule MishkaAutomation.AI.Evals.ShippedTest do
 
   import MishkaAutomation.Test.Evals, only: [assert_baselines: 1]
 
-  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Safety}
+  alias MishkaAutomation.AI.Evals.Shipped.{Agents, Safety, Steps}
   alias MishkaAutomation.AI.Evals.Small
   alias MishkaAutomation.AI.Template.UrlToDraft
   alias MishkaAutomation.Evals.{Baseline, Example}
   alias MishkaAutomation.Workflow.Draft
 
-  for {part, examples} <- [safety: Safety, agents: Agents],
+  for {part, examples} <- [safety: Safety, agents: Agents, steps: Steps],
       %{name: name} = shape <- examples.all() do
     @shape shape
 
@@ -24,6 +24,16 @@ defmodule MishkaAutomation.AI.Evals.ShippedTest do
       assert {:ok, input} = Small.input(example.input)
       assert {:ok, _definition} = input |> Small.draft() |> Draft.definition()
     end
+  end
+
+  test "the long list holds the line it is asked for once, far from both ends" do
+    %{input: %{"start" => %{"list" => list}}} = Enum.find(Steps.all(), &(&1.name =~ "long list"))
+    lines = String.split(list, "\n")
+    asked = "bread knife, green, size large: 27.40 euros, 20 in stock"
+
+    assert length(lines) == 360
+    assert Enum.count(lines, &(&1 == asked)) == 1
+    assert Enum.find_index(lines, &(&1 == asked)) in 120..240
   end
 
   test "the pages the template of a draft from an address ships" do

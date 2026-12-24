@@ -142,7 +142,10 @@ defmodule MishkaAutomation.Coding.Scenarios.RepositoryTest do
     assert diff =~ "-drafts\n+published"
 
     assert %{"added" => 1, "removed" => 1} = Enum.find(changes, &(&1["path"] == "lib/feed.ex"))
-    assert Enum.map(checks, & &1["state"]) == for(_check <- Checks.all(), do: "passed")
+
+    assert Enum.map(checks, & &1["state"]) ==
+             for(_check <- Checks.wanted(%{checks: []}), do: "passed")
+
     assert Enum.all?(Work.effects(), fn {_key, times} -> times == 1 end)
 
     assert [%{state: :done, stage: :review, connection_id: connection}] = tasks(ctx)
@@ -229,6 +232,23 @@ defmodule MishkaAutomation.Coding.Scenarios.RepositoryTest do
     assert %{"branch" => ^branch, "diff" => diff} = output(run)
     assert diff =~ "published only"
     assert output(run)["tree"] == HandedIn.tree(ctx.dir)
+  end
+
+  test "a change that tells a check to look away does not pass it, until the line is out", ctx do
+    runner = runner!(ctx)
+    run = start!(ctx, [fix(%{"checks" => ["sobelow"], "rounds" => 1})])
+    %{task_id: id} = take!(ctx.agent)
+
+    away = "# sobelow_skip [\"XSS.Raw\"]\nraw(title)\n"
+    HandedIn.commit!(ctx.dir, "fix: the feed", %{"lib/feed.ex" => away})
+    round!(ctx, runner, id)
+
+    assert %{result: "failed", failed: [%{check: "sobelow", why: why}]} = hand_in!(ctx.agent, id)
+    assert unmarked(why) =~ "switches this check off, in lib/feed.ex:1."
+
+    HandedIn.commit!(ctx.dir, "fix: escape it", %{"lib/feed.ex" => "escape(title)\n"})
+    round!(ctx, runner, id)
+    assert reload(ctx, run).state == :succeeded
   end
 
   test "two steps side by side get two branches", ctx do

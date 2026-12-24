@@ -11,7 +11,9 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
       were checked, and the hash of their tree is known. Only a commit with that tree may be opened
       as a pull request;
     * **failed**: a check failed, or what was handed in does not fit the commit it starts from. The
-      agent gets the last lines and one more fix round, or a person takes over after the last one;
+      agent gets the last lines and one more fix round, or a person takes over after the last one.
+      A check that passes fails after all when the change adds a line that switches it off
+      (`MishkaAutomation.Coding.Checks.Skips`);
     * **no result**: something could not be said (a missing tool, a time that was up, a runner that
       went away). It is nobody's proof, and no fix round is spent on it: a person looks, and may run
       the checks again.
@@ -30,7 +32,7 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Coding.{Checks, Clean, Tasks}
-  alias MishkaAutomation.Coding.Checks.Told
+  alias MishkaAutomation.Coding.Checks.{Skips, Told}
   alias MishkaAutomation.{CodingSubmit, CodingTask, Plugins}
 
   @agent_lines 60
@@ -46,9 +48,38 @@ defmodule MishkaAutomation.Coding.Checks.Outcome do
     }
 
     case told.ended do
-      nil -> Checks.act(submit, :hear, known)
-      ended -> over(submit, Map.merge(known, decided(ended, told, submit, known)))
+      nil ->
+        Checks.act(submit, :hear, known)
+
+      ended ->
+        ended(submit, told, ended, %{known | results: judged(known.results, submit, ended)})
     end
+  end
+
+  defp ended(submit, told, ended, known),
+    do: over(submit, Map.merge(known, decided(ended, told, submit, known)))
+
+  # A tool that finds nothing may be content only because the change tells it to look away.
+  defp judged(results, submit, "done") do
+    skips = submit |> Checks.patch(nil) |> Skips.of(submit.wanted)
+
+    for %{"key" => key} = one <- results do
+      case one["at"] == "head" and one["state"] != "no_result" and is_map_key(skips, key) do
+        true -> %{one | "state" => "failed", "why" => switched_off(skips[key])}
+        false -> one
+      end
+    end
+  end
+
+  defp judged(results, _submit, _stopped), do: results
+
+  defp switched_off(skips) do
+    {shown, more} = Enum.split(skips, 3)
+    places = Enum.map(shown, &"#{&1.file}:#{&1.line}")
+
+    gettext("The change adds a line that switches this check off, in {$places}. Take it out.",
+      places: Enum.join(places ++ if(more == [], do: [], else: ["…"]), ", ")
+    )
   end
 
   defp result(one) do

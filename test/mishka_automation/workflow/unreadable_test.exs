@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Workflow.UnreadableTest do
 
   alias MishkaAutomation.{Repo, Signal, StartCount, Workflow}
   alias MishkaAutomation.Triggers.TurnedAway
+  alias MishkaAutomation.Workflow.Definition
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Notify.Notification
 
@@ -130,7 +131,7 @@ defmodule MishkaAutomation.Workflow.UnreadableTest do
       assert has_element?(
                view,
                "[data-testid=workflow-banner][data-kind=unreadable]",
-               "Open it in the builder and publish it again"
+               "Correct it in the builder and publish it again"
              )
 
       {:ok, list, _html} = live(conn, @page)
@@ -143,5 +144,63 @@ defmodule MishkaAutomation.Workflow.UnreadableTest do
 
     assert marked(ctx) == nil
     assert heard(ctx) == :started
+  end
+
+  describe "before anything tried to start it" do
+    test "its page says why nothing would start, not Healthy, and writes nothing", ctx do
+      email!(ctx, "not an address")
+      conn = log_in(build_conn_for_host(), ctx.admin)
+      {:ok, view, _html} = live(conn, @page <> ctx.workflow.id)
+      render_async(view)
+
+      banner = "[data-testid=workflow-banner][data-kind=unreadable]"
+      assert has_element?(view, banner, "It is live, but nothing starts")
+
+      assert view |> element(banner) |> render() |> unmarked() =~
+               "read. Look: This is no email address: &quot;not an address&quot;. Correct it in the builder"
+
+      assert has_element?(view, "[data-testid=workflow-state]", "Starts nothing")
+      refute has_element?(view, "[data-testid=workflow-state]", "Healthy")
+      assert marked(ctx) == nil
+
+      # The start says the same sentence, and marks it.
+      {outcome, _log} = with_log(fn -> heard(ctx) end)
+      assert outcome == :failed
+      assert Ash.get!(Workflow, ctx.workflow.id, tenant(ctx)).unreadable_why =~ "Look: This is no"
+    end
+
+    test "a version that builds keeps its own state", ctx do
+      email!(ctx, "ana@example.org")
+      conn = log_in(build_conn_for_host(), ctx.admin)
+      {:ok, view, _html} = live(conn, @page <> ctx.workflow.id)
+      render_async(view)
+
+      refute has_element?(view, "[data-kind=unreadable]")
+      refute has_element?(view, "[data-testid=workflow-state]", "Starts nothing")
+    end
+
+    test "the row of a workflow an event marked says Starts nothing in its pill", ctx do
+      email!(ctx, "not an address")
+      {_failed, _log} = with_log(fn -> heard(ctx) end)
+      {:ok, list, _html} = live(log_in(build_conn_for_host(), ctx.admin), @page)
+      assert unmarked(render_async(list)) =~ "Starts nothing"
+    end
+  end
+
+  # As a version published before the rule about addresses: its one step sends an email.
+  defp email!(ctx, to) do
+    settings = %{"to" => to, "subject" => "Hello", "body" => "It is in."}
+
+    Repo.query!(
+      "UPDATE mishka_automation_versions SET definition = " <>
+        "jsonb_set(definition, '{steps,0}', (definition #> '{steps,0}') || $2::jsonb) WHERE id = $1",
+      [
+        Ecto.UUID.dump!(ctx.workflow.live_version_id),
+        %{"type" => "cms.send_email", "settings" => settings}
+      ]
+    )
+
+    version = Ash.get!(MishkaAutomation.Version, ctx.workflow.live_version_id, tenant(ctx))
+    assert match?({:ok, _built}, Definition.builder(version.definition)) == (to =~ "@")
   end
 end

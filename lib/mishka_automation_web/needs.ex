@@ -88,9 +88,13 @@ defmodule MishkaAutomationWeb.Needs do
   @doc """
   The design's entry of a workflow something waits in, for its pill: "Waits for a tool", or for
   another reason "Waits: something is off"; nil when nothing waits, or when what it says is more: it
-  fails, or a person is asked.
+  fails, or a person is asked. A live workflow whose version no longer builds "Starts nothing"
+  (`MishkaAutomation.Workflow.Unreadable`), whatever its last run did.
   """
   @spec look(map()) :: Design.entry() | nil
+  def look(%{state: :active, unreadable_since: %DateTime{}}),
+    do: Design.workflow_state(:unreadable)
+
   def look(%{needs_text: text, shown_state: state, waits_for: [_one | _more] = needs})
       when is_binary(text) and state in [:running, :healthy] do
     case Enum.all?(needs, &String.starts_with?(&1, "tool:")) do

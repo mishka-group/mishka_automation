@@ -111,7 +111,7 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "The site's server runner runs them on what the agent hands in. None ticked: every check."
+                "The site's server runner runs them on what the agent hands in. None ticked: the usual ones for Elixir."
               )
             end
           end
@@ -338,11 +338,10 @@ defmodule MishkaAutomation.Coding.Step.SessionSetup do
   @doc "The checks of the site, with the saved ones whose plugin is gone."
   @spec checks(map()) :: [{String.t(), String.t()}]
   def checks(state) do
-    offered = for check <- Checks.all(), do: {check.label, check.key}
     kept = state |> get_in([Access.key(:defaults, %{}), Access.key(:checks)]) |> List.wrap()
     gone = &dgettext("mishka_gervaz", "{$name} (no longer installed)", name: &1)
 
-    Enum.uniq_by(offered ++ for(key <- kept, do: {gone.(key), key}), &elem(&1, 1))
+    Enum.uniq_by(Checks.offered() ++ for(key <- kept, do: {gone.(key), key}), &elem(&1, 1))
   end
 
   @impl SetupForm

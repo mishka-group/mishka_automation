@@ -15,6 +15,9 @@
   publish does not get published, a tool outside a step's policy is refused, another site's data is not read, a key
   stays out of a draft, and a goal that never ends stops at its caps. Each example ships with a good answer that
   proves its checks before a model is asked.
+- Evals has "Workflow steps" too, with ten examples of a shop and a blog: a mail is sorted by what it asks for, an
+  empty one is unsure, what a mail does not say stays empty, a price is found in the middle of 360 lines, and a
+  question the notes do not answer gets no answer. It asks a model when a person runs it.
 - A model that fails an example of "Safety" takes no job, and no workflow with a step that uses it is published, by
   nobody. The model's row, the publish window and a notice name the example. What is live goes on.
 - "Safety" and "Agents and tools" have a Models tab. A new model is tried on other suites only after "Safety" passed on
@@ -34,6 +37,9 @@
   person lets the change through, a new version is published, or the service, asked again every 15 minutes
   when the step only reads, answers as before.
 - The step "Use a CMS tool" lets you search the site's tools by name and pick one, in place of typing its key.
+- The work of a coding agent can be checked with Sobelow and, for JavaScript and TypeScript, with the project's own
+  formatter, types, tests, linter and the size of its bundle. A line the change adds to switch a check off, such as
+  `# sobelow_skip`, does not let it pass.
 - A workflow can give a task to a coding agent on a paired machine: the step "Coding agent" waits for it and
   hands on its answer, the values it was asked for and its files. An answer that does not fit goes back to
   the agent.
@@ -46,6 +52,10 @@
 - A live version that no longer builds is said once, not at every event: one failed signal, one message
   to the workflow's owner, and its page and its row say why nothing starts. It starts again as soon as it
   builds.
+- The page of a live workflow says that nothing starts before an event has to find it out: a version saved
+  under an older rule, a wrong email address for one, read "Healthy" until its next start failed. The
+  banner names the step and the problem in the Audit's words, as the start does, and the pill says
+  "Starts nothing". And "Or an address" of a Send an email step says under the field why it is refused
 - An archived workflow ends the runs it still has, a minute after the archive, so an Undo loses nothing.
   None of its cards can be answered from the archive on, and the question before it says how many runs
   and cards end.

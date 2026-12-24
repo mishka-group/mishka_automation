@@ -9,8 +9,24 @@ defmodule MishkaAutomation.Coding.Checks.Dialyzer do
     label: "Dialyzer",
     summary: "Dialyzer finds no wrong type.",
     order: 50,
-    run: "mix dialyzer",
+    run: "mix dialyzer --format short",
     needs: "mix help dialyzer",
     seconds: 1800,
-    setup: MishkaAutomation.Coding.Checks.Elixir.setup()
+    setup: MishkaAutomation.Coding.Checks.Elixir.setup(),
+    pack: "elixir",
+    profiles: [:strict],
+    kind: :verifier,
+    settings: MishkaAutomation.Coding.Checks.Folder
+
+  alias MishkaAutomation.Coding.Checks.Found
+
+  @impl true
+  def found(lines),
+    do: Found.read(lines, ~r/^(?<file>[^\s:]+):(?<line>\d+)(?::\d+)?:\w+ (?<said>.+)$/)
+
+  @impl true
+  def skip?(file, line) do
+    (Path.basename(file) == ".dialyzer_ignore.exs" and line =~ ~r/\w/) or
+      (MishkaAutomation.Coding.Checks.Elixir.code?(file) and line =~ ~r/@dialyzer\b/)
+  end
 end

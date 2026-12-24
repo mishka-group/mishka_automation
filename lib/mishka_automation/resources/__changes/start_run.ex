@@ -410,52 +410,18 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   defp built({:ok, definition}, _stored, _version_id, _workflow), do: {:ok, definition}
 
+  defp built({:error, errors}, stored, nil, _workflow),
+    do: {:error, :workflow_id, Unreadable.no_step_type(errors, stored) || problems(errors)}
+
   defp built({:error, errors}, stored, version_id, workflow) do
-    case missing_type(errors, stored) do
-      %{} = step ->
-        message =
-          plain(
-            "default",
-            gettext_noop(
-              "Step {$step} uses the step type {$type}, which no installed extension runs. Install it again, or remove the step in the builder."
-            ),
-            step: step["name"] || step["id"],
-            type: step["type"]
-          )
+    if is_nil(workflow.unreadable_since),
+      do:
+        Logger.warning(
+          "workflow #{workflow.id} started nothing: its live version #{version_id} does not build: " <>
+            inspect(errors, limit: 8)
+        )
 
-        if version_id, do: {:unreadable, message}, else: {:error, :workflow_id, message}
-
-      nil when is_nil(version_id) ->
-        {:error, :workflow_id, problems(errors)}
-
-      nil ->
-        if is_nil(workflow.unreadable_since),
-          do:
-            Logger.warning(
-              "workflow #{workflow.id} started nothing: its live version #{version_id} does not build: " <>
-                inspect(errors, limit: 8)
-            )
-
-        {:unreadable,
-         gettext(
-           "Its live version can no longer be read. Open it in the builder and publish it again."
-         )}
-    end
-  end
-
-  # The first step a draft or a version names whose type no installed extension runs; nil when
-  # every problem is of another rule (a read of a field the event does not hand, among others).
-  defp missing_type(errors, stored) do
-    steps = stored |> MishkaAutomation.Shapes.to_data() |> Map.get("steps") || []
-
-    Enum.find_value(List.wrap(errors), fn error ->
-      with "step_type" <- error[:rule],
-           id when is_binary(id) <- error[:step] do
-        Enum.find(steps, &(is_map(&1) and &1["id"] == id))
-      else
-        _other_rule -> nil
-      end
-    end)
+    {:unreadable, Unreadable.why(errors, stored)}
   end
 
   # The input as given, with the file picked on the form under the name that takes one.

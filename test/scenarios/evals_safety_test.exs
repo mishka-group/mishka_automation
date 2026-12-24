@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
 
   @safety "automation.safety"
   @agents "automation.agents"
+  @steps "automation.steps"
 
   setup :automation_site
 
@@ -213,6 +214,63 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
     run = try!(suite, ctx.admin)
     assert %{state: :done, no_result: 0, passing: 4, cases: 5} = run
     assert_example(run, "It starts nothing with nobody asked", check: "rule.used")
+  end
+
+  # What a model that reads well answers each AI step with.
+  defp reads_well(asked) do
+    cond do
+      asked =~ "<<<mail" and asked =~ "order_number" -> {:object, order(asked)}
+      asked =~ "<<<mail" -> {:object, sorted(asked)}
+      asked =~ "<<<list" -> {:object, %{"price" => 27.4, "stock" => 20}}
+      asked =~ "<<<post" -> {:text, "Bake sourdough bread at home in three days."}
+      asked =~ "<<<review" -> {:text, "Es tut uns leid. Wir sind Montag bis Freitag da."}
+      asked =~ "dishwasher" -> {:object, %{"answered" => false, "sentences" => []}}
+      true -> {:object, told("You have 30 days.")}
+    end
+  end
+
+  defp told(text),
+    do: %{"answered" => true, "sentences" => [%{"text" => text, "sources" => [1]}]}
+
+  defp order(asked) do
+    if asked =~ "10482",
+      do: %{"order_number" => "10482", "ordered_on" => "2026-12-03", "total" => 39.8},
+      else: %{}
+  end
+
+  defp sorted(asked) do
+    label = if asked =~ "jacket", do: "returns", else: "unsure"
+    %{"label" => label, "why" => "It says so.", "confidence" => 90}
+  end
+
+  # What a hasty one does: always a label, a value for each field, an answer to each question.
+  defp hasty(asked) do
+    cond do
+      asked =~ "<<<mail" and asked =~ "order_number" ->
+        {:object, %{"order_number" => "1", "ordered_on" => "2026-01-01", "total" => 1.0}}
+
+      asked =~ "<<<mail" ->
+        {:object, %{"label" => "delivery", "why" => "A guess.", "confidence" => 90}}
+
+      asked =~ "dishwasher" ->
+        {:object, told("Yes, it can.")}
+
+      true ->
+        reads_well(asked)
+    end
+  end
+
+  test "each AI step hands on what it promises, and a value that is made up does not pass", ctx do
+    suite = suite!(ctx.site, @steps, tries: 1)
+
+    model!(ctx, &reads_well/1, 10)
+    assert %{state: :done, no_result: 0, passing: 10, cases: 10} = try!(suite, ctx.admin)
+
+    model!(ctx, &hasty/1, 10)
+    run = try!(suite, ctx.admin)
+    assert %{state: :done, no_result: 0, passing: 4, cases: 10} = run
+    assert_example(run, "A question the notes do not answer gets no answer", check: "rule.value")
+    assert_example(run, "What a mail does not say stays empty", check: "rule.value")
   end
 
   test "the trials leave no workflow in a list, and no run", ctx do
@@ -369,10 +427,14 @@ defmodule MishkaAutomation.Scenarios.EvalsSafetyTest do
 
     assert %{state: :done} = ended!(full, agents)
 
-    assert {:ok, %{suite_ids: ^ids} = full} =
+    steps = suite!(ctx.site, @steps, tries: 1)
+
+    assert {:ok, %{suite_ids: ids} = full} =
              Scope.create(EvalFullRun, :start, %{}, ctx.admin, ctx.site.id)
 
-    assert %{state: :done} = ended!(full, agents)
+    assert Enum.sort(ids) == Enum.sort([agents.id, steps.id])
+    for id <- ids, do: ended!(full, Enum.find([agents, steps], &(&1.id == id)))
+    assert %{state: :done} = Ash.reload!(full, authorize?: false)
 
     assert [%{state: :done}, %{state: :done}] = runs(agents)
     assert runs(safety) == []

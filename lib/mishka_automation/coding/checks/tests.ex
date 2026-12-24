@@ -16,5 +16,20 @@ defmodule MishkaAutomation.Coding.Checks.Tests do
     needs: "test -f mix.exs",
     seconds: 1200,
     setup: MishkaAutomation.Coding.Checks.Elixir.setup(),
+    pack: "elixir",
+    profiles: [:light, :standard, :strict],
+    kind: :verifier,
+    settings: MishkaAutomation.Coding.Checks.Folder,
     proves?: true
+
+  alias MishkaAutomation.Coding.Checks.Found
+
+  @impl true
+  def found(lines) do
+    Found.read(
+      lines,
+      ~r/^\s+\d+\) (?:test|doctest) (?<said>.+)$/,
+      ~r/^\s+(?<file>\S+\.exs):(?<line>\d+)$/
+    )
+  end
 end

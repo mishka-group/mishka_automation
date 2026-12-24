@@ -27,7 +27,7 @@ the site ◀── a report: lines, turn, cost ── the machine
 |---|---|---|
 | `:coding_agents`, `"automation:coding:agents"` | `Coding.Agent`: the ways work reaches it, `:pull` and `:push`, and the lines that add the hub to it | Claude Code (both ways), Codex and OpenCode (`:pull`) |
 | `:coding_boxes`, `"automation:coding:boxes"` | `Coding.Box`: whether untrusted work may run in it, and what is missing while no runner has it | container, gVisor, microVM |
-| `:coding_checks`, `"automation:coding:checks"` | `Coding.Check`: the command, its time, what it needs, and a hint for the agent when it fails | format, compile, tests, Credo, Dialyzer |
+| `:coding_checks`, `"automation:coding:checks"` | `Coding.Check`: the command, its time, its options, what it needs, a hint for the agent and the places it names when it fails | the packs Elixir, and JS and TypeScript |
 | `:coding_hosts`, `"automation:coding:hosts"` | `Coding.Host`: repositories, the work of an issue, a commit's tree, a pull request, its checks | GitHub |
 
 The program that starts an agent or a box is the runner's, never the site's.
@@ -272,13 +272,34 @@ tasks.submit ▶ an address ▶ git format-patch | curl ▶ the server runner ch
 | `:no_result` | something could not be said: a tool is missing, the time was up, the runner went away | a person, and no fix round is spent |
 | `:closed` | the task was stopped or freed | nothing: its runner is told to stop |
 
-A task names its checks, or must pass all of the site's. A repository without Credo or Dialyzer needs a task
-that names the others, since no result never counts as passed.
+**The packs.** Each check says which pack it is in, from which profile it is on there, and whether it is a
+rule or runs something real:
+
+| Pack | Light | Standard adds | Strict adds |
+|---|---|---|---|
+| Elixir (`elixir`) | `format`, `compile`, `test` | `credo`, `sobelow` | `dialyzer` |
+| JS and TypeScript (`js`) | `js.format`, `js.types`, `js.test` | `js.lint` | `js.bundle` |
+
+- A task names its checks. One that names none must pass `format`, `compile`, `test`, `credo` and `dialyzer`;
+  the others run only when they are picked (`picked?`). No result never counts as passed, so a repository
+  without Credo or Dialyzer needs a task that names the others.
+- The JS checks use the project's own programs: Biome or Prettier, `tsc`, Biome or ESLint, and the scripts
+  `test` and `build` of its `package.json`. The image of the server runner needs Node, and the site's list
+  of hosts `registry.npmjs.org`.
+- **An option** is a value of a fixed shape: the `folder` a check runs in, and for the bundle the folder of
+  the build and its limit. It reaches the shell as a quoted variable, never as a part of a line. No page
+  sets one yet, so each runs with its start value (#340).
+- **What a tool printed** is read into places, each with its file, line and sentence (`Coding.Checks.Found`).
+
+**A line that switches a check off**, such as `# sobelow_skip`, `credo:disable-for-next-line`, `eslint-disable` or
+`@ts-ignore`, fails that check when the agent's change adds it, and the agent hears where the line stands. What stood
+in the file before does not count. A check of your own names its lines with `skip?/2`.
 
 **The evidence.** The tests also run on the agent's first commit alone. They must fail there and pass on the
 branch: that is how a person sees that the failing test came before the fix.
 
-A check of your own is a module behind `"automation:coding:checks"` (the example is in `Coding.Check`).
+A check of your own is a module behind `"automation:coding:checks"` (the example is in `Coding.Check`). Name a
+pack with `pack:` to put it there.
 
 ### A step of a workflow
 

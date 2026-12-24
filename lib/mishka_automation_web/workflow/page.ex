@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
          {:ok, loaded} <- Ash.load(workflow, loads(), actor: actor, tenant: workflow.site_id) do
       {:ok,
        loaded
+       |> Unreadable.seen()
        |> failing_call(actor)
        |> skipping_connection(actor)
        |> budgeted(actor)

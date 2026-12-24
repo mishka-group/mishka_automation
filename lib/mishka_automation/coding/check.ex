@@ -20,8 +20,27 @@ defmodule MishkaAutomation.Coding.Check do
           run: "mix assets.build",
           seconds: 600
       end
+
+  ## Options
+
+  A check may have options, each of a shape its `settings` name (`MishkaAutomation.Coding.Checks.Folder`).
+  They reach its shell lines as variables, quoted, and never as a part of a line (`with_options/2`): `folder` is
+  where it runs, and any other is read by its name, `"$most_kb"`.
+
+  ## What it found
+
+  `found/1` reads the lines the tool printed into places: the file, the line and what is wrong there. A
+  check without it tells its lines and nothing more (`MishkaAutomation.Coding.Checks.Found.read/2`
+  reads most of them).
+
+  ## What switches it off
+
+  Many tools pass over code under a comment such as `# sobelow_skip`. `skip?/2` knows such a line. One that the
+  agent's change adds is found like a mistake, and the check does not pass
+  (`MishkaAutomation.Coding.Checks.Skips`).
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
   guardedstruct do
@@ -34,6 +53,10 @@ defmodule MishkaAutomation.Coding.Check do
       enforce: true,
       derives: "validate(string, not_empty, max_len=2000)",
       doc: "The shell line."
+
+    field :shown, String.t(),
+      derives: "validate(optional=[string, not_empty, max_len=80])",
+      doc: "What a page calls the line, for one that is long."
 
     field :needs, String.t(),
       derives: "validate(optional=[string, not_empty, max_len=2000])",
@@ -50,6 +73,31 @@ defmodule MishkaAutomation.Coding.Check do
       derives: "validate(list, max_len=5, each=[string, not_empty, max_len=2000])",
       doc: "Shell lines that run once before all checks; the same line of two checks runs once."
 
+    field :pack, String.t(),
+      derives: "validate(optional=[string, not_empty, max_len=80])",
+      doc: "The pack it is in, such as `elixir`."
+
+    field :profiles, list(atom()),
+      default: [:light, :standard, :strict],
+      derives: "validate(list, not_empty)",
+      doc: "The profiles of its pack it is on in."
+
+    field :kind, atom(),
+      default: :verifier,
+      derives: "validate(enum=Atom[rule::verifier])",
+      doc: "Plain reading of the code, or something real that is run."
+
+    field :security, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether what it finds takes two people to be marked as known."
+
+    field :picked?, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc:
+        "Whether it runs only for a task that names it: a task that names no check gets the others."
+
     field :proves?, boolean(),
       default: false,
       derives: "validate(boolean)",
@@ -62,5 +110,60 @@ defmodule MishkaAutomation.Coding.Check do
              optional: true,
              doc:
                "One sentence for the agent on how to mend what failed, for the last `lines` the check printed."
+
+    callback :found,
+             [lines :: [String.t()]],
+             [found()],
+             optional: true,
+             doc: "The places the last `lines` name, in their order."
+
+    callback :skip?,
+             [file :: String.t(), line :: String.t()],
+             boolean(),
+             optional: true,
+             doc: "Whether `line` of `file` switches the check off for some of the code."
   end
+
+  @typedoc "A place a check found: the file, the line when the tool says it, and what is wrong there."
+  @type found :: %{file: String.t(), line: pos_integer() | nil, said: String.t()}
+
+  @doc """
+  `check` with its shell lines as they run with `given`, the values of its options by name; those it is not
+  given start as its `settings` say. Each value goes in as a quoted variable, so nothing in it is ever read
+  as a command.
+  """
+  @spec with_options(t(), map()) :: {:ok, t()} | {:error, String.t()}
+  def with_options(%{settings: nil} = check, _given), do: {:ok, check}
+
+  def with_options(%{settings: settings} = check, given) do
+    case settings.builder(given) do
+      {:ok, options} ->
+        {:ok, lines(check, Map.from_struct(options))}
+
+      {:error, _errors} ->
+        {:error, gettext("The options of the check {$name} do not fit it.", name: check.label)}
+    end
+  end
+
+  @doc false
+  def lines(check, options) do
+    line = &line(&1, options)
+
+    %{
+      check
+      | run: line.(check.run),
+        needs: check.needs && line.(check.needs),
+        setup: Enum.map(check.setup, line)
+    }
+  end
+
+  defp line(line, options) do
+    options = Map.reject(options, &(&1 in [folder: ".", folder: nil]))
+    set = Enum.map(Enum.sort(options), fn {name, value} -> "#{name}=#{quoted(value)}" end)
+    go = if is_map_key(options, :folder), do: ["cd -- \"$folder\" || exit 1"], else: []
+
+    Enum.join(set ++ go ++ [line], "\n")
+  end
+
+  defp quoted(value), do: "'" <> String.replace(to_string(value), "'", "'\\''") <> "'"
 end

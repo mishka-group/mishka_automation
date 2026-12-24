@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Coding.Checks.Runner do
   require Ash.Query
 
   alias MishkaAutomation.{Coding, CodingMachine, CodingSubmit, Plugins}
-  alias MishkaAutomation.Coding.{Checks, Envelope, Repositories, Workspace}
+  alias MishkaAutomation.Coding.{Check, Checks, Envelope, Repositories, Workspace}
   alias MishkaAutomation.Coding.Checks.{Outcome, Told, Work}
   alias MishkaAutomation.Coding.Machines.{Code, Hello}
 
@@ -137,8 +137,21 @@ defmodule MishkaAutomation.Coding.Checks.Runner do
   end
 
   defp built(submit, machine, box, place) do
-    checks = Enum.filter(Checks.all(), &(&1.key in submit.wanted))
+    wanted = Enum.filter(Checks.all(), &(&1.key in submit.wanted))
 
+    with {:ok, checks} <- lined(wanted), do: built(submit, machine, box, place, checks)
+  end
+
+  defp lined(checks) do
+    Enum.reduce_while(Enum.reverse(checks), {:ok, []}, fn check, {:ok, lined} ->
+      case Check.with_options(check, %{}) do
+        {:ok, check} -> {:cont, {:ok, [check | lined]}}
+        {:error, sentence} -> {:halt, {:error, sentence}}
+      end
+    end)
+  end
+
+  defp built(submit, machine, box, place, checks) do
     %{
       machine: machine.id,
       task: submit.task_id,

@@ -4,13 +4,14 @@
 
 defmodule MishkaAutomation.Coding.Checks.CommandsTest do
   @moduledoc """
-  The five checks Automation starts with (#24), each run as its command on a small Mix project: every
-  one passes on good code, and the one that is about a planted fault fails.
+  The checks of the pack Elixir (#24, #340), each run as its command on a small Mix project: every one
+  passes on good code, and the one that is about a planted fault fails and names the place.
   """
 
   use ExUnit.Case, async: true
 
   alias MishkaAutomation.Coding.Checks
+  alias MishkaAutomation.Coding.Checks.Found
 
   @moduletag :tmp_dir
 
@@ -54,11 +55,14 @@ defmodule MishkaAutomation.Coding.Checks.CommandsTest do
   end
 
   # A runner starts with a clean environment, and so does this.
-  defp passes?(line, dir) do
-    env = [{"MIX_ENV", nil}, {"MIX_BUILD_PATH", nil}, {"MIX_TEST_PARTITION", nil}]
-    {_said, status} = System.cmd("sh", ["-c", line], cd: dir, env: env, stderr_to_stdout: true)
+  defp passes?(line, dir), do: line |> ran(dir) |> elem(1) == 0
 
-    status == 0
+  defp ran(line, dir) do
+    env = [{"MIX_ENV", nil}, {"MIX_BUILD_PATH", nil}, {"MIX_TEST_PARTITION", nil}]
+    {said, status} = System.cmd("sh", ["-c", line], cd: dir, env: env, stderr_to_stdout: true)
+    # The box has the repository at /work.
+    said = said |> String.replace(~r/\e\[[0-9;]*m/, "") |> String.replace(dir, "/work")
+    {String.split(said, "\n"), status}
   end
 
   test "good code passes format, compile and tests, and each has what it needs", ctx do
@@ -80,15 +84,39 @@ defmodule MishkaAutomation.Coding.Checks.CommandsTest do
       }
     }
 
-    for {key, files} <- faults do
-      write!(ctx.tmp_dir, files)
-      refute passes?(ctx.checks[key].run, ctx.tmp_dir), "#{key} passes on its fault"
-    end
+    found =
+      for {key, files} <- faults, into: %{} do
+        write!(ctx.tmp_dir, files)
+        {lines, status} = ran(ctx.checks[key].run, ctx.tmp_dir)
+        assert status != 0, "#{key} passes on its fault"
+        {key, Found.of(key, lines)}
+      end
+
+    assert [%{file: "lib/shop.ex", line: nil, said: "It is not formatted."}] = found["format"]
+    assert [%{file: "lib/shop.ex", line: 2, said: "variable" <> _unused}] = found["compile"]
+
+    assert [%{file: "test/shop_test.exs", line: 4, said: "guests see no draft" <> _module}] =
+             found["test"]
   end
 
-  test "without the tool Credo and Dialyzer say so, and a repository that is no Mix project too",
+  test "Credo, Sobelow and Dialyzer name the file and the line", _ctx do
+    for {key, line, said} <- [
+          {"credo", "lib/shop.ex:12:5: R: Modules should have a @moduledoc tag.",
+           "Modules should have a @moduledoc tag."},
+          {"sobelow", "lib/shop.ex:12: SQL.Query: SQL injection", "SQL.Query: SQL injection"},
+          {"dialyzer", "lib/shop.ex:12:7:no_return Function run/0 has no local return.",
+           "Function run/0 has no local return."}
+        ] do
+      assert Found.of(key, ["Checking 3 files", line, "done"]) ==
+               [%{file: "lib/shop.ex", line: 12, said: said}]
+    end
+
+    assert Found.of("gone", ["lib/shop.ex:12: a"]) == []
+  end
+
+  test "without the tool Credo, Sobelow and Dialyzer say so, and a repository that is no Mix project too",
        ctx do
-    for key <- ~w(credo dialyzer), do: refute(passes?(ctx.checks[key].needs, ctx.tmp_dir))
+    for key <- ~w(credo sobelow dialyzer), do: refute(passes?(ctx.checks[key].needs, ctx.tmp_dir))
 
     ctx.tmp_dir |> Path.join("mix.exs") |> File.rm!()
 

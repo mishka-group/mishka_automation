@@ -164,6 +164,50 @@ defmodule MishkaRunner.RealContainerTest do
     assert why =~ "The image has no socat, so it has no way out."
   end
 
+  @node "mishka-runner-test:node"
+  @lines Path.expand("../../../test/fixtures/coding/js_checks.json", __DIR__)
+
+  # The project of the checks of the pack "JS and TypeScript", in a folder of its repository.
+  @project %{
+    "apps/web/package.json" => """
+    {"name": "shop", "version": "1.0.0", "type": "module",
+     "scripts": {"test": "node --test", "build": "mkdir -p dist && cp price.js dist/price.js"}}
+    """,
+    "apps/web/package-lock.json" => """
+    {"name": "shop", "version": "1.0.0", "lockfileVersion": 3, "packages": {"": {"name": "shop", "version": "1.0.0"}}}
+    """,
+    "apps/web/price.js" => "export const price = () => 2;\n",
+    "apps/web/price.test.js" => """
+    import test from "node:test";
+    import assert from "node:assert";
+    import { price } from "./price.js";
+    test("the price", () => assert.equal(price(), 1));
+    """
+  }
+
+  test "the site's lines for a JavaScript project run as they are", context do
+    %{site: site, base: base, tmp_dir: tmp_dir} = context
+    image!(tmp_dir, @node, @base <> "RUN apk add --no-cache nodejs npm\n")
+    env(%{"MISHKA_RUNNER_IMAGE" => @node})
+    %{"setup" => setup, "checks" => checks} = @lines |> File.read!() |> JSON.decode!()
+
+    fix = %{"apps/web/price.js" => "export const price = () => 1;\n"}
+    {patch, _tree} = patch(tmp_dir, base, [{@project, "a failing test"}, {fix, "the fix"}])
+
+    work =
+      StandInSite.check(site, patch, base: base, setup: setup, checks: checks, first: "js.test")
+
+    StandInSite.hand(site, [work])
+    report = told(StandInSite.task(work))
+
+    assert %{"ended" => "done", "checks" => [first, tests, bundle]} = report
+    assert %{"key" => "js.test", "at" => "first", "state" => "failed"} = first
+    assert Enum.any?(first["lines"], &(&1 =~ "test at price.test.js:4"))
+    assert %{"key" => "js.test", "at" => "head", "state" => "passed"} = tests
+    assert %{"key" => "js.bundle", "state" => "passed"} = bundle
+    assert "0 KB of JavaScript, compressed. The limit is 20 KB." in bundle["lines"]
+  end
+
   test "a stop leaves no container", %{site: site, base: base, tmp_dir: tmp_dir} do
     {patch, _tree} = patch(tmp_dir, base, [{%{"price.txt" => "right\n"}, "the fix"}])
     checks = [check("quick", "true"), check("slow", "trap '' TERM; sleep 1000")]
