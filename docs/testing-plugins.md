@@ -556,6 +556,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:trigger_types"` | `%{modules: [...]}` | `MishkaAutomation.TriggerType` modules | `plugin_points_test.exs` |
 | `"automation:templates"` | `%{modules: [...], entries:, context:}` | `MishkaAutomation.Template` modules and entries | `templates_test.exs` |
 | `"automation:ask"` | `%{asks: nil, site_id:}` | `asks:`, a module with `ask/1` and `available?/2` | `ai/ask_test.exs` |
+| `"automation:drafter"` | `%{drafter: nil, site_id:}` | `drafter:`, a `MishkaAutomation.Drafter` module | `drafter_test.exs` |
 | `"automation:pipe_kinds"` | `%{modules: [...]}` | `MishkaAutomation.PipeKind` modules | `pipe_kinds_test.exs` |
 | `"automation:pipe_colours"` | `%{modules: [...]}` | `MishkaAutomation.PipeColour` modules, the palette of a line's colour | `pipe_colour_test.exs` |
 | `"automation:risk_classes"` | `%{modules: [...]}` | `MishkaAutomation.RiskClass` modules, asked before the core's | `plugin_points_test.exs` |

@@ -40,6 +40,10 @@ defmodule MishkaAutomation.Builder.Door do
   @spec run(String.t(), atom(), map(), keyword()) :: {:ok, term()} | {:error, term()}
   def run(ask, action, args, opts), do: through(fn -> Assistant.run(ask, action, args, opts) end)
 
+  @doc "The builder's sentence for an ask that is over (`MishkaCmsBuilder.Assistant.over/0`)."
+  @spec over() :: String.t()
+  def over, do: if(there?(), do: Assistant.over(), else: gone())
+
   defp through(call) do
     case there?() do
       true -> call.()

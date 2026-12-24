@@ -47,6 +47,8 @@ defmodule MishkaAutomation.AssistantMessage do
   (`MishkaAutomation.Topics.assistant/1`).
   """
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
   use Ash.Resource,
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
@@ -55,12 +57,80 @@ defmodule MishkaAutomation.AssistantMessage do
     notifiers: [Ash.Notifier.PubSub]
 
   alias MishkaAutomation.Builder.Changed
+  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Agent.SecretShapes
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @ended [:done, :asks, :stopped, :failed]
+  @longest 4_000
+
+  @doc """
+  What a person typed, as it is kept and sent: a secret in it is hidden before anything reads or keeps
+  it, the value after a name that reads like one, as in a run's log, and any word shaped like a key. A
+  message with nothing in it, or with more than #{@longest} letters, is a sentence that says so.
+  """
+  @spec words(term()) :: {:ok, String.t()} | {:error, String.t()}
+  def words(text) when is_binary(text) do
+    text = String.trim(text)
+
+    case String.length(text) do
+      0 -> {:error, gettext("Write what you want first.")}
+      many when many > @longest -> {:error, too_long()}
+      _fits -> {:ok, text |> Lines.received_text() |> without_keys()}
+    end
+  end
+
+  def words(_text), do: {:error, gettext("Write what you want first.")}
+
+  defp too_long,
+    do: gettext("A message holds at most {$most :number} letters.", most: @longest)
+
+  defp without_keys(text) do
+    Regex.replace(~r/[^\s"'`,;()<>\[\]]{12,}/u, text, fn word ->
+      if SecretShapes.secret_shaped?(word), do: "[hidden]", else: word
+    end)
+  end
+
+  @doc "Keeps what the person `person_id` says about `workflow`: its `text` (`words/1`) and the step it is `about`."
+  @spec said(map(), String.t(), map()) :: {:ok, t()} | {:error, term()}
+  def said(workflow, person_id, words) do
+    about = %{
+      document_kind: MishkaAutomationWeb.Builder.WorkflowKind.key(),
+      document_id: workflow.id,
+      person_id: person_id
+    }
+
+    __MODULE__
+    |> Ash.Changeset.for_create(:say, Map.merge(words, about),
+      tenant: workflow.site_id,
+      authorize?: false
+    )
+    |> Ash.create()
+  end
+
+  @doc """
+  Whether the newest message about the workflow `id` of `site_id` is one `person_id` wrote that nothing
+  answered: the sentence a new workflow was started with (`MishkaAutomation.Resources.Changes.KeepWish`),
+  which waits for their page to send it. One query.
+  """
+  @spec waiting?(String.t(), String.t(), String.t()) :: boolean()
+  def waiting?(id, site_id, person_id) do
+    __MODULE__
+    |> Ash.Query.for_read(:of_document, %{
+      document_kind: MishkaAutomationWeb.Builder.WorkflowKind.key(),
+      document_id: id
+    })
+    |> Ash.Query.select([:role, :person_id])
+    |> Ash.Query.limit(1)
+    |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+    |> case do
+      [%{role: :person, person_id: ^person_id}] -> true
+      _answered_or_none -> false
+    end
+  end
 
   @doc "The answer the run `run_id` of `site_id` was started for, however it stands, or nil. One query."
   @spec of_run(String.t(), String.t()) :: t() | nil

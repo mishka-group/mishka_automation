@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
 
   alias MishkaAutomationWeb.Builder.{Live, Nodes}
   alias MishkaAutomationWeb.Routes
+  alias Phoenix.LiveView.JS
 
   attr(:session, :map, required: true, doc: "the builder's session of the workflow")
   attr(:overlay, :map, default: %{}, doc: "the builder's overlay of the latest run")
@@ -30,6 +31,13 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   @doc "The run log along the foot of the builder's canvas: the line, or the run panel."
   def foot(assigns) do
     ~H"""
+    <span
+      :if={@overlay[:wish?]}
+      id="automation-opens-assistant"
+      data-testid="builder-opens-assistant"
+      hidden
+      phx-mounted={JS.push("set_rail_tab", value: %{tab: "assistant"})}
+    />
     <.newer_draft :if={@overlay[:newer_draft]} session={@session} />
     <div :if={is_nil(@overlay[:run])} class="bg-(--pb-work) px-3.5 pb-3 pt-2">
       <.bar overlay={@overlay} />

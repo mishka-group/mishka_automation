@@ -280,27 +280,29 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert_patch(view, @root <> "?template=call_after_approval")
   end
 
-  test "the head offers Describe what you want, a Sample until the assistant exists, and Start empty, each opening the New workflow form",
+  test "the head offers Describe what you want and Start empty, each opening the New workflow form on its answer",
        ctx do
-    {view, _html} = open(ctx, "")
-    assert has_element?(view, "[data-testid=templates-header-start_empty]", "Start empty")
-    refute has_element?(view, "[data-testid=templates-header-start_empty-sample]")
+    for {key, label} <- [{"describe", "Describe what you want"}, {"start_empty", "Start empty"}] do
+      {view, _html} = open(ctx, "")
+      button = "[data-testid=templates-header-#{key}]"
+      refute has_element?(view, button, "Sample")
+      view |> element(button, label) |> render_click()
+      start = String.replace_prefix(key, "start_", "")
+      assert_redirect(view, "/admin/dashboard/automation/workflows?new=#{start}")
+    end
+  end
+
+  test "where no template matches, the assistant is offered instead", ctx do
+    {view, _html} = open(ctx, "?q=nothing-is-called-this")
 
     assert has_element?(
              view,
-             "[data-testid=templates-header-describe] [data-testid=templates-header-describe-sample]",
-             "Sample"
+             "[data-testid=templates-empty]",
+             "You can also describe what you want"
            )
 
-    view
-    |> element("[data-testid=templates-header-describe]", "Describe what you want")
-    |> render_click()
-
-    assert_redirect(view, "/admin/dashboard/automation/workflows?new=empty")
-
-    {view, _html} = open(ctx, "")
-    view |> element("[data-testid=templates-header-start_empty]") |> render_click()
-    assert_redirect(view, "/admin/dashboard/automation/workflows?new=empty")
+    view |> element("[data-testid=templates-empty-describe]") |> render_click()
+    assert_redirect(view, "/admin/dashboard/automation/workflows?new=describe")
   end
 
   test "a template that declares a usual cost shows it in the Pick step and the Use window, one that does not shows its steps' cost",

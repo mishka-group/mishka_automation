@@ -59,6 +59,9 @@ defmodule MishkaAutomation.AI.Assistant do
     * `{:error, sentence}`: the person may not edit this workflow, the page is not theirs, the
       answer before it still works, or the message is empty or too long. Nothing is kept.
 
+  A workflow made with "Describe it" (#325) has its first message already: `ask_kept/2` answers it, for
+  the person who wrote it, once.
+
   `stop/2` ends the answer that works, `clear/2` the talk. A page that shows the talk asks
   `standing/1` who answers there and `talk/3` for the messages, a page of them at a time.
 
@@ -68,6 +71,8 @@ defmodule MishkaAutomation.AI.Assistant do
   `:document_kind`, `:document_id`, `:run_id` (nil when none was started) and `:actor_id`; its end is
   `MishkaAutomation.Resources.Actions.EndAnswer`'s `:answered`. Never the words.
   """
+
+  @behaviour MishkaAutomation.Drafter
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -79,18 +84,15 @@ defmodule MishkaAutomation.AI.Assistant do
   alias MishkaAutomation.AI.StepType.Agent.LeftOut
   alias MishkaAutomation.{AssistantMessage, People, Run, Scope, Shapes, Workflow}
   alias MishkaAutomation.Builder.Door
-  alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Hub.{Caller, Catalog}
   alias MishkaAutomation.Resources.Actions.EndAnswer
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.Builder.WorkflowKind
-  alias MishkaCmsCore.Agent.SecretShapes
 
   @key "automation"
   @job "assistant"
   @asked [:mishka_cms, :automation_assistant, :asked]
   @tools ~w(workflows.read_graph workflows.step_types workflows.apply workflows.check)
-  @longest 4_000
   @page 20
   @talk 6
   @talk_letters 2_000
@@ -156,6 +158,7 @@ defmodule MishkaAutomation.AI.Assistant do
   @spec available?(String.t()) :: boolean()
   def available?(site_id), do: match?({:ok, _job}, ready(site_id))
 
+  @impl MishkaAutomation.Drafter
   @doc "Why it cannot answer on `site_id`, for the page that would offer it; nil when it can. Two queries."
   @spec missing(String.t()) :: String.t() | nil
   def missing(site_id) do
@@ -244,52 +247,64 @@ defmodule MishkaAutomation.AI.Assistant do
   @spec ask(document(), String.t(), map(), keyword()) ::
           {:ok, AssistantMessage.t()} | {:error, :not_available | String.t()}
   def ask(%{kind: kind, id: id, token: token}, text, person, opts \\ []) do
-    with {:ok, text} <- worded(text),
+    with {:ok, text} <- AssistantMessage.words(text),
          {:ok, workflow} <- editable(kind, id, person),
          {:ok, job} <- job(workflow.site_id),
          {:ok, talk} <- free(workflow) do
-      asked = %{
-        workflow: workflow,
-        person: person,
-        text: text,
-        talk: talk,
-        job: job,
-        about: opts[:about]
-      }
+      answered(
+        %{
+          workflow: workflow,
+          person: person,
+          text: text,
+          talk: talk,
+          job: job,
+          about: opts[:about]
+        },
+        token
+      )
+    end
+  end
 
-      case rule(workflow.site_id, person) do
-        :ok -> started(asked, token)
-        {:error, sentence} -> asked |> kept(%{state: :failed, note: sentence}) |> told()
-      end
+  @doc """
+  Starts the answer of the message that waits about `document`, when its newest one is `person`'s own
+  and nothing answered it: the sentence they started the workflow with. `:none` when there is none, so
+  a page that is loaded again sends nothing twice, and the errors of `ask/4`, after which it still
+  waits.
+  """
+  @spec ask_kept(document(), map()) ::
+          {:ok, AssistantMessage.t()} | :none | {:error, :not_available | String.t()}
+  def ask_kept(%{kind: kind, id: id, token: token}, %{id: person_id} = person) do
+    with {:ok, workflow} <- editable(kind, id, person),
+         {:ok, [%{role: :person, person_id: ^person_id} = said | before]} <- free(workflow),
+         {:ok, job} <- job(workflow.site_id) do
+      answered(
+        %{
+          workflow: workflow,
+          person: person,
+          text: said.text,
+          talk: before,
+          job: job,
+          about: said.about,
+          said: said
+        },
+        token
+      )
+    else
+      {:ok, _nothing_waits} -> :none
+      {:error, why} -> {:error, why}
+    end
+  end
+
+  defp answered(%{workflow: workflow, person: person} = asked, token) do
+    case rule(workflow.site_id, person) do
+      :ok -> started(asked, token)
+      {:error, sentence} -> asked |> kept(%{state: :failed, note: sentence}) |> told()
     end
   end
 
   defp job(site_id) do
     with {:error, _why} <- ready(site_id), do: {:error, :not_available}
   end
-
-  # A secret typed into a message is hidden before anything reads or keeps it: the value after a name
-  # that reads like one, as in a run's log, and any word shaped like a key.
-  defp worded(text) when is_binary(text) do
-    text = String.trim(text)
-
-    case String.length(text) do
-      0 -> {:error, gettext("Write what you want first.")}
-      many when many > @longest -> {:error, too_long()}
-      _fits -> {:ok, text |> Lines.received_text() |> without_keys()}
-    end
-  end
-
-  defp worded(_text), do: {:error, gettext("Write what you want first.")}
-
-  defp without_keys(text) do
-    Regex.replace(~r/[^\s"'`,;()<>\[\]]{12,}/u, text, fn word ->
-      if SecretShapes.secret_shaped?(word), do: "[hidden]", else: word
-    end)
-  end
-
-  defp too_long,
-    do: gettext("A message holds at most {$most :number} letters.", most: @longest)
 
   # The kind is one this version serves, and the workflow one the person may edit, as the builder
   # asks before it opens it.
@@ -384,13 +399,18 @@ defmodule MishkaAutomation.AI.Assistant do
   # All of it or nothing: with the answer refused because another one works, no run is there.
   defp kept(asked, answer) do
     Ash.transact([AssistantMessage, Workflow, Run], fn ->
-      with {:ok, _said} <- write(:say, Map.take(asked, [:text, :about]), asked),
+      with {:ok, _said} <- said_before(asked),
            {:ok, run_id} <- run(answer, asked),
            {:ok, message} <- write(:answer, Map.put(answer, :run_id, run_id), asked) do
         message
       end
     end)
   end
+
+  defp said_before(%{said: said}), do: {:ok, said}
+
+  defp said_before(%{workflow: workflow, person: person} = asked),
+    do: AssistantMessage.said(workflow, person.id, Map.take(asked, [:text, :about]))
 
   defp write(action, params, %{workflow: workflow, person: person}) do
     about = %{

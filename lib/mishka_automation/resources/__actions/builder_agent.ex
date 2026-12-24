@@ -47,6 +47,10 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   # The most refusals one answer tells.
   @refusals 8
 
+  @page_gone gettext_noop(
+               "The page this was asked on was closed or loaded again, so nothing more can be changed from here. Open the workflow and ask again."
+             )
+
   @impl true
   def run(input, opts, context) do
     call = %{
@@ -200,7 +204,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
       refused
       |> List.wrap()
       |> Enum.flat_map(&(Map.get(&1, :errors) || [&1]))
-      |> Enum.map(&Map.get(&1, :message))
+      |> Enum.map(&(Map.get(&1, :message) || Map.get(&1, :sentence)))
       |> Enum.filter(&is_binary/1)
       |> Enum.uniq()
 
@@ -220,7 +224,8 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
            tenant: call.tenant,
            context: call.context
          ) do
-      {:error, sentence} when is_binary(sentence) -> invalid(:id, sentence)
+      {:error, sentence} when is_binary(sentence) -> {:error, not_here(sentence)}
+      {:error, %Ash.Error.Forbidden{} = error} -> {:error, not_here(Error.own_words(error))}
       answer -> answer
     end
   end
@@ -234,6 +239,15 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     )
     |> Ash.run_action()
     |> with_why(args.id, call)
+  end
+
+  # The ask ended with the page that made it, most often because the person closed or loaded it
+  # again; the builder's own sentence, when it has another reason. The person reads it too.
+  defp not_here(sentence) do
+    case sentence in [nil, Door.over()] do
+      true -> Refused.exception(sentence: plain("default", @page_gone, []))
+      false -> Refused.exception(sentence: sentence)
+    end
   end
 
   # The builder's refusal in its own words (agents are off for the document, `Refused`), for a

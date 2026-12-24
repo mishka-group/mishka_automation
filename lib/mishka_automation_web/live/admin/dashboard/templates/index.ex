@@ -63,10 +63,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   ## Parts
 
   Through `MishkaCmsCoreWeb.Live.Admin.PageParts` for the page `automation.templates` (ours in
-  `MishkaAutomation.Hooks.TemplatesPage`): `:header_action` (the buttons of the head; one with
-  `tone: :sample` carries the "Sample" chip, as "Describe what you want" does until the assistant
-  exists) and
-  `:setup_step` (blocks another extension draws in the setup panel). Every part is given
+  `MishkaAutomation.Hooks.TemplatesPage`): `:header_action` (the buttons of the head; the one with the key `describe` is offered again where no template
+  matches) and `:setup_step` (blocks another extension draws in the setup panel). Every part is given
   `%{actor:, site_id:}`.
   """
 
@@ -672,15 +670,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
             data-testid={"templates-header-#{part.key}"}
           >
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
-            <Components.sample_chip
-              :if={part.tone == :sample}
-              title={
-                gettext(
-                  "Soon: the assistant drafts a workflow from what you write. Until then this opens a new empty workflow."
-                )
-              }
-              testid={"templates-header-#{part.key}-sample"}
-            />
           </Components.action_button>
         </:actions>
       </Components.page_head>
@@ -717,6 +706,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           context={@use_context}
           usual={@usual}
           setup_parts={@setup_parts}
+          describe?={Enum.any?(@header_parts, &(&1.key == "describe"))}
         />
       </.async_result>
 
@@ -754,6 +744,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   attr(:context, :map, required: true)
   attr(:setup_parts, :list, required: true)
   attr(:usual, :any, default: nil)
+  attr(:describe?, :boolean, required: true)
 
   defp gallery(assigns) do
     cat = assigns.params["cat"] || Template.all_group()
@@ -770,6 +761,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         shown: shown,
         total: length(list),
         search_class: @search_class,
+        nothing_fits: nothing_fits(assigns.describe?),
         can_more: not narrowed and not assigns.more and length(list) > @first
       )
 
@@ -806,9 +798,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
           <Components.list_state
             status={:empty}
             title={gettext("No template matches")}
-            text={gettext("Nothing fits these words in this group.")}
+            text={@nothing_fits}
           >
             <:action>
+              <Components.action_button
+                :if={@describe?}
+                phx-click="part"
+                phx-value-kind="header_action"
+                phx-value-key="describe"
+                data-testid="templates-empty-describe"
+              >
+                {gettext("Describe what you want")}
+              </Components.action_button>
               <Components.action_button phx-click="clear" data-testid="templates-show-all">
                 {gettext("Show all templates")}
               </Components.action_button>
@@ -835,4 +836,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     </div>
     """
   end
+
+  defp nothing_fits(true) do
+    gettext(
+      "Nothing fits these words in this group. You can also describe what you want, and the assistant drafts it."
+    )
+  end
+
+  defp nothing_fits(false), do: gettext("Nothing fits these words in this group.")
 end

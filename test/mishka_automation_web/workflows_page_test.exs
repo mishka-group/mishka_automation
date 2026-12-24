@@ -1177,7 +1177,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
              |> render()
              |> LazyHTML.from_fragment()
              |> LazyHTML.query("input[name='form[start_with]']")
-             |> LazyHTML.attribute("value") == ["template", "empty"]
+             |> LazyHTML.attribute("value") == ["template", "empty", "describe"]
 
       assert has_element?(view, "input[name='form[start_with]'][value=template][checked]")
       assert has_element?(view, @picker)
@@ -1347,6 +1347,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   describe "the New workflow window's footer" do
     defp open_new(conn) do
       view = open(conn)
+      # The button's own press, then what the window says once it is open.
+      render_click(view, "new_workflow", %{})
       render_click(view, "window_opened", %{"id" => "new-workflow-window"})
       view
     end
@@ -1703,6 +1705,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     defp new_window(conn) do
       view = open(conn)
+      # The button's own press, then what the window says once it is open.
+      render_click(view, "new_workflow", %{})
       render_click(view, "window_opened", %{"id" => "new-workflow-window"})
       view
     end

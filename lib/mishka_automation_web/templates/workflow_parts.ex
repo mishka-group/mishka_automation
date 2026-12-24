@@ -17,11 +17,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import Phoenix.Component, only: [sigil_H: 2, link: 1]
+  import Phoenix.Component, only: [sigil_H: 2, assign: 2, link: 1]
 
+  alias MishkaAutomation.{ModelJob, Scope}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomation.Workflow.Unreadable
-  alias MishkaAutomationWeb.{Design, Needs, Pickers}
+  alias MishkaAutomationWeb.{Design, FormState, Needs, Pickers, Routes}
   alias MishkaAutomationWeb.Run.{Costs, Words}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -411,6 +412,74 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   end
 
   ## The form's choices
+
+  @doc """
+  How a new workflow may start, as cards. "Describe it" is there when something on the site the form
+  works in drafts from a person's words (`MishkaAutomation.Drafter`; the page's `defaults`, `drafter`).
+  """
+  @spec start_options(map()) :: [keyword()]
+  def start_options(state) do
+    [
+      [
+        label: gettext("From a template"),
+        value: "template",
+        description: gettext("A ready workflow, made in one click.")
+      ],
+      [
+        label: gettext("Start empty"),
+        value: "empty",
+        description: gettext("An empty canvas with one trigger.")
+      ]
+    ] ++ describe(state.defaults[:drafter])
+  end
+
+  defp describe(none) when none in [nil, :none], do: []
+
+  defp describe(_there) do
+    [
+      [
+        label: gettext("Describe it"),
+        value: "describe",
+        description:
+          gettext("Write what you want. The assistant drafts the steps, and you review them.")
+      ]
+    ]
+  end
+
+  @doc "Whether \"Describe it\" is picked where nobody can draft now, such as a site with no model."
+  @spec nobody_drafts?(map()) :: boolean()
+  def nobody_drafts?(state) do
+    FormState.value(state, :start_with, "template") == "describe" and
+      match?({:error, _why}, state.defaults[:drafter])
+  end
+
+  @doc "Why nobody can draft on the site, and the way on for who may set a model."
+  def nobody_drafts(%{state: %{defaults: %{drafter: {:error, why}} = defaults} = state} = assigns) do
+    assigns =
+      assign(assigns,
+        why: why,
+        may_set?: Scope.may?(ModelJob, :set, state.current_user, defaults[:site_id])
+      )
+
+    ~H"""
+    <p
+      class="mt-4 mb-0 text-[12.5px] font-medium text-[#8a5a12]"
+      data-testid="new-workflow-nobody-drafts"
+    >
+      {@why}
+      <.link
+        :if={@may_set?}
+        navigate={Routes.settings_path("models")}
+        class="font-semibold text-[#5b57d6] hover:underline"
+      >
+        {gettext("Set a model for the assistant")}
+      </.link>
+      <span :if={not @may_set?}>
+        {gettext("Ask someone who may change Automation's settings.")}
+      </span>
+    </p>
+    """
+  end
 
   @doc """
   Whether the form picks one of the site's projects: the page's `defaults` say the site the form

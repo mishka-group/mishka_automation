@@ -289,7 +289,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
         data-value={option.value}
         class={[
           "relative isolate flex items-start gap-[9px] rounded-[13px] border border-[#e2e0d9] bg-white px-3 py-[11px] text-[#1b1a18] transition-colors",
-          "has-checked:border-[#5b57d6] has-checked:bg-[#faf9ff] has-focus-visible:border-[#5b57d6]",
+          "has-checked:border-[#5b57d6] has-checked:bg-[#faf9ff] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[#5b57d6]",
           if(@disabled or option[:disabled] == true,
             do: "cursor-not-allowed opacity-60",
             else: "cursor-pointer hover:bg-[#faf9f6] has-checked:hover:bg-[#faf9ff]"
