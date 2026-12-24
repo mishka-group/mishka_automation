@@ -26,6 +26,14 @@ defmodule MishkaAutomation.StepType.SendEmail.RecipientsTest do
         do: assert(Recipients.refused(to) == nil)
   end
 
+  test "a text that is no address is refused by what it says, a value of the run is not" do
+    assert Recipients.refused("not an address") =~ "not an address"
+    assert Recipients.refused("ana@example.org, bob@") =~ "bob@"
+
+    for to <- ["ana@example.org, bob@example.org", ~s("Doe, Ana" <ana@example.org>), "", nil],
+        do: assert(Recipients.refused(to) == nil)
+  end
+
   test "a master is never told by address" do
     assert Recipients.shown(%{address: "boss@example.org", master?: true}) == "a master"
     assert Recipients.shown(%{address: "ana@example.org", master?: false}) == "ana@example.org"

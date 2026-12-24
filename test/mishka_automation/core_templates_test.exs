@@ -307,6 +307,19 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       assert steps["sum"].output["titles"] =~ ~r/\nand 1 more$/
     end
 
+    test "a daily digest to a text that is no address is refused under its question", ctx do
+      answers = %{"to" => "not an address"}
+
+      assert {:error, error} =
+               MishkaAutomation.create_from_template(
+                 "daily_digest",
+                 %{answers: answers},
+                 ctx.opts
+               )
+
+      assert error |> Exception.message() |> unmarked() =~ "is no email address"
+    end
+
     test "a daily digest whose tool the site has ask first says why no digest was sent", ctx do
       MishkaCmsCore.Test.Installer.register!(
         MishkaAutomation.Test.Hooks.Tools,
