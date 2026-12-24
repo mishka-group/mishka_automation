@@ -306,7 +306,7 @@ defmodule MishkaAutomation.Evals.Page.WorkflowCaseForm do
            actor: actor,
            load: [:live_version]
          ) do
-      {:ok, workflow} -> workflow |> Trial.tested(%{}) |> elem(0) |> Kernel.||(%{})
+      {:ok, workflow} -> workflow |> Trial.tested(%{}) |> elem(0)
       {:error, _refused} -> %{}
     end
   end

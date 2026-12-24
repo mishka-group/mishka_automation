@@ -150,19 +150,19 @@ defmodule MishkaAutomation.Test.Evals do
     [event] = events = [Trial.event()]
     ref = :telemetry_test.attach_event_handlers(self(), events)
     task = Task.async(&drain!/0)
-    :ok = engine_runs(event, ref, task)
+    :ok = engine_runs(event, ref, Process.monitor(task.pid))
+    Task.await(task)
     :telemetry.detach(ref)
     last_run(suite)
   end
 
-  defp engine_runs(event, ref, %{ref: ended} = task) do
+  defp engine_runs(event, ref, ended) do
     receive do
       {^event, ^ref, _count, _trial} ->
         MishkaAutomation.Test.Engine.drain()
-        engine_runs(event, ref, task)
+        engine_runs(event, ref, ended)
 
-      {^ended, _ran} ->
-        Process.demonitor(ended, [:flush])
+      {:DOWN, ^ended, :process, _pid, _why} ->
         :ok
     end
   end
