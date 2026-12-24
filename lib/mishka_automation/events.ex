@@ -71,6 +71,7 @@ defmodule MishkaAutomation.Events do
   | `ai_before_call/0` | `"automation:ai:before_call"` | the model call, Knowledge's embeds, reranks and recordings too: a plugin stops or changes a call before it is sent |
   | `ai_after_call/0` | `"automation:ai:after_call"` | the model call: a plugin reads its answer and usage |
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
+  | `ai_agent_before_end/0` | `"automation:ai:agent:before_end"` | an agent step whose model gave its last answer: a plugin has it look at one more thing first |
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period |
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period |
   | `model_test/0` | `"automation:models:test"` | a provider's "Test it" job (`MishkaAutomation.ModelProvider` `:conform`): the AI plugin runs its conformance test |
@@ -302,6 +303,17 @@ defmodule MishkaAutomation.Events do
   """
   @spec ai_tool_before_call() :: String.t()
   def ai_tool_before_call, do: "automation:ai:tool:before_call"
+
+  @doc """
+  Where a plugin looks at the last answer of an agent step before the step ends:
+  `"automation:ai:agent:before_end"`, given `%{text:, turns:, times:, site_id:, run_id:, step_id:,
+  actor:, more: nil}` (`MishkaAutomation.AI.StepType.Agent`). A plugin that answers `more: sentence`
+  has the model read the sentence and go on, `times` counting how often that was so. It is asked only
+  while the step has a round left, and every cap of the step holds. A plugin that raises holds nothing:
+  the step ends with the answer it has.
+  """
+  @spec ai_agent_before_end() :: String.t()
+  def ai_agent_before_end, do: "automation:ai:agent:before_end"
 
   @doc "The budget gate stopped a call: `%{budget:, site_id:, spent:, share:}`."
   @spec budget_held() :: String.t()

@@ -212,6 +212,8 @@ defmodule MishkaAutomation.PluginPointsTest do
       {"test/mishka_automation/spend/record_test.exs", "plug_in(Events.spend_recorded(), "},
     ai_before_call: {"test/mishka_automation/ai/call_test.exs", "plug_in(Call.before_event(), "},
     ai_after_call: {"test/mishka_automation/ai/call_test.exs", "plug_in(Call.after_event(), "},
+    ai_agent_before_end:
+      {"test/scenarios/ai_agent_workflow_test.exs", "plug_in(Events.ai_agent_before_end(), "},
     ai_tool_before_call:
       {"test/scenarios/ai_agent_workflow_test.exs", "plug_in(Events.ai_tool_before_call(), "},
     budget_held:

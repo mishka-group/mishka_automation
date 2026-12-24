@@ -68,6 +68,18 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
   @spec missing?(map()) :: boolean()
   def missing?(line), do: line["holds"] == true and line["try"] != true
 
+  @doc """
+  What stops a publish of the draft the answer `message` changed, as lines of `to_do`, but for the
+  first try in the sandbox.
+  """
+  @spec left(AssistantMessage.t()) :: [map()]
+  def left(message), do: message |> to_do() |> Enum.filter(&missing?/1)
+
+  @doc "Whether `text` ends in a question to the person, in any of the scripts with a mark of its own."
+  @spec ends_asking?(String.t() | nil) :: boolean()
+  def ends_asking?(text),
+    do: is_binary(text) and String.match?(text, ~r/[?؟？][\s"')*_]*$/u)
+
   @impl Ash.Resource.Actions.Implementation
   def run(%{arguments: %{signal: %{run_id: run_id}}, tenant: site_id}, _opts, _context)
       when is_binary(run_id) and is_binary(site_id) do
@@ -219,8 +231,6 @@ defmodule MishkaAutomation.Resources.Actions.EndAnswer do
       _empty -> false
     end
   end
-
-  defp ends_asking?(text), do: String.match?(text, ~r/[?؟？][\s"')*_]*$/u)
 
   defp asks?(text), do: is_binary(text) and String.match?(text, ~r/[?؟？]/u)
 

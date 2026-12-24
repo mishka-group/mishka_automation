@@ -64,4 +64,20 @@ New workflow, "Describe it"; the head of Templates; the empty list of Templates
 | "Make a social summary when a post is published." | right: starts on "A blog post is published (any way)", one model step, says that nothing sends it |
 | "Hide spam comments." | right: starts on each comment, Classify, then marks the spam ones; says where each run waits |
 | "Every Monday at 8 make a list of our draft posts and tell me in the bell." | right; says that no draft post is there today |
-| "كل يوم في الساعة 9 صباحا أخبرني بعدد التعليقات التي تنتظر الموافقة." | answer and step names in Arabic; its run failed: the comment tool was given an input it does not have |
+| "كل يوم في الساعة 9 صباحا أخبرني بعدد التعليقات التي تنتظر الموافقة." | first answer: Arabic, but its run failed, the comment tool was given an input it does not have. Asked again the same day: reads the comments, counts the pending ones, tells the person; its try passes |
+
+## On a real blog, and what it showed
+
+"Make a social summary when a post is published." was described, corrected in words, tried in the sandbox
+and published on a lane's host. A post published by a site admin and one published by a master each started
+one run, on the post's own site.
+
+- `workflows.apply` answers `change_id` for `workflows.undo`; as `step_id` a model took it for the step it
+  had just added.
+- A step that reads `input.title` where the event hands `input.post.title` is told the right path
+  (`Workflow.Definition`, rule `input_field`).
+- `"automation:ai:agent:before_end"` lets a plugin have an agent step's model look at one more thing before
+  the step ends. `AI.Hooks.AssistantMends` uses it: what the Audit of the draft still refuses goes back to
+  the model, twice at most, in the same 12 calls, unless its answer is a question.
+- A recorded wish that feeds an event its input by hand is checked against the fields the event says it
+  hands (`AssistantRecordedTest`). "Published without an excerpt" had passed with a shape no event sends.

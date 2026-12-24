@@ -705,6 +705,75 @@ defmodule MishkaAutomation.AI.AssistantTest do
     end
   end
 
+  describe "a draft that cannot be published" do
+    @lost [
+      %{"op" => "add_group", "id" => "after", "name" => "After"},
+      %{
+        "op" => "add_step",
+        "group" => "main",
+        "type" => "flow.log",
+        "id" => "one",
+        "name" => "One",
+        "settings" => %{"message" => "Hi"}
+      },
+      %{
+        "op" => "add_step",
+        "group" => "after",
+        "type" => "flow.log",
+        "id" => "two",
+        "name" => "Two",
+        "settings" => %{"message" => "Hello"}
+      }
+    ]
+    @led [%{"op" => "add_pipe", "from" => "main", "to" => "after"}]
+
+    test "is mended before the person is told that it is done", ctx do
+      applies(ctx, @lost)
+      says(ctx, "It is ready.")
+      applies(ctx, @led)
+      says(ctx, "It says hi, then hello.")
+
+      answer = asked!(ctx, "Say hi, then hello.")
+
+      assert %{state: :done, text: "It says hi, then hello."} = answer
+      refute Enum.any?(answer.to_do, &EndAnswer.missing?/1)
+      assert List.last(changed(answer)) == ~s(Added a pipe from "Main" to "After".)
+
+      bodies = for _call <- 1..4, do: sent(ctx)
+      assert bodies |> Enum.at(2) |> told() =~ "Nothing leads to"
+      assert bodies |> Enum.at(3) |> told() =~ "Nothing leads to"
+      refute bodies |> Enum.at(1) |> told() =~ "cannot be published"
+    end
+
+    test "is handed back twice at most, then the answer lists what is left", ctx do
+      applies(ctx, @lost)
+      for _time <- 1..3, do: says(ctx, "It is ready.")
+
+      answer = asked!(ctx, "Say hi, then hello.")
+
+      assert Enum.any?(answer.to_do, &EndAnswer.missing?/1)
+      for _call <- 1..4, do: sent(ctx)
+      refute_asked()
+    end
+
+    test "is left as it is when the answer asks the person something", ctx do
+      applies(ctx, @lost)
+      says(ctx, "Which of the two comes first?")
+      asked!(ctx, "Say hi, then hello.")
+      for _call <- 1..2, do: sent(ctx)
+      refute_asked()
+    end
+
+    # What the model was sent, by the text of its own words of this message.
+    defp sent(ctx) do
+      port = ctx.stand_in.port
+      assert_received {:ai_stand_in, ^port, seen}
+      seen.body
+    end
+
+    defp told(body), do: body["messages"] |> inspect(limit: :infinity, printable_limit: :infinity)
+  end
+
   describe "the talk" do
     test "is read and cleared by who may edit the workflow, and by nobody else", ctx do
       says(ctx, "Hello.")

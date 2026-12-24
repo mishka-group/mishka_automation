@@ -95,6 +95,7 @@ defmodule MishkaAutomation.Plugins do
 
   alias MishkaAutomation.AI.Hooks.{
     Asks,
+    AssistantMends,
     AssistantTab,
     Audit,
     BudgetGate,
@@ -569,6 +570,7 @@ defmodule MishkaAutomation.Plugins do
       Audit,
       Library,
       AssistantTab,
+      AssistantMends,
       Templates,
       Skills,
       Asks,

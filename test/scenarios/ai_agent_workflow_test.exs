@@ -141,6 +141,33 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
     def call(data), do: {:reply, %{data | decision: {:refuse, :no}}}
   end
 
+  defmodule AsksForMore do
+    @moduledoc "A test plugin that has a model name its source before the step ends."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:agent:before_end",
+      initial: %{priority: 50}
+
+    @impl true
+    def call(%{times: 0, text: text} = data) do
+      case text =~ "Source:" do
+        true -> {:reply, data}
+        false -> {:reply, %{data | more: "Name your source."}}
+      end
+    end
+
+    def call(data), do: {:reply, data}
+  end
+
+  defmodule RaisesAtTheEnd do
+    @moduledoc "A test plugin that raises on the last answer of every agent step."
+    use MishkaInstaller.Event.Hook,
+      event: "automation:ai:agent:before_end",
+      initial: %{priority: 50}
+
+    @impl true
+    def call(_data), do: raise(ArgumentError, "an end plugin's own bug")
+  end
+
   defmodule StopsAfterTool do
     @moduledoc """
     A test plugin that holds the first create call right after its tool ran and its row was
@@ -844,6 +871,46 @@ defmodule MishkaAutomation.Scenarios.AIAgentWorkflowTest do
       assert inspect(refused["content"]) =~ "Mail is off for agents here."
       assert run.data["steps"]["agent"]["outcome"] == "ok"
       assert projects(ctx, "Mail") == []
+    end
+  end
+
+  describe "a plugin that reads the last answer" do
+    test "has the model look at one more thing, as a turn of its own", ctx do
+      :ok = plug_in(Events.ai_agent_before_end(), AsksForMore)
+      AI.expect_call(ctx.stand_in, {:text, "It opens at nine."})
+      AI.expect_call(ctx.stand_in, {:text, "It opens at nine. Source: the shop's page."})
+
+      run = run!(ctx, workflow!(ctx))
+
+      %{body: first} = AI.assert_asked(ctx.stand_in)
+      %{body: second} = AI.assert_asked(ctx.stand_in)
+      refute inspect(first["messages"]) =~ "Name your source."
+
+      assert [%{"role" => "assistant"} = said, %{"role" => "user"} = more] =
+               Enum.take(second["messages"], -2)
+
+      assert inspect(said) =~ "It opens at nine."
+      assert inspect(more) =~ "Name your source."
+      assert [%{state: :tools}, %{state: :answered}] = turns(ctx, run)
+      assert run.data["steps"]["agent"]["output"]["text"] =~ "Source: the shop's page."
+    end
+
+    test "is not asked once the step has no round left", ctx do
+      :ok = plug_in(Events.ai_agent_before_end(), AsksForMore)
+      AI.expect_call(ctx.stand_in, {:text, "It opens at nine."})
+      run = run!(ctx, workflow!(ctx, %{"rounds" => 1}))
+
+      assert run.data["steps"]["agent"]["outcome"] == "ok"
+      assert run.data["steps"]["agent"]["output"]["text"] == "It opens at nine."
+    end
+
+    test "ends the step with the answer it has when it raises", ctx do
+      :ok = plug_in(Events.ai_agent_before_end(), RaisesAtTheEnd)
+      AI.expect_call(ctx.stand_in, {:text, "It opens at nine."})
+      {run, log} = with_log(fn -> run!(ctx, workflow!(ctx)) end)
+
+      assert run.data["steps"]["agent"]["output"]["text"] == "It opens at nine."
+      assert log =~ "an end plugin's own bug"
     end
   end
 

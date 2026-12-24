@@ -67,7 +67,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   alias MishkaAutomation.AI.{Fence, Prompt, Skills, Step}
   alias MishkaAutomation.AI.StepType.Agent.{LeftOut, Review, Tools, Wire}
   alias MishkaAutomation.AI.StepType.Extract
-  alias MishkaAutomation.Engine.{Lines, Piece}
+  alias MishkaAutomation.Engine.{Hooks, Lines, Piece}
+  alias MishkaAutomation.Events
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.Spend
   alias MishkaAutomation.Topics
@@ -76,6 +77,8 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   @engine %{private: %{ash_oban?: true}}
   @result_said 2_000
   @given "given"
+  # What a plugin had the model look at once more, kept as the last part of the turn it answers.
+  @more "more"
 
   @task """
   You work for the site through the tools you are given, as the person who started this run.
@@ -199,6 +202,39 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     end
   end
 
+  # The model ended and a round is left: a plugin may have it look at one more thing first.
+  defp more(%{done: %{status: :complete}} = walked, {settings, turns, number}, context) do
+    with true <- number < min(settings.rounds, most(context)),
+         %{more: "" <> sentence} when sentence != "" <-
+           Hooks.call(
+             Events.ai_agent_before_end(),
+             %{
+               text: said_by(walked.messages),
+               turns: number,
+               times: Enum.count(turns, &(sent_back(&1.parts) != nil)),
+               site_id: context[:site_id],
+               run_id: context.run_id,
+               step_id: context.step_id,
+               actor: context[:actor],
+               more: nil
+             },
+             context[:site_id]
+           ) do
+      sentence
+    else
+      _it_ends -> nil
+    end
+  end
+
+  defp more(_walked, _at, _context), do: nil
+
+  defp sent_back(parts) do
+    case List.last(parts) do
+      %{"type" => @more, "text" => text} -> text
+      _part -> nil
+    end
+  end
+
   defp dollars(number) when is_integer(number), do: Decimal.new(number)
   defp dollars(number), do: Decimal.from_float(:erlang.float(number))
 
@@ -284,6 +320,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
 
     case after_loop(walked, answered, context) do
       :saved ->
+        kept = Map.put(kept, :more, more(walked, {settings, turns, number}, context))
         turn = save(current, number, kept, context)
         heard = Map.merge(kept, %{answer: answer, new: if(is_nil(current), do: [turn], else: [])})
         went_on(settings, turns, turn, heard, context, plan)
@@ -322,7 +359,16 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
     [goal, given(settings, turns)]
     |> Enum.reject(&is_nil/1)
     |> Enum.map(&Context.user/1)
-    |> Kernel.++(Enum.flat_map(turns, &Transcript.from_parts(replayed(&1.parts))))
+    |> Kernel.++(Enum.flat_map(turns, &said_again(&1.parts)))
+  end
+
+  defp said_again(parts) do
+    said = parts |> replayed() |> Enum.reject(&(&1["type"] == @more)) |> Transcript.from_parts()
+
+    case sent_back(parts) do
+      nil -> said
+      more -> said ++ [Context.user(more)]
+    end
   end
 
   # What was read before the first turn is kept with it, so every later turn sends the same bytes
@@ -440,10 +486,10 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
         step_id: context.step_id,
         visit: context[:visit] || 1,
         turn: number,
-        state: state(walked),
+        state: if(kept[:more], do: :tools, else: state(walked)),
         parts:
           first_given(number, current, kept.given) ++
-            parts(current) ++ Transcript.to_parts(walked.messages),
+            parts(current) ++ Transcript.to_parts(walked.messages) ++ kept_more(kept[:more]),
         calls: calls(current, kept, states),
         pending: Enum.map(pending, &Map.take(&1, ["id", "tool", "wire", "arguments"])),
         asked_with: if(walked.pending != [], do: %{"piece" => context[:piece_id]}),
@@ -460,6 +506,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   defp state(%{done: %{status: :complete}}), do: :answered
   defp state(_walked), do: :tools
 
+  defp kept_more(nil), do: []
+  defp kept_more(sentence), do: [%{"type" => @more, "text" => sentence}]
+
   defp parts(nil), do: []
   defp parts(turn), do: turn.parts
 
@@ -469,10 +518,7 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
   # What the turn's model call said and spent: a new turn's own; a turn the piece went on with
   # keeps what it had.
   defp spent(nil, %{walked: walked, answered: answered}) do
-    text =
-      walked.messages
-      |> Enum.filter(&(&1.role == :assistant))
-      |> Enum.map_join("\n", &text_of/1)
+    text = said_by(walked.messages)
 
     case answered do
       {:ok, %Answer{} = answer} ->
@@ -506,6 +552,9 @@ defmodule MishkaAutomation.AI.StepType.Agent.Turn do
       :cost_from
     ])
   end
+
+  defp said_by(messages),
+    do: messages |> Enum.filter(&(&1.role == :assistant)) |> Enum.map_join("\n", &text_of/1)
 
   defp text_of(%{content: content}) when is_list(content),
     do:

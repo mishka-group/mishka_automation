@@ -759,6 +759,10 @@ the design; the parts:
   tool off name the workflows whose agent steps list it (`Workflow` `tools`, `Tools.Use.tools_of/1`).
 - A plugin on `"automation:ai:tool:before_call"` (`Events.ai_tool_before_call/0`) sees each hub
   call and answers `{:refuse, reason}` or `:ask`.
+- A plugin on `"automation:ai:agent:before_end"` (`Events.ai_agent_before_end/0`) reads the model's last
+  answer while a round is left, and has it look at one more thing with `more: sentence`. The assistant's
+  own (`AI.Hooks.AssistantMends`) hands back what the Audit of its draft still refuses, twice at most, so
+  it mends the draft before it tells the person that it is done.
 - Skills: each live skill's `SKILL.md` ends the system prompt, as on every AI step; a skill not
   live fails the step. When a `SKILL.md` names another file, the loop also offers
   `read_skill_file`: each read counts under `max_tool_calls`, and the step reads at most three
