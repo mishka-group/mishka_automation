@@ -272,6 +272,31 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     refute has_element?(view, "[data-testid=assistant-tab]")
   end
 
+  test "a workflow that starts by itself is told to wait for a person, with the way to change it",
+       ctx do
+    applies(ctx, [
+      %{
+        "op" => "set_trigger",
+        "type" => "schedule",
+        "settings" => %{"cron" => "0 9 * * 1"}
+      },
+      %{
+        "op" => "add_step",
+        "group" => "main",
+        "type" => "http",
+        "id" => "send",
+        "name" => "Send it on",
+        "settings" => %{"method" => "POST", "url" => "https://example.com"}
+      }
+    ])
+
+    says(ctx, "It runs every Monday.")
+    view = tab(ctx.admin, ctx.workflow)
+    asked!(view, "Run it every Monday at nine.")
+    assert said(view, "assistant-to-do") =~ ~s(Each run waits for a person at "Send it on")
+    assert said(view, "assistant-to-do") =~ "Trust tab"
+  end
+
   test "an answer that was refused says what it tried and why it is not there", ctx do
     view = tab(ctx.admin, ctx.workflow)
     applies(ctx, [%{"op" => "remove_step", "step" => "nobody"}])
@@ -552,6 +577,36 @@ defmodule MishkaAutomationWeb.Builder.AssistantTabTest do
     refute told =~ "may not do this"
     refute has_element?(again, "[data-testid=assistant-changed]")
     assert has_element?(again, @box)
+  end
+
+  test "a page loaded again in the middle keeps the wish, and one press asks it again", ctx do
+    view = tab(ctx.admin, ctx.workflow)
+
+    AI.expect_call(
+      ctx.stand_in,
+      {:tool_call, "workflows-read_graph", %{"input" => %{"id" => ctx.workflow.id}}}
+    )
+
+    says(ctx, "I can't open the draft.")
+    send!(view, "Say hello.")
+    ref = Process.monitor(view.pid)
+    GenServer.stop(view.pid)
+    assert_receive {:DOWN, ^ref, _, _, _}
+    again = tab(ctx.admin, ctx.workflow)
+    drain()
+    seen(again)
+
+    assert has_element?(again, "#{@newest}[data-state=stopped]")
+    assert said(again, "assistant-tried") =~ "This page was loaded again"
+    assert said(again, "assistant-next") =~ "Nothing was changed. Ask it again"
+    refute said(again, "assistant-next") =~ "What should the workflow do first"
+
+    applies(ctx, [note("first", "Say hello")])
+    says(ctx, "It says hello.")
+    again |> element("[data-testid=assistant-ask-again]") |> render_click()
+    drain()
+    seen(again)
+    assert said(again, "assistant-changed") =~ ~s(Added the step "Say hello" to "Main".)
   end
 
   test "a second person sees the talk and the work live, with who asked, and no box", ctx do

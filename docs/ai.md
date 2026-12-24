@@ -1218,6 +1218,16 @@ A person says what they want about a workflow, and one message changes its draft
   site ("Change the data" over "Use a CMS tool"), that read runs once as the person, and `changed` ends with
   a line such as "Find the ones without" keeps 2 of the 124 records it reads now. The model gets the counts
   under `finds`, and when nothing is kept how often each field is empty; never a record or a value.
+- **"When a post is published"** has one event, `blog:post:published` (`Hooks.PostEvents`), which hears
+  the button of a site admin and of a master, a post saved as published and its scheduled time. An act a
+  master has an action of its own for is one choice for the picker and the model alike
+  (`Triggers.Events`, "Any way, or one action").
+- **A judgement needs a step that judges** (the skill): a start's "Only when" reads what is true as the
+  event comes, so "hide the spam comments" starts on each comment and Classify decides.
+- **It says when a run waits**: something that starts by itself waits for a person at each step its
+  level holds, every time: all of them at level 1, what reaches outside at level 2. The Audit's note `waits_each_time` says so with the way to change it, and an answer
+  shows it under "What you do next". The assistant never raises a level.
+- **It answers in the language of the message**, and names the steps in it.
 - **It asks back**, or says that no step does what is wanted, and then changes nothing.
 - **An answer always says where the person stands** (`Resources.Actions.EndAnswer`):
 
@@ -1225,7 +1235,7 @@ A person says what they want about a workflow, and one message changes its draft
   |---|---|---|
   | `done` | the draft changed, or a question of theirs was answered | `text`, `changed`, `to_do` |
   | `asks` | a wish changed nothing, or the answer ends with a question back | `text`, with a question in `next` when the model wrote none and the draft is empty |
-  | `stopped` | a limit, or a person | `note` which one; `changed` what landed and stays; with nothing landed, `tried` (each change it sent, and why it was refused); `next` what to say now |
+  | `stopped` | a limit, a person, or all it sent was refused (its page was loaded again) | `note` which one; `changed` what landed and stays; with nothing landed, `tried` (each change it sent, and why it was refused); `next` what to say now |
   | `failed` | the provider, or no answer | `note` why, `tried`, `next` |
 
   A change refused because the page no longer holds the draft says who does: another tab of the same

@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
              )
 
   @other_tab gettext_noop(
-               "You opened this workflow in another tab, and that tab edits it now, so nothing was changed from here. It is no question of rights: ask again in that tab, or press Edit here in this one and ask again."
+               "This page was loaded again, or you opened the workflow in another tab, and the page you asked on edits it no more. So nothing was changed. It is no question of rights: ask again on the page that edits it."
              )
 
   @other_person gettext_noop(
@@ -132,15 +132,22 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
 
   defp answer(_call), do: nil
 
+  # An answer that could not even read the draft (its page was loaded again) did nothing for the
+  # person, who reads why and may ask it again.
   defp step(:read, %{id: id}, call) do
-    with {:ok, read} <- builder(:read_kind, %{id: id}, call) do
-      answer =
-        read
-        |> as_drawn()
-        |> Map.merge(%{ops: AgentOp.ops(), stamp: stamp(id, call)})
-        |> Map.delete(:kind)
+    case builder(:read_kind, %{id: id}, call) do
+      {:ok, read} ->
+        answer =
+          read
+          |> as_drawn()
+          |> Map.merge(%{ops: AgentOp.ops(), stamp: stamp(id, call)})
+          |> Map.delete(:kind)
 
-      {:ok, answer}
+        {:ok, answer}
+
+      {:error, refused} ->
+        if match?(%{changed: [], tried: []}, call.answer), do: tried(call.answer, nil, refused)
+        {:error, refused}
     end
   end
 
