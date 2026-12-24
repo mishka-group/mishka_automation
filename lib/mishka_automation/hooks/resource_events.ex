@@ -110,6 +110,26 @@ defmodule MishkaAutomation.Hooks.ResourceEvents do
   end
 
   @doc """
+  The events of `resource` that are one act under two names, by each of the two: an action and the
+  one a master runs in its place (`:publish` and `:master_publish`,
+  `MishkaAutomation.Scope.action/2`), of the same kind. A page runs one or the other by who is
+  signed in, so a trigger on either starts on both (`MishkaAutomation.Triggers.Events`).
+
+      %{"blog:blog_post:after_publish" => ["blog:blog_post:after_publish", "blog:blog_post:after_master_publish"],
+        "blog:blog_post:after_master_publish" => ["blog:blog_post:after_publish", "blog:blog_post:after_master_publish"]}
+  """
+  @spec twins(module()) :: %{optional(String.t()) => [String.t(), ...]}
+  def twins(resource) do
+    for {_kind, events} <- ways(resource),
+        event <- events,
+        master = String.replace(event, ":after_", ":after_master_"),
+        master in events,
+        name <- [event, master],
+        into: %{},
+        do: {name, [event, master]}
+  end
+
+  @doc """
   The name `what` takes on `resource` beside the core's own (`"<app>:<resource>:<what>"`), as
   `PluginHook.event_name/2` spells the app and the resource: `named(Media, "any_create")` is
   `"cms_core:media:any_create"`.

@@ -252,6 +252,11 @@ defmodule MishkaAutomation.Test.BlogDesk.Events do
      entries ++
        [
          %{event: "blog:post:published", app: :mishka_blog},
+         %{
+           event: "blog:blog_post:after_save",
+           app: :mishka_blog,
+           module: MishkaAutomation.Test.BlogDesk.BlogPost
+         },
          %{event: "blog:comment:after_create", app: :mishka_blog, module: MishkaBlog.Comment}
        ]}
   end
